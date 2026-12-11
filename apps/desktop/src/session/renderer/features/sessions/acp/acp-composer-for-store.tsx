@@ -173,7 +173,6 @@ export const ComposerForStore = observer(function ComposerForStore({
         ? failureText(diagnostic, translate)
         : translate('sessionError.settingFailedRetry')), diagnostic });
   }, [translate]);
-  const [sendHold, setSendHold] = useState<'blocked' | null>(null);
   const sendingRef = useRef(false);
   const promptEditor = useSessionPromptEditor(store, editorApiRef);
   const { value: promptLibrary, overrides: promptOverrides } = usePromptLibrary();
@@ -215,7 +214,6 @@ export const ComposerForStore = observer(function ComposerForStore({
           started: onScrollToBottom,
           hasFailedAttachments: () => attachmentsRef.current.some(att => att.state === 'error'),
           attachedFiles: () => attachmentsRef.current.filter(att => fileUploads.has(att.id)).length,
-          status: setSendHold,
           deliver: async (text, annotations, accepted) => {
             const ids = attachmentsRef.current.map(att => att.id);
             const files = await fileUploads.handOver(ids);
@@ -343,7 +341,6 @@ export const ComposerForStore = observer(function ComposerForStore({
     (visible: ComposerAttachment[]) => {
       const next = [...visible, ...attachmentsRef.current.filter(item => isAnnotationImage(item.id) && item.state !== 'error' && !visible.some(kept => kept.id === item.id))];
       fileUploads.keepOnly(new Set(next.map((attachment) => attachment.id)));
-      if (next.every((att) => att.state !== 'error')) setSendHold((hold) => (hold === 'blocked' ? null : hold));
       setAttachments(next);
     },
     [fileUploads, setAttachments]
@@ -1098,8 +1095,8 @@ export const ComposerForStore = observer(function ComposerForStore({
         hideLockedAgent
         isWorking={a.isWorking}
         notice={
-          sendHold === 'blocked'
-            ? { variant: 'error', message: translate('composer.attachmentBlocked'), onDismiss: () => setSendHold(null) }
+          attachments.some(att => att.state === 'error')
+            ? { variant: 'error', message: translate('composer.attachmentBlocked') }
             : undefined
         }
         // Store owns both live sending and pre-session queue admission.

@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
@@ -5,11 +6,9 @@ import { until } from '../../../../../../../tests/support/awaitCondition'
 import { i18n } from '@/i18n'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
-import { queryClient } from '@/lib/replica'
 
 vi.mock('@/lib/auth', () => ({ authService: {} }))
 vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: {} }))
-vi.mock('@gugu/core/cloud/config', () => ({ getSupabaseUrl: () => 'https://auth.fixture.invalid', getSupabaseAnonKey: () => 'public-fixture-key' }))
 vi.mock('@/lib/googleLogin', () => ({ googleLogin: {
   available: true, subscribe: () => () => {}, getSnapshot: () => idle,
 } }))
@@ -22,53 +21,40 @@ const rect = (node: Element) => {
 }
 
 beforeAll(async () => { await i18n.changeLanguage('zh-CN') })
-// Each case starts on a device that has never read the sign-in methods (no answer in memory or kept across restarts).
-afterEach(() => { root?.unmount(); host?.remove(); queryClient.clear(); localStorage.clear(); vi.unstubAllGlobals(); document.documentElement.removeAttribute('data-theme') })
+afterEach(() => { root?.unmount(); host?.remove(); vi.unstubAllGlobals(); document.documentElement.removeAttribute('data-theme') })
 
-for (const mode of ['on', 'off', 'timeout', 'error'] as const) for (const theme of (mode === 'on' || mode === 'off' ? ['light', 'dark'] : ['light'])) {
-  it(`keeps the App login card stable for backend ${mode}, ${theme}`, async () => {
-    await page.viewport(theme === 'light' ? 1080 : 412, theme === 'light' ? 760 : 800)
-    document.documentElement.setAttribute('data-theme', theme)
-    let release!: (response: Response) => void
-    const response = new Promise<Response>(resolve => { release = resolve })
-    vi.stubGlobal('fetch', function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
-      expect(this).toBe(globalThis)
-      expect(input).toBe('https://auth.fixture.invalid/auth/v1/settings')
-      expect(new Headers(init?.headers).get('apikey')).toBe('public-fixture-key')
-      return response
-    })
-    host = document.createElement('div'); document.body.append(host)
-    root = createRoot(host); root.render(<LoginPage />)
-    await until('neutral capability card is present', () => host.querySelector('.gugu-auth-placeholder') !== null)
-    const card = host.querySelector('.gugu-auth-shell')!
-    const before = rect(card)
-    if (innerWidth >= 720) {
-      expect(before).toEqual({ x: 0, y: 0, width: innerWidth, height: innerHeight })
-      const brand = rect(host.querySelector('.gugu-auth-brand')!)
-      expect(brand.x).toBe(0)
-      expect(brand.y).toBe(0)
-      expect(brand.height).toBe(innerHeight)
-      expect(rect(host.querySelector('.gugu-auth-motion')!)).toEqual(brand)
-    }
-    expect(host.querySelectorAll('button, .gugu-auth-divider')).toHaveLength(0)
-    if (mode !== 'timeout') release(Response.json({ external: { google: mode === 'on' } }, { status: mode === 'error' ? 503 : 200 }))
-    await until('the final email form appears', () => host.querySelector('input[type=email]') !== null)
-    expect(rect(card)).toEqual(before)
-    expect(host.querySelectorAll('.gugu-auth-google')).toHaveLength(mode === 'on' ? 1 : 0)
-    expect(host.querySelectorAll('.gugu-auth-divider')).toHaveLength(mode === 'on' ? 1 : 0)
-    release(Response.json({ external: { google: true } }))
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    expect(host.querySelectorAll('.gugu-auth-google')).toHaveLength(mode === 'on' ? 1 : 0)
-    if (mode === 'on' || mode === 'off') await page.screenshot({ element: host, path: `__screenshots__/google-provider-${mode}-${theme}.png` })
+for (const theme of ['light', 'dark']) it(`shows both sign-in methods on the first frame: ${theme}`, async () => {
+  const desktop = theme === 'light'
+  await page.viewport(desktop ? 1080 : 412, desktop ? 760 : 800)
+  document.documentElement.setAttribute('data-theme', theme)
+  const request = vi.fn(async (input: RequestInfo | URL) => {
+    expect(String(input)).not.toContain('/auth/v1/settings')
+    throw new Error('Unexpected login startup request')
   })
-}
+  vi.stubGlobal('fetch', request)
+  host = document.createElement('div'); document.body.append(host)
+  root = createRoot(host)
+  flushSync(() => root.render(<LoginPage />))
+  expect(host.querySelector('input[type=email]')).not.toBeNull()
+  const button = host.querySelector<HTMLButtonElement>('.gugu-auth-google')!
+  expect(button).not.toBeNull()
+  expect(button.disabled).toBe(false)
+  expect(host.querySelector('.gugu-auth-divider')).not.toBeNull()
+  if (desktop) {
+    const card = host.querySelector('.gugu-auth-shell')!
+    expect(rect(card)).toEqual({ x: 0, y: 0, width: innerWidth, height: innerHeight })
+    const brand = rect(host.querySelector('.gugu-auth-brand')!)
+    expect(brand.x).toBe(0)
+    expect(brand.y).toBe(0)
+    expect(brand.height).toBe(innerHeight)
+    expect(rect(host.querySelector('.gugu-auth-motion')!)).toEqual(brand)
+  }
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  expect(request).not.toHaveBeenCalled()
+})
 
 for (const theme of ['light', 'dark']) it(`keeps the real login controls mounted across the single-column breakpoint, ${theme}`, async () => {
   document.documentElement.setAttribute('data-theme', theme)
-  vi.stubGlobal('fetch', function (this: unknown) {
-    expect(this).toBe(globalThis)
-    return Promise.resolve(Response.json({ external: { google: true } }))
-  })
   await page.viewport(719, 800)
   host = document.createElement('div'); document.body.append(host)
   root = createRoot(host); root.render(<LoginPage />)
