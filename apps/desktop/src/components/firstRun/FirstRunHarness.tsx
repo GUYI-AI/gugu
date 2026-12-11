@@ -12,7 +12,7 @@ import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
 import { Check } from '@/lib/icons'
 import { writeFirstRunHarness } from '../../lib/firstRun'
-import { useFirstRunInstaller } from './first-run-install-context'
+import { installAgents } from './agent-installer'
 import { useReplica, valueOf } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { agentInstallationStatus } from '@renderer/lib/stores/agent-replicas'
@@ -24,7 +24,7 @@ import { localCopyOf, type LocalCopy } from './local-copy'
 import { FirstRunFrame } from './FirstRunFrame'
 import './first-run-harness.css'
 
-/** 多选推荐；本机已有且够新的副本直接用，没有或太旧才装咕咕托管的一份（见 FirstRunInstallProvider）。 */
+/** 多选推荐；本机已有且够新的副本直接用，没有或太旧才装咕咕托管的一份（见 AgentInstallHost）。 */
 export function FirstRunHarness({ userId, initial, onBack, onDone }: {
   userId: string
   /** 从下一页退回来时:上次选的(账号上记着的那份),❌ 又回到默认只勾 Codex。 */
@@ -34,7 +34,6 @@ export function FirstRunHarness({ userId, initial, onBack, onDone }: {
 }) {
   const { t } = useTranslation('main')
   const memory = useAppSettingsKey('newSessionMemory')
-  const installInBackground = useFirstRunInstaller()
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(initial?.length ? initial : ['codex']))
   const bring = useBringRows()
   const [changed, setChanged] = useState<ReadonlySet<string>>(new Set())
@@ -66,7 +65,7 @@ export function FirstRunHarness({ userId, initial, onBack, onDone }: {
       await memory.updateAsync({ lastPicked: selected[0] })
       await bringAll()
       await writeFirstRunHarness(userId, selected)
-      await installInBackground(selected)
+      await installAgents(selected)
       onDone(selected)
     } catch (error) {
       rendererLogger('actions/FirstRunHarness').error({ error: error }, 'action failed')

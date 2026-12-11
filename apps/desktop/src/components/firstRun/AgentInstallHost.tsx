@@ -1,5 +1,5 @@
 import { messageForUser } from '@/lib/userFacingError';
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import type { AgentProviderId } from '@gugu/session-plugins/agents'
@@ -14,7 +14,7 @@ import { valueOf } from '@/lib/replica'
 import { getAppSettingValueSnapshot } from '@renderer/features/settings/app-settings-client'
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key'
 import { useAgents } from '@renderer/lib/stores/use-agents'
-import { FirstRunInstallContext } from './first-run-install-context'
+import { setAgentInstaller } from './agent-installer'
 import { readLocalCopy, type LocalCopy } from './local-copy'
 
 const NONE: AgentProviderId[] = []
@@ -23,7 +23,7 @@ const NONE: AgentProviderId[] = []
 type InstallTask = { id: AgentProviderId; state: 'checking' | 'installing' | 'failed'; local?: LocalCopy; error?: string }
 
 /** The record decides: an agent on it is installed, now or after a restart, until a usable copy is here or it is cancelled. */
-export function FirstRunInstallProvider({ children, showNotification = true }: { children: ReactNode; showNotification?: boolean }) {
+export function AgentInstallHost({ showNotification = true }: { showNotification?: boolean }) {
   const { t } = useTranslation('main')
   const { translate } = useSessionMessages()
   const installation = useAgentInstallationStatuses()
@@ -89,7 +89,11 @@ export function FirstRunInstallProvider({ children, showNotification = true }: {
     await write((current) => [...new Set([...current, ...ids])])
     for (const task of tasks) if (task.state === 'failed' && ids.includes(task.id)) void run(task.id)
   }
-  return <FirstRunInstallContext.Provider value={want}>{children}</FirstRunInstallContext.Provider>
+  useEffect(() => {
+    setAgentInstaller(want)
+    return () => setAgentInstaller(null)
+  })
+  return null
 }
 
 function InstallTaskRow({ task, name, onRetry, onCancel }: { task: InstallTask; name: string; onRetry: () => void; onCancel: () => void }) {

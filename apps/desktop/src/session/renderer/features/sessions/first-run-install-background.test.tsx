@@ -2,9 +2,9 @@
 import React, { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { FirstRunInstallProvider } from '@/components/firstRun/FirstRunInstallProvider';
+import { AgentInstallHost } from '@/components/firstRun/AgentInstallHost';
 import { NoticeHost } from '@/components/NoticeHost';
-import { useFirstRunInstaller } from '@/components/firstRun/first-run-install-context';
+import { installAgents } from '@/components/firstRun/agent-installer';
 import { queryClient } from '@/lib/replica';
 import { InitialResizeObserver } from '../../../../../../../tests/support/initialResizeObserver';
 
@@ -34,8 +34,8 @@ vi.mock('@renderer/lib/stores/agent-replicas', async () => {
 });
 
 function Flow() {
-  const queue = useFirstRunInstaller(); const [page, setPage] = useState('choose');
-  return page === 'choose' ? <button onClick={() => { queue(['codex', 'claude']); setPage('next'); }}>Continue</button> : <p>Next setup step</p>;
+  const [page, setPage] = useState('choose');
+  return page === 'choose' ? <button onClick={() => { installAgents(['codex', 'claude']); setPage('next'); }}>Continue</button> : <p>Next setup step</p>;
 }
 let host: HTMLDivElement; let root: Root;
 const deferred = () => { let resolve!: (x: { success: boolean }) => void; const promise = new Promise<{ success: boolean }>(r => { resolve = r; }); return { promise, resolve }; };
@@ -53,7 +53,7 @@ describe('managed installations survive leaving the selection step (#7582)', () 
   it('tracks both concurrent installs independently after continuing', async () => {
     const codex = deferred(), claude = deferred();
     f.install.mockImplementation(({ id }) => id === 'codex' ? codex.promise : claude.promise);
-    await act(async () => root.render(<><NoticeHost /><FirstRunInstallProvider><Flow /></FirstRunInstallProvider></>));
+    await act(async () => root.render(<><NoticeHost /><AgentInstallHost /><Flow /></>));
     await act(async () => host.querySelector('button')!.click());
     expect(host.textContent).toContain('Next setup step');
     expect(f.install.mock.calls.map(([x]) => x)).toEqual([{ id: 'codex', method: 'mise' }, { id: 'claude', method: 'mise' }]);
@@ -68,7 +68,7 @@ describe('managed installations survive leaving the selection step (#7582)', () 
   it('does not report an external installed copy as a successful managed install', async () => {
     f.install.mockResolvedValue({ success: true });
     f.status.mockResolvedValue({ used: { kind: 'auto' }, installations: [{ provenance: { ours: false, kind: 'path' }, status: 'available' }] });
-    await act(async () => root.render(<><NoticeHost /><FirstRunInstallProvider><Flow /></FirstRunInstallProvider></>));
+    await act(async () => root.render(<><NoticeHost /><AgentInstallHost /><Flow /></>));
     await act(async () => host.querySelector('button')!.click());
     expect(host.querySelectorAll('[role="alert"]')).toHaveLength(2);
     expect(record.wanted).toEqual(['codex', 'claude']);
@@ -77,10 +77,9 @@ describe('managed installations survive leaving the selection step (#7582)', () 
     const codex = deferred();
     f.install.mockImplementation(() => codex.promise);
     function BackAndForth() {
-      const queue = useFirstRunInstaller();
-      return <><button data-k="a" onClick={() => queue(['codex'])}>Continue</button><button data-k="b" onClick={() => queue(['codex', 'claude'])}>Continue again</button></>;
+      return <><button data-k="a" onClick={() => installAgents(['codex'])}>Continue</button><button data-k="b" onClick={() => installAgents(['codex', 'claude'])}>Continue again</button></>;
     }
-    await act(async () => root.render(<><NoticeHost /><FirstRunInstallProvider><BackAndForth /></FirstRunInstallProvider></>));
+    await act(async () => root.render(<><NoticeHost /><AgentInstallHost /><BackAndForth /></>));
     await act(async () => host.querySelector<HTMLButtonElement>('[data-k="a"]')!.click());
     await act(async () => host.querySelector<HTMLButtonElement>('[data-k="b"]')!.click());
     expect(f.install.mock.calls.map(([x]) => x.id)).toEqual(['codex', 'claude']);
@@ -88,8 +87,22 @@ describe('managed installations survive leaving the selection step (#7582)', () 
   });
 });
 
+describe('the product is another React root than the install host (embedded.tsx)', () => {
+  it('installs an agent asked for from that root', async () => {
+    f.install.mockReturnValue(new Promise(() => {}));
+    await act(async () => root.render(<><NoticeHost /><AgentInstallHost /></>));
+    const product = document.createElement('div'); document.body.append(product);
+    const productRoot = createRoot(product);
+    await act(async () => productRoot.render(<Flow />));
+    await act(async () => product.querySelector('button')!.click());
+    expect(f.install.mock.calls.map(([x]) => x.id)).toEqual(['codex', 'claude']);
+    expect(host.querySelector('[data-testid="first-run-install-notification"]')).not.toBeNull();
+    await act(async () => productRoot.unmount()); product.remove();
+  });
+});
+
 describe('the record of wanted agents decides what is installed', () => {
-  const mount = (children: React.ReactNode = null) => act(async () => root.render(<><NoticeHost /><FirstRunInstallProvider>{children}</FirstRunInstallProvider></>));
+  const mount = (children: React.ReactNode = null) => act(async () => root.render(<><NoticeHost /><AgentInstallHost />{children}</>));
   it('installs what is still wanted when the app opens again, with nothing pressed', async () => {
     f.install.mockReturnValue(new Promise(() => {}));
     await mount(<Flow />);
@@ -118,10 +131,10 @@ describe('the record of wanted agents decides what is installed', () => {
 describe('first run uses a copy already on this computer when it is new enough', () => {
   const copy = (reading: string, version: string | null, supported: boolean | null) => ({ id: 'codex', reading, version, versionSupported: supported,
     used: { kind: 'auto' }, installations: [] });
-  function One() { const queue = useFirstRunInstaller(); return <button onClick={() => queue(['codex'])}>Continue</button>; }
+  function One() { return <button onClick={() => installAgents(['codex'])}>Continue</button>; }
   it('does not install when session start would accept the local copy', async () => {
     f.list.mockResolvedValue([copy('installed', '0.160.0', true)]);
-    await act(async () => root.render(<><NoticeHost /><FirstRunInstallProvider><One /></FirstRunInstallProvider></>));
+    await act(async () => root.render(<><NoticeHost /><AgentInstallHost /><One /></>));
     await act(async () => host.querySelector('button')!.click());
     expect(f.probe).toHaveBeenCalledWith('codex');
     expect(f.install).not.toHaveBeenCalled();
@@ -137,7 +150,7 @@ describe('first run uses a copy already on this computer when it is new enough',
   ] as const)('installs its own copy without asking when the local one is %s, and says why', async (_label, statuses, reason) => {
     f.install.mockReturnValue(new Promise(() => {}));
     f.list.mockResolvedValue(statuses);
-    await act(async () => root.render(<><NoticeHost /><FirstRunInstallProvider><One /></FirstRunInstallProvider></>));
+    await act(async () => root.render(<><NoticeHost /><AgentInstallHost /><One /></>));
     await act(async () => host.querySelector('button')!.click());
     expect(f.install.mock.calls.map(([x]) => x)).toEqual([{ id: 'codex', method: 'mise' }]);
     expect(host.querySelector('[data-testid="install-progress-heading"]')?.textContent).toBe(reason);

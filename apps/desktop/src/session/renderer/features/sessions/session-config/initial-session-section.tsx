@@ -106,7 +106,7 @@ import { agentsMetadata, harnessModelCatalog } from '@renderer/lib/stores/agent-
 import { useTranslation } from 'react-i18next';
 import { openAgentAppDetail } from '@renderer/features/apps/agent-app-detail-navigation';
 import { managedInstallOption } from '@renderer/features/settings/agents-page/agent-source-actions';
-import { useFirstRunInstaller } from '@/components/firstRun/first-run-install-context';
+import { installAgents } from '@/components/firstRun/agent-installer';
 import { messageForUser } from '@/lib/userFacingError';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { Field } from '@renderer/lib/ui/field';
@@ -2360,7 +2360,6 @@ export function InitialSessionField({
     composerSelectedOptionId(state)
   );
   const agentOptions = useInitialSessionAgentOptions(agents, state, remoteCreateForActions, translate);
-  const installAgents = useFirstRunInstaller();
   const installingAgents = useInstallingAgents();
   // Install starts here, under first run's card; the pick is kept, so the agent is the one in use once it is ready. One
   // Gugu cannot install on this system opens its page, which says how.

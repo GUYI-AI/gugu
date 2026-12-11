@@ -12,7 +12,7 @@ vi.mock('@renderer/features/settings/use-app-settings-key', () => ({
   useAppSettingsKey: () => ({ updateAsync: f.save, isSaving: false, settings: { state: 'value', value: { value: {}, defaults: {}, overrides: {} }, stale: false, error: null } }),
 }));
 vi.mock('@renderer/lib/components/app-icon', () => ({ AppIcon: () => null }));
-vi.mock('@/components/firstRun/first-run-install-context', () => ({ useFirstRunInstaller: () => f.queue }));
+vi.mock('@/components/firstRun/agent-installer', () => ({ installAgents: f.queue }));
 vi.mock('@/lib/firstRun', () => ({ writeFirstRunHarness: f.remember }));
 vi.mock('@renderer/lib/stores/use-agents', () => ({
   useAgents: () => ({ state: 'value', value: ['codex', 'claude', 'qwen', 'a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => ({ id })), stale: false, error: null }),

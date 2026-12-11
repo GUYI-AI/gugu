@@ -16,8 +16,8 @@ const io = vi.hoisted(() => ({
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
 vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ enrollSampleProject: io.enrollSampleProject, useSampleProjectWaiting: () => false }))
 vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: { updateNickname: vi.fn(async () => ({ success: true })), updateAvatar: vi.fn() } }))
-vi.mock('../../../../apps/desktop/src/components/firstRun/FirstRunInstallProvider', () => ({
-  FirstRunInstallProvider: ({ children }: { children: import('react').ReactNode }) => children,
+vi.mock('../../../../apps/desktop/src/components/firstRun/AgentInstallHost', () => ({
+  AgentInstallHost: () => null,
 }))
 
 const user = { id: 'u1', email: 'neo@example.com', nickname: 'neo' }

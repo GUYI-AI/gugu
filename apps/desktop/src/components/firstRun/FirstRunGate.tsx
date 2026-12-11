@@ -30,7 +30,7 @@ import { FirstRunTerminal } from './FirstRunTerminal'
 import { FirstRunFrame } from './FirstRunFrame'
 import { readStoredThemePackSlots } from '@renderer/lib/theme/theme-pack-store'
 import { writeThemePreference } from '@renderer/lib/theme/host-theme'
-import { FirstRunInstallProvider } from './FirstRunInstallProvider'
+import { AgentInstallHost } from './AgentInstallHost'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { enrollSampleProject } from '../../lib/sampleProject'
 
@@ -185,9 +185,7 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
     </PhoneAgentSetupGate>
   ) : wizard()
 
-  return platform.kind === 'electron'
-    ? <FirstRunInstallProvider showNotification={state.kind === 'done'}>{content}</FirstRunInstallProvider>
-    : content
+  return <>{content}{platform.kind === 'electron' && <AgentInstallHost showNotification={state.kind === 'done'} />}</>
 }
 
 function FirstRunProfile({ user, initial, onDone }: { user: AuthUser; initial: Occupation | null; onDone: () => void | Promise<void> }) {
