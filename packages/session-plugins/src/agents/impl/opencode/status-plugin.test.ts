@@ -75,6 +75,7 @@ describe('OpenCode status plugin', () => {
     expect(edges(hooks)).toEqual(['session', 'start', 'stop']);
   });
 
+  // `fetch` itself gives up only after five minutes.
   it('an event the host never answers does not hold up the ones after it', async () => {
     const received: string[] = [];
     const server = createServer((request, response) => {
@@ -92,7 +93,7 @@ describe('OpenCode status plugin', () => {
       server.closeAllConnections();
       server.close();
     }
-  });
+  }, 10_000);
 
   it('an interrupted turn stops as cancelled on both', async () => {
     const v1 = await runV1([
