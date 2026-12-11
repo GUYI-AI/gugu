@@ -128,6 +128,8 @@ it('holds a steer that was still awaiting admission at Stop and sends it only wh
   expect(s.life.status('s').kind).toBe('ready');
   expect(s.waiting()).toMatchObject([{ text: 'steer', state: 'queued', held: true }]);
   expect(s.waiting()[0]).not.toHaveProperty('inserted');
+  expect(lifeStore.pending('s').inserted).toEqual([]);
+  expect(lifeStore.unaccepted('s')[0]?.message.delivery?.sentNow).toBeUndefined();
   expect(s.sent).toEqual(['steer (mid-turn)']);
   expect(s.life.reviseQueued('s', { kind: 'insert', messageId: 'steer' })).toBe(true);
   await s.life.quiescent('s');
@@ -145,11 +147,17 @@ it('a refused compact steer becomes ordinary waiting and dispatches once the sam
     expect(s.life.read('s').kind).toBe('ready');
     expect(s.waiting()).toMatchObject([{ text, state: 'queued', waits: true }]);
     expect(s.waiting()[0]).not.toHaveProperty('inserted');
+    expect(lifeStore.pending('s').inserted).toEqual([]);
+    expect(lifeStore.unaccepted('s')[0]?.message.delivery?.sentNow).toBeUndefined();
     await s.send('next');
     expect(s.sent).toEqual([text + ' (mid-turn)']);
     await s.idle();
     expect(s.sent).toEqual([text + ' (mid-turn)', text]);
     expect(s.waiting()).toMatchObject([{ text: 'next', state: 'queued' }]);
+    await s.idle();
+    await s.idle();
+    expect(s.sent).toEqual([text + ' (mid-turn)', text, 'next']);
+    expect(s.waiting()).toEqual([]);
   } finally { await s.life.signOut(); }
 });
 
