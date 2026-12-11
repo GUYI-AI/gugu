@@ -132,7 +132,7 @@ describe('computer tabs on this computer', () => {
   it('offers people the own web page worked last to watch, never a group’s, until it is given back', async () => {
     const web = (scope: string, scopeId: string, tabId: string) => ({ scope, scopeId, kind: 'browser', title: tabId, tabId, browserId: tabId })
     f.read.mockResolvedValue([web('session', 'mine', 'one'), web('session', 'mine', 'two'), web('chat', 'group', 'three')])
-    const pages = Object.fromEntries(['one', 'two', 'three'].map((id, at) => [id, { ...page(300 + at), getURL: () => 'https://shop.example/' }]))
+    const pages = Object.fromEntries(['one', 'two', 'three'].map((id, at) => [id, { ...page(300 + at), getURL: (): string => 'https://shop.example/' }]))
     f.browser.mockImplementation((id: string) => pages[id])
     vi.mocked(acquireBrowserPage).mockReturnValue({ ready: Promise.resolve(), setActive: vi.fn(), dispose: vi.fn(), capture: vi.fn() } as never)
     const changed = vi.fn(), off = observeLiveWindowSources('mine', changed)
