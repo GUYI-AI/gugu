@@ -40,7 +40,9 @@ export type DepartmentCommand =
     reassign: { member_unit_id: string | null; agent_unit_id: string | null; child_parent_id: string | null } } }
 type Envelope = { team_id: string; organization_revision: number }
 type Pagination = { page: number; page_size: number; total_count: number; has_next: boolean }
-export type RosterPage = Envelope & Pagination & { tab: RosterTab; tab_counts: { active: number; pending?: number; disabled?: number }; rows: RosterSeat[] }
+export type RosterPage = Envelope & Pagination & { tab: RosterTab; tab_counts: { active: number; pending?: number; disabled?: number }; rows: RosterSeat[]
+  /** In a `directOnly` read: the agents the viewer can see of everyone there, not only of this page. */
+  direct_agent_count?: number }
 export type DepartmentTree = Envelope & { nodes: Department[]; total: DepartmentCounts; unassigned: DepartmentCounts; settings: DepartmentSettings }
 export type BirthGroup = { kind: 'group'; id: string; name: string; counts: AgentCounts } | { kind: 'restricted'; group_count: number; counts: AgentCounts } | { kind: 'private'; counts: AgentCounts }
 /** `rows` pages over named groups; private chats and (own view only) hidden groups come whole beside every page. */
@@ -163,7 +165,8 @@ export function createTeamOrgApi(rpc: TeamOrgRpc = async () => { throw new TeamA
       const rows = read.list(row.rows, 'rows').map(value => rosterSeat(value, tab, viewer, directOnly))
       const meta = pagination(row, page, pageSize, rows)
       if (new Set(rows.map(seat => seat.id)).size !== rows.length || meta.total_count > tab_counts[tab]!) throw new TeamResponseError('roster rows')
-      return { ...envelope(row), ...meta, tab, tab_counts, rows }
+      return { ...envelope(row), ...meta, tab, tab_counts, rows,
+        ...(directOnly ? { direct_agent_count: count(row.direct_agent_count, 'direct_agent_count') } : {}) }
     },
     async departments(signal?: AbortSignal): Promise<DepartmentTree> {
       const row = read.object(await rpc('team_org_tree', {}, signal), 'organization tree')

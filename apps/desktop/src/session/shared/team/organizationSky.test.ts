@@ -6,7 +6,7 @@ const agents = { agent_count: 10, working: 1, waiting: 0, idle: 9 }
 const counts = (member_count: number): DepartmentCounts => ({ member_count, agents })
 const unit = (id: string, parent_id: string | null, member_count: number): Department => ({ id, parent_id, name: id, has_children: false, member_count, agents, leader: null })
 const seat = (id: string) => ({ id, name: id, agents }) as unknown as ActiveSeat
-const people = (total: number) => ({ total, rows: Array.from({ length: Math.min(8, total) }, (_, index) => seat(`p${index}`)) })
+const people = (total: number) => ({ agents: 0, total, rows: Array.from({ length: Math.min(8, total) }, (_, index) => seat(`p${index}`)) })
 const desktop = { width: 932, height: 660, phone: false }, phone = { width: 390, height: 576, phone: true }
 
 const box = (word: SkyWord, line: number) => {

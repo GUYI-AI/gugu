@@ -12,6 +12,8 @@ import { TeamApiError } from '@/session/shared/team/errors'
 import type { TeamApi, TeamRole, TeamDirectoryUsageMember } from '@/session/shared/team/types'
 import { mockTeamApi, teamUser, teamApiDouble } from '../../../../../../../tests/fixtures/teamEdition'
 import type { ActiveSeat, PendingSeat, RosterQuery, RosterPage } from '@/session/shared/team/organization'
+const notify = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/notices', async original => ({ ...await original<object>(), notify }))
 vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble)
 import { queryClient } from '@/lib/replica'
 import { createReactHarness, deferred, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
@@ -222,14 +224,14 @@ it('sends the same department and role filters with the exact all-matching count
   await userEvent.click(page.getByRole('checkbox', { name: '超管', exact: true }))
   await userEvent.keyboard('{Escape}')
   await until('the filtered page resolves', () => rows().length === 10)
-  await userEvent.click(page.getByRole('checkbox', { name: '选择本页成员' }))
+  // One person is enough to be offered everyone the filters match.
+  await userEvent.click(page.getByRole('checkbox', { name: '选择成员 0', exact: true }))
   await click('选中筛出来的全部 22 人')
   await click('调部门')
   await userEvent.click(page.getByRole('button', { name: /^设计组/ }))
-  await expect.element(page.getByRole('dialog', { name: '把 22 人移到设计组？' }).getByText('其中 4 人还在别的部门，会一起退出。')).toBeVisible()
-  expect(assignMembers).not.toHaveBeenCalled()
-  await click('移过去')
-  await until('the exact selection is changed atomically', () => assignMembers.mock.calls.length === 1)
+  await until('the notice says what happened', () => notify.mock.calls.length === 1)
+  expect(notify).toHaveBeenCalledWith({ title: '22 人移到了设计组，其中 4 人同时退出了别的部门', tier: 'success' })
+  expect(assignMembers).toHaveBeenCalledOnce()
   expect(assignMembers.mock.calls[0][0]).toEqual({
     action: 'move', unit_id: 'unit-design', filter: { unit_ids: ['unit-dev'], roles: ['superadmin'] }, expected_count: 22,
   })

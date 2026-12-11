@@ -81,7 +81,7 @@ export function mockTeamApi(role: TeamRole = 'member', overrides: Partial<TeamAp
         ...person, state: 'disabled', avatar: null, handoff: { availability: 'unavailable' },
       }))
       return { ...org(), rows: all.slice((page - 1) * pageSize, page * pageSize), page, page_size: pageSize, total_count: all.length,
-        has_next: page * pageSize < all.length, tab, tab_counts: { active: allActive.length, ...(role === 'member' ? {} : { pending: pending.length, disabled: disabled.length }) } }
+        has_next: page * pageSize < all.length, tab, ...(directOnly ? { direct_agent_count: all.length * agent_counts.agent_count } : {}), tab_counts: { active: allActive.length, ...(role === 'member' ? {} : { pending: pending.length, disabled: disabled.length }) } }
     },
     assignMembers: async (request, revision) => {
       if (role === 'member') throw new TeamApiError('not_authorized')

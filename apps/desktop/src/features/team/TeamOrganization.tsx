@@ -7,8 +7,8 @@ import { SearchField } from '@/components/ui/SearchField'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { Folder } from '@/lib/icons'
 import { refreshTag, useReplica, useReplicas, valueOf } from '@/lib/replica'
-import { ancestorKeys, DEPARTMENT_CARDS, organizationCards, ROOT_KEY, UNASSIGNED_KEY, type DirectPeople } from '../../session/shared/team/organizationTree'
-import type { ActiveSeat, DepartmentTree, RosterFilter } from '../../session/shared/team/organization'
+import { ancestorKeys, DEPARTMENT_CARDS, directPeople, organizationCards, ROOT_KEY, UNASSIGNED_KEY, type DirectPeople } from '../../session/shared/team/organizationTree'
+import type { DepartmentTree, RosterFilter } from '../../session/shared/team/organization'
 import type { CurrentTeamContext } from '../../session/shared/team/types'
 import { useTeamSession } from './context'
 import { TEAM, teamAgentSearch, teamDepartments, teamRosterPage, teamSeatUsage } from './replicas'
@@ -55,7 +55,7 @@ function useDirectPeople(context: CurrentTeamContext, tree: DepartmentTree, open
   const people = new Map<string, DirectPeople>()
   readings.forEach((reading, index) => {
     const page = valueOf(reading)
-    if (page) people.set(keys[index], { rows: page.rows.filter((row): row is ActiveSeat => row.state === 'active'), total: page.total_count })
+    if (page) people.set(keys[index], directPeople(page))
   })
   return { people, failed: readings.find(reading => reading.state === 'error') }
 }

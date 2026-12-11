@@ -186,8 +186,8 @@ function RosterToolbar({ view, query, filter, changeTab, changeSearch, changeFil
 
 type RosterSurfaceProps = { view: RosterReads; selection: RosterSelection; dialogs: RosterDialogState }
 
-function filteredSelectionOffer({ canSelect, data, liveFilter }: RosterReads, { all, pageSelected, selected }: RosterSelection): AllFiltered | undefined {
-  if (!canSelect || all || !pageSelected || !data || data.total_count <= selected.size) return
+function filteredSelectionOffer({ canSelect, data, liveFilter }: RosterReads, { all, selected }: RosterSelection): AllFiltered | undefined {
+  if (!canSelect || all || !data || data.total_count <= selected.size) return
   return { filter: liveFilter, expected_count: data.total_count }
 }
 
@@ -334,7 +334,7 @@ function RosterActiveCells({ active, view, amount, showUsage }: {
   const { t } = useTranslation('team'), { nodes, usageReading } = view
   return <>
     <td className="gg-team-dept-column"><MemberDepartmentSummary member={active} nodes={nodes} /></td>
-    <td className="gg-team-role-column"><span className="gg-team-role" data-role={active.role} title={teamRoleLabel(active.role, t)}>{teamRoleLabel(active.role, t)}</span></td>
+    <td className="gg-team-role-column"><span className={active.role === 'member' ? 'gg-team-role-plain' : 'gg-team-role'} data-role={active.role} title={teamRoleLabel(active.role, t)}>{teamRoleLabel(active.role, t)}</span></td>
     <td className="gg-team-agent-column"><MemberAgentCount agents={active.agents} /></td>
     {showUsage && <td className="gg-team-usage-column">{amount ? <MemberUsage panel member={{ ...amount, name: active.name }} />
       : usageReading.state === 'unknown' ? <Unknown className="h-4 w-16" /> : '—'}</td>}

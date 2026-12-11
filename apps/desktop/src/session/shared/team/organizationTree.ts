@@ -1,4 +1,4 @@
-import type { ActiveSeat, Department, DepartmentCounts, DepartmentTree } from './organization'
+import type { ActiveSeat, Department, DepartmentCounts, DepartmentTree, RosterPage } from './organization'
 
 /** A department shows at most this many cards; the rest of its people are one card that opens their list. */
 export const DEPARTMENT_CARDS = 8
@@ -8,13 +8,15 @@ type Card = { key: string; parent: string | null; depth: number }
 export type BranchCard = Card & { kind: 'root' | 'department' | 'unassigned'; name: string; department: Department | null
   counts: DepartmentCounts; open: boolean; /** How many cards it holds; undefined until its people are read. */ children?: number }
 export type PersonCard = Card & { kind: 'person'; seat: ActiveSeat; unitId: string | null; agents: ActiveSeat['agents'] }
-export type MoreCard = Card & { kind: 'more'; unitId: string | null; count: number }
+export type MoreCard = Card & { kind: 'more'; unitId: string | null; count: number; /** Those people's agents, as far as the viewer can see them. */ agents: number }
 /** A department being named, before it exists. */
 export type DraftCard = Card & { kind: 'draft' }
 export type PendingCard = Card & { kind: 'pending' }
 export type OrganizationCard = BranchCard | PersonCard | MoreCard | DraftCard | PendingCard
-/** The first people placed directly in one department (or in none), and how many there are. */
-export type DirectPeople = { rows: ActiveSeat[]; total: number }
+/** The first people placed directly in one department (or in none), how many there are, and how many agents they all have. */
+export type DirectPeople = { rows: ActiveSeat[]; total: number; agents: number }
+export const directPeople = (page: RosterPage): DirectPeople => ({ rows: page.rows.filter((row): row is ActiveSeat => row.state === 'active'),
+  total: page.total_count, agents: page.direct_agent_count! })
 
 export const isBranch = (card: OrganizationCard): card is BranchCard => card.kind === 'root' || card.kind === 'department' || card.kind === 'unassigned'
 
@@ -25,13 +27,14 @@ function shownPeople(total: number, departments: number) {
 }
 
 /** The people working directly in one department, after its subdepartments have taken their cards. */
-function peopleCards(inner: { parent: string; depth: number }, unitId: string | null, { rows, total }: DirectPeople, departments: number): OrganizationCard[] {
+function peopleCards(inner: { parent: string; depth: number }, unitId: string | null, { rows, total, agents }: DirectPeople, departments: number): OrganizationCard[] {
   const { room } = shownPeople(total, departments)
-  const cards: OrganizationCard[] = rows.slice(0, room).map(seat => (
+  const cards = rows.slice(0, room).map((seat): PersonCard => (
     { ...inner, kind: 'person', key: `${inner.parent}/${seat.id}`, seat, unitId, agents: seat.department_agents ?? seat.agents }))
   const count = total - cards.length
-  if (count > 0) cards.push({ ...inner, kind: 'more', key: `${inner.parent}/more`, unitId, count })
-  return cards
+  if (count <= 0) return cards
+  const drawn = cards.reduce((sum, card) => sum + (typeof card.agents === 'string' ? 0 : card.agents.agent_count), 0)
+  return [...cards, { ...inner, kind: 'more', key: `${inner.parent}/more`, unitId, count, agents: agents - drawn }]
 }
 
 /** The organization as cards in reading order, each after its parent: departments first, then whoever is working there. */
@@ -48,7 +51,7 @@ export function organizationCards({ tree, team, open, people, draftUnder }: {
   function branch(card: Omit<BranchCard, 'open' | 'children'>) {
     const { key, depth } = card, inner = { parent: key, depth: depth + 1 }
     const departments = below.get(key) ?? [], loose = card.kind === 'root' && tree.unassigned.member_count > 0
-    const direct: DirectPeople | undefined = card.kind === 'root' ? { rows: [], total: 0 } : people.get(key)
+    const direct: DirectPeople | undefined = card.kind === 'root' ? { rows: [], total: 0, agents: 0 } : people.get(key)
     // Everyone in a department without departments is in it directly, so that count needs no read of its own.
     const total = direct?.total ?? (departments.length ? undefined : card.counts.member_count)
     const children = total === undefined ? undefined : departments.length + Number(loose) + shownPeople(total, departments.length).cards

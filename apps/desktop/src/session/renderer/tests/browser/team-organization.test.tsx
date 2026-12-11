@@ -118,6 +118,27 @@ it('sets and clears a leader from the people in the department', async () => {
     { action: 'department.set_leader', payload: { unit_id: 'unit-dev', leader_member_id: null } }])
 })
 
+it('scrolls through everyone a department can be led by, reading on as the end comes near', async () => {
+  const base = spied(), one = (await base.roster({ tab: 'active', filter: {}, page: 1, pageSize: 1, viewer: 'superadmin' })).rows[0]
+  const roster = vi.fn<TeamApi['roster']>(async input => {
+    const data = await base.roster(input)
+    if (input.directOnly || input.pageSize !== 50) return data
+    const start = (input.page - 1) * 50, size = Math.min(50, 120 - start)
+    return { ...data, rows: Array.from({ length: size }, (_, index) => ({ ...one, id: `lead-${start + index}`, name: `候选 ${start + index}`, unit_ids: ['unit-dev'] }) as typeof one),
+      page: input.page, total_count: 120, has_next: start + size < 120 }
+  })
+  await mountTree({ ...base, roster })
+  await menu('研发部', '设负责人')
+  await expect.element(page.getByRole('button', { name: /^候选 0/ })).toBeVisible()
+  expect(document.querySelector('.gg-team-leader-picker .gg-team-pagination')).toBeNull()
+  const list = document.querySelector('.gg-team-leader-picker .gg-team-filter-options')!, found = () => list.querySelectorAll('button').length
+  expect([found(), list.clientHeight]).toEqual([51, 350])
+  for (const total of [101, 121]) { list.scrollTop = list.scrollHeight; await until(`${total} rows are listed`, () => found() === total) }
+  await userEvent.click(page.getByRole('button', { name: /^候选 119/ }))
+  await until('the last one is chosen', () => base.changeDepartment.mock.calls.length === 1)
+  expect(base.changeDepartment.mock.calls[0][0]).toEqual({ action: 'department.set_leader', payload: { unit_id: 'unit-dev', leader_member_id: 'lead-119' } })
+})
+
 it('closes only the leader picker on Escape, not the panel behind it', async () => {
   const onClose = vi.fn()
   await mountTree(spied(), <TeamPanel onClose={onClose} />)
@@ -199,11 +220,12 @@ it('shows eight cards and opens the list of the rest in the roster, filtered to 
   const roster = vi.fn<TeamApi['roster']>(async input => {
     const data = await base.roster(input)
     if (!input.directOnly || input.filter.unit_ids?.[0] !== 'unit-design') return data
-    return { ...data, rows: Array.from({ length: 8 }, (_, index) => ({ ...one, id: `many-${index}`, name: `设计师 ${index}`, unit_ids: ['unit-design'] }) as typeof one), total_count: 1500, has_next: true }
+    return { ...data, rows: Array.from({ length: 8 }, (_, index) => ({ ...one, id: `many-${index}`, name: `设计师 ${index}`, unit_ids: ['unit-design'] }) as typeof one), total_count: 1500, has_next: true, direct_agent_count: 12_021 }
   })
   await mountTree({ ...base, roster })
   await userEvent.click(card('设计组'))
   await expect.element(page.getByText('还有 1,493 人')).toBeVisible()
+  await expect.element(page.getByText('1.2 万个智能体，点开看名单')).toBeVisible()
   expect(names().filter(name => name?.startsWith('设计师'))).toHaveLength(7)
   await settled()
   await userEvent.click(page.getByText('还有 1,493 人'))

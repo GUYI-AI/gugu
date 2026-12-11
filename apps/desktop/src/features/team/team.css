@@ -261,6 +261,7 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-roster .gg-team-person > div:last-child { min-width: 0; }
 .gg-team-roster .gg-team-person strong small { font-weight: var(--font-weight-regular); color: var(--text-secondary); }
 .gg-team-roster .gg-team-role { max-width: 100%; display: inline-block; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; border-radius: 4px; }
+.gg-team-role-plain { color: var(--team-secondary); }
 .gg-team-role[data-role=superadmin] { background: var(--primary); color: var(--primary-fg); }
 .gg-team-roster .gg-team-member-usage { justify-content: flex-start; }
 .gg-team-roster .gg-team-member-usage > span { text-align: left; }
@@ -427,7 +428,8 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-card { position: absolute; display: flex; width: 192px; height: 61px; padding: 8px 11px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--card); color: var(--fg);
   cursor: pointer; transition: transform var(--dur-slow) var(--ease), border-color var(--dur-med), box-shadow var(--dur-med); }
 .gg-team-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-lift); }
-.gg-team-card:is([data-selected], [data-drop]) { border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg); }
+.gg-team-card[data-selected] { border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg); }
+.gg-team-card[data-drop] { border-color: var(--fg); box-shadow: 0 0 0 2px var(--fg); }
 .gg-team-card[data-dragging] { opacity: .35; }
 .gg-team-card-ghost { z-index: 2; opacity: .92; pointer-events: none; transition: none; box-shadow: var(--shadow-lift); }
 .gg-team-card:is([data-kind=root], [data-kind=department], [data-kind=unassigned], [data-kind=draft]) { flex-direction: column; }
@@ -483,8 +485,9 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-organization-results > button > span:last-child { flex: none; margin-inline-start: auto; color: var(--team-secondary); font-size: var(--font-caption); }
 .gg-team-organization-results i { margin-inline-end: 5px; vertical-align: 1px; }
 .gg-team-organization-results .gg-team-mail-icon, .gg-team-organization-row .gg-team-mail-icon { width: 24px; height: 24px; }
-.gg-team-leader-picker { width: 320px; }
-.gg-team-leader-picker .gg-team-filter-choice { flex: none; gap: 8px; min-height: 34px; }
+.gg-team-leader-picker { width: 368px; --team-leader-rows: 10; }
+.gg-team-leader-picker .gg-team-filter-options { max-height: calc(var(--team-leader-rows) * 35px); }
+.gg-team-leader-picker .gg-team-filter-choice { flex: none; gap: 8px; height: 35px; }
 .gg-team-leader-picker .gg-team-filter-choice > svg { color: var(--team-blue); }
 .gg-team-leader-picker .gg-team-filter-choice > span:first-child { flex: 1; text-align: start; }
 .gg-team-read-failed .gg-team-state { min-height: 48px; flex-direction: row; }
@@ -510,6 +513,7 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-organization-row .gg-team-agent-meter { width: 72px; flex: none; }
 .gg-team-organization-row[data-kind=person] > button > :last-child { margin-inline-start: auto; flex: none; }
 .gg-team-organization-row[data-kind=person] .gg-team-agent-meter { width: 56px; }
+.gg-team-organization-row[data-kind=more] small { color: var(--team-secondary); font-size: var(--font-caption); }
 .gg-team-organization-row[data-kind=more] > button > svg { margin-inline-start: auto; color: var(--team-secondary); }
 .gg-team-phone-actions { display: flex; flex-direction: column; }
 .gg-team-phone-actions > button { min-height: 46px; justify-content: flex-start; padding-inline: 16px; }

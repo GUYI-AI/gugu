@@ -24,13 +24,13 @@ export function BranchName({ card }: { card: BranchCard }) {
 
 export function useBranchSize() {
   const { t, i18n } = useTranslation('team')
-  const agents = (counts: DepartmentCounts) => {
-    const count = counts.agents.agent_count, rounded = count >= 10_000
+  const agents = (count: number) => {
+    const rounded = count >= 10_000
     // Departments are compared by size, so past ten thousand the magnitude is the figure: 「17 万个智能体」, 170K agents.
     const number = new Intl.NumberFormat(i18n.resolvedLanguage, rounded ? { notation: 'compact' } : {}).format(count).replace(/(?=[万亿]$)/, ' ')
     return t(rounded ? 'agentCountRounded' : 'agentCount', { number })
   }
-  return { agents, both: (counts: DepartmentCounts) => `${t('departmentPeople', { count: counts.member_count })}${t('listSeparator')}${agents(counts)}` }
+  return { agents, both: (counts: DepartmentCounts) => `${t('departmentPeople', { count: counts.member_count })}${t('listSeparator')}${agents(counts.agents.agent_count)}` }
 }
 
 export function BranchSize({ card }: { card: BranchCard }) {

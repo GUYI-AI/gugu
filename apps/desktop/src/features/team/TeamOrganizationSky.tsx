@@ -5,7 +5,7 @@ import { stopAnimationsOffscreen } from '@gugu/session-shared/animation-visibili
 import { Avatar } from '@/components/Avatar'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { useReplica, useReplicas, valueOf } from '@/lib/replica'
-import { DEPARTMENT_CARDS, ROOT_KEY, UNASSIGNED_KEY, type DirectPeople } from '../../session/shared/team/organizationTree'
+import { DEPARTMENT_CARDS, directPeople, ROOT_KEY, UNASSIGNED_KEY, type DirectPeople } from '../../session/shared/team/organizationTree'
 import { skyBranches, skyDepartment, skyOverview, skyRows, type SkyBranch, type SkyDepartment, type SkySector, type SkySize, type SkyStar, type SkyWord } from '../../session/shared/team/organizationSky'
 import type { ActiveSeat, AgentPreview, RosterQuery } from '../../session/shared/team/organization'
 import { teamMemberAgents, teamRosterPage } from './replicas'
@@ -79,7 +79,7 @@ function Overview({ sky, context, tree, phone, onOpen }: { sky: ReturnType<typeo
   return <>
     <svg className="gg-team-sky-lines" aria-hidden="true">{sky.sectors.map(sector => <Sector key={sector.branch.key} sector={sector} hot={hot === sector.branch.key} onHot={setHot} onOpen={onOpen} />)}</svg>
     <div className="gg-team-sky-center" style={vars({ '--x': sky.center.x, '--y': sky.center.y })} aria-label={context.team_name}>
-      <span>{t('departmentPeople', { count: tree.total.member_count })}</span><span>{t('organizationInUse', { agents: size.agents(tree.total) })}</span><small>{t('organizationVisible')}</small>
+      <span>{t('departmentPeople', { count: tree.total.member_count })}</span><span>{t('organizationInUse', { agents: size.agents(tree.total.agents.agent_count) })}</span><small>{t('organizationVisible')}</small>
     </div>
     {sky.sectors.map(({ branch, word }) => word && <ButtonPrimitive key={branch.key} className="gg-team-sky-word" data-anchor={word.anchor} data-hot={hot === branch.key || undefined} style={placed(word)}
       onPointerEnter={() => setHot(branch.key)} onPointerLeave={() => setHot(null)} onClick={event => { event.stopPropagation(); onOpen(branch.key) }}>
@@ -130,9 +130,9 @@ function useDepartmentReads({ context }: Pick<OrganizationViewProps, 'context'>,
   const own = useReplica(teamRosterPage, branch?.direct ? [context.team_id, context.membership_revision, query(branch.key)] : null)
   const page = (reading: typeof own): DirectPeople | undefined => {
     const value = valueOf(reading)
-    return value && { rows: value.rows.filter((row): row is ActiveSeat => row.state === 'active'), total: value.total_count }
+    return value && directPeople(value)
   }
-  const direct = branch?.direct ? page(own) : { rows: [], total: 0 }
+  const direct = branch?.direct ? page(own) : { rows: [], total: 0, agents: 0 }
   const shown = branch ? skyRows(branch, direct?.total ?? branch.direct) : { departments: [], room: 0 }
   const inside = shown.departments.filter(child => child.direct)
   const beside = useReplicas(teamRosterPage, inside.map(child => [context.team_id, context.membership_revision, query(child.key)]))

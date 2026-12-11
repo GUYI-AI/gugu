@@ -14,7 +14,7 @@ import { TEAM } from './replicas'
 import { commandMember, seatTarget } from './seatLookup'
 import { DepartmentDeleteDialog, DepartmentLeaderPicker, DepartmentMenuItems, type DepartmentAction } from './TeamDepartmentCommands'
 import { TeamMemberCommandDialog, TeamMemberMenu, type TeamMemberCommand } from './TeamMembers'
-import { BranchName, BranchSize, OrganizationLegend, PersonAgents, PersonName, useBranchName, type OrganizationViewProps } from './TeamOrganizationCards'
+import { BranchName, BranchSize, OrganizationLegend, PersonAgents, PersonName, useBranchName, useBranchSize, type OrganizationViewProps } from './TeamOrganizationCards'
 import { AgentStatusBar } from './TeamRosterParts'
 
 type StageHandle = { /** Once that card is placed. */ center: (key: string) => void; at: (point: { clientX: number; clientY: number }) => { x: number; y: number } }
@@ -148,14 +148,14 @@ function useCardDrag({ context, tree, organization }: OrganizationViewProps, sta
 }
 
 function CardFace({ card }: { card: OrganizationCard }) {
-  const { t, i18n } = useTranslation('team')
+  const { t, i18n } = useTranslation('team'), size = useBranchSize()
   if (isBranch(card)) return <><BranchName card={card} /><BranchSize card={card} /><AgentStatusBar counts={card.counts.agents} />
     {card.children !== 0 && <span className="gg-team-card-toggle" aria-hidden="true">{card.open ? <ChevronLeft size={13} />
       : card.children === undefined ? <ChevronRight size={13} /> : new Intl.NumberFormat(i18n.resolvedLanguage).format(card.children)}</span>}</>
   if (card.kind === 'person') return <><Avatar name={card.seat.name} avatarUrl={card.seat.avatar} seed={card.seat.identity_id} isAgent={false} size="sm" />
     <div><PersonName seat={card.seat} /><PersonAgents agents={card.agents} /></div></>
   if (card.kind === 'more') return <><span className="gg-team-mail-icon"><Users size={16} /></span>
-    <div><strong>{t('organizationMore', { count: card.count })}</strong><span className="gg-team-branch-size">{t('organizationMoreHint')}</span></div></>
+    <div><strong>{t('organizationMore', { count: card.count })}</strong><span className="gg-team-branch-size">{t('organizationMoreHint', { agents: size.agents(card.agents) })}</span></div></>
   return <LoadingIndicator size="inline" ariaLabel={t('loading')} />
 }
 
