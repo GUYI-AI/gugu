@@ -317,7 +317,7 @@ describe('Tour V2: one real group and task, then recognition', () => {
     } finally { h.cleanup() }
   })
 
-  it.each(['yield', 'Escape'])('gives the real mention list precedence: %s', async (check) => {
+  it.each(['yield', 'Escape', 'select', 'send', 'compose'])('gives the real editor precedence: %s', async (check) => {
     groupUI(false)
     const guide = await mount(false, 'mention', GROUP)
     const composer = createReactHarness()
@@ -326,28 +326,45 @@ describe('Tour V2: one real group and task, then recognition', () => {
     Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => [] })
     Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: box(400, 600, 1, 17) })
     try {
-      await composer.render(<MessageProvider locale="en-US" translate={key => key}><ChatComposer onSubmit={vi.fn()} mentionProvider={{
+      const submit = vi.fn()
+      await composer.render(<MessageProvider locale="en-US" translate={key => key}><ChatComposer onSubmit={submit} mentionProvider={{
         isQueryActive: () => true,
         search: async () => [{ id: 'tour-agent', name: 'Tour Agent', label: 'Tour Agent', role: 'agent', kind: 'custom' }],
       }} /></MessageProvider>)
       const input = composer.container.querySelector<HTMLElement & { editor: import('../../../../packages/session-ui/node_modules/@tiptap/core').Editor }>('[contenteditable]')!
       await act(async () => {
         input.focus()
-        input.editor.view.dispatch(input.editor.state.tr.insertText('@'))
+        input.editor.view.dispatch(input.editor.state.tr.insertText(check === 'send' || check === 'compose' ? 'Hello' : '@'))
       })
       await frames()
+      const key = (name: string, isComposing = false) => act(async () => {
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, isComposing }))
+      })
+      if (check === 'send' || check === 'compose') {
+        await key('Enter', check === 'compose')
+        expect(card()?.dataset.testid).toBe('product-tour-step-mention')
+        if (check === 'send') expect(submit).toHaveBeenCalledOnce()
+        else expect(submit).not.toHaveBeenCalled()
+        return
+      }
       const list = document.querySelector('[data-slot="composer-menu"]')
       expect(list?.querySelector('[role="option"]')?.textContent).toContain('Tour Agent')
       if (check === 'yield') {
         expect(document.documentElement.hasAttribute('data-product-tour-yielding')).toBe(true)
         return
       }
-      const escape = () => act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
-      await escape()
+      if (check === 'select') {
+        await key('Enter')
+        expect(card()?.dataset.testid).toBe('product-tour-step-mention')
+        expect(input.querySelector('[data-mention-id="tour-agent"]')).not.toBeNull()
+        expect(submit).not.toHaveBeenCalled()
+        return
+      }
+      await key('Escape')
       expect(document.querySelector('[data-slot="composer-menu"]')).toBeNull()
       expect(guide.done).not.toHaveBeenCalled()
       expect(card()?.dataset.testid).toBe('product-tour-step-mention')
-      await escape()
+      await key('Escape')
       expect(guide.done).toHaveBeenCalledExactlyOnceWith('skipped')
     } finally {
       composer.cleanup()
