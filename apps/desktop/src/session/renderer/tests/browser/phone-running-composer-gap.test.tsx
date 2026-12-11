@@ -50,7 +50,7 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
     Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', background: 'var(--bg)' })
     const group = chat({ id: 'gap-group', kind: 'group', name: '真实群聊组件' })
     await renderWithAppProviders(harness, <LocalizationProvider><PhoneViewportShell mobile style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <ChatAreaPanel mobile />
+      <ChatAreaPanel mobile imPage />
     </PhoneViewportShell></LocalizationProvider>, { chat: {
       activeChat: group, activeChatId: group.id,
       messages: [message({ id: 'gap-last-message', chat_id: group.id, content: '同一条群聊消息，用于量运行状态、菜单和输入框的真实边界。' })],
@@ -133,7 +133,7 @@ it('updates the running marker while the signed room menu stays available during
   const draw = async (id: string, count: number) => {
     activity.count = count
     const group = chat({ id, kind: 'group', name: id })
-    await renderWithAppProviders(harness!, <LocalizationProvider><PhoneViewportShell mobile style={{ height: '100%', display: 'flex', flexDirection: 'column' }}><ChatAreaPanel mobile /></PhoneViewportShell></LocalizationProvider>, {
+    await renderWithAppProviders(harness!, <LocalizationProvider><PhoneViewportShell mobile style={{ height: '100%', display: 'flex', flexDirection: 'column' }}><ChatAreaPanel mobile imPage /></PhoneViewportShell></LocalizationProvider>, {
       chat: { activeChat: group, activeChatId: id, messages: [message({ id: `${id}-${count}`, chat_id: id, content: 'Activity changes without a reserved blank strip.' })] },
     })
     await until('the current room publishes its own running marker', () => {

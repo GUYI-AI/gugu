@@ -241,6 +241,7 @@ it.each(variants.filter(row => row.surface === 'agent'))('$surface/$theme: keeps
 
 it.each([
   { width: 347, theme: 'light' as const }, { width: 347, theme: 'dark' as const },
+  { width: 360, theme: 'dark' as const },
   { width: 390, theme: 'light' as const }, { width: 390, theme: 'dark' as const },
 ])('keeps the chat draft toolbar and editor identity through compact, stacked and expanded states at $width px', async ({ width, theme }) => {
   const { root } = await mount('im', theme, true)
@@ -304,12 +305,16 @@ it.each([
   expect(u.attach()).toBe(paperclip)
   expect(u.send()).not.toBeNull()
   expect(u.snapshot().height).toBe(48)
+  const independentActions = u.get('[data-slot="composer-phone-chat-tools"]')
+  expect([...independentActions.querySelectorAll('button')]).toEqual([u.mic, u.expression(), paperclip, u.send()])
+  for (const button of [paperclip, u.send()]) expect(button.getAttribute('aria-label')).toBeTruthy()
   expect(getComputedStyle(u.send()!.querySelector('svg path')!).strokeWidth).toBe('2.5px')
   expect(u.send()!.querySelector('svg path')!.getAttribute('d')).toBe('m5 12 7-7 7 7')
   await shot('one')
   await setText(u.editor, '第一行<br>第二行<br>第三行')
   const stacked = u.snapshot()
   expect(topicControl.getBoundingClientRect().height).toBe(44)
+  expect([...independentActions.querySelectorAll('button')]).toEqual([u.mic, u.expression(), paperclip, u.send()])
   expect(stacked.height).toBe(132)
   expect(stacked.width).toBeGreaterThan(compact.width)
   await shot('three')

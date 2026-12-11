@@ -83,6 +83,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const { theme } = useTheme()
   const mobile = useMobileShell()
   const signedPhoneGroup = mobile && props.signedPhoneGroup === true
+  const AttachmentIcon = signedPhoneGroup ? PhoneChatPaperclip : Paperclip
   const draft = useChatDraft(chatId)
   const annotationConversation = useMemo(() => chatId ? { kind: 'chat' as const, chatId } : undefined, [chatId])
   const annotationDraft = annotationConversation ? sessionAnnotations.forConversation(annotationConversation) : undefined
@@ -296,14 +297,14 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
           })} />}
           phoneChatActions={mobile ? {
             signedLayout: signedPhoneGroup,
-            expressions: <PhoneComposerExpressionButton open={expressionsOpen} disabled={!expressionsEnabled} inFlow
+            expressions: <PhoneComposerExpressionButton open={expressionsOpen} disabled={!expressionsEnabled} inFlow signedLayout={signedPhoneGroup}
               controls={phonePanelOpen ? phonePanelId : undefined} onClick={() => togglePhonePicker('expressions')} />,
             attachment: <ComposerToolbarButton title={t(attachOpen ? 'composerExpressions.keyboard' : 'composer.attach')}
               aria-label={t(attachOpen ? 'composerExpressions.keyboard' : 'composer.attach')}
               aria-controls={phonePanelOpen ? phonePanelId : undefined} aria-expanded={attachOpen}
               disabled={!expressionsEnabled} data-testid="chat-composer-attach-menu" data-phone-attachment=""
               data-phone-keyboard={attachOpen || undefined}
-              onClick={() => togglePhonePicker('attachments')}>{attachOpen ? <PhoneComposerKeyboardIcon /> : <PhoneChatPaperclip />}</ComposerToolbarButton>,
+              onClick={() => togglePhonePicker('attachments')}>{attachOpen ? <PhoneComposerKeyboardIcon signedLayout={signedPhoneGroup} /> : <AttachmentIcon />}</ComposerToolbarButton>,
           } : undefined}
           toolbarExtra={!mobile && <><ComposerAttachButton glyph={attachGlyph} actions={attachMenu} disabled={disabled} mobile={mobile} onPickFile={() => fileInputRef.current?.click()} />
               <Popover.Root open={expressionsOpen} onOpenChange={open => { if (open && expressionsEnabled) openPicker('expressions'); else closePicker() }}>

@@ -31,7 +31,7 @@ async function mount(width: number, theme: string, newChat = true) {
   const render = async (attachments: ComposerAttachment[]) => {
     await act(async () => root!.render(<MessageProvider locale="zh-CN" translate={translateSessionMessage}>
       <ChatComposer mobile editorApiRef={api} onSubmit={vi.fn()} attachments={attachments} onAttachmentsChange={change}
-        phoneChatActions={newChat ? { expressions: <span />, attachment: <span /> } : undefined} />
+        phoneChatActions={newChat ? { expressions: <span />, attachment: <span />, signedLayout: true } : undefined} />
     </MessageProvider>))
   }
   await render(photos())
