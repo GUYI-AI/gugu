@@ -516,7 +516,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
         const doc = plainTextDoc(text, mentionProviderRef.current?.resolve);
         const slice = Slice.maxOpen(view.state.schema.nodeFromJSON(doc).content);
         const { from, to } = view.state.selection;
-        const tr = view.state.tr.replaceSelection(slice).setMeta('paste', true).setMeta('uiEvent', 'paste');
+        const tr = view.state.tr.replaceSelection(slice).scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste');
         view.dispatch(readDraftLinks(tr, { from: tr.mapping.map(from, -1), to: tr.mapping.map(to, 1) }));
         return true;
       },

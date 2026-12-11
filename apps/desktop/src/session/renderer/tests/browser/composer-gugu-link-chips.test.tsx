@@ -132,16 +132,50 @@ describe('Gugu links in the real composer editor', () => {
     }
   })
 
-  it('trims a long pill to the text column on a 390 px viewport', async () => {
+  it('keeps the caret inside the phone composer after six pastes and their async completions', async () => {
+    await page.viewport(375, 680)
+    const lookup = Promise.withResolvers<DraftLinkName>()
+    const { editor, editable } = await mount(() => lookup.promise)
+    host!.style.setProperty('--text-scale', '1.25')
+    // Keep an existing draft in the editor so neither the raw nor the resolved rows fit the viewport.
+    editor.setText('Draft line 1\nDraft line 2\nDraft line 3\n')
+    const view = (editable as HTMLElement & { editor: { view: { state: { selection: { head: number } }; coordsAtPos: (pos: number) => { top: number; bottom: number } } } }).editor.view
+    let scroll = editable.parentElement!
+    while (getComputedStyle(scroll).overflowY !== 'auto') scroll = scroll.parentElement!
+    const caretVisible = () => {
+      const caret = view.coordsAtPos(view.state.selection.head)
+      const bounds = scroll.getBoundingClientRect()
+      return caret.top >= bounds.top + scroll.clientTop - 1
+        && caret.bottom <= bounds.top + scroll.clientTop + scroll.clientHeight + 1
+    }
+    for (let i = 0; i < 6; i++) paste(editable, file + '\n')
+    expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight)
+    expect(caretVisible()).toBe(true)
+    lookup.resolve({ name: 'Long file name '.repeat(45), mark: 'file' })
+    await until('all six links complete', () => pills(editable).length === 6)
+    expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight)
+    expect(caretVisible()).toBe(true)
+  })
+
+  it('reserves the same trailing space for long links and @ names', async () => {
     await page.viewport(390, 680)
-    const { editable } = await mount(async () => ({ name: 'Long-file-name-'.repeat(60), mark: 'file' }))
+    const { editor, editable } = await mount(async () => ({ name: 'Long-file-name-'.repeat(60), mark: 'file' }))
+    const checkLabel = (label: HTMLElement) => {
+      const wrapper = label.closest<HTMLElement>('.mention-pill-wrapper')!
+      const reserved = 0.3 * parseFloat(getComputedStyle(wrapper).fontSize)
+      expect(wrapper.getBoundingClientRect().right).toBeLessThanOrEqual(editable.getBoundingClientRect().right - reserved + 1)
+      expect(label.scrollWidth).toBeGreaterThan(label.clientWidth)
+      expect(getComputedStyle(label).textOverflow).toBe('ellipsis')
+    }
     paste(editable, file)
     await until('long link chip', () => pills(editable).length === 1)
-    const pill = pills(editable)[0]!
-    const label = pill.querySelector<HTMLElement>('.gg-md-mention-label')!
-    expect(pill.getBoundingClientRect().right).toBeLessThanOrEqual(editable.getBoundingClientRect().right)
-    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth)
-    expect(getComputedStyle(label).textOverflow).toBe('ellipsis')
+    checkLabel(pills(editable)[0]!.querySelector<HTMLElement>('.gg-md-mention-label')!)
+    editor.setText('')
+    const name = 'Long agent name '.repeat(60)
+    editor.insertMention({ id: 'long-agent', kind: 'custom', role: 'agent', name, label: name })
+    const plainLabel = () => editable.querySelector<HTMLElement>('[data-mention-id="long-agent"] > span')
+    await until('long plain mention', () => !!plainLabel())
+    checkLabel(plainLabel()!)
   })
 
   it('does not freeze ordinary mention metadata when a draft also has a named link', async () => {

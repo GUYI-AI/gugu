@@ -5,7 +5,7 @@ import { tokenVars } from '@session-ui/theme/tokens.css';
 export const pillWrapper = style({
   display: 'inline-block',
   // One block, as in the sent message. A name longer than the line leaves room for the space typed after it.
-  maxWidth: 'calc(100% - 1ch)',
+  maxWidth: 'calc(100% - 0.3em)',
   verticalAlign: 'baseline',
 });
 

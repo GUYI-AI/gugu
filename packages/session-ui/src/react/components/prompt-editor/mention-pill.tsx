@@ -98,7 +98,7 @@ export function MentionPill(props: NodeViewProps) {
             {removeBtn}
           </span>
         )}
-        <span className={chip ? "gg-md-mention-label" : undefined}>{isParticipant || kind === 'custom' ? '@' : ''}{pillName}</span>
+        <span className={chip ? "gg-md-mention-label" : styles.pillName}>{isParticipant || kind === 'custom' ? '@' : ''}{pillName}</span>
         {place && <span className="gg-md-mention-place">{place}</span>}
         {attrs.annotation && <small data-mention-annotation="" className={styles.pillAnnotation}>{String(attrs.annotation)}</small>}
       </span>

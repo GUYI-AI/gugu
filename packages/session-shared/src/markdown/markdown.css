@@ -372,7 +372,6 @@
   cursor: pointer;
 }
 .prompt-editor-content .gg-md-mention { cursor: default; font-weight: inherit; }
-.prompt-editor-content .mention-pill-wrapper { max-width: 100%; }
 /* One line, cut at the end: a long file name or a cited place never wraps the pill across the bubble. The name gives way;
    the place after it (` (Lines 3–4)`) stays whole, up to 60% of the pill, so the name always keeps the rest. No gap
    between them: the place's own leading space parts them, right after the name's ellipsis (an ellipsis leaves slack of

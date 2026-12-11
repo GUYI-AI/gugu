@@ -60,6 +60,7 @@ function complete(view: EditorView, key: object, name: DraftLinkName | null, cha
   if (name && same) {
     const attrs = linkMentionAttrs(pending.reference.href, name, pending.source);
     tr.replaceWith(pending.from, pending.to, view.state.schema.nodes.mention!.create(attrs));
+    if (view.hasFocus()) tr.scrollIntoView();
   }
   view.dispatch(tr);
 }
