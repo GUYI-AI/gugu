@@ -184,6 +184,23 @@ describe('a break', () => {
     expect(server.sockets).toHaveLength(2)
   })
 
+  it('the network swallows every handshake: each attempt is over after 10 s, said so, and the next is on the clock', async () => {
+    const { listen, channels, states, settled } = start()
+    server.reachable = 'silent'
+    listen('a')
+    await wait(9_900)
+    expect([channels.answering(), states]).toEqual([true, []])
+    await wait(200)
+    expect([channels.answering(), states, settled]).toEqual([false, ['a unanswered'], []])
+    await wait(1_000)
+    expect(server.sockets).toHaveLength(2)
+    server.reachable = 'yes'
+    await wait(13_000)
+    expect(server.sockets).toHaveLength(3)
+    expect(states).toEqual(['a unanswered', 'a unanswered', 'a stood'])
+    expect(channels.answering()).toBe(false)
+  })
+
   it('an answer comes while an attempt hangs in the dead network: that one is given up for a new one', async () => {
     const { listen, link } = start()
     listen('a')

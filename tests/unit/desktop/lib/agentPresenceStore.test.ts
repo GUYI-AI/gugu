@@ -25,9 +25,11 @@ const bus = vi.hoisted(() => ({
   subscribes: 0,
 }))
 vi.mock('../../../../apps/desktop/src/lib/connection', () => ({
-  listenAccount: (userId: string, event: string, deliver: (payload: unknown) => void, onStood?: () => void) => {
+  // No connection comes about, until a case says it stands.
+  listen: (name: string, event: string, deliver: (payload: unknown) => void, onState: (state: 'stood' | 'unanswered') => void) => {
     bus.subscribes += 1
-    bus.topic = { userId, event, deliver, onSubscribed: onStood }
+    bus.topic = { userId: name.split(':')[2]!, event, deliver, onSubscribed: () => onState('stood') }
+    queueMicrotask(() => onState('unanswered'))
     return bus.unsubscribe
   },
 }))

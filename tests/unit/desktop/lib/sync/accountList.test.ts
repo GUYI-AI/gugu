@@ -183,6 +183,21 @@ describe('a last message that quotes another', () => {
 
 describe('who sits in a room', () => {
   const seats = (v: number, ...ids: string[]) => backend.rosters.set('g1', { v, seats: ids.map(id => [id, 'member', 'human', null]) })
+  it.each([['yes', 2], ['silent', 1], ['refuses', 1]] as const)('looked at from the start, the connection %s: read once', async (reachable, whole) => {
+    seats(0, 'me', 'ann')
+    const first = await start()
+    await wait(2_000)
+    await first.stop()
+    counts()
+    sockets.reachable = reachable
+    const stop = lookAtRosters(['g1'])
+    await start()
+    await wait(60_000)
+    expect(heldRoster('me', 'g1')?.seats).toHaveLength(2)
+    expect(counts()).toEqual({ my_list: whole, list_rosters: 1 })
+    stop()
+  })
+
   it('is read while it is looked at: once, once for a new version, once after a break; not looked at, never', async () => {
     seats(0, 'me', 'ann')
     await start()

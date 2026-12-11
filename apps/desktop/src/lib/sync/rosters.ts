@@ -3,7 +3,8 @@
  * while somebody looks at them (SPEC 1, 2.2). A group's are as new as the version its head channel announces, a topic's
  * as the one its own channel does; a room nobody looks at is only known to have moved.
  *
- * - Somebody begins to look, and the seats are not current: read at once.
+ * - Somebody begins to look, and the seats are not current: read at once; a group's after the channels were answered, if
+ *   they are being asked: read before its channel stands it would be read again after.
  * - Looked at, and a version came, or the group's channel stood again: read once, all rooms of that moment in one request.
  */
 import { askPeople, type Identity } from '../account/displayIdentity'
@@ -41,7 +42,7 @@ export type Rosters = ReturnType<typeof createRosters>
 
 export function createRosters(at: {
   table: CellTable
-  connection: Pick<Channels, 'settled' | 'onSettled'>
+  connection: Pick<Channels, 'settled' | 'answering' | 'onAnswered'>
   link: Pick<Link, 'onLook' | 'onReturn'>
   clock: Clock
   /** chat.list_rosters of these rooms. */
@@ -114,8 +115,8 @@ export function createRosters(at: {
   function pay(): void {
     if (stopped) return
     const ids = [...looked.keys()].filter(id => !isCurrent(id) && !reading.has(id) && !clock.waiting(rosterKey(id))
-      // Channels stand one by one after a break: once all were answered, it is one request.
-      && (get(id) === undefined || !isGroup(id) || at.connection.settled() || table.stoodAt(headChannel(id)) === undefined))
+      // Channels stand one by one: once all were answered, or the connection ended, it is one request.
+      && (!isGroup(id) || !at.connection.answering()))
     for (let i = 0; i < ids.length; i += BATCH) void readNow(ids.slice(i, i + BATCH)).catch(() => undefined)
   }
   function later(): void {
@@ -140,7 +141,7 @@ export function createRosters(at: {
       if (unseen.length) at.moved(unseen)
       if (looked.size) later()
     }),
-    at.connection.onSettled(later),
+    at.connection.onAnswered(later),
     // A group's waits for its channel to stand again, and is read once. A topic's has no channel that always listens.
     at.link.onLook(() => doubt(id => !isGroup(id))),
     at.link.onReturn(() => { if (!at.connection.settled()) doubt(isGroup) }),

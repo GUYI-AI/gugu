@@ -1,4 +1,5 @@
 import { platform } from '../../platform'
+import { eventsChannel } from '../chatChannelNames'
 import { rendererLogger } from '../log'
 import { getRendererAccessToken, observeRendererSession } from '../sessionPublication'
 import { dataClient } from '../supabase'
@@ -16,7 +17,7 @@ const channels = createChannels({
 observeRendererSession(channels.credentialChanged)
 channels.credentialChanged()
 
-export const { listen, send, stands, settled, onSettled } = channels
+export const { listen, send, stands, settled, answering, onSettled, onAnswered } = channels
 
 /** Listen to one event of a topic; `onStood` each time its channel stands, with whether it did before for this listener:
  * what changed while it did not was told to nobody. */
@@ -29,9 +30,9 @@ export function listenTo(topic: string, event: string, onEvent: (payload: unknow
   })
 }
 
-/** The account's own events topic, where everything about the account that is no message comes. */
+/** One event of the account's own topic. */
 export const listenAccount = (userId: string, event: string, onEvent: (payload: unknown) => void, onStood?: (again: boolean) => void): () => void =>
-  listenTo(`gugu:user:${userId}:events`, event, onEvent, onStood)
+  listenTo(eventsChannel(userId), event, onEvent, onStood)
 
 let following = false
 /** Hear the OS and the person: the only place in this document that does so for the connection. From the app's entry. */

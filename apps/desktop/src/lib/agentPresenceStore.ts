@@ -2,6 +2,7 @@ import { recordPresenceBatch } from './perfCounters'
 import { desktopIpc } from '../platform/desktopIpc'
 import { rendererLogger } from './log'
 import type { DeviceCommandHolding } from '@gugu/core/cloud/deviceCommands'
+import { eventsChannel } from './chatChannelNames'
 import { requests } from './connection/clock'
 import { link } from './connection/link'
 import { subscribeRosterChanges } from './rosterChanges'
@@ -155,6 +156,17 @@ function readAgentPresenceChanged(raw: unknown): string[] | null {
 }
 
 let connection: Promise<typeof import('./connection')> | null = null
+/**
+ * @@@presence-after-channel - their channel was asked for, or fell, and has not been answered since: nothing is read yet.
+ * Read before it stands, all would be read once more when it does. Stood, refused, not answered in time, no connection:
+ * each is an answer, and after it what is looked at is read.
+ */
+let channelAsked = false
+function channelAnswered(stood: boolean): void {
+  channelAsked = false
+  if (stood) noLongerFresh(entries.values())
+  else for (const entry of entries.values()) want(entry)
+}
 
 /**
  * Listen to this account's `agent_presence_changed` events. Each time the channel stands no agent is fresh any more: what
@@ -165,19 +177,27 @@ export function subscribeAgentPresenceChanges(userId: string): () => void {
   const log = rendererLogger('agent-presence')
   let stopped = false
   let unlisten: (() => void) | null = null
-  void (connection ??= import('./connection')).then(({ listenAccount }) => {
+  channelAsked = true
+  void (connection ??= import('./connection')).then(({ listen }) => {
     if (stopped) return
-    unlisten = listenAccount(userId, 'agent_presence_changed', (raw) => {
+    unlisten = listen(eventsChannel(userId), 'agent_presence_changed', (raw) => {
       const ids = readAgentPresenceChanged(raw)
       if (!ids) {
         log.error({}, 'Malformed agent_presence_changed event')
         return
       }
       noLongerFresh(ids.flatMap(id => entries.get(id) ?? []), AGENT_PRESENCE_EVENT_WINDOW_MS)
-    }, () => noLongerFresh(entries.values()))
-  }).catch((error: unknown) => log.error({ error }, 'Agent presence topic failed to open'))
+    }, (state) => {
+      if (state === 'fell') channelAsked = true
+      else channelAnswered(state === 'stood')
+    })
+  }).catch((error: unknown) => {
+    log.error({ error }, 'Agent presence topic failed to open')
+    if (!stopped) channelAnswered(false)
+  })
   return () => {
     stopped = true
+    channelAsked = false
     unlisten?.()
   }
 }
@@ -407,6 +427,7 @@ function readBatch(): void {
   gathering = null
   const due = [...batch]
   batch.clear()
+  if (channelAsked) { for (const entry of due) entry.reading = false; return }
   for (let i = 0; i < due.length; i += BATCH_MAX_IDS) void readPresence(due.slice(i, i + BATCH_MAX_IDS))
 }
 

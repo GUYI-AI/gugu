@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { server as sockets } from '../../../../support/realtimeServer'
 import { asked, backend, counts, goOffline, goOnline, push, resetBackend, wait } from './account'
 
@@ -24,9 +24,54 @@ beforeEach(async () => {
 })
 afterEach(async () => { for (const stop of stops) stop(); setPresenceBusContext({ currentUserId: null }); await wait(2_000); vi.useRealTimers() })
 
-it('a start: once when looked at, once more when their channel first stands', () => {
+it('a start: looked at before their channel was answered, read once when it stands', () => {
   expect(drawn()).toEqual(['before', 'before'])
-  expect(asked.map(({ ids }) => [...ids!].sort())).toEqual([['a', 'b'], ['a', 'b']])
+  expect(asked.map(({ ids }) => [...ids!].sort())).toEqual([['a', 'b']])
+})
+
+describe('a start on a connection that does not come about', () => {
+  async function again(before: () => void, ms: number) {
+    for (const stop of stops) stop()
+    setPresenceBusContext({ currentUserId: null })
+    await wait(2_000)
+    before()
+    counts(); sockets.sockets.length = 0
+    setPresenceBusContext({ currentUserId: 'me' })
+    stops = [subscribeAgentPresenceChanges('me'), ...['a', 'b'].map(id => subscribeAgentPresence(id, () => undefined))]
+    await wait(ms)
+  }
+  it('the network swallows the handshake: given up after 10 s and tried again, and read once then', async () => {
+    await again(() => { sockets.reachable = 'silent' }, 9_500)
+    expect(counts()).toEqual({})
+    await wait(1_000)
+    expect(drawn()).toEqual(['before', 'before'])
+    expect(counts()).toEqual({ get_agent_presence_batch: 1 })
+    await wait(1_000)
+    expect(sockets.sockets).toHaveLength(2)
+    await wait(60_000)
+    expect(counts()).toEqual({})
+  })
+  it('refused a connection, and refused the channel: read once, and once more when it does stand', async () => {
+    await again(() => { sockets.reachable = 'refuses' }, 30_000)
+    expect(counts()).toEqual({ get_agent_presence_batch: 1 })
+    sockets.refused.add(EVENTS); sockets.reachable = 'yes'
+    await wait(30_000)
+    expect(counts()).toEqual({})
+    await again(() => undefined, 30_000)
+    expect(counts()).toEqual({ get_agent_presence_batch: 1 })
+    sockets.refused.clear()
+    await wait(31_000)
+    expect(counts()).toEqual({ get_agent_presence_batch: 1 })
+  })
+})
+
+it('an agent first looked at between the fall and the next answer: in that one batch', async () => {
+  counts()
+  sockets.sockets.at(-1)!.drop()
+  await wait(100)
+  stops.push(subscribeAgentPresence('c', () => undefined))
+  await wait(12_000)
+  expect(asked.map(({ ids }) => [...ids!].sort())).toEqual([['a', 'b', 'c']])
 })
 
 it('a push: one read of the agent it names', async () => {

@@ -15,14 +15,18 @@ import { tellEach } from './tellEach'
  * Joins go out at most JOINS at a time: more only queue on the server (it answers some 60 a second) with the heartbeat's
  * reply behind them. A join that is refused is answered all the same. When none is waited for any more, `onSettled` tells
  * which topics that answered: once after the whole wave of a new connection, and for one that fell alone, just that one.
+ * A connection that is over before they were answered ends the wait too: each topic that asked hears `unanswered`.
  */
 const JOINS = 32
 /** How long an overdue heartbeat may take once the person is back in the app. */
 const ANSWER_MS = 5_000
+/** How long a connection may take to open. A network that swallows the handshake says nothing, and a browser waits minutes. */
+const OPEN_MS = 10_000
 const CONFIG = { config: { private: true, broadcast: { self: false, ack: true } } }
 const SOCKET = 'socket'
 
-/** `refused`: the server said no. `unanswered`: it said nothing in time. Either is tried again on the topic's own clock. */
+/** `refused`: the server said no. `unanswered`: it said nothing in time, or no connection came about to ask it on. Either
+ * is tried again, on the topic's own clock or the socket's. */
 export type ChannelState = 'stood' | 'fell' | 'refused' | 'unanswered'
 type OnState = (state: ChannelState, why?: Error) => void
 /** The event's own payload, and its name. */
@@ -49,7 +53,7 @@ export function createChannels(at: {
   /** Topics whose answer the current wave waits for, and those it has. */
   const awaited = new Set<Topic>()
   let answered: string[] = []
-  const settledListeners = new Set<(topics: readonly string[]) => void>()
+  const settledListeners = new Set<(topics: readonly string[]) => void>(), answeredListeners = new Set<() => void>()
 
   /** `waiting`: for the last connection to be gone; the library opens none before that and does not say so. */
   let socket: 'none' | 'waiting' | 'opening' | 'open' = 'none'
@@ -70,6 +74,7 @@ export function createChannels(at: {
       if (socket !== 'waiting') return
       socket = 'opening'
       realtime.connect()
+      deadline = setTimeout(ended, OPEN_MS)
       if (!realtime.isConnecting() && !realtime.isConnected()) ended() // the library opened none
     })
   }
@@ -77,6 +82,8 @@ export function createChannels(at: {
   function opened(): void {
     if (topics.size === 0) { void realtime.disconnect(); return }
     socket = 'open'
+    clearTimeout(deadline)
+    deadline = undefined
     stood = false
     lastBeat = Date.now()
     for (const topic of topics.values()) { queue.add(topic); awaited.add(topic) }
@@ -87,13 +94,16 @@ export function createChannels(at: {
   /** The connection is over: its close says so, or a heartbeat nobody answered, which dates the break to its sending. */
   function ended(since = link.proofs()): void {
     if (socket === 'none' || socket === 'waiting') return
-    const fell = [...topics.values()].filter(topic => topic.standing)
+    const all = [...topics.values()], fell = all.filter(topic => topic.standing)
+    const asking = socket === 'opening' ? all : all.filter(topic => awaited.has(topic))
     log.info({ was: socket, stood, fell: fell.length }, 'socket ended')
     letGo()
     link.socketEnded(stood, since)
     stood = false
     socketClock.failed(SOCKET, connect)
     for (const topic of fell) tell(topic, 'fell')
+    for (const topic of asking) tell(topic, 'unanswered')
+    if (asking.length) tellEach(answeredListeners, listener => listener())
   }
 
   /** Closes the connection and takes every channel off it. What the library still holds to send goes with it. */
@@ -224,6 +234,7 @@ export function createChannels(at: {
     answered = []
     if (!stood) { stood = true; socketClock.done(SOCKET); log.info({ topics: names.length }, 'channels answered') }
     tellEach(settledListeners, listener => listener(names))
+    tellEach(answeredListeners, listener => listener())
   }
 
   function tell(topic: Topic, state: ChannelState, why?: Error): void {
@@ -274,10 +285,17 @@ export function createChannels(at: {
     stands: (name: string): boolean => topics.get(name)?.standing === true,
     /** Connected, and no join is waited for. */
     settled: (): boolean => socket === 'open' && awaited.size === 0,
+    /** A join is waited for, or the connection it goes out on. Not so while the socket waits for its clock. */
+    answering: (): boolean => socket === 'waiting' || socket === 'opening' || awaited.size > 0,
     /** No join is waited for any more; the topics that were answered since the last time. */
     onSettled(listener: (topics: readonly string[]) => void): () => void {
       settledListeners.add(listener)
       return () => { settledListeners.delete(listener) }
+    },
+    /** `answering` is over: settled, or the connection ended instead. */
+    onAnswered(listener: () => void): () => void {
+      answeredListeners.add(listener)
+      return () => { answeredListeners.delete(listener) }
     },
     appReturned,
     credentialChanged,
