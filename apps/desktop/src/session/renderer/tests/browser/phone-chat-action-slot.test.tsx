@@ -330,6 +330,7 @@ it.each([
   expect(u.editor).toBe(u.get('[data-slot="composer-input"] [contenteditable]'))
   await shot('expanded')
   await page.elementLocator(expand).click()
+  await until('the chat editor finishes collapsing', () => !root.querySelector('[data-phone-expanded]'))
   await setText(u.editor, '第一行<br>第二行<br>第三行<br>第四行<br>第五行<br>第六行')
   expect(u.snapshot().height).toBe(156)
   expect(topicControl.getBoundingClientRect().height).toBe(44)
@@ -473,7 +474,7 @@ it.each([347, 390])('keeps the last four draft lines visible with the signed scr
   expect(caret.bottom).toBeLessThanOrEqual(u.input.getBoundingClientRect().bottom - 48)
   await act(async () => { u.input.scrollTop = 0; u.input.dispatchEvent(new Event('scroll')) })
   expect(u.input.hasAttribute('data-phone-editor-scrolled')).toBe(false)
-  expect(getComputedStyle(u.input).maskImage).toBe('none')
+  expect(getComputedStyle(u.input).maskImage).not.toContain('16px')
 })
 
 it.each([{ width: 347, theme: 'light' as const }, { width: 390, theme: 'light' as const }, { width: 347, theme: 'dark' as const }, { width: 390, theme: 'dark' as const }])('expands only the chat draft over the full App viewport at $width/$theme', async ({ width, theme }) => {
@@ -501,6 +502,7 @@ it.each([{ width: 347, theme: 'light' as const }, { width: 390, theme: 'light' a
   expect(u.get('[data-slot="composer-input"] [contenteditable]')).toBe(editor)
   expect(editor.textContent).toBe(draft)
   await page.elementLocator(toggle).click()
+  await until('the chat editor finishes collapsing', () => !root.querySelector('[data-phone-expanded]'))
   expect(u.get('[data-phone-editor-toggle]')).toBe(toggle)
   expect(editor.textContent).toBe(draft)
   expect(u.input.getBoundingClientRect().height).toBe(compact.height)

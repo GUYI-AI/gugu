@@ -118,9 +118,13 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
       node?.style.removeProperty('min-height');
     };
     if (!node || !chatDraft || !wasExpanded) { settle(); return; }
-    stopMotion();
-    motion.current = growPhoneEditor(node, compactPhoneEditor(node), 'reverse');
-    motion.current[0].onfinish = settle;
+    // Sending clears the draft right after this call; the next frame knows the card it shrinks to.
+    requestAnimationFrame(() => {
+      if (expandedRef.current || !node.isConnected) return;
+      stopMotion();
+      motion.current = growPhoneEditor(node, compactPhoneEditor(node), 'reverse');
+      motion.current[0].onfinish = settle;
+    });
   };
   const toggle = () => {
     if (expandedRef.current) { collapse(); return; }
