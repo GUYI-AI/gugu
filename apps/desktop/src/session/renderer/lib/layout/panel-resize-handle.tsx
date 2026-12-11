@@ -14,9 +14,12 @@ const HIT_STRIP_PX = 4;
 
 /** Shared horizontal resize affordance; callers own the panel's drag behavior and hit geometry. */
 export function PanelResizeSurface({ className, children, ...props }: ComponentPropsWithRef<'div'>) {
-  return <div {...props} className={cn('group/resize cursor-col-resize', className)}>
+  return <div {...props} className={cn(
+    'cursor-col-resize hover:[&>[data-panel-resize-indicator]]:opacity-100 focus-visible:[&>[data-panel-resize-indicator]]:opacity-100',
+    className,
+  )}>
     {children}
-    <span aria-hidden className="pointer-events-none absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-[var(--primary)] opacity-0 group-hover/resize:opacity-100 group-focus-visible/resize:opacity-100" />
+    <span aria-hidden data-panel-resize-indicator="" className="pointer-events-none absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-[var(--primary)] opacity-0" />
   </div>;
 }
 

@@ -128,7 +128,7 @@ it('the column\'s right edge has a handle like the list\'s: a 4px separator on t
   await nextPaint();
   expect(centreX(handle), 'it rides on the column\'s right edge').toBeCloseTo(ui.slot()!.getBoundingClientRect().right);
   expect(getComputedStyle(handle).cursor).toBe('col-resize');
-  const line = handle.querySelector<HTMLElement>(':scope > span[aria-hidden]')!;
+  const line = handle.querySelector<HTMLElement>(':scope > [data-panel-resize-indicator]')!;
   expect(getComputedStyle(handle).backgroundColor).toBe('rgba(0, 0, 0, 0)');
   expect(getComputedStyle(line).opacity).toBe('0');
   await userEvent.hover(handle);
@@ -180,11 +180,15 @@ it('dragging past the minimum stops there (no collapse); past the cap it stops a
   expect(width(ui.content()) / 1100, 'the content keeps at least 60% of the block').toBeGreaterThanOrEqual(0.6 - 0.01);
 });
 
-it('arrow keys step it by 16 and store it', async () => {
+it('keyboard focus shows the line and arrow keys step it by 16 and store it', async () => {
   const ui = await renderBlock();
   await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX);
   const handle = ui.handle()!;
+  await userEvent.hover(ui.content());
+  await userEvent.keyboard('{Tab}');
   handle.focus();
+  const line = handle.querySelector<HTMLElement>(':scope > [data-panel-resize-indicator]')!;
+  await expect.poll(() => getComputedStyle(line).opacity).toBe('1');
   await userEvent.keyboard('{ArrowRight}');
   await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX + 16);
   expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBe(INNER_SIDEBAR_DEFAULT_WIDTH_PX + 16);
