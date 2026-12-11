@@ -694,7 +694,7 @@ function renderComposerPromptEditor(props: ChatComposerProps, state: ComposerInt
     queryCommands, onCommand, getPromptHistory,
   } = props;
   const {
-    canSubmit, disabled, isWorking, inlineImages, phoneCapsule, phoneEditor, receiveEditor, receiveInput,
+    canSubmit, disabled, isWorking, inlineImages, receiveEditor, receiveInput,
     handlePastedText, handleSubmit,
   } = state;
   const { queueEdit } = state.queue;
