@@ -306,8 +306,10 @@ function permissionConfig(
   // document's `permission` rules control per-tool approval.
   // `OPENCODE_PERMISSION_MODES.plan` is a native session mode (`agent: 'plan'`), not a
   // permission-rule alias: the chat leg selects it over ACP, the terminal leg starts on it here.
-  if (autonomy.permissionMode === 'plan') return surface === 'tui' ? { default_agent: 'plan' } : {};
   const config = openCodeFamilyPermissionConfig(OPENCODE_FAMILY_PERMISSION_SPEC, autonomy);
+  // OpenCode's plan agent refuses its edit tools only: without the rules it runs any shell command unasked, `rm -rf`
+  // included (1.19.6 and 2.4.3).
+  if (autonomy.permissionMode === 'plan') return surface === 'tui' ? { ...config, default_agent: 'plan' } : config;
   if (autonomy.permissionMode === 'read-only') {
     // This branch is currently unreachable from the product because `OPENCODE_PERMISSION_MODES`
     // declares only `plan` and `edit` (OpenCode has no advertised read-only tier). Keep the

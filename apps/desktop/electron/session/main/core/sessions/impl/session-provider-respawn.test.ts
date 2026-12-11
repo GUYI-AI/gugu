@@ -770,6 +770,7 @@ describe('conversation provider respawn state', () => {
   });
 
   it('carries read-only from the conversation hook through the OpenCode session bundle into config', async () => {
+    localAgentForSessionMock.mockResolvedValue({ gugu_user_id: 'agent-opencode', cache: {} });
     let hookInfo: EmdashPtySessionpageStartInfo | undefined;
     let bundlePermissionMode: string | undefined;
     setEmdashPtySessionpageHook(async (info) => {

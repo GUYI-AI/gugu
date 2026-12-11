@@ -263,6 +263,16 @@ describe('pluginRegistry', () => {
       model: '',
     } as const;
 
+    // OpenCode's terminal takes its tier from the session's config, not from argv.
+    const configRung = (provider: CLIAgentPluginProvider, permissionMode: 'plan' | 'read-only' | 'edit' | 'full-access'): string => {
+      if (provider.metadata.id !== 'opencode') return '';
+      const { env } = provider.behavior.sessionBundle!.materialize({ surface: 'tui', lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD }, {
+        mcpServers: [], env: { GUGU_HOME: NATIVE_CHANNEL_CWD }, model: null, autonomy: { permissionMode }, promptBlocks: {}, packages: [],
+      });
+      const { default_agent: agent, permission } = JSON.parse(env.OPENCODE_CONFIG_CONTENT!) as Record<string, unknown>;
+      return JSON.stringify({ agent, permission });
+    };
+
     const checked: string[] = [];
     for (const provider of pluginRegistry.getAll()) {
       const modes = provider.capabilities.autoApprove.modes;
@@ -280,7 +290,7 @@ describe('pluginRegistry', () => {
         const entry = modes[rung];
         // 只在聊天面板腿兑现的档(`legs` 不含 tui,如 antigravity 的只读)终端腿不摆,也不该有 argv。
         if (!entry || (entry.legs && !entry.legs.includes('tui'))) continue;
-        argvByRung.set(rung, buildCommand({ ...base, permissionMode: rung }).args.join(' '));
+        argvByRung.set(rung, buildCommand({ ...base, permissionMode: rung }).args.join(' ') + configRung(provider, rung));
         checked.push(provider.metadata.id + ':' + rung);
       }
 

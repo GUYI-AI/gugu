@@ -178,5 +178,7 @@ it('starts an OpenCode terminal on the recorded tier and names its status plugin
 
   const chat = config('acp', 'plan').config;
   expect(chat).not.toHaveProperty('default_agent');
+  // The plan agent does not stop a shell command by itself.
+  for (const { permission } of [plan.config, chat]) expect(permission).toMatchObject({ bash: 'ask' });
   expect(chat.plugin).toEqual(['own-plugin']);
 });
