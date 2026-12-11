@@ -8,6 +8,9 @@ import { FileMark, FolderMark } from '@gugu/session-ui/file-mark'
 import type { DeviceRpcError } from '../lib/deviceRpc'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
+import { ConfirmationDialog, MessageProvider } from '@gugu/session-ui/react/components'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
+import { useBackLayer } from './ui/sheetStack'
 import { menuShowsSearch } from '@gugu/session-ui/react/primitives'
 import { rendererLogger } from '../lib/log'
 import { Button } from './ui/Button'
@@ -88,13 +91,15 @@ function entryIcon({ kind, name }: DeviceFsEntry) {
 }
 
 export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCancel, compact }: Props) {
-  const { t } = useTranslation('agents')
+  const { t, i18n } = useTranslation('agents')
   const [target, setTarget] = useState<Place>({ path: initialPath, hidden: false })
   /** Where it stood when it set off: still shown while `target` is read or failed. */
   const [from, setFrom] = useState<Place | null>(null)
   const [showHidden, setShowHidden] = useState(false)
   const [filter, setFilter] = useState('')
   const [confirmBroad, setConfirmBroad] = useState<'root' | 'home' | null>(null)
+  const dismissBroad = () => setConfirmBroad(null)
+  useBackLayer(dismissBroad, confirmBroad !== null)
   const [newFolder, setNewFolder] = useState<NewFolderState | null>(null)
 
   const [opened, setOpened] = useState({ deviceId, initialPath })
@@ -246,7 +251,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
-      if (pathDraft !== null || newFolder) return
+      if (confirmBroad || pathDraft !== null || newFolder) return
       if ((event.target as HTMLElement | null)?.tagName === 'INPUT') return
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -269,7 +274,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         choose()
       }
     },
-    [choose, newFolder, onCancel, pathDraft, startEditingPath],
+    [choose, confirmBroad, newFolder, onCancel, pathDraft, startEditingPath],
   )
 
   // 打开时焦点落进选择框:否则直接敲 `/home/...` 哪儿也不去(实测),「敲 / 就开始输路径」形同虚设。
@@ -557,20 +562,12 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         ) : null}
       </div>
 
-      {/* 选根目录 / 主目录本身当项目:先问一句(Zed 同样提醒「别开太大的目录」)。 */}
-      {confirmBroad ? (
-        <div role="alert" data-testid="remote-folder-broad-confirm" className="mx-2 mb-2 flex flex-wrap items-center gap-2 border-l-2 border-[var(--warn)] bg-foreground/[0.025] px-3 py-2 text-[length:var(--font-body)] text-[var(--fg)] dark:bg-foreground/[0.04]">
-          <span className="min-w-0 flex-1">
-            {t(confirmBroad === 'root' ? 'create.remoteFolders.broadRoot' : 'create.remoteFolders.broadHome')}
-          </span>
-          <Button variant="ghost" size="sm" onClick={() => setConfirmBroad(null)}>
-            {t('create.remoteFolders.broadPickAnother')}
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => choose(true)} data-testid="remote-folder-broad-use">
-            {t('create.remoteFolders.broadUseAnyway')}
-          </Button>
-        </div>
-      ) : null}
+      {confirmBroad && <MessageProvider locale={i18n.resolvedLanguage ?? i18n.language} translate={translateSessionMessage}>
+        <ConfirmationDialog open onOpenChange={dismissBroad}
+          title={t(confirmBroad === 'root' ? 'create.remoteFolders.broadRoot' : 'create.remoteFolders.broadHome')}
+          cancelLabel={t('create.remoteFolders.broadPickAnother')} confirmLabel={t('create.remoteFolders.broadUseAnyway')}
+          onConfirm={() => choose(true)} />
+      </MessageProvider>}
 
       {compact ? <Button variant="primary" className="m-2 shrink-0" onClick={() => choose()} disabled={!canUsePath}>{t('create.remoteFolders.use')}</Button>
         : <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] px-2 py-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]">

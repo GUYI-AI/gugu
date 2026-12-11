@@ -63,15 +63,15 @@
   width: 100%;
   min-width: 0;
   min-height: var(--control-h-touch);
-  padding-inline: var(--spacing-sm);
+  height: auto;
+  padding: var(--spacing-xs) var(--spacing-sm);
   gap: var(--spacing-xs);
 }
 .gg-phone-create-settings [data-settings-row] + [data-settings-row] { border-top: 1px solid var(--border-color); }
 .gg-phone-create-settings [data-settings-row]::before { display: none; }
 .gg-phone-create-settings [data-settings-row] > svg { flex: none; color: var(--text-secondary); }
-/* Too narrow for both: the caption gives way before what was chosen (its icon and the first letters still name the row). */
-.gg-phone-create-settings .gg-phone-composer-control-caption { flex: 0 1000 auto; min-width: 3.5em; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
-.gg-phone-create-settings .gg-phone-composer-control-label { max-width: none; min-width: 0; margin-inline-start: auto; }
+.gg-phone-create-settings .gg-phone-composer-control-caption { flex: none; color: var(--text-secondary); }
+.gg-phone-create-settings .gg-phone-composer-control-label { max-width: none; min-width: 0; margin-inline-start: auto; text-align: end; white-space: normal; overflow-wrap: anywhere; }
 
 /* Folder menu: a name and its computer in the height one line used to take; every edge on the rows' 16px. */
 .gg-phone-place-sheet .gg-phone-composer-choice { padding-block: 4px; }

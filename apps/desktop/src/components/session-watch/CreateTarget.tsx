@@ -95,7 +95,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
         <div className="gg-phone-composer-controls-items">
           <PhoneComposerControl caption={t('workLocation')} label={place.label ?? translateSessionMessage('groupAgent.chooseFolder')} icon={<Folder />} disabled={busy || place.disabled}
             menuExpanded={place.open} testId="agent-watch-create-folder" onClick={place.onFolder} />
-          <PhoneComposerControl caption={t('agentAndModel')} label={configuration?.selection.model && modelLabel ? `${workLabel} · ${modelLabel}` : workLabel}
+          <PhoneComposerControl caption={t('agent')} label={configuration?.selection.model && modelLabel ? `${workLabel} · ${modelLabel}` : workLabel}
             active={workOpen} disabled={busy || !machine} menuExpanded={workOpen} testId="agent-watch-create-model-device"
             buttonRef={modelButton} onClick={() => setView('device')} />
         </div>

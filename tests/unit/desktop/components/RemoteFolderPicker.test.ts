@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { clickElement } from '../../../support/testHarness'
+import { pressBack } from '../../../../apps/desktop/src/components/ui/sheetStack'
 const listMock = vi.fn()
 const mkdirMock = vi.fn()
 vi.mock('../../../../apps/desktop/src/lib/deviceFs', () => ({
@@ -274,19 +275,34 @@ describe('RemoteFolderPicker', () => {
     expect((container.querySelector('[data-testid="remote-folder-path-input"]') as HTMLInputElement).value).toBe('/home/bob/projects/')
   })
 
-  it('选根目录或主目录本身当项目:先问一句,确认后才选', async () => {
-    listMock.mockResolvedValueOnce({ result: { path: '/home/bob', home: '/home/bob', entries: [] } })
-    const onSelect = vi.fn()
-    await act(async () => {
-      root.render(createElement(RemoteFolderPicker, { deviceId: 'dev-H', onSelect }))
-    })
-    await flush()
-    await clickElement(buttonByText('使用这个文件夹')!)
-    expect(onSelect).not.toHaveBeenCalled()
-    expect(container.querySelector('[data-testid="remote-folder-broad-confirm"]')?.textContent ?? '').toContain('主目录')
-    await clickElement(container.querySelector('[data-testid="remote-folder-broad-use"]') as HTMLElement)
-    expect(onSelect).toHaveBeenCalledWith('/home/bob')
-  })
+  it.each([{ path: '/home/bob', warning: '主目录', compact: true }, { path: '/', warning: '根目录', compact: false }])(
+    'confirms $warning above the folder picker and leaves it open when declined', async ({ path, warning, compact }) => {
+      listMock.mockResolvedValueOnce({ result: { path, home: '/home/bob', entries: [] } })
+      const onSelect = vi.fn(), onCancel = vi.fn()
+      await act(async () => {
+        root.render(createElement(RemoteFolderPicker, { deviceId: `dev-broad-${compact}`, initialPath: path, compact, onSelect, onCancel }))
+      })
+      await flush()
+      const use = buttonByText('使用这个文件夹')!
+      await clickElement(use)
+      expect(onSelect).not.toHaveBeenCalled()
+      const dialog = () => document.querySelector('[role="dialog"][data-slot="dialog-content"]')
+      expect(dialog()?.textContent).toContain(warning)
+      expect(container.contains(dialog())).toBe(false)
+      if (compact) {
+        act(() => pressBack())
+        expect(onSelect).not.toHaveBeenCalled()
+        await clickElement(use)
+      }
+      await clickElement(dialog()!.querySelector<HTMLElement>('[data-testid="confirmation-dialog-cancel"]')!)
+      expect(onCancel).not.toHaveBeenCalled()
+      expect(onSelect).not.toHaveBeenCalled()
+      expect(container.contains(use)).toBe(true)
+      await clickElement(use)
+      await clickElement(dialog()!.querySelector<HTMLElement>('[data-testid="confirmation-dialog-confirm"]')!)
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith(path)
+    },
+  )
 
   it('新建文件夹:在那台机器上建好后直接进去;老版本机器不认时如实说', async () => {
     listMock.mockResolvedValueOnce({ result: { path: '/srv', entries: [] } })
