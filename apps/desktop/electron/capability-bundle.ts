@@ -1364,6 +1364,13 @@ function unitNativeOnSessionAcp(unit: SessionBundleDescriptor['units'][keyof Ses
   return unit.surfaces['acp']?.kind === 'native'
 }
 
+/** The version a chat start runs, for a harness whose config depends on it; null for the others, which skip the probe. */
+export async function sessionAcpHarnessVersion(providerId: string): Promise<string | null> {
+  if (!pluginRegistry.get(providerId)?.behavior.sessionBundle?.acpConfigByVersion) return null
+  const { resolveLocalAcpSpawnContext } = await import('./session/main/core/acp/transport/local-acp-process-host')
+  return (await resolveLocalAcpSpawnContext(providerId)).harnessVersion
+}
+
 export function loadSessionAcpCapabilities(
   providerId: string,
   bundle: SessionCapabilityBundle,
@@ -1374,6 +1381,8 @@ export function loadSessionAcpCapabilities(
     isResuming?: boolean
     /** The native conversation this start opens (resumed, or forked from); absent for a new one. */
     providerSessionId?: string
+    /** What `sessionAcpHarnessVersion` read for this start. */
+    harnessVersion: string | null
   },
 ): Materialization {
   if (providerUsesSessionAcpSessionAdapter(providerId)) {

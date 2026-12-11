@@ -8,6 +8,7 @@ import {
   openCodeFamilyModePermissionConfig,
   type OpenCodeFamilyPermissionSpec,
 } from '../../helpers/opencode-family-permission-config';
+import { opencodeIs2x } from '../../helpers/opencode-family-catalog-probe';
 import type { OpenCodeFamilyConfigSpec } from '../../helpers/opencode-family-session-config';
 import {
   materializeOpenCodeFamilySession,
@@ -293,12 +294,36 @@ const OPENCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec & { subagent
   subagentKey: 'task',
 };
 
+/**
+ * @@@opencode-1x-subagent-approval - OpenCode 1.x drops a subagent's permission request over ACP: it looks the child
+ * session up, does not find it, and returns. The subagent waits for good and the turn never ends (measured 1.19.6: a
+ * command in `general` or `explore`, and `general` reading a `.env`). So what would ask is denied in both, and
+ * `general` says so, for the model to do that step itself, where approval works. 2.x sends the request (2.4.3).
+ */
+const OPENCODE_1X_SUBAGENTS = (() => {
+  const denied = Object.fromEntries(OPENCODE_FAMILY_PERMISSION_SPEC.approvalGatedKeys.map((key) => [key, 'deny']));
+  return {
+    general: {
+      description: 'General-purpose agent for researching complex questions and executing multi-step tasks. Use this agent to '
+        + 'execute multiple units of work in parallel. Here it cannot run commands, open web pages, read .env files or leave '
+        + 'the project folder, because OpenCode 1.x does not pass on approval requests from subagents. Do those steps '
+        + 'yourself, and tell the user that OpenCode 2.x lets subagents ask for approval.',
+      permission: { ...denied, read: { '*.env': 'deny', '*.env.*': 'deny', '*.env.example': 'allow' } },
+    },
+    explore: { permission: denied },
+  };
+})();
+
 function permissionConfig(
   autonomy: SessionCapabilityBundle['autonomy'],
   _mcpServers: SessionCapabilityBundle['mcpServers'],
   surface: HarnessSessionSurface,
+  harnessVersion: string | null | undefined,
 ): Record<string, unknown> {
-  const config = openCodeFamilyModePermissionConfig(OPENCODE_FAMILY_PERMISSION_SPEC, autonomy, surface);
+  let config = openCodeFamilyModePermissionConfig(OPENCODE_FAMILY_PERMISSION_SPEC, autonomy, surface);
+  if (surface === 'acp' && autonomy && autonomy.permissionMode !== 'full-access' && !opencodeIs2x(harnessVersion)) {
+    config = { ...config, agent: { ...config.agent as Record<string, unknown>, ...OPENCODE_1X_SUBAGENTS } };
+  }
   // The chat leg selects the plan agent over ACP; the terminal leg starts on it here.
   if (autonomy?.permissionMode === 'plan' && surface === 'tui') return { ...config, default_agent: 'plan' };
   if (autonomy?.permissionMode !== 'read-only') return config;

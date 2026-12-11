@@ -234,7 +234,7 @@ export const plugin = definePlugin(
 );
 
 export const provider = registerPluginBehavior(plugin, {
-  sessionBundle: { materialize: materializeOpencodeSessionBundle, platformModel, tuiConfigDialect: 'opencode-config-content' },
+  sessionBundle: { materialize: materializeOpencodeSessionBundle, platformModel, tuiConfigDialect: 'opencode-config-content', acpConfigByVersion: true },
   subscription: opencodeSubscription,
   auth: {
     checkStatus: opencodeAuthStatus,

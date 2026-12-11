@@ -195,6 +195,22 @@ it('asks before shell commands in OpenCode’s plan tier, as in edit', () => {
   }
 });
 
+it('denies what OpenCode 1.x would ask for in a subagent, and leaves 2.x and full access alone', () => {
+  const agents = (harnessVersion: string, permissionMode: 'edit' | 'full-access', surface: 'acp' | 'tui' = 'acp') => {
+    const { env } = pluginRegistry.get('opencode')!.behavior.sessionBundle!
+      .materialize({ surface, lifecycle: 'fresh', cwd: CWD, harnessVersion }, { ...bundle(), autonomy: { permissionMode } });
+    return JSON.parse(env.OPENCODE_CONFIG_CONTENT!).agent;
+  };
+  expect(agents('1.19.6', 'edit')).toMatchObject({
+    general: { description: expect.stringContaining('OpenCode 2.x'), permission: { bash: 'deny', read: { '*.env': 'deny' } } },
+    explore: { permission: { bash: 'deny' } },
+  });
+  for (const other of [agents('2.4.3', 'edit'), agents('1.19.6', 'full-access'), agents('1.19.6', 'edit', 'tui')]) {
+    expect(other).not.toHaveProperty('general');
+    expect(other).not.toHaveProperty('explore');
+  }
+});
+
 describe.each([
   ['opencode', 'OPENCODE_CONFIG_CONTENT', 'task', ['plan', 'build']],
   ['mimocode', 'MIMOCODE_CONFIG_CONTENT', 'actor', ['plan', 'build']],

@@ -68,6 +68,8 @@ export interface ISessionBundleBehavior {
    * reach `materialize`, which writes them into the session's config in this dialect.
    */
   tuiConfigDialect?: ModelConfigDialect;
+  /** Set by a harness whose chat config depends on the installed version: a chat start then passes `harnessVersion`. */
+  acpConfigByVersion?: true;
   materialize(
     ctx: {
       surface: HarnessSessionSurface;
@@ -92,6 +94,8 @@ export interface ISessionBundleBehavior {
        * 谁需要它:按会话存档分两个程序、两个程序收 MCP 的通道又不同的家(Antigravity 聊天面板腿)。
        */
       providerSessionId?: string;
+      /** The installed version a chat start runs; set only for a harness with `acpConfigByVersion`. */
+      harnessVersion?: string | null;
     },
     bundle: SessionCapabilityBundle
   ): SessionMaterialization;
