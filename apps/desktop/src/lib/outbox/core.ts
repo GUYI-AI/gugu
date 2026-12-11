@@ -176,6 +176,7 @@ export function createOutbox(deps: {
   // Rows whose discard is on its way to disk: nothing else may change, send or rewrite them meanwhile.
   const discarding = new Set<string>()
   const busy = new Set<string>()
+  const draining = new Set<Promise<void>>()
   // Runs while the link is down too: a write that cannot go must show as not sent, not wait unseen.
   const backoff = createClock(() => true, OUTBOX_BACKOFF_MS)
   const waiters = new Map<string, Set<Waiter>>()
@@ -269,7 +270,11 @@ export function createOutbox(deps: {
     if (disposed || !account) return
     const lanes = new Set<string>()
     for (const item of items.values()) lanes.add(item.lane)
-    for (const lane of lanes) if (!busy.has(lane)) void runLane(lane, generation)
+    for (const lane of lanes) if (!busy.has(lane)) {
+      const drain = runLane(lane, generation)
+      draining.add(drain)
+      void drain.then(() => { draining.delete(drain) })
+    }
   }
 
   /** The write that goes next in this lane, or why nothing can go now. */
@@ -462,12 +467,18 @@ export function createOutbox(deps: {
     // Commit the submitting editor and the pending row together.
     if (options.beforePublish) flushSync(publishItem)
     else publishItem()
+    link.acted()
     pump()
     return item as OutboxItem<never>
   }
 
   const stopAccount = deps.account.onChange((next) => switchAccount(next))
-  const stopBack = link.onBack(() => recover()), stopServed = link.onServed(backendServed)
+  const stopServed = link.onServed(backendServed)
+  const stopBack = link.onBack(() => {
+    recover()
+    if (busy.size > 0) link.first(Promise.all(draining)) // sends under way; the reads follow them (@@@writes-first)
+  })
+  const stopWaiting = link.waitsWhile(() => [...items.values()].some((item) => item.state !== 'failed' || item.failure?.reason === 'unreachable'))
   switchAccount(deps.account.current())
 
   return {
@@ -498,6 +509,7 @@ export function createOutbox(deps: {
       const item = items.get(id)
       if (!item || item.state !== 'failed' || discarding.has(id)) return
       await put({ ...item, state: 'queued', attempts: 0, failure: undefined, retryAt: undefined })
+      link.acted()
       pump()
     },
     async discard(id) {
@@ -558,7 +570,7 @@ export function createOutbox(deps: {
       if (disposed) return
       switchAccount(null)
       disposed = true
-      stopAccount(); stopBack(); stopServed()
+      stopAccount(); stopBack(); stopServed(); stopWaiting()
     },
   }
 }

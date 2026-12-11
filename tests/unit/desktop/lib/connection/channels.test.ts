@@ -33,6 +33,60 @@ function start() {
 }
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
+describe('how often the socket is tried in an outage', () => {
+  /** The longest gap between two tries in each stretch of time, each try refused in 20 ms. */
+  const gap = async (ms: number) => {
+    const at: number[] = [], until = Date.now() + ms
+    for (let seen = server.sockets.length; Date.now() < until;) {
+      await wait(10)
+      if (server.sockets.length > seen) { seen = server.sockets.length; at.push(Date.now()) }
+    }
+    return Math.max(...at.slice(1).map((time, i) => time - at[i]!))
+  }
+  async function away(waited: boolean) {
+    const started = start()
+    started.link.waitsWhile(() => waited)
+    started.listen('a')
+    await wait(500)
+    server.reachable = 'refuses'
+    server.sockets.at(-1)!.drop()
+    return started
+  }
+
+  it('somebody waits: 2 s at the longest for 2 minutes, then 10 s; what the person does starts that over', async () => {
+    const { link, channels } = await away(true)
+    expect(await gap(118_000)).toBeLessThanOrEqual(2_050)
+    await wait(4_000)
+    const long = await gap(40_000)
+    expect(long).toBeGreaterThan(9_900)
+    expect(long).toBeLessThan(10_100)
+    link.acted()
+    await wait(1_100)
+    expect(await gap(60_000)).toBeLessThanOrEqual(2_050)
+    await wait(120_000)
+    const before = server.sockets.length
+    channels.appReturned()
+    await wait(1)
+    expect(server.sockets.length).toBe(before + 1)
+    expect(await gap(60_000)).toBeLessThanOrEqual(2_050)
+  })
+
+  it('nobody waits: up to 10 s from the start', async () => {
+    await away(false)
+    expect(await gap(60_000)).toBeGreaterThan(9_900)
+  })
+
+  it('a connection that stood in between ends the count', async () => {
+    await away(true)
+    await wait(119_000)
+    server.reachable = 'yes'
+    await wait(3_000)
+    server.reachable = 'refuses'
+    server.sockets.at(-1)!.drop()
+    expect(await gap(100_000)).toBeLessThanOrEqual(2_050)
+  })
+})
+
 describe('joining', () => {
   it('1,000 topics: one join each, at most 32 waiting for an answer, told settled once', async () => {
     const { listen, settled } = start()

@@ -207,7 +207,7 @@ onlineManager.setEventListener((setOnline) => {
   setOnline(link.state() !== 'down')
   return link.onChange(() => { if (link.state() === 'down') setOnline(false) })
 })
-link.onBack(() => {
+link.onReadAgain(() => {
   // Those that waited for the link go now: that is their read.
   const waited = new Set(queryClient.getQueryCache().findAll({ fetchStatus: 'paused' }))
   onlineManager.setOnline(true)

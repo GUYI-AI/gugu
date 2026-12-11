@@ -11,7 +11,7 @@ export function followAccountEvents(at: {
   accountId: string
   listen: typeof listenAccount
   onAnswered: Channels['onAnswered']
-  link: Pick<Link, 'onLook'>
+  link: Pick<Link, 'onLook' | 'writing'>
 }): () => void {
   let owed = false
   const standsAgain = (): void => {
@@ -20,7 +20,11 @@ export function followAccountEvents(at: {
   }
   const stops = [
     at.link.onLook(() => { owed = true }),
-    at.listen(at.accountId, 'im_revision_advanced', () => undefined, (again) => { if (again) standsAgain() }),
+    at.listen(at.accountId, 'im_revision_advanced', () => undefined, (again) => {
+      if (!again) return
+      owed = true
+      if (!at.link.writing()) standsAgain()
+    }),
     at.onAnswered(() => { if (owed) standsAgain() }),
   ]
   return () => { for (const stop of stops) stop() }

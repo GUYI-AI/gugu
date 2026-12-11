@@ -414,8 +414,8 @@ let presenceClient: Promise<typeof import('./supabase')> | null = null
 /** A cell is read while somebody looks at it and it is not fresh: with what is asked for in the same task, or `within` this long. */
 function want(entry: Entry, within = 0): void {
   if (entry.listeners.size === 0 || entry.reading || entry.readOf === entry.stale || requests.waiting(retryKey(entry))) return
-  // Without a link it waits for the link to be back.
-  if (link.state() === 'down') { requests.when(retryKey(entry), () => want(entry)); return }
+  // Without a link it waits for the link to be back, and then for what was written.
+  if (link.state() === 'down' || link.writing()) { requests.when(retryKey(entry), () => want(entry)); return }
   entry.reading = true
   batch.add(entry)
   if (within > 0) gathering ??= setTimeout(readBatch, within)

@@ -46,13 +46,14 @@ export function followConnection(): void {
   platform.subscribeHostCloudAnswers?.(served => link.request()(served ? 'served' : 'answered'))
   // A return: the person left (the desktop's @@@app-presence, where switching between Gugu's windows is no leaving; a
   // phone's app state; elsewhere the page hidden) and came back.
-  let away = false
+  const host = platform.subscribeAppPresence ?? platform.subscribeAppActive
+  let away = !host && document.visibilityState === 'hidden'
+  link.waitsWhile(() => !away)
   const follow = (present: boolean): void => {
     const back = present && away
     away = !present
     if (back) { channels.appReturned(); link.appReturned() }
   }
-  const host = platform.subscribeAppPresence ?? platform.subscribeAppActive
   if (host) host(follow)
   else document.addEventListener('visibilitychange', () => follow(document.visibilityState !== 'hidden'))
 }

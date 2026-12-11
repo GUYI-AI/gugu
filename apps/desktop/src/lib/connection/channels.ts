@@ -24,6 +24,13 @@ const ANSWER_MS = 5_000
 const OPEN_MS = 10_000
 const CONFIG = { config: { private: true, broadcast: { self: false, ack: true } } }
 const SOCKET = 'socket'
+/**
+ * @@@waited-for - while somebody waits for the link (the person is in the app, or what they wrote has not gone) the socket
+ * is tried again in 2 s at the latest, each a little different so that not everybody comes back at once. After 2 minutes of
+ * that it is a long outage, and the clock's own steps hold; a person's return or write starts the 2 minutes again.
+ */
+const WAITED_MS = 2_000
+const WAITED_FOR_MS = 120_000
 
 /** `refused`: the server said no. `unanswered`: it said nothing in time, or no connection came about to ask it on. Either
  * is tried again, on the topic's own clock or the socket's. */
@@ -59,6 +66,8 @@ export function createChannels(at: {
   let socket: 'none' | 'waiting' | 'opening' | 'open' = 'none'
   let stood = false
   let closing: Promise<unknown> = Promise.resolve()
+  /** Since when the socket has been tried in vain, or since a person last did something meanwhile. */
+  let tryingSince: number | null = null
   let token: string | null = null
   /** The last heartbeat answered, and what was known of the link when the last one was sent. */
   let lastBeat = 0
@@ -100,11 +109,27 @@ export function createChannels(at: {
     letGo()
     link.socketEnded(stood, since)
     stood = false
-    socketClock.failed(SOCKET, connect)
+    tryingSince ??= Date.now()
+    again()
     for (const topic of fell) tell(topic, 'fell')
     for (const topic of asking) tell(topic, 'unanswered')
     if (asking.length) tellEach(answeredListeners, listener => listener())
   }
+
+  function again(): void {
+    const soon = link.waitedFor() && Date.now() - tryingSince! < WAITED_FOR_MS
+    socketClock.failed(SOCKET, connect, soon ? WAITED_MS * (0.75 + Math.random() / 4) : undefined)
+  }
+
+  /** The person did something while the socket is tried in vain: that starts over. */
+  function anew(): void {
+    if (tryingSince === null) return
+    tryingSince = Date.now()
+    if (!socketClock.waiting(SOCKET)) return
+    socketClock.done(SOCKET)
+    again()
+  }
+  link.onActed(anew)
 
   /** Closes the connection and takes every channel off it. What the library still holds to send goes with it. */
   function letGo(): void {
@@ -140,13 +165,15 @@ export function createChannels(at: {
     if (socket === 'open') { if (stood) ask(); return }
     if (socket === 'opening') letGo()
     socketClock.done(SOCKET)
+    tryingSince = null
     connect()
   })
+  link.onRead(settle)
 
   /** The person is back, the link as it was: no question unless the library's is overdue, which is when a phone froze it. */
   function appReturned(): void {
     if (socket === 'open') { if (Date.now() - lastBeat > realtime.heartbeatIntervalMs) ask() }
-    else connect()
+    else { anew(); connect() }
   }
 
   realtime.stateChangeCallbacks.open.push(['gugu-channels', opened])
@@ -230,9 +257,10 @@ export function createChannels(at: {
 
   function settle(): void {
     if (awaited.size > 0 || answered.length === 0) return
+    if (!stood) { stood = true; tryingSince = null; socketClock.done(SOCKET); log.info({ topics: answered.length }, 'channels answered') }
+    if (link.writing()) return // what reads on this goes after what was written
     const names = answered
     answered = []
-    if (!stood) { stood = true; socketClock.done(SOCKET); log.info({ topics: names.length }, 'channels answered') }
     tellEach(settledListeners, listener => listener(names))
     tellEach(answeredListeners, listener => listener())
   }
@@ -283,10 +311,10 @@ export function createChannels(at: {
       return topic.channel.send({ type: 'broadcast', event, payload })
     },
     stands: (name: string): boolean => topics.get(name)?.standing === true,
-    /** Connected, and no join is waited for. */
-    settled: (): boolean => socket === 'open' && awaited.size === 0,
+    /** Connected, no join is waited for, and what was written has gone. */
+    settled: (): boolean => socket === 'open' && awaited.size === 0 && !link.writing(),
     /** A join is waited for, or the connection it goes out on. Not so while the socket waits for its clock. */
-    answering: (): boolean => socket === 'waiting' || socket === 'opening' || awaited.size > 0,
+    answering: (): boolean => socket === 'waiting' || socket === 'opening' || awaited.size > 0 || link.writing(),
     /** No join is waited for any more; the topics that were answered since the last time. */
     onSettled(listener: (topics: readonly string[]) => void): () => void {
       settledListeners.add(listener)

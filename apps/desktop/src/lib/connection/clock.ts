@@ -24,14 +24,14 @@ export function createClock(mayRun: () => boolean, steps: readonly number[] = RE
   }
   const drop = (name: string): void => { clearTimeout(keys.get(name)?.timer); keys.delete(name) }
   return {
-    /** It failed: `run` tries again when its turn comes. Failing again before that does not move the turn. */
-    failed(name: string, run: () => void): void {
+    /** It failed: `run` tries again when its turn comes, in `most` at the latest. Failing again before that does not move the turn. */
+    failed(name: string, run: () => void, most = Infinity): void {
       const key = keys.get(name) ?? { failures: 0, run: null, timer: undefined }
       keys.set(name, key)
       const waiting = key.run !== null
       key.run = run
       if (waiting) return
-      const step = steps[Math.min(key.failures, steps.length - 1)]
+      const step = Math.min(steps[Math.min(key.failures, steps.length - 1)]!, most)
       key.failures += 1
       key.timer = setTimeout(() => fire(key), step)
     },
@@ -56,5 +56,5 @@ export function createClock(mayRun: () => boolean, steps: readonly number[] = RE
 }
 
 /** The clock of everything that is read from, or written to, the backend. */
-export const requests: Clock = createClock(() => link.state() === 'up')
-link.onBack(requests.wake)
+export const requests: Clock = createClock(() => link.state() === 'up' && !link.writing())
+link.onReadAgain(requests.wake)

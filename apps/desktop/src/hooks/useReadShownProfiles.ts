@@ -30,5 +30,5 @@ export function useReadShownProfiles(ids: readonly string[]): void {
     asked.current = new Set(shown)
     read(unread)
   }, [key, read])
-  useEffect(() => link.onBack(() => read([...asked.current])), [read])
+  useEffect(() => link.onReadAgain(() => read([...asked.current])), [read])
 }
