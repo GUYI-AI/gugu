@@ -346,10 +346,20 @@ function expectEdgeToEdgePanel(root: HTMLElement, panel: HTMLElement, signed: bo
     expect.soft(bounds.height).toBe(attachment ? 41 : 296)
     expect.soft(panel.firstElementChild?.getBoundingClientRect().width).toBe(390)
   } else {
-    // Embedded panels keep the original content height cap and inset.
-    expect.soft(bounds.height).toBeCloseTo(panel.firstElementChild!.firstElementChild!.getBoundingClientRect().height + 1, 1)
-    expect.soft(bounds.height).toBeLessThanOrEqual(viewport.height * 0.44)
-    expect.soft(panel.firstElementChild?.getBoundingClientRect().width).toBe(366)
+    // Embedded panels are content-sized up to their original keyboard cap. The larger emoji catalog scrolls there.
+    const scrollport = panel.firstElementChild as HTMLElement
+    const natural = scrollport.firstElementChild!.getBoundingClientRect().height + 1
+    const cap = Math.min(viewport.height * 0.44, 21 * parseFloat(getComputedStyle(document.documentElement).fontSize))
+    expect.soft(bounds.height).toBeCloseTo(Math.min(natural, cap), 1)
+    expect.soft(scrollport.getBoundingClientRect().width).toBe(366)
+    if (!attachment) {
+      expect.soft(scrollport.scrollHeight).toBeGreaterThan(scrollport.clientHeight)
+      const last = [...scrollport.querySelectorAll<HTMLElement>('[role="toolbar"] button')].at(-1)!
+      scrollport.scrollTop = scrollport.scrollHeight
+      expect.soft(scrollport.scrollTop).toBeGreaterThan(0)
+      expect.soft(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(scrollport.getBoundingClientRect().bottom + 1)
+      expect.soft(last.getBoundingClientRect().top).toBeGreaterThanOrEqual(scrollport.getBoundingClientRect().top - 1)
+    }
   }
 }
 
