@@ -167,7 +167,8 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
         onAddMachine={addingMachine}
         open={menuOpen}
         needsFolder={!choice && !pending && !menuOpen && composerDrafts.hasInput(draftKey)}
-        finalFocus={() => { if (composerRef.current) focusSessionComposer(composerRef.current); return false; }}
+        // Runs after the closing animation, when the next menu may already be open and own the focus.
+        finalFocus={() => { if (composerRef.current && document.activeElement === document.body) focusSessionComposer(composerRef.current); return false; }}
         onOpenChange={(open) => { setMenuOpen(open); if (!open) answer(false); }}
         canBrowse={browse.canBrowse}
         disabled={browse.browsing}

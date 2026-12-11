@@ -1,7 +1,7 @@
 import type { WebContents, WebContentsDidStartNavigationEventParams } from 'electron';
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
 
-type Navigation = { unsafeLoading(): boolean };
+type Navigation = { unsafeLoading(allows?: (url: string) => boolean): boolean };
 const navigation = new WeakMap<WebContents, Navigation>();
 
 /** Installed when contents are created, before a future protocol lease can miss a start event. */
@@ -25,8 +25,8 @@ export function trackPageNavigation(contents: WebContents): Navigation {
     contents.removeListener('did-stop-loading', stopped);
     navigation.delete(contents);
   };
-  const state = { unsafeLoading: () => contents.isLoading() && destination !== undefined
-    && (destination === null || !isSupportedBrowserNavigationUrl(destination)) };
+  const state = { unsafeLoading: (allows = isSupportedBrowserNavigationUrl) => contents.isLoading() && destination !== undefined
+    && (destination === null || !allows(destination)) };
   navigation.set(contents, state);
   contents.on('did-start-navigation', started);
   contents.on('did-redirect-navigation', redirected);

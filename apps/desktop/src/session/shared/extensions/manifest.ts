@@ -954,7 +954,7 @@ function formatIssues(error: z.ZodError): string[] {
 }
 
 /**
- * What to do, said wherever an older manifest is refused (installed list, install, app_install / app_check): an agent
+ * What to do, said wherever an older manifest is refused (installed list, install, app_install): an agent
  * rewrites it as app_create writes Apps today — no table of what changed since (owner 10-06).
  */
 const olderInterface = (apiVersion: number) =>

@@ -536,7 +536,6 @@ export default {
         "files_documents": "Used to access the Documents folder on this Mac.",
         "files_downloads": "Used to access the Downloads folder on this Mac.",
         "files_other": "Used to access other locations on this Mac.",
-        "screen": "Used to read what is shown on this computer.",
         "clipboard": "Used to read and write clipboard contents.",
         "location": "Used to use this device's location for local context and geocoding.",
         "device": "Used to read this device's battery and power state.",

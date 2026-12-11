@@ -139,7 +139,7 @@ export type CommandQuery = (query: string, requery?: boolean) => Promise<Command
 
 export interface PromptEditorRef {
   /** One recording: provisional tail, append-only final words, and exact pre-recording document restoration. */
-  beginDictation(): { partial(text: string): void; append(text: string): void; restore(): void } | null;
+  beginDictation(placement?: 'end' | 'caret'): { partial(text: string): void; append(text: string): void; restore(): void } | null;
   /** Focus the editor, optionally moving the caret to a document boundary. */
   focus(position?: 'start' | 'end'): void;
   /** Clear all content. */
@@ -176,6 +176,8 @@ export interface InlineImageItem {
 }
 
 export interface PromptEditorProps {
+  /** Chat in which the sent message would resolve a short message reference. */
+  messageChat?: string;
   inputTestId?: string;
   inputRef?: (element: HTMLElement | null) => void;
   enterBehavior?: 'submit' | 'newline';

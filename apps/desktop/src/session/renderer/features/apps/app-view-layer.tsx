@@ -11,6 +11,7 @@ import { appViewStore, type AppViewClaim } from './app-view-store';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
 import { EXTENSION_WIDGET_READY_API_VERSION } from '@shared/extensions/bridge-protocol';
 import { LOCAL_HOST, peekInstalledAppsTracked, useInstalledApps } from './installed-apps';
+import { AppAgentStage } from './app-agent-stage';
 import { AppActivationFailure, useAppActivation } from './app-activation';
 import { AppSettingsPage } from './app-settings-page';
 import { AppGuestBinding, type AppGuestTarget } from './app-guest-binding';
@@ -84,6 +85,7 @@ export const AppViewLayer = observer(function AppViewLayer() {
       data-slot="extension-view-layer"
       className="pointer-events-none absolute inset-0"
     >
+      <AppAgentStage />
       {[...appViewStore.residentPages.values()].map((page) => {
         const contribution = enabled.get(page.kind);
         if (!contribution) return null;
@@ -183,7 +185,7 @@ export const AppPage = observer(function AppPage({
     () => pageKey === undefined ? undefined : appViewStore.claims.get(pageKey),
     [pageKey]
   );
-  const { surface, failure } = useAppActivation(appId, kind, managed);
+  const { surface, failed } = useAppActivation(appId, kind, managed);
   const boxRef = useRef<HTMLDivElement | null>(null);
   /** 整格大小的那层,在裁剪框里按偏移摆;webview 填满它。 */
   const innerRef = useRef<HTMLDivElement | null>(null);
@@ -496,7 +498,9 @@ export const AppPage = observer(function AppPage({
             box.style.visibility = shown ? 'visible' : 'hidden';
             // A page shown as a modal (@@@page-modal) is above the whole shell: the page in it is drawn over that modal's layer.
             const ancestors = ancestorsOf(claim.element);
-            box.style.zIndex = ancestors.some((element) => element.hasAttribute('data-page-modal'))
+            const staged = ancestors.some((element) => element.hasAttribute('data-agent-stage'));
+            box.style.pointerEvents = staged ? 'none' : '';
+            box.style.zIndex = staged ? '-1' : ancestors.some((element) => element.hasAttribute('data-page-modal'))
               ? 'calc(var(--z-settings) + 1)'
               : ancestors.some((element) => element.hasAttribute('data-tab-fullscreen'))
                 ? 'var(--z-pane-fullscreen-resident)'
@@ -563,7 +567,7 @@ export const AppPage = observer(function AppPage({
   );
 
   // A page stays clear until it has painted: a widget's snapshot shows through, any other page has the loading mark over it.
-  const unpainted = !managed && !failure && (isInline ? !inlinePainted : !pageKey || !appViewStore.paintedPages.has(pageKey));
+  const unpainted = !managed && !failed && (isInline ? !inlinePainted : !pageKey || !appViewStore.paintedPages.has(pageKey));
   // The mark and its fallback start together, when the page is asked for (not at its guest's dom-ready), and end together:
   // a page that never says it painted is shown after three seconds (a widget's waits for its guest, above).
   const marked = unpainted && !!pageKey && !!claimOf();
@@ -591,7 +595,7 @@ export const AppPage = observer(function AppPage({
       data-extension-item={itemId}
     >
       <div ref={innerRef} className="absolute" style={{ left: 0, top: 0, width: 0, height: 0 }}>
-        {failure ? <AppActivationFailure failure={failure} /> : page}
+        {failed ? <AppActivationFailure /> : page}
       </div>
       {marked ? <PageLoading /> : null}
     </div>

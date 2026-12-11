@@ -65,8 +65,6 @@ export interface ActionDef {
   succeedsWithoutPermission?: true
   /** This action uses a different OS permission from its group's legacy actions; cache its status separately. */
   osPermissionScope?: 'action'
-  /** A single-picture result keeps data.width/height in sync with transport resizing; an omitted image is a failure. */
-  singlePictureResult?: true
   /**
    * 这台电脑做不了它时说为什么(缺咕咕没带的组件、缺用户该装的工具……);回 null = 做得了。
    * 做不了的照样登记(动作表在各平台保持完整),但标 unsupported、调不了 —— ❌ 登记一个一调就失败的动作冒充能用。
@@ -97,8 +95,6 @@ export interface FamilyDeps {
   trashItem(path: string): Promise<void>
   /** 把一张图缩到长边 maxEdge、转 JPEG(Electron nativeImage);结果里的大图过设备频道前用它压。 */
   shrinkImage?(image: { mimeType: string; data: string }, options: { maxEdge: number; quality: number }): Promise<{ mimeType: string; data: string; width: number; height: number }>
-  /** 截主屏(Electron desktopCapturer,screen-capture.ts;macOS 要「屏幕录制」权限)。screen.get 用,不经过 Computer Use。 */
-  captureScreen?(options: { maxEdge: number }): Promise<{ mimeType: string; data: string; width: number; height: number; displays: number }>
   jxa: typeof runJxa
   exec(file: string, args: readonly string[], options?: { signal?: AbortSignal; timeoutMs?: number; input?: string; cwd?: string; env?: Record<string, string>; maxBuffer?: number }): Promise<ExecResult>
   macHelper(): MacHelperClient

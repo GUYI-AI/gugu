@@ -761,11 +761,11 @@ export const contextUsageFooter = style({
   marginTop: '0.75rem', paddingTop: '0.375rem', borderTop: `1px solid ${vars.border}`,
   textAlign: 'center', color: vars.foregroundMuted, fontSize: tokenVars.textSm,
 });
-export const modelDetailRow = style({
-  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', width: '100%',
-  padding: '0.375rem 0.5rem', color: vars.foreground,
-  fontSize: tokenVars.textSm, textAlign: 'left',
-});
+// A passive row uses the same horizontal inset as the acting rows, without their button behavior.
+export const modelDetailRow = style([menu.menuRow, {
+  justifyContent: 'space-between', minHeight: 'auto', paddingBlock: '0.375rem',
+  cursor: 'inherit', userSelect: 'text', color: vars.foreground, fontSize: tokenVars.textSm,
+}]);
 /**
  * The model card's rows that act (thinking ›, context ›, Fast) and the choices of the lists they open are menu rows
  * (@@@one-menu-look): the card is a card, its acting rows look like every menu's.

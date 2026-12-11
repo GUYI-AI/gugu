@@ -53,6 +53,10 @@ export function scaledChatTextPx(px: number, fontSize: ChatFontSize, phone: bool
   return px * (px >= 20 ? scale.title : scale.body)
 }
 
+export function currentTextScale(): TextScale {
+  return textScaleFor(systemScale())
+}
+
 export function installTextScale(): void {
   const applied = systemScale()
   const { body, title } = textScaleFor(applied)

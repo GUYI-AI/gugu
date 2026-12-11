@@ -61,7 +61,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
       ? tm('agentWatch.create.modelLoading') : tm('agentWatch.create.modelDefault')))
   const activeModelId = existingSession ? existingModel?.selected : configuration?.selection.model
   const activeModel = existingModel?.options?.[activeModelId ?? '']
-  const modelLabel = existingSession ? activeModel?.shortName ?? activeModel?.name : modelName
+  const modelLabel = existingSession ? activeModel?.name : modelName
   const phone = !!machine && isPhoneDevice(machine.device)
   const menu = phoneMenuBar(existingSession ? 'agent' : 'create', {
     work: !existingSession || !!machine || !!existingModel?.options || existingPermissions.length > 0,

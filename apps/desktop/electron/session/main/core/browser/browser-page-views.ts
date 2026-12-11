@@ -355,7 +355,7 @@ function moveToHost(page: BrowserPage, windowName: string): void {
   if (moved) page.dialogs?.hostChanged();
 }
 
-/** Browser Use can restore a saved tab without mounting its whole session UI or moving a live page to another window. */
+/** An agent's page comes back for it without mounting its whole session UI or moving a live page to another window. */
 export function ensureAgentBrowserPage(args: { browserId: string; partition: string; url: string }): MountBrowserPageResult {
   const page = livePage(args.browserId);
   if (page && page.partition === args.partition) {
