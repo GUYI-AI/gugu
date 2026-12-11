@@ -13,6 +13,10 @@ function sourceOf(value: unknown): TranscriptSource | undefined {
   return value as TranscriptSource;
 }
 
+/** Gugu's own sessions by the id their engine records them under: what an App may see of Gugu's managed homes. */
+const guguSessions = (rows: readonly { id: string; providerSessionId: string | null }[]): ReadonlySet<string> =>
+  new Set(rows.map((row) => row.providerSessionId ?? row.id));
+
 export async function indexSessionsForApp(args: Record<string, unknown>): Promise<AppSessionIndex> {
   const source = sourceOf(args.source);
   const offset = sessionPageNumber(args.offset, 'offset', 0);
@@ -27,9 +31,9 @@ export async function indexSessionsForApp(args: Record<string, unknown>): Promis
     if (typeof args.project !== 'string' || !isAbsolute(args.project)) return invalid('project is an absolute directory');
     cwd = canonicalPath(args.project);
   }
-  const [page, [sessionProjects, registeredRemotes], [{ createLocalGroupOf }, { findRepoRoot }]] = await Promise.all([
-    sessionServices.getLocalSessionSource().then(reader => reader.list({ engine: source, cwd, offset, limit })),
-    sessionServices.sessionIndexFacts(),
+  const [sessionProjects, registeredRemotes] = await sessionServices.sessionIndexFacts();
+  const [page, [{ createLocalGroupOf }, { findRepoRoot }]] = await Promise.all([
+    sessionServices.getLocalSessionSource().then(reader => reader.list({ engine: source, cwd, offset, limit, managed: guguSessions(sessionProjects) })),
     sessionServices.sessionHistoryGrouping(),
   ]);
   const localGroupOf = createLocalGroupOf(sessionProjects);
@@ -66,5 +70,6 @@ export async function readSessionForApp(args: Record<string, unknown>) {
   const source = sourceOf(args.source);
   if (!source || typeof args.filePath !== 'string' || !args.filePath) return invalid('read names a source and an indexed filePath');
   if (args.view !== undefined && args.view !== 'conversation' && args.view !== 'context') return invalid('view is conversation or context');
-  return (await sessionServices.getLocalSessionSource()).read({ filePath: args.filePath, source, view: args.view, offset: sessionPageNumber(args.offset, 'offset', 0), limit: sessionPageNumber(args.limit, 'limit', 50) });
+  const [sessions] = await sessionServices.sessionIndexFacts();
+  return (await sessionServices.getLocalSessionSource()).read({ filePath: args.filePath, source, managed: guguSessions(sessions), view: args.view, offset: sessionPageNumber(args.offset, 'offset', 0), limit: sessionPageNumber(args.limit, 'limit', 50) });
 }

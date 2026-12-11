@@ -15,9 +15,10 @@ import type { AppSessionRead, AppSessionReadOptions } from '@shared/extensions/a
 // 会话页后端这侧只认这个接口。没注入就 fail loud —— 静默返回空清单会让用户以为「本机没有会话」。
 
 export type LocalSessionSource = {
-  list(params: ListLocalSessionsParams): Promise<ListLocalSessionsResult>;
+  /** `managed`: Gugu's own sessions by engine session id, listed too when given (an App's read); absent, only the person's. */
+  list(params: ListLocalSessionsParams & { managed?: ReadonlySet<string> }): Promise<ListLocalSessionsResult>;
   preview(params: PreviewLocalSessionParams): Promise<LocalSessionPreview>;
-  read(params: AppSessionReadOptions): Promise<AppSessionRead>;
+  read(params: AppSessionReadOptions & { managed?: ReadonlySet<string> }): Promise<AppSessionRead>;
 };
 
 let source: LocalSessionSource | null = null;
