@@ -54,8 +54,8 @@
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
-  align-content: center;
-  align-items: start;
+  grid-template-rows: minmax(calc(var(--control-h-touch) - 2 * var(--spacing-xs) - var(--gg-create-row-rule, 0px)), auto);
+  align-items: center;
   width: 100%;
   min-width: 0;
   min-height: var(--control-h-touch);
@@ -63,9 +63,10 @@
   padding: var(--spacing-xs) var(--spacing-sm);
   gap: 0;
 }
-.gg-phone-create-settings [data-settings-row] + [data-settings-row] { border-top: 1px solid var(--border-color); }
+.gg-phone-create-settings [data-settings-row] + [data-settings-row] { --gg-create-row-rule: 1px; border-top: var(--gg-create-row-rule) solid var(--border-color); }
 .gg-phone-create-settings [data-settings-row]::before { display: none; }
-.gg-phone-create-settings [data-settings-row] > svg { grid-column: 5; align-self: center; color: var(--text-secondary); }
+.gg-phone-create-settings-line { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: start; }
+.gg-phone-create-settings-line > svg { grid-column: 5; align-self: center; width: 16px; height: 16px; color: var(--text-secondary); }
 .gg-phone-create-settings .gg-phone-composer-control-caption { grid-column: 1; display: inline-flex; align-items: center; justify-self: start; gap: var(--spacing-xs); color: var(--text-secondary); }
 .gg-phone-create-settings .gg-phone-composer-control-caption > svg { width: 16px; height: 16px; flex: none; }
 .gg-phone-create-settings .gg-phone-composer-control-label { grid-column: 3; max-width: none; min-width: 0; justify-self: end; text-align: start; white-space: normal; overflow-wrap: anywhere; }

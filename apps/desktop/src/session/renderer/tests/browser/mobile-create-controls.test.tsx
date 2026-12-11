@@ -87,7 +87,7 @@ it('at 390px short values keep their centers and right edge, and wrapped values 
     row,
     caption: row.querySelector<HTMLElement>('.gg-phone-composer-control-caption')!,
     value: row.querySelector<HTMLElement>('.gg-phone-composer-control-label')!,
-    arrow: row.querySelector(':scope > svg:last-child')!,
+    arrow: row.querySelector('.gg-phone-create-settings-line > svg')!,
   }))
   expect(rows).toHaveLength(2)
   const folder = rows[0]!.row.querySelector('svg')!
