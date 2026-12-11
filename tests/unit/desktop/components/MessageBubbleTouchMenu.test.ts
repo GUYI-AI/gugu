@@ -434,7 +434,8 @@ describe('MessageBubble touch menu', () => {
     const tokensCss = readFileSync('apps/desktop/src/styles/tokens.css', 'utf8')
     expect(tokensCss).toMatch(/--font-prose-phone:\s*calc\(15px \* var\(--text-scale, 1\)\)/)
     expect(tokensCss).toMatch(/--lh-prose-phone:\s*calc\(20px \* var\(--text-scale, 1\)\)/)
-    expect(bubbleColumn?.style.maxWidth).toBe('82%')
+    expect(bubbleColumn?.style.maxWidth).toBe('calc(100% - 90px)')
+    expect(bubble.style.padding).toBe('calc(6px + var(--message-density-padding, 0px)) calc(10px + var(--message-density-padding, 0px))')
     // 名字在气泡第一行,比正文小一号(14/20);时间是标注那一档(12/18)。
     expect(bubble.contains(sender), 'the sender name sits inside the bubble').toBe(true)
     expect(sender?.classList.contains('msg-sender')).toBe(true)

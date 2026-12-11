@@ -19,7 +19,7 @@ import { NewSessionComposer } from './new-session-composer';
 import { AgentCreationBlock } from './agent-creation-block';
 import { ComposerFolderPicker } from './composer-device-folder-pickers';
 import { openFolderProject } from './open-folder-project';
-import { remoteInstallNote } from './remote-install-before-create';
+import { remoteInstallNote, useRemoteInstallBeforeCreate } from './remote-install-before-create';
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import type { RemoteHostsBridge } from '@shared/remote-hosts';
@@ -138,15 +138,17 @@ vi.mock('@renderer/features/sessions/session-config/session-field', () => ({
 
 vi.mock('@renderer/features/sessions/session-config/initial-session-section', () => ({
   useInitialSessionState: (...args: unknown[]) => {
-    const options = args[3] as { initialPrompt?: string; preferredProvider?: string; rememberConfiguration?: boolean; draft?: ReturnType<typeof composerDrafts.forKey> } | undefined;
+    const options = args[3] as { remoteInstall?: { machine: Parameters<typeof useRemoteInstallBeforeCreate>[0] }; initialPrompt?: string; preferredProvider?: string; rememberConfiguration?: boolean; draft?: ReturnType<typeof composerDrafts.forKey> } | undefined;
     if (options?.draft && mocks.prompt !== null) options.draft.setPrompt(mocks.prompt);
     mocks.initialPrompt = options?.draft?.prompt ?? options?.initialPrompt;
     mocks.preferredProvider = options?.preferredProvider;
     mocks.rememberConfiguration = options?.rememberConfiguration;
+    const provider = options?.preferredProvider ?? 'codex';
     return {
-      provider: options?.preferredProvider ?? 'codex',
+      provider,
       prompt: mocks.prompt ?? mocks.initialPrompt ?? '',
       issueContextEditorOpen: false,
+      remoteInstall: useRemoteInstallBeforeCreate(options?.remoteInstall?.machine ?? null, provider),
       // 「这一轮带了内容」把待发附件一并算上,所以这份替身也必须有附件。
       attachments: options?.draft?.attachments ?? [],
     };

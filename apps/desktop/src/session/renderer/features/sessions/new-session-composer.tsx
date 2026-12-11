@@ -20,7 +20,6 @@ import { useInitialSessionState } from '@renderer/features/sessions/session-conf
 import { SessionStateProvider } from '@renderer/features/sessions/session-config/session-state-context';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { useWakeCloudOnInput } from '@renderer/features/remote-hosts/use-wake-cloud-once';
-import { useRemoteInstallBeforeCreate } from './remote-install-before-create';
 import { sessionComposerFrameClassName } from './session-composer-styles';
 import { CreateDeliveryError } from './create-session-modal/create-delivery-error';
 import { composerDrafts, type ComposerDraft } from './composer-drafts';
@@ -172,12 +171,13 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
       // 专家团队交接的第一句也是要派进群的任务:照派进群的规矩判。
       dispatchesToChat: Boolean(agentCardChatId || sendWithoutProject),
       draft,
+      remoteInstall: { machine, showNote: !blocked && !blockReason && !sendWithoutProject },
     }
   );
   // #7199 目标是一台睡着的云电脑:开始输入才叫醒它(光打开新建框 ❌ 叫醒)。
   useWakeCloudOnInput(machine?.deviceId ?? null, `${initialSession.attachments.length}:${initialSession.prompt}`);
 
-  const remoteInstall = useRemoteInstallBeforeCreate(machine, initialSession.provider);
+  const { remoteInstall } = initialSession;
   const { handleCreateSession, canCreate, deliveryError } = useCreateSessionCallback({
     selectedProjectId: projectId,
     state,
