@@ -12,11 +12,9 @@ import {
 } from '@main/core/apps/app-authoring';
 import {
   claimedSuffixes,
-  declaredContexts,
   EXTENSION_API_VERSION,
   extensionTabKind,
   opensFilesSchema,
-  parseExtensionTabKind,
   programLine,
   type ExtensionMcpServerContribution,
   type ExtensionManifest,
@@ -34,7 +32,6 @@ import { installAppFromMarket } from './app-market-install';
 import { createAppFork, prepareForkVariant } from './app-forks';
 import { appVariants, removeAppVariant, prepareVariant, switchAppVariant } from './app-variants';
 import { installPrepared, notGivenNoteOf } from './install-prepared';
-import { resolvesInside } from '@shared/extensions/path-containment';
 import { readAppSkills, sessionHostLocale } from '../session-extension-services';
 import { appLine, skillLine, skillUseLine } from './app-agent-lines';
 import { EXTENSION_ARCHIVE_MIME, APP_ARCHIVE_SUFFIX, packAppArchive, packBundleCopy, packInstalledApp, unpackAppArchive } from './app-archive';
