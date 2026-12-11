@@ -58,7 +58,7 @@ export function MessageBody(props: MessageBodyProps) {
   // Comments sent without words are the whole message: no empty text under them.
   const words = props.message.content_type !== 'text' || !!props.message.content?.trim()
   return (
-    <div className="flex min-w-0 max-w-full flex-col items-start gap-2">
+    <div className="flex min-w-0 max-w-full flex-col items-start gap-2" data-annotation-only={!words || undefined}>
       <MessageAnnotations annotations={annotations} mine={props.message.is_mine} chatId={props.message.chat_id} onShowSource={props.onShowAnnotationSource} />
       {words && body}
     </div>

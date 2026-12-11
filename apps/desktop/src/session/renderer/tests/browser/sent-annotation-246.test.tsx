@@ -3,7 +3,8 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import { MessageBody } from '@/components/chat/MessageBody'
-import { createReactHarness } from '../../../../../../../tests/support/testHarness'
+import { MessageBubble } from '@/components/chat/MessageBubble'
+import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { i18n } from '@/i18n'
 import { useSourceMessageReveal } from '@/hooks/useSourceMessageReveal'
 import '@/i18n/registerMessagingCatalog'
@@ -85,4 +86,37 @@ it('keeps literal evidence when the existing source jump cannot load its target'
   await expect.element(page.getByRole('status')).toHaveTextContent('The source message is not in this view.')
   expect(show).toHaveBeenCalledExactlyOnceWith('source-1')
   expect(quote.element().textContent).toBe('This <b>selection</b> is literal')
+})
+
+it.each([false, true])('keeps the timestamp off the last annotation text (phone=%s)', async compactMobile => {
+  await page.viewport(compactMobile ? 390 : 1100, 800)
+  harness.container.className = 'gugu-skin emlight'
+  harness.container.style.width = compactMobile ? '370px' : '900px'
+  const bubble = (id: string, annotations: unknown, text = '') => <MessageBubble msg={decoded(id, annotations, text)}
+    compactMobile={compactMobile} onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />
+  await renderWithAppProviders(harness, <>
+    {bubble('single-comment', [comment(1, 'Quoted first sentence')])}
+    {bubble('three-comments', [comment(1, 'Quoted first sentence'), comment(2, 'Quoted second sentence'), comment(3, 'Quoted third sentence')])}
+    {bubble('old-comment', [comment(1, undefined, 'old-target')])}
+    {bubble('quote-only', [{ ...comment(1, 'Quoted without a comment'), comment: '' }])}
+    {bubble('with-body', [comment(1, 'Quoted first sentence')], 'A normal final body')}
+  </>)
+  const bubbles = [...harness.container.querySelectorAll('[data-message-bubble]')]
+  expect(bubbles).toHaveLength(5)
+  for (const [index, root] of bubbles.entries()) {
+    const time = root.querySelector('[data-message-time]')!
+    expect(time.hasAttribute('data-inline')).toBe(true)
+    const timeRect = time.getBoundingClientRect()
+    const lastPair = [...root.querySelectorAll('[data-message-annotation]')].at(-1)!
+    const lastText = lastPair.lastElementChild!
+    const range = document.createRange()
+    range.selectNodeContents(lastText)
+    const textRects = Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0)
+    expect(textRects.length).toBeGreaterThan(0)
+    for (const rect of textRects) {
+      const overlapX = Math.min(rect.right, timeRect.right) - Math.max(rect.left, timeRect.left)
+      const overlapY = Math.min(rect.bottom, timeRect.bottom) - Math.max(rect.top, timeRect.top)
+      expect(Math.min(overlapX, overlapY), `bubble ${index + 1}`).toBeLessThanOrEqual(0.5)
+    }
+  }
 })
