@@ -316,7 +316,7 @@ function AddServerButton({ onPick, defaultOpen }: {
         sideOffset={4}
         zIndex="var(--z-settings-modal)"
         aria-label={t('devices.addServer.method.label')}
-        className="w-[320px]"
+        className="w-[320px] min-w-0 max-w-[320px]"
         finalFocus={() => !pickedRef.current}
       >
         {item('ssh')}
@@ -547,7 +547,6 @@ function DeviceRow({
           align="start"
           sideOffset={4}
           zIndex="var(--z-settings-modal)"
-          className="min-w-[200px]"
           finalFocus={() => !renamingRef.current}
         >
           <MenuItem

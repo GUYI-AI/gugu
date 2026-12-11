@@ -8,8 +8,8 @@ import { ModalClose } from '@/components/ui/ModalClose'
 import { ChevronDown, ChevronRight } from '@/lib/icons'
 import { TeamCheckbox } from './TeamPrimitives'
 import { teamRoleLabel } from './copy'
-import type { Department, RosterFilter } from './organization'
-import type { TeamRole } from './types'
+import type { Department, RosterFilter } from '../../session/shared/team/organization'
+import type { TeamRole } from '../../session/shared/team/types'
 
 const ROLES: TeamRole[] = ['superadmin', 'admin', 'member']
 const NONE = ''

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Tooltip, TooltipContent } from '@/components/ui/Tooltip'
-import { readDepartmentDisplay } from './departmentMemberships'
-import type { ActiveSeat, Department } from './organization'
+import { readDepartmentDisplay } from '../../session/shared/team/departmentMemberships'
+import type { ActiveSeat, Department } from '../../session/shared/team/organization'
 
 type MembershipDisplay = { member: ActiveSeat; nodes: Department[] }
 

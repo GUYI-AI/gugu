@@ -50,6 +50,13 @@ it('refuses stale, duplicate, hidden and malformed writes', async () => {
   expect(mocks.client.deleteQueuedPrompt).not.toHaveBeenCalled();
 });
 
+it.each(['/compact', ' /clear', '/compact keep the plan'])('no waiting message becomes a command by an edit: %s', async text => {
+  mocks.life.read.mockReturnValue({ pending: { items: [{ messageId: 'h1', text: 'h1', state: 'queued', waits: true }] } });
+  for (const id of ['h1', 'a']) await expect(changeConversationQueue('s', { kind: 'edit', id, text })).rejects.toThrow('queued_message_not_a_command');
+  expect(mocks.life.reviseQueued).not.toHaveBeenCalled();
+  expect(mocks.client.editQueuedPrompt).not.toHaveBeenCalled();
+});
+
 it('propagates a runtime refusal instead of reporting a successful edit', async () => {
   mocks.client.deleteQueuedPrompt.mockResolvedValue({ success: false, error: 'runtime refused' });
   await expect(changeConversationQueue('s', { kind: 'delete', id: 'a' })).rejects.toThrow('runtime refused');
@@ -105,7 +112,8 @@ describe('messages waiting in the host queue', () => {
 
 // Spec agent-dm-rendering §二 (#224): what the person's stop held waits in the pending area like any waiting message.
 describe('messages the person\'s stop held', () => {
-  const held = (id: string, discardable = true) => ({ messageId: id, text: id, state: 'queued', discardable });
+  // The host marks the rows the stop holds (`held`): the person's own; a delivery never is.
+  const held = (id: string, own = true) => ({ messageId: id, text: id, state: 'queued', discardable: own, ...(own ? { held: true } : {}) });
   beforeEach(() => mocks.life.read.mockReturnValue({ hold: 'user-stop', pending: { items: [held('mine'), held('delivery', false)] } }));
 
   it('are the host\'s waiting rows: send now inserts it (the host lets the stop go for it), edit and delete change it in place', async () => {

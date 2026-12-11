@@ -7,10 +7,19 @@ import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import { deviceSessionsOf, useDirectoryDevices, useLiveDeviceSessions, type DeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { SIDEBAR_CONVERSATION_TYPES, SIDEBAR_MESSAGE_FILTERS, type SidebarFilter, type SidebarPinnedAgent } from './sidebarChatsBridge'
 import type { OneListAgentRow } from '../innerSidebarBridge'
-import type { SampleProjectContent } from '@/session/renderer/features/sample-project/content/types'
-import { markdownPlainText } from '../markdownPlainText'
 import { readArchivedGroups, subscribeArchivedGroups } from '../archivedGroupsRead'
-import { agentConversationOf, isConversationOf } from '../agents/ownedAgentConversation'
+import type { DisplayIdentity } from '../displayIdentity'
+import { useAuth } from '@/store/auth'
+import { agentConversationOf, isArchivedOwnedAgent, isConversationOf } from '../agents/ownedAgentConversation'
+
+/** Exclude archived personal DMs before either pinned or ordinary rows are chosen. History reads the original DMs separately. */
+export function useLiveSidebarChats<T extends Pick<ChatItem, 'kind' | 'peer_user_id'>>(chats: readonly T[], identities: Readonly<Record<string, DisplayIdentity>>) {
+  const owner = useAuth().user?.id
+  return useMemo(() => {
+    const live = chats.filter(chat => chat.kind !== 'dm' || !isArchivedOwnedAgent(identities[chat.peer_user_id ?? ''], owner))
+    return live.length === chats.length ? chats : live
+  }, [chats, identities, owner])
+}
 
 type ConversationType = (typeof SIDEBAR_CONVERSATION_TYPES)[number]
 
@@ -209,13 +218,11 @@ export function groupHasRow(chatId: string, listedGroups: ReadonlySet<string> | 
 
 /**
  * Rows of the one list that are not a conversation and never stand among the conversations: a top-level task whose
- * session has no 咕咕 identity (so no agent conversation stands for it), then the sample project.
+ * session has no 咕咕 identity (so no agent conversation stands for it).
  * They are drawn as conversation rows but come after every conversation row, in this order, whatever their times say:
- * the sample's times are written into it, so sorting by them would pin it to the top for everyone.
  */
 type OneListTailRow =
   | { readonly kind: 'task'; readonly projectId: string; readonly sessionId: string }
-  | { readonly kind: 'sample' }
 
 /**
  * A standalone task whose conversation has not reached the chat list yet, newer than every row in it (a just-created
@@ -258,24 +265,8 @@ export function sidebarFreshLines<F extends { readonly time: number }, C>(
 
 export function oneListTail(
   sessionsWithoutChat: readonly { readonly projectId: string; readonly sessionId: string }[],
-  sampleShown: boolean,
 ): OneListTailRow[] {
   return [
     ...sessionsWithoutChat.map(({ projectId, sessionId }) => ({ kind: 'task' as const, projectId, sessionId })),
-    ...(sampleShown ? [{ kind: 'sample' as const }] : []),
   ]
-}
-
-/**
- * The sample project's row: its transcript's last message as a group row shows one, `<sender>: <text>`. The sender is
- * the sample's agent or the person looking at it (`ownerName`, the sample's other member); an Agent card is always theirs.
- */
-export function sampleProjectLastLine(content: SampleProjectContent, ownerName: string): string {
-  const last = content.messages.at(-1)
-  if (!last) throw new Error('the sample project has no messages')
-  const sender = last.kind !== 'task' && last.from === 'agent' ? content.agent.name : ownerName
-  if (last.kind !== 'file') return `${sender}: ${markdownPlainText(last.text)}`
-  const file = content.files.find((entry) => entry.id === last.file)
-  if (!file) throw new Error(`the sample project's last message names a file it does not carry: ${last.file}`)
-  return `${sender}: ${file.name}`
 }

@@ -154,6 +154,13 @@ describe('agents:tools: the plain sentence, then what runs word for word', () =>
     expect(consentPrompt(undefined, [], board({ mcpServers: programs }), said, 'en-US').description).not.toContain('apps.consentToolsListed');
   });
 
+  it('an update whose program is no longer confined says what it can now reach', () => {
+    const confined = board({ mcpServers: [{ tools: 'tools.js' }] });
+    const asked = ((key: string, params?: { permissions?: string }) => params?.permissions ?? key) as unknown as SessionTranslate;
+    expect(consentPrompt(confined, [], board({ mcpServers: programs }), asked, 'en-US').description).toBe('apps.permissionsAgentsTools');
+    expect(consentPrompt(board({ mcpServers: programs }), [], confined, asked, 'en-US').description).toBe('apps.updateNothingNew');
+  });
+
   // D-31 A-B 10-06: answered on the phone or on desktop A, 「给这台电脑上的 agent」 named the wrong computer.
   it('asked on another device: the computer it installs on is named — its agents, its files', () => {
     const on = ((key: string, params?: Record<string, string>) => (params?.machine ? `${key}@${params.machine}` : key)) as unknown as SessionTranslate;

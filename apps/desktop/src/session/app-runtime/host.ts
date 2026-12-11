@@ -157,7 +157,7 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
 
 /**
  * `code` is what an App branches on; the message is for the person reading the console. The host's codes
- * (`BRIDGE_ERROR_CODES`), and the two only the runtime itself says:
+ * (`BRIDGE_ERRORS`), and the two only the runtime itself says:
  * - `read-only`: a write to a file opened read-only;
  * - `file-unavailable`: `files.open(…)` got no answer from the file service in time (摩擦单 F28): the message says at which step.
  */

@@ -6,11 +6,11 @@ import { Field } from '@/components/ui/Field'
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
 import { useTeamApi, useTeamSession } from './context'
 import { teamErrorCopy } from './copy'
-import { TeamApiError } from './errors'
+import { TeamApiError } from '../../session/shared/team/errors'
 import { TeamDialog } from './TeamPrimitives'
-import { invitationFailure, invitationSettled } from './invitation-receipt'
+import { invitationFailure, invitationSettled } from '../../session/shared/team/invitation-receipt'
 import { createTeamInviteIntentStore, subscribeInviteIntents } from './inviteIntentStore'
-import type { TeamInvitation, TeamInvitationReceipt, TeamMember } from './types'
+import type { TeamInvitation, TeamInvitationReceipt, TeamMember } from '../../session/shared/team/types'
 
 function subscribe(listener: () => void) {
   const stop = subscribeInviteIntents(listener); window.addEventListener('storage', listener)

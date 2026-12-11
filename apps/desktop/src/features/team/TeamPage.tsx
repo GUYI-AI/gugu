@@ -15,7 +15,7 @@ import { teamRoleLabel } from './copy'
 import { TeamReadingState } from './TeamPrimitives'
 import { InlineCap } from './TeamCredits'
 import { ModalClose } from '@/components/ui/ModalClose'
-import type { TeamDirectoryUsageMember, TeamMonthScope } from './types'
+import type { TeamDirectoryUsageMember, TeamMonthScope } from '../../session/shared/team/types'
 import { TeamRoster, type DrawerChange } from './TeamRoster'
 import { MemberUsage } from './TeamRosterParts'
 import { TeamTopupDialog } from './TeamTopupDialog'
@@ -36,7 +36,7 @@ function TeamCreditsPage({ onDrawerChange }: { onDrawerChange?: DrawerChange }) 
   const [cursorPage, setCursorPage] = useState({ search: '', index: 0 }), index = cursorPage.search === search ? cursorPage.index : 0
   const [drawer, setDrawer] = useState<string | null>(null)
   const [topup, setTopup] = useState(false), [history, setHistory] = useState(false)
-  const directoryScope = [context.team_id, context.membership_revision, context.role, context.member_id] as const
+  const directoryScope = [context.team_id, context.membership_revision, context.role] as const
   const poolReading = useReplica(teamPanelDirectoryPage, [...directoryScope, '', null])
   const directory = useReplicaPages(teamPanelDirectoryPage, [...directoryScope, search], value => value.next_cursor)
   const orders = useReplica(teamTopupOrdersPage, [context.team_id, 3, null])

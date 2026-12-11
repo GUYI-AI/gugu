@@ -54,6 +54,7 @@ it('an animated tile plays only while in view; scrolling back reuses its decoded
     port.scrollTop = 0
     await until('scrolling back draws frames again', () => !!host.querySelector<HTMLCanvasElement>('[data-tile="0"] canvas')?.getContext('2d')?.getImageData(47,47,1,1).data[3])
     expect(decode).toHaveBeenCalledTimes(2)
-    expect(host.querySelectorAll('[data-tile]').length).toBeLessThan(24)
+    // Five columns, at most six rows touch the viewport; the other 60 of the 90 tiles stay unmounted.
+    expect(host.querySelectorAll('[data-tile]').length).toBeLessThanOrEqual(30)
   } finally { root.unmount(); host.remove(); draw.mockRestore(); decode.mockRestore() }
 })

@@ -1,8 +1,8 @@
 import { creditDecimal as cd, creditFromUnits, creditUnits } from '@gugu/core/billing/creditAmount'
 import type { AuthUser } from '../../apps/desktop/src/store/auth'
-import type { TeamApi, TeamRole, TeamSignInResult, TeamProfile, CurrentTeamContext, TeamMember, TeamInvitation } from '../../apps/desktop/src/features/team/types'
-import type { Department, RosterSeat } from '../../apps/desktop/src/features/team/organization'
-import { TeamApiError } from '../../apps/desktop/src/features/team/errors'
+import type { TeamApi, TeamRole, TeamSignInResult, TeamProfile, CurrentTeamContext, TeamMember, TeamInvitation } from '../../apps/desktop/src/session/shared/team/types'
+import type { Department, RosterSeat } from '../../apps/desktop/src/session/shared/team/organization'
+import { TeamApiError } from '../../apps/desktop/src/session/shared/team/errors'
 
 /** The team runtime in a test (`vi.mock('@/features/team/runtime', …teamRuntimeDouble)`): its `teamApi` is `teamApiDouble.current`. */
 export const teamApiDouble: { current: TeamApi | null } = { current: null }

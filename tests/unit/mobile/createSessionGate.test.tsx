@@ -52,6 +52,12 @@ vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', ()
   fetchPhoneCreateModels: rpc.models,
   createSession: rpc.create,
   createPhoneSession: rpc.create,
+  machineRpc: () => ({ projects: {
+    inspectProjectPath: async ({ path }: { path: string }) => ({
+      isDirectory: true, existingProject: { id: 'desktop-project' }, existingFolderPath: path,
+    }),
+    listProjectFolders: async () => ({ success: true, data: [{ kind: 'root', path: '/work/build' }] }),
+  } }),
 }))
 
 const options: SessionpageSessionCreateOptions = {
@@ -140,21 +146,17 @@ describe('phone first-send host readiness', () => {
     }))
   }
 
-  // Design review 12-04 (⑤): a computer with no folder keeps the controls where they are, and in the composer's place a
-  // capsule of the same shape says why, with nothing to type in or send.
-  it('outside a group, a computer with no folder: the controls stay, the composer\'s place says so, nothing to send', async () => {
+  it('outside a group, a computer with no folder asks before it creates and does not consume the draft', async () => {
     prepareCodex(true)
     await harness.render(pageOn({ ...remote, device_id: 'bare-computer' }, { onCreated: vi.fn() }))
-    await until('the folder notice', () => !!document.querySelector('[data-testid="phone-task-folder-missing"]'))
-    const notice = document.querySelector<HTMLElement>('[data-testid="phone-task-folder-missing"]')!
-    expect(notice.textContent).toBe('这台电脑还没有文件夹，先在电脑上选一个')
-    expect(notice.getAttribute('data-slot')).toBe('composer')
-    expect(notice.querySelector('[data-slot="composer-input"]')?.getAttribute('aria-disabled')).toBe('true')
-    expect(notice.querySelector('[contenteditable], button, input, textarea')).toBeNull()
-    expect(document.querySelector('[data-testid="prompt-editor"]')).toBeNull()
-    expect(document.querySelector('[data-testid="agent-watch-create-folder"]')).not.toBeNull()
-    expect(document.querySelector('[data-testid="agent-watch-create-model-device"]')).not.toBeNull()
-    expect(document.body.textContent).not.toContain('没有可用的机器')
+    await write('Find the next failing test')
+    expect(send().disabled).toBe(false)
+    await act(async () => { send().click() })
+    await until('folder menu', () => !!document.querySelector('[data-testid="phone-task-folder-card"]'))
+    expect(readComposer(input())).toBe('Find the next failing test')
+    expect(rpc.create).not.toHaveBeenCalled()
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="phone-task-folder-card-close"]')!.click() })
+    expect(readComposer(input())).toBe('Find the next failing test')
     expect(rpc.create).not.toHaveBeenCalled()
   })
 
@@ -163,11 +165,11 @@ describe('phone first-send host readiness', () => {
   it('a folder only on an offline computer: not chosen, dimmed in the menu, and the page says no computer is available', async () => {
     prepareCodex(true)
     await harness.render(pageOn({ ...remote, is_online: false, status: 'offline' }, { onCreated: vi.fn() }))
-    await until('the notice', () => document.querySelector('[data-testid="phone-task-folder-missing"]')?.textContent === '没有可用的机器')
+    await until('the notice', () => document.querySelector('[data-testid="phone-task-folder-missing"]')?.textContent?.includes('没有在线电脑') === true)
     expect(document.querySelector('[data-testid="prompt-editor"]')).toBeNull()
     await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
     await until('the folder menu', () => !!document.querySelector('[data-testid="phone-task-folder"]'))
-    expect(document.querySelector('[data-testid="phone-task-folder"]')!.getAttribute('aria-disabled')).toBe('true')
+    expect(document.querySelector<HTMLButtonElement>('[data-testid="phone-task-folder"]')!.disabled).toBe(true)
     expect(rpc.options).not.toHaveBeenCalled()
   })
 
@@ -328,6 +330,21 @@ describe('phone first-send host readiness', () => {
     expect(harness.container.querySelector('[data-blocker="model_auth_required"]')?.textContent).toContain('登录')
     expect(send().disabled).toBe(true)
     expect(readComposer(input())).toBe('Keep this draft until sign-in')
+    expect(rpc.create).not.toHaveBeenCalled()
+  })
+
+  it('asks for a platform model instead of computer sign-in when the native phone has no eligible model', async () => {
+    rpc.options.mockResolvedValue(options)
+    rpc.models.mockResolvedValue({
+      harness: 'pi', transport: 'acp', selected: null, selectedEffort: null, efforts: [],
+      harnessState: 'auth-required', harnessReason: null, guguReason: null, selectedCredential: 'uncredentialed',
+      models: [{ id: 'platform:members-only', name: 'Members only', source: 'gugu', requires_membership: true }],
+    } satisfies SessionpageSessionCreateModels)
+    await harness.render(pageOn(device, { onCreated: vi.fn() }))
+    await write('留住原稿')
+    expect(harness.container.querySelector('[data-testid="agent-watch-create-blocker"]')?.textContent).toBe('请选择可用的咕咕模型')
+    expect(send().disabled).toBe(true)
+    expect(readComposer(input())).toBe('留住原稿')
     expect(rpc.create).not.toHaveBeenCalled()
   })
 

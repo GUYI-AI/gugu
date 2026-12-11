@@ -20,6 +20,7 @@ import { cx } from '@session-ui/styles/utilities/cx';
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
 import { X, Sparkles } from '../../../icons'
 import { FileMark } from '../../../file-mark';
+import { caretAfterChip } from './chip-caret';
 import type { MentionAttrs } from './serialize';
 import type { MentionKind } from './types';
 import * as styles from './mention-pill.css';
@@ -42,7 +43,8 @@ function mentionDisplayOf(attrs: Partial<MentionAttrs>) {
   return { label, name, kind, role, engine, isParticipant, isFile, isSkill, title };
 }
 
-export function MentionPill({ node, deleteNode }: NodeViewProps) {
+export function MentionPill(props: NodeViewProps) {
+  const { node, deleteNode } = props;
   const attrs = node.attrs as Partial<MentionAttrs>;
   const { label, name, kind, role, engine, isParticipant, isFile, isSkill, title } = mentionDisplayOf(attrs);
   const pending = attrs.pending === true;
@@ -66,7 +68,7 @@ export function MentionPill({ node, deleteNode }: NodeViewProps) {
   );
 
   return (
-    <NodeViewWrapper as="span" className={cx('mention-pill-wrapper', styles.pillWrapper)}>
+    <NodeViewWrapper as="span" className={cx('mention-pill-wrapper', styles.pillWrapper)} onMouseDown={caretAfterChip(props)}>
       <span
         contentEditable={false}
         className={cx(

@@ -8,14 +8,14 @@ import { conversationHeaderLayout } from './conversation-header-layout';
 
 vi.mock('../readable-label', async (importOriginal) => ({
   ...await importOriginal<typeof import('../readable-label')>(),
-  readableLabel: (text: string, _ctx: MeasureCtx, _width: number, size: number, lineHeight: number) => ({
+  conversationLabel: (text: string, _ctx: MeasureCtx, _width: number, size: number, lineHeight: number) => ({
     text, width: text.length * 8, height: lineHeight, size, lineHeight,
   }),
 }));
 
-function measureCtx(width: number): MeasureCtx {
+function measureCtx(width: number, phone = false): MeasureCtx {
   return {
-    theme: buildChatTheme(DEFAULT_CONFIG, { preset: 'double', userGutter: 72, agentConversation: true }),
+    theme: buildChatTheme(DEFAULT_CONFIG, { preset: 'double', userGutter: 72, agentConversation: true, phone }),
     caches: createChatCaches(),
     width,
     isCollapsed: () => false,
@@ -39,6 +39,11 @@ it.each([
     name: { text: 'Long Agent', width: 80 }, nameWidth, wrap, gap,
     processCtx: { width: processContextWidth }, processWidth: 40, height, referenceInBubble: false,
   });
+});
+
+it('a phone leaves no gap under the sender line', () => {
+  const message: ChatMessage = { kind: 'message', id: 'answer', role: 'assistant', text: 'Reply', sentChat: 'chat', conversationReply: reply, conversationProcess: { id: 'process' } };
+  expect(conversationHeaderLayout(message, measureCtx(200, true), 'Long Agent')).toMatchObject({ height: 22, gapBelow: 0 });
 });
 
 it('puts an explicit owner reply reference in the bubble without reserving header height', () => {

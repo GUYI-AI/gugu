@@ -1,3 +1,5 @@
+import { CONTEXT_COMMAND } from '../../../packages/session-core/src/acp/commands.ts'
+
 const failure = message => Object.assign(new Error(message), { code: 'queue_update_failed' })
 
 /** Mutate only the verified session's pending jobs; creation times and request identities stay intact. */
@@ -16,6 +18,7 @@ export async function changePhoneConversationQueue({ store, agent, action, inter
     if (!job) throw failure('这条消息已不在队列中')
     if (action.kind === 'edit') {
       if (typeof action.text !== 'string' || !action.text.trim()) throw failure('排队消息不能为空')
+      if (CONTEXT_COMMAND.test(action.text)) throw failure('手机智能体还不支持这个命令')
       if (action.queueEdit && (typeof action.queueEdit.draftText !== 'string' || typeof action.queueEdit.originalDraftText !== 'string')) throw failure('排队编辑状态无效')
       job.prompt = action.text
       if (action.queueEdit) job.queueEdit = action.queueEdit
@@ -24,6 +27,7 @@ export async function changePhoneConversationQueue({ store, agent, action, inter
       job.status = 'cancelled'; job.finishedAt = new Date().toISOString()
     } else if (action.kind === 'send-now') {
       if (job.queueEdit) throw failure('请先完成这条排队消息的编辑')
+      delete job.held
       reorder([job.id, ...queued.filter(other => other.id !== job.id).map(other => other.id)])
       await interrupt?.(agent)
     } else throw failure('不支持这个队列操作')

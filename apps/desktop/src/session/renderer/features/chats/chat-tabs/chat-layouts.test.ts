@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { folderItem, type PanelItem } from './chat-panel-item';
-import { askChat, chatAlone, chatTabShown, chatLayoutOf, chatPaneOf, closeChatTab, closeInfoTab, focusedChatTab, infoTabOf, openInfoTab, openPanelItem, panelFull, panelTabsOf, setPanelFull, showChatOnly, showChatTab, takeChatAsk, updateFileNames } from './chat-layouts';
+import { folderItem, groupPageSlot, type PanelItem } from './chat-panel-item';
+import { askChat, chatPageOrigin, chatAlone, chatTabShown, chatLayoutOf, chatPaneOf, closeChatTab, closeInfoTab, focusedChatTab, infoTabOf, openInfoTab, openPanelItem, panelFull, panelTabsOf, setPanelFull, showChatOnly, showChatTab, takeChatAsk, updateFileNames } from './chat-layouts';
 import { openChatWorkspaceNewTab } from '../../tabs/chat-workspace-new-tab';
 import { browserSessionStore } from '../../browser/browser-session-store';
 import type { BrowserState } from '../../browser/browser-tab-provider';
@@ -14,6 +14,16 @@ const board: PanelItem = { kind: 'kanban.board', title: 'Board' };
 const count = (id: string) => chatLayoutOf(id).groups.reduce((sum, { pane }) => sum + pane.tabOrder.length, 0);
 
 describe('chat navigation uses the same page history and real panes as tasks', () => {
+  it('recognizes only the current phone page as a navigation origin', () => {
+    const id = 'phone-page-origin';
+    const tab = openPanelItem(id, folderItem())!;
+    const origin = { chatId: id, tabId: tab, pane: chatPaneOf(id, tab) };
+    expect(chatPageOrigin(groupPageSlot(id, tab, 0))).toEqual(origin);
+    openPanelItem(id, file('notes'), { from: tab });
+    expect(chatPageOrigin(groupPageSlot(id, tab, 0))).toBeNull();
+    expect(chatPageOrigin(groupPageSlot(id, tab, 1))).toEqual(origin);
+    expect(chatPageOrigin(groupPageSlot(id, tab))).toEqual(origin); // Desktop stamps the tab itself.
+  });
   it.each(['dm', 'group'])('keeps the folder context and real layout while browsing in %s', (kind) => {
     const id = `history-${kind}`;
     const layout = chatLayoutOf(id);

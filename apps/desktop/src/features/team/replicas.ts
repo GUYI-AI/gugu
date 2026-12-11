@@ -1,9 +1,9 @@
 import { readSignal, replica } from '@/lib/replica'
 import { TeamCheckoutError, type TeamTopupOrder } from '../../../shared/team-topup'
-import { TeamApiError, TeamResponseError } from './errors'
+import { TeamApiError } from '../../session/shared/team/errors'
 import { teamApi } from './runtime'
-import type { CurrentTeamContext, TeamMemberState, TeamProfile, TeamRole } from './types'
-import type { BirthGroup, RosterQuery } from './organization'
+import type { CurrentTeamContext, TeamMemberState, TeamProfile, TeamRole } from '../../session/shared/team/types'
+import type { BirthGroup, RosterQuery } from '../../session/shared/team/organization'
 
 /** Every team read: a change the team makes (a member, a cap, a top-up) reads them all again (`refreshTag(TEAM)`). */
 export const TEAM = 'team'
@@ -33,11 +33,11 @@ function sameTeam<T extends { team_id: string }>(value: T, teamId: string): T {
   return value
 }
 
-/** The account menu can still read the pool while an ordinary peer's financial fields are redacted. */
+/** The account menu's read of the team's pool. */
 export const teamDirectoryPage = replica({
   name: 'teamDirectoryPage', scope: 'account', tags: [TEAM],
-  read: async (_owner, teamId: string, _revision: number, role: TeamRole, memberId: string) =>
-    sameTeam(await teamApi.directorySummary({ limit: 1 }, readSignal(), { role, memberId }), teamId),
+  read: async (_owner, teamId: string, _revision: number, _role: TeamRole) =>
+    sameTeam(await teamApi.directorySummary({ limit: 1 }, readSignal()), teamId),
   refreshEvery: 30_000,
 })
 
@@ -51,15 +51,8 @@ export const teamMembersPage = replica({
 /** The existing credits page keeps its billing-only directory; organization paging does not join it by position. */
 export const teamPanelDirectoryPage = replica({
   name: 'teamPanelDirectoryPage', scope: 'account', tags: [TEAM],
-  read: async (_owner, teamId: string, _revision: number, role: TeamRole, memberId: string, search: string, cursor: string | null) => {
-    const page = sameTeam(await teamApi.directorySummary({ query: search || undefined, cursor: cursor ?? undefined, limit: 10 },
-      readSignal(), { role, memberId }), teamId)
-    const members = page.members.map(member => {
-      if (!('used_credits' in member)) throw new TeamResponseError('usage_access')
-      return member
-    })
-    return { ...page, members }
-  },
+  read: async (_owner, teamId: string, _revision: number, _role: TeamRole, search: string, cursor: string | null) =>
+    sameTeam(await teamApi.directorySummary({ query: search || undefined, cursor: cursor ?? undefined, limit: 10 }, readSignal()), teamId),
   keep: 60_000, refreshEvery: 30_000,
 })
 

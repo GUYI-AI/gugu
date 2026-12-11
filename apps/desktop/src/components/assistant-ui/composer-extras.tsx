@@ -24,7 +24,7 @@ import type { DraftAttachmentReplace } from '../chat/useDraftAttachmentPreview'
  */
 type ComposerStop = { onStop: () => void; stopping: boolean }
 
-type Slots = { editorApiRef?: MutableRefObject<PromptEditorRef | null>; inline: ReactNode; above: ReactNode; inputHeader: ReactNode; tail: ReactNode; placeholder: string | null; stop: ComposerStop | null; attachmentPlacement: 'menu' | 'input'; replaceAttachment?: DraftAttachmentReplace; composer?: typeof ChatComposer }
+type Slots = { editorApiRef?: MutableRefObject<PromptEditorRef | null>; inline: ReactNode; above: ReactNode; inputHeader: ReactNode; tail: ReactNode; placeholder: string | null; stop: ComposerStop | null; attachmentPlacement: 'menu' | 'input'; replaceAttachment?: DraftAttachmentReplace; composer?: typeof ChatComposer; beforeSubmit?: () => boolean }
 
 const ComposerSlotsContext = createContext<Slots>({ inline: null, above: null, inputHeader: null, tail: null, placeholder: null, stop: null, attachmentPlacement: 'menu' })
 
@@ -40,6 +40,7 @@ export function ComposerExtrasProvider({
   attachmentPlacement = 'menu',
   replaceAttachment,
   composer,
+  beforeSubmit,
 }: {
   children: ReactNode
   editorApiRef?: MutableRefObject<PromptEditorRef | null>
@@ -69,9 +70,11 @@ export function ComposerExtrasProvider({
   attachmentPlacement?: 'menu' | 'input'
   replaceAttachment?: DraftAttachmentReplace
   composer?: typeof ChatComposer
+  /** Returning false leaves the composer and its attachments exactly as they are. */
+  beforeSubmit?: () => boolean
 }) {
   return (
-    <ComposerSlotsContext.Provider value={{ inline: extras, above, inputHeader, tail, placeholder, stop, attachmentPlacement, editorApiRef, replaceAttachment, composer }}>
+    <ComposerSlotsContext.Provider value={{ inline: extras, above, inputHeader, tail, placeholder, stop, attachmentPlacement, editorApiRef, replaceAttachment, composer, beforeSubmit }}>
       {children}
     </ComposerSlotsContext.Provider>
   )
@@ -113,3 +116,5 @@ export function ThreadTailExtras() {
 export function useComposerEditorRef() { return useContext(ComposerSlotsContext).editorApiRef }
 export function useComposerAttachmentReplace() { return useContext(ComposerSlotsContext).replaceAttachment }
 export function useComposerComponent() { return useContext(ComposerSlotsContext).composer }
+
+export function useComposerBeforeSubmit() { return useContext(ComposerSlotsContext).beforeSubmit }

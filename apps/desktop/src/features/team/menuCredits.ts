@@ -12,7 +12,7 @@ import { teamDirectoryPage } from './replicas'
 export function useTeamMenuCredits(open: boolean) {
   const { t } = useTranslation('team'), session = useTeamSession(), context = session.context
   const ready = session.status === 'ready' && context ? context : null
-  const directory = useReplica(teamDirectoryPage, open && ready ? [ready.team_id, ready.membership_revision, ready.role, ready.member_id] : null)
+  const directory = useReplica(teamDirectoryPage, open && ready ? [ready.team_id, ready.membership_revision, ready.role] : null)
   if (session.status === 'personal') return null
   return { label: t('teamCredits'),
     balance: directory.state === 'value' ? formatCredits(directory.value.team_balance_credits) : directory.state === 'unknown' ? undefined : null,

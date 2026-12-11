@@ -150,6 +150,9 @@ export type SegmentCtx = {
   /** A chat-folder file's pixel size, once its host has read it (`ChatState.session.setFolderFileSizes`). */
   folderFileSize?: (itemId: string) => { width: number; height: number } | undefined;
   agentConversation?: boolean;
+  messageDensity?: number;
+  /** `ChatLayout.phone`. */
+  phone?: boolean;
   caches: ChatCaches;
   expanded: (id: string) => boolean;
   active: boolean;

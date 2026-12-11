@@ -112,9 +112,9 @@ export function SettingsPanel({
   const setMobilePane = onPaneChange ?? setInternalPane
   const [marketInstalled, setMarketInstalled] = useState(false)
   const [detailPage, setDetailPage] = useState<SettingsDetailState>(null)
-  const bodyRef = useRef<HTMLDivElement>(null)
   const passwordActions = useRef<HTMLDivElement>(null)
-  const attachBody = usePanelScroll(bodyRef, `${activeSection}:${detailPage?.key ?? ''}`)
+  const navShown = mobile && mobilePane === 'nav'
+  const attachBody = usePanelScroll(navShown ? 'nav' : `${activeSection}:${detailPage?.key ?? ''}`)
   const [parentSection, setParentSection] = useState<ActiveSection | null>(null)
   const back = () => {
     if (detailPage) return detailPage.back()
@@ -131,7 +131,7 @@ export function SettingsPanel({
       case 'account':  return <AccountSection user={user} updateUser={updateUser} logout={logout} mobile={mobile} />
       case 'team': return mobile ? <TeamMobilePage /> : null
       case 'general':  return <GeneralSection />
-      case 'data-import': return <Suspense fallback={null}><DataImportSection onClose={() => onClose?.()} /></Suspense>
+      case 'data-import': return <Suspense fallback={null}><DataImportSection /></Suspense>
       case 'devices':  return <DevicesSection onUpgrade={() => selectSection(membershipSettingsSection(mobile))} />
       // This is a primary page now; keep its content while opting out of nested-page navigation.
       case 'files':    return <SettingsDetailNavigation.Provider value={null}><FileStorageSection onBack={back} /></SettingsDetailNavigation.Provider>
@@ -180,7 +180,7 @@ export function SettingsPanel({
       >
         {(!mobile || mobilePane === 'nav') && (
           // inline(tab 页)时 nav 是顶层页,无出口箭头;仅弹窗形态(有 onClose)才给返回
-          <SettingsNav activeSection={activeSection} sections={sections} mobile={mobile} user={user} onSelect={selectSection} onBack={mobile && onClose ? () => onClose() : undefined} />
+          <SettingsNav scrollRef={navShown ? attachBody : undefined} activeSection={activeSection} sections={sections} mobile={mobile} user={user} onSelect={selectSection} onBack={mobile && onClose ? () => onClose() : undefined} />
         )}
         {(!mobile || mobilePane === 'detail') && (
           <Pane paneRole="detail" mobile={mobile} className="gg-settings-detail">

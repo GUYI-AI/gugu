@@ -13,9 +13,9 @@ import { TeamReadingState } from './TeamPrimitives'
 import { teamBirthGroupAgents, teamBirthGroups } from './replicas'
 import { teamRoleLabel } from './copy'
 import { MultipleMemberDepartments } from './TeamDepartmentDisplay'
-import { departmentPath, type ActiveSeat, type AgentCounts, type BirthGroup, type Department } from './organization'
-import { rosterDepartmentIds } from './departmentMemberships'
-import type { CurrentTeamContext, TeamMemberUsage } from './types'
+import { departmentPath, type ActiveSeat, type AgentCounts, type BirthGroup, type Department } from '../../session/shared/team/organization'
+import { rosterDepartmentIds } from '../../session/shared/team/departmentMemberships'
+import type { CurrentTeamContext, TeamMemberUsage } from '../../session/shared/team/types'
 
 export function RosterPager({ page, size, total, onPage, compact = false }: {
   page: number; size: number; total?: number; onPage: (page: number) => void; compact?: boolean

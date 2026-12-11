@@ -1,6 +1,6 @@
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { autoReviewReason } from '@renderer/features/sessions/acp/auto-review-permission-hint'
-import { useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionpageSessionCreateModels, SessionpageSessionCreateOptions } from '@gugu/session-core/session-record/contract'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
@@ -48,7 +48,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
   controlsExtra?: ReactNode
   conversationKey?: string
   /** A new Agent's place (useNewTaskPlace): the folder it starts in, which decides its computer; `label` names both. */
-  place?: { label: string | null; onFolder: (anchor: RefObject<HTMLButtonElement | null>) => void; open: boolean }
+  place?: { label: string | null; onFolder: () => void; open: boolean; disabled?: boolean }
 }) {
   const { t } = useTranslation('mobileCreateControls')
   const { t: tm } = useTranslation('main')
@@ -56,7 +56,6 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
   const [view, setView] = useState<View | null>(null)
   const [search, setSearch] = useState('')
   const modelButton = useRef<HTMLButtonElement>(null)
-  const folderButton = useRef<HTMLButtonElement>(null)
   const skillsButton = useRef<HTMLButtonElement>(null)
   const baseSelectedHarness = configuration?.options?.harnesses.find((h) => h.id === configuration.selection.harness)
   const selectedHarness = baseSelectedHarness && configuration ? { ...baseSelectedHarness, permissionModes: createPermissionModes(baseSelectedHarness, configuration.models, configuration.modelsState, configuration.selection) } : baseSelectedHarness
@@ -82,7 +81,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
   const autoReview = configuration?.models?.autoReview
   // A new Agent's control names its agent (its computer is in the folder control); an existing session's keeps 「工作」.
   const machineName = machine ? label(machine.device) : tf('noMachine')
-  const workLabel = existingSession ? t('modelDevice') : phone ? tf('phoneAgent') : selectedHarness?.name ?? t('agent')
+  const workLabel = existingSession ? t('modelDevice') : phone ? tf('phoneAgent') : !machine ? t('notSelected') : selectedHarness?.name ?? t('agent')
   const title = view === 'device' || !view
     // The new Agent's sheet holds its agent and its model; 「智能体」 alone repeats its first row (design review 12-06).
     ? existingSession ? t('modelDevice') : t('agentAndModel')
@@ -91,18 +90,25 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
   const workOpen = view !== null && view !== 'skills'
   const panelAnchor = view === 'skills' ? skillsButton : modelButton
   return <>
-    <div className="gg-phone-create-controls" data-testid="agent-watch-create-target"><PhoneComposerControlRow conversationKey={conversationKey ?? scopeChatId ?? undefined}>
-      {menu.includes('folder') && place && <PhoneComposerControl label={place.label ?? t('folder')} icon={<Folder />} disabled={busy}
-          menuExpanded={place.open}
-          testId="agent-watch-create-folder" buttonRef={folderButton} onClick={() => place.onFolder(folderButton)} />}
-      {menu.includes('work') && <PhoneComposerControl label={workLabel} icon={existingSession ? <DeviceIcon device={machine?.device} /> : undefined} active={workOpen} disabled={busy}
-        menuExpanded={workOpen}
-        testId="agent-watch-create-model-device" buttonRef={modelButton} onClick={() => setView('device')} />}
-      {menu.includes('skills') && <PhoneComposerControl label={t('skills')} icon={<Sparkles />} active={view === 'skills'} disabled={busy || !machine?.available}
-        menuExpanded={view === 'skills'}
-        testId="agent-watch-create-skills" buttonRef={skillsButton} onClick={() => { setSearch(''); setView('skills') }} />}
-      {controlsExtra}
-    </PhoneComposerControlRow></div>
+    <div className="gg-phone-create-controls" data-testid="agent-watch-create-target">
+      {place ? <div className="gg-phone-composer-controls gg-phone-create-settings" data-phone-composer-controls="">
+        <div className="gg-phone-composer-controls-items">
+          <PhoneComposerControl caption={t('workLocation')} label={place.label ?? translateSessionMessage('groupAgent.chooseFolder')} icon={<Folder />} disabled={busy || place.disabled}
+            menuExpanded={place.open} testId="agent-watch-create-folder" onClick={place.onFolder} />
+          <PhoneComposerControl caption={t('agentAndModel')} label={configuration?.selection.model && modelLabel ? `${workLabel} · ${modelLabel}` : workLabel}
+            active={workOpen} disabled={busy || !machine} menuExpanded={workOpen} testId="agent-watch-create-model-device"
+            buttonRef={modelButton} onClick={() => setView('device')} />
+        </div>
+      </div> : <PhoneComposerControlRow conversationKey={conversationKey ?? scopeChatId ?? undefined}>
+        {menu.includes('work') && <PhoneComposerControl label={workLabel} icon={existingSession ? <DeviceIcon device={machine?.device} /> : undefined} active={workOpen} disabled={busy}
+          menuExpanded={workOpen}
+          testId="agent-watch-create-model-device" buttonRef={modelButton} onClick={() => setView('device')} />}
+        {menu.includes('skills') && <PhoneComposerControl label={t('skills')} icon={<Sparkles />} active={view === 'skills'} disabled={busy || !machine?.available}
+          menuExpanded={view === 'skills'}
+          testId="agent-watch-create-skills" buttonRef={skillsButton} onClick={() => { setSearch(''); setView('skills') }} />}
+        {controlsExtra}
+      </PhoneComposerControlRow>}
+    </div>
     <PhoneComposerSheet open={view !== null && !(phone && view === 'skills' && !existingSession)} onClose={() => setView(null)} title={title} titleCount={view === 'skills' ? skillCount ?? undefined : undefined}
       onBack={workOpen && view !== 'device' ? () => setView('device') : undefined}
       anchor={panelAnchor} testId="agent-watch-create-controls-sheet"

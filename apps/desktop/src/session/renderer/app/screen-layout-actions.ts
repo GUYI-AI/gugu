@@ -197,9 +197,11 @@ export function ensureScreenLayoutSync(): void {
   reaction(navigationBlock, showNavigationBlock, { equals: comparer.structural });
   // 回到主窗:导航跟回这屏正看着的那块(焦点在子窗时,导航指着窗里那条会话)。
   window.addEventListener('focus', () => {
-    if (auxWindows.focusedWindowId === null) return;
+    const from = auxWindows.focusedWindowId;
+    if (from === null) return;
     auxWindows.setFocused(null);
-    followFocus();
+    // A conversation child never moved the main navigation, so there is nothing to restore.
+    if (auxWindows.windows.get(from)?.content.kind !== 'chat') followFocus();
   });
 }
 
@@ -356,11 +358,6 @@ function livesInEntryRoom(sessionId: string): boolean {
 }
 
 function followFocusedLocation(navigation: typeof appState.navigation, focusedBlock: ScreenBlockContent | undefined): boolean {
-  // 正看着示例项目(#709):它不是导航里的哪一样,看的就是这一屏;❌ 跟回最近看过的会话(那会把它换下去)。
-  if (focusedBlock?.kind === 'sample-project') {
-    if (navigation.currentViewId !== 'screen') navigation.navigate('screen');
-    return true;
-  }
   // 正看着对话块:导航到那条对话(左边那一行高亮)。
   if (focusedBlock?.kind === 'chat') {
     const current = navigation.viewParamsStore.chat as { chatId?: string } | undefined;
@@ -542,15 +539,6 @@ function refillScreen(): void {
   screenLayout.show({ projectId: last.projectId, sessionId: last.sessionId });
 }
 
-/** 这个账号没有(或删了)示例项目:屏上那块收掉;屏上空了就摆回最近看过的会话。 */
-export function forgetSampleProjectOnScreen(): void {
-  screenLayout.forgetContent({ kind: 'sample-project' });
-  refillScreen();
-  followFocus();
-  // 它是屏上唯一一块、也没有最近看过的会话可摆回:回首页(同 returnToScreen),❌ 留一屏空白。
-  if (!screenLayout.layout && appState.navigation.currentViewId === 'screen') appState.navigation.navigate('home');
-}
-
 /** 这个 App 不在一块里、也不在单独的窗里了:× 收起、退出、停用、被放进某条会话或新建任务页的面板。 */
 export function takeAppOffScreen(tabKind: string): void {
   const windowed = auxWindows.windowOfApp(tabKind);
@@ -565,7 +553,7 @@ export function takeAppOffScreen(tabKind: string): void {
 
 /**
  * 在新窗口打开(⋮⋮ 右键、App 页签右键、左栏 App 右键、双击左栏一行、详情那一格、拖到窗口外):从这屏拿走 —— 那块收掉;
- * 它是屏上唯一一块,主窗摆回这屏之前看的那一样(screenLayout.previous;没有就回首页),❌ 留一句占位 —— 再开一扇窗装它。
+ * 最后一块对话移走后主窗留在未选对话的消息区；独立任务仍回到前一屏。
  * 已经在窗里 = 把那扇窗提到前面。
  * `at`:拖到窗口外松手的那一点(屏幕坐标),新窗开在那里。
  */
@@ -589,7 +577,10 @@ export function openInWindow(content: WindowableContent, at?: { screenX: number;
     if (blockId) takeAppOffScreen(content.tabKind);
   } else if (blockId) {
     if (screenLayout.order.length > 1) closeScreenBlock(blockId);
-    else {
+    else if (content.kind === 'chat') {
+      screenLayout.forgetContent(content);
+      appState.navigation.navigate('screen');
+    } else {
       screenLayout.forgetContent(content);
       const previous = screenLayout.previous;
       if (previous && contentKey(previous) !== contentKey(content) && !auxWindows.windowOf(previous)) {
@@ -601,7 +592,7 @@ export function openInWindow(content: WindowableContent, at?: { screenX: number;
   auxWindows.add(content, at);
 }
 
-/** 人把那扇窗关了(红灯、关闭钮):它不在任何地方了 —— 会话仍在左边列表,App 照常启用;这屏空了就摆回最近看过的会话。 */
+/** Close the child, leaving the conversation in the list. Only task/App windows restore an empty task workspace. */
 export function windowClosed(windowId: string): void {
   const window = auxWindows.remove(windowId);
   if (!window) return;
@@ -615,6 +606,7 @@ export function windowClosed(windowId: string): void {
     window.content.onClosed();
     return;
   }
+  if (window.content.kind === 'chat') return; // Closing a separate conversation does not navigate the main window.
   refillScreen();
   // 导航刚才指着窗里那条会话:跟回这屏(❌ 左边高亮、「当前会话」的命令对着一条哪儿都不在的会话)。
   followFocus();
@@ -657,16 +649,15 @@ function windowClosedByContent(windowId: string): void {
   auxWindows.remove(windowId);
 }
 
-/** 系统焦点到了这扇子窗:快捷键只给它;导航指向窗里那条会话(左边列表高亮、「当前会话」的命令都对着它)。 */
+/** System focus is per window. Native task windows still publish their active task to navigation. */
 export function windowFocused(windowId: string): void {
   if (auxWindows.focusedWindowId === windowId) return;
   auxWindows.setFocused(windowId);
-  // 装一枚页签的窗拿到焦点:导航不动(❌ 为它把那条会话摆上这屏)。主窗这屏空着(看的是首页这类页)也不动:导航指向
-  // 窗里那条会话会把主窗换成一张空的会话页,而主窗该照旧是它之前看的(单独成窗不留占位,刘威、yangchichi 12-01)。
+  // 装一枚页签的窗拿到焦点:导航不动(❌ 为它把那条会话摆上这屏)。主窗这屏空着也不动。独立聊天只更新子窗焦点，不改主窗的会话位置。
   const content = auxWindows.windows.get(windowId)?.content;
   if (!screenLayout.layout) return;
   if (content?.kind === 'session') appState.navigation.navigate('session', { projectId: content.projectId, sessionId: content.sessionId });
-  else if (content?.kind === 'chat') appState.navigation.navigate('chat', { chatId: content.chatId });
+  // Chat commands resolve their originating document via focusedChat(); a child is not the main sidebar selection.
 }
 
 /** 这条会话没了(归档、删除):它那块收掉,导航跟到还在屏上的那块。返回它是不是屏上唯一一块(那时由调用方带人离开)。 */

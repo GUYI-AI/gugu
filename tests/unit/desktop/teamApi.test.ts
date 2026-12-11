@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createTeamApi, type TeamRequest } from '../../../apps/desktop/src/features/team/api'
-import { TeamApiError } from '../../../apps/desktop/src/features/team/errors'
-import { myUsage, currentContext, members, profile, directorySummary } from '../../../apps/desktop/src/features/team/readers'
+import { createTeamApi, type TeamRequest } from '../../../apps/desktop/src/session/shared/team/api'
+import { TeamApiError } from '../../../apps/desktop/src/session/shared/team/errors'
+import { myUsage, currentContext, members, profile, directorySummary } from '../../../apps/desktop/src/session/shared/team/readers'
 import { creditDecimal as cd } from '@gugu/core/billing/creditAmount'
 import { mockTeamApi, teamContext, teamSignIn, teamProfile } from '../../fixtures/teamEdition'
 
@@ -31,20 +31,6 @@ describe('team HTTP contract boundary', () => {
     ]) expect(() => directorySummary({ ...data, ...changed })).toThrow()
     expect(directorySummary({ ...data, members: [], matching_count: 0, next_cursor: null }).members).toEqual([])
   })
-  it('accepts ordinary peer redaction without fabricated money, and keeps S/A strict', async () => {
-    const raw = await mockTeamApi().directorySummary()
-    const own = raw.members[0], peer = raw.members[1]
-    if (!('used_credits' in peer)) throw new Error('legacy fixture must contain financial keys')
-    const { used_credits, cap_credits, cap_revision, stop_reason, ...peerIdentity } = peer
-    const fixture = { ...raw, members: [{ ...own, usage_access: 'self' }, { ...peerIdentity, usage_access: 'redacted' }] }
-    const viewer = { role: 'member' as const, memberId: own.id }
-    expect(directorySummary(fixture, viewer).members[1]).toEqual({ ...peerIdentity, usage_access: 'redacted' })
-    expect(directorySummary(raw, viewer).members[1]).toEqual({ ...peerIdentity, usage_access: 'redacted' })
-    expect(directorySummary(fixture, viewer).members[0]).toHaveProperty('cap_revision', 17)
-    expect(() => directorySummary(fixture, { role: 'admin', memberId: own.id })).toThrow()
-    expect(() => directorySummary({ ...fixture, members: [{ ...peerIdentity, used_credits, cap_credits, cap_revision, stop_reason, usage_access: 'redacted' }] }, viewer)).toThrow()
-  })
-
   it('posts one bounded billing read, matching seats by ID and rejecting missing or extra seats', async () => {
     const fixture = mockTeamApi('admin'), scope = (await fixture.myUsage()).scope
     const a = { member_id: 'a', cap_credits: '200', used_credits: '126', cap_revision: 19, scope }

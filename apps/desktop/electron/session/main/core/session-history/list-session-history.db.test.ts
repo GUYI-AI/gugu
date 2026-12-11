@@ -292,6 +292,13 @@ describe('listSessionHistory', () => {
     ]);
   });
 
+  it('an App is also given the sessions Gugu runs, by engine session id; the history list never asks for them', async () => {
+    await indexSessionsForApp({});
+    expect(mocks.list.mock.lastCall?.[0]).toHaveProperty('managed', new Set(['a', 'b', 'sess-imported', 'd']));
+    await listSessionHistory();
+    expect(mocks.list.mock.lastCall?.[0]).not.toHaveProperty('managed');
+  });
+
   it('Apps group zero-task directories with history and canonicalize registered and native origins', async () => {
     fixture.sqlite.prepare(`INSERT INTO project_remotes (project_id, remote_name, remote_url) VALUES ('p1', 'origin', 'git@github.com:OpenDCAI/gugu.git')`).run();
     mocks.repoRoots = { '/repo': '/repo', '/wt/repo-fix': '/repo', '/tool': '/tool' };

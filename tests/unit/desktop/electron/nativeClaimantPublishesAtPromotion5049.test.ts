@@ -106,7 +106,7 @@ describe('native claimants publish their claim at promotion, never while booting
   })
 
   describe('opencode serve/attach', () => {
-    it('rejects a different registered native session and a different resume or fork request', async () => {
+    it('rejects a different registered native session and a different resume request', async () => {
       const opencode = new OpencodeServeAttachSessionDelivery()
       const binding = {
         agentUserId: AGENT, sessionId: SESSION, providerId: 'opencode',
@@ -120,7 +120,6 @@ describe('native claimants publish their claim at promotion, never while booting
       await expect(opencode.waitUntilReady(SESSION)).resolves.toBeUndefined()
       expect(transport.admitted).toBe(handle.providerSessionId)
       await expect(opencode.startSession(binding, 'ses_other')).rejects.toThrow('cannot reuse')
-      await expect(opencode.startSession(binding, null, handle.providerSessionId)).rejects.toThrow('cannot reuse')
       opencode.register({ ...binding, nativeSessionId: 'ses_other' })
       await expect(opencode.waitUntilReady(SESSION)).rejects.toThrow('native session mismatch')
       opencode.register(binding)

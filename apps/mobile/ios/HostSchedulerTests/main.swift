@@ -246,14 +246,31 @@ private final class Fixture {
         try require(held.model.started.wait(timeout: .now() + 10) == .success, "Real Pi did not reach held fixture transport")
         try require(try held.scheduler() === heldScheduler, "Second same-root facade replaced a live scheduler")
         try require(try held.store.record("inputs", id: heldId)?["status"] as? String == "running", "Second facade recovered a live input as interrupted")
+        func queueOwn(_ text: String) throws -> String {
+            let id = UUID().uuidString.lowercased()
+            let result: Result<Void, Error> = try awaitResult { heldScheduler.admit(agent: try! held.agent, text: text, id: id, completion: $0) }
+            try result.get(); return id
+        }
+        let waiting = try queueOwn("wait for explicit release")
+        let routed = try held.store.inboxJobID(agentId: held.agentId, sourceMessageId: delivery.sourceMessageId)
+        let inbound: Result<Void, Error> = try awaitResult { heldScheduler.admit(agent: try! held.agent, text: delivery.prompt, id: routed, delivery: delivery, completion: $0) }; try inbound.get()
         let cancelId = UUID().uuidString.lowercased()
         let cancel: Result<Bool, Error> = try awaitResult { heldScheduler.cancel(sessionId: held.sessionId, requestId: cancelId, completion: $0) }; _ = try cancel.get(); try held.waitStatus(heldId, "cancelled")
+        let stoppedRow = try held.store.record("inputs", id: waiting)
+        try require(stoppedRow?["held"] as? Bool == true && stoppedRow?["status"] as? String == "queued", "Stop did not retain the owner's waiting input")
+        try require(try held.store.record("inputs", id: routed)?["status"] as? String == "cancelled", "Stop offered a routed delivery as the owner's held input")
         let newHeldId = UUID().uuidString.lowercased()
         let newHeldInput: Result<Void, Error> = try awaitResult { heldScheduler.admit(agent: try! held.agent, text: "new held turn", id: newHeldId, completion: $0) }; _ = try newHeldInput.get()
         try require(held.model.started.wait(timeout: .now() + 10) == .success, "New held turn did not start")
         let repeatedCancel: Result<Bool, Error> = try awaitResult { heldScheduler.cancel(sessionId: held.sessionId, requestId: cancelId, completion: $0) }; _ = try repeatedCancel.get()
         try require(try held.store.record("inputs", id: newHeldId)?["status"] as? String == "running", "Original cancellation replay cancelled a newer turn")
         cases.append("original_cancel_receipt_does_not_cancel_a_newer_turn_in_same_session")
+        // An insert interrupts the active turn without reapplying the person's Stop to the other queued row.
+        let sibling = try queueOwn("still drains after the insert")
+        held.model.held = false
+        let sendNow: Result<Void, Error> = try awaitResult { heldScheduler.changeQueue(agent: try! held.agent, action: ["kind": "send-now", "id": waiting], requestId: UUID().uuidString.lowercased(), completion: $0) }; try sendNow.get()
+        try held.waitStatus(newHeldId, "cancelled"); try held.waitStatus(waiting, "done"); try held.waitStatus(sibling, "done")
+        cases.append("person_stop_holds_own_input_but_send_now_interrupt_drains_sibling")
         let heldStop: Result<Void, Error> = try awaitResult { heldScheduler.stop(completion: $0) }; _ = try heldStop.get()
         try require(try held.lifecycle.journal(binding: held.binding).job(heldId)["status"] as? String == "cancelled", "Stop did not persist native cancellation")
         cases.append("same_root_facade_reuses_live_custody_and_stop_cancels_real_Pi")

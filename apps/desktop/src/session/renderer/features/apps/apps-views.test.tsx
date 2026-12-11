@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // the same place, so the same live page moved here, not a second one. What the dock claims is what this reads.
 const mocks = vi.hoisted(() => ({
   claims: [] as Record<string, unknown>[],
-  params: {} as { appId?: string; tab?: string; agentDetail?: AgentAppDetailLink; agentDetailFrom?: 'apps' },
+  params: {} as { appId?: string; tab?: string; agentDetail?: AgentAppDetailLink },
   setParams: vi.fn(),
   navigate: vi.fn(),
   openAgent: undefined as ((id: string) => void) | undefined,
@@ -56,7 +56,6 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({
   useParams: () => ({ params: mocks.params, setParams: mocks.setParams }),
   useNavigate: () => ({ navigate: mocks.navigate }),
 }));
-vi.mock('@renderer/lib/components/nav-buttons', () => ({ navigateBack: vi.fn() }));
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { navigation: { viewParamsStore: { get session() { return mocks.lastSession; } } } },
 }));
@@ -220,16 +219,16 @@ describe('an App opened from the far-left rail', () => {
     expect(renderToStaticMarkup(<appsView.MainPanel />)).toContain('data-testid="app-list"');
     mocks.openAgent?.('claude');
     const agentDetail = { kind: 'agent-app-detail', agentId: 'claude', deviceId: undefined } as const;
-    expect(mocks.setParams).toHaveBeenCalledWith({ agentDetail, agentDetailFrom: 'apps' });
+    expect(mocks.setParams).toHaveBeenCalledWith({ agentDetail });
 
-    mocks.params = { agentDetail, agentDetailFrom: 'apps' };
+    mocks.params = { agentDetail };
     const detail = renderToStaticMarkup(<appsView.MainPanel />);
     expect(detail).toContain('<div class="contents"><div data-testid="app-list"');
     expect(detail).not.toContain('hidden=""');
     expect(detail).toContain('role="dialog"');
     expect(detail).toContain('data-testid="agent-detail">claude');
     mocks.closeAgent?.();
-    expect(mocks.setParams).toHaveBeenLastCalledWith({ agentDetail: undefined, agentDetailFrom: undefined });
+    expect(mocks.setParams).toHaveBeenLastCalledWith({ agentDetail: undefined });
   });
 
   it('the Apps page and an App\'s page are modals over the page you were on', () => {

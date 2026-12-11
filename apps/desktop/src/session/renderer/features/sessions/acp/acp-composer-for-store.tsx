@@ -36,7 +36,7 @@ import type {
 import { observer } from 'mobx-react-lite';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
-import { createPortal, flushSync } from 'react-dom';
+import { createPortal } from 'react-dom';
 import { CodexPreparationStatus } from './codex-preparation-status';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
@@ -63,6 +63,7 @@ import { useHostAskBand } from '@renderer/features/apps/use-session-host-ask';
 import { SessionHostQuestion } from '@renderer/features/apps/session-host-question';
 import { SessionPasswordRequest } from '@renderer/features/apps/session-password-request';
 import { useComposerAttachActions, useComposerAttachments } from './use-composer-attachments';
+import { runPromptCommand } from '@renderer/features/library/prompts/prompt-slash-items';
 import { useComposerMentions, useComposerSlashItems } from './use-composer-mentions';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { log } from '@renderer/utils/logger';
@@ -111,7 +112,7 @@ import {
   type McpSessionPanelAdapterServer,
   type McpSessionPanelAdapterSkill,
 } from '@renderer/features/mcp/components/mcp-session-panel-adapter';
-import { GUGU_CLIENT_COMMAND_MCP, isGuguClientCommand } from '@gugu/session-core/acp/commands';
+import { CONTEXT_COMMAND, GUGU_CLIENT_COMMAND_MCP } from '@gugu/session-core/acp/commands';
 import { classifyProviderPermissionMode, launchPermissionTier, type TurnAnnotation } from '@gugu/session-core/acp/client';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { customModelFastSupported, fastTokenMultiplier, sessionFastMode } from '../session-config/fast-mode';
@@ -215,20 +216,21 @@ export const ComposerForStore = observer(function ComposerForStore({
           hasFailedAttachments: () => attachmentsRef.current.some(att => att.state === 'error'),
           attachedFiles: () => attachmentsRef.current.filter(att => fileUploads.has(att.id)).length,
           status: setSendHold,
-          deliver: async (text, annotations) => {
+          deliver: async (text, annotations, accepted) => {
             const ids = attachmentsRef.current.map(att => att.id);
             const files = await fileUploads.handOver(ids);
-            return deliver(composerTurnText(text, ids, id => files.get(id), translate('composer.inlineImage')), annotations, () => {
-              const editor = editorApiRef.current;
-              if (editor?.getText() === value) editor.clear();
-              if (!editor && store.draftText === value) store.setDraftText('');
-            });
+            return deliver(composerTurnText(text, ids, id => files.get(id), translate('composer.inlineImage')), annotations, accepted);
           },
-          committed: () => flushSync(() => {
+          committed: () => {
+            const editor = editorApiRef.current;
+            if (editor?.getText() === value) editor.clear();
+            if (!editor && store.draftText === value) store.setDraftText('');
+            // Remove the same attachments before the outbox publishes the cleared editor.
+            // Otherwise reconciliation can put the images (and their spacing) back.
             annotationDraft.submitted(annotated);
             setAttachments([]);
             fileUploads.clear();
-          }),
+          },
         });
         // 只在本机发起时选择跟随；等待期间的上翻优先，提交完成不再改阅读位置。
       } finally {
@@ -241,7 +243,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   const handleSubmit = useCallback(
     // The draft and quote stay in the composer until the outbox accepts the send.
     (value: string, insert = false) => {
-      const id = store.draftSubmissionId, quote = getSessionQuote(store);
+      // A quote ahead of `/compact` or `/clear` would make it an ordinary message: it stays in the composer.
+      const id = store.draftSubmissionId, quote = CONTEXT_COMMAND.test(value) ? null : getSessionQuote(store);
       return sendWhenReady(value, (text, annotations, onAccepted) =>
         store.submitPrompt(quotedSessionPrompt(text, quote), [], id, annotations, insert, () => {
           onAccepted();
@@ -427,6 +430,9 @@ export const ComposerForStore = observer(function ComposerForStore({
   const permissionGroup = usePermissionMenu({ provider: providerId, leg: 'acp', modeMap: providerPermissionModeMap, connectionKnown: route !== 'unknown',
     machine: machineRegistry.machineOf(store.projectId),
     model: composerSelectedOptionId({ platformModel: platformCatalog.sessionSelection?.modelId, model: store.model, customModel: runningCustomModel }) ?? null });
+  // A stopped OpenCode session already has its own persisted tier. If the native option mapping is still
+  // loading, display that tier without claiming that a particular provider row has been selected.
+  const detachedPermissionTier = providerId === 'opencode' ? store.detachedPermissionTier : null;
   const sessionPermissionOptions = sessionPermissionModeOptions(
     permissionGroup ? Object.fromEntries(permissionGroup.available.map(({ id, ...choice }) => [id, choice])) : null,
     providerCapabilities?.acp.liveSettings?.permission,
@@ -443,7 +449,7 @@ export const ComposerForStore = observer(function ComposerForStore({
    */
   // #6264 会话在别的机器上:这条登录读数也问那台机器(一套工作台)。
   const { auth: authStatus } = useAgentAuthStatus(route === 'own' ? providerId : null, {
-    machine: machineRegistry.machineOf(store.projectId),
+    machine: machineRegistry.machineOf(store.projectId), probe: false,
   });
   const costSource =
     route === 'platform'
@@ -1163,6 +1169,10 @@ export const ComposerForStore = observer(function ComposerForStore({
           agents?.find((agent) => agent.id === providerId)?.name ?? providerId ?? '',
           providerPermissionModeMap
         ), providerId, runningCustomModel ? 'api-key' : costSource, providerPermissionModeMap)}
+        detachedPermissionLabel={detachedPermissionTier ? {
+          name: translate(PERMISSION_TIER_LABEL_KEYS[detachedPermissionTier]),
+          destructive: detachedPermissionTier === 'full-access',
+        } : undefined}
         selectedPermissionMode={selectedPermissionModeId(
           store.permissionMode ?? (store.recordedPermissionTier ? providerPermissionModeMap?.[store.recordedPermissionTier]?.id : undefined),
           sessionPermissionOptions,
@@ -1182,8 +1192,8 @@ export const ComposerForStore = observer(function ComposerForStore({
         // 客户端自己的命令在这里被拦下 —— agent 报上来的命令**不进这条分支**,
         // 照旧由编辑器插进输入框、原样发出去。
         onCommand={(item) => {
-          if (!isGuguClientCommand(item.id)) return;
           if (item.id === GUGU_CLIENT_COMMAND_MCP) void openMcpPanel();
+          else runPromptCommand(item);
         }}
         attachmentExtra={annotationDraft.items.length ? <AnnotationTray conversation={{ kind: 'session', sessionId: store.sessionId }} onRemove={id => { if (!sendingRef.current) { const imageId = annotationImageId(id); fileUploads.forget(imageId); setAttachments(current => current.filter(item => item.id !== imageId)); } }} onSend={() => { void handleSubmit(store.draftText); }} enabled={membershipLockedModel === null && !store.messageEdit && !store.reverting} /> : null}
         attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')}

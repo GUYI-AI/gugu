@@ -34,13 +34,7 @@ export function commandToken(name: string): string {
  * 这条 prompt 文本是不是在**唤起 agent 真的报过的那条命令**。
  *
  * 判据只有一条:文本第一个 whitespace-delimited token,逐字等于某条 advertised 命令的
- * `commandToken`。❌ 不许只看「以 `/` 开头」——
- *  · opencode 的 ACP 腿对**任何**以 `/` 开头的 prompt 都走命令分支,名字不认识就
- *    既不当命令跑、也不当文本发,直接 `end_turn` 收尾。于是 `/Users/foo 这个文件…`
- *    这种以路径开头的话会被静默吞掉。
- *  · 反过来,只按 `/` 判也会把裸 `$` 开头的 codex skill 漏掉。
- *
- * 用真名单判,两边都对,而且它对没见过的第四家同样成立。
+ * `commandToken`。❌ 不许只看「以 `/` 开头」:`/Users/foo 这个文件…` 是一句话,`$skill` 是 codex 的命令。
  *
  * # 名单还是空的那一刻
  *
@@ -63,6 +57,18 @@ export function invokesCommand(
   return commands.some((command) => commandToken(command.name) === head);
 }
 
+/** Whether this text runs a command in `IAcpBehavior.withheldCommands`. Agents ignore its case and what follows it. */
+export function isWithheldCommand(text: string, withheld: readonly string[] | undefined): boolean {
+  const name = /^\s*\/(\S+)/.exec(text)?.[1];
+  return name !== undefined && withheld?.includes(name.toLowerCase()) === true;
+}
+
+/**
+ * The two commands about the conversation itself, as a message's first word. While the agent works the host keeps
+ * `/compact` waiting for the turn to end and refuses `/clear`; any other command is sent like any message.
+ */
+export const CONTEXT_COMMAND = /^\s*\/(compact|clear)(?!\S)/;
+
 /**
  * @@@gugu-client-commands —— 咕咕**自己的**斜杠命令,不是 agent 报上来的。
  *
@@ -76,11 +82,6 @@ export function invokesCommand(
  * 表现是一条永远「运行中」的 turn(见 `mcp/gugu-mcp-name.mjs`)。
  */
 export const GUGU_CLIENT_COMMAND_MCP = 'gugu-client:mcp';
-
-/** 这条命令是咕咕自己的吗(⇒ 拦下来,❌ 不发给 agent)。 */
-export function isGuguClientCommand(id: string): boolean {
-  return id.startsWith('gugu-client:');
-}
 
 /**
  * `/goal` 的参数 —— 两条腿共用一份解析,❌ 各写一份正则。

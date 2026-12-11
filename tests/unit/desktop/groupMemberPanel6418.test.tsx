@@ -204,7 +204,7 @@ describe('#969 leaving the group info page', () => {
     const open = vi.fn((_target: MemberProfileChatTarget) => { sourceAtNavigation.push(infoTabOf('group-navigation')) })
     await renderMembers(open)
     await click(q(`[data-member-row="${memberId}"]`))
-    await click(q('[data-testid="member-profile-send-message-button"]'))
+    await click(q(type === 'agent' ? '[data-agent-card-actions] button' : '[data-testid="member-profile-send-message-button"]'))
     expect(open).toHaveBeenCalledOnce()
     expect(open.mock.calls[0]?.[0]).toMatchObject({ id: memberId, type })
     if (type === 'agent') expect(open.mock.calls[0]?.[0].session).toEqual({ projectId: 'project-1', sessionId: 'session-1' })

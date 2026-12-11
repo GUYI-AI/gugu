@@ -61,7 +61,7 @@ type IntegrationsContextValue = {
   /** 读清单的错误与有没有读到(资源库看别的机器时,页面据此说那台机器怎么了)。 */
   listError: unknown;
   hasList: boolean;
-  reloadList: () => void;
+  reloadList: () => Promise<boolean>;
 };
 
 const IntegrationsContext = createContext<IntegrationsContextValue | null>(null);
@@ -256,7 +256,10 @@ export function IntegrationsProvider({ children }: { children: React.ReactNode }
         ...actions,
         isIntegrationMutating,
         reloadConnections: invalidateStatuses,
-        reloadList: () => { void integrationsCatalog.refresh(host.key); },
+        reloadList: async () => {
+          await integrationsCatalog.refresh(host.key);
+          return !refreshFailure(integrationsCatalog.peek(host.key, getSessionLocaleSnapshot().resolvedLocale));
+        },
       }}
     >
       {children}

@@ -130,7 +130,7 @@ export function SessionViewControl({
           {selectedLabel}
           <ChevronDown className="size-3 shrink-0 text-foreground-muted" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent className="w-auto min-w-32">
+        <DropdownMenuContent>
           <DropdownMenuRadioGroup
             value={value}
             onValueChange={(next) => {
@@ -239,7 +239,7 @@ export function SessionViewControl({
 }
 
 function lockReasonText(
-  { reason, version }: SessionViewLockState,
+  { reason }: SessionViewLockState,
   agentName: string,
   translate: ReturnType<typeof useSessionMessages>['translate']
 ): string {
@@ -250,8 +250,6 @@ function lockReasonText(
       return translate('sessionSettings.sessionViewGeneralRequiredHere', { name: agentName });
     case 'code-only':
       return translate('sessionSettings.sessionViewCodeOnly', { name: agentName });
-    case 'terminal-unsupported-version':
-      return translate('taskConfig.sessionViewTerminalUnsupportedVersion', { name: agentName, version: version ?? '' });
     case 'remote-needs-ssh':
       return translate('sessionSettings.sessionViewRemoteNeedsSsh');
   }

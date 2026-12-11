@@ -2,8 +2,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createLocalSessionIndex, engineIdForAgentType, readLocalTranscript, TRANSCRIPT_SOURCE_IDS } from '@gugu/core'
 import type { LocalSessionIndex, TranscriptScanOptions, TranscriptSource } from '@gugu/core'
-import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers'
-import { requireNativeHome } from '@gugu/session-plugins/agents'
+import { nativeHomeRoots, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers'
+import { pluginRegistry, requireNativeHome } from '@gugu/session-plugins/agents'
 import type { AppSessionRead, AppSessionReadOptions } from '../../src/session/shared/extensions/app-sessions'
 import { sessionPageNumber } from '../../src/session/shared/extensions/app-sessions'
 import { createLocalSessionPreviewClient } from './local-session-preview-client'
@@ -31,10 +31,13 @@ type ListParams = {
   hydrateBudgetMs?: number
 }
 
+/** App 读会话时交出的：咕咕自己的任务的引擎会话 id（见 core `LocalSessionQuery.managed`）。 */
+type GuguSessions = { managed?: ReadonlySet<string> }
+
 /** 与会话页后端侧 `LocalSessionSource` 结构一致；类型在模块边界上按结构对接，不跨包 import。 */
 export type HostLocalSessionSource = {
-  read(params: AppSessionReadOptions): Promise<AppSessionRead>
-  list(params: ListParams): Promise<{
+  read(params: AppSessionReadOptions & GuguSessions): Promise<AppSessionRead>
+  list(params: ListParams & GuguSessions): Promise<{
     rows: Array<{
       engine: LocalSessionEngine
       providerSessionId: string
@@ -64,18 +67,25 @@ export type HostLocalSessionSource = {
   dispose(): Promise<void>
 }
 
-/** 插件 `nativeHome` 的候选,递给看不见插件的 core 扫描层;清单与读取围栏用同一组根。 */
+/** 插件 `nativeHome` 的候选和咕咕托管的那一份,递给看不见插件的 core 扫描层;清单与读取围栏用同一组根。 */
 export function transcriptScanOptions(
   env: Record<string, string | undefined> = process.env,
   osHomeDir: string = homedir(),
 ): TranscriptScanOptions {
   const nativeHomes = {} as Record<TranscriptSource, readonly string[]>
+  const managedHomes = {} as Record<TranscriptSource, readonly string[]>
   for (const source of TRANSCRIPT_SOURCE_IDS) {
     const providerId = engineIdForAgentType(source)
     if (!providerId) throw new Error(`transcript source '${source}' has no engine id`)
     nativeHomes[source] = nativeHomeRoots(requireNativeHome(providerId), env, osHomeDir)
+    const bundle = pluginRegistry.get(providerId)?.capabilities.sessionBundle
+    const managed = bundle && resolveAgentHome({
+      providerId, injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
+      guguHome: env.GUGU_HOME ?? '', osHomeDir, sourceEnv: env,
+    })
+    managedHomes[source] = managed ? [managed.configRoot] : []
   }
-  return { nativeHomes }
+  return { nativeHomes, managedHomes }
 }
 
 export function createHostLocalSessionSource(userDataPath: string, scanOptions: TranscriptScanOptions = transcriptScanOptions()): HostLocalSessionSource {
@@ -113,6 +123,7 @@ export function createHostLocalSessionSource(userDataPath: string, scanOptions: 
         const query = {
           cwd: params.cwd,
           filePath: params.filePath,
+          managed: params.managed,
           offset: params.offset,
           source: params.engine,
           query: params.query,
@@ -145,7 +156,7 @@ export function createHostLocalSessionSource(userDataPath: string, scanOptions: 
 
     read(params) {
       return run(async () => {
-        const indexed = await getIndex().readCachedPage({ source: params.source, filePath: params.filePath, limit: 1 })
+        const indexed = await getIndex().readCachedPage({ source: params.source, filePath: params.filePath, managed: params.managed, limit: 1 })
         if (indexed.rows.length !== 1) throw Object.assign(new Error('Read a filePath returned by sessions.index first'), { code: 'not-found' })
         const options = { ...scanOptions, signal: controller.signal }
         if (params.view === 'context') return readLocalTranscript(params.filePath, params.source, { ...options, view: 'context' })
@@ -159,7 +170,7 @@ export function createHostLocalSessionSource(userDataPath: string, scanOptions: 
     },
 
     preview(params) {
-      return run(() => previews.read({ ...params, scanOptions }, controller.signal))
+      return run(() => previews.read({ ...params, scanOptions: { nativeHomes: scanOptions.nativeHomes } }, controller.signal))
     },
 
     dispose() {

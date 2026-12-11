@@ -87,7 +87,7 @@ const life = vi.hoisted(() => ({
   viewed: new Set<string>(),
 }));
 type Failure = { at: string; message: string; cause: { name: string; message: string; data?: string } };
-type PendingRow = { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary'; sentAt?: number; discardable?: boolean; state: 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown'; failure: string | null };
+type PendingRow = { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary'; sentAt?: number; discardable?: boolean; held?: true; state: 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown'; failure: string | null };
 vi.mock('../stores/session-life-views', async () => {
   const { observable, runInAction } = await import('mobx');
   type View = { kind: string; hold: string | null; version: number; failure: Failure | null; resumes: boolean; pending: { items: PendingRow[]; count: number } };
@@ -1142,7 +1142,7 @@ describe('the first message keeps one place while its session starts', () => {
     await vi.waitFor(() => expect(store.affordances.isWorking).toBe(true));
     expect(store.affordances.canCancel).toBe(true);
 
-    life.pend(store.sessionId, 'dormant', [row('queued')], 'user-stop');
+    life.pend(store.sessionId, 'dormant', [{ ...row('queued'), held: true }], 'user-stop');
     await vi.waitFor(() => expect(queued(store)).toEqual([{ id: 'm-first', text: '说一句你好', locked: false }]));
     expect(drawnNext(store), 'not in the conversation: it waits').toBeNull();
     expect(store.affordances.isWorking).toBe(false);
@@ -1158,7 +1158,7 @@ describe('the first message keeps one place while its session starts', () => {
     create.mockImplementation(async () => liveSession());
     // A session the page itself starts on open (a persistent fork not yet forked): its stop still holds.
     const { store } = storeFor({ providerId: 'claude', forkFromProviderSessionId: 'prov-parent' });
-    life.pend(store.sessionId, 'dormant', [row('queued')], 'user-stop');
+    life.pend(store.sessionId, 'dormant', [{ ...row('queued'), held: true }], 'user-stop');
     store.bootstrap();
     await vi.waitFor(() => expect(queued(store).map(prompt => prompt.id)).toEqual(['m-first']));
     noStoppedTurn(store);
@@ -1206,6 +1206,17 @@ describe('the first message keeps one place while its session starts', () => {
     life.pend(store.sessionId, 'starting', [row('failed')]);
     await vi.waitFor(() => expect(drawnNext(store)?.delivery?.state).toBe('failed'));
     expect(drawnCopies(store, 'm-first')).toHaveLength(1);
+  });
+
+  it.each(['failed', 'unknown'] as const)('a message that was not delivered (%s) does not keep an idle session working', async (state) => {
+    const { store } = storeFor();
+    store.bootstrap();
+    await parked(store);
+    life.pend(store.sessionId, 'ready', [row('queued')]);
+    expect(store.affordances.isWorking).toBe(true);
+    life.pend(store.sessionId, 'ready', [row(state)]);
+    expect(store.affordances).toMatchObject({ isWorking: false, canCancel: false });
+    store.dispose();
   });
 });
 

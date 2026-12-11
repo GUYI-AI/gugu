@@ -205,7 +205,7 @@ export function useOpenedOutputOpener({ deviceId, sessionId, onQuote, readFileCh
   const menuPlan = menu && phoneOpenPlan(menu.value)
   const menuNode =
     menu && menuPlan && menuPlan.kind !== 'machine-only' ? (
-      <Menu anchor={menu.anchor} onClose={(details) => menuTrigger.onOpenChange(false, details)} minWidth={180}>
+      <Menu anchor={menu.anchor} onClose={(details) => menuTrigger.onOpenChange(false, details)}>
         <MenuItem shortcut={t('agentWatch.output.default')} onClick={() => openOutput(menu.value)}>
           {t(menuPlan.kind === 'file' ? 'agentWatch.output.preview' : 'agentWatch.output.browser')}
         </MenuItem>

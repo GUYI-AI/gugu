@@ -17,7 +17,6 @@ import type { CreateMachine } from '@/components/session-watch/create-target'
 import type { CreateSelection } from '@/components/session-watch/create-session-form'
 import type { SessionpageSessionCreateOptions } from '@gugu/session-core/session-record/contract'
 import { until } from '../../../../../../../tests/support/awaitCondition'
-import { revealPhoneControl } from '../../../../../../../tests/support/phoneControlTargets'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
@@ -110,13 +109,13 @@ it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'li
   await mount(theme, locale)
   const row = host!.querySelector<HTMLElement>('[data-phone-composer-controls]')!
   const buttons = [...row.querySelectorAll<HTMLButtonElement>('.gg-phone-composer-control')]
-  expect(buttons.map((button) => button.textContent)).toEqual(['Mac · build', 'Codex'])
+  expect(buttons.map((button) => button.querySelector('.gg-phone-composer-control-label')?.textContent)).toEqual(['Mac · build', 'Codex'])
   expect(host!.querySelector('[data-testid="agent-watch-create-skills"]')).toBeNull()
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
   for (const button of buttons) {
     const box = button.getBoundingClientRect(), label = button.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
     expect(box.right).toBeLessThanOrEqual(390)
-    expect(Math.abs(box.top - buttons[0]!.getBoundingClientRect().top)).toBeLessThan(1)
+    expect(box.width).toBeCloseTo(buttons[0]!.getBoundingClientRect().width)
     expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
   }
 })
@@ -136,7 +135,7 @@ it('a long place is cut short inside the row; the agent control opens the agent 
   expect(sheet.querySelector('[data-dimension="machine"]')).toBeNull()
 })
 
-it('keeps narrow English controls on one line without unnecessary scrolling and opens the final control', async () => {
+it('keeps both stacked English controls fully visible at 320px and opens the second control', async () => {
   await mount('dark', 'en-US')
   await page.viewport(320, 640)
   const row = host!.querySelector<HTMLElement>('[data-phone-composer-controls]')!
@@ -145,9 +144,8 @@ it('keeps narrow English controls on one line without unnecessary scrolling and 
   expect(items.scrollWidth).toBeLessThanOrEqual(items.clientWidth)
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
   for (const button of buttons) {
-    expect(button.querySelectorAll('svg')).toHaveLength(1)
-    await revealPhoneControl(items, button)
-    expect(button.getBoundingClientRect().top).toBe(buttons[0]!.getBoundingClientRect().top)
+    expect(button.querySelector('svg:last-child')?.getBoundingClientRect().right).toBeLessThan(320)
+    expect(button.getBoundingClientRect().width).toBeCloseTo(buttons[0]!.getBoundingClientRect().width)
     const label = button.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
     expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
   }
@@ -162,14 +160,14 @@ it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'li
   editor.addEventListener('blur', blur); editor.addEventListener('compositionend', end)
   const row = host!.querySelector<HTMLElement>('[data-phone-composer-controls]')!
   const buttons = [...row.querySelectorAll<HTMLButtonElement>('.gg-phone-composer-control')]
-  expect(buttons.map(button => button.textContent)).toEqual(['Mac · build', 'Codex'])
+  expect(buttons.map(button => button.querySelector('.gg-phone-composer-control-label')?.textContent)).toEqual(['Mac · build', 'Codex'])
   expect(host!.querySelector('[data-testid="agent-watch-create-agent"]')).toBeNull()
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
-  for (const button of buttons) expect(Math.abs(button.getBoundingClientRect().top - buttons[0]!.getBoundingClientRect().top)).toBeLessThan(1)
+  expect(buttons[0]!.getBoundingClientRect().bottom).toBeLessThanOrEqual(buttons[1]!.getBoundingClientRect().top)
   await page.getByTestId('agent-watch-create-model-device').click()
   const harness = () => document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="harness"]')
   await until('agent choice in Work', () => !!harness())
-  await page.getByRole('button', { name: locale === 'zh-CN' ? /智能体.*Codex/ : /Agent.*Codex/ }).click()
+  await page.elementLocator(harness()!).click()
   expect(host!.querySelector('[data-testid="agent-watch-create-model-device"]')!.hasAttribute('data-active')).toBe(true)
   await expect.element(page.getByRole('radio', { name: 'Claude Code', exact: true })).toBeVisible()
   await page.getByRole('radio', { name: 'Claude Code', exact: true }).click()
@@ -215,14 +213,19 @@ it.each([360, 390])('%ipx: four shared controls retain equal padding and fit wit
 })
 
 
-it.each([{ kind: 'create' }, { kind: 'session' }] as const)('$kind: controls hide on editor focus and return without moving the input', async mode => {
+it.each([{ kind: 'create' }, { kind: 'session' }] as const)('$kind: editor stays in place when controls respond to focus', async mode => {
   const editor = await mount('dark', 'zh-CN', mode)
   const row = host!.querySelector<HTMLElement>('[data-phone-composer-controls]')!
   const input = host!.querySelector<HTMLElement>('[data-slot="composer-input"]')!
   const top = input.getBoundingClientRect().top
   editor.focus()
-  await until('controls hidden for editing', () => row.hasAttribute('hidden'))
-  expect(row.getBoundingClientRect().height).toBe(0)
+  if (mode.kind === 'session') {
+    await until('session controls hide for editing', () => row.hasAttribute('hidden'))
+    expect(row.getBoundingClientRect().height).toBe(0)
+  } else {
+    expect(row.hasAttribute('hidden')).toBe(false)
+    expect(row.getBoundingClientRect().height).toBeGreaterThan(0)
+  }
   expect(input.getBoundingClientRect().top).toBe(top)
   editor.blur()
   await until('controls return after blur', () => !row.hasAttribute('hidden'))

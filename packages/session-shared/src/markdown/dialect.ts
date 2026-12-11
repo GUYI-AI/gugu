@@ -22,6 +22,7 @@ import { unified, type Pluggable, type PluggableList } from 'unified';
 import { normalizeWindowsMarkdownFileLinks } from './mention-grammar';
 import { remarkPandocDollarMath } from './pandoc-dollar-math';
 import { remarkHtmlRenderFenceSources } from './html-render-fence';
+import { remarkWindowsPathBackslash } from './windows-path-backslash';
 
 export { hookLinkIconFallback, rehypeLinkIcons } from './link-icons';
 
@@ -163,6 +164,7 @@ const GRAMMAR: PluggableList = [
   remarkCjkAutolinkBoundary,
   [remarkMath, { singleDollarTextMath: true }],
   remarkPandocDollarMath,
+  remarkWindowsPathBackslash,
 ];
 
 const parser = unified().use(remarkParse).use(GRAMMAR).freeze();

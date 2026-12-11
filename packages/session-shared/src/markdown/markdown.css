@@ -7,7 +7,7 @@
  *
  * Unlayered on purpose: an unlayered declaration beats every layer (the host's reset and Tailwind utilities)
  * regardless of specificity. Every selector is scoped under `.gg-md`, so nothing reaches outside a markdown
- * body; the one exception is a page opened large, which is drawn over the window (`.gg-md-page-*`).
+ * body; a page opened large enters the browser’s top layer (`.gg-md-page-*`).
  *
  * Text uses the host's muted colours: older Android WebViews resolve color-mix(currentColor, transparent)
  * to transparent when it supplies color itself. Rules and fills can still mix currentColor safely. */
@@ -43,6 +43,10 @@
   --md-cell-pad: 0.3em 0.75em 0.3em 0;
   line-height: 1.5;
 }
+[data-phone-shell] [data-message-bubble] .gg-md--compact { line-height: var(--lh-prose-phone); }
+
+/* A file name or path in a phone bubble: it moves to the next line whole, and breaks inside only when longer than a line. */
+.gg-md-nb { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 
 .gg-md--comfortable {
   --md-gap: 0.9em;
@@ -280,7 +284,7 @@
 /* A ```mermaid diagram: wide ones scroll; one that opens large (a host with a viewer) is a framed button. */
 .gg-md .gg-md-mermaid { box-sizing: border-box; overflow-x: auto; }
 .gg-md .gg-md-mermaid svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
-.gg-md .gg-md-mermaid[role='button'] { padding: 6px; border: 1px solid var(--md-rule); border-radius: 6px; cursor: zoom-in; }
+.gg-md .gg-md-mermaid[role='button'] { padding: 6px; border: 1px solid var(--md-rule); border-radius: 6px; }
 /* In the transcript its box is known before it is drawn: 21:9 of the row, the diagram fitted inside. */
 .gg-md.gg-md--transcript .gg-md-mermaid {
   display: flex; align-items: center; justify-content: center;
@@ -317,22 +321,23 @@
 }
 .gg-md .gg-md-html-render:is(:hover, :focus-within) .gg-md-html-render__expand { opacity: 1; }
 @media (pointer: coarse) { .gg-md .gg-md-html-render__expand { opacity: 1; } }
-/* The expanded page: over the whole window, on the host's modal layer and scrim (tokens.css). */
-.gg-md-page-backdrop {
-  position: fixed; inset: 0; z-index: var(--z-modal, 2000);
-  display: flex; align-items: center; justify-content: center;
-  background: var(--bg-overlay-modal, rgba(0, 0, 0, 0.5));
+/* One live frame; only its unchanged parent enters the browser's top layer. */
+.gg-md-page-dialog:popover-open {
+  position: fixed; inset: 0; margin: auto; padding: 0; box-sizing: border-box;
+  width: min(92vw, 1100px); height: fit-content; max-width: none; max-height: 90vh; overflow-y: auto;
+  overscroll-behavior: contain; color: inherit; visibility: visible;
+  background: var(--gg-md-page-background); border: 1px solid color-mix(in oklab, currentColor 16%, transparent); border-radius: 12px;
 }
-.gg-md-page-dialog {
-  position: relative; width: min(92vw, 1100px); max-height: 90vh; overflow-y: auto; overscroll-behavior: contain;
-  background: var(--bg, Canvas); border: 1px solid color-mix(in oklab, currentColor 16%, transparent); border-radius: 12px;
-}
-.gg-md-page-close {
+.gg-md-page-dialog:popover-open::backdrop { background: var(--bg-overlay-modal, rgba(0, 0, 0, 0.5)); }
+.gg-md-page-dialog:popover-open + .gg-md-html-render__expand,
+.gg-md-page-close { display: none; }
+.gg-md-page-dialog:popover-open > .gg-md-page-close {
   position: absolute; top: 6px; right: 6px; z-index: 1;
   display: flex; padding: 2px; border: 0; border-radius: 4px; background: none; cursor: pointer;
   color: inherit; opacity: 0.6;
 }
 .gg-md-page-close:hover { opacity: 1; }
+.gg-md .gg-md-figure[role="button"]:not([data-failed]) { cursor: zoom-in; }
 /* A web link led by its site's icon (link-icons.ts); the icon never wraps away from the first letters. One that cannot
    load, or a host with no public name, is the globe, drawn in the link's colour; so is GitHub's mark (Octicons, MIT). */
 .gg-md .gg-md-link-lead { white-space: nowrap; }
@@ -370,17 +375,6 @@
 /* The label supplies the inline flex baseline even when a file icon comes first. */
 .gg-md .gg-md-mention-label, .gg-md .gg-md-mention-place { align-self: baseline; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .gg-md .gg-md-mention-place { flex-shrink: 0; max-width: 60%; }
-.gg-md .gg-md-mention[data-mention-tone='command'] {
-  /* A slash command is words of the message, not a pill: bubble text, set apart by weight only (owner 11-30, option B). */
-  padding: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-  color: inherit;
-  font-size: inherit;
-  font-weight: 600;
-  line-height: inherit;
-}
 .gg-md .gg-md-mention-icon {
   display: inline-flex;
   flex-shrink: 0;

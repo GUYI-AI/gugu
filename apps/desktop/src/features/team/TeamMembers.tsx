@@ -11,7 +11,7 @@ import { TeamDialog, TeamReadingState, TeamPanelStyle } from './TeamPrimitives'
 import { TeamDisableDialog, TeamEmailDialog, TeamInviteDialog, TeamRevokeInvitationDialog } from './TeamMemberCommands'
 import { useTeamCommandKey } from './operations'
 import { useTeamDisableIntent } from './disableIntents'
-import type { TeamMember } from './types'
+import type { TeamMember } from '../../session/shared/team/types'
 
 export type TeamMemberCommand = 'email' | 'disable' | 'resend' | 'revoke'
 

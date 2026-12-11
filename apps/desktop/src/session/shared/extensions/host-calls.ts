@@ -54,6 +54,8 @@ export const HOST_CALLS = {
   navigationGo: { verb: 'navigationGo' },
   navigationClaimBack: { verb: 'navigationClaimBack', pack: (claimed: boolean) => ({ claimed }) },
   showContextMenu: { verb: 'showContextMenu' },
+  /** `<gugu-device-picker>` (81) calls it, from its press. */
+  chooseDevice: { verb: 'chooseDevice' },
   getAppState: { verb: 'getAppState' },
   openBrowserTab: { verb: 'openBrowserTab', pack: (url: string, options?: { external?: boolean }) => ({ url, ...(options?.external === true ? { external: true } : {}) }) },
   /** `level: 'hint'` (摩擦单 F62): a note for the App's author, recorded, no red dot. */

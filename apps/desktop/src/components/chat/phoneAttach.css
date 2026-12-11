@@ -3,9 +3,7 @@
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   row-gap: 16px;
-  padding: 16px 12px max(16px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--border-subtle);
-  animation: gg-phone-attach-rise var(--dur-med) var(--ease-pop) both;
+  padding: 16px 12px;
 }
 .gg-phone-attach-tile.gg-phone-attach-tile {
   height: auto;
@@ -61,17 +59,23 @@
   color: var(--primary-fg);
 }
 .gg-phone-recent-check > svg { width: 13px; height: 13px; }
-.gg-phone-attach-original.gg-phone-attach-original {
-  grid-column: 1 / -1;
-  justify-self: start;
-  gap: var(--spacing-sm);
-  padding: 0 var(--spacing-xs);
+/* One tile of the draft's photo grid, after the photos. */
+.gg-phone-photo-original.gg-phone-photo-original {
+  order: 1;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 1;
+  gap: var(--spacing-xs);
+  padding: 0;
   font-size: var(--font-caption);
   color: var(--text-secondary);
   background: transparent;
 }
 /* 和最近照片上的勾同一个圆:没勾是一圈描边,勾上填满。 */
-.gg-phone-attach-original-mark {
+.gg-phone-photo-original-mark {
   display: grid;
   place-items: center;
   width: 18px;
@@ -79,10 +83,5 @@
   border: 1.5px solid var(--border-strong);
   border-radius: var(--radius-capsule);
 }
-.gg-phone-attach-original[aria-pressed='true'] .gg-phone-attach-original-mark { border-color: var(--primary); background: var(--primary); color: var(--primary-fg); }
-.gg-phone-attach-original-mark > svg { width: 12px; height: 12px; }
-@keyframes gg-phone-attach-rise { from { transform: translateY(24px); opacity: 0; } }
-
-@media (prefers-reduced-motion: reduce) {
-  .gg-phone-attach { animation: none; }
-}
+.gg-phone-photo-original[aria-pressed='true'] .gg-phone-photo-original-mark { border-color: var(--primary); background: var(--primary); color: var(--primary-fg); }
+.gg-phone-photo-original-mark > svg { width: 12px; height: 12px; }

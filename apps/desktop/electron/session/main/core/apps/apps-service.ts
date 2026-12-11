@@ -15,7 +15,7 @@ import {
   type ExtensionCapability,
   type ExtensionManifest,
 } from '@shared/extensions/manifest';
-import { APP_ORIGINS, keptRevocations, type AppOrigin } from '@shared/extensions/upgrade';
+import { APP_ORIGINS, keptRevocations, type AppOrigin, type ApprovedApp } from '@shared/extensions/upgrade';
 import { appIdentityOf, appKey, type AppIdentity } from '@shared/extensions/app-identity';
 import { resolveAppSettings, type AppSettings } from '@shared/extensions/app-settings';
 import { requireAppPlatform } from '@shared/extensions/app-platforms';
@@ -195,6 +195,40 @@ function bindingDeclaration(bindings: NonNullable<ExtensionManifest['permissions
   return JSON.stringify(bindings?.map((binding) => ({
     ...binding, actions: [...binding.actions].sort(),
   })) ?? null);
+}
+
+/** Every entry under a bundle, by its path from the root: a file's bytes, a link's target, or that it is a folder. */
+function bundleEntries(root: string, skip: (name: string) => boolean): Map<string, Buffer | string | null> {
+  const entries = new Map<string, Buffer | string | null>();
+  const walk = (dir: string, prefix: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (skip(entry.name)) continue;
+      const file = path.join(dir, entry.name);
+      const name = `${prefix}${entry.name}`;
+      if (entry.isSymbolicLink()) entries.set(name, `link:${fs.readlinkSync(file)}`);
+      else if (entry.isDirectory()) { entries.set(name, null); walk(file, `${name}/`); }
+      else entries.set(name, fs.readFileSync(file));
+    }
+  };
+  walk(root, '');
+  return entries;
+}
+
+/**
+ * Whether installing `source` would land exactly the files `target` already holds: the same paths, bytes and links
+ * (what a fork's copy leaves out is left out of `source` here too). Any difference, or no install there, is false.
+ */
+function sameBundle(source: string, target: string, origin: AppOrigin): boolean {
+  if (!fs.existsSync(target)) return false;
+  const incoming = bundleEntries(source, (name) => origin === 'fork' && BUNDLE_SKIP_NAMES.has(name));
+  const installed = bundleEntries(target, () => false);
+  if (incoming.size !== installed.size) return false;
+  for (const [name, content] of incoming) {
+    if (!installed.has(name)) return false;
+    const other = installed.get(name);
+    if (Buffer.isBuffer(content) ? !(Buffer.isBuffer(other) && content.equals(other)) : content !== other) return false;
+  }
+  return true;
 }
 
 function assertConsentedInstall(manifestDigest: string, consentedDigest: string): void {
@@ -513,7 +547,10 @@ export class AppsService {
     const target = path.join(this.rootDir, manifest.id);
     // The first install (none of this id here) is where an App's own choices count; read up front, like the withdrawals.
     const firstInstall = fs.existsSync(target) ? null : { full: this.fullDisclosureFile.read(), dock: this.dock() };
-    this.replaceInstalledBundle(source, staging, target, manifest, consentedDigest, origin, variantState);
+    // @@@same-bundle - The files already here, byte for byte (an App installed from its card in a chat, then from the
+    // market it was packed from): nothing to copy. What the install records — its origin, where the market keeps its
+    // code, its publisher, its grants — is written below either way.
+    if (!sameBundle(source, target, origin)) this.replaceInstalledBundle(source, staging, target, manifest, consentedDigest, origin, variantState);
     this.retainInstallRevocations(manifest, approval.approved, revocations);
     origins[manifest.id] = origin;
     this.originsFile.write(origins);
@@ -745,15 +782,15 @@ export class AppsService {
   /**
    * An installed App this build does not run because its manifest is for an older interface (App 模型 v2, owner 10-31: one
    * switch, nothing older runs): what that manifest says of it — its version, for the market to move it to one this build
-   * runs, and the permissions the person approved, so the move asks only for what is new (installPlan). Null for anything
-   * else, a readable App included.
+   * runs, and the permissions and programs the person approved, so the move asks only for what is new (installPlan).
+   * Null for anything else, a readable App included.
    */
-  olderInterface(id: string): { id: string; version: string; permissions: NonNullable<ExtensionManifest['permissions']> } | null {
+  olderInterface(id: string): (ApprovedApp & { id: string; version: string }) | null {
     if (!this.isInstalled(id) || this.list().extensions.some((entry) => entry.manifest.id === id)) return null;
-    const raw = readManifestJson(path.join(this.rootDir, id)) as { id?: unknown; version?: unknown; apiVersion?: unknown; permissions?: ExtensionManifest['permissions'] };
+    const raw = readManifestJson(path.join(this.rootDir, id)) as { id?: unknown; version?: unknown; apiVersion?: unknown } & Pick<ApprovedApp, 'permissions' | 'contributes'>;
     if (raw.id !== id || typeof raw.version !== 'string' || typeof raw.apiVersion !== 'number' || raw.apiVersion >= EXTENSION_API_VERSION_MIN_SUPPORTED) return null;
     const identity = this.identityOf(id);
-    return { id, version: raw.version, permissions: (identity ? this.grantsFile.read()[appKey(identity)] : undefined) ?? raw.permissions ?? {} };
+    return { id, version: raw.version, apiVersion: raw.apiVersion, contributes: raw.contributes, permissions: (identity ? this.grantsFile.read()[appKey(identity)] : undefined) ?? raw.permissions ?? {} };
   }
 
   identityOf(id: string): AppIdentity | null {

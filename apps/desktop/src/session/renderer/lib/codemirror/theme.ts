@@ -2,6 +2,14 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 
+export const codeHighlighting = syntaxHighlighting(HighlightStyle.define([
+  // Token roles in the vs / vs-dark palette the file editor has always used.
+  { tag: [tags.keyword, tags.bool, tags.null], color: 'var(--syntax-keyword)' },
+  { tag: [tags.string, tags.regexp], color: 'var(--syntax-string)' },
+  { tag: [tags.number, tags.comment], color: 'var(--syntax-number)' },
+  { tag: [tags.typeName, tags.className], color: 'var(--syntax-type)' },
+]));
+
 export function codeTheme(dark: boolean) {
   return [EditorView.theme({
     '&': { color: 'var(--foreground)', backgroundColor: 'var(--code-bg)', fontSize: '13px' },
@@ -35,11 +43,5 @@ export function codeTheme(dark: boolean) {
     '.cm-button:hover': { backgroundColor: 'var(--background-2)' },
     '.cm-mergeSpacer': { background: 'repeating-linear-gradient(-45deg, transparent 0 4px, var(--background-2) 4px 6px)' },
     '.cm-mergeView &.cm-merge-b': { borderLeft: '1px solid var(--border)' },
-  }, { dark }), syntaxHighlighting(HighlightStyle.define([
-    // Token roles in the vs / vs-dark palette the file editor has always used.
-    { tag: [tags.keyword, tags.bool, tags.null], color: 'var(--syntax-keyword)' },
-    { tag: [tags.string, tags.regexp], color: 'var(--syntax-string)' },
-    { tag: [tags.number, tags.comment], color: 'var(--syntax-number)' },
-    { tag: [tags.typeName, tags.className], color: 'var(--syntax-type)' },
-  ]))];
+  }, { dark }), codeHighlighting];
 }

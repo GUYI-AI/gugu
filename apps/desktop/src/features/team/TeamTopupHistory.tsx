@@ -5,7 +5,7 @@ import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { TeamDialog, TeamReadingState } from './TeamPrimitives'
 import { teamMoney } from './copy'
 import { teamTopupOrdersPage } from './replicas'
-import type { TeamTopupRecord } from './types'
+import type { TeamTopupRecord } from '../../session/shared/team/types'
 
 /** Top-ups as lines: when, how much, what it cost; the state only when the money did not simply arrive. */
 export function TopupRows({ orders }: { orders: TeamTopupRecord[] }) {

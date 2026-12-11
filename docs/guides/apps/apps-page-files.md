@@ -1,17 +1,1 @@
-# File cards for a task page (API 36)
-
-Needs `agents:tools`
-- In a live agent tool call, `await lease.filePayloads([{file}])` returns
-  `[{name,mimeType,bytes:ArrayBuffer,updatedAt}]` (`updatedAt`: the file's stamp when it was read). The lease must belong to this App/program/task.
-  Declare the tool's file parameter (or its array items) with `format:'gugu-file'`. F16 checks those cards as the
-  calling agent and hands them to that exact call. Another call, background work, a person's page, a handed chat
-  or a broad file capability cannot substitute. Do not choose a task, actor or local path in these arguments.
-- Accept only a file UUID or its gugu-file link. A file has one content: the payload is the file as it is when read.
-  An unavailable size, lost file access or interrupted call returns no payload batch.
-  At most eight distinct files and 25 MiB combined, with verified sizes before content is read. No paths, signed URLs,
-  tokens or filesystem access are returned. The file service retains its existing agent membership checks.
-- Adapt these in-memory bytes to your page driver's file payloads. For Playwright, convert bytes with Buffer.from(bytes)
-  and pass {name,mimeType,buffer} to setInputFiles. Do not pass a string path. The ordinary task page protocol continues
-  to reject DOM.setFileInputFiles, including from connection maintenance.
-- This deliberately narrows the old host Browser upload behavior: local files must be shared as file cards first.
-  Say that in your tool description. The host supplies authorized bytes; page/file-input selection remains App code.
+Moved to [docs/guides/apps/computer/browser-page.md](computer/browser-page.md).

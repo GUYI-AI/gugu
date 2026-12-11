@@ -153,9 +153,9 @@ it('opens the draft photo in the shared image viewer out of its chip, with the p
   }
 })
 
-// A photo goes compressed by default. "Original" is a choice of the picking step (the attach panel), not a button on the
-// tile: the tile carries only its remove ×, and tapping it opens the viewer.
-it('the attach panel\'s Original switches draft photos to their originals, and the tile itself opens the viewer', async () => {
+// A photo goes compressed by default. One "Original" beside the draft's photos switches all of them; the attach panel has
+// none, and a tile carries only its remove ×.
+it('Original stands beside the draft\'s photos, takes no extra row, and switches every photo', async () => {
   const view = vi.fn<(request: ImageViewerRequest) => void>()
   const unregister = registerImageViewerHost(view)
   try {
@@ -167,33 +167,51 @@ it('the attach panel\'s Original switches draft photos to their originals, and t
     context.putImageData(noise, 0, 0)
     const photo = new File([await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), 'image/png'))], 'camera.png', { type: 'image/png' })
     const picker = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
-    const transfer = new DataTransfer()
-    transfer.items.add(photo)
-    await act(async () => {
+    const choose = async (file: File) => act(async () => {
+      const transfer = new DataTransfer()
+      transfer.items.add(file)
       picker.files = transfer.files
       picker.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    await vi.waitFor(() => expect(tiles()[0]?.getAttribute('title')).toContain('camera.jpg'), { timeout: 10000 })
-    const chip = tiles()[0] as HTMLElement
-    expect([...chip.querySelectorAll('button')].filter(button => button.getClientRects().length > 0).map(button => button.getAttribute('aria-label'))).toEqual(['移除 camera.jpg'])
-    expect(harness!.container.querySelector('[data-slot="composer-attachments"]')!.textContent).not.toContain('原图')
-    await act(async () => harness!.container.querySelector<HTMLButtonElement>('[data-testid="chat-composer-attach-menu"]')!.click())
-    const original = () => harness!.container.querySelector<HTMLButtonElement>('[data-testid="chat-composer-attach-original"]')!
-    expect(original().getAttribute('aria-pressed')).toBe('false')
-    await act(async () => original().click())
-    await vi.waitFor(() => expect(tiles()[0]!.getAttribute('title')).toContain('camera.png'))
-    expect(original().getAttribute('aria-pressed')).toBe('true')
-    await act(async () => original().click())
-    await vi.waitFor(() => expect(tiles()[0]!.getAttribute('title')).toContain('camera.jpg'))
-    expect(view).not.toHaveBeenCalled()
-    await act(async () => (tiles()[0] as HTMLElement).click())
-    expect(view).toHaveBeenCalledOnce()
-    // The choice ends with the draft's photos: once they are gone, the next pick starts compressed again.
-    await act(async () => original().click())
-    await vi.waitFor(() => expect(original().getAttribute('aria-pressed')).toBe('true'))
+    const open = async () => {
+      await vi.waitFor(() => expect(harness!.container.querySelector('[data-phone-attachment]')).not.toBeNull())
+      await act(async () => harness!.container.querySelector<HTMLButtonElement>('[data-phone-attachment]')!.click())
+    }
+    const original = page.getByTestId('chat-composer-original')
+    const titles = () => [...tiles()].map(tile => tile.getAttribute('title'))
+    await open()
+    await expect.element(page.getByTestId('chat-composer-attach-photos')).toBeVisible()
+    await expect.element(page.getByText('原图')).not.toBeInTheDocument()
+    await choose(photo)
+    await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('camera.jpg')]), { timeout: 10000 })
+    await expect.element(original).toHaveAttribute('aria-pressed', 'false')
+    expect(original.element().getBoundingClientRect().top).toBe(tiles()[0]!.getBoundingClientRect().top)
+    expect(original.element().getBoundingClientRect().height).toBe(tiles()[0]!.getBoundingClientRect().height)
+    await original.click()
+    await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('camera.png')]))
+    // A photo added later goes the way the draft is set.
+    await choose(new File([photo], 'next-camera.png', { type: photo.type }))
+    await vi.waitFor(() => expect(tiles()).toHaveLength(2))
+    await original.click()
+    await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('camera.jpg'), expect.stringContaining('next-camera.jpg')]), { timeout: 10000 })
+    await original.click()
+    await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('camera.png'), expect.stringContaining('next-camera.png')]))
+    const chip = tiles()[1] as HTMLElement
+    expect([...chip.querySelectorAll('button')].filter(button => button.getClientRects().length > 0).map(button => button.getAttribute('aria-label'))).toEqual(['移除 next-camera.png'])
+    // An edited photo stays original.
+    await act(async () => chip.click())
+    const image = view.mock.calls[0]![0].items[view.mock.calls[0]![0].index ?? 0]!
+    expect(image.alt).toBe('next-camera.png')
     await removeFirst()
-    await vi.waitFor(() => expect(tiles()).toHaveLength(0))
-    expect(original().getAttribute('aria-pressed')).toBe('false')
+    await act(async () => image.replace!(new File([photo], 'edited.png', { type: photo.type }), ''))
+    await expect.element(original).toHaveAttribute('aria-pressed', 'true')
+    expect(titles()).toEqual([expect.stringContaining('edited.png')])
+    await removeFirst()
+    await expect.element(original).not.toBeInTheDocument()
+    // The choice ends with the draft.
+    await choose(photo)
+    await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('camera.jpg')]), { timeout: 10000 })
+    await expect.element(original).toHaveAttribute('aria-pressed', 'false')
   } finally {
     unregister()
   }

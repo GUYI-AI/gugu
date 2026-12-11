@@ -1,0 +1,26 @@
+/* As high as what it holds, up to a keyboard's height. */
+.gg-phone-composer-panel {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  box-sizing: border-box;
+  max-block-size: min(21rem, 44dvh);
+  /* Bleed only the panel and its rule to the viewport edges, not the internal grid. */
+  margin-inline: calc(-1 * var(--phone-chat-dock-inline-inset, 0px));
+  padding-inline: var(--phone-chat-dock-inline-inset, 0px);
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--page);
+}
+
+.gg-phone-composer-panel-scroll {
+  min-block-size: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+/* A keyboard glyph replaces the picker trigger, without the open/hover ghost fill. */
+[data-phone-shell] [data-chat-composer-host] .gg-ghost[data-phone-keyboard] {
+  background: transparent;
+}

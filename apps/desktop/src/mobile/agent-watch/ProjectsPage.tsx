@@ -10,9 +10,10 @@ import { SectionLabel } from '@/components/ui/SectionLabel'
 import { ChevronDown, ChevronRight, Plus } from '@/lib/icons'
 import { useCloudComputerName } from '@/hooks/useCloudComputerName'
 import { useDevicesStore } from '@/store/devicesContext'
-import { deviceSessionsOf, directoryRows, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
+import { deviceSessionsOf, directoryRows, retryPublishedDeviceSessions, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { AgentWatchNote, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
+import { MachineConnectionEmpty, MachineConnectionNotice } from '@/components/connection/MachineConnectionNotice'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import { DropdownMenu } from '@/components/ui/Menu'
 import { type SessionMenuTarget, SessionActions, SessionRow } from '../../components/session-watch/SessionsPage'
@@ -54,23 +55,10 @@ function useStoredSet(key: string): [ReadonlySet<string>, (id: string) => void] 
 
 const ALL_OPEN = { has: () => true }
 
-/**
- * 一台机器连不上时,它名下每个分区的页头上说一句状态(owner 11-08:状态放页头,❌ 页头下另起一行 / 横幅,❌ 「未连接」)。
- * 目录说它离线 = 「设备离线 · 最后在线 …」;目录说在线、此刻却读不到(读取在重试)= 「连接中」,下面画的是它上报过的那份。
- * 收回着 / 正在起来的云端宿主 ❌ 说(owner 10-17:Agent 没有休息这回事;点开它上面的会话就在连它,那一页自己说)。
- */
 function MachineState({ device, error }: { device: Device; error?: string | null }): ReactNode {
-  const { label } = useMachineLabel()
   if (device.cloud_computer === 'asleep' || device.cloud_computer === 'waking') return null
   if (device.is_online && !error) return null
-  return (
-    <ConnectionStatus
-      state={device.is_online ? 'connecting' : 'device_offline'}
-      subject={label(device)}
-      lastSeenAt={device.last_seen_at}
-      testId="agent-watch-machine-state"
-    />
-  )
+  return <ConnectionStatus state={device.is_online ? 'connecting' : 'device_offline'} word="" testId="agent-watch-machine-state" />
 }
 
 /**
@@ -78,7 +66,7 @@ function MachineState({ device, error }: { device: Device; error?: string | null
  * 与桌面侧栏同一种按项目的结构,机器是项目分区页头上的属性(「项目 · 机器」),不再是上一层。
  *
  * 个人助理的云端宿主不列(它的项目名 / 机器名都不出现),它派出的会话是一组、组名就是它;它自己那条也不列。
- * 机器离线时**不发 RPC**:离线机器的行读心跳摘要(deviceSessionsOf),打不开的行灰着,分区页头下说一句为什么。
+ * 机器离线时不读它的 RPC；画目录摘要和状态点，页首统一说明。
  */
 export const ProjectsPage = observer(function ProjectsPage({
   onOpenSession,
@@ -97,7 +85,7 @@ export const ProjectsPage = observer(function ProjectsPage({
 }) {
   const { t } = useTranslation('main')
   const { t: tFlow } = useTranslation('mobileTaskFlow')
-  const { devices: allDevices, phones, loading: devicesLoading, error: devicesError } = useDevicesStore()
+  const { devices: allDevices, phones, loading: devicesLoading, error: devicesError, refresh: refreshDevices } = useDevicesStore()
   const devices = useMemo(() => [...new Map([...(phones ?? []), ...allDevices].map((device) => [device.device_id, device])).values()], [allDevices, phones])
   const live = useLiveDeviceSessions()
   const cloudName = useCloudComputerName()
@@ -181,7 +169,6 @@ export const ProjectsPage = observer(function ProjectsPage({
     return device && !isHome(device) ? projectOf(deviceId, projectId)?.name : undefined
   }
   const launchedBy = translateSessionMessage('sidebar.launchedByAssistant', { name: cloudName })
-  const manyMachines = machines.length > 1
   // 同名的项目格(两台机器上各有一个「Repo」):页头带上路径区分;不同名不带。
   const sectionNames = sections.flatMap((section) => (section.project ? [section.project.name] : []))
   const twin = (name: string) => sectionNames.indexOf(name) !== sectionNames.lastIndexOf(name)
@@ -240,9 +227,18 @@ export const ProjectsPage = observer(function ProjectsPage({
   const listed = machines.map((device) => ({ device, here: deviceSessionsOf(device, live) }))
   // 读不到时下面照样有上报过的那份:❌ 每一轮重试都闪一下「正在读取」,❌ 压一块红(owner 09-08:红框留给「什么都没有、也读不出来」)。
   const refreshing = listed.some(({ device, here }) => device.is_online && here.loading && !here.error)
-  const failures = listed.filter(({ device, here }) => device.is_online && here.error && here.sessions.length === 0)
+  const failures = listed.filter(({ device, here }) => device.cloud_computer !== 'asleep' && device.cloud_computer !== 'waking'
+    && (device.is_online === false || Boolean(here.error)))
+  const issues = failures.map(({ device, here }) => ({
+    id: device.device_id, name: machineLabel(device), offline: device.is_online === false, cached: here.sessions.length > 0,
+  }))
   const errorOf = new Map(listed.map(({ device, here }) => [device.device_id, here.error]))
   const nothingYet = sections.length === 0
+  const result = nothingYet && failures.length > 0 && failures.length === listed.length
+  const retrySessions = async (ids: readonly string[]) => {
+    await refreshDevices()
+    return (await Promise.all(ids.map(retryPublishedDeviceSessions))).every(Boolean)
+  }
   const waitingForMachines = devicesLoading && machines.length === 0
   // 助理那一组的页头上说宿主真的离线 —— 只在这一组里确有住在它上面的会话时说。收回着 / 正在起来的云端宿主 ❌ 说(MachineState)。
   const homeDevice = devices.find((device) => isHome(device) && device.cloud_computer !== 'asleep' && device.cloud_computer !== 'waking' && !device.is_online)
@@ -281,15 +277,9 @@ export const ProjectsPage = observer(function ProjectsPage({
           <DeviceDirectoryRetry />
         </AgentWatchNote>
       ) : null}
-      {failures.map(({ device, here }) => (
-        <AgentWatchNote
-          key={device.device_id}
-          title={t('agentWatch.sessions.loadFailed')}
-          detail={manyMachines ? `${machineLabel(device)}: ${here.error}` : here.error}
-          tone="danger"
-          testId="agent-watch-sessions-error"
-        />
-      ))}
+      {result && <MachineConnectionEmpty reason={t('agentWatch.sessions.loadFailed')}
+        onRetry={() => retrySessions(issues.map(issue => issue.id))} />}
+      <MachineConnectionNotice hidden={result} issues={issues} content="sessions" onRetry={retrySessions} />
 
       {/* 有东西可看(本地那份或上一次的)就❌ 再塞一块占位把列表往下顶(owner 2026-09-15 真机:「加载态造成位置偏移」)。
           改成零高度的浮标,不占版面;只有真的一行都没有时才用整块占位。 */}
@@ -298,7 +288,7 @@ export const ProjectsPage = observer(function ProjectsPage({
           <span>{t('agentWatch.projects.loading')}</span>
         </div>
       ) : null}
-      {nothingYet && (waitingForMachines || refreshing) ? (
+      {!result && nothingYet && (waitingForMachines || refreshing) ? (
         <div className="gg-aw-placeholder">
           {waitingForMachines ? t('agentWatch.machines.loading') : t('agentWatch.projects.loading')}
         </div>

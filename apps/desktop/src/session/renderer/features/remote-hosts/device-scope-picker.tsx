@@ -1,3 +1,5 @@
+import { MachineConnectionNotice } from '@/components/connection/MachineConnectionNotice';
+import { devicesModel } from '@/store/devicesCache';
 // #6264 分机器的模块(资源库、已安排、设置里的通用 / 仓库 / 存储)那一个机器选择器,以及那台机器此刻给不出东西时的那一句话。
 //
 // 选择器就是全 app 共用的那一个(`MachinePicker`,页标题尺寸):本机在前、在线的、离线的(淡着、写「离线 · X 前」)。
@@ -5,7 +7,7 @@
 // (`PageHeader` 读它);❌ 挂在左栏列头下、搜索框旁、设置行里,❌ 按页各选各的。
 import { metadataSeparator } from '@/i18n/format'
 import { observer } from 'mobx-react-lite';
-import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, type ComponentProps, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatRelativeTime } from '@/i18n/format';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
@@ -37,10 +39,12 @@ export function useSelectedRemoteDevice(store: DeviceScopeStore): SelectedRemote
 export const DeviceScopePicker = observer(function DeviceScopePicker({
   store,
   variant = 'inline',
+  popup,
 }: {
   store: DeviceScopeStore;
   /** sidebar = 资源库左栏列头下那一格(TeamSwitcher 形)。 */
   variant?: 'inline' | 'sidebar';
+  popup?: ComponentProps<typeof MachinePicker>['popup'];
 }) {
   const { translate } = useSessionMessages();
   useEffect(() => remoteHostsStore.start(), []);
@@ -62,6 +66,7 @@ export const DeviceScopePicker = observer(function DeviceScopePicker({
       // title, settings group title).
       stateInHeading
       variant={variant}
+      popup={popup}
     />
   );
 });
@@ -141,7 +146,7 @@ export function DeviceScopeNoticeLine({
   noHeading = false,
 }: {
   notice: DeviceScopeNotice;
-  onRetry?: () => void;
+  onRetry?: () => void | Promise<boolean | void>;
   /** The scope whose heading shows the machine's state; default: the enclosing DeviceScopeProvider's. */
   store?: DeviceScopeStore;
   /** This screen has no scope heading (an App's product page): the line says it all, as before. */
@@ -152,9 +157,21 @@ export function DeviceScopeNoticeLine({
   const store = explicitStore ?? contextStore;
   // #2301 Q5: offline / waking is already said by the heading's state; this page only tells it that it is showing the
   // last copy (「只读缓存」 there). Without a heading in reach the line stays, ❌ the fact goes unsaid.
-  const inHeading = notice.inHeading && store !== null && !noHeading;
+  const inHeading = !notice.device && notice.inHeading && store !== null && !noHeading;
   const cached = inHeading && notice.readOnly && notice.cached;
   useEffect(() => (cached ? store.holdCachedView() : undefined), [cached, store]);
+  if (notice.device) {
+    const { id, name } = notice.device;
+    return <MachineConnectionNotice content="settings" issues={[{ id, name, offline: notice.kind === 'offline', cached: notice.cached }]}
+      onRetry={async () => {
+        if (notice.kind === 'offline') {
+          await devicesModel.refresh();
+          const current = devicesModel.peek();
+          if (current.state !== 'value' || current.error || !current.value.some(row => row.device_id === id && row.is_online)) return false;
+        }
+        return await onRetry?.();
+      }} />;
+  }
   if (inHeading) return null;
   return (
     <p className="m-0 px-3 pt-6 pb-2 text-sm text-foreground-muted" data-testid="device-scope-notice" data-kind={notice.kind}>

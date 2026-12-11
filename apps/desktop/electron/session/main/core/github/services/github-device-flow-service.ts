@@ -41,7 +41,7 @@ export class GitHubDeviceFlowService {
   constructor(
     private readonly deps: {
       accountStore: Pick<GitHubAccountStore, 'upsertAccount' | 'getAccount' | 'relocateSecret'>;
-      tokens: GitHubTokenVault;
+      tokens: GitHubTokenVault | null;
       identityClient: Pick<GitHubIdentityClient, 'getAuthenticatedUser'>;
       events: DeviceFlowEvents;
       createDeviceAuth: DeviceAuthFactory;

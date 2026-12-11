@@ -1,4 +1,5 @@
 export default {
+  "cardActions": { "mention": "@ TA", "openSession": "打开会话" },
   "common": {
     "add": "添加",
     "back": "返回",
@@ -39,7 +40,7 @@ export default {
       "truncated": "仅显示前 {{count}} 项",
       "truncated_one": "仅显示前 {{count}} 项",
       "truncated_other": "仅显示前 {{count}} 项",
-      "use": "使用此目录",
+      "use": "使用这个文件夹",
       "home": "主目录",
       "filterPlaceholder": "筛选这个文件夹",
       "filterClear": "清空筛选",

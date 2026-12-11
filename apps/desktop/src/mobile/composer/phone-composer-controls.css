@@ -33,13 +33,6 @@
 .gg-phone-composer-choice-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--font-caption); }
 .gg-phone-composer-summary-value { margin-left: auto; }
 .gg-phone-composer-sheet-status { padding: 12px 8px; font-size: var(--font-body); color: var(--text-secondary); }
-/* The New task page's composer place when the computer has no folder (CreateSessionPage folderNeededComposer): the
-   capsule's own box (phone-composer.css), secondary text, no send button to leave room for, so even gutters and one line
-   keep the composer's height. */
-[data-slot='composer'][data-phone-capsule] [data-slot='composer-input'].gg-phone-folder-needed {
-  padding-inline-end: var(--phone-composer-start-gutter); color: var(--text-secondary); user-select: none;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
 .gg-phone-composer-search { display: flex; align-items: center; min-height: 44px; gap: 10px; padding-inline: 4px; }
 .gg-phone-composer-search > svg { width: 20px; height: 20px; color: var(--text-secondary); }
 .gg-phone-composer-search > input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: var(--font-size-md); }
@@ -56,3 +49,34 @@
 @keyframes gg-phone-composer-sheet-out { from { opacity: 1; translate: 0 0; } to { opacity: 0; translate: 0 16px; } }
 @media (prefers-reduced-motion: reduce) { .gg-phone-composer-sheet { animation: none; } }
 
+
+/* New Agent settings share the same controls in a group or on the standalone page. */
+.gg-phone-create-settings {
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-surface);
+  background: var(--bg);
+}
+.gg-phone-create-settings .gg-phone-composer-controls-items { display: grid; gap: 0; overflow: clip; }
+.gg-phone-create-settings [data-settings-row] {
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-h-touch);
+  padding-inline: var(--spacing-sm);
+  gap: var(--spacing-xs);
+}
+.gg-phone-create-settings [data-settings-row] + [data-settings-row] { border-top: 1px solid var(--border-color); }
+.gg-phone-create-settings [data-settings-row]::before { display: none; }
+.gg-phone-create-settings [data-settings-row] > svg { flex: none; color: var(--text-secondary); }
+/* Too narrow for both: the caption gives way before what was chosen (its icon and the first letters still name the row). */
+.gg-phone-create-settings .gg-phone-composer-control-caption { flex: 0 1000 auto; min-width: 3.5em; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.gg-phone-create-settings .gg-phone-composer-control-label { max-width: none; min-width: 0; margin-inline-start: auto; }
+
+/* Folder menu: a name and its computer in the height one line used to take; every edge on the rows' 16px. */
+.gg-phone-place-sheet .gg-phone-composer-choice { padding-block: 4px; }
+.gg-phone-place-sheet .gg-phone-composer-sheet-footer { padding: 4px 8px; }
+.gg-phone-place-sheet .gg-phone-composer-search { padding-inline: 8px; }
+.gg-phone-place-browse { height: var(--phone-control-max-height, 500px); }
+.gg-phone-place-browse .gg-phone-composer-sheet-list { display: flex; flex-direction: column; overflow: hidden; }
+.gg-phone-place-browse ul button { gap: 10px; }
