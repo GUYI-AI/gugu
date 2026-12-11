@@ -3,14 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { chat, createNode, createReactHarness, displayIdentity } from '../../../support/testHarness'
 
 const realtime = vi.hoisted(() => ({ onSubscribed: undefined as undefined | (() => void) }))
-vi.mock('../../../../apps/desktop/src/lib/realtimeChannel', () => ({
-  subscribeAuthenticatedRealtimeChannel: (_open: unknown, _name: string, options: { onSubscribed: () => void }) => {
-    realtime.onSubscribed = options.onSubscribed
-    return {}
-  },
-  unsubscribeAuthenticatedRealtimeChannel: async () => {},
+vi.mock('../../../../apps/desktop/src/lib/connection', () => ({
+  listenTo: (_topic: string, _event: string, _onEvent: unknown, onStood: () => void) => { realtime.onSubscribed = onStood; return () => {} },
 }))
-vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ dataClient: { channel: () => ({ on: () => ({}) }) } }))
 const reads = vi.hoisted(() => ({ ids: [] as string[][] }))
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({
   readDisplayIdentities: vi.fn(async (ids: string[]) => { reads.ids.push([...ids].sort()); return [] }),

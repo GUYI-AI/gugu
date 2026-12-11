@@ -1,0 +1,76 @@
+// @vitest-environment jsdom
+import { notifyManager } from '@tanstack/react-query'
+import { createElement } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { freshLink } from '../../../../support/freshLink'
+import { createReactHarness } from '../../../../support/testHarness'
+
+/**
+ * followConnection hears the host and the person for the whole document: leaving and coming back (main.ts
+ * @@@app-presence: switching between Gugu's windows is no leaving) reads a `refreshOnFocus` model once; being focused,
+ * or told again that the person is here, does not; the OS, and the main process's answers, reach the link.
+ */
+type Heard = { presence: ((present: boolean) => void) | null; foreground: (() => void) | null; answered: (() => void) | null }
+const host = vi.hoisted(() => ({ presence: null, foreground: null, answered: null }) as Heard)
+vi.mock('../../../../../apps/desktop/src/platform', () => ({
+  platform: {
+    subscribeAppPresence: (listener: (present: boolean) => void) => { host.presence = listener; listener(true); return () => {} },
+    subscribeAppActive: () => { throw new Error('the presence answer comes first') },
+    subscribeAppForeground: (listener: () => void) => { host.foreground = listener; return () => {} },
+    subscribeHostCloudAnswers: (listener: () => void) => { host.answered = listener; return () => {} },
+  },
+}))
+vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => {
+  const { RealtimeClient } = await import('@supabase/supabase-js')
+  return { dataClient: { realtime: new RealtimeClient('wss://backend.test/realtime/v1', { params: { apikey: 'anon' } }) } }
+})
+
+const { followConnection } = await import('../../../../../apps/desktop/src/lib/connection')
+const { link } = await import('../../../../../apps/desktop/src/lib/connection/link')
+const rm = await import('../../../../../apps/desktop/src/lib/replica')
+
+const settle = async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve() }
+followConnection()
+followConnection() // once however often it is asked
+
+beforeEach(() => {
+  freshLink()
+  notifyManager.setScheduler((callback) => { callback() })
+  rm.followRendererSession('SIGNED_IN', 'alice')
+})
+afterEach(() => { vi.restoreAllMocks(); rm.queryClient.clear() })
+
+describe('a return to the app', () => {
+  it('left and came back: read once; focused, or told again that the person is here: nothing', async () => {
+    const reads = vi.fn(async () => 'v')
+    const model = rm.replica({ name: 'test-return-once', scope: 'account', fresh: Infinity, refreshOnFocus: true, read: reads })
+    function Probe() { rm.useReplica(model, []); return null }
+    const harness = createReactHarness()
+    await harness.render(createElement(Probe)); await settle()
+    expect(reads).toHaveBeenCalledTimes(1)
+    host.presence?.(false); await settle()
+    expect(reads).toHaveBeenCalledTimes(1)
+    host.presence?.(true); await settle()
+    expect(reads).toHaveBeenCalledTimes(2)
+    host.presence?.(true); host.foreground?.()
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); await settle()
+    expect(reads).toHaveBeenCalledTimes(2)
+    harness.cleanup({ keepReads: true })
+  })
+})
+
+describe('what the host says about the link', () => {
+  it('offline and online come from the OS; an answer to the main process is proof of the link too', () => {
+    const back = vi.fn()
+    const stop = link.onBack(back)
+    window.dispatchEvent(new Event('offline'))
+    expect(link.state()).toBe('down')
+    window.dispatchEvent(new Event('online'))
+    expect(back).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new Event('offline'))
+    host.answered?.()
+    expect(link.state()).toBe('up')
+    expect(back).toHaveBeenCalledTimes(2)
+    stop()
+  })
+})

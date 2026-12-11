@@ -3,11 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 type Bus = { owner: string; event: string; listener: () => void; onSubscribed?: () => void }
 const { buses, reads, experts } = vi.hoisted(() => ({ buses: [] as Bus[], reads: { count: 0 }, experts: [] as Record<string, unknown>[] }))
-vi.mock("../../../../apps/desktop/src/lib/realtimeChannel", () => ({
-  subscribePrivateUserEventBus: (owner: string, event: string, listener: () => void, options?: { onSubscribed?: () => void }) => {
-    buses.push({ owner, event, listener, onSubscribed: options?.onSubscribed }); return buses.length
+vi.mock("../../../../apps/desktop/src/lib/connection", () => ({
+  listenAccount: (owner: string, event: string, listener: () => void, onStood?: (again: boolean) => void) => {
+    let again = false
+    buses.push({ owner, event, listener, onSubscribed: () => { onStood?.(again); again = true } }); return () => {}
   },
-  unsubscribePrivateUserEventBus: vi.fn(),
 }))
 vi.mock("../../../../apps/desktop/src/lib/supabase", () => ({
   dataClient: { schema: () => ({ from: (table: string) => ({ select: () => table === "experts"

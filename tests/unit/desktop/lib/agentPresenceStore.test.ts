@@ -21,13 +21,12 @@ const bus = vi.hoisted(() => ({
   unsubscribe: vi.fn(),
   subscribes: 0,
 }))
-vi.mock('../../../../apps/desktop/src/lib/realtimeChannel', () => ({
-  subscribePrivateUserEventBus: (userId: string, event: string, deliver: (payload: unknown) => void, options: { onSubscribed?: () => void } = {}) => {
+vi.mock('../../../../apps/desktop/src/lib/connection', () => ({
+  listenAccount: (userId: string, event: string, deliver: (payload: unknown) => void, onStood?: () => void) => {
     bus.subscribes += 1
-    bus.topic = { userId, event, deliver, onSubscribed: options.onSubscribed }
-    return { userId }
+    bus.topic = { userId, event, deliver, onSubscribed: onStood }
+    return bus.unsubscribe
   },
-  unsubscribePrivateUserEventBus: bus.unsubscribe,
 }))
 
 function wirePresence(id: string, updatedAt = '2026-11-27T01:00:00Z', model = 'Fixture model') {

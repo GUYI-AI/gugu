@@ -57,6 +57,7 @@ const mocks = vi.hoisted(() => ({
   reloadSettings: vi.fn()
 }));
 
+vi.mock('@/lib/connection', () => import('../../../../../../../tests/support/quietConnection'));
 vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
   getGitRepositoryStore: vi.fn(),
   getProjectStore: (projectId: string) => {

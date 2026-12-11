@@ -4,6 +4,8 @@ import { isAuthRetryableFetchError, type Session, type User } from '@supabase/su
 import { hydrateIdentityAuthUser } from './auth'
 import { accountKindFromMetadata } from '@/features/team/accountKind'
 import { setRejectedAccessTokenRecovery } from './authBoundedFetch'
+import { createClock, READ_STEPS_MS, requests } from './connection/clock'
+import { link } from './connection/link'
 import { refreshSessionOnce } from './account/refreshSessionOnce'
 import { abortAuthSessionBoundary, keepAuthSessionBoundary, resetAuthSessionBoundary } from './authSessionLoss'
 import { publishRendererSession } from './sessionPublication'
@@ -39,14 +41,15 @@ export interface SessionCoordinatorDeps {
   clearPersistedSession: (session: Session, signal: AbortSignal) => Promise<void>
   clearClosedAccountCache?: (ownerId: string) => Promise<void>
   clearClosedOwnerMemory?: (ownerId: string) => void
-  /** Moments a request can reach the server again: the app back in the foreground, or the network back. */
-  subscribeResume: (listener: () => void, onError: (error: unknown) => void) => () => void
+  /** The link is up again (lib/connection): the sign-in may have expired meanwhile. */
+  subscribeResume: (listener: () => void) => () => void
 }
 
-type RetryPurpose = 'restore' | 'validate' | 'refresh' | 'recovery' | 'terminal-storage' | 'mirror'
+/** What fails on the network is retried on the clock every request has; the device's own storage on one of its own, whatever the link. */
+const NETWORK_RETRIES = ['restore', 'validate', 'refresh', 'recovery'] as const
+type RetryPurpose = typeof NETWORK_RETRIES[number] | 'terminal-storage' | 'mirror'
 type Work = { generation: number; userId?: string; accessToken?: string; refreshToken?: string }
 type TerminalPlan = { generation: number; session: Session | null; status: 'anonymous' | 'expired'; event: string }
-const RETRY_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 30_000]
 const PROFILE_TIMEOUT_MS = 15_000
 // @@@3916 「一次 auth 操作最多等多久」由**我们自己**命名并拥有。
 //
@@ -112,7 +115,7 @@ function sessionWork(generation: number, session: Session): Work {
 export class SessionCoordinator {
   private snapshot: SessionCoordinatorSnapshot = { status: 'boot-restoring', session: null, user: null, error: null }
   private readonly listeners = new Set<() => void>()
-  private readonly retries = new Map<RetryPurpose, { attempt: number; timer: ReturnType<typeof setTimeout> | null }>()
+  private readonly local = createClock(() => true)
   private subscription: { unsubscribe: () => void } | null = null
   private resumeUnsubscribe: (() => void) | null = null
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
@@ -153,10 +156,7 @@ export class SessionCoordinator {
         if (this.active) this.degrade(errorOf(error, 'Auth state reconciliation failed'))
       })
     }).data.subscription
-    this.resumeUnsubscribe = this.deps.subscribeResume(
-      () => { void this.reconcileResume() },
-      (error) => { if (this.active) this.degrade(errorOf(error, 'App resume subscription failed')) },
-    )
+    this.resumeUnsubscribe = this.deps.subscribeResume(() => { void this.reconcileResume() })
     void this.restore()
     return () => this.stop()
   }
@@ -326,7 +326,7 @@ export class SessionCoordinator {
     if (this.recoveredAccessTokens.has(rejected)) return null
     // 上一次刷新(或启动恢复)失败、重试已经排上(退避中):被拒的请求不另起一次 —— 刷新吃 429 时那会变成每个数据请求刷一次,
     // 绕过 1/2/5/10/30 s 的退避(#6723 的风暴)。交回原响应,等协调器自己的重试。
-    if (this.retries.get('refresh')?.timer || this.retries.get('restore')?.timer) return null
+    if (requests.waiting('auth refresh') || requests.waiting('auth restore')) return null
     await this.refresh()
     const next = this.snapshot.session
     if (!next || next.user.id !== owner || next.access_token === rejected) return null
@@ -488,7 +488,7 @@ export class SessionCoordinator {
       if (foreground && current.kind === 'automatic') {
         const run = () => {
           if (this.validationFlight !== current || !this.workIsCurrent(work)
-            || this.logoutWork || this.terminalFlight || this.retries.has('terminal-storage')) return
+            || this.logoutWork || this.terminalFlight || this.local.waiting('auth terminal-storage')) return
           this.resetRetry('validate')
           return this.runValidation(session, work)
         }
@@ -532,10 +532,10 @@ export class SessionCoordinator {
     }
   }
 
-  /** Back in the foreground or back online: an expiring session refreshes now, whatever backoff its last failure set. */
+  /** The link is up again: an expiring session refreshes now, whatever backoff its last failure set. */
   private reconcileResume(): Promise<void> {
     const { session } = this.snapshot
-    if (!this.active || !session || this.logoutWork || this.terminalFlight || this.retries.has('terminal-storage')) return Promise.resolve()
+    if (!this.active || !session || this.logoutWork || this.terminalFlight || this.local.waiting('auth terminal-storage')) return Promise.resolve()
     const refreshDue = session.expires_at && session.expires_at * 1_000 - Date.now() <= REFRESH_EARLY_MS
     return refreshDue ? this.refresh() : this.validateSession(session, this.generation, true)
   }
@@ -620,7 +620,7 @@ export class SessionCoordinator {
     catch (error) {
       if (!session && drainAfterStop && version === this.mirrorVersion) {
         this.setSnapshot({ ...this.snapshot, error: new Error('Session mirror cleanup pending', { cause: error }) })
-        const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)]
+        const delay = READ_STEPS_MS[Math.min(attempt, READ_STEPS_MS.length - 1)]
         setTimeout(() => {
           if (version === this.mirrorVersion) void this.setMirrorDesired(null, work, true, version, attempt + 1).catch(() => undefined)
         }, delay)
@@ -633,24 +633,16 @@ export class SessionCoordinator {
     }
   }
   private scheduleRetry(purpose: RetryPurpose, work: Work, action: () => void | Promise<unknown>): void {
-    const retry = this.retries.get(purpose) ?? { attempt: 0, timer: null }
-    if (!this.workIsCurrent(work, false) || retry.timer) return
-    const delay = RETRY_DELAYS_MS[Math.min(retry.attempt++, RETRY_DELAYS_MS.length - 1)]
-    retry.timer = setTimeout(() => {
-      retry.timer = null
-      if (this.workIsCurrent(work, false)) void action()
-    }, delay)
-    this.retries.set(purpose, retry)
+    if (!this.workIsCurrent(work, false)) return
+    this.clockOf(purpose).failed(`auth ${purpose}`, () => { if (this.workIsCurrent(work, false)) void action() })
   }
-  private resetRetry(purpose: RetryPurpose): void {
-    const retry = this.retries.get(purpose)
-    if (retry?.timer) clearTimeout(retry.timer)
-    this.retries.delete(purpose)
-  }
+  private clockOf(purpose: RetryPurpose) { return purpose === 'terminal-storage' || purpose === 'mirror' ? this.local : requests }
+  private resetRetry(purpose: RetryPurpose): void { this.clockOf(purpose).done(`auth ${purpose}`) }
   private nextGeneration(): number {
     this.generationAbort.abort(); this.generationAbort = new AbortController()
     this.generation += 1; this.terminalFlight = null; this.recoveryFlight = null; this.refreshFlight = null; this.validationFlight = null; this.restoreFlight = null
-    this.retries.forEach(({ timer }) => { if (timer) clearTimeout(timer) }); this.retries.clear()
+    this.local.clear()
+    for (const purpose of [...NETWORK_RETRIES, 'due']) requests.done(`auth ${purpose}`)
     if (this.refreshTimer) clearTimeout(this.refreshTimer); this.refreshTimer = null
     return this.generation
   }
@@ -665,7 +657,8 @@ export class SessionCoordinator {
   private scheduleRefresh(session: Session): void {
     if (!session.expires_at) return
     const delay = Math.max(1_000, session.expires_at * 1_000 - Date.now() - REFRESH_EARLY_MS)
-    this.refreshTimer = setTimeout(() => { this.refreshTimer = null; void this.refresh() }, delay)
+    // With the link down nothing is renewed: it would fail, and `subscribeResume` renews it on the way back.
+    this.refreshTimer = setTimeout(() => { this.refreshTimer = null; requests.when('auth due', () => { void this.refresh() }) }, delay)
   }
   private degrade(error: Error): void { this.setSnapshot({ ...this.snapshot, status: 'degraded', error }); console.error('[auth] session degraded', error) }
   private setSnapshot(snapshot: SessionCoordinatorSnapshot): void { this.snapshot = snapshot; this.listeners.forEach((listener) => listener()) }
@@ -730,11 +723,7 @@ export const sessionCoordinator = new SessionCoordinator({
     await eraseClosedImAccount(ownerId)
   },
   clearClosedOwnerMemory: forgetClosedPhoneHostSession,
-  subscribeResume: (listener, onError) => {
-    const stopForeground = platform.subscribeAppForeground(listener, onError)
-    window.addEventListener('online', listener)
-    return () => { stopForeground(); window.removeEventListener('online', listener) }
-  },
+  subscribeResume: link.onUp,
 })
 setRejectedAccessTokenRecovery((rejected) => sessionCoordinator.recoverRejectedAccessToken(rejected))
 setPhoneHostAuthHandoffBarrier(sessionCoordinator.captureAuthHandoff)

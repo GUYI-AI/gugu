@@ -22,7 +22,8 @@ import {
 import type { OutboxRecord } from '../../../../apps/desktop/src/lib/imRepository'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { chat } from '../../../support/testHarness'
-import { bindBackendProbe, noteBackendAnswer } from '../../../../packages/core/src/cloud/backendReachability'
+import { freshLink } from '../../../support/freshLink'
+import { link } from '../../../../apps/desktop/src/lib/connection/link'
 const logError = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: logError }) }))
 vi.mock('../../../../apps/desktop/src/lib/loading/LoadingIndicator', () => ({ LoadingIndicator: () => null }))
@@ -144,7 +145,8 @@ async function flushMicrotasks(rounds = 10): Promise<void> {
 let box: Outbox
 const outboxRows = () => (box.items() as OutboxItem<ChatSend>[]).map(recordOf)
 beforeEach(() => {
-  box = createOutbox({ storage: memoryStorage(), account: fakeAccount('owner-1'), online: () => () => {} })
+  freshLink()
+  box = createOutbox({ storage: memoryStorage(), account: fakeAccount('owner-1') })
   ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box
 })
 afterEach(() => {
@@ -583,31 +585,17 @@ it('sends a failed row again when the backend recovers, not while it kept answer
   expect(f.messages()[0]).toMatchObject({ id: 'outage-row', local_send_state: 'failed' })
   expect(send).toHaveBeenCalledTimes(4)
   send.mockImplementation(async (_chat, _sender, _content, id) => persistedMessage(id!))
-  noteBackendAnswer(true) // the backend kept answering: no recovery edge, no resend loop
+  link.request()('answered') // the backend kept answering: not a return, no resend loop
   await vi.advanceTimersByTimeAsync(10)
   expect(send).toHaveBeenCalledTimes(4)
-  noteBackendAnswer(false)
-  noteBackendAnswer(true)
+  link.os(false)
+  link.os(true)
   await vi.advanceTimersByTimeAsync(10)
   expect(send).toHaveBeenCalledTimes(5)
   await vi.waitFor(() => expect(box.items().filter((item) => item.kind === 'chatMessage')).toEqual([])) // the read position a send advances is its own write
   f.wiring.dispose()
 })
 
-it('a send that fails asks the beat to pull now, so an outage shorter than one beat is still seen', async () => {
-  const pull = vi.fn()
-  const unbind = bindBackendProbe(pull)
-  const f = wiringHarness('probe-row')
-  vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('Failed to fetch'))
-  vi.useFakeTimers()
-  try {
-    await f.wiring.enqueue(enqueueInput('probe-row'))
-    await vi.advanceTimersByTimeAsync(25_000)
-  } finally { vi.useRealTimers() }
-  await vi.waitFor(() => expect(pull).toHaveBeenCalledOnce())
-  unbind()
-  f.wiring.dispose()
-})
 it('a failed upload whose bytes this run holds is resent from its own row; after a reload the file must be selected again', async () => {
   const f = wiringHarness('upload-1')
   const row = { ...optimisticMessage('upload-1'), content_type: 'attachment' as const }

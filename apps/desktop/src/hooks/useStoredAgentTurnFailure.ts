@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { readStoredAgentTurnFailures, type StoredAgentTurnFailure, type StoredFailureScope } from '../lib/storedAgentTurnFailures'
 import { readAgentTurnFailureDismissals, writeAgentTurnFailureDismissals, type AgentTurnFailureDismissals } from '../lib/agents/agentTurnFailureDismissals'
-import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from '../lib/realtimeChannel'
+import { listenAccount } from '../lib/connection'
 import { rendererLogger } from '../lib/log'
-import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
 import { useAuth } from '../store/auth'
 import { replica, useReplica } from '../lib/replica'
 
@@ -17,7 +16,7 @@ const storedAgentTurnFailures = replica({
     (await readStoredAgentTurnFailures(JSON.parse(scopeKey) as StoredFailureScope, idsKey.split(','))).failures,
   retry: true,
   retryDelay: (attempt) => Math.min(1_000 * 2 ** attempt, 30_000),
-  // Back in the app after having left (lib/foregroundReturn.ts): read again, ❌ on every focus (switching Gugu windows).
+  // Back in the app after having left (lib/connection): read again, ❌ on every focus (switching Gugu windows).
   refreshOnFocus: true,
 })
 
@@ -78,7 +77,7 @@ export function useStoredAgentTurnFailure(scope: StoredFailureScope | null, agen
       if (first && (storedAgentTurnFailures.peek(scopeKey, ids).state === 'unknown' || storedAgentTurnFailures.isFetching(scopeKey, ids))) return
       refresh()
     }
-    const handle = subscribePrivateUserEventBus(userId, AGENT_DELIVER_CHANGED, (raw) => {
+    return listenAccount(userId, AGENT_DELIVER_CHANGED, (raw) => {
       if (!raw || typeof raw !== 'object') return
       const event = raw as Record<string, unknown>
       if (where !== 'any-chat' && (event.chat_id !== where.chatId || (event.thread_root_id || null) !== where.threadRootId)) return
@@ -91,12 +90,7 @@ export function useStoredAgentTurnFailure(scope: StoredFailureScope | null, agen
         return rest
       })
       refresh()
-    }, { onSubscribed: subscribed })
-    const stopRecovered = subscribeBackendRecovered(refresh) // the backend came back: read the failure rows again
-    return () => {
-      unsubscribePrivateUserEventBus(handle)
-      stopRecovered()
-    }
+    }, subscribed)
   }, [asks, userId, scopeKey, ids, changeDismissals])
 
   const dismiss = useCallback((commandId: string) => {

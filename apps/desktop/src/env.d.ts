@@ -45,6 +45,7 @@ interface Window {
     syncWindowTone?: (tone: 'light' | 'dark', themeColors?: Record<string, string>) => void
     relaunchApp: () => Promise<void>
     onAppForeground: (callback: () => void) => () => void
+    subscribeHostCloudAnswers: (callback: () => void) => () => void
     subscribeAppActive: (callback: (active: boolean) => void) => () => void
     subscribeAppPresence: (callback: (present: boolean) => void) => () => void
     subscribeLocalDeviceIdentified: (callback: () => void) => () => void

@@ -13,8 +13,7 @@
  *
  * 两条线一个看门狗规则(#840:后端卡住时广播悄悄不投,socket 与它的心跳照旧活着,只有「该到的广播没到」说得出来):
  * 宿主每 60 s 在共用 topic 和每条它在的 asker topic 上各发一条 alive;任何一条 2 分钟没收到任何东西就算死。
- * 渲染层的频道那层自己有这个看门狗(realtimeChannel.ts 的 stale watchdog,判死就重订);主进程的频道没有,由这里的
- * `watchdog` 选项来做。
+ * 由这里的 `watchdog` 选项来做,渲染层和主进程同一份;频道那层只管 socket 和频道还在不在。
  *
  * 任何一条断过又订上(看门狗判死后重订、socket 断了又连上)都一样处理:整条管道作废(`rejoined`),请求方换一条新管道
  * —— 两条重新订、重新报到 —— 把在途的问原样重发一次(deviceRpcRequester;同一个 request_id,宿主去重)。断着那段推来的
@@ -41,7 +40,7 @@ export type DeviceTopic = { send(message: unknown): Promise<void>; close(): void
 
 type DeviceTopicHandlers = {
   onMessage(payload: unknown): void
-  /** 这条订上过、断了又重新订上了(频道那层的看门狗判死后重订也算):中间的帧可能丢了。 */
+  /** 这条订上过、断了又重新订上了:中间的帧可能丢了。 */
   onRejoined(): void
   /** 这条再也订不上了(被拒 —— 设备已不在账号名下):整条管道作废。 */
   onClosed(error: unknown): void
@@ -61,7 +60,7 @@ type AttachedDeviceRpcPipeOptions = DeviceRpcPipeHandlers & {
   newRequestId?: () => string
   /** 断过又订上了(管道随即作废、换新的):调用方据此作废开着的窗口 —— 断着那段推给它们的帧丢了。 */
   onRejoined?: () => void
-  /** 频道那层没有看门狗时(主进程)由这里判:两条中任何一条 `staleMs` 没收到任何东西 ⇒ 管道作废,换新的。 */
+  /** 两条中任何一条 `staleMs` 没收到任何东西 ⇒ 管道作废,换新的。 */
   watchdog?: { staleMs?: number; checkEveryMs?: number; now?: () => number }
 }
 

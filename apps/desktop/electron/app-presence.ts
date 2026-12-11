@@ -1,7 +1,7 @@
 import { app, BrowserWindow } from 'electron'
 
 /**
- * @@@app-presence — whether the person is in Gugu, for the reads made on a return (renderer lib/foregroundReturn.ts; the
+ * @@@app-presence — whether the person is in Gugu, for the reads made on a return (renderer lib/connection; the
  * chat's read marks use @@@app-active, not this). Switching between Gugu's own windows is no leaving: on macOS the app's
  * own resign / become active (its own windows do not fire them); elsewhere no Gugu window focused for 200 ms (a switch
  * blurs one window before focusing the next). It starts from the real state — a Gugu window focused now — ❌ assumed here:

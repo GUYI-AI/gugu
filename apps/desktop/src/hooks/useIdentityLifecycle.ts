@@ -2,8 +2,7 @@ import { useEffect, useRef } from 'react'
 import { pruneUnreferencedIdentities, referencedIdentityIds, type AccountImRepository } from '../lib/imRepository'
 import { readDisplayIdentities } from '../lib/identityReadAdapter'
 import { refreshObservedAgentPresence } from '../lib/agentPresenceStore'
-import { dataClient } from '../lib/supabase'
-import { subscribeAuthenticatedRealtimeChannel, unsubscribeAuthenticatedRealtimeChannel } from '../lib/realtimeChannel'
+import { listenTo } from '../lib/connection'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { rendererLogger } from '../lib/log'
 
@@ -45,15 +44,14 @@ export function useIdentityLifecycle(userId: string | null | undefined, getRepos
       if (active) window.dispatchEvent(new CustomEvent(UI_EVENTS.identityInvalidated, { detail: { id } }))
     }
     const refresh = (id: string | null) => { void invalidate(id).catch((error: unknown) => rendererLogger('identity/lifecycle').error({ error }, 'Identity snapshot refresh failed')) }
-    const channel = subscribeAuthenticatedRealtimeChannel(() => dataClient.channel('gugu:identity:lifecycle', {
-      config: { private: true, broadcast: { self: false } },
-    }).on('broadcast', { event: 'identity_removed' }, ({ payload }: { payload?: { id?: unknown; removed_at?: unknown } }) => {
+    const stop = listenTo('gugu:identity:lifecycle', 'identity_removed', (raw) => {
+      const payload = raw as { id?: unknown; removed_at?: unknown } | null | undefined
       if (typeof payload?.id !== 'string' || typeof payload.removed_at !== 'string' || !Number.isFinite(Date.parse(payload.removed_at))) {
         rendererLogger('identity/lifecycle').error({}, 'Malformed identity removal invalidation')
         return
       }
       refresh(payload.id)
-    }), 'identity lifecycle', { onSubscribed: () => refresh(null), reconnectWhenIdle: false })
-    return () => { active = false; void unsubscribeAuthenticatedRealtimeChannel(channel) }
+    }, () => refresh(null))
+    return () => { active = false; stop() }
   }, [userId, getRepository])
 }

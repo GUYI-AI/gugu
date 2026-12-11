@@ -110,7 +110,6 @@ beforeEach(async () => {
       },
     },
     account: { current: () => replicaAccount().id, onChange: onAccountChange, credential: () => replicaAccount().id },
-    online: () => () => {},
   })
   testOutbox = box
   ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box

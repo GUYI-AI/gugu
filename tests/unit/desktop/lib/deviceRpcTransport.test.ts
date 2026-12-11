@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { REMOTE_PROTOCOL_VERSION } from '../../../../packages/core/src/cloud/serverMachineHealth'
 import { awaitPending } from '../../../support/awaitFact'
 
-type CloudSubscription = { label: string; shouldSubscribe: () => boolean; onSubscribed: () => void; onStatus: (status: string, error?: Error) => void }
+type CloudSubscription = { topic: string; listening: boolean; onState: (state: 'stood' | 'fell' | 'refused', why?: Error) => void }
 
 const cloud = vi.hoisted(() => ({
   channels: [] as string[],
@@ -22,8 +22,6 @@ const cloud = vi.hoisted(() => ({
   /** 这一类的问,第二次来才回(第一次当没收到):一问超时后重新报到、原样重发的那一次。 */
   answerSecondOf: null as string | null,
   seenRequests: new Set<string>(),
-  /** 设了就让退订挂着,直到叫它(那条「还在退」)。 */
-  slowLeave: null as null | (() => void)[],
 }))
 
 /**
@@ -46,59 +44,49 @@ const records = vi.hoisted(() => {
 
 vi.mock('@/lib/supabase', () => ({
   getCurrentAuthUserId: async () => 'user-1',
-  dataClient: {
-    channel: (name: string) => {
-      cloud.channels.push(name)
-      records.note()
-      const channel = {
-        on: (_kind: string, _filter: unknown, listener: (payload: unknown) => void) => {
-          cloud.listeners.set(name, listener)
-          return channel
-        },
-        send: async (message: unknown) => {
-          cloud.sent.push(message)
-          cloud.sentOn.push({ topic: name, message: message as (typeof cloud.sentOn)[number]['message'] })
-          records.note()
-          // #7233 当前宿主收到报到:在那个发问端自己的 topic 上回。
-          const envelope = (message as { payload?: { type?: string; request_id?: string; payload?: { asker?: string } } }).payload
-          if (envelope?.type === 'taskhost.attach') {
-            const mine = `${name}:${envelope.payload?.asker}`
-            setTimeout(() => cloud.listeners.get(mine)?.({
-              type: 'broadcast',
-              event: 'broadcast',
-              payload: { type: 'taskhost.attach:reply', request_id: envelope.request_id, result: { attached: true, protocol: REMOTE_PROTOCOL_VERSION } },
-            }), 0)
-          }
-          if (envelope?.type && envelope.type === cloud.answerSecondOf && envelope.request_id) {
-            const again = cloud.seenRequests.has(envelope.request_id)
-            cloud.seenRequests.add(envelope.request_id)
-            if (again) {
-              setTimeout(() => cloud.listeners.get(name)?.({
-                type: 'broadcast',
-                event: 'broadcast',
-                payload: { type: `${envelope.type}:reply`, request_id: envelope.request_id, result: { asked: 2 } },
-              }), 0)
-            }
-          }
-          return 'ok'
-        },
-      }
-      return channel
-    },
-  },
 }))
-vi.mock('@/lib/realtimeSessionManager', () => ({ observeRealtimeAuth: () => () => undefined }))
-vi.mock('@/lib/realtimeChannel', () => ({
-  subscribeAuthenticatedRealtimeChannel: (create: () => unknown, label: string, options: Omit<CloudSubscription, 'label'>) => {
-    const channel = create()
-    cloud.subscriptions.push({ ...options, label })
-    setTimeout(() => options.onSubscribed(), 0)
-    return channel
+vi.mock('@/lib/connection', () => ({
+  listen: (topic: string, _event: string, onEvent: (payload: unknown, event: string) => void, onState: CloudSubscription['onState']) => {
+    cloud.channels.push(topic)
+    cloud.listeners.set(topic, (message) => { const { event, payload } = message as { event: string; payload: unknown }; onEvent(payload, event) })
+    const subscription: CloudSubscription = { topic, listening: true, onState }
+    cloud.subscriptions.push(subscription)
+    setTimeout(() => { if (subscription.listening) onState('stood') }, 0)
+    records.note()
+    return () => {
+      if (!subscription.listening) return
+      subscription.listening = false
+      cloud.unsubscribed += 1
+      records.note()
+    }
   },
-  unsubscribeAuthenticatedRealtimeChannel: () => {
-    cloud.unsubscribed += 1
-    const slow = cloud.slowLeave
-    return slow ? new Promise<void>((resolve) => slow.push(resolve)) : Promise.resolve()
+  send: async (name: string, event: string, payload: unknown) => {
+    const message = { type: 'broadcast', event, payload }
+    cloud.sent.push(message)
+    cloud.sentOn.push({ topic: name, message: message as (typeof cloud.sentOn)[number]['message'] })
+    records.note()
+    // #7233 当前宿主收到报到:在那个发问端自己的 topic 上回。
+    const envelope = (message as { payload?: { type?: string; request_id?: string; payload?: { asker?: string } } }).payload
+    if (envelope?.type === 'taskhost.attach') {
+      const mine = `${name}:${envelope.payload?.asker}`
+      setTimeout(() => cloud.listeners.get(mine)?.({
+        type: 'broadcast',
+        event: 'broadcast',
+        payload: { type: 'taskhost.attach:reply', request_id: envelope.request_id, result: { attached: true, protocol: REMOTE_PROTOCOL_VERSION } },
+      }), 0)
+    }
+    if (envelope?.type && envelope.type === cloud.answerSecondOf && envelope.request_id) {
+      const again = cloud.seenRequests.has(envelope.request_id)
+      cloud.seenRequests.add(envelope.request_id)
+      if (again) {
+        setTimeout(() => cloud.listeners.get(name)?.({
+          type: 'broadcast',
+          event: 'broadcast',
+          payload: { type: `${envelope.type}:reply`, request_id: envelope.request_id, result: { asked: 2 } },
+        }), 0)
+      }
+    }
+    return 'ok'
   },
 }))
 
@@ -149,8 +137,8 @@ const sentTo = (device: string, type: string) =>
   cloud.sentOn.filter((s) => (s.topic === `gugu:${device}:rpc` || s.topic.startsWith(`gugu:${device}:rpc:`)) && s.message.payload.type === type).map((s) => s.message)
 const ASKER_TOPIC = (device: string) => expect.stringMatching(new RegExp(`^gugu:${device}:rpc:[A-Za-z0-9_-]{8,64}$`))
 /** 这台机器的共用频道 / 这个发问端自己那条的订阅,按名字认。 */
-const sharedSub = (device: string) => cloud.subscriptions.find((sub) => sub.label === `device-rpc:${device}:rpc`)!
-const askerSub = (device: string) => cloud.subscriptions.find((sub) => sub.label.startsWith(`device-rpc:${device}:rpc:`))!
+const sharedSub = (device: string) => cloud.subscriptions.find((sub) => sub.topic === `gugu:${device}:rpc`)!
+const askerSub = (device: string) => cloud.subscriptions.find((sub) => sub.topic.startsWith(`gugu:${device}:rpc:`))!
 
 function whenRecorded(step: string, ok: () => boolean): Promise<void> {
   return ok() ? Promise.resolve() : awaitPending(step, new Promise<void>((done) => { records.waiters.add({ ok, done }) }))
@@ -187,7 +175,6 @@ describe('设备 RPC 按机器挑通道', () => {
     cloud.listeners.clear()
     cloud.answerSecondOf = null
     cloud.seenRequests.clear()
-    cloud.slowLeave = null
   })
   afterEach(() => {
     loaded?._resetDeviceRpcForTesting()
@@ -224,20 +211,20 @@ describe('设备 RPC 按机器挑通道', () => {
     expect(main.opened).toEqual([])
   })
 
-  it('库拒绝读这台设备的频道(设备已不在账号名下):当场拆掉、在途的问失败,❌ 留给 Realtime 循环重订;断线照旧交给它', async () => {
+  it('库拒绝读这台设备的频道(设备已不在账号名下):当场拆掉、在途的问失败,❌ 留着一次次再订;断线照旧等它重新站住', async () => {
     const main = fakeMainProcess({ sshMachines: [] })
     const { callDeviceRpc } = await load(main)
     const pending = callDeviceRpc('gone-box', 'taskpage.sessions.list', {}, { timeoutMs: 2_000 })
     await whenRecorded('请求经咕咕云频道发出', () => sentOf('taskpage.sessions.list').length > 0)
     const subscription = sharedSub('gone-box')
-    subscription!.onStatus('CHANNEL_ERROR', new Error('"socket closed"'))
-    expect(subscription!.shouldSubscribe()).toBe(true)
+    subscription.onState('fell')
+    expect(subscription.listening).toBe(true)
     expect(cloud.unsubscribed).toBe(0)
 
     const forbidden = new Error('"Unauthorized: You do not have permissions to read from this Channel topic: gugu:gone-box:rpc"')
-    subscription!.onStatus('CHANNEL_ERROR', forbidden)
+    subscription.onState('refused', forbidden)
     await expect(pending).rejects.toBe(forbidden)
-    expect(subscription!.shouldSubscribe()).toBe(false)
+    expect(subscription.listening).toBe(false)
     // 两条(共用的、自己的)一起拆。
     await whenRecorded('两条都拆掉', () => cloud.unsubscribed === 2)
 
@@ -254,14 +241,14 @@ describe('设备 RPC 按机器挑通道', () => {
     void callDeviceRpc('picker-box', 'taskpage.session.subscribe', {}, { timeoutMs: 2_000 }).catch(() => undefined)
     await whenRecorded('第一问经咕咕云频道发出', () => sentOf('taskpage.session.subscribe').length === 1)
     const mine = askerSub('picker-box')
-    mine.onStatus('CHANNEL_ERROR', new Error('"socket closed"'))
+    mine.onState('fell')
 
     const pending = callDeviceRpc<{ received: number }>('picker-box', 'taskpage.attachment.chunk', { offset: 0 }, { timeoutMs: 2_000 })
     // 让这一问把不用等频道的那几步都走完(全是微任务),再看它发没发。
     await new Promise((settled) => setTimeout(settled, 0))
     expect(sentOf('taskpage.attachment.chunk')).toHaveLength(0)
 
-    mine.onSubscribed()
+    mine.onState('stood')
     await whenRecorded('换上新管道后这一问发出', () => sentOf('taskpage.attachment.chunk').length === 1)
     expect(cloud.channels.filter((name) => name === 'gugu:picker-box:rpc')).toHaveLength(2)
     const { payload } = sentOf('taskpage.attachment.chunk')[0]!
@@ -300,42 +287,6 @@ describe('设备 RPC 按机器挑通道', () => {
     } finally {
       vi.useRealTimers()
     }
-  })
-
-  // realtime-js 的 channel(topic) 在同名那条退完之前把它交回来(订在上面等不到 SUBSCRIBED):宿主重启那一声 ready 一来,
-  // 自己那条当场退,紧接着的下一问要等它退完才开新的那条。
-  it.each(['taskhost.ready', 'taskhost.detached'])('咕咕云:%s 后自己那条还在退,下一问等它退完再开新的、再报到', async (type) => {
-    const main = fakeMainProcess({ sshMachines: [] })
-    const { callDeviceRpc, _injectDeviceRpcReplyForTesting } = await load(main)
-    const asks = () => sentTo('ready-box', 'taskpage.sessions.list')
-    const answer = (n: number) => _injectDeviceRpcReplyForTesting('ready-box', {
-      type: 'broadcast',
-      event: 'broadcast',
-      payload: { type: 'taskpage.sessions.list:reply', request_id: asks()[n]!.payload.request_id, result: { ok: 1 } },
-    })
-    const first = callDeviceRpc('ready-box', 'taskpage.sessions.list', {}, { timeoutMs: 2_000 })
-    await whenRecorded('第一问发出', () => asks().length === 1)
-    answer(0)
-    await first
-    const mineTopics = () => cloud.channels.filter((name) => /^gugu:ready-box:rpc:/.test(name))
-    expect(mineTopics()).toHaveLength(1)
-
-    const leaves: (() => void)[] = []
-    cloud.slowLeave = leaves
-    const topic = type === 'taskhost.ready' ? 'gugu:ready-box:rpc' : mineTopics()[0]!
-    cloud.listeners.get(topic)!({ type: 'broadcast', event: 'broadcast', payload: { type } })
-    const pending = callDeviceRpc<{ ok: number }>('ready-box', 'taskpage.sessions.list', {}, { timeoutMs: 2_000 })
-    await new Promise((settled) => setTimeout(settled, 0))
-    expect(leaves).toHaveLength(1)
-    expect(mineTopics()).toHaveLength(1)
-
-    cloud.slowLeave = null
-    leaves.splice(0).forEach((finish) => finish())
-    await whenRecorded('退完后这一问发出', () => asks().length === 2)
-    expect(mineTopics()).toHaveLength(2)
-    expect(sentTo('ready-box', 'taskhost.attach')).toHaveLength(2)
-    answer(1)
-    await expect(pending).resolves.toEqual({ result: { ok: 1 }, error: undefined })
   })
 
   it('远程 SSH 的机器连不上:如实报原因(要先登录),❌ 退回咕咕云', async () => {
@@ -668,7 +619,8 @@ describe('设备 RPC 按机器挑通道', () => {
     subscribeDeviceRpcEvents('cloud-box', () => undefined, { onChannelResubscribed: resubscribed })
     for (let i = 0; i < 50 && resubscribed.mock.calls.length === 0; i++) await new Promise((r) => setTimeout(r, 0))
     expect(resubscribed.mock.calls).toEqual([[false]])
-    sharedSub('cloud-box').onSubscribed()
+    sharedSub('cloud-box').onState('fell')
+    sharedSub('cloud-box').onState('stood')
     expect(resubscribed.mock.calls).toEqual([[false], [true]])
   })
 })

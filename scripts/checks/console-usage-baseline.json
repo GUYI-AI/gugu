@@ -136,16 +136,6 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/account/realtimeChannel.ts",
-    "count": 8
-  },
-  {
-    "rule": "console-member",
-    "file": "apps/desktop/src/lib/account/realtimeSessionManager.ts",
-    "count": 1
-  },
-  {
-    "rule": "console-member",
     "file": "apps/desktop/src/lib/sessionCoordinator.ts",
     "count": 1
   },

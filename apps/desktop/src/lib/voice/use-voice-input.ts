@@ -13,6 +13,7 @@ import { RealtimeTranscription, type VoiceFailure, type VoiceState } from './rea
 import type { VoiceAccess } from './voice-access'
 import { createGatewayVoiceAccess } from './voice-models'
 import { transcriptConverter, transcriptionLanguage, transcriptScript } from './voice-language'
+import { link } from '@/lib/connection/link'
 import { readDevicePreferences } from '@/lib/devicePreferences'
 import { getLocaleSnapshot } from '@/i18n'
 
@@ -122,8 +123,8 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       const run = current.current
       if (run && run.userId !== session?.user.id) failed('transcription', 'signed_out')
     })
-    window.addEventListener('online', online)
-    return () => { window.removeEventListener('online', online); unsubscribe(); cancel(false) }
+    const stopBack = link.onBack(online)
+    return () => { stopBack(); unsubscribe(); cancel(false) }
   }, [cancel, failed])
   useEffect(() => { if ((!enabled || !shown) && current.current) void finish() }, [enabled, shown, finish])
   const voice: ComposerVoice = { ...state, busy: busy || state.pending && !state.recording, denied, levels, start: () => { void start() }, cancel: () => cancel(),

@@ -1,4 +1,4 @@
-import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from '../realtimeChannel'
+import { listenAccount } from '../connection'
 import { chatDb } from '../supabase'
 import { readSignal, replica, useReplica } from '../replica'
 
@@ -10,14 +10,7 @@ const beforeSeq = (seq: number) => Math.ceil(seq / PAGE) * PAGE + 1
 export function watchMessageStars(refresh: () => void) {
   return {
     start(owner: string) {
-      let subscribed = false
-      const handle = subscribePrivateUserEventBus(owner, 'star_changed', refresh, {
-        onSubscribed() {
-          if (subscribed) refresh()
-          subscribed = true
-        },
-      })
-      return () => unsubscribePrivateUserEventBus(handle)
+      return listenAccount(owner, 'star_changed', refresh, (again) => { if (again) refresh() })
     },
   }
 }

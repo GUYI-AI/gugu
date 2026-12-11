@@ -7,6 +7,8 @@ import { chat, deferred, message, createReactHarness, renderWithAppProviders, WA
 import { awaitFact } from '../../../support/awaitFact'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
+import { freshLink } from '../../../support/freshLink'
+import { link } from '../../../../apps/desktop/src/lib/connection/link'
 const msgA1: MessageItem = message({ id: 'msgA1', chat_id: 'chatA', sender_user_id: 'a1', content: 'hello from A' })
 const msgB1: MessageItem = message({ id: 'msgB1', chat_id: 'chatB', sender_user_id: 'b1', content: 'hello from B' })
 const chatA = chat({ id: 'chatA', kind: 'dm', name: 'Agent A' })
@@ -93,19 +95,20 @@ vi.mock('../../../../apps/desktop/src/lib/conversationReads', async () => {
     }),
   }
 })
-vi.mock('../../../../apps/desktop/src/lib/realtimeChannel', () => ({
-  subscribePrivateUserEventBus: vi.fn(() => ({ userId: 'test-user', eventName: 'message_created', listenerId: 1 })),
-  unsubscribePrivateUserEventBus: vi.fn(),
+vi.mock('../../../../apps/desktop/src/lib/connection', () => ({
+  listenAccount: vi.fn(() => () => {}),
+  listenTo: vi.fn(() => () => {}),
   // The server answers every join at once.
-  subscribePrivateTopic: vi.fn((topic: string, eventName: string, onEvent: (payload: unknown) => void, options?: { onSubscribed?: () => void }) => {
-    const key = `${topic}|${eventName}`
-    if (!channelListeners.has(key)) channelListeners.set(key, new Set())
-    channelListeners.get(key)!.add(onEvent)
-    if (shell.channelReady && options?.onSubscribed) queueMicrotask(options.onSubscribed)
-    return { topic, eventName, listenerId: 1, key, onEvent }
-  }),
-  unsubscribePrivateTopic: vi.fn((handle: { key: string; onEvent: (payload: unknown) => void }) => { channelListeners.get(handle.key)?.delete(handle.onEvent) }),
-  unsubscribeAuthenticatedRealtimeChannel: vi.fn(),
+  topics: {
+    subscribe: (topic: string, eventName: string, onEvent: (payload: unknown) => void, { onSubscribed }: { onSubscribed: () => void }) => {
+      const key = `${topic}|${eventName}`
+      if (!channelListeners.has(key)) channelListeners.set(key, new Set())
+      channelListeners.get(key)!.add(onEvent)
+      if (shell.channelReady) queueMicrotask(onSubscribed)
+      return () => { channelListeners.get(key)?.delete(onEvent) }
+    },
+    unsubscribe: (stop: () => void) => stop(),
+  },
 }))
 vi.mock('../../../../apps/desktop/src/lib/imRepository', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../../apps/desktop/src/lib/imRepository')>()
@@ -201,6 +204,7 @@ const framesOf = (chatId: string) => frames.filter((frame) => frame.activeChatId
 
 describe('打开会话的第一帧', () => {
   beforeEach(async () => {
+    freshLink()
     // Each case starts on a fresh IndexedDB (tests/support/setup); the in-memory windows over it start fresh too.
     clearMessageWindows('user1')
     initializeMessageWindows('user1')
@@ -303,7 +307,7 @@ describe('打开会话的第一帧', () => {
     }
   })
 
-  it.each(['foreground', 'online'] as const)('a native %s resumes the account journal and catches up the open channel', async (signal) => {
+  it('the link back on a phone resumes the account journal and catches up the open channel; a return with the link up does not', async () => {
     shell.native = true
     network.resolve()
     const harness = await mount()
@@ -316,9 +320,7 @@ describe('打开会话的第一帧', () => {
       await vi.waitFor(() => expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1']), WAIT)
       await settled()
       vi.mocked(chatService.getMessages).mockClear()
-      const recover = () => signal === 'foreground'
-        ? shell.foreground.dispatchEvent(new Event('foreground'))
-        : window.dispatchEvent(new Event('online'))
+      const recover = () => { link.os(false); link.os(true) }
       vi.mocked(conversationEventsSince).mockClear()
       revisionCoordinatorMock.resume.mockClear()
       revisionCoordinatorMock.wake.mockClear()
@@ -335,8 +337,7 @@ describe('打开会话的第一帧', () => {
       expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1'])
     } finally { await harness.cleanup() }
     window.dispatchEvent(new Event('gugu:ios-push-reconcile'))
-    window.dispatchEvent(new Event('online'))
-    shell.foreground.dispatchEvent(new Event('foreground'))
+    link.os(false); link.os(true)
     expect(revisionCoordinatorMock.wake).toHaveBeenCalledTimes(1)
     expect(revisionCoordinatorMock.resume).toHaveBeenCalledTimes(1)
     expect(conversationEventsSince).toHaveBeenCalledTimes(1)
@@ -353,7 +354,7 @@ describe('打开会话的第一帧', () => {
       await act(async () => { await Promise.resolve() })
       vi.mocked(chatService.getMessages).mockClear()
       const before = framesOf('chatA').at(-1)?.messages
-      await act(async () => { shell.foreground.dispatchEvent(new Event('foreground')) })
+      await act(async () => { link.os(false); link.os(true) })
       expect(chatService.getMessages).not.toHaveBeenCalled()
       expect(framesOf('chatA').at(-1)?.messages).toEqual(before)
     } finally { harness.cleanup() }
@@ -367,7 +368,7 @@ describe('打开会话的第一帧', () => {
       await act(async () => { select('chatA') })
       shell.visibleChat = null
       vi.mocked(chatService.getMessages).mockClear()
-      await act(async () => { shell.foreground.dispatchEvent(new Event('foreground')) })
+      await act(async () => { link.os(false); link.os(true) })
       expect(chatService.getMessages).not.toHaveBeenCalled()
     } finally { harness.cleanup() }
   })
@@ -686,6 +687,7 @@ describe('打开会话的第一帧', () => {
 
 describe('第一次打开聊天时问通知权限', () => {
   beforeEach(async () => {
+    freshLink()
     clearMessageWindows('user1')
     initializeMessageWindows('user1')
     localStorage.clear()

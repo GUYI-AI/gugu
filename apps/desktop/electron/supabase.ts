@@ -4,22 +4,27 @@ import { pauseElectronRealtimeChannels, reconnectElectronRealtimeChannels } from
 import { createLogger } from './lib/logger'
 import { withTeamPublish } from '../shared/team-realtime'
 
-/** Observes the egress fetch of the main process's cloud clients: an answer below 500 is a transport fact. */
+/** Observes the egress fetch of the main process's cloud clients: an answer is a transport fact. */
 const observeCloudAnswers = (next: typeof globalThis.fetch) => (async (input: RequestInfo | URL, init?: RequestInit) => {
   const response = await next(input, init)
-  if (response.status < 500) for (const listener of cloudAnswerListeners) listener()
+  for (const listener of cloudResponseListeners) listener(response.status)
   return response
 }) as typeof globalThis.fetch
 
-const cloudAnswerListeners = new Set<() => void>()
+const cloudResponseListeners = new Set<(status: number) => void>()
+
+/** The backend answered a main-process cloud request, whatever the status: the network is there. */
+export function onElectronCloudResponse(listener: (status: number) => void): () => void {
+  cloudResponseListeners.add(listener)
+  return () => { cloudResponseListeners.delete(listener) }
+}
 
 /**
  * The backend answered a main-process cloud request (any status below 500). Work deferred because the cloud
  * was unreachable resumes on this transport fact, not on a timer. Listeners must stay cheap and synchronous.
  */
 export function onElectronCloudAnswer(listener: () => void): () => void {
-  cloudAnswerListeners.add(listener)
-  return () => { cloudAnswerListeners.delete(listener) }
+  return onElectronCloudResponse((status) => { if (status < 500) listener() })
 }
 
 // Construct lazily: merely importing this module (e.g. from contract-check

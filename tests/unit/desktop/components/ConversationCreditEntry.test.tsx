@@ -14,10 +14,7 @@ import liveAccount from '../../../fixtures/billing/credit-v2-account.json'
 
 // Only the WebSocket transport is replaced. The real spending subscription, HTTP
 // clients, balance/quota readers and spending derivation stay on the entry path.
-vi.mock('@/lib/realtimeChannel', () => ({
-  subscribePrivateUserEventBus: vi.fn((userId, eventName) => ({ userId, eventName, listenerId: 1 })),
-  unsubscribePrivateUserEventBus: vi.fn(),
-}))
+vi.mock('@/lib/connection', () => ({ listenAccount: () => () => {} }))
 
 // Shape captured from authenticated post-switch RPC responses. Only wallet values
 // vary per test identity; the real HTTP reader, active-version gate and hook remain.

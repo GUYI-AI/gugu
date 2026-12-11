@@ -30,11 +30,8 @@ import { rankMentionCandidates } from '@/lib/mentionRanking'
 import { AVATAR_PX } from '@/components/Avatar'
 
 const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), signals: [] as AbortSignal[], firstOfDay: vi.fn(), viewFilters: [] as unknown[][] }))
-const starBus = vi.hoisted(() => vi.fn<typeof import('@/lib/realtimeChannel').subscribePrivateUserEventBus>())
-vi.mock('@/lib/realtimeChannel', () => ({
-  subscribePrivateUserEventBus: starBus,
-  unsubscribePrivateUserEventBus: vi.fn(),
-}))
+const starBus = vi.hoisted(() => vi.fn<typeof import('@/lib/connection').listenAccount>())
+vi.mock('@/lib/connection', () => ({ listenAccount: (...args: Parameters<typeof starBus>) => { starBus(...args); return () => {} } }))
 vi.mock('@/lib/guguLinks', () => ({
   followLink: (target: unknown) => { remote.opened.push(target); return true },
   openLinkTarget: async (target: unknown) => { remote.opened.push(target) },
@@ -299,13 +296,13 @@ describe('global search panel', () => {
     await render('')
     const bus = starBus.mock.calls.find(([owner, event]) => owner === 'me-1' && event === 'star_changed')!
     expect(options()).toHaveLength(0)
-    await act(async () => bus[3]?.onSubscribed?.())
+    await act(async () => bus[3]?.(false))
     remote.messages.mockResolvedValue({ data: [{ ...rows[0]!, starred: true }], error: null })
     await act(async () => bus[2]({}))
     await settle()
     expect(options()).toHaveLength(1)
     remote.messages.mockResolvedValue({ data: [], error: null })
-    await act(async () => bus[3]?.onSubscribed?.())
+    await act(async () => bus[3]?.(true))
     await settle()
     expect(options()).toHaveLength(0)
   })

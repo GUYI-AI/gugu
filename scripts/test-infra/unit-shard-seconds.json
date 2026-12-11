@@ -191,7 +191,6 @@
     "gugu:tests/unit/desktop/lib/closedOwnerSession.test.ts": 1.2,
     "gugu:tests/unit/desktop/lib/deviceRpcTransport.test.ts": 1.3,
     "gugu:tests/unit/desktop/lib/flowList.test.tsx": 3.3,
-    "gugu:tests/unit/desktop/lib/foregroundReturn.test.ts": 1.0,
     "gugu:tests/unit/desktop/lib/forwardCanonicalMessage7290.test.ts": 1.6,
     "gugu:tests/unit/desktop/lib/forwardDeviceFile.test.ts": 1.5,
     "gugu:tests/unit/desktop/lib/messageTargetingSeparator.test.tsx": 1.3,

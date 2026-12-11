@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { createAccountCatchupPriority } from '../lib/account/accountCatchupPriority'
+import { link } from '../lib/connection/link'
 import { platform } from '../platform'
 import { rendererLogger } from '../lib/log'
 import { ACCOUNT_REVISION_CURSOR_KEY } from '../lib/accountRevisionRuntime'
@@ -31,7 +32,7 @@ export function useChatCatchupResume(
     let running = false
     let stopNextRevision: () => void = () => undefined
     const resume = () => {
-      if (disposed || running || document.visibilityState === 'hidden') return
+      if (disposed || running) return
       running = true
       const done = priority.begin()
       const { refreshList: list, getRepository: repository } = current.current
@@ -59,18 +60,11 @@ export function useChatCatchupResume(
         if (!disposed && !isLifecycleCancellation(error)) rendererLogger('chat/catchup-priority').error({ error }, 'foreground catch-up read failed')
       }).finally(() => { running = false; done() })
     }
-    const onVisible = () => { if (document.visibilityState === 'visible') resume() }
-    const stop = platform.subscribeAppForeground(resume, (error) => {
-      rendererLogger('chat/catchup-priority').error({ error }, 'foreground subscription failed')
-    })
-    document.addEventListener('visibilitychange', onVisible)
-    window.addEventListener('online', resume)
+    const stop = link.onLook(resume)
     return () => {
       disposed = true
       stopNextRevision()
       stop()
-      document.removeEventListener('visibilitychange', onVisible)
-      window.removeEventListener('online', resume)
     }
   }, [priority])
 }

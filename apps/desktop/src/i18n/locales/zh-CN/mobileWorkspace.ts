@@ -14,8 +14,6 @@ export default {
   },
   phoneDevice: {
     hostStartFailed: '手机宿主启动失败',
-    channelTimeout: '手机设备频道订阅超时',
-    channelClosed: '手机设备频道已断开：{{status}}',
     channelSubscribeFailed: '手机设备频道订阅失败：{{status}}',
     hostAuthChanged: '手机宿主的登录状态已改变',
     sessionMismatch: '手机上的智能体与当前账号或设备不一致',

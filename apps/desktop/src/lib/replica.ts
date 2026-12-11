@@ -1,6 +1,7 @@
 import { QueryClient, QueryObserver, focusManager, hashKey, keepPreviousData, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
 import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { observeRendererSession } from './sessionPublication'
+import { link } from './connection/link'
 import { recordSnapshotRefusal } from './perfCounters'
 import { rendererLogger } from './log'
 import { freezeInDev } from './freeze-in-dev'
@@ -181,21 +182,10 @@ const readFromKey = async (context: QueryFunctionContext) => {
 
 export const queryClient: QueryClient = new QueryClient({ defaultOptions: { queries: { queryFn: readFromKey } } })
 
-/**
- * The app's returns to the foreground (`refreshOnFocus`): `watch(back)` calls `back` once each time the person comes back
- * to the app after having left it, and returns its stop. Installed by the app's entry (lib/foregroundReturn.ts); without
- * it, react-query's own page visibility applies. It only says "back": whether the app is in the foreground for polling
- * stays the page's visibility (a poll keeps running while another application has the focus).
- */
-export function readOnReturn(watch: (back: () => void) => () => void): void {
-  focusManager.setEventListener((handleFocus) => watch(() => handleFocus()))
-}
-
-/** Hear the returns `readOnReturn` reports (the same moment `refreshOnFocus` models read), for a follower outside React. */
-export function onReturn(listener: () => void): () => void {
-  return focusManager.subscribe((focused) => { if (focused) listener() })
-}
-
+// A `refreshOnFocus` model reads once each time the person comes back to the app after having left it, as the connection's
+// owner tells it. It only says "back": whether the app is in the foreground for polling stays the page's visibility (a
+// poll keeps running while another application has the focus).
+focusManager.setEventListener(handleFocus => link.onReturn(() => handleFocus()))
 queryClient.mount()
 /**
  * The failure of a read that has no value, kept while it is read again: react-query empties `error` when the next read

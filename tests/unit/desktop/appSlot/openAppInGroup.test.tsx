@@ -14,6 +14,7 @@ import { i18n } from '../../../../apps/desktop/src/i18n'
  */
 
 const host = vi.hoisted(() => ({ kind: 'electron' as 'electron' | 'capacitor', runs: true, grantable: (manifest: unknown) => manifest }))
+vi.mock('../../../../apps/desktop/src/lib/connection', () => import('../../../support/quietConnection'))
 vi.mock('../../../../apps/desktop/src/platform', () => ({
   get platform() {
     return { kind: host.kind, capabilities: { appUpdates: false, notifications: false, rendererCommandBridge: false } }

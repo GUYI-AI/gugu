@@ -10,18 +10,11 @@
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { useSyncExternalStore } from 'react'
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
-import {
-  deviceRpcChannelName,
-  isSubscribeFailure,
-  subscribeStatusName,
-} from '@gugu/core/cloud/deviceRpcProtocol'
-import { dataClient, identityDb } from '../../lib/supabase'
+import { deviceRpcChannelName } from '@gugu/core/cloud/deviceRpcProtocol'
+import { identityDb } from '../../lib/supabase'
 import { chatService } from '../../lib/chat'
-import {
-  subscribeAuthenticatedRealtimeChannel,
-  unsubscribeAuthenticatedRealtimeChannel,
-  type ManagedRealtimeChannel,
-} from '../../lib/realtimeChannel'
+import { listen, send } from '../../lib/connection'
+import { joinDeviceTopic } from '../../lib/devices/deviceTopic'
 import { rendererLogger } from '../../lib/log'
 import { platform } from '../../platform'
 import { closedPhoneOwnerQuiesceEntry, phoneClosureQuiesceEntry } from '../../platform/mobileRuntimeRegistry'
@@ -45,7 +38,6 @@ import {
 import { createPhoneActionProvider, mergeCallRecord } from './phoneActionProvider'
 import { nativePhoneActions, type NativeHealthStatus, type PhoneDeviceInfo } from './nativePhoneActions'
 import { createPhoneDeviceRpcHost } from './phoneDeviceRpcHost'
-import type { JoinDeviceTopic } from '@gugu/core/cloud/deviceRpcAttach'
 import { readPhoneDataStatus } from './phoneDataActions'
 import { phoneDeviceRow } from './phoneDeviceRow'
 import { registerGuguDevice } from '@gugu/core/cloud/deviceRegistration'
@@ -189,7 +181,7 @@ export function startPhoneDevice(options: {
   let installId: string | null = null
   let info: PhoneDeviceInfo | null = null
   let capability: DeviceActionsCapability | null = null
-  let channel: ManagedRealtimeChannel | null = null
+  let stopListening: (() => void) | null = null
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null
   let releaseNotice: (() => void) | null = null
   let noticeText: string | null = null
@@ -239,34 +231,6 @@ export function startPhoneDevice(options: {
   }
 
   let rpcHost: ReturnType<typeof createPhoneDeviceRpcHost> | null = null
-  const join: JoinDeviceTopic = (name, handlers) => new Promise((resolve, reject) => {
-    let topic: ManagedRealtimeChannel | null = null
-    let joined = false
-    const timer = setTimeout(() => { reject(new Error(mobileWorkspaceText('phoneDevice.channelTimeout'))); if (topic) unsubscribeAuthenticatedRealtimeChannel(topic) }, 12_000)
-    const create = () => dataClient.channel(name, { config: { private: true, broadcast: { self: false, ack: true } } })
-      .on('broadcast', { event: '*' }, handlers.onMessage)
-    topic = subscribeAuthenticatedRealtimeChannel(create, `phone-device-asker:${name}`, {
-      shouldSubscribe: isAlive,
-      reconnectWhenIdle: false,
-      onSubscribed: () => {
-        clearTimeout(timer)
-        if (joined) { handlers.onRejoined(); return }
-        joined = true
-        resolve({ send: async (message) => { await topic!.send(message as Parameters<ManagedRealtimeChannel['send']>[0]) }, close: async () => { if (topic) await unsubscribeAuthenticatedRealtimeChannel(topic) } })
-      },
-      onStatus: (status, err) => {
-        if (!isSubscribeFailure(status)) return
-        const error = err ?? new Error(mobileWorkspaceText('phoneDevice.channelClosed', { status: subscribeStatusName(status) }))
-        if (!joined) {
-          clearTimeout(timer)
-          reject(error)
-          if (topic) void unsubscribeAuthenticatedRealtimeChannel(topic).catch((error: unknown) => log.warn({ error: errorText(error) }, 'failed phone topic cleanup'))
-        }
-        else handlers.onClosed(error)
-      },
-    })
-  })
-
   const rebuildCapability = () => {
     const os = osNow()
     if (!os) return false
@@ -335,31 +299,18 @@ export function startPhoneDevice(options: {
   const subscribe = () => {
     if (!deviceId || embeddedHost) return
     const id = deviceId
-    const createChannel = () => {
-      channel = dataClient
-        .channel(deviceRpcChannelName(id), { config: { private: true, broadcast: { self: false, ack: true } } })
-        .on('broadcast', { event: '*' }, (message) => {
-          void rpcHost?.onShared(message).catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone device request failed'))
-        })
-      return channel
-    }
-    channel = subscribeAuthenticatedRealtimeChannel(createChannel, `phone-device:${id}`, {
-      shouldSubscribe: isAlive,
-      // 这条频道只在被调用时才有消息:❌ 空闲 2 分钟就判它停滞、退订重订(每次重订有一两秒收不到请求,还白耗手机电)。
-      // 连接真断了由 Realtime 自己的心跳重连;漏掉的请求调用方 10 秒后会再发一次。
-      reconnectWhenIdle: false,
-      onSubscribed: () => {
-        joined = true
-        void channel?.send({ type: 'broadcast', event: 'broadcast', payload: { type: 'taskhost.ready' } }).catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone ready announce failed'))
+    const topic = deviceRpcChannelName(id)
+    stopListening = listen(topic, '*', (payload, event) => {
+      void rpcHost?.onShared({ type: 'broadcast', event, payload }).catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone device request failed'))
+    }, (state, why) => {
+      joined = state === 'stood'
+      if (joined) {
+        void send(topic, 'broadcast', { type: 'taskhost.ready' }).catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone ready announce failed'))
         publish({ link: { state: 'online', since: snapshot.link.state === 'online' ? snapshot.link.since : Date.now() } })
-      },
-      onStatus: (status, err) => {
-        if (!isSubscribeFailure(status)) return
-        const message = err instanceof Error ? err.message : mobileWorkspaceText('phoneDevice.channelSubscribeFailed', { status: subscribeStatusName(status) })
-        joined = false
-        log.warn({ status: subscribeStatusName(status), error: message }, 'phone device channel failed')
-        publish({ link: { state: 'error', message, at: Date.now() } })
-      },
+        return
+      }
+      const message = why?.message ?? mobileWorkspaceText('phoneDevice.channelSubscribeFailed', { status: state })
+      publish({ link: { state: 'error', message, at: Date.now() } })
     })
   }
 
@@ -382,9 +333,9 @@ export function startPhoneDevice(options: {
       if (!isAlive()) return
       info = installation.info
       installId = installation.installId
-      deviceId = phoneDeviceId(installId, userId)
-      if (!embeddedHost) rpcHost = createPhoneDeviceRpcHost({ userId, deviceId, provider, join,
-        replyShared: async (payload) => { if (!channel) return; await channel.send({ type: 'broadcast', event: 'broadcast', payload }) },
+      const id = deviceId = phoneDeviceId(installId, userId)
+      if (!embeddedHost) rpcHost = createPhoneDeviceRpcHost({ userId, deviceId, provider, join: joinDeviceTopic,
+        replyShared: async (payload) => { if (joined) await send(deviceRpcChannelName(id), 'broadcast', payload) },
         warn: (message) => log.warn({ message }, 'phone device RPC'),
       })
       await readCurrentOs()
@@ -405,7 +356,7 @@ export function startPhoneDevice(options: {
       // 第一拍没写进去(网络、令牌刚换):照样起心跳,下一拍成功后再订频道。
       if (!heartbeatTimer) {
         heartbeatTimer = setInterval(() => {
-          void beat().then(() => { if (isAlive() && !channel) subscribe() }).catch(() => undefined)
+          void beat().then(() => { if (isAlive() && !stopListening) subscribe() }).catch(() => undefined)
         }, PHONE_HEARTBEAT_MS)
       }
     }
@@ -453,14 +404,9 @@ export function startPhoneDevice(options: {
       unsubscribeAuth()
       unsubscribeActive?.()
       rpcHost?.dispose()
-      if (channel) {
-        try {
-          unsubscribeAuthenticatedRealtimeChannel(channel)
-        } catch {
-          /* 频道已经没了 */
-        }
-        channel = null
-      }
+      stopListening?.()
+      stopListening = null
+      joined = false
       releaseNotice?.()
       releaseNotice = null
       syncCollecting()

@@ -3,9 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ identityDb: { rpc } }))
-vi.mock('../../../../apps/desktop/src/lib/realtimeChannel', () => ({
-  subscribePrivateUserEventBus: vi.fn(), unsubscribePrivateUserEventBus: vi.fn(),
-}))
+vi.mock('../../../../apps/desktop/src/lib/connection', () => ({ listenAccount: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: null }) }))
 
 const { followRendererSession, queryClient } = await import('../../../../apps/desktop/src/lib/replica')

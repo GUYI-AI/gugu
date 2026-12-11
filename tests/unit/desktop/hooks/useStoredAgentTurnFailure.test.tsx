@@ -18,13 +18,11 @@ const fixture = vi.hoisted(() => ({
 }))
 
 vi.mock('../../../../apps/desktop/src/lib/storedAgentTurnFailures', () => ({ readStoredAgentTurnFailures: fixture.read }))
-vi.mock('../../../../apps/desktop/src/lib/realtimeChannel', async original => ({
-  ...await original<typeof import('../../../../apps/desktop/src/lib/realtimeChannel')>(),
-  subscribePrivateUserEventBus: (userId: string, eventName: string, onEvent: (payload: unknown) => void) => {
+vi.mock('../../../../apps/desktop/src/lib/connection', () => ({
+  listenAccount: (userId: string, eventName: string, onEvent: (payload: unknown) => void) => {
     fixture.onEvent = onEvent
-    return { userId, eventName, listenerId: 1 }
+    return () => { fixture.unsubscribe({ userId, eventName }) }
   },
-  unsubscribePrivateUserEventBus: fixture.unsubscribe,
 }))
 
 const owner = 'failure-fixture'
@@ -95,5 +93,5 @@ it('rereads only the watched agents on the cross-chat surface', async () => {
   await waitForCondition(() => current.failure?.revision === 'v2', 'new failure revision was shown')
   expect(fixture.read).toHaveBeenCalledTimes(2)
   await harness.render(null)
-  expect(fixture.unsubscribe).toHaveBeenCalledExactlyOnceWith({ userId: owner, eventName: 'agent_deliver_changed', listenerId: 1 })
+  expect(fixture.unsubscribe).toHaveBeenCalledExactlyOnceWith({ userId: owner, eventName: 'agent_deliver_changed' })
 })

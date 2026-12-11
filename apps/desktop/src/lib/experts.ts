@@ -1,5 +1,5 @@
 import type { SupportedLocale } from '@gugu/session-shared/format'
-import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from './realtimeChannel'
+import { listenAccount } from './connection'
 import { replica } from './replica'
 import { dataClient } from './supabase'
 
@@ -91,12 +91,7 @@ export const expertCatalog = replica({
   refreshOnFocus: true,
   persist: { maxBytes: 256 * 1024, maxEntries: 1 },
   watch: {
-    start: (owner) => {
-      let resumed = false
-      const onSubscribed = () => { if (resumed) void expertCatalog.refresh(); resumed = true }
-      const handle = subscribePrivateUserEventBus(owner, 'expert_changed', () => { void expertCatalog.refresh() }, { onSubscribed })
-      return () => unsubscribePrivateUserEventBus(handle)
-    },
+    start: owner => listenAccount(owner, 'expert_changed', () => { void expertCatalog.refresh() }, (again) => { if (again) void expertCatalog.refresh() }),
   },
 })
 

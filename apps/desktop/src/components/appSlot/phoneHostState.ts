@@ -4,8 +4,7 @@ import { AppFileError, createAppFiles } from '../../session/shared/extensions/ap
 import { AppSendError, type AppSendPlatform } from '../../session/shared/extensions/app-send-core'
 import { createAppMessages } from '../../session/shared/extensions/app-messages-core'
 import { createAppCloud, type CloudChannel } from '../../session/shared/extensions/app-cloud-core'
-import { dataClient } from '../../lib/supabase'
-import { subscribeAuthenticatedRealtimeChannel, unsubscribeAuthenticatedRealtimeChannel } from '../../lib/realtimeChannel'
+import { listenTo } from '../../lib/connection'
 import { FileSyncRelay, webSocketUrl, type PageSync } from '../../session/shared/extensions/file-sync-core'
 import { userIdFromSupabaseAccessToken } from '@gugu/core/cloud/runtimeAuthProvider'
 import { type ExtensionHostEvent } from '../../session/shared/extensions/bridge-protocol'
@@ -114,19 +113,9 @@ export const sendPlatform: AppSendPlatform = {
 }
 /** `gugu.messages`: the desktop's answer (`app-messages-core.ts`), as the person signed in to this page. */
 export const messagesForApp = createAppMessages(sendPlatform)
-/** A cloud channel on this page's realtime client (signed in as the person; re-subscribed when it drops). */
-const cloudChannel: CloudChannel = (topic, event, onPayload, onSubscribed) => {
-  const channel = subscribeAuthenticatedRealtimeChannel(
-    () => dataClient
-      .channel(topic, { config: { private: true, broadcast: { self: false, ack: true } } })
-      .on('broadcast', { event }, (message) => onPayload((message.payload ?? {}) as Record<string, unknown>)),
-    `cloud:${topic}`,
-    { onSubscribed, reconnectWhenIdle: false },
-  )
-  return () => {
-    void unsubscribeAuthenticatedRealtimeChannel(channel)
-  }
-}
+/** A cloud channel on this page's connection, signed in as the person. */
+const cloudChannel: CloudChannel = (topic, event, onPayload, onSubscribed) =>
+  listenTo(topic, event, payload => onPayload((payload ?? {}) as Record<string, unknown>), onSubscribed)
 /** `gugu.cloud`: the desktop's answer (`app-cloud-core.ts`), as the person signed in to this page. */
 export const cloudForApp = createAppCloud({ account: () => sendPlatform.account(), channel: cloudChannel })
 

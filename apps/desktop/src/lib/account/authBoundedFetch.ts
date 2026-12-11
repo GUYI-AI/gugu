@@ -3,6 +3,8 @@ import { chatSendTimings } from '../chatSendTiming'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { egress } from '@gugu/core/shared/egress'
 import { observeLoginOtpFetch } from '../loginOtpTransport'
+import { getSupabaseUrl } from '@gugu/core/cloud/config'
+import { link } from '../connection/link'
 
 // @@@clock-skew-guard-removed (#4935, owner 2026-09-04) — 这里曾有 #2755 的时钟偏移守卫:拿「响应被处理的时刻」减
 // 响应头 Date,两次一致就整屏锁死并指控用户电脑。它把页面挂起(合盖/App Nap/后台冻结)期间在路上的响应
@@ -20,12 +22,23 @@ export const REST_NETWORK_TIMEOUT_MS = 30_000
 // teardown 期对 chat_members/identity.users 的 REST 401 burst)。新登录换新 signal,新 generation 不受影响。
 // 唯一豁免:/auth/v1(GoTrue)。auth 面是边界自身的控制通道——登出 POST 发生在边界形成之后,重新登录
 // 发生在下一个 generation 建立之前,二者都必须跨代可达;数据面(/rest/v1、/storage/v1)才受边界约束。
+const requestUrl = (input: RequestInfo | URL): string =>
+  typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
 function requestPath(input: RequestInfo | URL): string {
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   try {
-    return new URL(url).pathname
+    return new URL(requestUrl(input)).pathname
   } catch {
     return ''
+  }
+}
+
+/** Tells the link what becomes of a request to our backend: an answer (any status), or none. One given up says nothing. */
+function reportToLink(input: RequestInfo | URL, signals: ReadonlyArray<AbortSignal | null | undefined>) {
+  if (new URL(requestUrl(input)).origin !== new URL(getSupabaseUrl()).origin) return { answered: () => {}, failed: () => {} }
+  const said = link.request()
+  return {
+    answered: () => said('answered'),
+    failed: () => { if (!signals.some(signal => signal?.aborted && signal.reason?.name !== 'TimeoutError')) said('failed') },
   }
 }
 
@@ -39,8 +52,14 @@ async function fetchWithSignals(
     try { const timing = chatSendTimings.get(JSON.parse(init.body).p_message_id); if (timing) timing.http ??= performance.now() } catch { /* Diagnostics must not change request validation. */ }
   }
   // PostgREST reads the finite body after fetch resolves; keep that read inside the same deadline and signal cleanup.
-  return next(input, { ...init, signal: anySignal(signals) }).then(response =>
-    requestPath(input).startsWith('/rest/v1/') && response.body ? response.clone().arrayBuffer().then(() => response) : response)
+  const toLink = reportToLink(input, signals)
+  return next(input, { ...init, signal: anySignal(signals) }).then((response) => {
+    toLink.answered()
+    return requestPath(input).startsWith('/rest/v1/') && response.body ? response.clone().arrayBuffer().then(() => response) : response
+  }, (error: unknown) => {
+    toLink.failed()
+    throw error
+  })
 }
 
 // @@@rejected-token-recovery (#6338) — 服务端不认这张登录通行证时(换了签名章、被提前作废),数据面请求

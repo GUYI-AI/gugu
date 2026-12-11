@@ -1,7 +1,6 @@
-// @@@backend-recovered — 「后端又能用了」在每个进程里只有一个读数、一条边:
-//   · 渲染层:账号同步节拍的那一拉(`sync_since`;账号还没有游标时是 `sync_snapshot`,列表的读失败态也出自这一拉);
-//   · 宿主(桌面主进程 / 咕咕 server / 云电脑,有没有窗口都一样):设备运行宿主的心跳(30 s)。
-// 它失败过、又答上了,就是后端恢复;这个进程里别处失败的写(发送、已读、起任务要票)都在这一刻
+// @@@backend-recovered — 宿主进程(桌面主进程 / 咕咕 server / 云电脑,有没有窗口都一样)里「后端又能用了」只有一个读数、
+// 一条边:设备运行宿主的心跳(30 s)。渲染层不用它:那里由连接的属主说(apps/desktop/src/lib/connection)。
+// 它失败过、又答上了,就是后端恢复;这个进程里别处失败的写都在这一刻
 // 自己重来,❌ 各自再认 window `online`(网络通而后端不通时它不会响)、❌ 各自起重试定时器。
 // 认证的退避不在这里:令牌被拒是另一种失败,归会话协调器。
 //
@@ -14,7 +13,7 @@ const listeners = new Set<Listener>()
 let answering = true
 let probe: (() => void) | null = null
 
-/** 这个进程的读数(同步那一拉 / 宿主心跳)。中止(换号 / 停止)不算读数。 */
+/** 这个进程的读数(宿主心跳)。中止(换号 / 停止)不算读数。 */
 export function noteBackendAnswer(ok: boolean): void {
   const recovered = ok && !answering
   answering = ok

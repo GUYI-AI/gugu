@@ -1,9 +1,8 @@
 import { useEffect, type MutableRefObject } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { AccountRevisionCoordinator, AccountRevisionEvent, AccountRevisionListener, AccountRevisionResync } from '../lib/accountRevisionCoordinator'
-import { watchRendererRevisionReconcile } from '../lib/accountRevisionReconcile'
-import { reconnectRealtimeNow } from '../lib/realtimeSessionManager'
-import { bindBackendProbe } from '@gugu/core/cloud/backendReachability'
+import { requests } from '../lib/connection/clock'
+import { link } from '../lib/connection/link'
 import type { AccountImRepository } from '../lib/imRepository'
 import { rendererLogger } from '../lib/log'
 import { forgetMessageAgentWakes } from '../lib/messageAgentWakes'
@@ -23,10 +22,10 @@ export type RevisionRegistration = {
 }
 
 /**
- * @@@account-start-beat - one owner for the account's reconcile beat (visible / online / foreground).
- * Until the repository and coordinator have started, each beat advances that start again (a transient snapshot
- * failure is one failed step, not a dead account); afterwards recovery restarts the drain backoff and an ordinary hint respects it.
- * Recovery also reconnects a realtime socket that is down (@@@realtime-resume).
+ * @@@account-start-beat - one owner for the account's reconcile beat: the screen is to be read again (the link is back, or
+ * the person is while pushes are down) or a hint came. Until the repository and coordinator have started, each beat
+ * advances that start again, and a failed start has its turn on the retry clock (a transient snapshot failure is one failed
+ * step, not a dead account); afterwards a return restarts the drain backoff and an ordinary hint respects it.
  */
 export function useAccountStartBeat(userId: string | null | undefined, ports: {
   getImRepository: () => Promise<AccountImRepository>
@@ -52,12 +51,15 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
         .then(async (repository) => {
           if (cancelled || opened) return
           opened = true
+          requests.done('account open')
           paintLocal(repository) // initialization may have rebuilt the store from the account snapshot
           await loadChats()
         })
         .catch((err: unknown) => {
           storeLog.error({ error: err }, 'open IM repository failed')
-          if (!cancelled) setChatsLoad('failed') // an empty list here is a failure, not "no conversations"
+          if (cancelled) return
+          setChatsLoad('failed') // an empty list here is a failure, not "no conversations"
+          if (!opened) requests.failed('account open', () => beat())
         })
     }
     open()
@@ -65,10 +67,12 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
       open()
       const coordinator = coordinatorRef.current
       if (coordinator) coordinator[kind]()
-      else if (registrationsRef.current.size > 0) void getRevisionCoordinator().catch((error: unknown) => revisionLog.error({ error }, 'coordinator failed'))
+      else if (registrationsRef.current.size > 0) void getRevisionCoordinator().then(() => requests.done('account log'), (error: unknown) => {
+        revisionLog.error({ error }, 'coordinator failed')
+        if (!cancelled) requests.failed('account log', () => beat())
+      })
     }
-    // Recovery also brings the live channels back at once (@@@realtime-resume): the list's lines come on them.
-    const stopBeat = watchRendererRevisionReconcile(() => { reconnectRealtimeNow(); beat('resume') })
+    const stopBeat = link.onLook(() => beat('resume'))
     const wake = () => beat()
     window.addEventListener('gugu:ios-push-reconcile', wake)
     const onPublication = (data: unknown) => {
@@ -81,8 +85,6 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
     const stopNative = desktopIpc()?.eventOn(nativePersonalPublicationChannel.name, onPublication)
     const onPhone = (event: Event) => onPublication((event as CustomEvent<unknown>).detail)
     window.addEventListener(nativePersonalPublicationChannel.name, onPhone)
-    // A failed backend write asks for this same beat now; the beat's pull is what tells the backend came back.
-    const unbindProbe = bindBackendProbe(wake)
     // Reads this account could not write, and wakes it read, are this account's: they never carry over to the next one.
     return () => {
       cancelled = true
@@ -90,7 +92,8 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
       window.removeEventListener('gugu:ios-push-reconcile', wake)
       stopNative?.()
       window.removeEventListener(nativePersonalPublicationChannel.name, onPhone)
-      unbindProbe()
+      requests.done('account open')
+      requests.done('account log')
       forgetMessageAgentWakes()
     }
   }, [coordinatorRef, getImRepository, getRevisionCoordinator, loadChats, paintLocal, registrationsRef, setChats, setChatsLoad, userId])

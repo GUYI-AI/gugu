@@ -11,7 +11,8 @@ import { rendererLogger } from './log'
 import { markLatestThreadRead } from './chatUnreadLocator'
 import { ingestMessages } from './messageIngest'
 import { messageWindow } from './messageWindows'
-import { subscribePrivateTopic, unsubscribePrivateTopic, type PrivateTopicHandle } from './realtimeChannel'
+import { topics as connectionTopics } from './connection'
+import { link } from './connection/link'
 import { announceMessageGone } from './messageGone'
 import { attachConversationChannel, channelMessageWrite, type NumberedEvent, type RoomKind } from './conversationChannel'
 import { conversationEventsSince, refreshStoredRange, type OpenedConversation } from './conversationReads'
@@ -19,7 +20,6 @@ import type { TopicPort } from './listChannels'
 import { userChannel } from './chatChannelNames'
 import { announceRoomChange } from './roomChanges'
 import { reconcileMemberReadSeqs } from '../store/chatRealtimeMutations'
-import { watchRendererRevisionReconcile } from './accountRevisionReconcile'
 
 const log = rendererLogger('chat/line')
 
@@ -46,9 +46,8 @@ type ChatLine = MemberReadSeqsStore & {
   failed: (error: unknown) => void
 }
 
-const privateTopics: TopicPort<PrivateTopicHandle> = { subscribe: subscribePrivateTopic, unsubscribe: unsubscribePrivateTopic }
 
-export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = privateTopics as TopicPort<unknown>): () => void {
+export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = connectionTopics): () => void {
   const { chatId, userId } = line
   const readMembers = () => chatService.getOtherMembersReadSeqs(chatId, userId)
     .then(seqs => reconcileMemberReadSeqs(chatId, seqs, line))
@@ -68,8 +67,7 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
       announceRoomChange(userId, chatId, kind)
     },
     failed: line.failed,
-    // Offline, the read could only fail; the network coming back wakes it again.
-    wake: listener => watchRendererRevisionReconcile(() => { if (navigator.onLine) listener() }),
+    wake: link.onLook,
   })
   // My own view of this conversation changed (I hid messages for myself or cleared it, on any device): user: says row
   // without a seq. The open compares view_v and reads the conversation anew (@@@view-v). A row with a seq is a public

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 
+vi.mock('../../../../apps/desktop/src/lib/connection', () => import('../../../support/quietConnection'))
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
 const { decodeAccountSnapshot } = await import('../../../../apps/desktop/src/lib/account/accountSyncSnapshot')
 const { assemble } = await import('../../../../apps/desktop/src/lib/messages/chatProjectionAlgebra')

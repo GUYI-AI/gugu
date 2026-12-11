@@ -1,18 +1,17 @@
-import { noteBackendRequestFailed, subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
+import { requests } from '../connection/clock'
 import { loadMessageAgentWakes } from '../chatMessageRevalidation'
 import { rendererLogger } from '../log'
 
 // @@@agent-wakes - the server writes a message's wakes with the message and never changes them, so the signed-in
 // account keeps one answer per message for every view that shows it (the only cache of them). The account's owner
 // (accountStartBeat) forgets it on sign-out / account switch. A read that fails is logged; those messages stay
-// without a receipt ring or a wait until the backend answers again (backendReachability), then they are read once
-// more. They are never retried in a loop.
+// without a receipt ring or a wait until they are read again, all in one read, on the retry clock (@@@retry-clock).
 const known = new Map<string, ReadonlySet<string>>()
 const pending = new Set<string>()
 const failed = new Set<string>()
 const listeners = new Set<() => void>()
 let account = 0
-let stopRetry: (() => void) | null = null
+const RETRY = 'message wakes'
 const log = rendererLogger('chat/agent-wakes')
 
 function changed(): void {
@@ -33,12 +32,12 @@ export function requestMessageAgentWakes(ids: readonly string[]): void {
   void loadMessageAgentWakes(wanted).then((loaded) => {
     if (asked !== account) return
     for (const [id, agents] of loaded) known.set(id, agents)
+    if (failed.size === 0) requests.done(RETRY)
   }, (error: unknown) => {
     if (asked !== account) return
     for (const id of wanted) failed.add(id)
     log.error({ error: String(error), count: wanted.length }, 'message recipients could not be read')
-    stopRetry ??= subscribeBackendRecovered(retryFailed)
-    noteBackendRequestFailed()
+    requests.failed(RETRY, retryFailed)
   }).finally(() => {
     if (asked !== account) return
     for (const id of wanted) pending.delete(id)
@@ -47,8 +46,6 @@ export function requestMessageAgentWakes(ids: readonly string[]): void {
 }
 
 function retryFailed(): void {
-  stopRetry?.()
-  stopRetry = null
   const ids = [...failed]
   failed.clear()
   requestMessageAgentWakes(ids)
@@ -57,8 +54,7 @@ function retryFailed(): void {
 /** Sign-out / account switch: the next account starts with nothing known, nothing pending and nothing failed. */
 export function forgetMessageAgentWakes(): void {
   account += 1
-  stopRetry?.()
-  stopRetry = null
+  requests.done(RETRY)
   known.clear()
   pending.clear()
   failed.clear()

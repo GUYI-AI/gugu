@@ -10,12 +10,13 @@
 //   · one backoff (retries after 1 s, 4 s and 15 s, then failed) and one timeout per attempt (an AbortSignal);
 //   · a write is bound to the account it was enqueued under: only that account's drain sends it, with that account's
 //     credentials; another person signing in stops the drain and aborts what is in flight, the rows stay on disk;
-//   · a failed write that could not reach its target is sent again on its own when the backend recovers, the browser
-//     comes online, or its kind says its target became ready; a refused one waits for the person.
-// Drain triggers: enqueue, ack, a backoff timer, those recovery signals. Nothing polls.
+//   · a failed write that could not reach its target is sent again on its own when the link is back (@@@link), at the
+//     next start, or when its kind says its target became ready; a refused one waits for the person.
+// Drain triggers: enqueue, ack, the retry clock, those signals. Nothing polls.
 
 import { flushSync } from 'react-dom'
-import { noteBackendRequestFailed, subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
+import { createClock } from '../connection/clock'
+import { link } from '../connection/link'
 import { rendererLogger } from '../log'
 
 export type OutboxState = 'queued' | 'sending' | 'waiting' | 'failed'
@@ -164,20 +165,16 @@ export function createOutbox(deps: {
   storage: OutboxStorage
   account: OutboxAccount
   now?: () => number
-  setTimer?: (fn: () => void, ms: number) => unknown
-  clearTimer?: (timer: unknown) => void
-  online?: (listener: () => void) => () => void
 }): Outbox {
   const now = deps.now ?? (() => Date.now())
-  const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms))
-  const clearTimer = deps.clearTimer ?? ((timer) => clearTimeout(timer as ReturnType<typeof setTimeout>))
   const kinds = new Map<string, OutboxKind>()
   const items = new Map<string, OutboxItem>()
   const inflight = new Map<string, AbortController>()
   // Rows whose discard is on its way to disk: nothing else may change, send or rewrite them meanwhile.
   const discarding = new Set<string>()
   const busy = new Set<string>()
-  const timers = new Map<string, unknown>()
+  // Runs while the link is down too: a write that cannot go must show as not sent, not wait unseen.
+  const backoff = createClock(() => true, OUTBOX_BACKOFF_MS)
   const waiters = new Map<string, Set<Waiter>>()
   // An enqueue reads its id's row before its disk write and stores the merge after it: enqueues of one id take turns, or
   // the later of two concurrent ones overwrites the earlier with the same rev and an ack of the older payload removes both.
@@ -230,7 +227,7 @@ export function createOutbox(deps: {
       // may be back, so an unreachable failure from the last run goes again too (still shown failed until confirmed).
       // A write held by a queue this build no longer has (a composer queue before its host held it) goes now: its host waits it.
       const item = row.state === 'sending' || (row.state as string) === 'held' ? { ...row, state: 'queued' as const }
-        : row.state === 'failed' && row.failure?.reason === 'unreachable' && row.retryAt !== 0 ? { ...row, retryAt: 0 } : row
+        : (row.state === 'waiting' || row.state === 'failed' && row.failure?.reason === 'unreachable') && row.retryAt !== 0 ? { ...row, retryAt: 0 } : row
       if (item !== row) restarted.push(item)
       lastOrder = Math.max(lastOrder, item.order)
       items.set(item.id, { ...item, rev: item.rev ?? 0 })
@@ -248,8 +245,7 @@ export function createOutbox(deps: {
     for (const controller of inflight.values()) controller.abort(new Error('account changed'))
     inflight.clear()
     busy.clear()
-    for (const timer of timers.values()) clearTimer(timer)
-    timers.clear()
+    backoff.clear()
     for (const id of [...waiters.keys()]) settle(id, { ok: false, error: new Error('account changed') })
     items.clear()
     lastOrder = 0
@@ -270,12 +266,6 @@ export function createOutbox(deps: {
     for (const lane of lanes) if (!busy.has(lane)) void runLane(lane, generation)
   }
 
-  function schedule(lane: string, at: number): void {
-    const previous = timers.get(lane)
-    if (previous !== undefined) clearTimer(previous)
-    timers.set(lane, setTimer(() => { timers.delete(lane); pump() }, Math.max(0, at - now())))
-  }
-
   /** The write that goes next in this lane, or why nothing can go now. */
   function head(lane: string): OutboxItem | null {
     const rows = [...items.values()].filter((item) => item.lane === lane).sort((a, b) => a.order - b.order)
@@ -286,7 +276,7 @@ export function createOutbox(deps: {
         if (item.failure?.reason === 'unreachable' && item.retryAt === 0) return item
         continue
       }
-      if (item.state === 'waiting' && (item.retryAt ?? 0) > now()) { schedule(lane, item.retryAt!); return null }
+      if (item.state === 'waiting' && item.retryAt !== 0) return null // its turn on the clock pumps
       return item
     }
     return null
@@ -342,18 +332,18 @@ export function createOutbox(deps: {
     inflight.set(item.id, controller)
     const aborted = new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true }))
     aborted.catch(() => undefined)
-    let timer: unknown, result: unknown, error: unknown, ok = false
+    let timer: ReturnType<typeof setTimeout> | undefined, result: unknown, error: unknown, ok = false
     try {
       const prepared = kind.prepare ? await Promise.race([kind.prepare(sending), aborted]) : sending
       const timeoutMs = typeof kind.timeoutMs === 'function' ? kind.timeoutMs(prepared) : kind.timeoutMs === undefined ? OUTBOX_TIMEOUT_MS : kind.timeoutMs
-      if (timeoutMs !== null) timer = setTimer(() => controller.abort(new OutboxTimeout(timeoutMs / 1000)), timeoutMs)
+      if (timeoutMs !== null) timer = setTimeout(() => controller.abort(new OutboxTimeout(timeoutMs / 1000)), timeoutMs)
       result = await Promise.race([Promise.resolve().then(() => kind.send(prepared, controller.signal)), aborted])
       if (kind.complete && current(gen) && items.get(item.id)?.rev === sending.rev) result = await Promise.race([kind.complete(sending, result), aborted])
       ok = true
     } catch (thrown) {
       error = thrown
     } finally {
-      if (timer !== undefined) clearTimer(timer)
+      clearTimeout(timer)
       if (inflight.get(item.id) === controller) inflight.delete(item.id)
     }
     if (!current(gen)) return
@@ -366,6 +356,7 @@ export function createOutbox(deps: {
         return
       }
       items.delete(item.id)
+      backoff.done(item.id)
       publish()
       await persist(item.accountId, [], [item.id])
       settle(item.id, { ok: true, value: result })
@@ -377,13 +368,19 @@ export function createOutbox(deps: {
     const attempts = live.attempts + 1
     log.warn({ kind: item.kind, id: item.id, attempts, reason: failure.reason, error: failure.message }, 'outbox write not confirmed')
     if (failure.reason !== 'unreachable' || background || attempts >= OUTBOX_MAX_ATTEMPTS) {
-      if (failure.reason === 'unreachable') noteBackendRequestFailed() // if the backend is down, its recovery sends this again
       await fail({ ...live, attempts }, failure, gen)
       pump() // what waited for it fails with it
       return
     }
-    const retryAt = now() + OUTBOX_BACKOFF_MS[attempts - 1]
-    await put({ ...live, state: 'waiting', attempts, failure, retryAt })
+    if (attempts === 1) backoff.done(item.id) // a first try (of a newer payload, too) starts the steps over
+    await put({ ...live, state: 'waiting', attempts, failure, retryAt: undefined })
+    if (!current(gen)) return
+    backoff.failed(item.id, () => {
+      const waiting = items.get(item.id)
+      if (waiting?.state !== 'waiting') return
+      items.set(item.id, { ...waiting, retryAt: 0 })
+      pump()
+    })
   }
 
   /** Recovery: everything waiting goes now, every unreachable failure goes again. */
@@ -393,6 +390,7 @@ export function createOutbox(deps: {
     for (const item of items.values()) {
       if (kind && item.kind !== kind) continue
       if (item.state === 'waiting' || item.state === 'failed' && item.failure?.reason === 'unreachable' && item.retryAt !== 0) {
+        backoff.done(item.id)
         due.push({ ...item, retryAt: 0 })
       }
     }
@@ -447,12 +445,7 @@ export function createOutbox(deps: {
   }
 
   const stopAccount = deps.account.onChange((next) => switchAccount(next))
-  const stopRecovered = subscribeBackendRecovered(() => recover())
-  const stopOnline = (deps.online ?? ((listener) => {
-    if (typeof window === 'undefined') return () => {}
-    window.addEventListener('online', listener)
-    return () => window.removeEventListener('online', listener)
-  }))(() => recover())
+  const stopBack = link.onBack(() => recover())
   switchAccount(deps.account.current())
 
   return {
@@ -543,7 +536,7 @@ export function createOutbox(deps: {
       if (disposed) return
       switchAccount(null)
       disposed = true
-      stopAccount(); stopRecovered(); stopOnline()
+      stopAccount(); stopBack()
     },
   }
 }

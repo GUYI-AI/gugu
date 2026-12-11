@@ -8,11 +8,9 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import { officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
 import { deriveSpendingPower, quotaSpendWindows, type SpendingPower } from '@gugu/core/billing'
-import {
-  subscribePrivateUserEventBus,
-  unsubscribePrivateUserEventBus,
-} from '../realtimeChannel'
-import { onReturn, refreshFailure, replica, useReplica } from '../replica'
+import { link } from '../connection/link'
+import { listenAccount } from '../connection'
+import { refreshFailure, replica, useReplica } from '../replica'
 import type { CreditAmount } from '@gugu/core/billing/creditAmount'
 import type { QuotaWindows } from './quota'
 import { membershipProjection, type Membership } from './membership'
@@ -98,16 +96,11 @@ function refreshAll(): void {
 }
 
 function watchBilling(userId: string): () => void {
-  const handle = subscribePrivateUserEventBus(userId, 'spending_power_changed', () => {
+  // Standing again also re-fetches once, closing any event gap while the socket was unavailable.
+  return listenAccount(userId, 'spending_power_changed', () => {
     bumpActivity()
     refreshAll()
-  }, {
-    // Reconnects also re-fetch once, closing any event gap while the socket was unavailable.
-    onSubscribed: () => refreshAll(),
-  })
-  return () => {
-    unsubscribePrivateUserEventBus(handle)
-  }
+  }, () => refreshAll())
 }
 
 /**
@@ -135,7 +128,7 @@ export function onPlanChange(listener: () => void): () => void {
     if (!creditAccount.isFetching()) void creditAccount.reread().catch(() => undefined)
   }
   if (seen === null) readNow()
-  const stopReturns = onReturn(readNow)
+  const stopReturns = link.onReturn(readNow)
   return () => { stopReturns(); stopChanges() }
 }
 

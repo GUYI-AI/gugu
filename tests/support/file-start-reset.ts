@@ -103,7 +103,7 @@ for (const [name, cancelName] of schedulers) {
 
 // Record the listeners repo code puts on window and document, for the next file to remove. vi.resetModules() below drops
 // the module instances that added them, but the window outlives them: a module that listens from its top level
-// (realtimeChannel's `online`) would keep one listener per file that loaded it, each calling into that file's mocks. What
+// (a window's `online`) would keep one listener per file that loaded it, each calling into that file's mocks. What
 // code under node_modules adds stays (Solid's click delegation on document). The window's functions are made anew per file
 // (populateGlobal above), so wrap them every time.
 if (jsdom) {

@@ -17,6 +17,7 @@ import { createNode, createReactHarness, renderWithAppProviders, typeInto } from
 // Keep the shared store and components real; replace only the v2 network batch boundary.
 vi.mock('../../../../apps/desktop/src/lib/billing/v2/runtime', () => ({ readCreditV2Account: vi.fn() }))
 import { readCreditV2Account } from '../../../../apps/desktop/src/lib/billing/v2/runtime'
+import { followConnection } from '../../../../apps/desktop/src/lib/connection'
 import { onPlanChange } from '../../../../apps/desktop/src/lib/billing/useSpendingPower'
 import { creditDecimal } from '@gugu/core/billing/creditAmount'
 import type { QuotaWindows } from '@gugu/core/billing'
@@ -30,6 +31,8 @@ import { fetchLedgerPage, type LedgerRow } from '../../../../apps/desktop/src/li
 // The package is installed only under apps/desktop: the bare name does not resolve from tests/, so a mock
 // registered under it never matches the product import, and the lazily loaded real chart fails in Node.
 vi.mock('../../../../apps/desktop/node_modules/@visactor/react-vchart', () => ({ VChart: () => null }))
+
+followConnection() // a return to the app is heard from the app's entry
 
 const ledger = (rows: LedgerRow[]) => ({ rows, total: rows.length })
 const RANGE = { from: '2026-08-25', to: '2026-09-23', days: 30 }

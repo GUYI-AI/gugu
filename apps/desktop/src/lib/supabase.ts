@@ -165,8 +165,11 @@ export const supabase: Pick<typeof authClient, 'auth'> = authClient
 
 const teamPublishFetch: typeof fetch = (input, init) => fetch(input, init)
 
+/** The socket and every realtime channel are this client's, and only `lib/connection` uses them. */
 export const dataClient = withTeamPublish(createGuguSupabaseClient({
   accessToken: mainAccessToken,
+  // The library's own reconnect is off (it has no switch: the longest timer there is). `lib/connection` reconnects.
+  realtime: { reconnectAfterMs: () => 2 ** 31 - 1 },
   wrapFetch: next => (input, init) => authBoundedFetch(input, init, next),
 }), mainAccessToken, teamPublishFetch)
 

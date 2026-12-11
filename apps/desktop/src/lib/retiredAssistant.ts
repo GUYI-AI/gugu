@@ -14,7 +14,7 @@ import { ASSISTANT_APP_ID, pickAssistant } from '@gugu/core/shared/retiredAssist
 import { identityDb } from './supabase'
 import { rendererLogger } from './log'
 import { replica, useReplica, type Reading } from './replica'
-import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from './realtimeChannel'
+import { listenAccount } from './connection'
 import { chatService } from './chat'
 import type { ShellIdentity } from './shellIdentity'
 import { useAuth } from '../store/auth'
@@ -57,12 +57,7 @@ export const retiredAssistant = replica({
   persist: { maxBytes: 256, maxEntries: 1 },
   // One bus listener per account while anything shows it; only its resubscription matters (the first is not a resume).
   watch: {
-    start: (owner) => {
-      let resumed = false
-      const onSubscribed = () => { if (resumed) void retiredAssistant.refresh(); resumed = true }
-      const handle = subscribePrivateUserEventBus(owner, 'im_revision_advanced', () => undefined, { onSubscribed })
-      return () => unsubscribePrivateUserEventBus(handle)
-    },
+    start: owner => listenAccount(owner, 'im_revision_advanced', () => undefined, (again) => { if (again) void retiredAssistant.refresh() }),
   },
 })
 

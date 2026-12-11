@@ -2,6 +2,7 @@ import { app, BrowserWindow, powerMonitor, protocol } from 'electron'
 import { installHostEgress } from './egress/install'
 import { startPersistedMcpHosts } from './mcp-startup-host'
 import { installNativeResumeSource, installNativeSleepActivity } from './server/account-resume-wiring'
+import { onElectronCloudResponse } from './supabase'
 import { registerHostResumeTestSignal } from './sessionpage/host-resume-test-signal'
 import { cleanupStaleRemoteFileDirectories } from './remoteFileOpen'
 import { createLogger } from './lib/logger'
@@ -10,7 +11,7 @@ import { HostLocaleStore, installHostLocaleStore } from './host-locale-store'
 import { enableMacTouchIdPasskeys } from './mac-webauthn-host'
 import { installBuiltRendererProtocol } from './renderer-protocol'
 import { registerDefaultDesktopProtocol } from './deep-link-host'
-import { notifyRendererForeground, setupRendererCommandIpcHandlers } from './ipc-bridge'
+import { notifyRendererCloudAnswered, notifyRendererForeground, setupRendererCommandIpcHandlers } from './ipc-bridge'
 import { isDevtoolsLocked } from './devtools-lock'
 import { ensureWindowsNpmGlobalBinInPath, hydrateLoginShellPath, loginShellEnvSnapshot } from './shellPath'
 import { ensureUtf8Locale } from './server/server-locale'
@@ -77,6 +78,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     })
     installNativeSleepActivity(powerMonitor, recordDeviceSleep)
     installNativeResumeSource(powerMonitor, notifyRendererForeground, resumeAccountMessaging)
+    onElectronCloudResponse(notifyRendererCloudAnswered)
     // The opt-in signal lets locked-down tests exercise the same resume reconciliation.
     // @@@test-seam The focus and resume events cannot be exercised on a locked test host; this opt-in signal calls exactly the same reconciler.
     registerHostResumeTestSignal({

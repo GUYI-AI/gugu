@@ -170,11 +170,11 @@ function readAgentPresenceChanged(raw: unknown): string[] | null {
   return ids.every((id): id is string => typeof id === 'string' && id.trim() !== '') ? ids : null
 }
 
-let presenceTopic: Promise<typeof import('./realtimeChannel')> | null = null
+let connection: Promise<typeof import('./connection')> | null = null
 
 /**
  * Listen to this account's `agent_presence_changed` events. Every (re)subscription reads all observed agents again: what
- * changed while the topic was down was never delivered. The realtime module is loaded here, on subscribing, as the
+ * changed while the topic was down was never delivered. The connection is loaded here, on subscribing, as the
  * network client is on reading (`presenceClient`): importing this table opens neither. Returns an unsubscribe.
  */
 export function subscribeAgentPresenceChanges(userId: string): () => void {
@@ -189,9 +189,9 @@ export function subscribeAgentPresenceChanges(userId: string): () => void {
   }
   let stopped = false
   let unlisten: (() => void) | null = null
-  void (presenceTopic ??= import('./realtimeChannel')).then(({ subscribePrivateUserEventBus, unsubscribePrivateUserEventBus }) => {
+  void (connection ??= import('./connection')).then(({ listenAccount }) => {
     if (stopped) return
-    const handle = subscribePrivateUserEventBus(userId, 'agent_presence_changed', (raw) => {
+    unlisten = listenAccount(userId, 'agent_presence_changed', (raw) => {
       const ids = readAgentPresenceChanged(raw)
       if (!ids) {
         log.error({}, 'Malformed agent_presence_changed event')
@@ -199,8 +199,7 @@ export function subscribeAgentPresenceChanges(userId: string): () => void {
       }
       for (const id of ids) pending.add(id)
       timer ??= setTimeout(flush, AGENT_PRESENCE_EVENT_WINDOW_MS)
-    }, { onSubscribed: () => { void rereadAllAgentPresence() } })
-    unlisten = () => unsubscribePrivateUserEventBus(handle)
+    }, () => { void rereadAllAgentPresence() })
   }).catch((error: unknown) => log.error({ error }, 'Agent presence topic failed to open'))
   return () => {
     stopped = true

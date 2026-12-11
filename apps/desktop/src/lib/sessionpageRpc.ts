@@ -55,6 +55,7 @@ import type {
 // node:fs 与 better-sqlite3(宿主侧的记录源),浏览器里首屏直接白屏 —— 实测过一次。
 import type { SessionpageSessionOptionsWithMenu } from '@main/core/session-timeline/session-model-menu'
 import { i18n } from '@/i18n/runtime'
+import { link } from '@/lib/connection/link'
 import { registerRemoteQuestionResponder } from '@/lib/questionCardRemote'
 
 /**
@@ -124,19 +125,14 @@ function host(deviceId: string): SessionHostClient {
 }
 
 /*
- * 网络回来 / 页面回到前台:没通着的窗口当场重开,❌ 等退避(断网期间一次次重连失败,退避已经攒到几十秒)。
- * 通着的不动:线死没死由 realtime 那层判(网络回来时问 socket 一拍心跳,见 realtimeChannel.ts),频道重订上时死了的窗口自己会关。
- * 由事件驱动,❌ 定时器、❌ 心跳(原来 keepalive 的那份职责交给这两个事件)。
+ * 链路回来 / 人回到 App:没通着的窗口当场重开,❌ 等退避(断网期间一次次重连失败,退避已经攒到几十秒)。
+ * 通着的不动:线死没死由 lib/connection 判,频道重新站住时死了的窗口自己会关。
  */
-if (typeof window !== 'undefined') {
-  const reopenClosed = () => {
-    for (const client of hosts.values()) if (client.state() !== 'open') client.reconnectNow({ automatic: true })
-  }
-  window.addEventListener('online', reopenClosed)
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') reopenClosed()
-  })
+const reopenClosed = () => {
+  for (const client of hosts.values()) if (client.state() !== 'open') client.reconnectNow({ automatic: true })
 }
+link.onBack(reopenClosed)
+link.onReturn(reopenClosed)
 
 function rpc(deviceId: string) {
   return createRPCClient<RpcRouter>((channel, ...args) => host(deviceId).api.invoke(channel, ...args))

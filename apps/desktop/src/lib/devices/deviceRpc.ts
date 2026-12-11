@@ -1,17 +1,8 @@
-import { dataClient, getCurrentAuthUserId } from '../supabase'
-import { observeRealtimeAuth } from '../realtimeSessionManager'
-import {
-  subscribeAuthenticatedRealtimeChannel,
-  unsubscribeAuthenticatedRealtimeChannel,
-  type ManagedRealtimeChannel,
-} from '../realtimeChannel'
-import {
-  isSubscribeFailure,
-  parseDeviceRpcRequest,
-  subscribeStatusName,
-  type DeviceRpcResponse,
-} from '@gugu/core/cloud/deviceRpcProtocol'
-import { openAttachedDeviceRpcPipe, type DeviceTopic, type JoinDeviceTopic } from '@gugu/core/cloud/deviceRpcAttach'
+import { getCurrentAuthUserId } from '../supabase'
+import { observeRendererSession } from '../sessionPublication'
+import { joinDeviceTopic } from './deviceTopic'
+import { parseDeviceRpcRequest, type DeviceRpcResponse } from '@gugu/core/cloud/deviceRpcProtocol'
+import { openAttachedDeviceRpcPipe } from '@gugu/core/cloud/deviceRpcAttach'
 import {
   createDeviceRpcRequester,
   DeviceRpcChannelError,
@@ -115,8 +106,7 @@ const transports = new Map<string, 'cloud' | 'ssh'>()
 const pipeHandlers = new Map<string, DeviceRpcPipeHandlers>()
 
 /**
- * 测试钩子总闸 —— 与 realtimeChannel.ts(#840)同一条守卫,同一个理由:
- * `import.meta.env.DEV` 在打包版里会被 Vite 静态剔除,所以再给一个显式的 opt-in,
+ * 测试钩子总闸:`import.meta.env.DEV` 在打包版里会被 Vite 静态剔除,所以再给一个显式的 opt-in,
  * 让 CDP / Playwright 也能在打包版上开。**默认关**,产品路径一行都不变。
  */
 const TEST_HOOKS_ENABLED = (() => {
@@ -183,90 +173,20 @@ async function openPipe(deviceId: string, handlers: DeviceRpcPipeHandlers): Prom
   }
 }
 
-/** Supabase Realtime 按 RLS 拒绝加入私有频道时的原话(realtime_channel.ex 的 :unauthorized)。 */
-const FORBIDDEN_TOPIC = 'You do not have permissions to read from this Channel topic'
-
 /** 这一页(这个渲染进程)的发问端 id(#7233):报到后它的请求、回包、窗口回帧都走 `gugu:<dev>:rpc:<asker>`。 */
 const DEVICE_RPC_ASKER = globalThis.crypto.randomUUID().replace(/-/g, '')
-
-/**
- * 订上一条私有 topic。连上过又断了(手机切去系统选择器再回来就会断)就重新挂起,等重连上:断着时发出去的问会退到 REST
- * 送到那台机器,可它的应答回来时这边还不在频道上,只能干等到超时(#6737)。重连上了 = onRejoined(两条一起重来,见
- * deviceRpcAttach)。频道那层的看门狗(realtimeChannel.ts,#840)照常管它:宿主每 60 s 在两条上各发一条 alive。
- */
-const joinCloudTopic: JoinDeviceTopic = (topic, handlers) => new Promise<DeviceTopic>((resolve, reject) => {
-  let channel: ManagedRealtimeChannel | null = null
-  let alive = true
-  let opened = false
-  let joined: Promise<void> | null = null
-  let markJoined: (() => void) | null = null
-  /** 交回的 promise 在这条退完时落定:同名的再订要等它(deviceRpcAttach)。 */
-  const close = (): Promise<void> => {
-    alive = false
-    const leaving = channel
-    channel = null
-    if (!leaving) return Promise.resolve()
-    try {
-      return unsubscribeAuthenticatedRealtimeChannel(leaving)
-    } catch {
-      return Promise.resolve()
-    }
-  }
-  const handle: DeviceTopic = {
-    send: async (message) => {
-      if (joined) await joined
-      if (!channel) throw new Error('Device RPC channel is not initialized')
-      await channel.send(message as Parameters<ManagedRealtimeChannel['send']>[0])
-    },
-    close,
-  }
-  const createChannel = () => {
-    channel = dataClient
-      .channel(topic, { config: { private: true, broadcast: { self: false, ack: true } } })
-      .on('broadcast', { event: '*' }, (payload) => handlers.onMessage(payload))
-    return channel
-  }
-  channel = subscribeAuthenticatedRealtimeChannel(createChannel, `device-rpc:${topic.slice('gugu:'.length)}`, {
-    shouldSubscribe: () => alive,
-    onSubscribed: () => {
-      markJoined?.()
-      markJoined = null
-      joined = null
-      if (!opened) {
-        opened = true
-        resolve(handle)
-        return
-      }
-      handlers.onRejoined()
-    },
-    onStatus: (status, err) => {
-      if (!isSubscribeFailure(status)) return
-      const name = subscribeStatusName(status)
-      const error = err instanceof Error ? err : new Error(`Device RPC channel subscribe failed: ${name}`)
-      if (!opened) {
-        close()
-        reject(error)
-        return
-      }
-      if (!joined) joined = new Promise<void>((rejoined) => { markJoined = rejoined })
-      // 库拒绝这个账号读这台设备的频道 = 设备已不在账号名下(被删 / 被同机新 id 替掉):重订只会拿到同一句拒绝。当场拆掉
-      // (Realtime 那层见 shouldSubscribe 为假就不再重订),在途的问一并失败。推送订阅方靠自己的周期 call(会话页线的
-      // 心跳、手机的订阅保活)重开频道,重开后照常收到 onChannelResubscribed。
-      if (error.message.includes(FORBIDDEN_TOPIC)) handlers.onClosed(error)
-    },
-  })
-})
 
 async function openCloudPipe(deviceId: string, handlers: DeviceRpcPipeHandlers): Promise<DeviceRpcPipe> {
   const attached = await openAttachedDeviceRpcPipe({
     deviceId,
     asker: DEVICE_RPC_ASKER,
     userId: getCurrentAuthUserId,
-    join: joinCloudTopic,
+    join: joinDeviceTopic,
     onMessage: handlers.onMessage,
     onClosed: handlers.onClosed,
     // 断过又订上(两条一起重来、重新报到):订阅者拿手里的 cursor 补缺口,开着的窗口作废重开。
     onRejoined: () => notifyResubscribed(deviceId, true),
+    watchdog: {},
   })
   notifyResubscribed(deviceId, false)
   return {
@@ -506,7 +426,7 @@ function resetDeviceRpcChannels(deviceId?: string): void {
 
 let lastAuthUserId: string | null = null
 
-observeRealtimeAuth(({ event, session }) => {
+observeRendererSession(({ event, session }) => {
   const nextUserId = session?.user.id ?? null
   if (event === 'SIGNED_OUT' || (event === 'SIGNED_IN' && nextUserId !== lastAuthUserId)) {
     resetDeviceRpcChannels()
@@ -581,7 +501,7 @@ export function _injectDeviceRpcEventForTesting(deviceId: string, payload: unkno
 }
 
 // @@@device-rpc-test-hooks 运行时守卫下的 window 暴露,让 Playwright/CDP 能从 page.evaluate 调到
-// 上面那几个钩子(与 realtimeChannel.ts 的 #840 暴露块同形、同守卫)。应答器本身由测试脚本
+// 上面那几个钩子。应答器本身由测试脚本
 // 挂在 `window.__guguDeviceRpcResponder` 上 —— 读的时候现取,所以 addInitScript 里先挂也生效。
 if (TEST_HOOKS_ENABLED) {
   const globals = globalThis as Record<string, unknown>

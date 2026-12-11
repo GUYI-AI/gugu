@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { link } from '../lib/connection/link'
 import { sessionCoordinator } from '../lib/sessionCoordinator'
 import { isSessionPastExpiry, nextWriteBlockedState, type WriteBlockedMemo } from '../lib/account/sessionExpiryModel'
 
@@ -33,7 +34,7 @@ export function useSessionWriteBlocked(): boolean {
       memo.current = next.memo
       setBlocked(next.blocked)
     }
-    // 网络回来 = 一个全新的重试机会,安静窗口重新计时。
+    // 链路回来 = 一个全新的重试机会,安静窗口重新计时。
     const freshChance = () => {
       memo.current = { strugglingSince: null, lastSeenAt: Date.now() }
       evaluate()
@@ -41,11 +42,11 @@ export function useSessionWriteBlocked(): boolean {
     evaluate()
     const timer = setInterval(evaluate, RECHECK_INTERVAL_MS)
     window.addEventListener('focus', evaluate)
-    window.addEventListener('online', freshChance)
+    const stopUp = link.onUp(freshChance)
     return () => {
       clearInterval(timer)
       window.removeEventListener('focus', evaluate)
-      window.removeEventListener('online', freshChance)
+      stopUp()
     }
   }, [snapshot])
 

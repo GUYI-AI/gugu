@@ -18,6 +18,7 @@ const ORIGIN = 'https://notes.acct.apps.gugu.invalid'
 const CHAT = '0b000000-0000-4000-8000-0000000000aa'
 const REF = { chat: CHAT, id: '0c000000-0000-4000-8000-0000000000aa' }
 const applyHostAction = vi.hoisted(() => vi.fn())
+vi.mock('../../../../apps/desktop/src/lib/connection', () => import('../../../support/quietConnection'))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/host-action-handlers', () => ({
   applyAppHostAction: applyHostAction,
 }))

@@ -134,6 +134,8 @@ export interface AppPlatform {
    */
   systemPermissions: readonly SystemPermission[]
   subscribeAppForeground: (listener: () => void, onError: (error: unknown) => void) => () => void
+  /** The backend answered the host process's own cloud request. Only hosts that make any implement it (desktop). */
+  subscribeHostCloudAnswers?: (listener: () => void) => () => void
   /**
    * App 此刻在不在前台 —— 订阅时先用当前值回调一次,之后每次变化再回调。
    *

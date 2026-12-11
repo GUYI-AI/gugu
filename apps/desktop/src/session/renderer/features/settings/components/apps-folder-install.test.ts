@@ -40,6 +40,7 @@ const h = vi.hoisted(() => {
   return { manifest, api, agentList: vi.fn(async (): Promise<unknown[]> => []), showConfirm: vi.fn(), pickFolder: vi.fn(async () => '/tmp/notes-next') };
 });
 
+vi.mock('@/lib/connection', () => import('../../../../../../../../tests/support/quietConnection'));
 vi.mock('@/lib/supabase', () => ({
   chatDb: { rpc: async () => ({ data: [], error: null }) },
   getCurrentAuthUserId: async () => 'test-account',

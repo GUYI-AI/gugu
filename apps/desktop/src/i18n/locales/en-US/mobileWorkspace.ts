@@ -14,8 +14,6 @@ export default {
   },
   phoneDevice: {
     hostStartFailed: 'The phone agent host failed to start',
-    channelTimeout: 'Subscribing to the phone device channel timed out',
-    channelClosed: 'The phone device channel was disconnected: {{status}}',
     channelSubscribeFailed: 'Could not subscribe to the phone device channel: {{status}}',
     hostAuthChanged: 'The sign-in state of the phone agent host has changed',
     sessionMismatch: 'The agents on this phone do not match the current account or device',

@@ -156,7 +156,7 @@ export type ChatProjectionAttachment = {
   cursor: () => string
   signal: () => AbortSignal
   publish: (rows: ChatItem[]) => Promise<void>
-  /** The private realtime topics the list channels ride on (realtimeChannel subscribePrivateTopic). */
+  /** The private realtime topics the list channels ride on (lib/connection). */
   topics: TopicPort<unknown>
 }
 

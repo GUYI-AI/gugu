@@ -1,7 +1,7 @@
 import { createConnectionClient, ConnectionError } from '@gugu/core/cloud/connections'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
 import { identityDb } from '@/lib/supabase'
-import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from '@/lib/realtimeChannel'
+import { listenAccount } from '@/lib/connection'
 import { routeCache, type ConnectionBridge, type ConnectionWindow } from '@/lib/connectionBridge'
 import { createOwnerConnectionStore } from './owner-connection-store'
 import type { ConnectionMetadataSnapshot, ConnectionMetadataStore } from '@/lib/connection-metadata'
@@ -85,8 +85,7 @@ const bridge: ConnectionBridge = {
     // Outside changes only: the owner's change bus and its (re)subscription. Best effort; reconnect and explicit refresh
     // repair lost hints. ❌ This window's own announcement: a listener re-reading (`store.invalidate()`) announces, and
     // hearing that again here was a synchronous cycle that filled the renderer's heap (#1922 D8).
-    const handle = subscribePrivateUserEventBus(ownerId,'connection_changed',listener,{ onSubscribed: listener })
-    return () => unsubscribePrivateUserEventBus(handle)
+    return listenAccount(ownerId,'connection_changed',listener,listener)
   },
 }
 

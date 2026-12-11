@@ -18,10 +18,9 @@ vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ getRende
 vi.mock('@gugu/core/cloud/config', () => ({ getSupabaseUrl: () => 'https://test.invalid', getSupabaseAnonKey: () => 'public-anon' }))
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
   identityDb: { rpc: (_name: string, args: { p_device: unknown }) => test.register(args.p_device), from: () => ({ select: test.select, update: test.update }) },
-  dataClient: { channel: () => ({ on() { return this }, send: async () => 'ok' }) },
 }))
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({ chatService: { removeDevice: test.remove } }))
-vi.mock('../../../../apps/desktop/src/lib/realtimeChannel', () => ({ subscribeAuthenticatedRealtimeChannel: test.subscribe, unsubscribeAuthenticatedRealtimeChannel: async () => {} }))
+vi.mock('../../../../apps/desktop/src/lib/connection', () => ({ listen: test.subscribe, send: async () => 'ok' }))
 vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ warn: vi.fn(), info: vi.fn(), error: vi.fn() }) }))
 vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {} }))
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/nativePhoneActions', () => ({ nativePhoneActions: {
@@ -68,7 +67,7 @@ beforeEach(() => {
   test.deviceInfo.mockResolvedValue({ manufacturer: 'Test', brand: 'Test', model: 'Phone', android: '15', sdk: 35, rom: null, device_name: null, app_version: 'test', package: 'app.gugu.chat.test', install_key: 'owned-install', registration_id: 'owned-registration' })
   test.checkPermissions.mockResolvedValue({ calendar: 'granted' })
   test.rpcHost.mockReturnValue({ beat: () => {}, dispose: () => {} })
-  test.subscribe.mockImplementation((create) => create())
+  test.subscribe.mockReturnValue(() => {})
   test.configure.mockImplementation(async (config) => { test.state = { ...test.state, ownerId: config.ownerId, deviceId: config.deviceId }; return test.state })
 })
 afterEach(async () => {

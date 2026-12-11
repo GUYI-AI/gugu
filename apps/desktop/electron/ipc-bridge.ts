@@ -244,6 +244,12 @@ export function notifyRendererForeground(): void {
   _window.webContents.send('app:foreground')
 }
 
+/** The backend answered this process: the renderer's connection owner counts it as proof that the link is up. */
+export function notifyRendererCloudAnswered(): void {
+  if (!_window || _window.isDestroyed()) return
+  _window.webContents.send('app:cloud-answered')
+}
+
 /** Notifies when the host window gains or loses the foreground. */
 export function onHostWindowFocusChange(listener: () => void): () => void {
   focusListeners.add(listener)
