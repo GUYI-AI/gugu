@@ -14,6 +14,9 @@ import { LocalExecutionContext } from '@main/core/execution-context/local-execut
 export async function resolveLocalAgentCli(providerId: string): Promise<string> {
   const executionContext = new LocalExecutionContext();
   try {
+    if (providerId === 'codex' && !localDependencyManager.getHostDependency('codex')) {
+      await localDependencyManager.probe('codex', { waitForInstallations: true });
+    }
     return await resolveAgentExecutable({
       providerId,
       binaryName: getPlugin(providerId).capabilities.hostDependency.binaryNames[0] ?? providerId,

@@ -638,6 +638,10 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
       });
     }
 
+    if (id === 'codex') {
+      const local = installations.find(i => !i.provenance.ours && i.id !== 'path' && i.id !== 'cli');
+      if (local) installations.forEach(i => { i.isActive = i === local; });
+    }
     return installations;
   }
 
