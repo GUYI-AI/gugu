@@ -266,7 +266,7 @@ function TourStepCard({ step, target, rect, route, firstAgent, afterSend, replay
   const interfaceStep = interfaceTourStep(step)
   const reach = target.reach
   const reachRect = reach?.getBoundingClientRect()
-  const spotlightRect = step === 'name' ? reachRect ?? rect : rect
+  const spotlightRect = step === 'name' || step === 'interfaceChats' ? reachRect ?? rect : rect
   const copy = creationCopy(t, creation) ?? (interfaceStep ? { title: t(`interface.${step}.title`), body: t(`interface.${step}.body`, {
     name: result?.agentName || target.element.querySelector('[data-sidebar-session-title]')?.textContent || '',
   }) } : tourCopy(t, step, firstAgent, result))
