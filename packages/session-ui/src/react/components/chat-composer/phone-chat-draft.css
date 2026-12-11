@@ -158,9 +158,12 @@
   width: 56px;
   height: 56px;
   background: var(--bg);
+  animation: gg-phone-photo-pop 180ms cubic-bezier(.2, 0, 0, 1);
 }
-/* The tile alone rounds the photo: a second rounded cell inside it would draw the corner twice. */
+@keyframes gg-phone-photo-pop { from { transform: scale(.6); opacity: 0; } }
+/* The tile alone rounds and clips the photo: a second clipped cell inside it would draw the corner twice. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment'] > span:has(> img) {
+  overflow: visible;
   border-radius: 0;
   background: transparent;
 }
@@ -214,4 +217,5 @@
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send], [data-phone-send-leaving])::before,
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send], [data-phone-send-leaving]) > svg { animation: none; }
   [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving] { display: none; }
+  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment'] { animation: none; }
 }
