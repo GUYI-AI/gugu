@@ -259,9 +259,9 @@ export function createAppTabProvider(
     // Its own page beside the conversation takes the width its manifest declares (`sideWidth`, read now: an update can
     // change it); a file opened in it is the conversation's peer, half each.
     sideWidth: (state: AppTabState) => (state?.filePath ? undefined : peekInstalledAppsTracked()?.sideWidth(kind)),
-    onBeforeOpen: (args: AppTabState) => {
+    onBeforeOpen: (args: AppTabState): AppTabState => {
       if (args?.filePath) return { filePath: args.filePath, ...(args.byHost ? { byHost: true } : {}) };
-      return { ...(isPerSession(kind) ? { perSession: true as const } : {}), ...(args?.phone ? { phone: true as const } : {}) };
+      return { ...(isPerSession(kind) ? { perSession: true } : {}), ...(args?.phone ? { phone: true } : {}) };
     },
     initialize: (entry, _handle, ctx) => new AppTabResource(
       appId,
