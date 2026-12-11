@@ -81,7 +81,7 @@ const Conversation = observer((props: {sessionId: string; entry: string | null})
  return <AgentWatchScreen title="验收任务" testId="existing-review" bodyFill><SessionConversation
   timeline={emptyAgentWatchTimeline()} deviceId="qa-device" sessionId={props.sessionId} agentName="Codex" harness="codex" nativeRecord sessionRuntime="acp" hostReachable={!actions.offline} draft={actions.sourceDraft}
   respondingItemId={null} onRespond={vi.fn()} onSend={actions.send} pendingSends={[]} sending={false} agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
-  composerControls={(modelControl, model, openSlashMenu) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} openSlashMenu={openSlashMenu} />}
+  composerControls={(modelControl, model) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} />}
  /></AgentWatchScreen>
 })
 async function mount(sessionId:string,entry:string|null,full=false,width=390,theme:'light'|'dark'='dark', topicMemberships: ChatItem[] = [], isolatedSlashRun = false){
@@ -90,7 +90,7 @@ async function mount(sessionId:string,entry:string|null,full=false,width=390,the
  await page.viewport(width,844);document.documentElement.dataset.theme=theme;document.documentElement.setAttribute('data-phone-shell','');setLocalePreference('zh-CN')
  const chats=[chat({id:'room',kind:'group',name:'手机验收群'}),chat({id:'solo-chat',kind:'dm',peer_user_id:'solo-agent',name:'独立智能体'}), ...topicMemberships]
  publishChatSummaries(chats);dispose=installOwnedAgentEntry({open:()=>false,owns:()=>true})
- publishDirectoryDevices([device('qa-device',[],{is_online:true})]);updateDeviceSessions('qa-device',{projects:[{id:'workspace',name:'Tasks',path:'',kind:'workspace'}],sessions,cached:false,loading:false,error:null})
+ publishDirectoryDevices([device('qa-device',[],{is_online:!actions.offline})]);updateDeviceSessions('qa-device',{projects:[{id:'workspace',name:'Tasks',path:'',kind:'workspace'}],sessions,cached:false,loading:false,error:null})
  // The production full screen already supplies its body inset; only isolated controls need a fixture inset.
  harness=createReactHarness();Object.assign(harness.container.style,{position:'fixed',inset:'0',display:'flex',flexDirection:'column',justifyContent:'flex-end',padding:full?'0':'16px'})
  await renderWithAppProviders(harness,<LocalizationProvider><SessionUiTheme theme={theme}><>{full ? <Conversation sessionId={sessionId} entry={entry}/> : <><Controls sessionId={sessionId} entry={entry}/><PhoneComposerControlRow><span>输入消息</span></PhoneComposerControlRow></>}</></SessionUiTheme></LocalizationProvider>,{auth:{id:account},chat:{chats,pinChat:actions.pinChat},contacts:{contacts:[]}})
@@ -173,11 +173,11 @@ it('an existing room task opens the Topics card above its control and dispatches
  } finally { window.removeEventListener(OPEN_LINK_TARGET,capture) }
 })
 
-it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,theme}))))('$width/$theme: the real four-control row fits with one glyph per label and a clickable final agent control',async({width,theme})=>{
+it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,theme}))))('$width/$theme: the real three-control row fits with one glyph per label and a clickable final agent control',async({width,theme})=>{
  await mount('room-task','chat:room',true,width,theme)
  await vi.waitFor(()=>{
   const controls=harness!.container.querySelectorAll<HTMLElement>('[data-phone-composer-controls] .gg-phone-composer-control')
-  expect(controls).toHaveLength(4)
+  expect(controls).toHaveLength(3)
   for(const button of controls){
    expect(button.getBoundingClientRect().width,button.outerHTML).toBeGreaterThan(0)
    expect(button.getBoundingClientRect().height,button.outerHTML).toBeGreaterThan(0)
@@ -186,7 +186,7 @@ it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,
  await document.fonts.ready
  const row=harness!.container.querySelector<HTMLElement>('[data-phone-composer-controls]')!
  const buttons=[...row.querySelectorAll<HTMLElement>('.gg-phone-composer-control')]
- expect(buttons.map(button=>button.textContent)).toEqual(['工作','技能','话题','智能体'])
+ expect(buttons.map(button=>button.textContent)).toEqual(['工作','话题','智能体'])
  const items=row.querySelector<HTMLElement>('.gg-phone-composer-controls-items')!
  expect(items.scrollWidth).toBeLessThanOrEqual(items.clientWidth)
  expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
@@ -202,15 +202,15 @@ it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,
   const label=button.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
   expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
  }
- await revealPhoneControl(items,buttons[2]!)
- const topic=buttons[2]!,label=topic.querySelector<HTMLElement>('.gg-phone-composer-control-label')!,icon=topic.querySelector('svg')!
+ await revealPhoneControl(items,buttons[1]!)
+ const topic=buttons[1]!,label=topic.querySelector<HTMLElement>('.gg-phone-composer-control-label')!,icon=topic.querySelector('svg')!
  expect(topic.querySelectorAll('svg')).toHaveLength(1)
  expect(icon.getBoundingClientRect().left-label.getBoundingClientRect().right).toBe(4)
  expect(topic.getBoundingClientRect().right-icon.getBoundingClientRect().right).toBe(12)
- await revealPhoneControl(items,buttons[3]!)
- await page.elementLocator(buttons[3]!).click()
+ await revealPhoneControl(items,buttons[2]!)
+ await page.elementLocator(buttons[2]!).click()
  await expect.element(page.getByTestId('phone-sidebar-agent')).toBeVisible()
- expect(buttons[3]!.getAttribute('aria-expanded')).toBe('true')
+ expect(buttons[2]!.getAttribute('aria-expanded')).toBe('true')
 })
 it('an unrelated task does not inherit room navigation',async()=>{
  await mount('other','chat:room');expect(document.querySelector('[data-testid="phone-room-topics"]')).toBeNull();expect(document.querySelector('[data-testid="phone-room-agents"]')).toBeNull()
@@ -273,9 +273,10 @@ it('reads on first open; native skill, provider command and saved prompt share t
  expect(actions.send.mock.calls[0]![0].trim()).toBe('$ts-check')
 })
 
-it('the old remote Skills button opens the same menu and inserts one ordinary file reference', async () => {
+it('the slash menu still inserts a legacy host skill as an ordinary file reference', async () => {
  await mount('room-task', 'chat:room', true, 390, 'dark', [], true)
- await page.getByTestId('agent-watch-create-skills').click()
+ await page.elementLocator(editable()).click()
+ await userEvent.keyboard('/')
  await page.getByRole('option', { name: /代码检查/ }).click()
  await until('skill is an ordinary file reference', () => editable().querySelector('[data-mention-kind="file"]')?.textContent?.includes('代码检查') === true)
  expect(actions.scanSkills).toHaveBeenCalledOnce()
@@ -301,6 +302,7 @@ it('an old draft keeps its original file reference and sends it unchanged', asyn
 it.each(['empty', 'legacy', 'offline'] as const)('%s host only shows no-match with a real, explicit advertisement', async (state) => {
  actions.advertised = state === 'empty' ? [] : undefined
  actions.offline = state === 'offline'
+ if (actions.offline) actions.prompts = [{ id: 'daily', title: '每日说明', prompt: '整理今日变更' }]
  await mount('room-task', 'chat:room', true, 390, 'dark', [], true)
  await page.elementLocator(editable()).click()
  await userEvent.keyboard('/not-a-command')
@@ -311,9 +313,11 @@ it.each(['empty', 'legacy', 'offline'] as const)('%s host only shows no-match wi
    await until('legacy host reads its fallback', () => actions.scanSkills.mock.calls.length === 1)
    await until('the menu is closed', () => menu() === null)
  } else {
+   await until('the menu is closed', () => menu() === null)
+   await userEvent.keyboard('{Backspace}'.repeat('not-a-command'.length))
+   await expect.element(page.getByRole('option', { name: /每日说明/ })).toBeVisible()
    expect(actions.commandRead).not.toHaveBeenCalled()
    expect(actions.scanSkills).not.toHaveBeenCalled()
-   expect(menu()).toBeNull()
  }
  expect(actions.send).not.toHaveBeenCalled()
 })
@@ -327,10 +331,10 @@ it.each([null, '话题读取失败'])('an unread topic list stays explicit and r
  if(error){await page.getByRole('button',{name:'重试',exact:true}).click();expect(actions.reloadTopics).toHaveBeenCalledOnce()}
 })
 
-it('a childless Agent keeps actual Work and Skills without Topics or Agents', async()=>{
+it('a childless Agent keeps Work without the remote Skills button, Topics or Agents', async()=>{
  await mount('other',null,true)
  await expect.element(page.getByTestId('agent-watch-create-model-device')).toBeVisible()
- await expect.element(page.getByTestId('agent-watch-create-skills')).toBeVisible()
+ expect(document.querySelector('[data-testid="agent-watch-create-skills"]')).toBeNull()
  expect(document.querySelector('[data-testid="phone-room-topics"]')).toBeNull()
  expect(document.querySelector('[data-testid="phone-room-agents"]')).toBeNull()
 })
