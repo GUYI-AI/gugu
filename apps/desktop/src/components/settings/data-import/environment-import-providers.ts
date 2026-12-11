@@ -78,7 +78,7 @@ export const outsideEnvironmentProviders = (['grok-bot', 'workbuddy'] as const)
 export function withCodexTaskImport(transcripts: ImportProvider): ImportProvider {
   let preview: CodexTaskScan | undefined
   const provider: ImportProvider = {
-    ...transcripts, sourceId: 'codex', sourceLabel: 'ChatGPT', category: 'tasks',
+    ...transcripts, sourceId: 'codex', category: 'tasks',
     async scan(deviceId) {
       if (deviceId) return transcripts.scan(deviceId)
       preview = await rpcOn(null).sessionImport.scanCodexTasks()

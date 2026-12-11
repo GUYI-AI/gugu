@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ImportProvider } from '@/components/settings/data-import/import-providers';
 import { outsideEnvironmentProviders, withCodexTaskImport } from '@/components/settings/data-import/environment-import-providers';
-import { categoryHistoryReading, currentCategoryResults, groupCategories, groupImportProviders, syncCategoryEnabled } from '@/components/settings/data-import/environment-import-view';
+import { currentCategoryResults, groupCategories, groupImportProviders, syncCategoryEnabled } from '@/components/settings/data-import/environment-import-view';
 
 const calls = vi.hoisted(() => ({ scan: vi.fn(), run: vi.fn(), cancel: vi.fn(), scanSessions: vi.fn(), sessions: vi.fn(), cancelSessions: vi.fn(), preparation: vi.fn() }));
 vi.mock('@renderer/lib/ipc', () => ({ rpcOn: () => ({ sessionImport: {
@@ -132,32 +132,16 @@ const completedHistory = { providerId: 'codex:skills', finishedAt: 2, items: [
   { id: 'skill', title: 'Skill', category: 'skills' as const, status: 'imported' as const },
 ] }
 
-it.each(['unknown', 'error'] as const)('keeps %s history visibly unread while retaining current completed imports', state => {
-  const read = categoryHistoryReading([completedHistory], { state }, 'owner')
-  expect(read.state).toBe(state)
-  expect(read.items).toEqual([completedHistory])
-})
-
-it.each(['unknown', 'error'] as const)('keeps the history placeholder for %s even without current imports', state => {
-  const read = categoryHistoryReading([], { state }, 'owner')
-  expect(read.state).not.toBe('value')
-  expect(read.items).toEqual([])
-})
-
-it('only treats a read owner without category results as a confirmed empty history', () => {
-  const read = categoryHistoryReading([], { state: 'value', value: { owners: { owner: { automatic: false, sources: [] } } } }, 'owner')
-  expect(read).toEqual({ state: 'value', items: [] })
-  expect(categoryHistoryReading([], { state: 'value', value: { owners: {} } }, 'owner')).toEqual(read)
-})
-
-it('merges history when a background read recovers and shows one current result per category', () => {
+it('shows one current result per category, the latest first', () => {
   const earlier = { ...completedHistory, finishedAt: 1 }
   const configuration = { providerId: 'codex:configuration', finishedAt: 0, items: [{ id: 'config.toml', title: 'config.toml', category: 'configuration' as const, status: 'imported' as const }] }
-  const read = categoryHistoryReading([completedHistory], { state: 'value', value: { owners: { owner: {
-    automatic: false, sources: [], categoryResults: [completedHistory, earlier, configuration],
-  } } } }, 'owner')
-  expect(read.state).toBe('value')
-  expect(read.items).toEqual([completedHistory, configuration])
+  expect(currentCategoryResults([completedHistory, earlier, configuration])).toEqual([completedHistory, configuration])
+})
+
+it('replaces a failed session import with the later one that brought every session in', () => {
+  const failed = { providerId: 'codex', finishedAt: 1, items: [{ id: 'one', title: 'One', category: 'tasks' as const, status: 'failed' as const }] }
+  const complete = { providerId: 'codex', finishedAt: 2, items: [], sessions: 3 }
+  expect(currentCategoryResults([failed, complete])).toEqual([complete])
 })
 
 it('keeps no result for an import that found everything already here, and drops such runs already stored', () => {
@@ -165,10 +149,6 @@ it('keeps no result for an import that found everything already here, and drops 
   // Repeating an import that brings nothing new leaves the category's result as it was.
   expect(currentCategoryResults([nothingNew, completedHistory])).toEqual([completedHistory])
   expect(currentCategoryResults([nothingNew])).toEqual([])
-  const read = categoryHistoryReading([nothingNew], { state: 'value', value: { owners: { owner: {
-    automatic: false, sources: [], categoryResults: [{ ...nothingNew, finishedAt: 2.5 }, completedHistory],
-  } } } }, 'owner')
-  expect(read.items).toEqual([completedHistory])
 })
 
 it('counts a genuinely absent Codex index as zero without starting an import', async () => {

@@ -41,8 +41,7 @@ export function syncCategoryEnabled(categories: readonly EnvironmentImportCatego
 
 
 type StoredCategoryGroup = NonNullable<AppSettings['dataImport']['owners'][string]['categoryResults']>[number]
-type CategoryGroup = Omit<StoredCategoryGroup, 'items'> & { items: readonly StoredCategoryGroup['items'][number][] }
-type CategorySettingsReading = { state: 'unknown' | 'error' } | { state: 'value'; value: AppSettings['dataImport'] }
+export type CategoryGroup = Omit<StoredCategoryGroup, 'items'> & { items: readonly StoredCategoryGroup['items'][number][] }
 
 /**
  * Each category's current result, not a log of runs: per category the latest run that changed something. A run that
@@ -51,17 +50,9 @@ type CategorySettingsReading = { state: 'unknown' | 'error' } | { state: 'value'
 export function currentCategoryResults<T extends CategoryGroup>(groups: readonly T[]): T[] {
   const latest = new Map<string, T>()
   for (const group of groups) {
-    if (!group.items.some(item => item.status !== 'existing')) continue
+    if (!group.sessions && !group.items.some(item => item.status !== 'existing')) continue
     const kept = latest.get(group.providerId)
     if (!kept || group.finishedAt > kept.finishedAt) latest.set(group.providerId, group)
   }
   return [...latest.values()].sort((a, b) => b.finishedAt - a.finishedAt)
-}
-
-/** Keep the unread history state while showing this interaction's already completed results. */
-export function categoryHistoryReading(completed: readonly CategoryGroup[], reading: CategorySettingsReading, ownerId?: string) {
-  const groups: CategoryGroup[] = [...completed]
-  const stored = reading.state === 'value' && ownerId ? reading.value.owners[ownerId]?.categoryResults : undefined
-  if (stored) groups.push(...stored)
-  return { state: reading.state, items: currentCategoryResults(groups) }
 }
