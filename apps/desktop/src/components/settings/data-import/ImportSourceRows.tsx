@@ -344,7 +344,7 @@ function AppImportRows({ providers, ownerId, jobs, results, upgraded, modelImpor
           const job = source ? findJob(jobs, source.provider.id, deviceId) : undefined
           const count = sourceCount(source?.reading)
           const cli = source?.provider.agentHome
-          if (first.historyOnly && count === 0 && !job) return null
+          if (first.historyOnly && count === 0) return null
           return [
             <ImportRow key={category} title={<>{t(first.historyOnly ? 'settings.dataImport.sessions' : categoryLabelKey(category))}<span className="gg-settings-row-value">{count || ''}</span></>} job={job}
               description={<>

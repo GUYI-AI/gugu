@@ -102,9 +102,11 @@ it('asks to sign in again only while the agent is signed out, and stops once it 
 })
 
 it('opens read-only history from its app\'s row', async () => {
+  state.jobs = [{ id: '1', ownerId: 'import-results', state: 'finished', done: 1, total: 1, devices: [{ deviceId: null, deviceName: '', count: 1 }], provider: { id: 'cursor', label: 'Cursor' } }]
   await open()
   await expect.poll(() => summary('Cursor')).toBe('已导入 1 个会话')
   await unfold('Cursor')
+  expect(details('Cursor').textContent).toBe('Read-only conversation')
   await clickElement([...details('Cursor').querySelectorAll<HTMLElement>('[role="button"]')].find(element => element.textContent === 'Read-only conversation')!)
   expect(state.openHistory).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'cursor-1' }), null)
 })
