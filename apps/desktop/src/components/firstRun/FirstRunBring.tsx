@@ -11,16 +11,13 @@ export function FirstRunBring({ homes, rows, ticked, disabled, onToggle }: {
   const { t } = useTranslation('main')
   if (homes.state === 'error') return <RefreshFailed reading={homes} />
   if (!rows.length) return null
-  const line = (row: BringRow) => {
-    const items = [...(row.signIn === 'terminal' ? [t('firstRun.bringSignIn')] : []),
-      ...row.groups.map((id) => id === 'settings' ? t('firstRun.bringSettings') : t(`agentHome.groups.${id}`))].join(t('firstRun.bringSeparator'))
-    return row.signIn === 'relogin' ? t('firstRun.bringClaudeRelogin', { items, version: row.version }) : items
-  }
+  const line = (row: BringRow) => [...(row.signedIn ? [t('firstRun.bringSignIn')] : []),
+    ...row.groups.map((id) => id === 'settings' ? t('firstRun.bringSettings') : t(`agentHome.groups.${id}`))].join(t('firstRun.bringSeparator'))
   return (
     <section className="first-run-bring" aria-labelledby="first-run-bring-title" data-testid="first-run-bring">
       <div>
         <h2 id="first-run-bring-title">{t('firstRun.bringTitle')}</h2>
-        <p>{t(rows.some((row) => row.signIn === 'relogin') ? 'firstRun.bringSubRelogin' : 'firstRun.bringSub')}</p>
+        <p>{t('firstRun.bringSub')}</p>
       </div>
       <div className="first-run-bring-list">
         {rows.map((row) => (

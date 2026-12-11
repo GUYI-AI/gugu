@@ -28,7 +28,7 @@ vi.mock('@gugu/session-core/agents/plugins/helpers', () => ({
     marker: state.markers.get(providerId) ?? null, sourceUpdated: false,
     groups: [{ id: 'settings', count: 1 }], issues: [], mcpSecrets: [], projectMcpCount: 0,
   }),
-  importAgentHome: state.importHome, referenceSignIn: state.reference, hasReferableSignIn: async () => true, diffAgentHome: state.diff, reimportAgentHome: state.reimport,
+  importAgentHome: state.importHome, referenceSignIn: state.reference, hasReferableSignIn: async (home: { signIn?: unknown }) => Boolean(home.signIn), diffAgentHome: state.diff, reimportAgentHome: state.reimport,
   planAgentHomeHistory: state.planHistory, appendAgentHomeHistory: state.append,
   checkAgentHomeImportSpace: async () => {},
 }));
@@ -49,7 +49,7 @@ vi.mock('@main/core/dependencies/dependency-managers', () => ({
 }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => ({}) }));
-vi.mock('./harness-connections', () => ({ migrateOwnedHarnessAccounts: vi.fn(), terminalSignedIn: state.signedIn }));
+vi.mock('./harness-connections', () => ({ migrateOwnedHarnessAccounts: vi.fn(), codexTerminalSignedIn: state.signedIn }));
 vi.mock('./agent-home', () => ({ setAgentHomeUpgradePreparation: (prepare: typeof state.prepare) => { state.prepare = prepare; } }));
 vi.mock('../../../../foundation/error-summary-reporting-host', () => ({ reportAgentHomeMigrationFailure: state.report }));
 vi.mock('./codex-native-history', () => ({
@@ -204,11 +204,11 @@ it('says at first run which agents the terminal is signed in to, and one unreada
     await mkdir(join(state.root, '.' + id));
     await writeFile(join(state.root, '.' + id, 'settings.json'), '{}');
   }
-  state.signedIn.mockImplementation(async (id: string) => { if (id === 'claude') throw new Error('keychain locked'); return true; });
+  state.signedIn.mockRejectedValue(new Error('damaged auth.json'));
   const api = await import('./agent-homes');
   api.initializeAgentHomeUpgrade(false);
   expect((await api.scanAgentHomes(undefined, false, true)).map(({ providerId, signedIn }) => [providerId, signedIn]))
-    .toEqual([['codex', true], ['claude', false]]);
+    .toEqual([['codex', false], ['claude', false]]);
 });
 
 it('records the first-run answer, and a file sign-in that could not be linked becomes a separate one', async () => {

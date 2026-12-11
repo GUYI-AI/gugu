@@ -99,7 +99,7 @@ describe('first-run agent selection (#7582)', () => {
   });
 
   it('brings every ticked agent with its sign-in and records the unticked one as starting fresh', async () => {
-    f.homes.mockResolvedValue([home('codex', true, ['settings', 'hooks', 'rules']), home('claude', true, ['skills']), home('qwen', false, ['rules'])]);
+    f.homes.mockResolvedValue([home('codex', true, ['settings', 'hooks', 'rules']), home('claude', false, ['skills']), home('qwen', false, ['rules'])]);
     await render();
     await until('the rows read this computer', () => Boolean(row('qwen')));
     expect(line('codex')).toBe(['firstRun.bringSignIn', 'agentHome.groups.rules', 'firstRun.bringSettings'].join('firstRun.bringSeparator'));
@@ -112,18 +112,6 @@ describe('first-run agent selection (#7582)', () => {
       { providerId: 'claude', groups: [], skip: true, signInSource: 'gugu' },
       { providerId: 'qwen', groups: ['rules'] },
     ]);
-  });
-
-  it('does not promise the terminal sign-in to a Claude too old for it', async () => {
-    f.local.mockResolvedValue([{ id: 'claude', reading: 'installed', version: '2.1.143', versionSupported: true }]);
-    f.homes.mockResolvedValue([home('claude', true, ['rules'])]);
-    await render();
-    await until('the row reads this computer', () => Boolean(row('claude')));
-    expect(line('claude')).toBe('firstRun.bringClaudeRelogin');
-    expect(host.querySelector('[data-testid="first-run-bring"] p')!.textContent).toBe('firstRun.bringSubRelogin');
-    await act(async () => next().click());
-    await until('the page is done', () => f.done.mock.calls.length > 0);
-    expect(f.bring).toHaveBeenCalledWith({ providerId: 'claude', groups: ['rules'], signInSource: 'gugu' });
   });
 
   it('stays on the page and names the agent whose setup could not be brought', async () => {

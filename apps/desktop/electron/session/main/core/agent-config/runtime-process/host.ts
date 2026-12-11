@@ -231,7 +231,6 @@ export function withHostResolvedCli(
       role: 'primary',
       connectionId: input.connectionId,
       forLogin: input.forLogin,
-      account: true,
     });
   return {
     ...client,

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { realpath, rename, rm } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { app } from 'electron';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry, requireNativeHome } from '@gugu/session-plugins/agents';
@@ -21,8 +21,6 @@ import {
   restoreClaudeTerminalForMigration,
   claudeCredentialRoot,
   claudeSignInSaved,
-  claudeTerminalSignedIn,
-  followClaudeTerminalAccount,
   ensureClaudeVault,
   type ClaudeAuthSlotPaths,
 } from './claude-auth-slot';
@@ -115,11 +113,11 @@ export async function listHarnessConnections(providerId: string): Promise<Harnes
   migrateCustomModelConnections();
   await ensureNative(providerId);
   if (providerId === 'codex') await reconcileNativeCodex();
-  const terminal = isAccountProvider(providerId) && await nativeUsesTerminal(providerId);
+  const codexTerminal = providerId === 'codex' ? { terminal: await codexUsesTerminal() } : {};
   return (await registry.listAccounts(namespace(providerId)))
     .filter((row) => !row.meta?.harnessConnection?.removed && (row.meta?.harnessConnection?.kind !== 'api-key' || row.meta.credentialSource === 'vendor-key'))
     .map(row => {
-      const view = { ...connectionView(row), ...row.accountId === 'native' && isAccountProvider(providerId) ? { terminal } : {} };
+      const view = { ...connectionView(row), ...row.accountId === 'native' ? codexTerminal : {} };
       if (providerId !== 'antigravity') return view;
       return { ...view, ...view.id === 'native' ? { kind: 'account' as const } : {}, ...isNumberedName(providerId, view.name) ? { name: '' } : {} };
     });
@@ -327,7 +325,7 @@ export async function listSignedInCodexAccounts(): Promise<SignedInCodexAccount[
     return (row.accountId === 'native' || connection?.kind === 'account') && !connection?.removed && !connection?.migratedTo;
   });
   const selected = await defaultConnectionId('codex');
-  const terminal = await nativeUsesTerminal('codex') ? nativeConfigRoot('codex', { ...process.env, ...loginShellEnv() }) : null;
+  const terminal = await codexUsesTerminal() ? nativeConfigRoot('codex', { ...process.env, ...loginShellEnv() }) : null;
   // The saved identity is read only from each connection's own sign-in. A damaged one cannot hide the others.
   const accounts = await Promise.all(rows.map(async row => {
     try {
@@ -381,7 +379,7 @@ async function applyHarnessSelection(
   const target = await registry.getAccount(namespace(providerId), connectionId);
   if (!target || target.meta?.harnessConnection?.removed && !(providerId === 'antigravity' && connectionId === 'native')) throw new Error('Connection no longer exists');
   if (providerId === 'claude' && target.meta?.harnessConnection?.kind !== 'api-key') {
-    await activateClaudeAccount({ ...claudeSlotPaths(nativeEnv), nativeUsesTerminal: await nativeUsesTerminal('claude') }, await accountConnectionIds(providerId), connectionId, await defaultConnectionId(providerId));
+    await activateClaudeAccount(claudeSlotPaths(nativeEnv), await accountConnectionIds(providerId), connectionId, await defaultConnectionId(providerId));
   }
   if (!(await registry.setDefaultAccount(namespace(providerId), connectionId))) {
     throw new Error('Connection no longer exists');
@@ -410,8 +408,7 @@ export async function assertHarnessConnectionSelectable(
     // Returning to the native connection is also how the user returns to a signed-out state.
     if (connectionId === 'native') return;
     if (await hasSelectableCodexSignIn(connectionId)) return;
-  } else if (connectionId === 'native' && await nativeUsesTerminal('claude')
-    || (await claudeConnectionCredentialRoot(connectionId, options.nativeEnv)) === 'native'
+  } else if ((await claudeConnectionCredentialRoot(connectionId, options.nativeEnv)) === 'native'
     || await claudeSignInSaved(claudeSlotPaths(options.nativeEnv), connectionId)) return;
   throw new Error(`The selected ${providerId === 'codex' ? 'Codex' : 'Claude'} account has no saved sign-in; sign in to it again`);
 }
@@ -503,30 +500,17 @@ export function managedConfigRoot(providerId: Provider): string {
   return managedHome(providerId).configRoot;
 }
 
-/**
- * Whether the native connection is the terminal's own sign-in. First run asks and the import record keeps the answer;
- * without one, Codex follows the terminal and Claude signs in to Gugu on its own.
- */
-async function nativeUsesTerminal(providerId: Provider): Promise<boolean> {
+/** Whether Codex's native connection is the terminal's own sign-in: it is, unless first run was answered with a separate one. */
+async function codexUsesTerminal(): Promise<boolean> {
   // An unreadable record gives no answer: the import page reports it, and a session starts as it did before first run asked.
-  const marker = await readAgentHomeMarker(managedHome(providerId)).catch(() => null);
-  return marker?.signInSource ? marker.signInSource === 'terminal' : providerId === 'codex';
+  const marker = await readAgentHomeMarker(managedHome('codex')).catch(() => null);
+  return marker?.signInSource !== 'gugu';
 }
 
-function claudeTerminal(env: Record<string, string | undefined>) {
-  const exported = env.CLAUDE_CONFIG_DIR?.trim();
-  const root = nativeConfigRoot('claude', env);
-  return { root, exported, config: exported ? join(root, '.claude.json') : join(homedir(), '.claude.json') };
-}
-
-/** First run: whether the terminal holds a sign-in that the native connection could use as it is. Reads only. */
-export async function terminalSignedIn(providerId: Provider, env: Record<string, string | undefined>): Promise<boolean> {
-  if (providerId === 'codex') {
-    const auth = await readNativeCodexOAuth(nativeConfigRoot('codex', env));
-    return Boolean(usableCodexIdentity(auth)) || typeof auth?.OPENAI_API_KEY === 'string' && auth.OPENAI_API_KEY.trim() !== '';
-  }
-  const { root, exported, config } = claudeTerminal(env);
-  return claudeTerminalSignedIn(claudeSlotPaths().store, { root, suffixed: Boolean(exported) }, config);
+/** First run: whether the terminal holds a Codex sign-in that the native connection could use as it is. Reads only. */
+export async function codexTerminalSignedIn(env: Record<string, string | undefined>): Promise<boolean> {
+  const auth = await readNativeCodexOAuth(nativeConfigRoot('codex', env));
+  return Boolean(usableCodexIdentity(auth)) || typeof auth?.OPENAI_API_KEY === 'string' && auth.OPENAI_API_KEY.trim() !== '';
 }
 
 function codexSlotPaths(_env?: Record<string, string | undefined>): CodexAuthSlotPaths {
@@ -566,7 +550,7 @@ function reconcileNativeCodex(nativeEnv?: Record<string, string | undefined>): P
   const sourceRoot = nativeConfigRoot('codex', env);
   const work = (async () => {
     // A separate sign-in in Gugu is never merged into the terminal's.
-    if (!await nativeUsesTerminal('codex')) return false;
+    if (!await codexUsesTerminal()) return false;
     // An unsupported native store is not a file candidate. Explicit native status/login still reports its diagnostic;
     // it must not prevent using an unrelated Gugu account or merge a stale auth.json from that store.
     try { await assertCodexFileCredentialStore(sourceRoot); } catch { return false; }
@@ -613,8 +597,6 @@ type HarnessConnectionInput = {
   /** 解析「用户自己的配置根」用的 env(含用户 shell 里导出的 `CLAUDE_CONFIG_DIR` / `CODEX_HOME`)。 */
   nativeEnv?: Record<string, string | undefined>;
   forLogin?: boolean;
-  /** The account itself is read or changed (sign-in, status, usage, sign-out); no session or model list runs in this context. */
-  account?: boolean;
 };
 
 /** Resolved exclusively on the credential-owning machine, never in a renderer. */
@@ -681,7 +663,6 @@ async function resolveAccountHarnessConnection(
 async function resolveClaudeConnection(
   id: string, details: StoredConnection, input: HarnessConnectionInput,
 ): Promise<Partial<AgentRunContext>> {
-  if (id === 'native' && await nativeUsesTerminal('claude')) return resolveTerminalClaude(input);
   const unset = details?.kind === 'account' ? { unsetEnv: [...CLAUDE_CONNECTION_UNSET_ENV] } : {};
   if (input.sessionId || !input.connectionId || (await claudeConnectionCredentialRoot(id, input.nativeEnv)) === 'native') {
     return { connectionId: id, ...unset };
@@ -693,33 +674,13 @@ async function resolveClaudeConnection(
   };
 }
 
-/**
- * @@@claude-terminal-sign-in - the terminal's sign-in is used where it is, never copied: two copies of one refresh token
- * sign each other out. A session keeps Gugu's config root and only its credential store is the terminal's
- * (`CLAUDE_SECURESTORAGE_CONFIG_DIR`, undocumented, first seen in Claude Code 2.1.144; first run does not offer this
- * below it). What reads or changes the account itself runs on the terminal's own root, as `claude` does there.
- */
-async function resolveTerminalClaude(input: HarnessConnectionInput): Promise<Partial<AgentRunContext>> {
-  const { root, exported, config } = claudeTerminal(input.nativeEnv ?? { ...process.env, ...loginShellEnv() });
-  if (input.account) {
-    return { connectionId: 'native',
-      ...(exported ? { configRootEnv: { CLAUDE_CONFIG_DIR: exported } } : { unsetEnv: ['CLAUDE_CONFIG_DIR'] }),
-      // Credential files are read through a home-shaped root, so only a root named `.claude` has one.
-      ...(basename(root) === requireNativeHome('claude').userPath ? { credentialHome: dirname(root) } : {}) };
-  }
-  // While another account is active, Gugu's root names that one; it is this one's again once it is switched back.
-  if ((await claudeConnectionCredentialRoot('native', input.nativeEnv)) === 'native') await followClaudeTerminalAccount(claudeSlotPaths(), config);
-  // Empty is the default store: on macOS the keychain item without a path suffix, which no path can name.
-  return { connectionId: 'native', credentialEnv: { CLAUDE_SECURESTORAGE_CONFIG_DIR: exported ?? (process.platform === 'darwin' ? '' : root) } };
-}
-
 async function resolveCodexConnection(
   id: string, details: StoredConnection, input: HarnessConnectionInput
 ): Promise<Partial<AgentRunContext>> {
   const env = Object.fromEntries(Object.entries(input.nativeEnv ?? { ...process.env, ...loginShellEnv() })
     .filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
   const unsetEnv = [...CODEX_CONNECTION_UNSET_ENV];
-  const ownNative = id === 'native' && !await nativeUsesTerminal('codex');
+  const ownNative = id === 'native' && !await codexUsesTerminal();
   const terminal = id === 'native' && !ownNative ? nativeConfigRoot('codex', env) : undefined;
   if (input.forLogin && terminal) {
     return { connectionId: id, unsetEnv, configRootEnv: { CODEX_HOME: terminal } };

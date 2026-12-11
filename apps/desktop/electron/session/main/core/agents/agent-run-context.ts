@@ -16,8 +16,6 @@ type ResolveLocalAgentRunOptions = {
   /** The session's folder (a session start passes it): a Claude connection session's reviewer reads the project and local settings there. */
   cwd?: string;
   forLogin?: boolean;
-  /** The account itself is read or changed, see `resolveHarnessConnection`. */
-  account?: boolean;
   /**
    * 只有真会话启动传(#6394):经回调把「等配对的 ACP 桥接下载」这一步报进启动进度。
    * 不传也照样等那次下载(模型目录探针不能拿另一版桥去探,#3174),只是不报进度。
@@ -77,10 +75,6 @@ export async function resolveLocalAgentRunContext(
 
   const connection = await resolveRunConnection(providerId, options, env, configRootEnv);
 
-  // An account on the CLI's own default root: Gugu's root must not be named at all.
-  const rootEnv = Object.fromEntries(Object.entries({ ...configRootEnv, ...connection.configRootEnv })
-    .filter(([name]) => !connection.unsetEnv?.includes(name)));
-
   return {
     cli,
     ...(cliVersion ? { cliVersion } : {}),
@@ -96,7 +90,7 @@ export async function resolveLocalAgentRunContext(
     extraArgs: [...parseExtraArgs(settings?.extraArgs), ...(connection.extraArgs ?? [])],
     // 聊天(ACP)腿不吃上面那一格,连接的那几个参数单独递过去(见 `AgentRunContext.connectionArgs`)。
     ...(connection.extraArgs?.length ? { connectionArgs: [...connection.extraArgs] } : {}),
-    configRootEnv: rootEnv,
+    configRootEnv: { ...configRootEnv, ...connection.configRootEnv },
   };
 }
 
@@ -113,7 +107,6 @@ async function resolveRunConnection(
       sessionId: options.sessionId,
       sourceSessionId: options.sourceSessionId,
       forLogin: options.forLogin,
-      account: options.account,
       // 用户在 shell 里导出的 CLAUDE_CONFIG_DIR / CODEX_HOME 就在这份 env 里:「用户自己的配置根」按它算。
       nativeEnv: env,
     }));

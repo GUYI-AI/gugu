@@ -41,6 +41,7 @@ vi.mock('./claude-credential-store', async (importOriginal) => {
   return { ...actual, createClaudeCredentialStore: () => actual.createClaudeCredentialStore({ platform: 'linux' }) };
 });
 const {
+  codexTerminalSignedIn,
   assertHarnessConnectionSelectable,
   beginCodexAccountLogin,
   cancelCodexAccountLogin,
@@ -56,7 +57,6 @@ const {
   removeHarnessConnection,
   sessionHarnessConnectionId,
   setSubscriptionMigrationPreparation,
-  terminalSignedIn,
 } = await import('./harness-connections');
 const { migrateCustomModelConnections } = await import('./custom-models');
 const { log } = await import('@main/lib/logger');
@@ -624,48 +624,17 @@ it('switches Claude by moving the sign-in through the managed root and runs ever
 });
 
 /** First run's answer, as the import record keeps it. */
-async function answerFirstRun(providerId: 'claude' | 'codex', signInSource: 'terminal' | 'gugu') {
-  const home = join(state.home, 'gugu', 'agent-homes', providerId);
+async function answerFirstRun(signInSource: 'terminal' | 'gugu') {
+  const home = join(state.home, 'gugu', 'agent-homes', 'codex');
   await mkdir(home, { recursive: true });
   await writeFile(join(home, '.gugu-agent-home.json'), JSON.stringify({ importedAt: '2026-12-11T00:00:00.000Z', sourceRoot: '', groups: [], files: {}, signInSource }));
 }
 
-it('runs Claude on the terminal sign-in in place, through a switch to another account and back', async () => {
-  const terminal = join(state.home, 'terminal', '.claude');
-  await writeClaudeSignIn(terminal, 'u-terminal', claudeCredential('terminal', 100));
-  expect(await terminalSignedIn('claude', process.env)).toBe(true);
-  // Nothing recorded: Gugu's own root, as before first run asked.
-  expect((await resolveHarnessConnection('claude')).credentialEnv).toBeUndefined();
-  await answerFirstRun('claude', 'terminal');
-
-  const session = async () => (await resolveHarnessConnection('claude', { sessionId: 'old' })).credentialEnv;
-  expect(await session()).toEqual({ CLAUDE_SECURESTORAGE_CONFIG_DIR: terminal });
-  expect(await accountAt(state.claudeRoot)).toBe('u-terminal');
-  await expect(readFile(join(state.claudeRoot, '.credentials.json'))).rejects.toThrow();
-  // The account itself is read, signed in and signed out where the terminal does it.
-  expect(await resolveHarnessConnection('claude', { account: true })).toEqual({
-    connectionId: 'native', configRootEnv: { CLAUDE_CONFIG_DIR: terminal }, credentialHome: join(state.home, 'terminal') });
-  expect((await listHarnessConnections('claude'))[0]).toMatchObject({ id: 'native', terminal: true });
-
-  const work = await createHarnessConnection({ providerId: 'claude', kind: 'account', name: 'Work' });
-  await writeClaudeSignIn(claudeVault(work.id), 'u-work', claudeCredential('work', 200));
-  await selectHarnessConnection('claude', work.id);
-  expect(await session()).toBeUndefined();
-  expect(await accessAt(state.claudeRoot)).toBe('work');
-  await assertHarnessConnectionSelectable('claude', 'native');
-  await selectHarnessConnection('claude', 'native');
-  expect(await session()).toEqual({ CLAUDE_SECURESTORAGE_CONFIG_DIR: terminal });
-  expect(await accountAt(state.claudeRoot)).toBe('u-terminal');
-  expect(JSON.parse(await readFile(join(state.claudeRoot, '.credentials.json'), 'utf8'))).not.toHaveProperty('claudeAiOauth');
-  expect(await accessAt(claudeVault(work.id))).toBe('work');
-  expect(await accessAt(terminal)).toBe('terminal');
-});
-
 it('leaves the terminal Codex sign-in alone when first run chose a separate one', async () => {
   const terminal = join(state.home, 'terminal', '.codex');
   await writeAuthAt(terminal, chatgptAuth('terminal'));
-  expect(await terminalSignedIn('codex', process.env)).toBe(true);
-  await answerFirstRun('codex', 'gugu');
+  expect(await codexTerminalSignedIn(process.env)).toBe(true);
+  await answerFirstRun('gugu');
   expect(await listSignedInCodexAccounts()).toEqual([]);
   expect((await listHarnessConnections('codex'))[0]).toMatchObject({ id: 'native', terminal: false });
   expect((await resolveHarnessConnection('codex', { sessionId: 'old' })).credentialEnv).toBeUndefined();

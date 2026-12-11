@@ -17,7 +17,7 @@ import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/cor
 import { log } from '@main/lib/logger';
 import { loginShellEnv } from '@main/utils/userEnv';
 import type { DependencyId } from '@gugu/session-core/deps/runtime';
-import { migrateOwnedHarnessAccounts, terminalSignedIn } from './harness-connections';
+import { codexTerminalSignedIn, migrateOwnedHarnessAccounts } from './harness-connections';
 import { setAgentHomeUpgradePreparation } from './agent-home';
 import { appScope } from '@main/app/app-scope';
 import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
@@ -303,8 +303,7 @@ export async function scanAgentHomes(providerIds?: readonly string[], upgradedOn
 
 /** One agent's unreadable sign-in cannot hide the others' rows; it is simply not offered. */
 function hasTerminalSignIn(home: AgentHome, providerId: string): Promise<boolean> {
-  const found = providerId === 'claude' || providerId === 'codex'
-    ? terminalSignedIn(providerId, { ...process.env, ...loginShellEnv() }) : hasReferableSignIn(home);
+  const found = providerId === 'codex' ? codexTerminalSignedIn({ ...process.env, ...loginShellEnv() }) : hasReferableSignIn(home);
   return found.catch(() => {
     log.warn('Could not read the terminal sign-in at first run', { providerId });
     return false;
