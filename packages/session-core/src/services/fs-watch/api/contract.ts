@@ -29,6 +29,7 @@ export const watchReadySchema = z.object({
 export const watchErrorSchema = z.object({
   kind: z.literal('error'),
   message: z.string(),
+  code: z.string().optional(),
 });
 
 export const fsWatchContract = defineContract({

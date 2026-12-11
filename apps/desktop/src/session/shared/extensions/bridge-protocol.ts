@@ -221,8 +221,8 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // message_send's file_path is file_put's own placement (default 附件). An older host takes `?stamp=` inside the link.
 // 78 (session-app-pages): `lease.close({ page: true })` inside a call of the task also closes the page it lent (its tab;
 // on a Gugu server, the task's page). An older host only releases the lease and leaves the page open.
-// 79 (session-app-pages): `gugu.pages.acquire({ tab })` lends that browser tab of the calling task (session_list_tabs'
-// tab_id), or fails; never another tab in its place. An older host ignores `tab` and lends the task's usual page.
+// 79 (session-app-pages): `gugu.pages.acquire({ tab })` lends that browser tab of the calling task, by its
+// tab id, or fails; never another tab in its place. An older host ignores `tab` and lends the task's usual page.
 // 80 (folder-terminals): `files.terminalOffer` / `files.openTerminal({ workspace })` for a group folder.
 // 81 (app-device-picker): `<gugu-device-picker>`, placed anywhere in a page, opens the host's own list of the person's computers.
 // The page is told only the one they picked, as `context.device` (absent: this computer). An older host leaves the element empty.
@@ -231,29 +231,6 @@ export const EXTENSION_API_VERSION = 81;
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
 export const APP_TOAST_INTERVAL_MS = 2000;
-
-/**
- * The page `app_check` runs is started with this argument (摩擦单 F5, F69): it says how often it wrote, set presence and
- * opened files — what the check reads to know its opens settled, and how busy it was (`CheckReadings`).
- */
-export const CHECK_PAGE_ARG = '--gugu-check-page';
-
-/** What the check's page did to its open files (it says so itself; each rate is the peak over any 1 s). */
-export interface PageCounts {
-  writes: number;
-  writesPerSecond: number;
-  presenceSets: number;
-  presencePerSecond: number;
-  /** `files.open` calls, and how many of them have resolved or rejected (摩擦单 F5: the check waits for those). */
-  opens: number;
-  opensSettled: number;
-}
-
-/** What the check's page did (摩擦单 F69): its counts, and what it handed back to the agent that works it. */
-export interface CheckReadings extends PageCounts {
-  /** What would have reached the person's screen, in order (`VerbFacts.toAgent`): not done, the agent's to read (owner 10-14). */
-  shown: { verb: string; detail: string }[];
-}
 
 /** The chat a surface is drawn for, as `extensionChatOf` reads it (one read, both hosts). */
 export interface ExtensionChat {
@@ -338,8 +315,8 @@ export interface ExtensionWorkspace {
 }
 
 /**
- * Who is working a page (owner 10-14): the person, or one of their agents — an agent's page is the one its `app_check`
- * opened. A page is one copy opened somewhere, and this is one fact about it like where: what the page does in someone's
+ * Who is working a page (owner 10-14): the person, or one of their agents — an agent's page is a card it
+ * previews. A page is one copy opened somewhere, and this is one fact about it like where: what the page does in someone's
  * name is done in this one's.
  */
 export type ExtensionOperator = { kind: 'person' } | { kind: 'agent'; id: string };
@@ -417,6 +394,8 @@ export interface ExtensionHostContext {
   themeMode: 'light' | 'dark';
   /** The person's color theme, when one is on: `--em-*` palette values the runtime applies over ui.css. Not for pages to read: they use the `--em-*` names. @internal */
   themeColors?: Readonly<Record<string, string>>;
+  /** The phone's system typography factors; App CSS reads the host's tokens. @internal */
+  typographyScale?: { body: number; title: number };
   /** What this extension may actually do right now, after any revocations, on this host. @app What you may do now, with what was taken back gone. */
   capabilities: readonly ExtensionCapability[];
   /** How the host is showing this surface at the moment. Absent on a page nobody draws. @app How the page shows now. */
@@ -879,12 +858,6 @@ interface VerbFacts {
    */
   gesture?: true | ((args: Record<string, unknown>) => boolean);
   /**
-   * It reaches the person's screen (a browser tab, a banner, the clipboard, a picker …). On a page an agent works (owner
-   * 10-14) it is not done but handed back to that agent (`CheckReadings.shown`), and answered with `answer`; a verb whose
-   * gesture is a function, only for the calls that need one (the others reach no screen).
-   */
-  toAgent?: { answer: unknown };
-  /**
    * It follows the machine of the page's session (owner 10-16「程序跟着数据」): a page in a session on another of the
    * person's machines has it done THERE (`agentSession.app_call`), and that machine does it only for a verb with this.
    * `place`: the machine of the working copy the call names (`{ session }`), never a chat's — a chat's files are the same
@@ -932,7 +905,7 @@ export const BRIDGE_VERBS = {
   projectionUnwatch: { needs: 'agents:tools', only: 'page' },
   projectionSend: { needs: 'agents:tools', only: 'page' },
   /** The App's own sandboxed page, in the host's dialog shell. No new authority or per-call consent. */
-  modalOpen: { needs: null, only: 'page', toAgent: { answer: null } },
+  modalOpen: { needs: null, only: 'page' },
   appSurfaceOpen: { needs: 'agents:tools', only: 'program' },
   appSurfaceScreen: { needs: 'agents:tools', only: 'program' },
   appSurfaceUpdate: { needs: 'agents:tools', only: 'program' },
@@ -966,11 +939,9 @@ export const BRIDGE_VERBS = {
   /** Say whether a tab this page drew has edits not yet saved: the host's dot, and its question before closing. */
   setTabDirty: { needs: null, only: 'page' },
   /** Ask the host to open an http(s) URL: a tab in the page's chat/session, or the system browser with external:true. */
-  openBrowserTab: { needs: null, toAgent: { answer: undefined } },
+  openBrowserTab: { needs: null },
   /** Say something went wrong, loudly, where the user can see it. */
   reportError: { needs: null },
-  /** The check's page's counts (`CHECK_PAGE_ARG`, 摩擦单 F69); main ignores it from any other page. */
-  checkCounts: { needs: null, only: 'page' },
   /**
    * 视图 → 自己的后台实例。
    *
@@ -988,7 +959,7 @@ export const BRIDGE_VERBS = {
    * sheet, seeing all that will go, and their press is the consent; a named target needs what its delivery always needed.
    * An agent working the page is handed back what would have reached the person's screen, answered as cancelled.
    */
-  dispatch: { needs: dispatchNeeds, gesture: dispatchNeedsGesture, toAgent: { answer: { cancelled: true } } },
+  dispatch: { needs: dispatchNeeds, gesture: dispatchNeedsGesture },
   /**
    * A chat's messages, as whoever reads sees them (`app-messages-core.ts`): a stretch of its timeline or one thread, and the
    * ones holding a piece of text or naming a file — the doors an agent's `message_history` / `message_search` take.
@@ -1043,7 +1014,7 @@ export const BRIDGE_VERBS = {
   promptsSave: { needs: 'prompts' },
   promptsDelete: { needs: 'prompts' },
   cloudRead: { needs: null },
-  cloudWrite: { needs: null, gesture: true, only: 'page', toAgent: { answer: null } },
+  cloudWrite: { needs: null, gesture: true, only: 'page' },
   /**
    * `gugu.credentials` (61, app-credentials.ts): a request the host sends for the page with the credential the person
    * picked for that website; the value never reaches the page. Gated by `permissions.credentials`, `permissions.network`
@@ -1051,7 +1022,7 @@ export const BRIDGE_VERBS = {
    * `unavailable`, a write is handed to the agent.
    */
   credentialsRead: { needs: null, only: 'page' },
-  credentialsWrite: { needs: null, gesture: true, only: 'page', toAgent: { answer: null } },
+  credentialsWrite: { needs: null, gesture: true, only: 'page' },
   credentialsChoose: { needs: null, gesture: true, only: 'page' },
   cloudProgramWrite: { needs: null, only: 'program' },
   cloudSubscribe: { needs: null, only: 'page' },
@@ -1060,7 +1031,7 @@ export const BRIDGE_VERBS = {
    * The person picks one of their own agents in the host's 「交给谁」 sheet, in the App's words: an App never lists them.
    * The answer is whom, or that they cancelled.
    */
-  pickAgent: { needs: null, gesture: true, only: 'page', toAgent: { answer: { cancelled: true } } },
+  pickAgent: { needs: null, gesture: true, only: 'page' },
   /**
    * The agents at work, and how each one is doing.
    *
@@ -1106,7 +1077,7 @@ export const BRIDGE_VERBS = {
    */
   callProgram: { needs: null, machine: true },
   /** Post a system banner under this extension's name. */
-  notify: { needs: 'notifications', toAgent: { answer: { shown: true } } },
+  notify: { needs: 'notifications' },
   /**
    * A link that opens one of this extension's tabs from outside gugu — for a README,
    * an email, an OAuth redirect. No capability: a link does nothing until a person
@@ -1181,45 +1152,45 @@ export const BRIDGE_VERBS = {
    * Upload bytes the caller has — a page, a background page, an App's program (G5) — or files the person picks in the
    * host's picker (a page's, only inside a gesture: `callRefusal`). The credential stays in main (真源 §2.4).
    */
-  filesUpload: { needs: 'files:write', toAgent: { answer: [] }, gesture: (args) => args.pick === true },
+  filesUpload: { needs: 'files:write', gesture: (args) => args.pick === true },
   /** Save a file to disk through the host's save dialog, inside a gesture. Gated like open. */
-  filesDownload: { needs: null, toAgent: { answer: true }, gesture: true, only: 'page' },
+  filesDownload: { needs: null, gesture: true, only: 'page' },
   /**
    * API 23: 「转发」 files — the host's forward page for them (the person picks the chats there; the page learns nothing of
    * them). Inside a gesture; gated like download: forwarding a reference needs no more than reading it.
    */
-  filesForward: { needs: null, toAgent: { answer: undefined }, gesture: true, only: 'page' },
+  filesForward: { needs: null, gesture: true, only: 'page' },
   /**
    * 「用 X 打开」: open a file with the App the person uses for it where it lives (the claims in `opensFiles.chat` or
    * `opensFiles.session`, 「用哪个打开」 when several). Inside a gesture; gated like download. `peek` (G1): beside the
    * page that asked, in its slot, the page left as it is — a chat file nobody opens in the host's preview there.
    */
-  filesOpenWith: { needs: null, toAgent: { answer: undefined }, gesture: true, only: 'page' },
+  filesOpenWith: { needs: null, gesture: true, only: 'page' },
   /**
    * Bring a message into view: its chat opens, scrolled to it (the files' source messages, 真源 §2.4) — any chat the
    * person is in, wherever the page is. Inside a gesture; the page learns nothing about the message.
    */
-  showMessage: { needs: null, toAgent: { answer: undefined }, gesture: true, only: 'page' },
+  showMessage: { needs: null, gesture: true, only: 'page' },
   /**
    * Bring a session into view, as a click on its row in the task list does — one of this computer's, or one of another
    * computer's the list shows (#6264) — wherever the page is. Its id as `ctx.session.id`, `listAgents`' `sessionId` and a
    * tool call's `call.session` give it. Inside a gesture; the page learns nothing about the session. `peek` (G1): its own
    * session page beside the page that asked, instead.
    */
-  showSession: { needs: null, toAgent: { answer: undefined }, gesture: true, only: 'page' },
+  showSession: { needs: null, gesture: true, only: 'page' },
   /**
    * The person clicked a link of gugu's own in the page (what `linkTo` makes): it opens through the one opener a link
    * from outside gugu takes. Public on `window.gugu`; the runtime also sends a real click on an
    * `<a>`; a page script that moves `location` is still stopped at `will-navigate`, and any other link is still refused.
    */
-  openLink: { needs: null, toAgent: { answer: undefined }, gesture: true, only: 'page' },
+  openLink: { needs: null, gesture: true, only: 'page' },
   /**
    * Put text on the system clipboard (`gugu.clipboard.writeText`). No capability, as on the
    * web: it needs the person's gesture — read where a page script cannot fake it (`CallRefusalCaller`)
    * — and it only ever writes. It exists because a sandboxed frame on
    * WebView 133 offers no copy menu at all (真源 §4, L1 T3).
    */
-  clipboardWriteText: { needs: null, toAgent: { answer: undefined }, gesture: true, only: 'page' },
+  clipboardWriteText: { needs: null, gesture: true, only: 'page' },
 } as const satisfies Record<string, VerbFacts>;
 
 export type ExtensionBridgeMethod = keyof typeof BRIDGE_VERBS;

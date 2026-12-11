@@ -263,14 +263,15 @@ it('opens emoji by default, switches by keyboard and searches all saved stickers
     expect(dialog.getByRole('heading', { name: 'Recently used' }).elements()).toHaveLength(0)
     expect(dialog.getByRole('searchbox').elements()).toHaveLength(0)
     const searchField = dialog.getByRole('searchbox', { name: 'Search stickers' })
-    expect(dialog.getByRole('tab').elements()).toHaveLength(2)
+    const pigeon = dialog.getByRole('tab', { name: 'Pigeon stickers', exact: true })
+    expect(dialog.getByRole('tab').elements().map(tab => tab.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Pigeon stickers'])
     // Read while Emoji is still open, so Favorites opens drawn.
     await until('the first page is on its way', () => rpc.mock.calls.filter(([op]) => op === 'list_my_sticker_page').length === 2)
 
     const emojiButton = emoji.element() as HTMLButtonElement
     emojiButton.focus()
     await userEvent.keyboard('{End}')
-    await expect.element(favorites).toHaveFocus()
+    await expect.element(pigeon).toHaveFocus()
     await expect.element(emoji).toHaveAttribute('aria-selected', 'true')
     await userEvent.keyboard('{Home}')
     await expect.element(emoji).toHaveFocus()
@@ -455,10 +456,11 @@ it.each([[350, false], [320, true]] as const)('fits the dark favorites picker in
   const holder = document.body.appendChild(document.createElement('div')), root = createRoot(holder)
   holder.style.cssText = 'position:absolute;top:550px;width:100%'
   const userId = 'test-sticker-footer-narrow-' + width
+  const send = vi.fn<(files: File[]) => Promise<void>>(async () => {})
   publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
   try {
-    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-narrow" currentUserId={userId}
-      personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
+    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-narrow" signedPhoneGroup currentUserId={userId}
+      personalStickerShelf onSend={async () => {}} onSendAttachments={send} /></TooltipProvider></LocalizationProvider>)
     const trigger = page.getByTestId('chat-composer-expressions')
     await trigger.click()
     // Both are narrow web viewports, so the picker is in-flow even without the shell marker.
@@ -468,24 +470,40 @@ it.each([[350, false], [320, true]] as const)('fits the dark favorites picker in
     expect(page.getByRole('dialog', { name: 'Emoji & stickers', exact: true }).elements()).toHaveLength(0)
     const footer = picker.element().querySelector('[data-expression-footer]')!
     const buttons = [...footer.querySelectorAll('button')]
-    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites'])
-    expect(buttons.map(button => button.querySelectorAll('svg').length)).toEqual([1, 1])
+    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Pigeon stickers'])
+    expect(buttons.map(button => button.querySelectorAll('svg, img').length)).toEqual([1, 1, 1])
     const { left, right } = picker.element().getBoundingClientRect()
     expect(left).toBeGreaterThanOrEqual(0)
     expect(right).toBeLessThanOrEqual(width)
-    expect(buttons.map(button => button.getBoundingClientRect().height)).toEqual([44, 44])
+    expect(holder.querySelector('[data-phone-chat-draft]')).not.toBeNull()
+    expect(footer.closest('[data-phone-flow-expression-tabs]')).not.toBeNull()
+    // Signed in-flow tabs are 40×32. The full-shell test also checks the 49px footer.
+    expect(buttons.map(button => button.getBoundingClientRect().width)).toEqual([40, 40, 40])
+    expect(buttons.map(button => button.getBoundingClientRect().height)).toEqual([32, 32, 32])
     await expect.poll(() => getComputedStyle(buttons[0]!).backgroundColor).not.toBe(getComputedStyle(buttons[1]!).backgroundColor)
     await picker.getByRole('tab', { name: 'Favorites' }).click()
     await expect.element(picker.getByRole('button', { name: 'Send Fixture 4' })).toBeVisible()
     const search = picker.getByRole('searchbox', { name: 'Search stickers' }).element()
       .closest('[data-slot="search-field"]')!.getBoundingClientRect()
     const cells = [...picker.element().querySelectorAll('[data-tile]')].map(tile => tile.getBoundingClientRect())
-    expect(cells.slice(0, 5).map(tile => tile.top)).toEqual(Array(5).fill(cells[0]!.top))
-    expect(cells[5]!.top).toBeGreaterThan(cells[4]!.top)
+    expect(cells.slice(0, 4).map(tile => tile.top)).toEqual(Array(4).fill(cells[0]!.top))
+    expect(cells[4]!.top).toBeGreaterThan(cells[3]!.top)
     expect(cells[0]!.left).toBe(search.left)
-    expect(Math.abs(cells[4]!.right - search.right)).toBeLessThanOrEqual(0.03125)
+    expect(Math.abs(cells[3]!.right - search.right)).toBeLessThanOrEqual(0.03125)
     expect(cells[0]!.top - search.bottom).toBe(8)
     expect(cells[0]!.width).toBeGreaterThanOrEqual(44)
+
+    await picker.getByRole('tab', { name: 'Pigeon stickers' }).click()
+    const pack = picker.getByRole('toolbar', { name: 'Pigeon stickers' })
+    await expect.element(pack).toBeVisible()
+    const tile = pack.getByRole('button').first()
+    await expect.element(tile).toBeVisible()
+    expect(tile.element().getBoundingClientRect().width).toBeGreaterThanOrEqual(44)
+    expect(picker.getByRole('searchbox').elements()).toHaveLength(0)
+    await tile.click()
+    await until('same ordinary attachment path with Favorites available', () => send.mock.calls.length === 1)
+    expect(send.mock.calls[0]![0][0]?.type).toBe('image/png')
+    await expect.element(picker).not.toBeInTheDocument()
   } finally {
     root.unmount(); holder.remove(); publishRendererSession('SIGNED_OUT', null)
     if (theme === undefined) delete document.documentElement.dataset.theme

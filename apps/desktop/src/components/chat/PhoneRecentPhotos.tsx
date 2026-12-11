@@ -1,20 +1,11 @@
 import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, Image } from '@/lib/icons'
+import { PhoneChatCheck, PhoneChatImage } from '@/lib/icons'
 import { notify } from '@/lib/notices'
 import { replica, useReplica, valueOf } from '@/lib/replica'
-import {
-  readRecentPhotoFile, readRecentPhotos, readRecentPhotoThumbnail, recentPhotosAvailable, type RecentPhoto,
-} from '@/mobile/phone-device/recentPhotos'
+import { readRecentPhotoFile, readRecentPhotoThumbnail, type RecentPhoto } from '@/mobile/phone-device/recentPhotos'
 import { useNearViewport } from './useNearViewport'
 import { Button } from '../ui/Button'
-
-const recentList = replica({
-  name: 'phone-attach-recent-photos',
-  scope: 'device',
-  keep: 0,
-  read: (_owner, _panel: string) => readRecentPhotos(),
-})
 
 const recentThumbnail = replica({
   name: 'phone-attach-thumbnail',
@@ -35,12 +26,13 @@ function RecentPhotoButton({ photo, selected, scope, onClick }: {
   const thumbnail = valueOf(useReplica(recentThumbnail, visible ? [scope, photo.id, photo.version] : null))
   return <Button ref={button} variant="ghost" className="gg-phone-recent-photo" aria-label={photo.name}
     aria-pressed={selected} onClick={onClick}>
-    {thumbnail ? <img src={thumbnail} alt="" /> : <Image aria-hidden />}
-    {selected && <span className="gg-phone-recent-check" aria-hidden><Check /></span>}
+    {thumbnail ? <img src={thumbnail} alt="" /> : <PhoneChatImage aria-hidden />}
+    {selected && <span className="gg-phone-recent-check" aria-hidden><PhoneChatCheck /></span>}
   </Button>
 }
 
-export function PhoneRecentPhotos({ selected, onSelect, onRemove }: {
+export function PhoneRecentPhotos({ photos, selected, onSelect, onRemove }: {
+  photos: readonly RecentPhoto[]
   selected: ReadonlySet<string>
   onSelect: (photo: RecentPhoto, file: File) => void
   onRemove: (photo: RecentPhoto) => void
@@ -48,7 +40,6 @@ export function PhoneRecentPhotos({ selected, onSelect, onRemove }: {
   const { t } = useTranslation('messaging')
   const scope = useId()
   const reads = useRef(new Map<string, AbortController>())
-  const photos = valueOf(useReplica(recentList, recentPhotosAvailable() ? [scope] : null))
   useEffect(() => {
     const inFlight = reads.current
     return () => {
@@ -81,7 +72,7 @@ export function PhoneRecentPhotos({ selected, onSelect, onRemove }: {
     }
   }
 
-  if (!photos?.length) return null
+  if (!photos.length) return null
   return <section className="gg-phone-recent-photos" aria-label={t('composer.recentPhotos')}>
     <div className="gg-phone-recent-grid">
       {photos.map(photo => <RecentPhotoButton key={photo.version} scope={scope} photo={photo}

@@ -109,8 +109,9 @@ describe('useConversationOptions', () => {
 
     await render(target)
     expect(io.reading.mock.lastCall?.[1]).toEqual(['host-a', 'chat-a', false, true])
+    expect(io.read).not.toHaveBeenCalled()
     await act(async () => { current().props.onModelMenuOpen?.() })
-    expect(io.read).toHaveBeenCalledExactlyOnceWith(true)
+    expect(io.read).toHaveBeenCalledExactlyOnceWith({ includeOwnModelCatalog: true })
     expect(io.at).toHaveBeenCalledExactlyOnceWith('host-a', 'chat-a', false, true)
     expect(io.setReplica).toHaveBeenCalledExactlyOnceWith(options)
   })

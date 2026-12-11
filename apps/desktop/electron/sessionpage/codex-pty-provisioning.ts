@@ -92,7 +92,7 @@ interface CodexPtyStartInfo {
   /** The divert replaces argv. Reapply the composer's model and effort through the materialized bundle. */
   model?: string | null
   effort?: string | null
-  /** Validated native Fast tier for this initial thread; absent means standard. */
+  /** Validated native Fast tier for this initial thread; absent means the person's own Codex config. */
   serviceTier?: 'priority' | 'default'
   /** Composer permission tier, carried separately because the divert replaces provider argv. */
   permissionMode?: GuguPermissionMode
@@ -218,7 +218,7 @@ async function loadPtyEngineOptions(
       dialect: 'codex-config-flags',
       model: info.model ?? undefined,
       reasoningEffort: info.effort ?? undefined,
-      serviceTier: info.serviceTier ?? 'default',
+      serviceTier: info.serviceTier,
     },
     { permissionMode: resolveSessionPermissionMode(info) },
     !resumeThreadId,

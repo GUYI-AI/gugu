@@ -15,6 +15,7 @@ describe('appSettingsSchema and APP_SETTINGS_SCHEMA_MAP', () => {
       'sessions',
       'defaultAgent',
       'newSessionMemory',
+      'agentInstalls',
       'dataImport',
       'keyboard',
       'notifications',

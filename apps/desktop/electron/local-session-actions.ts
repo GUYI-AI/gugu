@@ -24,7 +24,7 @@ import { hoistDevicePictures } from './device-action-results'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 // The PTY caller has the start info's addresses before it has a lifecycle.
-type LocalSessionBridgeContext = Omit<EmdashStartInfo, 'lifecycle'>
+type LocalSessionBridgeContext = Omit<EmdashStartInfo, 'lifecycle'> & { executionSelf?: false }
 
 type LocalSessionActionDispatcher = (
   auth: RuntimeAuth,

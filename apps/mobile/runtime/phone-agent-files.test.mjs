@@ -34,7 +34,7 @@ const sender = (fx, authorize, emit = () => undefined) => {
 }
 const route = (url) => url.endsWith('/place') ? 'place' : url.endsWith('/share') ? 'share' : url.includes('/put') ? 'bytes' : null
 
-async function fixture({ maxBytes = 1024 } = {}) {
+async function fixture({ maxBytes = 1024, confirmSticker = false } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'gugu-phone-file-'))
   const store = await openPhoneAgentStore(root, ownerId)
   const job = { id: 'd6857196-44c1-49c0-b265-e18de6ea3f51', usedGroups: ['photos'], permissionRequirements: [proof] }
@@ -48,7 +48,9 @@ async function fixture({ maxBytes = 1024 } = {}) {
       if (String(url).includes('/put')) return new Response('', { status: 200 })
       if (String(url).endsWith('/attachments/place')) return json({ item: { id: placedId, chat_id: JSON.parse(options.body).chat_id, filename: JSON.parse(options.body).file_name } })
       // A send of its files, answered in order as the attachments service does.
-      if (String(url).endsWith('/attachments/share')) return json({ messages: JSON.parse(options.body).files.map((file) => ({ id: file.message_id, file_item_id: file.item_id })) })
+      if (String(url).endsWith('/attachments/share')) return json({ messages: JSON.parse(options.body).files.map((file) => ({ id: file.message_id, file_item_id: file.item_id,
+        ...(file.is_sticker && confirmSticker ? { chat_id: file.chat_id, content_type: 'attachment', is_sticker: true,
+          content: '[附件] sticker.png (image/png)\n[Size] 67\n[Kind] image' } : {}) })) })
       throw new Error('unexpected endpoint')
     } }),
   }
@@ -83,8 +85,8 @@ test('retired built-in sticker requests cannot fall back to a phone send', async
   assert.equal(fx.requests.length, 0)
 })
 
-test('phone Agent sends only a personal sticker ID from its current owner through the ordinary group attachment flow', async t => {
-  const fx = await fixture()
+test('phone Agent sends only its current owner’s unique saved name through the ordinary group attachment flow', async t => {
+  const fx = await fixture({ confirmSticker: true })
   t.after(fx.close)
   const deviceId = '558fcc98-9d61-4054-8a18-900d969b1822'
   const ownerAgent = { ...agent, ownerId, deviceId }
@@ -110,22 +112,28 @@ test('phone Agent sends only a personal sticker ID from its current owner throug
     emit: () => {}, authorize: async () => {} })
   assert(!tools.some(tool => tool.name === 'message_react'))
   const run = (name, callId, args) => tools.find(tool => tool.name === name).execute(callId, args)
-  assert.deepEqual((await run('sticker_catalog', 'list', {})).details, { candidates: [{ id, name: 'Cat', usage_scenarios: [], revision: 1 }], more: false })
-  const sent = await run('message_send', 'image', { chat_id: chatId, sticker_id: id, text: 'Look' })
+  assert.deepEqual((await run('sticker_catalog', 'list', {})).details, { names: ['Cat'], candidates: [{ id, name: 'Cat', usage_scenarios: [], revision: 1 }], more: false })
+  const sent = await run('message_send', 'image', { chat_id: chatId, sticker_name: 'Cat', text: 'Look' })
   assert.equal(sent.details.file, `gugu-file://${placedId}`)
+  assert.equal(sent.details.is_sticker, true)
+  assert.equal(sent.details.mime_type, 'image/png')
+  assert.equal(sent.details.size_bytes, 67)
+  assert.equal(sent.details.source_link, `gugu-chat://${chatId}/${sent.details.message_id.replace(/^msg:/, '')}`)
+  const replay = await run('message_send', 'image', { chat_id: chatId, sticker_name: 'Cat', text: 'Look' })
+  assert.equal(replay.details.is_sticker, true)
   for (const value of [id, png, privateUrl]) assert(!JSON.stringify(sent).includes(value))
   const place = fx.requests.find(([url]) => route(url) === 'place')
   assert.equal(JSON.parse(place[1].body).folder, '附件')
   const share = fx.requests.find(([url]) => route(url) === 'share')
   assert.equal(JSON.parse(share[1].body).files[0].sender_user_id, agent.agentUserId)
   assert.equal(JSON.parse(share[1].body).files[0].is_sticker, true)
-  assert(!Object.hasOwn(tools.find(tool => tool.name === 'message_send').parameters.properties, 'sticker_name'))
-  await assert.rejects(run('message_send', 'legacy', { chat_id: chatId, sticker_name: 'Cat', text: 'Do not post' }), /use sticker_id/)
+  items.push({ id: '33456789-abcd-4567-8765-123456789abc', name: 'Cat' })
+  await assert.rejects(run('message_send', 'dup', { chat_id: chatId, sticker_name: 'Cat' }), /Multiple stickers/)
   const before = readOps.length
   await assert.rejects(run('sticker_catalog', 'choose-owner', { owner_id: 'b' }), /only a search query/)
   profile = { ...profile, owner_user_id: 'other-owner' }
   await assert.rejects(run('sticker_catalog', 'foreign', {}), /not bound/)
-  await assert.rejects(run('message_send', 'foreign-image', { chat_id: chatId, sticker_id: id }), /not bound/)
+  await assert.rejects(run('message_send', 'foreign-image', { chat_id: chatId, sticker_name: 'Cat' }), /not bound/)
   delete fx.store.state.agents[agent.agentUserId]
   await assert.rejects(run('sticker_catalog', 'stale', {}), /not bound/)
   assert.equal(readOps.length, before)
@@ -221,7 +229,8 @@ test('phone Agent reuse consumes the authorized message RPC receipt, not files o
     if (name === 'sticker_reshare_as') {
       if (!allow) throw new Error('image is no longer shared')
       writes.push(args)
-      return [{ id: args.p_message_id, file_item_id: placedId }]
+      return [{ id: args.p_message_id, chat_id: chatId, file_item_id: placedId, content_type: 'attachment', is_sticker: true,
+        content: '[附件] reused.png (image/png)\n[Size] 42\n[Kind] image' }]
     }
     return rpc(schema, name, args)
   }
@@ -231,6 +240,9 @@ test('phone Agent reuse consumes the authorized message RPC receipt, not files o
   const delivered = async () => JSON.parse((await tool.execute('reshare-intent', args)).content[0].text)
   const first = await delivered()
   assert.equal(first.file, `gugu-file://${placedId}`)
+  assert.equal(first.is_sticker, true)
+  assert.equal(first.file_name, 'reused.png')
+  assert.equal(first.size_bytes, 42)
   assert.equal(writes[0].p_source_message_id, ref)
   assert.equal(writes[0].p_sender_user_id, agent.agentUserId)
   assert.equal(writes[0].p_chat_id, chatId)

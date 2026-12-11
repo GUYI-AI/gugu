@@ -85,7 +85,7 @@ Size and place them with your own CSS, as any element.
 
 ## Common mistakes
 
-- A wrong icon name draws nothing: `app_check` answers with a hint that names the close ones.
+- A wrong icon name draws nothing: the page reports a hint that names the close ones.
 - `<gugu-avatar user>` without `chat:read` in the manifest, or for someone not in this chat: a neutral figure. For the second, give `label="their name"`.
 - Listing the person's computers yourself: place `<gugu-device-picker>`. gugu draws the list and remembers the pick.
 - Writing "3 minutes ago" yourself: it goes stale. `<gugu-time>` stays current, in the reader's language.

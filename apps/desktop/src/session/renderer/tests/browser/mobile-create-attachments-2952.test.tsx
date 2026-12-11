@@ -201,6 +201,21 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   await until('starter text in the real composer', () => surface.querySelector('[contenteditable]')?.textContent === starter.textContent)
 })
 
+it.each([
+  [true, '该智能体的登录已失效，请重新登录。'],
+  [false, '该 harness 在该设备上尚未登录，请在电脑上登录后重试'],
+] as const)('says why the selected native model needs sign-in (expired=%s)', async (expired, message) => {
+  fixture.models.mockResolvedValue({
+    ...originalModels, harnessState: 'auth-required', harnessAuth: 'signed-out',
+    harnessAuthExpired: expired, selectedCredential: 'uncredentialed',
+  })
+  const surface = await mount('light')
+  const notice = () => surface.querySelector('[data-blocker="model_auth_required"]')?.textContent
+  await until('the host auth reading reaches the composer notice', () => !!notice())
+  expect(notice()).toBe(message)
+  expect(fixture.create).not.toHaveBeenCalled()
+})
+
 const voiceSurfaces = [
   { name: 'full page', theme: 'light', inGroup: false },
   { name: 'group sheet', theme: 'dark', inGroup: true },
@@ -471,13 +486,12 @@ it.each([false, true])('without a folder, sending asks for one; cancel keeps dra
   expect(editor?.textContent).toBe('保留这条草稿')
   expect(fixture.registerProject).not.toHaveBeenCalled()
   await submit()
-  await page.getByTestId('phone-task-browse-folder').click()
   // The folder exists in the host's normal picker but is not registered yet (actual host: folder_not_in_project).
   fixture.create.mockImplementationOnce(async (_device, input: SessionpageSessionCreateRequest) => {
     if (input.projectId !== 'registered-project') throw new Error('folder_not_in_project')
     return created
   })
-  await page.getByRole('button', { name: '使用此目录' }).click()
+  await page.getByRole('button', { name: '使用这个文件夹' }).click()
   await until('a request for the new session', () => fixture.create.mock.calls.length === 1)
   expect(fixture.create).toHaveBeenCalledExactlyOnceWith('attachment-device', expect.objectContaining({
     prompt: '保留这条草稿', projectId: 'registered-project', cwd: '/work/selected',
@@ -521,8 +535,7 @@ it('does not dispatch through a rejected group mount or consume the draft', asyn
   const editor = surface.querySelector<HTMLElement>('[contenteditable]')!
   await page.elementLocator(editor).fill('保留这条草稿')
   await page.elementLocator(surface.querySelector<HTMLElement>('[data-phone-send]')!).click()
-  await page.getByTestId('phone-task-browse-folder').click()
-  await page.getByRole('button', { name: '使用此目录' }).click()
+  await page.getByRole('button', { name: '使用这个文件夹' }).click()
   await expect.element(page.getByTestId('phone-task-folder-card').getByRole('alert')).toBeVisible()
   expect(editor.textContent).toBe('保留这条草稿')
   expect(fixture.create).not.toHaveBeenCalled()

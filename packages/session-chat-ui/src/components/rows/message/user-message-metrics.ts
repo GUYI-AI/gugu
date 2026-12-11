@@ -1,3 +1,5 @@
+import { CITATION_GAP } from '@session-chat/lib/message-citation';
+import { annotationBodyLayout } from './MessageAnnotations';
 import { conversationDestinationLayout } from './conversation-destination';
 import { proseLinesHeight } from '@session-chat/components/rows/markdown/html/layout';
 import type { MeasureCtx } from '@session-chat/core/define';
@@ -41,9 +43,10 @@ function userBubbleBody(item: ChatMessage, ctx: MeasureCtx, inner: number): { he
   if (item.sentMessages?.length) return { height: sentBodiesLayout(item.sentMessages, ctx, inner).height + replyMarkRoom([], ctx.replyMarkInBubble).extra };
   const parsed = item.streaming ? ctx.caches.parseBlocksStreaming(item.id, item.text) : ctx.caches.parseBlocks(item.id, item.text);
   const { blocks, extra } = replyMarkRoom(parsed, ctx.replyMarkInBubble);
-  if (parsed.length === 0) return item.streaming ? { height: ctx.theme.fonts.body.lineHeight + extra } : null;
+  const notes = item.annotations?.length ? annotationBodyLayout(item.annotations, ctx, inner).height : 0;
+  if (parsed.length === 0 && !notes) return item.streaming ? { height: ctx.theme.fonts.body.lineHeight + extra } : null;
   const stack = layoutBlockStack(blocks, { ...ctx, width: inner }, { isCollapsed: ctx.isCollapsed });
-  return { height: stack.height + extra };
+  return { height: notes + (notes && stack.height ? CITATION_GAP : 0) + stack.height + extra };
 }
 
 export function estimateUserMessage(item: ChatMessage, ctx: MeasureCtx, baseVars: MessageVars): number {
@@ -53,6 +56,7 @@ export function estimateUserMessage(item: ChatMessage, ctx: MeasureCtx, baseVars
   if (!item.guguDelivery && isMessageEditing(item.id, ctx)) {
     return attachments + messageEditorMetrics(ctx.editingMessage!.text, ctx).height;
   }
+  if (item.annotations?.length) return measureUserMessage(item, ctx, baseVars);
   if (!item.text.trim()) return attachments
     + (item.attachments?.length ? conversationDestinationLayout(item, ctx, userInnerWidth(available, vars))?.height ?? 0 : 0)
     + userMessageActionsHeight(vars, actionGap(ctx.theme.layout));

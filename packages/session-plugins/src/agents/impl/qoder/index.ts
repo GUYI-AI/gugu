@@ -195,6 +195,7 @@ export const provider = registerPluginBehavior(plugin, {
         autoApproveFlag: '--yolo',
         // `--reasoning-effort <level>` —— `qoder --help` 原文(2026-08-26 实测)。
         // 与 copilot 同理:不接这一格,档位就只是个装饰。
+        nativeModelFlags: ['--model', '-m'],
         effortFlag: '--reasoning-effort',
         initialPromptFlag: '',
         resumeFlag: '-r',

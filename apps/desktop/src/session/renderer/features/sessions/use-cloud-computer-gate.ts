@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { cloudComputerFailureKindOf } from '@gugu/core/cloud/cloudComputer';
 import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { getSessionManagerStore, type sessionViewKind } from '@renderer/features/sessions/stores/session-selectors';
@@ -23,10 +24,13 @@ export function useCloudComputerGate(projectId: string, sessionId: string, kind:
     if (kind === 'project-error') void getProjectManagerStore().mountProject(projectId).catch(() => {});
     else void getSessionManagerStore(projectId)?.provisionSession(sessionId).catch(() => {});
   }, [connection, kind, projectId, sessionId]);
-  if (!deviceId || (connection !== 'asleep' && connection !== 'waking' && connection !== 'wake-failed')) return null;
-  return {
-    deviceId,
-    label: remoteHostsStore.device(deviceId)?.label ?? deviceId,
-    failure: connection === 'wake-failed' ? remoteHostsStore.wakeFailure(deviceId) : null,
-  };
+  if (!deviceId) return null;
+  const device = remoteHostsStore.device(deviceId);
+  const failure = remoteHostsStore.wakeFailure(deviceId);
+  // The directory drops cloud presence for a refused wake. Keep this actual cause instead of saying the user's cloud computer is offline.
+  if (connection === 'offline' && device?.cloudComputerHost && failure && cloudComputerFailureKindOf(failure) === 'credits_exhausted') {
+    return { deviceId, label: device.label, failure };
+  }
+  if (connection !== 'asleep' && connection !== 'waking' && connection !== 'wake-failed') return null;
+  return { deviceId, label: device?.label ?? deviceId, failure: connection === 'wake-failed' ? failure : null };
 }

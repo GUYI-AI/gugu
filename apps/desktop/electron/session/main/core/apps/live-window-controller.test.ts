@@ -10,13 +10,13 @@ vi.mock('./live-window-sources', () => ({
 }));
 vi.mock('./projection-remote-admit', () => ({ admitRemoteProjection: vi.fn() }));
 vi.mock('./session-app-page-host', () => ({
-  appSessionAppPages: { describeSession: vi.fn() },
+  sessionTaskPage: vi.fn(),
   sessionAppPageForScreen: vi.fn(),
 }));
 
 import { nativeSessionScreen } from '../session-extension-services';
 import { liveWindowController } from './live-window-controller';
-import { appSessionAppPages } from './session-app-page-host';
+import { sessionTaskPage } from './session-app-page-host';
 
 it('does not connect a task page if its lease ends while loading the connector', async () => {
   const lease = new AbortController();
@@ -28,7 +28,7 @@ it('does not connect a task page if its lease ends while loading the connector',
     started.resolve();
     return loaded.promise;
   });
-  vi.mocked(appSessionAppPages.describeSession).mockReturnValue([{ id: 'page', sessionId: 'task', title: 'Page', signal: lease.signal }]);
+  vi.mocked(sessionTaskPage).mockReturnValue({ id: 'page', signal: lease.signal });
 
   const watch = liveWindowController.watchLiveWindow({ watchId: 'task-page', sessionId: 'task', sourceId: 'page' });
   await started.promise;

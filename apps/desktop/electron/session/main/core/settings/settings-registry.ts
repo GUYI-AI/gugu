@@ -50,6 +50,7 @@ const SETTINGS_DEFAULTS = {
   // 新建会话框的记忆:出厂什么都没记(app-settings.ts 的 `newSessionMemorySchema`)。
   dataImport: { owners: {} },
   newSessionMemory: { lastPicked: null, lastStarted: null, sessionView: DEFAULT_SESSION_VIEW },
+  agentInstalls: { wanted: [] },
   keyboard: {},
   openIn: {
     // @@@factory-default-open-in — 出厂默认打开方式 = 系统文件管理器(owner 2026-09-05 拍,#5038)。

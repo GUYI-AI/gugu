@@ -1,0 +1,54 @@
+.gg-fluent-emoji {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.15em;
+  block-size: 1.15em;
+  flex: none;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.gg-fluent-emoji[data-fluent-size="large"] {
+  font-size: 3rem;
+}
+
+.gg-fluent-emoji > [data-fluent-unicode],
+.gg-fluent-emoji > .gg-fluent-emoji-image {
+  grid-area: 1 / 1;
+}
+
+.gg-fluent-emoji-image { user-select: none; }
+.gg-fluent-emoji-image[data-ready] ~ [data-fluent-unicode] { opacity: 0; }
+
+.gg-fluent-emoji > .gg-fluent-emoji-image {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.gg-fluent-emoji-image:not([data-ready]),
+.gg-fluent-emoji-image[data-fluent-playing][data-ready] + [data-fluent-still] {
+  visibility: hidden;
+}
+
+/* The native text keeps its own advance, line height, wrapping and selectable position. */
+.gg-fluent-emoji-inline {
+  position: relative;
+}
+
+.gg-fluent-emoji-inline > .gg-fluent-emoji-image {
+  position: absolute;
+  width: 1em;
+  height: 1em;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  object-fit: contain;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .gg-fluent-emoji-image { display: none; }
+  .gg-fluent-emoji-image[data-ready] ~ [data-fluent-unicode] { opacity: 1; }
+}

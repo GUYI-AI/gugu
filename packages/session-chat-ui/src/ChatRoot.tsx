@@ -1,6 +1,5 @@
 /** @jsxImportSource solid-js */
 import type { CommittedGroups } from './state/committed-groups';
-import { isDoubleColumnLayout } from './core/layout/preset';
 import { retainedActivityRows, trailingActivity } from './state/agent-activity';
 import { activityLanes, joinedActivityLanes, type ActivityLane } from './state/activity-lanes';
 import { latestViewerInput, resetActivityOnInput } from './state/activity-boundary';
@@ -618,8 +617,8 @@ export function ChatRoot(props: ChatRootProps) {
   });
   const committedGroups = createMemo(() => displayTurnGroups(projectedCommitted(), {
     active: false, settled: true, latestTurnId: committedLatestTurnId(),
-    agentConversation: props.context.theme.layout?.agentConversation, foldTurnProcess: isDoubleColumnLayout(props.context.theme.layout),
-  }, undefined, planCache()));
+    agentConversation: props.context.theme.layout?.agentConversation,
+  }, planCache()));
 
   function indexCommittedUnits(units: CommittedBuild['units'], index: Map<string, number>, base = 0): void {
     units.forEach((unit, offset) => {

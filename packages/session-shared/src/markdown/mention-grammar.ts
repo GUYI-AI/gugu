@@ -204,3 +204,20 @@ export function stringifyMention(m: {
   }
   return `@${m.target ?? m.label}`;
 }
+
+// CJK sentence punctuation ends a bare URL: GFM autolinks would otherwise swallow `。` / `，` into the link.
+export const CJK_URL_STOPS = new Set('。．，、？！：；（）【】「」『』〈〉《》');
+/**
+ * Any gugu scheme as written in text — gugu-file / gugu-chat / gugu-widget, and a build's own (`gugu://session/<id>`, …).
+ * Which of them is a link is parseGuguLink's call alone; no list of kinds is kept here.
+ */
+export const GUGU_SCHEME = String.raw`gugu(?:-[a-z0-9-]+)?:\/\/`;
+/** gugu's own links as an agent writes them bare. */
+export const GUGU_LINK_IN_TEXT = new RegExp(String.raw`${GUGU_SCHEME}[^\s()[\]<>"'\x60]+`, 'gi');
+
+/** The raw URL's end according to the sent-message grammar; the suffix stays prose. */
+export function trimBareGuguLink(text: string): string {
+  const chars = [...text];
+  const stop = chars.findIndex((ch) => CJK_URL_STOPS.has(ch));
+  return (stop < 0 ? text : chars.slice(0, stop).join('')).replace(/[.,:;!?]+$/, '');
+}

@@ -747,18 +747,12 @@ export function codexProjectTrustArgs(cwd: string): string[] {
  * #7191 Codex 自带的两个浏览器插件(`browser` = 它桌面版的应用内浏览器,`chrome` = 人的 Chrome)。它们的 skill 写着
  * 「浏览器活之前必读、先于 standalone Playwright」,于是带着咕咕浏览器的会话里 agent 会先去走它们 —— 咕咕里没有那个
  * 应用内浏览器,它的 `getForUrl` 落到人的 Chrome 扩展上(10-15 实撞:10 次里 1 次连上了人的 Chrome、1 次在路上)。
- * 咕咕的浏览器是 Browser Use App(`bundle.browserUse`,宿主按这台机器装没装它给;它的工具可能经 catalog 来,
- * ❌ 按 server 名认)。server 在 App 暂不可用时也明确禁用自带浏览器(`disableNativeBrowser`)。
- * 两种情况只作用于这条会话:进程级 `-c`,❌ 改人的 `~/.codex/config.toml`。
+ * 咕咕会话里的网页由咕咕的 `js` 工具操作,所以每条会话都关掉它们;只作用于这条会话:进程级 `-c`,❌ 改人的 `~/.codex/config.toml`。
  * 键名不加引号:codex 的 `-c` 按 `.` 切路径,`plugins."browser@openai-bundled"` 会把引号当成名字的一部分、静默不生效
  * (codex 0.160 `codex plugin list -c …` 实测:加引号仍 enabled,不加 disabled)。
  */
 const CODEX_OWN_BROWSER_PLUGINS = ['browser@openai-bundled', 'chrome@openai-bundled'] as const;
-
-function ownBrowserPluginArgs(bundle: SessionCapabilityBundle): string[] {
-  if (!bundle.browserUse && !bundle.disableNativeBrowser) return [];
-  return CODEX_OWN_BROWSER_PLUGINS.flatMap((plugin) => ['-c', `plugins.${plugin}.enabled=false`]);
-}
+const OWN_BROWSER_PLUGIN_ARGS = CODEX_OWN_BROWSER_PLUGINS.flatMap((plugin) => ['-c', `plugins.${plugin}.enabled=false`]);
 
 /**
  * The `env` table a codex stdio server gets. codex does not expand `${VAR}` there (it is a static
@@ -1062,7 +1056,7 @@ export function materializeCodexSessionBundle(
     argsAppend: [
       ...(ctx.surface === 'app-server' ? codexProjectTrustArgs(ctx.cwd) : []),
       ...modelArgs(ctx.surface, bundle, env),
-      ...ownBrowserPluginArgs(bundle),
+      ...OWN_BROWSER_PLUGIN_ARGS,
     ],
     env,
     // ACP 面按**名字**声明哪些 server 上 ACP 的 `session/new`;凭据的值不进 materialization,
