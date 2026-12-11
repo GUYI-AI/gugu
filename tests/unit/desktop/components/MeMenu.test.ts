@@ -99,7 +99,7 @@ describe('the independent team destination', () => {
       expect([...document.querySelectorAll('.gg-me-row')].some(row => row.textContent === '团队')).toBe(false)
     } finally { harness.cleanup() }
   })
-  it('opens Members from Team and My usage from View usage, not the removed Settings team page', async () => {
+  it('opens the organization chart from Team and My usage from View usage, not the removed Settings team page', async () => {
     teamMenu.current = { label: '团队积分', balance: '1,236', note: null }
     const events: unknown[] = [], settings = vi.fn(), onTeam = (event: Event) => events.push((event as CustomEvent).detail)
     window.addEventListener('gugu:open-team', onTeam)
@@ -114,7 +114,7 @@ describe('the independent team destination', () => {
       await clickElement(teamRow)
       await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
       await clickElement(byTestId('sidebar-usage')!)
-      expect(events).toEqual([{ section: 'members' }, { section: 'usage' }])
+      expect(events).toEqual([{ section: 'organization' }, { section: 'usage' }])
       expect(settings).not.toHaveBeenCalled()
     } finally {
       harness.cleanup(); window.removeEventListener('gugu:open-team', onTeam); window.removeEventListener(UI_EVENTS.openSettings, settings)

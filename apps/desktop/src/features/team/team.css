@@ -419,13 +419,13 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; border-top: 1px solid var(--border-color);
   background: radial-gradient(circle, var(--team-dot) 1px, transparent 1.2px) 0 0 / 20px 20px var(--bg); }
 .gg-team-canvas[data-moving] { cursor: grabbing; }
-.gg-team-canvas-world { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; transform-origin: 0 0; transition: transform .3s var(--ease); }
+.gg-team-canvas-world { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; transform-origin: 0 0; transition: transform var(--dur-slow) var(--ease); }
 .gg-team-canvas-world[data-moving] { transition: none; }
 .gg-team-canvas-wires { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-.gg-team-canvas-wires path { fill: none; stroke: var(--border-strong); stroke-width: 1.2; transition: d .3s var(--ease), stroke .2s; }
+.gg-team-canvas-wires path { fill: none; stroke: var(--border-strong); stroke-width: 1.2; transition: d var(--dur-slow) var(--ease), stroke var(--dur-med); }
 .gg-team-canvas-wires path[data-hot] { stroke: var(--fg); stroke-width: 1.6; }
 .gg-team-card { position: absolute; display: flex; width: 192px; height: 61px; padding: 8px 11px; border: 1px solid var(--border-color); border-radius: 12px; background: var(--card); color: var(--fg);
-  cursor: pointer; transition: transform .3s var(--ease), border-color .2s, box-shadow .2s; }
+  cursor: pointer; transition: transform var(--dur-slow) var(--ease), border-color var(--dur-med), box-shadow var(--dur-med); }
 .gg-team-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-lift); }
 .gg-team-card:is([data-selected], [data-drop]) { border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg); }
 .gg-team-card[data-dragging] { opacity: .35; }
@@ -500,7 +500,7 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-organization-row[data-depth="8"] { --row-depth: 8; }
 .gg-team-organization-row[data-depth="9"] { --row-depth: 9; }
 .gg-team-organization-row > button:first-child { display: flex; flex: 1; min-width: 0; height: auto; min-height: 48px; justify-content: flex-start; gap: 8px; padding: 4px; text-align: start; }
-.gg-team-organization-row > button[aria-expanded] > svg { flex: none; color: var(--team-secondary); transition: transform .2s; }
+.gg-team-organization-row > button[aria-expanded] > svg { flex: none; color: var(--team-secondary); transition: transform var(--dur-fast); }
 .gg-team-organization-row > button[aria-expanded=true] > svg { transform: rotate(90deg); }
 .gg-team-organization-row > button[aria-expanded] > span { display: grid; flex: 1; min-width: 0; }
 .gg-team-organization-row .gg-team-agent-meter { width: 72px; flex: none; }
