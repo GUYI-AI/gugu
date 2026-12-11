@@ -38,7 +38,7 @@ export const SKY_WORD = { desktop: { line: 38, width: 150 }, phone: { line: 31, 
 
 /** The whole team: one direction per department, from the middle outwards its departments, theirs, and a ring of dots for the people. */
 export function skyOverview(branches: SkyBranch[], { width, height, phone }: SkySize): { stars: SkyStar[]; sectors: SkySector[]; center: { x: number; y: number; r: number } } {
-  const x = width / 2, y = height / 2 + 4, scale = phone ? Math.min(width / 2 - 88, height / 2 - 74) : Math.min(width / 2 - 196, height / 2 - 70), r = Math.max(phone ? 60 : 110, scale)
+  const x = width / 2, y = height / 2 + 4, scale = phone ? Math.min(width / 2 - 100, height / 2 - 74) : Math.min(width / 2 - 196, height / 2 - 70), r = Math.max(phone ? 60 : 110, scale)
   const at = (angle: number, distance: number) => ({ x: x + Math.cos(angle) * distance * r, y: y + Math.sin(angle) * distance * r })
   const weight = (people: number) => Math.sqrt(people) + .6, gap = 1.6
   const turn = Math.PI * 2 / Math.max(1, branches.reduce((sum, branch) => sum + weight(branch.counts.member_count) + gap, 0))
@@ -122,7 +122,7 @@ export function skyDepartment(branch: SkyBranch, { width, height, phone }: SkySi
   people: ReadonlyMap<string, DirectPeople>, agents: ReadonlyMap<string, { rows: AgentPreview[]; total: number }>): SkyDepartment {
   const total = direct?.total ?? branch.direct, { departments, room } = skyRows(branch, total), seats = direct?.rows.slice(0, Math.min(room, DEPARTMENT_CARDS)) ?? []
   const left = phone ? 64 : Math.max(96, width * .1), column = left + (width - left) * (phone ? .38 : .33), far = phone ? column + 62 : Math.min(column + (width - column) * .46, width - 180)
-  const top = phone ? 12 : 26, bottom = height - (phone ? 62 : 48), middle = (top + bottom) / 2
+  const top = phone ? 12 : 26, bottom = height - (phone ? 104 : 48), middle = (top + bottom) / 2
   const focus: SkyStar = { key: branch.key, x: left, y: middle, r: radius(branch.counts.agents.agent_count, 22), glow: glow(branch.counts.agents.agent_count), from: null, tone: 'star' }
   const rows: ({ kind: 'department'; branch: SkyBranch } | { kind: 'person'; seat: ActiveSeat })[] =
     [...departments.map(child => ({ kind: 'department' as const, branch: child })), ...seats.map(seat => ({ kind: 'person' as const, seat }))]

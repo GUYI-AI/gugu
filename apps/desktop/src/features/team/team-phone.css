@@ -65,7 +65,7 @@
 .gg-team-phone-head > i { position: absolute; top: 14px; inset-inline-start: calc(50% - 18px); width: 36px; height: 5px; border-radius: 3px; background: var(--border-strong); }
 .gg-team-phone-head .gg-team-head-mark { flex-basis: 32px; height: 32px; border-radius: 9px; font-size: var(--phone-text); }
 .gg-team-phone-head > span:not(.gg-team-head-mark) { display: grid; flex: 1; min-width: 0; }
-.gg-team-phone-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--phone-text); line-height: 20px; font-weight: var(--font-weight-semibold); }
+.gg-team-phone-head strong { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--phone-text); line-height: 20px; font-weight: var(--font-weight-semibold); }
 .gg-team-phone-head small { color: var(--team-secondary); font-size: var(--font-caption); line-height: 22px; }
 .gg-team-phone-head > svg { flex: none; color: var(--team-secondary); }
 .gg-sheet-content[data-sheet-mobile=true]:has(> .gg-team-phone-pages) { border-radius: 18px 18px 0 0 !important; border-top: 0; }
