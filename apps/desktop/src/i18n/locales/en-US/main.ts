@@ -663,7 +663,8 @@ export default {
       "installed": "Installed",
       "update": "Update",
       "installing": "Installing",
-      "failed": "Failed"
+      "failed": "Failed",
+      "unconfirmed": "Result unconfirmed"
     },
     "agents": "Agents",
     "apps": "Apps",

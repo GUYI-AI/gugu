@@ -65,6 +65,7 @@ import { resolveVendorLoginGate } from './vendor-login-prompt';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
 import { promptSlashItems } from '@renderer/features/library/prompts/prompt-slash-items';
 import { catalogCommandItems, filterSlashCommands } from '@renderer/features/sessions/acp/slash-command-matching';
+import { useSlashCommandReadNotice } from '@renderer/features/sessions/acp/slash-command-read-notice';
 import { AgentIcon } from '@renderer/lib/components/agent-icon';
 import {
   agentGroupLabel,
@@ -2405,14 +2406,16 @@ export function InitialSessionField({
 
   // gugu-dev#1644: the selected harness's own commands (its probed catalog, the same list a running session of it reports),
   // ahead of the prompts as in a session. The new agent takes them from its first message on.
+  const noticeReadFailure = useSlashCommandReadNotice();
   const querySlashItems = useCallback(
-    async (query: string): Promise<CommandItem[]> => {
+    async (query: string, requery = false): Promise<CommandItem[]> => {
       const normalized = query.trim().toLowerCase();
+      noticeReadFailure(harnessCatalogState, normalized, requery);
       const commands = filterSlashCommands(catalogCommandItems(harnessCatalogState), normalized)
         .map((command) => ({ ...command, section: translate('chat.commands') }));
       return [...commands, ...promptSlashItems(promptLibrary, overrides, translate('chat.prompts'), normalized)];
     },
-    [harnessCatalogState, promptLibrary, overrides, translate]
+    [harnessCatalogState, promptLibrary, overrides, translate, noticeReadFailure]
   );
 
   const permissionModeOptions = composerPermissionModeOptions({

@@ -645,7 +645,8 @@ export default {
       "installed": "已装",
       "update": "可更新",
       "installing": "安装中",
-      "failed": "失败"
+      "failed": "失败",
+      "unconfirmed": "结果未确认"
     },
     "agents": "智能体",
     "apps": "应用",

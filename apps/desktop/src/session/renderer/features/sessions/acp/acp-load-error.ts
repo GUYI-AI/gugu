@@ -138,31 +138,9 @@ export function toLoadError(error: unknown, machine: string | null = null): AcpL
       ...(typeof upgrade.unsupportedHintKey === 'string' ? { unsupportedHintKey: upgrade.unsupportedHintKey } : {}),
     };
   }
-  if (
-    error instanceof AcpStartError
-    && error.errorType === 'spawn_failed'
-    && cause
-    && typeof cause === 'object'
-    && (
-      (cause as { name?: unknown }).name === 'HarnessUpdatingError'
-      // `name` does not survive the runtime re-wrap on the way here, so the minted message is
-      // the arm that actually fires. It must stay in step with HarnessUpdatingError's prefix.
-      || /\bis updating:/i.test((cause as { message?: unknown }).message as string ?? '')
-    )
-  ) {
-    return { kind: 'harness_updating', message };
-  }
-  if (
-    error instanceof AcpStartError
-    && error.errorType === 'spawn_failed'
-    && cause
-    && typeof cause === 'object'
-    && (
-      (cause as { name?: unknown }).name === 'HarnessNotInstalledError'
-      || /\bnot installed:/i.test((cause as { message?: unknown }).message as string ?? '')
-    )
-  ) {
-    return { kind: 'harness_not_installed', message };
+  if (error instanceof AcpStartError && error.errorType === 'spawn_failed' && cause && typeof cause === 'object' && 'code' in cause) {
+    if (cause.code === 'harness-updating') return { kind: 'harness_updating', message };
+    if (cause.code === 'harness-not-installed') return { kind: 'harness_not_installed', message };
   }
   return {
     kind: 'generic', message,

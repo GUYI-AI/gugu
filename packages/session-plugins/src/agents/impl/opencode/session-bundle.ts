@@ -330,7 +330,8 @@ function permissionConfig(autonomy: SessionCapabilityBundle['autonomy']): Record
   // document's `permission` rules control per-tool approval.
   // `OPENCODE_PERMISSION_MODES.plan` is a native session mode (`agent: 'plan'`), not a
   // permission-rule alias. The session-create patch below is the only place that selects it.
-  if (autonomy.permissionMode === 'plan') return {};
+  // That agent refuses its edit tools only, so plan takes the same `permission` rules as edit: without them it ran
+  // any shell command unasked, `rm -rf` included (1.19.6 and 2.4.3).
   const config = openCodeFamilyPermissionConfig(OPENCODE_FAMILY_PERMISSION_SPEC, autonomy);
   if (autonomy.permissionMode === 'read-only') {
     // This branch is currently unreachable from the product because `OPENCODE_PERMISSION_MODES`

@@ -9,6 +9,7 @@ import { compareCreditAmounts } from '@gugu/core/billing/creditAmount';
 import { creditRatio } from '@/lib/billing/creditGeometry';
 import { platform } from '@/platform';
 import { billingLinksAvailable, GUGU_BILLING_URL, GUGU_TOPUP_URL } from '@/lib/appLinks';
+import { openDashboard } from '@/lib/session/openDashboard';
 import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages';
 import { Button } from '@/components/ui/Button';
 import type { ReactNode } from 'react';
@@ -104,7 +105,7 @@ export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
           title={<>{translate('subscriptions.gugu.name')}{badge && <span className="subscription-plan-badge">{badge}</span>}</>}
           description={<>{identity} · {translate('subscriptions.gugu.shared')}</>}
           control={billingLinksAvailable() ? (
-            <Button variant="secondary" size="sm" nativeButton={false} render={<a href={GUGU_BILLING_URL} target="_blank" rel="noreferrer" />}>
+            <Button variant="secondary" size="sm" nativeButton={false} render={<a href={GUGU_BILLING_URL} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); openDashboard(); }} />}>
               {translate('subscriptions.gugu.manage')}<ArrowUpRight className="ml-1 size-3" />
             </Button>
           ) : undefined}
@@ -119,7 +120,7 @@ export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
           control={<span className="subscription-figure" data-testid="subscription-wallet-credits">{amount(power && formatCredits(power.walletCredits))}</span>} />
         {(billingLinksAvailable() || actions) && <SettingsRow
           control={<>{actions}{billingLinksAvailable() && <Button variant="secondary" size="sm" nativeButton={false}
-            render={<a href={GUGU_TOPUP_URL} target="_blank" rel="noreferrer" />} data-testid="membership-open-web">
+            render={<a href={GUGU_TOPUP_URL} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); openDashboard('topup'); }} />} data-testid="membership-open-web">
             {t('usage.na.openWebBilling')}<ArrowUpRight className="ml-1 size-3" />
           </Button>}</>} />}
       </SettingsGroup>

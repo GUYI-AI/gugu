@@ -158,12 +158,13 @@ async function applyClaudeReviewContext(
 async function resolveCli(providerId: string): Promise<AgentRunContext['cli']> {
   // 动态 import:与 harness-model-catalog-wiring 同一个理由 —— 解析器那条链会在加载时读库。
   const { resolveLocalAgentCli } = await import('@main/core/acp/transport/local-agent-cli');
-  const { HarnessNotInstalledError } = await import('@main/core/sessions/impl/resolve-agent-executable');
+  const { HarnessNotInstalledError, HarnessUpdatingError } = await import('@main/core/sessions/impl/resolve-agent-executable');
   try {
     return { kind: 'resolved', path: await resolveLocalAgentCli(providerId) };
   } catch (error) {
-    return { kind: 'unresolved', message: error instanceof Error ? error.message : String(error),
-      ...(error instanceof HarnessNotInstalledError ? { missing: true as const } : {}) };
+    const code = error instanceof HarnessNotInstalledError ? 'harness-not-installed'
+      : error instanceof HarnessUpdatingError ? 'harness-updating' : undefined;
+    return { kind: 'unresolved', message: error instanceof Error ? error.message : String(error), ...(code ? { code } : {}) };
   }
 }
 
