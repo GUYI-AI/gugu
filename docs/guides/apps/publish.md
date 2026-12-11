@@ -57,6 +57,7 @@ Your own bundle and any host you did not name are told apart by the sandbox: loc
 - `agents:control:all`: any agent on this computer
 - `agents:control:all-machines`: on all their computers
 - `agents:tools`: your programs and skills, given to the agents on this computer. Declared exactly when you contribute either
+- `scripts:run:all-machines`: running scripts the person approved, on this computer and machines they reach over SSH
 - `prompts`: the person's own prompts, read and changed
 - `notifications`: banners
 <!-- /table -->

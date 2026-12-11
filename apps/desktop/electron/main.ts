@@ -240,13 +240,15 @@ import './device-rpc-requester' // load order only: used by ./cross-machine-host
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import './cross-machine-sessions' // load order only: used by ./cross-machine-host
 import type { CrossMachineSessions } from './cross-machine-sessions'
-import { linkReachesDevice, sharedCrossMachineSessions, sharedDeviceActionCaller } from './cross-machine-host'
+import { linkReachesDevice, sharedCrossMachineSessions, sharedDeviceActionCaller, sshTargetOfDevice } from './cross-machine-host'
 import './activity-summary-query' // load order only: used by ./local-session-actions
 import {
   createSshMachineStore,
   defaultSshMachinesFile,
   findSshMachine,
+  sshTargetOf,
 } from './server/ssh-machines'
+import { setScriptDeviceTarget } from './server/run-script'
 import { createDeviceHeartbeatHost } from './device-heartbeat-host'
 import { createRuntimeBeforeQuitHandler, type ShutdownPhaseEvent } from './runtime-quit'
 import { holdSessionStartsForDesktopQuit, runDesktopOwnedShutdown } from './desktop-owned-shutdown'
@@ -1021,6 +1023,8 @@ function deviceActionCaller(): DeviceActionCaller {
   })
 }
 
+
+setScriptDeviceTarget((deviceId) => sshTargetOfDevice(deviceId, { requireAuth, findSshMachine, sshTargetOf, sshMachineStore: () => sshMachineStore, state }))
 
 function linkReaches(deviceId: string): Promise<boolean> {
   return linkReachesDevice(deviceId, {

@@ -5,6 +5,7 @@ import { sameWidgetIdentity, widgetContext } from '@shared/extensions/widget-con
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { clipboard, ipcMain, shell, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { appIdForSession } from '../app-pages/partitions';
@@ -23,7 +24,10 @@ import { appProgramNotifiedChannel } from '@shared/extensions/marketEvents';
 import { knownSessionMachine, type SessionMachine } from './app-programs-elsewhere';
 import {
   bridgeFailure,
+  type AppScript,
   type ChooseDeviceArgs,
+  SCRIPT_MAX_CHARS,
+  SCRIPTS_PER_ASK,
   EXTENSION_API_VERSION,
   pageArgument,
   EXTENSION_BRIDGE_CHANNEL,
@@ -50,7 +54,7 @@ import {
   callRefusal,
   type CallRefusalCaller,
 } from '@shared/extensions/bridge-protocol';
-import { APP_CHOOSE_DEVICE_METHOD, APP_FOLDER_TERMINAL_OFFER_METHOD, type AppChooseDeviceAsk, type AppHostActionResult } from '@shared/extensions/host-actions';
+import { APP_APPROVE_SCRIPTS_METHOD, APP_CHOOSE_DEVICE_METHOD, APP_FOLDER_TERMINAL_OFFER_METHOD, type AppApproveScriptsAsk, type AppChooseDeviceAsk, type AppHostActionResult } from '@shared/extensions/host-actions';
 import { requireHost } from '../app-pages/bridge-host';
 import { appContextMenuOf } from '@shared/extensions/app-context-menu';
 import { APP_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
@@ -1112,6 +1116,8 @@ function personOperator(): ExtensionContextOperator {
   return guguNumber === undefined ? { kind: 'person' } : { kind: 'person', guguNumber };
 }
 
+const scriptDigest = (script: string) => createHash('sha256').update(script).digest('hex');
+
 /** API 81 The computer picked in each App's `<gugu-device-picker>`, as the window reports it; none: this computer. */
 let pickedDevices: Readonly<Record<string, ExtensionDevice>> = {};
 export function setPickedDevices(next: Readonly<Record<string, ExtensionDevice>>): void {
@@ -1735,6 +1741,29 @@ const pageDispatchHandlers = {
     const { invokeInEmbedder } = await import('./app-bridge-relay');
     await invokeInEmbedder(page.embedderId, APP_CHOOSE_DEVICE_METHOD, ask);
     return undefined;
+  },
+  /** API 82 The person's yes in the shell's sheet, which shows each script's text, is all that makes a script runnable. */
+  async approveScripts(caller, args) {
+    const page = thePage(caller);
+    if (page.operator.kind === 'agent') throw Object.assign(new Error('Scripts are approved only on a page the person works'), { code: 'unavailable' });
+    const scripts = Array.isArray(args.scripts) ? args.scripts as AppScript[] : [];
+    if (!scripts.length || scripts.length > SCRIPTS_PER_ASK || !scripts.every((one) => typeof one?.name === 'string' && one.name.trim() && typeof one.script === 'string' && one.script.trim() && one.script.length <= SCRIPT_MAX_CHARS)) {
+      throw Object.assign(new Error(`approveScripts takes 1 to ${SCRIPTS_PER_ASK} of { name, script }, each script at most ${SCRIPT_MAX_CHARS} characters`), { code: 'invalid' });
+    }
+    const ask: AppApproveScriptsAsk = { extensionId: caller.extensionId, scripts: scripts.map(({ name, script }) => ({ name, script })) };
+    const { invokeInEmbedder } = await import('./app-bridge-relay');
+    const approved = await invokeInEmbedder(page.embedderId, APP_APPROVE_SCRIPTS_METHOD, ask) === true;
+    if (approved) appsService().approveScripts(caller.extensionId, ask.scripts.map(({ script }) => scriptDigest(script)));
+    return { approved };
+  },
+  /** API 82 Only a text they approved, to the character. Where it runs is theirs to pick (`on`), never the script's to say. */
+  async runScript(caller, args) {
+    const { script, on } = args;
+    if (typeof script !== 'string' || !appsService().approvedScripts(caller.extensionId).includes(scriptDigest(script))) {
+      throw Object.assign(new Error('Not approved: the person has not let this App run this script (gugu.approveScripts)'), { code: 'denied' });
+    }
+    if (on !== undefined && typeof on !== 'string') throw Object.assign(new Error('runScript: on is "device:<id>" or "ssh:<name>"'), { code: 'invalid' });
+    return await (await remoteMachines())().runScript(on ?? null, script);
   },
   async clipboardWriteText(_caller, args) {
     // The gesture was judged at the door (`callRefusal`, on what the preload read).

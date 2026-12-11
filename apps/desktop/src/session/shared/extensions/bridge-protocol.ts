@@ -226,7 +226,9 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // 80 (folder-terminals): `files.terminalOffer` / `files.openTerminal({ workspace })` for a group folder.
 // 81 (app-device-picker): `<gugu-device-picker>`, placed anywhere in a page, opens the host's own list of the person's computers.
 // The page is told only the one they picked, as `context.device` (absent: this computer). An older host leaves the element empty.
-export const EXTENSION_API_VERSION = 81;
+// 82 (run-script.ts): `gugu.approveScripts` and `gugu.runScript`, with `scripts:run:all-machines`. The person lets a script
+// run by its exact text; it is fed to `bash -s` here or, with `on`, over the SSH path to another machine.
+export const EXTENSION_API_VERSION = 82;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -362,6 +364,11 @@ export interface ExtensionDevice {
   name: string;
   online: boolean;
 }
+
+/** API 82 A script as `gugu.approveScripts` shows it (at most `SCRIPTS_PER_ASK`, each `SCRIPT_MAX_CHARS`), and how `gugu.runScript` ended. */
+export interface AppScript { name: string; script: string }
+export interface AppScriptRun { code: number | null; stdout: string; stderr: string; ended: 'exit' | 'timeout' | 'too-much-output' }
+export const SCRIPT_TIMEOUT_MS = 20_000, SCRIPT_OUTPUT_MAX = 4 * 1024 * 1024, SCRIPT_MAX_CHARS = 64 * 1024, SCRIPTS_PER_ASK = 16;
 
 /** `<gugu-device-picker>`'s box in the page's CSS px, and the page's width, for the host to open its list there. */
 export interface ChooseDeviceArgs { x: number; y: number; width: number; height: number; viewport: number }
@@ -1105,6 +1112,10 @@ export const BRIDGE_VERBS = {
    * The program still runs only while `agents:tools` is granted.
    */
   callProgram: { needs: null, machine: true },
+  /** The person lets the App run these scripts, in the host's sheet with each one's text. Nothing else makes a script runnable. */
+  approveScripts: { needs: 'scripts:run:all-machines', gesture: true, only: 'page' },
+  /** One script they approved, to the character, on this computer or a machine they reach over SSH. */
+  runScript: { needs: 'scripts:run:all-machines', only: 'page' },
   /** Post a system banner under this extension's name. */
   notify: { needs: 'notifications', toAgent: { answer: { shown: true } } },
   /**

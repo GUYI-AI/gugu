@@ -13,7 +13,9 @@ import { readSessionpageOpenTarget } from './sessionpage/sessionpage-agent-mappi
 import type { LocalSessionPeer } from './sessionpage/emdash-agent-registry'
 import type { DeviceActionsRuntime } from './device-actions/runtime'
 import type { registerSshLinkIpc } from './server/ssh-link-ipc'
-import type { findSshMachine, SshMachineStore } from './server/ssh-machines'
+import type { findSshMachine, SshMachineStore, sshTargetOf } from './server/ssh-machines'
+import type { SshTarget } from './server/ssh-install/logic'
+import { runAppScript } from './server/run-script'
 import type { TunnelMachines } from './server/tunnel-machines'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
@@ -22,16 +24,24 @@ type DeviceRpcRequester = ReturnType<typeof createDeviceRpcRequester>
 const cloudComputerError = (error: unknown): string =>
   String((error as { message?: unknown } | null | undefined)?.message ?? error)
 
-/** Direct-link routing follows the account's mappings even when the link is temporarily down. */
-export async function linkReachesDevice(deviceId: string, deps: {
+interface SshPathDeps {
   requireAuth: () => Promise<RuntimeAuth>
   sshMachineStore: () => SshMachineStore | null
   state: Readonly<{ tunnelMachines: TunnelMachines | null }>
   findSshMachine: typeof findSshMachine
-}): Promise<boolean> {
+}
+
+/** How this computer reaches a device over SSH: the account's mapping, even while that link is down, or its open tunnel. */
+async function sshPath(deviceId: string, deps: SshPathDeps) {
   const store = deps.sshMachineStore()
-  return !!(store && deps.findSshMachine(store.list(), deviceId, (await deps.requireAuth()).userId))
-    || !!deps.state.tunnelMachines?.linkMachine(deviceId)
+  return (store && deps.findSshMachine(store.list(), deviceId, (await deps.requireAuth()).userId))
+    || deps.state.tunnelMachines?.linkMachine(deviceId) || null
+}
+export const linkReachesDevice = async (deviceId: string, deps: SshPathDeps): Promise<boolean> => !!(await sshPath(deviceId, deps))
+/** That path as an SSH target (API 82 `gugu.runScript`); null: this computer has none to it. */
+export async function sshTargetOfDevice(deviceId: string, deps: SshPathDeps & { sshTargetOf: typeof sshTargetOf }): Promise<SshTarget | null> {
+  const path = await sshPath(deviceId, deps)
+  return !path ? null : 'target' in path ? path.target : deps.sshTargetOf(path)
 }
 
 export interface DeviceActionCallerDeps {
@@ -224,6 +234,7 @@ export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps
     archive: (deviceId, sessionId, removeSocialIdentity) => crossMachine().archiveOn(deviceId, sessionId, removeSocialIdentity),
     appMessage: (app, deviceId, sessionId, text, how) => crossMachine().appMessage(app, deviceId, sessionId, text, how),
     appCall: (app, deviceId, action) => crossMachine().appCall(app, deviceId, action),
+    runScript: (on, script) => runAppScript(on, script, (deviceId) => crossMachine().isThisDevice(deviceId)),
   })
   // Prefer a local session mapping and recover its platform credentials before opening.
   emdash.setSessionOpening({

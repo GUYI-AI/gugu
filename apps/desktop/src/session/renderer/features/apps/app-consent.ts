@@ -53,6 +53,7 @@ const CAPABILITY_MESSAGE = {
   'agents:control:all': 'apps.permissionsAgentsControlAll',
   'agents:control:all-machines': 'apps.permissionsAgentsControlAllMachines',
   'agents:tools': 'apps.permissionsAgentsTools',
+  'scripts:run:all-machines': 'apps.permissionsScriptsRun',
   'prompts': 'apps.permissionsPrompts',
   'notifications': 'apps.permissionsNotifications',
 } as const satisfies Record<ExtensionCapability, string>;

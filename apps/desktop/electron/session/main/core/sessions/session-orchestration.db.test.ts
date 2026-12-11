@@ -843,7 +843,7 @@ describe('session orchestration', () => {
     it('starts on the explicitly named computer through the existing App RPC, without a local task', async () => {
       const appSpawn = vi.fn<OtherMachines['appSpawn']>(async () => ({ agentId: 'user:remote-agent' }));
       setOtherMachines({
-        devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], appSpawn,
+        devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn,
         sessions: async () => ({ sessions: [], unreached: [] }), archive: vi.fn(),
         appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
       });
@@ -861,7 +861,7 @@ describe('session orchestration', () => {
       const isThisDevice = vi.fn(async (_deviceId: string) => true);
       const appSpawn = vi.fn<OtherMachines['appSpawn']>();
       setOtherMachines({
-        devices: async () => [], isThisDevice, groupFolders: async () => [], appSpawn,
+        devices: async () => [], isThisDevice, groupFolders: async () => [], runScript: vi.fn(), appSpawn,
         sessions: async () => ({ sessions: [], unreached: [] }), archive: vi.fn(),
         appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
       });
@@ -879,7 +879,7 @@ describe('session orchestration', () => {
     it('refuses a named remote device without an installed App name before attempting an RPC', async () => {
       const appSpawn = vi.fn<OtherMachines['appSpawn']>();
       setOtherMachines({
-        devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], appSpawn,
+        devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn,
         sessions: async () => ({ sessions: [], unreached: [] }), archive: vi.fn(),
         appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
       });
@@ -2650,7 +2650,7 @@ describe('session orchestration', () => {
   it.each([false, true])('stores a chosen parent on a third machine and preserves the spawner (remote caller: %s)', async (remoteCaller) => {
     project2Root();
     setOtherMachines({
-      devices: async () => [], isThisDevice: async () => false, groupFolders: async () => ['/repo/ws-1', '/other'], appSpawn: vi.fn(),
+      devices: async () => [], isThisDevice: async () => false, groupFolders: async () => ['/repo/ws-1', '/other'], runScript: vi.fn(), appSpawn: vi.fn(),
       sessions: async () => ({
         sessions: [...REMOTE_CALLERS, { deviceId: 'device-c', label: 'Third computer', session: { conversationId: 'chosen-remote', projectId: 'remote-project', parentConversationId: null, bornInChatId: 'chat-7' } as SessionpageSessionSummary, listsAgents: true }],
         unreached: [{ deviceId: 'device-d', label: 'Offline computer', detail: 'no answer' }],
@@ -2678,7 +2678,7 @@ describe('session orchestration', () => {
 
   it('refuses a parent whose tree cannot be followed to its root, naming the machine not reached', async () => {
     setOtherMachines({
-      devices: async () => [], isThisDevice: async () => false, groupFolders: async () => ['/repo/ws-1'], appSpawn: vi.fn(),
+      devices: async () => [], isThisDevice: async () => false, groupFolders: async () => ['/repo/ws-1'], runScript: vi.fn(), appSpawn: vi.fn(),
       sessions: async () => ({
         sessions: [{ deviceId: 'device-c', label: 'Third computer', session: { conversationId: 'chosen-remote', projectId: 'remote-project', parentConversationId: 'unreachable-ancestor' } as SessionpageSessionSummary, listsAgents: true }],
         unreached: [{ deviceId: 'device-d', label: 'Offline computer', detail: 'no answer' }],
@@ -3392,7 +3392,7 @@ describe('session_set_parent', () => {
 
   it('records a parent on another machine in config, and drops the older nested mark so it is read only once', async () => {
     seed('visitor', null, null, { version: '1', type: 'acp', spawnedByRemote: { deviceId: 'dev-old', sessionId: 'old-parent', nested: true } });
-    setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], appSpawn: vi.fn(), sessionHome: vi.fn(),
+    setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
       sessions: async () => ({
         sessions: [{ deviceId: 'dev-far', label: 'far box', session: { conversationId: 'far', projectId: 'p-far', parentConversationId: null } as SessionpageSessionSummary, listsAgents: true }],
         unreached: [],

@@ -99,6 +99,8 @@ export const HOST_CALLS = {
   // 64: the host's dialog to pick or save the credential the App uses on that website.
   'credentials.choose': { verb: 'credentialsChoose', pack: (site: string, options?: { hint?: string; help?: string }) => ({ site, ...options }) },
   pickAgent: { verb: 'pickAgent' },
+  approveScripts: { verb: 'approveScripts', pack: (scripts: readonly { name: string; script: string }[]) => ({ scripts }) },
+  runScript: { verb: 'runScript', pack: (script: string, options?: { on?: string }) => ({ script, ...options }) },
   readData: { verb: 'readData', pack: (path: string) => ({ path }) },
   writeData: { verb: 'writeData', pack: (path: string, content: string) => ({ path, content }) },
   listData: { verb: 'listData', pack: (dir = '.') => ({ path: dir }) },

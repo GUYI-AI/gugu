@@ -82,6 +82,20 @@ Never draw a list of computers yourself. An agent started there: `spawn.device` 
 - The program learns that a page called (`"gugu/caller": "app"`), the tab's session and folder, and the agent when one works the page.
 - Another computer: 1 MB each way (`too-large`); no answer in 75 s is `unavailable`, and it may have run.
 
+## Scripts the person approves
+
+For a machine with neither gugu nor your App on it: a bash script, run on this computer or over SSH. It needs `scripts:run:all-machines`.
+
+<!-- table: calls approveScripts runScript -->
+- `gugu.approveScripts(scripts: { name: string; script: string }[]): { approved: boolean }` (needs `scripts:run:all-machines`; in a click or key; a computer's page only; API 82): Asks the person to let you run these scripts, in gugu's sheet with each one's text.
+- `gugu.runScript(script: string, options?: { on?: string }): { code: number | null; stdout: string; stderr: string; ended: 'exit' | 'timeout' | 'too-much-output' }` (needs `scripts:run:all-machines`; a computer's page only; API 82): Runs a script they approved with `bash -s`. `on`: a `device:<id>` or `ssh:<name>`; absent: this computer.
+<!-- /table -->
+
+- A script runs only after the person said yes to its exact text in gugu's sheet. One changed character is another script: ask again. One ask takes up to 16 scripts of 64 KiB each.
+- `on`: `getContext().device.id` for a computer of theirs that this one reaches over SSH or a tunnel, or `ssh:<name>` for a name in their ssh config. Any other computer is `unavailable`. Never write a host, a key or `ssh` in the script.
+- The answer is `{ code, stdout, stderr, ended }`. `ended` is `timeout` after 20 s and `too-much-output` past 4 MB; the script was stopped. A machine that cannot be reached answers what ssh said in `stderr`, with `code` 255.
+- The target needs bash. A computer's page only.
+
 ## Common mistakes
 
 - A failed tool drawn as an empty list. Look at `isError`.

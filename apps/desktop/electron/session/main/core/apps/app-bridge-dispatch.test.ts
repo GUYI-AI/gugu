@@ -94,6 +94,8 @@ const hooks = vi.hoisted(() => ({
   prompts: vi.fn(),
   birthGroup: vi.fn<(sessionId: string) => Promise<{ chatId: string; asTask: boolean } | null>>(),
   isThisDevice: vi.fn<(deviceId: string) => Promise<boolean>>(),
+  approved: [] as string[],
+  runScript: vi.fn(),
   projection: { acquire: vi.fn(), answer: vi.fn(), sign: vi.fn(), release: vi.fn() },
   screens: vi.fn(),
   surfaces: { open: vi.fn(), update: vi.fn(), release: vi.fn(), post: vi.fn() },
@@ -145,6 +147,8 @@ vi.mock('./apps-root', () => ({
     origins: () => ({ [APP]: 'market' }),
     isEnabled: () => hooks.enabled,
     agentReach: () => hooks.reach,
+    approvedScripts: () => hooks.approved,
+    approveScripts: (_id: string, digests: string[]) => { hooks.approved = [...new Set([...hooks.approved, ...digests])]; },
   }),
 }));
 vi.mock('./app-files', async (load) => ({
@@ -195,7 +199,7 @@ vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
 vi.mock('./app-agent-context', () => ({ agentSessionContext: hooks.agentSessionContext }));
 vi.mock('./app-prompts', () => ({ promptsForApp: hooks.prompts }));
 vi.mock('@main/core/sessions/session-birth-group', () => ({ sessionBirthGroup: hooks.birthGroup }));
-vi.mock('@main/core/sessions/session-family', () => ({ otherMachines: () => ({ isThisDevice: hooks.isThisDevice }) }));
+vi.mock('@main/core/sessions/session-family', () => ({ otherMachines: () => ({ isThisDevice: hooks.isThisDevice, runScript: hooks.runScript }) }));
 vi.mock('./projection-viewer-host', async (load) => ({
   ...await load<typeof import('./projection-viewer-host')>(),
   appProjectionViewers: hooks.projection,
@@ -247,6 +251,7 @@ function bind(id = PAGE, where: Partial<Parameters<typeof bindAppSurface>[0]> = 
 beforeEach(() => {
   vi.resetAllMocks();
   hooks.capabilities.clear();
+  hooks.approved = [];
   hooks.apiVersion = 26;
   hooks.background = true;
   hooks.appRoot = '';
@@ -863,6 +868,52 @@ describe('extension host method routing', () => {
     await vi.waitFor(() => expect(told()).toBe(before + 1));
     setPickedDevices({});
     expect(await call(PAGE, 'getContext')).not.toHaveProperty('value.device');
+  });
+
+  it('runs only a script the person approved in the host’s sheet, to the character', async () => {
+    hooks.capabilities.add('scripts:run:all-machines');
+    await bind();
+    await bind(CHECK_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
+    const find = { name: 'Find', script: 'printf "rule\\t%s\\n" "$HOME/AGENTS.md"\n' };
+    const count = { name: 'Count', script: 'wc -c\n' };
+    const ran = { code: 0, stdout: 'rule\t/home/me/AGENTS.md\n', stderr: '', ended: 'exit' };
+    hooks.runScript.mockResolvedValue(ran);
+    // Nothing runs before their yes, and neither a page without their click nor an agent working a page can give it.
+    expect(await call(PAGE, 'runScript', { script: find.script })).toMatchObject({ ok: false, code: 'denied' });
+    expect(await call(PAGE, 'approveScripts', { scripts: [find] })).toMatchObject({ ok: false });
+    expect(await call(CHECK_PAGE, 'approveScripts', { scripts: [find] }, true)).toMatchObject({ ok: false, code: 'unavailable' });
+    for (const scripts of [[], [{ name: ' ', script: 'x' }], [{ name: 'Big', script: 'x'.repeat(64 * 1024 + 1) }], Array.from({ length: 17 }, () => find)]) {
+      expect(await call(PAGE, 'approveScripts', { scripts }, true)).toMatchObject({ ok: false, code: 'invalid' });
+    }
+    expect(hooks.inWindow).not.toHaveBeenCalled();
+    // The sheet shows this App's scripts, whatever the page says; a no records nothing.
+    hooks.inWindow.mockResolvedValueOnce(false);
+    expect(await call(PAGE, 'approveScripts', { scripts: [{ ...find, digest: 'x' }], extensionId: 'another-app' }, true)).toEqual(ok({ approved: false }));
+    expect(hooks.inWindow).toHaveBeenCalledExactlyOnceWith(WINDOW, 'extensions.approveScripts', { extensionId: APP, scripts: [find] });
+    expect(await call(PAGE, 'runScript', { script: find.script })).toMatchObject({ ok: false, code: 'denied' });
+    // A yes makes runnable exactly the texts it showed: not one character more, not a script it did not show.
+    hooks.inWindow.mockResolvedValueOnce(true);
+    expect(await call(PAGE, 'approveScripts', { scripts: [find] }, true)).toEqual(ok({ approved: true }));
+    expect(await call(PAGE, 'runScript', { script: find.script })).toEqual(ok(ran));
+    expect(hooks.runScript).toHaveBeenLastCalledWith(null, find.script);
+    expect(await call(PAGE, 'runScript', { script: find.script, on: 'ssh:studio' })).toEqual(ok(ran));
+    expect(hooks.runScript).toHaveBeenLastCalledWith('ssh:studio', find.script);
+    for (const script of [`${find.script} `, find.script.trimEnd(), count.script, 5]) {
+      expect(await call(PAGE, 'runScript', { script })).toMatchObject({ ok: false, code: 'denied' });
+    }
+    expect(await call(PAGE, 'runScript', { script: find.script, on: 5 })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(hooks.runScript).toHaveBeenCalledTimes(2);
+    // One yes for several: each of them, and still nothing else.
+    hooks.inWindow.mockResolvedValueOnce(true);
+    expect(await call(PAGE, 'approveScripts', { scripts: [count, { name: 'Other', script: 'date\n' }] }, true)).toEqual(ok({ approved: true }));
+    expect(await call(PAGE, 'runScript', { script: count.script })).toEqual(ok(ran));
+    expect(await call(PAGE, 'runScript', { script: 'date\n' })).toEqual(ok(ran));
+    expect(await call(PAGE, 'runScript', { script: 'date' })).toMatchObject({ ok: false, code: 'denied' });
+    // Without the capability there is neither.
+    hooks.capabilities.clear();
+    expect(await call(PAGE, 'runScript', { script: find.script })).toMatchObject({ ok: false });
+    expect(await call(PAGE, 'approveScripts', { scripts: [find] }, true)).toMatchObject({ ok: false });
+    expect(hooks.runScript).toHaveBeenCalledTimes(4);
   });
 
   it('keeps the host picker’s chosen agent on the corresponding cloud write', async () => {
