@@ -1,4 +1,5 @@
-import { useLayoutEffect, type RefObject } from 'react'
+import { useLayoutEffect, useRef } from 'react'
+import type { MessageItem } from '@gugu/core/shared/types/chat'
 
 function textRight(root: Element, left: number) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
@@ -51,11 +52,13 @@ function fitTextBubble(bubble: HTMLElement) {
 }
 
 /** Fit rendered lines, not a text approximation; resizing the output itself cannot trigger a remeasurement loop. */
-export function usePhoneTextBubble(ref: RefObject<HTMLDivElement | null>, enabled: boolean, content: string | null | undefined) {
+export function usePhoneTextBubble(compactMobile: boolean, { content, content_type, unreadable, retracted_at }: MessageItem) {
+  const bubbleRef = useRef<HTMLDivElement>(null)
+  const fitPhoneText = compactMobile && content_type === 'text' && !unreadable && !retracted_at
   useLayoutEffect(() => {
-    const bubble = ref.current
+    const bubble = bubbleRef.current
     const column = bubble?.closest('[data-message-bubble-column]')
-    if (!enabled || !bubble || !column) return
+    if (!fitPhoneText || !bubble || !column) return
     let frame = 0
     const measure = () => {
       cancelAnimationFrame(frame)
@@ -74,5 +77,6 @@ export function usePhoneTextBubble(ref: RefObject<HTMLDivElement | null>, enable
       document.fonts?.removeEventListener?.('loadingdone', measure)
       bubble.style.removeProperty('--gg-phone-fitted-width')
     }
-  }, [ref, enabled, content])
+  }, [fitPhoneText, content])
+  return { bubbleRef, fitPhoneText }
 }

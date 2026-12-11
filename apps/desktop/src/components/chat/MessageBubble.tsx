@@ -30,8 +30,7 @@ import { useMessageAlbum } from './MessageAlbumContext'
 import { messageFileActions, messagePressAt, NO_PRESS, useMessageFileHandlers, type MessagePress } from './messageFileActions'
 import { sendCaption } from './messageAlbum'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
-import { buildBubbleStyle, messageStatusSlot } from './messageBubbleStyle'
-import { usePhoneTextBubble } from './use-phone-text-bubble'
+import { buildBubbleStyle, messageStatusSlot, usePhoneTextBubble } from './messageBubbleStyle'
 import { MessageBody } from './MessageBody'
 import { parseQuotedContent, selectionActions, type QuoteSelection } from './messageQuoteContent'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
@@ -138,9 +137,7 @@ export const MessageBubble = memo(function MessageBubble({
   const phone = usePhoneMessageMenu(compactMobile && showMenu)
   const [showMoreMenu, setShowMoreMenu] = useState(false)
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
-  const bubbleRef = useRef<HTMLDivElement>(null)
-  const fitPhoneText = compactMobile && msg.content_type === 'text' && !msg.unreadable && !msg.retracted_at
-  usePhoneTextBubble(bubbleRef, fitPhoneText, msg.content)
+  const { bubbleRef, fitPhoneText } = usePhoneTextBubble(compactMobile, msg)
   const [press, setPress] = useState(NO_PRESS)
   const [menuSelection, setMenuSelection] = useState('')
   const menuSelectionAt = useRef<Range | null>(null)
