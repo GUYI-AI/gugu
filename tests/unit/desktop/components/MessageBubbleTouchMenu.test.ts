@@ -46,6 +46,16 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe('MessageBubble touch menu', () => {
+  it('applies trailing-time alignment only to sent bubbleless messages', () => {
+    const chrome = postcss.parse(readFileSync('apps/desktop/src/components/chat/messageBubbleChrome.css', 'utf8'))
+    const timeJustification: string[] = []
+    chrome.walkRules(rule => {
+      if (!rule.selector.includes('.msg-time')) return
+      rule.walkDecls('justify-content', declaration => { timeJustification.push(`${rule.selector}: ${declaration.value}`) })
+    })
+    expect(timeJustification).toEqual(['[data-message-bubbleless] > .msg-time[data-mine]:not([data-inline]): flex-end'])
+  })
+
   it.each([false, true])('keeps the chrome of a single large emoji and restores the bubble after editing (mobile=%s)', async compactMobile => {
     const onReaction = vi.fn(), onQuote = vi.fn()
     const props = { compactMobile, onReaction, onQuote, onForward: vi.fn(), onDelete: vi.fn(), isGroup: true,

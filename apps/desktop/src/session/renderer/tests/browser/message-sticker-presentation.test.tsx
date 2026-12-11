@@ -140,3 +140,50 @@ it.each([1100, 390])('lays out a single emoji without a bubble and separates the
   expect(target().querySelector('.gg-message-single-emoji')).toBeNull()
   expect(getComputedStyle(target()).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
 })
+
+
+it.each([1100, 390])('aligns sent emoji and sticker timestamps on the right without moving the left status marks at %ipx', async width => {
+  await page.viewport(width, 800)
+  harness = createReactHarness()
+  harness.container.className = 'gugu-skin emlight'
+  harness.container.style.width = `${width}px`
+  const props = { compactMobile: width < 500, onReaction: vi.fn(), onQuote: vi.fn(), onForward: vi.fn(), onDelete: vi.fn() }
+  const ownEmoji = message({ id: 'own-emoji', is_mine: true, content: '👨‍👩‍👦' })
+  const ownSticker = { ...picture('own-sticker', true), reply_to_message_id: null }
+  const incomingSticker = { ...picture('incoming-sticker', true), reply_to_message_id: null, is_mine: false, sender_user_id: 'peer' }
+  files.set(ownSticker.id, staticImage)
+  files.set(incomingSticker.id, staticImage)
+  await renderWithAppProviders(harness, <>
+    <div id="sent-emoji"><MessageBubble msg={ownEmoji} sendState="sending" {...props} /></div>
+    <div id="sent-sticker"><MessageBubble msg={ownSticker} showReadReceipt readReceiptRead={1} readReceiptTotal={2} {...props} /></div>
+    <div id="received-emoji"><MessageBubble msg={{ ...ownEmoji, id: 'incoming-emoji', is_mine: false, sender_user_id: 'peer' }} {...props} /></div>
+    <div id="received-sticker"><MessageBubble msg={incomingSticker} {...props} /></div>
+  </>)
+  await until('both sticker images decode', () => [...harness.container.querySelectorAll<HTMLImageElement>(image)]
+    .filter(img => img.complete && img.naturalWidth > 0).length === 2)
+
+  const geometry = (row: string) => {
+    const target = harness.container.querySelector<HTMLElement>(`#${row} ${bubble}`)!
+    expect(target.hasAttribute('data-message-bubbleless')).toBe(true)
+    const time = target.querySelector<HTMLElement>(':scope > [data-message-time]:not([data-inline])')!
+    const text = [...time.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())!
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    return { bubble: target.getBoundingClientRect(), text: range.getBoundingClientRect() }
+  }
+  const emoji = geometry('sent-emoji')
+  const sticker = geometry('sent-sticker')
+  expect(Math.abs(emoji.text.right - emoji.bubble.right)).toBeLessThan(1)
+  expect(Math.abs(sticker.text.right - sticker.bubble.right)).toBeLessThan(1)
+  expect(Math.abs(emoji.text.right - sticker.text.right)).toBeLessThan(1)
+  for (const row of ['received-emoji', 'received-sticker']) {
+    const received = geometry(row)
+    expect(Math.abs(received.text.left - received.bubble.left)).toBeLessThan(1)
+    expect(received.bubble.right - received.text.right).toBeGreaterThan(4)
+  }
+
+  const send = harness.container.querySelector('#sent-emoji [data-send-state="sending"]')!.getBoundingClientRect()
+  const read = harness.container.querySelector('#sent-sticker [data-testid="message-read-receipt"]')!.getBoundingClientRect()
+  expect(send.left + send.width / 2).toBeLessThan(emoji.bubble.left)
+  expect(read.left + read.width / 2).toBeLessThan(sticker.bubble.left)
+})
