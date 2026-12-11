@@ -4,12 +4,15 @@ import { tokenVars } from '@session-ui/theme/tokens.css';
 
 export const pillWrapper = style({
   display: 'inline-block',
+  // One block, as in the sent message. A name longer than the line leaves room for the space typed after it.
+  maxWidth: 'calc(100% - 1ch)',
   verticalAlign: 'baseline',
 });
 
 export const pill = style({
   position: 'relative',
   display: 'inline-flex',
+  maxWidth: '100%',
   cursor: 'default',
   userSelect: 'none',
   alignItems: 'center',
@@ -25,7 +28,6 @@ export const pill = style({
 });
 
 export const pillPlain = style({
-  display: 'inline',
   gap: 0,
   borderRadius: 0,
   padding: 0,
@@ -91,10 +93,12 @@ export const pillSigil = style({
 export const pillName = style({
   // Anchor the chip to its name even when a glyph precedes it.
   alignSelf: 'baseline',
+  minWidth: 0,
   maxWidth: '200px',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
+  selectors: { [`${pillPlain} > &`]: { maxWidth: 'none' } },
 });
 
 /** A file's place (` (Lines 3–4)`), right after the name with its own leading space; the name gives way, never it. */
