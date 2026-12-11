@@ -700,6 +700,29 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     wholeRevision = revision
   }
 
+  const answerWhole = async (cursor: string, signal: AbortSignal): Promise<void> => {
+    // @@@want-spent-at-send — a whole read is for what was before it went out: the want is spent when it is sent.
+    // One raised while it is in flight (a wave answered after the read on coming back went out) asks for its own read.
+    const wanted = wholeWanted
+    wholeWanted = false
+    const answer = wholeSent = wholeAsked ?? Promise.withResolvers<string>()
+    wholeAsked = null
+    try {
+      await readWholeList(cursor, signal)
+      answer.resolve(wholeRevision!)
+    } catch (error) {
+      wholeWanted ||= wanted
+      // Who waited for this one waits for the next.
+      const next = wholeAsked as PromiseWithResolvers<string> | null
+      if (next) void next.promise.then(answer.resolve)
+      else wholeAsked = answer
+      if (!signal.aborted) snapshotClock.failed('snapshot')
+      throw error
+    } finally {
+      wholeSent = null
+    }
+  }
+
   const startBatch = async (): Promise<ChatItem[] | null> => {
     const { batch, snapshot: wantsSnapshot, signal: batchSignal } = open!
     open = null // 开跑即关批
@@ -710,26 +733,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     const trigger = isSnapshot ? [...new Set(['hydrate', ...batch.trigger])] : [...batch.trigger]
     let listRequests = 0
     if (readsWhole) {
-      // @@@want-spent-at-send — a whole read is for what was before it went out: the want is spent when it is sent.
-      // One raised while it is in flight (a wave answered after the read on coming back went out) asks for its own read.
-      const wanted = wholeWanted
-      wholeWanted = false
-      const answer = wholeSent = wholeAsked ?? Promise.withResolvers<string>()
-      wholeAsked = null
-      try {
-        await readWholeList(batch.head, batchSignal)
-        answer.resolve(wholeRevision!)
-      } catch (error) {
-        wholeWanted ||= wanted
-        // Who waited for this one waits for the next.
-        const next = wholeAsked as PromiseWithResolvers<string> | null
-        if (next) void next.promise.then(answer.resolve)
-        else wholeAsked = answer
-        if (!batchSignal.aborted) snapshotClock.failed('snapshot')
-        throw error
-      } finally {
-        wholeSent = null
-      }
+      await answerWhole(batch.head, batchSignal)
       snapshotClock.clear('snapshot')
       listRequests = 2
     } else if (planner.dirty.size === 0 && unpublished.size === 0) {

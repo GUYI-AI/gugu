@@ -22,7 +22,7 @@ const state = vi.hoisted(() => ({ live: null as unknown as Live }));
 
 vi.mock('@/lib/supabase', async () => {
   const { versionedSettingsClient } = await import('../../../../../../../tests/support/versionedSettingsTestDouble');
-  return { identityDb: versionedSettingsClient(io) };
+  return { identityDb: versionedSettingsClient(io), getCurrentAuthUserId: () => 'u' };
 });
 vi.mock('@/lib/shellIdentity', async (original) => ({ ...(await original<object>()), useShellIdentity: () => ({ ownerId: 'u', ownerName: 'Ana', ownerAvatar: null }) }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: io.toast }));
