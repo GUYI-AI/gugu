@@ -13,6 +13,7 @@ import { rendererLogger } from '../lib/log'
 import { Button } from './ui/Button'
 import { IconButton } from './ui/IconButton'
 import { SearchField } from './ui/SearchField'
+import { Sheet } from './ui/Sheet'
 import {
   broadRootKind,
   completionCandidates,
@@ -95,6 +96,8 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
   const [showHidden, setShowHidden] = useState(false)
   const [filter, setFilter] = useState('')
   const [confirmBroad, setConfirmBroad] = useState<'root' | 'home' | null>(null)
+  const dismissBroad = () => setConfirmBroad(null)
+  const broadTitle = t(confirmBroad === 'root' ? 'create.remoteFolders.broadRoot' : 'create.remoteFolders.broadHome')
   const [newFolder, setNewFolder] = useState<NewFolderState | null>(null)
 
   const [opened, setOpened] = useState({ deviceId, initialPath })
@@ -246,7 +249,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
-      if (pathDraft !== null || newFolder) return
+      if (confirmBroad || pathDraft !== null || newFolder) return
       if ((event.target as HTMLElement | null)?.tagName === 'INPUT') return
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -269,7 +272,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         choose()
       }
     },
-    [choose, newFolder, onCancel, pathDraft, startEditingPath],
+    [choose, confirmBroad, newFolder, onCancel, pathDraft, startEditingPath],
   )
 
   // 打开时焦点落进选择框:否则直接敲 `/home/...` 哪儿也不去(实测),「敲 / 就开始输路径」形同虚设。
@@ -557,20 +560,15 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         ) : null}
       </div>
 
-      {/* 选根目录 / 主目录本身当项目:先问一句(Zed 同样提醒「别开太大的目录」)。 */}
-      {confirmBroad ? (
-        <div role="alert" data-testid="remote-folder-broad-confirm" className="mx-2 mb-2 flex flex-wrap items-center gap-2 border-l-2 border-[var(--warn)] bg-foreground/[0.025] px-3 py-2 text-[length:var(--font-body)] text-[var(--fg)] dark:bg-foreground/[0.04]">
-          <span className="min-w-0 flex-1">
-            {t(confirmBroad === 'root' ? 'create.remoteFolders.broadRoot' : 'create.remoteFolders.broadHome')}
-          </span>
-          <Button variant="ghost" size="sm" onClick={() => setConfirmBroad(null)}>
-            {t('create.remoteFolders.broadPickAnother')}
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => choose(true)} data-testid="remote-folder-broad-use">
-            {t('create.remoteFolders.broadUseAnyway')}
-          </Button>
+      {confirmBroad && <Sheet onClose={dismissBroad} desktopWidth="400px" mobileFitContent dimNested ariaLabel={broadTitle}>
+        <div className="flex flex-col gap-3 p-[18px]">
+          <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{broadTitle}</div>
+          <div className="flex justify-end gap-2">
+            <Button size="sm" onClick={dismissBroad}>{t('create.remoteFolders.broadPickAnother')}</Button>
+            <Button size="sm" variant="primary" onClick={() => { choose(true); dismissBroad() }}>{t('create.remoteFolders.broadUseAnyway')}</Button>
+          </div>
         </div>
-      ) : null}
+      </Sheet>}
 
       {compact ? <Button variant="primary" className="m-2 shrink-0" onClick={() => choose()} disabled={!canUsePath}>{t('create.remoteFolders.use')}</Button>
         : <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] px-2 py-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]">
