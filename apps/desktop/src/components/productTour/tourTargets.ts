@@ -24,6 +24,17 @@ export const visible = (el: Element | null): el is HTMLElement => {
 }
 /** The task page's one-list sidebar (left-sidebar). */
 export const SIDEBAR = '[data-region="left-sidebar"]'
+const RESIZE_EDGE = '[data-sidebar-resize-handle]'
+
+export function findInterfaceTourTarget(step: 'interfaceChats' | 'interfaceResize' | 'interfaceAvatar'): Target | null {
+  const sidebar = document.querySelector(SIDEBAR)
+  if (!visible(sidebar)) return null
+  const element = step === 'interfaceResize'
+    ? sidebar.closest('[data-workspace-shell]')?.querySelector(RESIZE_EDGE)
+    : sidebar.querySelector(step === 'interfaceChats' ? '[data-region="sidebar-scroll"]' : '[data-testid="me-menu-trigger"]')
+  return element && visible(element) ? { element } : null
+}
+
 export function openTourSidebar() {
   const list = readPanelToggle('list:sessions')
   if (list && !list.open) list.toggle()

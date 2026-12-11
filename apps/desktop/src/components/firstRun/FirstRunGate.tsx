@@ -194,7 +194,7 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
       {state.kind === 'tour' && <ProductTour key={`${user.id}:${state.run}`} userId={user.id} steps={TOUR_STEPS} start={state.start} chatId={state.chatId} launch={state.launch} replay={state.replay} onDone={(status, successful) => {
         done()
         // 走完导览(❌ 跳过)才请用户去 GitHub 点 Star。
-        if (status === 'done' && successful !== false) void offerGithubStar(user.id).catch((error: unknown) => log.error({ error: String(error) }, 'offer GitHub star failed'))
+        if (status === 'done' && successful === true) void offerGithubStar(user.id).catch((error: unknown) => log.error({ error: String(error) }, 'offer GitHub star failed'))
       }} />}
       {state.kind === 'films' && <FeatureFilms onClose={done} />}
       {/* Standalone group replay is explicit only. No second auto-start follows the product guide. */}

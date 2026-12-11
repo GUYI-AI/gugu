@@ -6,7 +6,14 @@ import type { TourLaunch } from './productTourTask'
 /** Recognize old saved positions without reconnecting the retired sidebar tour. */
 export const SIDEBAR_TOUR_STEPS = ['chats', 'resizeSidebar', 'contacts', 'apps', 'assistant', 'settings'] as const
 type SidebarTourStep = (typeof SIDEBAR_TOUR_STEPS)[number]
-export const TOUR_STEPS = [...GROUP_BUILD_STEPS, 'task', 'working', 'result'] as const
+export const FIRST_AGENT_STEPS = [...GROUP_BUILD_STEPS, 'task', 'working', 'result'] as const
+export const INTERFACE_TOUR_STEPS = ['interfaceChats', 'interfaceResize', 'interfaceSplit', 'interfaceAvatar'] as const
+export type InterfaceTourStep = (typeof INTERFACE_TOUR_STEPS)[number]
+export const TOUR_STEPS = [...FIRST_AGENT_STEPS, ...INTERFACE_TOUR_STEPS] as const
+
+export function interfaceTourStep(step: TourStepId): step is InterfaceTourStep {
+  return INTERFACE_TOUR_STEPS.some(at => at === step)
+}
 export type TourStepId = (typeof TOUR_STEPS)[number] | (typeof GROUP_INSIDE_STEPS)[number] | SidebarTourStep
 const V1_STEPS = ['assistant', 'tasks', 'chats', 'contacts', 'apps', 'apps', 'settings'] as const
 

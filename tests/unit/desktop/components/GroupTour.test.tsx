@@ -28,7 +28,7 @@ const { TOUR_STEPS } = await import('../../../../apps/desktop/src/lib/productTou
 const { GROUP_BUILD_STEPS, GROUP_INSIDE_STEPS } = await import('../../../../apps/desktop/src/lib/groupTour')
 const { UI_EVENTS } = await import('../../../../apps/desktop/src/lib/uiEvents')
 type TourStepId = import('../../../../apps/desktop/src/lib/productTour').TourStepId
-const { TOUR_GROUP_CREATED, TOUR_TASK_CREATED, productTourTaskCreated, publishProductTourResult, readProductTourTask } = await import('../../../../apps/desktop/src/lib/productTourTask')
+const { TOUR_AGENT_SPLIT, TOUR_GROUP_CREATED, TOUR_TASK_CREATED, productTourTaskCreated, publishProductTourResult, readProductTourTask } = await import('../../../../apps/desktop/src/lib/productTourTask')
 const { readComposerVerb, setComposerVerb } = await import('../../../../apps/desktop/src/lib/composerVerbBridge')
 const { composerDrafts } = await import('../../../../apps/desktop/src/session/renderer/features/sessions/composer-drafts')
 const { GroupTour } = await import('../../../../apps/desktop/src/components/productTour/GroupTour')
@@ -71,10 +71,10 @@ const frames = async (count = 3) => { for (let at = 0; at < count; at++) await a
 const card = () => document.querySelector<HTMLElement>('[data-testid^="product-tour-step-"][role="dialog"]')
 const GROUP = '00000000-0000-4000-8000-0000000000a1'
 const button = (kind: string) => document.querySelector<HTMLButtonElement>(`[data-testid="product-tour-${kind}"]`)
-async function mount(replay = false, start: TourStepId = 'menu', chatId?: string, legacy = false) {
+async function mount(replay = false, start: TourStepId = 'menu', chatId?: string, legacy = false, launch?: { cardId: string; sessionId: string }) {
   const harness = createReactHarness()
   const done = vi.fn()
-  await harness.render(createNode(ProductTour, { userId: 'owner-1', steps: legacy ? [...GROUP_BUILD_STEPS, ...GROUP_INSIDE_STEPS] : TOUR_STEPS, start, chatId, replay, onDone: done }))
+  await harness.render(createNode(ProductTour, { userId: 'owner-1', steps: legacy ? [...GROUP_BUILD_STEPS, ...GROUP_INSIDE_STEPS] : TOUR_STEPS, start, chatId, launch, replay, onDone: done }))
   await frames()
   return { ...harness, done }
 }
@@ -173,13 +173,21 @@ describe('Tour V2: one real group and task, then recognition', () => {
 
   it.each([undefined, '积分已用完', '设备离线'])('uses one real group and card, then completes without dimming (failure=%s)', async (failure) => {
     const ui = groupUI(false)
+    sidebar.append(el('div', box(60, 80, 260, 550), { 'data-region': 'sidebar-scroll' }),
+      el('button', box(60, 667, 100, 28), { 'data-testid': 'me-menu-trigger' }))
+    const shell = el('div', box(0, 0, 1280, 720), { 'data-workspace-shell': '' })
+    let edgeX = 310
+    const edge = el('div', () => box(edgeX, 0, 16, 720)(), { 'data-sidebar-resize-handle': '' })
+    shell.append(sidebar, edge)
+    document.body.append(shell)
     const request = vi.fn((event: Event) => {
       if ((event as CustomEvent<{ chatId: string }>).detail.chatId === GROUP) ui.open()
     })
     window.addEventListener(UI_EVENTS.createAgentInGroup, request)
     const scope = document.querySelector(`[data-chat-slot="${GROUP}"]`)!
     const agents = el('div', box(80, 160, 160, 80), { 'data-inner-sidebar-section': 'agents' })
-    agents.append(el('div', box(80, 164, 160, 20), { 'data-session-id': 'guided-session' }))
+    const draggedRow = el('div', box(80, 164, 160, 20), { 'data-session-id': 'guided-session' })
+    agents.append(draggedRow)
     ui.agent.after(agents)
     const addMessage = (id: string, attrs: Record<string, string>) => {
       const row = el('div', box(500, 260, 280, 120), { 'data-msg-id': id })
@@ -210,15 +218,73 @@ describe('Tour V2: one real group and task, then recognition', () => {
       expect(card()?.textContent).toContain('6 / 6')
       expect(card()?.textContent).toContain(failure ? '还没做成' : '结果到了')
       expect(document.querySelector('.product-tour-shade')).toBeNull()
+      expect(button('next')?.textContent).toBe('下一步')
+      expect(h.done).not.toHaveBeenCalled()
+      await clickElement(button('next')!); await frames()
+      expect(card()?.textContent).toContain('认识界面 1 / 4')
+      expect(card()?.textContent).toContain('群和对话都在左边')
+      await clickElement(button('next')!); await frames()
+      expect(card()?.textContent).toContain('认识界面 2 / 4')
+      const pointer = (type: string, x: number) => new PointerEvent(type, { button: 0, bubbles: true, pointerId: 1, clientX: x })
+      const yielding = () => document.documentElement.hasAttribute('data-product-tour-dragging')
+      if (failure) {
+        await clickElement(button('next')!); await frames()
+      } else {
+        await act(async () => edge.dispatchEvent(pointer('pointerdown', edgeX)))
+        expect(yielding()).toBe(true)
+        await act(async () => window.dispatchEvent(pointer('pointerup', edgeX))); await frames()
+        expect(card()?.textContent).toContain('认识界面 2 / 4')
+        expect(yielding()).toBe(false)
+        await act(async () => edge.dispatchEvent(pointer('pointerdown', edgeX)))
+        edgeX += 50
+        await act(async () => window.dispatchEvent(pointer('pointerup', edgeX))); await frames()
+      }
+      expect(card()?.textContent).toContain('认识界面 3 / 4')
+      expect(card()?.textContent).toContain('按住 Agent 1，拖到右边边缘再松开')
+      const drag = (kind: string) => new Event(kind, { bubbles: true })
+      const split = (sessionId: string) => window.dispatchEvent(new CustomEvent(TOUR_AGENT_SPLIT, { detail: { chatId: GROUP, sessionId } }))
+      if (failure) {
+        await clickElement(button('next')!); await frames()
+      } else {
+        await act(async () => { split(launch.sessionId); draggedRow.dispatchEvent(drag('dragstart')) })
+        expect(yielding()).toBe(true)
+        await act(async () => { split('other-session'); draggedRow.dispatchEvent(drag('dragend')) }); await frames()
+        expect(card()?.textContent).toContain('认识界面 3 / 4')
+        expect(yielding()).toBe(false)
+        await act(async () => { draggedRow.dispatchEvent(drag('dragstart')); split(launch.sessionId) }); await frames()
+      }
+      expect(card()?.textContent).toContain('认识界面 4 / 4')
+      expect(button('skip')?.textContent).toBe('结束引导')
       expect(button('next')?.textContent).toBe('完成')
       expect(h.done).not.toHaveBeenCalled()
-      await clickElement(button('next')!)
-      if (failure) expect(h.done).toHaveBeenCalledExactlyOnceWith('done', false)
-      else expect(h.done).toHaveBeenCalledExactlyOnceWith('done')
+      if (failure === '设备离线') {
+        await clickElement(button('skip')!)
+        expect(h.done).toHaveBeenCalledExactlyOnceWith('skipped')
+      } else {
+        await clickElement(button('next')!)
+        expect(h.done).toHaveBeenCalledExactlyOnceWith('done', !failure)
+      }
     } finally {
       window.removeEventListener(UI_EVENTS.createAgentInGroup, request)
       h.cleanup()
     }
+  })
+
+  it.each([true, false])('resumes the exact row label or skips an absent row (%s)', async (present) => {
+    const ui = groupUI(false)
+    const agents = el('div', box(80, 160, 160, 80), { 'data-inner-sidebar-section': 'agents' })
+    const row = el('div', box(80, 164, 160, 20), { 'data-session-id': present ? 'my-session' : 'other-session' })
+    const label = el('span', box(80, 164, 150, 20), { 'data-sidebar-session-title': '' })
+    label.textContent = '正在生成名称…'
+    row.append(label)
+    agents.append(row)
+    ui.agent.after(agents)
+    sidebar.append(el('button', box(60, 667, 100, 28), { 'data-testid': 'me-menu-trigger' }))
+    const h = await mount(true, 'interfaceSplit', GROUP, false, { sessionId: 'my-session', cardId: 'my-card' })
+    try {
+      expect(card()?.textContent).toContain(present ? '按住 正在生成名称…，拖到右边边缘再松开' : '认识界面 4 / 4')
+      expect(h.done).not.toHaveBeenCalled()
+    } finally { h.cleanup() }
   })
 
   it('does not say the guided agent is working if the existing create path had no group card', async () => {

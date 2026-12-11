@@ -1,10 +1,10 @@
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { GroupCollabSnapshot, MessageItem } from '@gugu/core/shared/types/chat'
 import { replySource, sourceChatMatches } from '@gugu/session-core/session-record/reply-process'
 import { isCreditExhaustion, teamCreditReason } from '@gugu/session-core/session-record/team-credits'
 import { useAgentWatchSession } from '@/components/session-watch/useAgentWatchSession'
 import { readComposerVerb, setComposerVerb } from '@/lib/composerVerbBridge'
-import { findTourReply, ProductTourCardResult, publishProductTourResult, shouldOpenGroupCreation, tourSourceCard, useProductTourRun, type TourLaunch } from '@/lib/productTourTask'
+import { findTourReply, ProductTourCardResult, publishProductTourResult, shouldOpenGroupCreation, tourSourceCard, useProductTourRun, type TourLaunch, type TourResult } from '@/lib/productTourTask'
 import { creditExhaustionPrompt } from '@/lib/billing/creditExhaustion'
 import { useDevicesStore } from '@/store/devicesContext'
 import { useThisDeviceId } from '@/store/thisDevice'
@@ -18,13 +18,15 @@ export function ProductTourGroup({ chatId, name, userId, members, roster, messag
 }) {
   const entered = useRef<string | null>(null)
   const run = useProductTourRun(chatId)
+  const [shown, setShown] = useState<{ chatId?: string | null; result: TourResult }>()
+  if (run?.result && (shown?.chatId !== chatId || shown?.result !== run.result)) setShown({ chatId, result: run.result })
   useLayoutEffect(() => {
     if (!chatId) { entered.current = null; return }
     if (!roster || !members || entered.current === chatId) return
     entered.current = chatId
     if (shouldOpenGroupCreation(userId, members, roster) && !readComposerVerb(chatId)) setComposerVerb(chatId, 'task', undefined, { name, joinable: true })
   }, [chatId, name, userId, members, roster])
-  return <ProductTourCardResult.Provider value={run?.result}>
+  return <ProductTourCardResult.Provider value={shown?.chatId === chatId ? shown?.result : undefined}>
     {chatId && run && <ProductTourTurn chatId={chatId} launch={run.launch} messages={messages} />}
     {children}
   </ProductTourCardResult.Provider>

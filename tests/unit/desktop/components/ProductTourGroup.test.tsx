@@ -113,6 +113,9 @@ describe('first agent birth card', () => {
       await h.draw([card()])
       expect(h.container.textContent).toBe('积分已用完，充值后继续')
       expect(readProductTourTask(chatId)?.run?.result).toMatchObject({ cardId, failure: '积分已用完，充值后继续', recharge: true })
+      await act(async () => { cleanup?.(); cleanup = undefined })
+      expect(readProductTourTask(chatId)).toBeUndefined()
+      expect(h.container.textContent).toBe('积分已用完，充值后继续')
     } finally { h.cleanup() }
   })
 

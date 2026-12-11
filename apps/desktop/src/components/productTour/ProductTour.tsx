@@ -1,5 +1,5 @@
 import { messageForUser } from '@/lib/userFacingError';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { GROUP_BUILD_STEPS } from '@/lib/groupTour'
 import { followLink } from '@/lib/guguLinks'
 import { isImeComposing } from '@/lib/ime'
@@ -9,12 +9,13 @@ import { requestGroupAgentCreation } from '@/lib/uiEvents'
 import { prepareProductTourTask, readProductTourTask, TOUR_GROUP_CREATED, TOUR_TASK_CANCELLED, TOUR_TASK_CREATED, useProductTourRun, type TourLaunch, type TourResult } from '@/lib/productTourTask'
 import { findGroupBuildTarget, findGroupInsideTarget, findGroupResultTarget } from './groupTourTargets'
 import { useTranslation } from 'react-i18next'
-import { rememberProductTourState, saveProductTourState, type ProductTourState, type TourStepId } from '../../lib/productTour'
+import { FIRST_AGENT_STEPS, INTERFACE_TOUR_STEPS, interfaceTourStep, rememberProductTourState, saveProductTourState, type ProductTourState, type TourStepId } from '../../lib/productTour'
 import { rendererLogger } from '../../lib/log'
 import { setTourOnScreen } from '../../lib/sidebarChatsBridge'
 import { isSheetOpen } from '../ui/sheetStack'
 import { TourBubble } from './TourBubble'
-import { PAD, placed, useElementTarget, type TourPlacement } from './tourTargets'
+import { useInterfaceTourDrag } from './useInterfaceTourDrag'
+import { findInterfaceTourTarget, PAD, placed, useElementTarget, type TourPlacement } from './tourTargets'
 
 const log = rendererLogger('product-tour')
 // The embedded composer uses another renderer bundle, so its menus may not share this module's back stack.
@@ -116,15 +117,17 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
   const [error, setError] = useState<string | null>(null)
   const saveTail = useRef(Promise.resolve())
   const ended = useRef(false)
+  const successful = useRef(false)
   const [closed, setClosed] = useState(false)
   const { launch, result } = useProductTourRun(firstAgent ? chatId : undefined) ?? {}
+  const targetLaunch = launch ?? initialLaunch
   const { step, build, afterSend, creating, preparing } = guidePosition(position, launch, result !== undefined, firstAgent)
+  const interfaceStep = interfaceTourStep(step)
   const taskCopy = useLatestTourAction(t('group.inside.task.body'))
   const route = standalone && initialChatId ? steps.filter((at) => !GROUP_BUILD_STEPS.includes(at as never)) : steps
   useEffect(() => { if (initialChatId) followLink(conversationLink(initialChatId)) }, [initialChatId])
-  const { target, rect } = useElementTarget(`${step}:${chatId ?? ''}:${result?.replyId ?? ''}`, () => build ? findGroupBuildTarget()
-    : afterSend && launch && chatId ? findGroupResultTarget(chatId, launch, result)
-    : step === 'agent' || step === 'task' ? findGroupInsideTarget(step, chatId) : null)
+  const { target, rect, measured } = useElementTarget(`${step}:${chatId ?? ''}:${targetLaunch?.sessionId ?? ''}:${result?.replyId ?? ''}`, () =>
+    readTourTarget(step, build, afterSend, chatId, targetLaunch, result))
 
   useEffect(() => {
     setTourOnScreen(true)
@@ -141,7 +144,7 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
 
   const persist = (at: TourStepId, status: ProductTourState['status'], group = chatId) => {
     if (standalone) return
-    const state: ProductTourState = { step: launch ? 'task' : at, status, ...(launch ? { launch } : {}), ...(group ? { chatId: group } : {}) }
+    const state: ProductTourState = { step: launch && !interfaceTourStep(at) ? 'task' : at, status, ...(launch ? { launch } : {}), ...(group ? { chatId: group } : {}) }
     rememberProductTourState(state)
     saveTail.current = saveTail.current.catch(() => undefined).then(() => saveProductTourState(userId, state)).catch((cause) => {
       log.error({ error: String(cause) }, 'save product tour progress failed')
@@ -154,7 +157,7 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
     if (chatId) readProductTourTask(chatId)?.clearPrefill?.()
     setClosed(true)
     persist(at, status)
-    if (result?.failure && status === 'done') onDone(status, false)
+    if (firstAgent && status === 'done') onDone(status, successful.current)
     else onDone(status)
   }
   const recordActivePosition = useLatestTourAction(() => persist(step, 'active'))
@@ -224,32 +227,82 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
     exit('skipped')
   })
   useEffect(() => {
-    if (!creating) return
+    if (!creating && !interfaceStep) return
     const key = (event: KeyboardEvent) => creationEscape.current(event)
     document.addEventListener('keydown', key, true)
     return () => document.removeEventListener('keydown', key, true)
-  }, [creating, creationEscape])
+  }, [creating, interfaceStep, creationEscape])
+
+  useInterfaceTourProgress(step, measured, target?.element, chatId, targetLaunch?.sessionId, setStep)
 
   if (closed) return null
-  if (!creating) return <GroupDetails chatId={chatId} total={route.length} error={error}
+  if (!creating && !interfaceStep) return <GroupDetails chatId={chatId} total={route.length} error={error}
     onExit={(status) => exit(status, 'details')} />
   if (!target || !rect) return null
+  const next = () => {
+    if (interfaceStep) {
+      const at = INTERFACE_TOUR_STEPS[INTERFACE_TOUR_STEPS.findIndex(at => at === step) + 1]
+      if (at) setStep(at)
+      else exit('done')
+    } else {
+      successful.current = Boolean(result?.replyId && !result.failure)
+      setStep('interfaceChats')
+    }
+  }
+  return <TourStepCard step={step} target={target} rect={rect} route={route} firstAgent={firstAgent}
+    afterSend={afterSend} replay={replay} result={result} error={error} next={next} skip={() => exit('skipped')} />
+}
+
+function TourStepCard({ step, target, rect, route, firstAgent, afterSend, replay, result, error, next, skip }: {
+  step: TourStepId; target: NonNullable<ReturnType<typeof readTourTarget>>; rect: DOMRect; route: readonly TourStepId[]
+  firstAgent: boolean; afterSend: boolean; replay: boolean; result?: TourResult; error: string | null
+  next: () => void; skip: () => void
+}) {
+  const { t } = useTranslation('productTour')
+  const interfaceStep = interfaceTourStep(step)
   const reach = 'reach' in target ? target.reach as HTMLElement | null : undefined
   const reachRect = reach?.getBoundingClientRect()
   const spotlightRect = step === 'name' ? reachRect ?? rect : rect
-  const copy = tourCopy(t, step, firstAgent, result)
+  const copy = interfaceStep ? { title: t(`interface.${step}.title`), body: t(`interface.${step}.body`, {
+    name: result?.agentName || target.element.querySelector('[data-sidebar-session-title]')?.textContent || '',
+  }) } : tourCopy(t, step, firstAgent, result)
+  const chapterRoute = interfaceStep ? INTERFACE_TOUR_STEPS : firstAgent ? FIRST_AGENT_STEPS : route
+  const index = chapterRoute.findIndex(at => at === step)
   return <div key={step} className="contents">
     <Spotlight anchor={target.element} rect={spotlightRect} reach={reachRect} ringOnly={afterSend} />
     <TourBubble anchor={target.element} anchorRect={target.getRect ? rect : undefined} {...placed(tourPlacement(step))}
       collisionPadding={12} positionerClassName="product-tour-positioner"
       initialFocus={false} finalFocus={false} testId={`product-tour-step-${step}`} buttonTestIdPrefix="product-tour"
-      current={route.indexOf(step) + 1} total={route.length} title={copy.title} body={copy.body} error={error}
-      onSkip={() => exit('skipped')}
-      onNext={result ? () => exit('done') : replay && step === 'agent' ? () => target.element.click() : undefined} />
+      current={index + 1} total={chapterRoute.length} chapter={interfaceStep ? t('interface.chapter') : undefined} continueAfterLast={firstAgent && step === 'result'} title={copy.title} body={copy.body} error={error}
+      onSkip={skip}
+      onNext={interfaceStep || result ? next : replay && step === 'agent' ? () => target.element.click() : undefined} />
   </div>
 }
 
+function useInterfaceTourProgress(step: TourStepId, measured: boolean, element: HTMLElement | undefined, chatId: string | undefined,
+  sessionId: string | undefined, setStep: (step: TourStepId) => void) {
+  const onResized = useCallback(() => setStep('interfaceSplit'), [setStep])
+  const onSplit = useCallback(() => setStep('interfaceAvatar'), [setStep])
+  useEffect(() => {
+    if (step === 'interfaceSplit' && measured && !element) onSplit()
+  }, [step, measured, element, onSplit])
+  useInterfaceTourDrag(
+    step === 'interfaceResize' ? element : undefined,
+    step === 'interfaceSplit' ? element : undefined,
+    chatId, sessionId, onResized, onSplit,
+  )
+}
+
+function readTourTarget(step: TourStepId, build: boolean, afterSend: boolean, chatId?: string, launch?: TourLaunch, result?: TourResult) {
+  if (build) return findGroupBuildTarget()
+  if (afterSend && chatId && launch) return findGroupResultTarget(chatId, launch, result)
+  if (step === 'agent' || step === 'task') return findGroupInsideTarget(step, chatId)
+  if (step === 'interfaceSplit' && chatId && launch) return findGroupResultTarget(chatId, launch)
+  return step === 'interfaceChats' || step === 'interfaceResize' || step === 'interfaceAvatar' ? findInterfaceTourTarget(step) : null
+}
+
 function guidePosition(position: TourStepId, launch: TourLaunch | undefined, hasResult: boolean, firstAgent: boolean) {
+  if (interfaceTourStep(position)) return { step: position, build: false, afterSend: false, creating: false, preparing: true }
   const step = hasResult ? 'result' : launch ? 'working' : position
   const build = GROUP_BUILD_STEPS.includes(step as never)
   const afterSend = step === 'working' || step === 'result'
@@ -268,6 +321,7 @@ function tourPlacement(step: TourStepId): TourPlacement {
   if (step === 'members') return { side: 'top', align: 'end' }
   if (step === 'task') return { side: 'top', align: 'start' }
   if (step === 'result') return { side: 'bottom', align: 'start' }
+  if (step === 'interfaceAvatar') return { side: 'right', align: 'end' }
   if (step === 'details') return { side: 'bottom', align: 'center' }
   return { side: 'right', align: step === 'name' ? 'center' : 'start' }
 }

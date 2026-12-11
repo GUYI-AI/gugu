@@ -18,6 +18,22 @@ export default {
     "body": "如果你喜欢咕咕，在 GitHub 上点个 Star，可以帮更多人发现它。",
     "star": "在 GitHub 上点 Star"
   },
+  "interface": {
+    "chapter": "认识界面",
+    "interfaceChats": {
+      "title": "群和对话都在左边",
+      "body": "点一条就能打开。红色数字表示有事等你处理。"
+    },
+    "interfaceResize": {
+      "title": "拖这条边，调宽窄",
+      "body": "按住这条边左右拖，左边这一列就变宽或变窄。"
+    },
+    "interfaceSplit": { "title": "拖着智能体，并排看", "body": "按住 {{name}}，拖到右边边缘再松开，它的对话就和群并排打开。" },
+    "interfaceAvatar": {
+      "title": "更多入口在头像里",
+      "body": "点左下角头像，联系人、市场、咕咕助理和设置都在里面。"
+    }
+  },
   "firstAgent": {
     "task": {"title": "发出去，就建好一个智能体", "body": "任务已经替你写好。在上面选一个文件夹，再点发送。发出去就建好一个智能体，它会照这句话去做。"},
     "working": {"title": "智能体建好了，正在干活", "body": "这是你刚建的智能体，正在照你那句话做。做完会在群里回你。"},

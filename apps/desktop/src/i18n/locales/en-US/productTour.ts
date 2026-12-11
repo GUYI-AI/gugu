@@ -18,6 +18,22 @@ export default {
     "body": "If you like Gugu, a star on GitHub helps more people discover it.",
     "star": "Star on GitHub"
   },
+  "interface": {
+    "chapter": "Get to know the interface",
+    "interfaceChats": {
+      "title": "Groups and chats are on the left",
+      "body": "Click one to open it. A red number means something needs your attention."
+    },
+    "interfaceResize": {
+      "title": "Drag this edge to resize",
+      "body": "Drag the edge left or right to change the sidebar width."
+    },
+    "interfaceSplit": { "title": "Drag your agent to split the view", "body": "Drag {{name}} to the right edge, then release to open it beside the group." },
+    "interfaceAvatar": {
+      "title": "More under your avatar",
+      "body": "Open your avatar menu at the bottom left for Contacts, Market, Gugu Assistant, and Settings."
+    }
+  },
   "firstAgent": {
     "task": {"title": "Send to create your agent", "body": "We wrote the first task for you. Pick a folder above and send. This creates an agent that will work on the task."},
     "working": {"title": "Your agent is working", "body": "This is the agent you just created. It’s working on your request and will reply in the group."},

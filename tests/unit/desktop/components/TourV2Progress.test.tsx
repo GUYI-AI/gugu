@@ -10,7 +10,7 @@ vi.mock('../../../../apps/desktop/src/lib/ownSettings', () => ({
     try { return { state: 'value', value: parse(io.config) } } catch (error) { return { state: 'error', error } }
   },
 }))
-import { TOUR_STEPS, useProductTourState } from '../../../../apps/desktop/src/lib/productTour'
+import { FIRST_AGENT_STEPS, INTERFACE_TOUR_STEPS, resumableStep, TOUR_STEPS, useProductTourState } from '../../../../apps/desktop/src/lib/productTour'
 const read = (productTour: unknown) => {
   io.config = { productTour }
   let reading: ReturnType<typeof useProductTourState>
@@ -20,7 +20,17 @@ const read = (productTour: unknown) => {
 }
 describe('Tour V2 shared progress', () => {
   it('uses the approved six steps in one order', () => {
-    expect(TOUR_STEPS).toEqual(['menu', 'name', 'members', 'task', 'working', 'result'])
+    expect(FIRST_AGENT_STEPS).toEqual(['menu', 'name', 'members', 'task', 'working', 'result'])
+    expect(INTERFACE_TOUR_STEPS).toEqual(['interfaceChats', 'interfaceResize', 'interfaceSplit', 'interfaceAvatar'])
+    expect(TOUR_STEPS).toEqual([...FIRST_AGENT_STEPS, ...INTERFACE_TOUR_STEPS])
+  })
+  it('keeps old sidebar positions readable but only resumes a current interface step on request', () => {
+    const old = read({ version: 3, step: 'chats', status: 'active', chatId: 'real-group' })
+    expect(old).toMatchObject({ state: 'value', value: { step: 'chats', status: 'active', chatId: 'real-group' } })
+    if (old.state === 'value') expect(resumableStep(old.value)).toBeNull()
+    const current = read({ version: 3, step: 'interfaceResize', status: 'active', chatId: 'real-group' })
+    expect(current).toMatchObject({ state: 'value', value: { step: 'interfaceResize', status: 'active', chatId: 'real-group' } })
+    if (current.state === 'value') expect(resumableStep(current.value)).toBe('interfaceResize')
   })
   it.each(['tasks', 'group'])('restarts removed %s steps without auto-playing old accounts', (step) => {
     expect(read({ version: 2, step, status: 'active' })).toMatchObject({ state: 'value', value: { step: 'menu', status: 'skipped' } })

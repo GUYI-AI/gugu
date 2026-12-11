@@ -4,6 +4,7 @@ import { parseComposerCard, type AgentCard } from '@gugu/core/shared/ui/agentCar
 /** The shell and session page share this one-shot handoff through their existing window. */
 export const TOUR_GROUP_CREATED = 'gugu:tour-group-created'
 export const TOUR_TASK_CREATED = 'gugu:tour-task-created'
+export const TOUR_AGENT_SPLIT = 'gugu:tour-agent-split'
 export const TOUR_TASK_CANCELLED = 'gugu:tour-task-cancelled'
 const KEY = '__GUGU_PRODUCT_TOUR_TASK__'
 const CHANGED = 'gugu:tour-task-changed'
