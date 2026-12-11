@@ -260,6 +260,30 @@ describe('AgentConfigRuntime', () => {
     await runtime.dispose();
   });
 
+  it('gives terminal sign-in the same ten-minute deadline and releases its PTY before retry', async () => {
+    vi.useFakeTimers();
+    const ptySpawner = new FakePtySpawner();
+    const { runtime } = makeRuntime({ ptySpawner });
+    try {
+      expect(await runtime.startLogin('claude', 'login', SELECTED_CLI)).toEqual(ok(undefined));
+      await vi.advanceTimersByTimeAsync(10 * 60_000 - 1);
+      expect(ptySpawner.processes[0]?.killed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ptySpawner.processes[0]?.killed).toBe(true);
+      expect(runtime.install.getAuth('claude').login?.outcome).toMatchObject({ kind: 'failed', reason: 'browser-timeout' });
+      expect(await runtime.startLogin('claude', 'login', SELECTED_CLI)).toEqual(ok(undefined));
+      expect(ptySpawner.processes).toHaveLength(2);
+      expect(ptySpawner.processes[1]?.killed).toBe(false);
+      await runtime.cancelLogin('claude');
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(runtime.install.getAuth('claude').login).toBeNull();
+      expect(ptySpawner.processes[1]?.killed).toBe(true);
+    } finally {
+      await runtime.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it('uses the native authority only for login while status keeps the managed conversation environment', async () => {
     const ptySpawner = new FakePtySpawner();
     const authCheckStatus = vi.fn(async (_ctx: AgentAuthContext) => ({ kind: 'authenticated' as const }));
@@ -1267,7 +1291,7 @@ it('refuses to start login over an authenticated account without clearing its st
   const existing = { ...SELECTED_CLI, connectionId: 'existing' };
   await runtime.refreshAuthStatus('claude', existing);
   await runtime.readSubscriptionUsage('claude', existing, true);
-  expect((await runtime.startLogin('claude', 'login', existing, {}, 'existing')).success).toBe(false);
+  expect(await runtime.startLogin('claude', 'login', existing, {}, 'existing')).toMatchObject({ success: false, error: { type: 'invalid-state', loginReason: 'already-signed-in' } });
   expect(ptySpawner.processes).toHaveLength(0);
   expect(runtime.install.getAuth('claude').status).toMatchObject({ kind: 'authenticated', account: 'existing@example.test' });
   expect(await runtime.readSubscriptionUsage('claude', existing, false)).toMatchObject({ data: { kind: 'windows', readAt: 123 } });
@@ -1290,7 +1314,7 @@ it('refuses an explicit native connection login even if a stale UI claims it is 
   const check = vi.fn(async (): Promise<AgentAuthStatus> => ({ kind: 'unauthenticated' }));
   const { runtime } = makeRuntime({ ptySpawner, authCheckStatus: check });
   const result = await runtime.startLogin('claude', 'login', { ...SELECTED_CLI, connectionId: 'native' }, {}, 'native');
-  expect(result.success).toBe(false);
+  expect(result).toMatchObject({ success: false, error: { type: 'invalid-state', loginReason: 'native-login-refused' } });
   expect(ptySpawner.processes).toHaveLength(0);
   await runtime.dispose();
 });

@@ -57,3 +57,47 @@ it('leaves a preexisting reply as the only bubble for its receipt', () => {
 
   expect(withSentReplies(record, { allDestinations: true })).toBe(record);
 });
+
+const delivery = (id: string, messageId: string): TranscriptItem => ({
+  kind: 'message', id, seq: 0, role: 'user',
+  text: `<gugu_delivery route="chat" from_id="user:alice" chat="team-chat" chat_kind="group" msg="msg:${messageId}">\n<![CDATA[Any news?]]>\n</gugu_delivery>`,
+});
+
+it('reads each send against the input before it and places its bubble after the row that holds it', () => {
+  const thirdId = '33333333-3333-4333-8333-333333333333';
+  const fourthId = '44444444-4444-4444-8444-444444444444';
+  const reply = (id: string, messageId: string, to: string) => ({
+    ...send(id, messageId, { text: `Reply from ${id}.` }),
+    rawInput: JSON.stringify({ chat_id: chat, text: `Reply from ${id}.`, reply_to_message_id: `msg:${to}` }),
+  }) as TranscriptItem;
+  const record = turn(
+    delivery('first-input', thirdId),
+    { kind: 'tool-group', id: 'batch', seq: 1, label: 'Batch', groupKind: 'read-batch', status: 'done', children: [reply('nested', firstId, thirdId)] } as TranscriptItem,
+    delivery('second-input', fourthId),
+    reply('late', secondId, fourthId),
+  );
+
+  const projection = withSentReplies(record, { allDestinations: true });
+  expect(projection.items.map(item => item.id)).toEqual(
+    ['first-input', 'batch', `nested:sent:${firstId}`, 'second-input', 'late', `late:sent:${secondId}`]);
+  expect(projection.items[2]).toMatchObject({ sentAddresses: { chatKind: 'group', recipients: ['user:alice'], replyTo: { messageId: `msg:${thirdId}` } } });
+  expect(projection.items[5]).toMatchObject({ sentAddresses: { chatKind: 'group', recipients: ['user:alice'], replyTo: { messageId: `msg:${fourthId}` } } });
+});
+
+it('walks a running turn a fixed number of times, however many messages it has sent', () => {
+  const walks = (sends: number, options: { allDestinations: boolean }) => {
+    let count = 0;
+    const record = turn(delivery('input', firstId), ...Array.from({ length: sends }, (_, index) =>
+      send(`send-${index}`, `${String(index).padStart(8, '0')}-2222-4222-8222-222222222222`, { text: `Update ${index}.` })));
+    const watched = new Proxy(record, {
+      get(target, key, receiver) {
+        if (key === 'items') count += 1;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    expect(withSentReplies(watched, options).items).toHaveLength(1 + sends * 2);
+    return count;
+  };
+
+  for (const allDestinations of [true, false]) expect(walks(40, { allDestinations })).toBe(walks(4, { allDestinations }));
+});

@@ -43,9 +43,8 @@ import { buildKimiHookConfig } from './hooks';
  */
 function buildKimiCommand(ctx: CommandContext): AgentCommand {
   const cmd = buildStandardCommand(ctx, {
-    // 完全访问 = kimi 自己最松的一档 `--yolo`(ACP 同名档自报「Auto-approve everything」)。危险命令它仍会问 ——
-    // 那是 kimi 自己的决定,见 permission-modes.ts 的 KIMI_PERMISSION_MODES。❌ 换成 `--auto`:那一档危险命令静默拒,更窄。
-    autoApproveFlag: '--yolo',
+    // Never asks, dangerous commands included; `--yolo` still asks for those (see ./permission-modes.ts).
+    autoApproveFlag: '--auto',
     // ⚠️ 声明了三档就得产出三个**互不相同**的 argv，否则其中一档会静默变成另一档
     //    （不报错、不红别的用例，只在真机上表现为「选了这档却是那档的行为」）。
     //    `edit` 就是不加 flag 的默认态，所以 `plan` 必须有自己的旗标。

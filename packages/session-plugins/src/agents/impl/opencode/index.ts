@@ -84,11 +84,7 @@ export const plugin = definePlugin(
        * ⚠️ `ack: 'ack-read-back'` 是有意选最严的那一档:三维都实测读得回来,所以「提供者悄悄
        * 没生效」必须响亮失败(`cell.confirmSettingResponse` 会据此拒),❌ 不要降成 `'ack'`。
        *
-       * ⚠️ `permission.allowStartupDowngrade` **故意保留**(它原名 `startupOnly`,名字像是在说
-       * 「只能启动时设」,与同一对象里 `channel: 'acp-config-option'` 正面矛盾 ⇒ 同刀按其唯一
-       * 读者改名)。它管的是**启动期档位对不上时能不能降档启动**,不是「这一维能不能热改」。
-       * opencode 只报 build/plan、完全访问由会话包在 spawn 那刻兑现,拿掉它会把那几处 warn
-       * 变成 throw —— 那是另一件事、也没有读数支持。⇒ 这次只改「热不热」,不动降档策略。
+       * `permission.allowStartupDowngrade` 管的是**启动期档位对不上时能不能降档启动**,不是「这一维能不能热改」。
        *
        * ❌ `reload-session` 这个档本身不要删:qwen 的 model 在 ACP 腿上只 advertise 注入的那一条,
        *    热切被拒、重开才换得成(#6182 实测)。要死的是「opencode 这三维是 reload-session」这句话,不是那个档。
@@ -128,16 +124,6 @@ export const plugin = definePlugin(
     },
     autoApprove: {
       kind: 'supported',
-      // opencode 1.18.16 真机 ACP(`opencode acp` → session/new 的 configOptions
-      // category:'mode')**只上报两档**,原文照录:
-      //   build — "The default agent. Executes tools based on configured permissions."
-      //   plan  — "Plan mode. Disallows all edit tools."
-      // 所以它有规划档、没有只读档 —— 界面据此只摆它真有的那些,❌ 不为凑数补一个假只读。
-      // ⚠️ 完全访问不是它的一个 mode,而是 permission 规则。所以它不在这张
-      //    「ACP 自报档位」表里 —— 这张表只登记它真上报的两档,❌ 不为凑数补一格假的。
-      //    两条腿同一条路:由 session-bundle 的 `units.autonomy` 兑现,
-      //    把 `permission` 写进 `OPENCODE_CONFIG_CONTENT`
-      //    (session-bundle.ts + helpers/opencode-family-permission-config.ts)。
       modes: OPENCODE_PERMISSION_MODES,
     },
     auth: {

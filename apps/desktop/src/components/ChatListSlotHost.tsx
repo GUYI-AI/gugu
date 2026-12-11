@@ -19,7 +19,7 @@ const EMPTY: ReadonlyMap<string, HTMLElement> = new Map()
  * (`placement="sidebar"`),❌ 在会话页里另写一份行。侧栏两枚页签上的未读数也从这里发过去 —— 不管「对话」那一格挂没挂着。
  */
 export function ChatListSlotHost() {
-  const { chats: imChats, loadingChats } = useChatStore('chats', 'loadingChats')
+  const { chats: imChats, chatsRead, loadingChats } = useChatStore('chats', 'chatsRead', 'loadingChats')
   const chats = useNativeAgentChats(imChats)
   const markRead = useMarkChatsRead()
   useCommandProvider({
@@ -36,8 +36,8 @@ export function ChatListSlotHost() {
     return subscribeShellChatActions(take)
   }, [markRead])
   useEffect(() => {
-    publishSidebarChatSignals(sidebarChatSignals(chats, !loadingChats))
-  }, [chats, loadingChats])
+    publishSidebarChatSignals(sidebarChatSignals(chats, chatsRead))
+  }, [chats, chatsRead])
   const slots = readShellSlots()
   const targets = useSyncExternalStore(
     (listener) => slots?.subscribeSlots(listener) ?? (() => undefined),

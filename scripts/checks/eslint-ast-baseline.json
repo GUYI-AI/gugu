@@ -1101,11 +1101,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/sample-project/sample-conversion.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/session-history/session-history-row.tsx",
     "count": 1
   },

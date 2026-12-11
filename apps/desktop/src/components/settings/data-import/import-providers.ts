@@ -2,6 +2,8 @@ import type { BirthGroup } from '@shared/core/sessions/create-session'
 import type { EnvironmentImportCategory } from '@shared/core/session-import/environment-import'
 import { outsideEnvironmentProviders, withCodexTaskImport } from './environment-import-providers'
 import { terminalConfigurationProvider } from './terminal-configuration-provider'
+import { rendererLogger } from '@/lib/log'
+import { knownImportFailure } from './import-failure-copy'
 import { rpcOn } from '@renderer/lib/ipc'
 import { resolveImportSource, LOCAL_IMPORT_DEVICE } from '@renderer/features/session-import/import-source'
 import {
@@ -9,6 +11,8 @@ import {
   LOCAL_SESSION_ENGINE_PROVIDER,
   type LocalSessionEngine,
 } from '@shared/core/session-import/session-import'
+
+const log = rendererLogger('settings/data-import')
 
 export type ImportedSession = { title: string; projectId: string | null; sessionId: string }
 export type ImportPreparation = { phase: 'copying' | 'history' | 'binding'; startedAt: number }
@@ -76,7 +80,7 @@ function transcriptProvider(engine: LocalSessionEngine): ImportProvider {
       return page.local ? { count: page.countsBySource[engine], pending: page.local.pending > 0 } : null
     },
     async importAll(deviceId, onProgress, signal, group) {
-      const result: ImportResult = { imported: [], existing: 0, failed: 0 }
+      const result: ImportResult = { imported: [], details: [], existing: 0, failed: 0 }
       const history = rpcOn(deviceId).sessionHistory
       // Read one stable snapshot before inserting anything. Paginating only after
       // each insertion would skip entries as they drop out of the source list.
@@ -98,8 +102,10 @@ function transcriptProvider(engine: LocalSessionEngine): ImportProvider {
           })
           if (imported.alreadyImported) result.existing++
           else result.imported.push({ title: row.title, projectId: imported.projectId, sessionId: imported.sessionId })
-        } catch {
+        } catch (error) {
+          log.warn({ error, engine }, 'Could not import a session')
           result.failed++
+          result.details!.push({ id: row.providerSessionId, title: row.title, category: 'tasks', status: 'failed', reason: knownImportFailure(error) })
         }
         onProgress(index + 1, rows.length)
       }

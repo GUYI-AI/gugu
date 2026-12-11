@@ -2,6 +2,10 @@ import { useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { dismissNotice, noticeText, persistentNotices } from '@/lib/notices'
+import { UI_EVENTS } from '@/lib/uiEvents'
+import { VoiceAccessError } from '@/lib/voice/voice-access'
+import { i18n } from '@/i18n'
 import { VoiceChatComposer } from '@/components/chat/VoiceChatComposer'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import type { VoiceSocket } from '@/lib/voice/realtime-transcription'
@@ -37,7 +41,7 @@ class FakeSocket implements VoiceSocket {
   event(type: string, fields = {}) { this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type, ...fields }) })) }
   close() { this.readyState = 3 }
 }
-afterEach(() => { root?.unmount(); host?.remove(); capture.audio = null; capture.failed = undefined; vi.clearAllMocks() })
+afterEach(() => { dismissNotice('voice-input'); root?.unmount(); host?.remove(); capture.audio = null; capture.failed = undefined; vi.clearAllMocks() })
 /** A host like the real ones: Send is enabled only by a non-empty draft. */
 function mountDraftHost(socket: FakeSocket, dispose: () => void, sent: (draft: string) => void) {
   function Host() {
@@ -101,4 +105,28 @@ it('ignores cancelled microphone frames and failures after a new recording start
   // The stale frame (level .9) drew nothing: every bar is still the silent placeholder.
   expect([...row()!.querySelectorAll<HTMLElement>('[data-slot="voice-waveform"] i')].map(bar => bar.style.height)).not.toContain('20px')
   expect(dispose).toHaveBeenCalledOnce()
+})
+
+it.each(['no_credits', 'credits_exhausted'])('shows the conversation quota words and action for a refused voice ticket (%s)', async code => {
+  await i18n.changeLanguage('zh-CN')
+  const disposed = vi.fn(), openSettings = vi.fn()
+  window.addEventListener(UI_EVENTS.openSettings, openSettings, { once: true })
+  try {
+    host = document.body.appendChild(document.createElement('div')); host.style.width = '768px'
+    root = createRoot(host)
+    root.render(<SessionLocalizationProvider><VoiceChatComposer createVoiceAccess={() => ({
+      connect: async () => { throw new VoiceAccessError(code) }, dispose: disposed,
+    })} onSubmit={vi.fn()} /></SessionLocalizationProvider>)
+    await until('microphone control', () => !!host!.querySelector('[data-voice-microphone]'))
+    host.querySelector<HTMLButtonElement>('[data-voice-microphone]')!.click()
+    const notice = () => persistentNotices.read().find(item => item.key === 'voice-input')
+    await until('voice notice', () => !!notice())
+    expect(noticeText(notice()?.title)).toBe('积分已用完，充值后继续')
+    expect(noticeText(notice()?.action?.label)).toBe('充值')
+    notice()?.action?.onClick()
+    expect(openSettings).toHaveBeenCalledOnce()
+    expect(disposed).toHaveBeenCalledOnce()
+  } finally {
+    window.removeEventListener(UI_EVENTS.openSettings, openSettings)
+  }
 })

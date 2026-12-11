@@ -100,49 +100,6 @@ export const enUSProjectMessages = {
   'browser.loadError.genericDetail': '{host} could not be loaded.',
 
   // ── projects: home, titlebar and view shell ────────────────────────────
-  'projects.home.hero': 'What would you like to do in {projectName}?',
-  // ── sample project (#709) ───────────────────────────────────────────────
-  'projects.sample.name': 'Weekend in Hangzhou',
-  'projects.sample.tag': 'Sample',
-  'projects.sample.convert.working': 'Turning the sample into your group…',
-  'projects.sample.convert.noAgent': 'No agent is installed yet. Select one below the input box to install it. You can send once installation finishes.',
-  'projects.sample.convert.installing': 'Installing {agents}. You can send once it is ready.',
-  'projects.sample.convert.noDirectory': 'No default folder location is set. Set one in Settings, then send again.',
-  'projects.sample.convert.noFreeFolder':
-    'The default folder location already has “{name}” and every numbered copy of it. Move or rename one of them, then send again.',
-  'projects.sample.convert.create': 'The group was not created. Make sure the default folder location exists and can be written to, then send again.',
-  'projects.sample.convert.files': "The sample's files were not written into the folder. Make sure that folder can be written to, then send again.",
-  'projects.sample.convert.group': 'The group was not created. Check your connection, then send again.',
-  'projects.sample.convert.row': 'The group was created but has not appeared in your chats yet. Send again later.',
-  'projects.sample.convert.record': "Your account's record of the sample could not be read or saved. Check your connection, then send again.",
-  'projects.sample.convert.open':
-    'The group was created but could not be opened. Send again; if that does not work, open the group from the sidebar and send your message there.',
-  'projects.sample.dismissFailed': 'The sample group was not removed from your account',
-  'projects.sample.dismissFailedHint': 'If it shows up in the sidebar again, right-click it and choose Remove sample group.',
-  'projects.sample.handoffContext':
-    'This group started as the sample group “{name}”. Its original request was:\n\n{request}\n\n{files}, written for that request, are already in the group\'s folder.',
-  'projects.sample.remove': 'Remove sample group',
-  'projects.sample.removeFailed': 'Could not remove sample group',
-  'projects.sample.removeConfirm': 'Remove the sample group from your list? It cannot be brought back.',
-  'projects.sample.taskDetail': 'Task',
-  'projects.sample.taskDone': 'Done',
-  'projects.sample.taskSteps': 'Steps',
-  'projects.sample.taskFiles': 'Delivered files',
-  'projects.sample.closePane': 'Close',
-  'projects.sample.searched': 'Searched',
-  'projects.sample.wrote': 'Wrote {files}',
-  'projects.sample.shared': 'Shared in the group: {files}',
-  'projects.sample.posted': 'Replied in the group',
-  // 卡片头「N 个文件夹 · N 个会话」:两个数各自取单复数,再拼起来(❌「1 folders」)。
-
-
-  // ── projects: mount failure panels ─────────────────────────────────────
-
-  // ── projects: pending creation ─────────────────────────────────────────
-
-  // ── projects: directory browser ────────────────────────────────────────
-
-  // ── projects: directory tree (web local folder picker) ────────────────
   'projects.dirTree.homeUnavailable': 'Could not find the home directory on the host',
   // 原属 projects.remote.*,那一组随 #5058「下线远程项目入口」一起删了。文案一字不改地搬过来:
   // 「使用现有文件夹」用的就是这一句,它与远程无关,只是当初共用了那个目录浏览器。
@@ -257,45 +214,6 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'browser.loadError.genericDetail': '无法加载 {host}。',
 
   // ── projects: home, titlebar and view shell ────────────────────────────
-  'projects.home.hero': '要在 {projectName} 中做什么？',
-  'projects.sample.name': '周末去杭州',
-  'projects.sample.tag': '示例',
-  'projects.sample.convert.working': '正在将示例变成你的群…',
-  'projects.sample.convert.noAgent': '尚未安装智能体。请在输入框下方选择一个进行安装，安装完成后可发送。',
-  'projects.sample.convert.installing': '正在安装 {agents}，安装完成后可发送。',
-  'projects.sample.convert.noDirectory': '尚未设置默认文件夹位置。请在设置中设置后重新发送。',
-  'projects.sample.convert.noFreeFolder': '默认文件夹位置中「{name}」及其所有编号副本均已存在。请移动或重命名其中一个，然后重新发送。',
-  'projects.sample.convert.create': '群创建失败。请确认默认文件夹位置存在且可写入，然后重新发送。',
-  'projects.sample.convert.files': '无法将示例文件写入文件夹。请确认该文件夹可写入，然后重新发送。',
-  'projects.sample.convert.group': '群创建失败。请检查网络后重新发送。',
-  'projects.sample.convert.row': '群已创建，但尚未出现在对话列表中。请稍后重新发送。',
-  'projects.sample.convert.record': '无法读取或保存账号中的示例记录。请检查网络后重新发送。',
-  'projects.sample.convert.open': '群已创建，但无法打开。请重新发送；如仍失败，请从侧栏打开该群并在其中发送消息。',
-  'projects.sample.dismissFailed': '无法从你的账号中移除示例群',
-  'projects.sample.dismissFailedHint': '如果它再次出现在侧栏中，请右键点击并选择「移除示例群」。',
-  'projects.sample.handoffContext':
-    '这个群是从示例群「{name}」变来的。示例里最初的请求是：\n\n{request}\n\n按这个请求写好的 {files} 已经在群的文件夹里了。',
-  'projects.sample.remove': '移除示例群',
-  'projects.sample.removeFailed': '无法移除示例群',
-  'projects.sample.removeConfirm': '从列表里移除示例群？移除后无法找回。',
-  'projects.sample.taskDetail': '任务',
-  'projects.sample.taskDone': '已完成',
-  'projects.sample.taskSteps': '执行步骤',
-  'projects.sample.taskFiles': '交付的文件',
-  'projects.sample.closePane': '关闭',
-  'projects.sample.searched': '搜索了',
-  'projects.sample.wrote': '写了 {files}',
-  'projects.sample.shared': '发到群里：{files}',
-  'projects.sample.posted': '在群里回复',
-
-
-  // ── projects: mount failure panels ─────────────────────────────────────
-
-  // ── projects: pending creation ─────────────────────────────────────────
-
-  // ── projects: directory browser ────────────────────────────────────────
-
-  // ── projects: directory tree (web local folder picker) ────────────────
   'projects.dirTree.homeUnavailable': '找不到宿主的家目录',
 
   // ── projects: GitHub account select ────────────────────────────────────
