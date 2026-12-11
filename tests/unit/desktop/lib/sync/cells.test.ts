@@ -274,6 +274,7 @@ describe('a read of the list answered late, after I have read further', () => {
       expect(settle(server, table), `seed ${seed}`).toBe(1)
       expect(calls(table), `seed ${seed}`).toBeLessThanOrEqual(Math.max(before, left))
       expect(calls(table) > 0 || left === 0, `seed ${seed}: a call it names is not hidden meanwhile`).toBe(true)
+      if (read === here && left === 0) expect(calls(table), `seed ${seed}: read to the end, and no later call`).toBe(0)
       for (const sent of server.read('g1', read)) table.write(changesOf(sent))
       expect(settle(server, table), `seed ${seed}`).toBeLessThanOrEqual(1)
       expect(dotted(list(table)), `seed ${seed}`).toEqual(dotted(truth(server)))
