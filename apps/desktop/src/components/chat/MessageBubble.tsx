@@ -167,11 +167,10 @@ export const MessageBubble = memo(function MessageBubble({
   }, [showMenu, showMoreMenu, showEmojiPicker])
   // Words a person can pick: a text message's, or a picture's caption under it. One menu for both (复制 · 引用 · 评论).
   const hasWords = msg.content_type === 'text' || !!sendCaption(album ?? [msg])
-  const rows = album ?? [msg]
   const fileHandlers = useMessageFileHandlers()
   const messageActions = (close: () => void, menuPress?: MessagePress) => {
     const { attachmentMenu, copyAttachment, ...fileActions } = mediaAttachment
-      ? messageFileActions(rows, { press: menuPress, hasWords, mobile: compactMobile, streaming, close, ...fileHandlers }) : {}
+      ? messageFileActions(album ?? [msg], { press: menuPress, hasWords, mobile: compactMobile, streaming, close, ...fileHandlers }) : {}
     return {
       isRetracted: !!msg.retracted_at, content: copyText, hasHoverBar: !compactMobile, attachmentMenu,
       hasSelection: !attachmentMenu && !compactMobile && !!menuSelection, onClose: close,
@@ -245,9 +244,8 @@ export const MessageBubble = memo(function MessageBubble({
   const avatarIsAgent = memberProfile?.type === 'agent' || (!msg.is_mine && isAgent)
   const senderIdentity = useAvatarIdentity(avatarIsAgent ? msg.sender_user_id ?? '' : '')
   const avatarName = useShownAgentName({ name: memberProfile?.displayName ?? msg.via_webhook_name ?? '', createdAt: avatarIsAgent ? senderIdentity?.created_at ?? undefined : undefined })
-  const avatarUrl = memberProfile?.avatar ?? null
   // Sender avatars use the canonical sender URL and existing status badge.
-  const avatar = <MessageSenderAvatar senderUserId={msg.sender_user_id} webhook={!!msg.via_webhook} name={avatarName} avatarUrl={avatarUrl} seed={msg.is_mine ? user?.id : (msg.sender_user_id ?? undefined)} size="sm" isAgent={avatarIsAgent} agentStatus={avatarIsAgent ? memberProfile?.agentStatus : undefined} />
+  const avatar = <MessageSenderAvatar senderUserId={msg.sender_user_id} webhook={!!msg.via_webhook} name={avatarName} avatarUrl={memberProfile?.avatar ?? null} seed={msg.is_mine ? user?.id : (msg.sender_user_id ?? undefined)} size="sm" isAgent={avatarIsAgent} agentStatus={avatarIsAgent ? memberProfile?.agentStatus : undefined} />
   const profile = memberProfile && memberProfileOpener ? { handle: memberProfileOpener.handle, payload: { member: memberProfile, preferredSide: msg.is_mine ? 'left' as const : 'right' as const } } : null
 
   const failure = replyFailureReason(msg)
