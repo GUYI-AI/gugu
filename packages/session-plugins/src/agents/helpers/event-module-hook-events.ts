@@ -2,28 +2,28 @@ import { HOOK_WAIT_KINDS, type CanonicalHookEvent, type HookWaitKind } from '@gu
 import { defaultHookEventParser } from '@gugu/session-core/agents/plugins/helpers';
 
 /**
- * pi 的回传是咕咕自己的事件模块(`plugin-file.ts`)POST 的 body,字段由那份模块定义;读不懂就响亮失败。
+ * 咕咕自己写的事件模块(pi 的扩展、opencode 的状态插件)POST 的 body,字段由那份模块定义;读不懂就响亮失败。
  * `stop {outcome?}`、`wait {waitKind, waitId}` / `wait_resolved {waitId}`、`error {message}`。
  */
 function readOutcome(body: Record<string, unknown>): { outcome?: 'cancelled' } {
   if (body.outcome === undefined) return {};
-  if (body.outcome !== 'cancelled') throw new Error(`pi stop event carries unknown outcome ${String(body.outcome)}`);
+  if (body.outcome !== 'cancelled') throw new Error(`stop event carries unknown outcome ${String(body.outcome)}`);
   return { outcome: 'cancelled' };
 }
 
 function readWaitId(body: Record<string, unknown>, eventType: string): string {
   const waitId = body.waitId;
-  if (typeof waitId !== 'string' || !waitId) throw new Error(`pi ${eventType} event carries no waitId`);
+  if (typeof waitId !== 'string' || !waitId) throw new Error(`${eventType} event carries no waitId`);
   return waitId;
 }
 
 function readWaitKind(body: Record<string, unknown>): HookWaitKind {
   const kind = body.waitKind;
-  if (!HOOK_WAIT_KINDS.includes(kind as HookWaitKind)) throw new Error(`pi wait event carries unknown waitKind ${String(kind)}`);
+  if (!HOOK_WAIT_KINDS.includes(kind as HookWaitKind)) throw new Error(`wait event carries unknown waitKind ${String(kind)}`);
   return kind as HookWaitKind;
 }
 
-export function parsePiHookEvent(eventType: string, body: Record<string, unknown>): CanonicalHookEvent {
+export function parseEventModuleHook(eventType: string, body: Record<string, unknown>): CanonicalHookEvent {
   switch (eventType) {
     case 'stop': {
       const event = defaultHookEventParser(eventType, body);

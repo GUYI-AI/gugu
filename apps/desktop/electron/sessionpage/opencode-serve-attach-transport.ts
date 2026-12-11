@@ -411,16 +411,8 @@ export class OpencodeServeSession {
     this.failAllWaiters(new Error('opencode serve detached (host exiting; serve stays in tmux)'))
   }
 
-  /**
-   * Boot serve and select its session. Forking is an HTTP operation, not an ACP operation: the
-   * official OpenCode SDK/TUI call `client.session.fork({ sessionID, messageID? })`, backed by
-   * `POST /session/{id}/fork` (Context7: https://github.com/anomalyco/opencode/blob/dev/packages/opencode/src/session/session.ts
-   * and https://github.com/anomalyco/opencode/blob/dev/packages/tui/src/routes/session/dialog-fork-from-timeline.tsx).
-   */
-  async start(resumeProviderSessionId: string | null, forkFromProviderSessionId?: string): Promise<string> {
-    if (resumeProviderSessionId && forkFromProviderSessionId) {
-      throw new Error('opencode serve: resume and fork session ids are mutually exclusive')
-    }
+  /** Boot serve and select its session. */
+  async start(resumeProviderSessionId: string | null): Promise<string> {
     // #5331 分段账本:serve 起来这一段在 owner 机器上实测 6.6 s,而同一台机裸跑 `opencode serve` 只要 1.0 s。
     // 差额在哪必须说得出 —— 三格分别是「查可执行文件」「HTTP API 真的应答」「建会话」。
     const startedAt = Date.now()
@@ -477,14 +469,8 @@ export class OpencodeServeSession {
       mark('spawned')
       await this.waitForReady()
       mark('http-answered')
-      // Know which session is ours BEFORE the stream opens whenever we already can. Fork is a
-      // request/response operation and does not need the event stream; doing it before connecting
-      // also avoids attributing a neighbouring session's `session.forked` frame to this run.
-      if (resumeProviderSessionId) {
-        this.providerSessionId = resumeProviderSessionId
-      } else if (forkFromProviderSessionId) {
-        this.providerSessionId = await this.forkSession(forkFromProviderSessionId)
-      }
+      // Know which session is ours BEFORE the stream opens whenever we already can.
+      if (resumeProviderSessionId) this.providerSessionId = resumeProviderSessionId
       this.connectEventStream()
       const providerSessionId = this.providerSessionId ?? (await this.createSession())
       mark('session-created')
@@ -674,25 +660,6 @@ export class OpencodeServeSession {
       throw new Error(`opencode serve: GET /session/${providerSessionId} returned no agent`)
     }
     return agent
-  }
-
-  private async forkSession(sourceProviderSessionId: string): Promise<string> {
-    const source = sourceProviderSessionId.trim()
-    if (!source) throw new Error('opencode serve: fork source session id is empty')
-    const path = `/session/${encodeURIComponent(source)}/fork`
-    const { status, body } = await this.requestJson('POST', path)
-    if (status !== 200) {
-      throw new Error(
-        `opencode serve: POST ${path} returned ${status}; response=${formatResponseBody(body)}`,
-      )
-    }
-    const id = (body as { id?: unknown } | null)?.id
-    if (typeof id !== 'string' || !id.startsWith('ses_')) {
-      throw new Error(
-        `opencode serve: POST ${path} returned no session id; response=${formatResponseBody(body)}`,
-      )
-    }
-    return id
   }
 
   private connectEventStream(): void {

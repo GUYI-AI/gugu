@@ -287,8 +287,6 @@ export type Session = {
   forkFromProviderSessionId?: string;
   /** The next start forks this (still current) provider session onto the new billing route. See session-config. */
   forkOnStartProviderSessionId?: string;
-  /** Native provider control endpoint recorded by a host-owned session-TUI transport. */
-  providerSessionEndpoint?: string;
   /**
    * spec session-resume:咕咕记着的那句首轮。引擎侧没有这条会话时,它决定了还有没有出路 ——
    * 有它就能照它重来,没有它(存量空壳)就只剩删掉。界面靠它决定摆哪个动作,

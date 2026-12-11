@@ -1,4 +1,4 @@
-// Session-page delivery for OpenCode's serve/attach leg. Never writes to a PTY.
+// Session-page delivery for the OpenCode family's serve/attach leg (Kilo Code, MiMo Code). Never writes to a PTY.
 //
 // 与 droid 同形(每条映射会话拥有一个 sidecar),差在一处**说得出来的重量**:droid 的 daemon queue 把投递
 // 收据吃掉了(add_user_message 落进耐久队列,返回 boolean 就够);opencode 的 `prompt_async` 204 只证「已入店」、
@@ -24,7 +24,7 @@ const serveLogger = () => createLogger('sessionpage/opencode-serve')
 type Binding = {
   agentUserId: string
   sessionId: string
-  /** The harness this serve runs for (opencode / mimocode share the adapter); names the declared `tui` cell. */
+  /** The harness this serve runs for (kilocode / mimocode share the adapter); names the declared `tui` cell. */
   providerId: string
   cwd: string
   /** The opencode executable + env used to (re)boot the serve process (carries OPENCODE_CONFIG_CONTENT). */
@@ -94,15 +94,14 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
     this.liveHooks = hooks
   }
 
-  /** Boot the serve, create/resume/fork its session, and hand back where attach should connect. */
+  /** Boot the serve, create or resume its session, and hand back where attach should connect. */
   async startSession(
     binding: Binding,
     resumeProviderSessionId: string | null,
-    forkFromProviderSessionId?: string,
   ): Promise<OpencodeServeHandle> {
     this.booting.set(binding.agentUserId, binding.sessionId)
     try {
-      const serve = await this.ensureServe(binding, resumeProviderSessionId, forkFromProviderSessionId)
+      const serve = await this.ensureServe(binding, resumeProviderSessionId)
       return { url: serve.url, providerSessionId: serve.providerSessionId! }
     } catch (error) {
       this.booting.delete(binding.agentUserId)
@@ -266,7 +265,6 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
   private async ensureServe(
     binding: Binding,
     resumeProviderSessionId: string | null,
-    forkFromProviderSessionId?: string,
   ): Promise<OpencodeServeSession> {
     let existing = this.serves.get(binding.sessionId)
     // 手上那台已经死了:❌ 把它当活的复用(投进去的每一条都会石沉大海)—— 摘掉,按同一原生会话重起。
@@ -277,7 +275,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
       existing = undefined
     }
     if (existing) {
-      if (forkFromProviderSessionId || !existing.providerSessionId || (resumeProviderSessionId && existing.providerSessionId !== resumeProviderSessionId)) {
+      if (!existing.providerSessionId || (resumeProviderSessionId && existing.providerSessionId !== resumeProviderSessionId)) {
         throw new Error(`opencode serve session ${binding.sessionId} cannot reuse a different or unready native session`)
       }
       return existing
@@ -294,7 +292,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
       ...(tmuxBackendDepsForTest ? { tmuxBackendDeps: tmuxBackendDepsForTest } : {}),
       onSessionTitle: binding.onSessionTitle,
     }
-    const adopted = tmuxBackendName && !forkFromProviderSessionId
+    const adopted = tmuxBackendName
       ? await this.adoptSurvivor(binding, tmuxBackendName, resumeProviderSessionId, options)
       : null
     if (adopted) return adopted
@@ -302,7 +300,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
     const serve = new OpencodeServeSession(port, options)
     this.serves.set(binding.sessionId, serve)
     try {
-      await serve.start(resumeProviderSessionId, forkFromProviderSessionId)
+      await serve.start(resumeProviderSessionId)
     } catch (error) {
       this.serves.delete(binding.sessionId)
       throw error

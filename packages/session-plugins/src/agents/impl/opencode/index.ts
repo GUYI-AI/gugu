@@ -1,5 +1,4 @@
 import { platformModel } from './platform-model';
-import { resolveSessionPermissionMode } from '@gugu/session-core/acp';
 import {
   definePlugin,
   registerPluginBehavior,
@@ -13,6 +12,8 @@ import {
 import { connectStdioAcp } from '../../helpers/acp-stdio';
 import { opencodeAuthStatus, opencodeModelCredential } from './auth';
 import { OPENCODE_PLUGIN_CONTENT } from './plugin-file';
+import { parseOpencodeHook } from './hooks';
+import { OPENCODE_RESUMED_SESSION_ENV } from './status-plugin-file';
 import {
   materializeOpencodeSessionBundle,
   opencodeCredentialLifecycle,
@@ -32,7 +33,7 @@ const validateProviderSessionId = (id: string) => id.startsWith('ses');
  */
 const OPENCODE_VERSION_LINE = /^(?:opencode\s+)?v?\d+\.\d+\.\d+\s*$/;
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
-import { opencodeCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
+import { opencodeCatalogProbeOverlay, opencodeIs2x } from '../../helpers/opencode-family-catalog-probe';
 import { opencodeScopedMcpAdapter } from './mcp-scopes';
 import { icon } from './icon';
 import { opencodeSubscription } from './subscription';
@@ -134,12 +135,9 @@ export const plugin = definePlugin(
       // 所以它有规划档、没有只读档 —— 界面据此只摆它真有的那些,❌ 不为凑数补一个假只读。
       // ⚠️ 完全访问不是它的一个 mode,而是 permission 规则。所以它不在这张
       //    「ACP 自报档位」表里 —— 这张表只登记它真上报的两档,❌ 不为凑数补一格假的。
-      //    两条腿各自兑现:
-      //      · TUI 腿 —— 下面 sessionTui 的 `OPENCODE_PERMISSION={"*":"allow"}`
-      //      · ACP 腿 —— 2026-08-25 起由 session-bundle 的 `units.autonomy` 兑现:
-      //        把 `permission` 写进 `OPENCODE_CONFIG_CONTENT`
-      //        (session-bundle.ts + helpers/opencode-family-permission-config.ts)。
-      //    ⇒ 「ACP 那条路给不了完全访问」这个曾登记在案的缺口已经关闭。
+      //    两条腿同一条路:由 session-bundle 的 `units.autonomy` 兑现,
+      //    把 `permission` 写进 `OPENCODE_CONFIG_CONTENT`
+      //    (session-bundle.ts + helpers/opencode-family-permission-config.ts)。
       modes: OPENCODE_PERMISSION_MODES,
     },
     auth: {
@@ -176,7 +174,7 @@ export const plugin = definePlugin(
     hooks: {
       kind: 'plugin',
       scope: 'workspace',
-      supportedEvents: ['notification', 'stop', 'session'],
+      supportedEvents: ['session', 'start', 'stop', 'error', 'wait', 'wait_resolved'],
     },
     // 托管安装装 OpenCode 2.x(npm `@opencode/cli`;owner 话题 231481「托管安装默认装 v2」)。1.x 的
     // `opencode-ai` 不再装：已装的那份照常能用，更新时换成 2.x;用户自己装的 1.x 不动。
@@ -239,27 +237,18 @@ export const plugin = definePlugin(
     prompt: {
       kind: 'argv',
       flag: '--prompt',
-      // serve/attach:用户看的 pty 只跑 `attach <url> --session <id>`,argv 无 prompt 槽 ⇒
-      // 首轮不烤进 spawn,与 codex app-server 同类,经宿主 bridge/router 投递(见
-      // providerConsumesStartupPrompt 与 [[opencode-serve-attach-readiness]])。acp 腿另有原生通道。
-      startupDelivery: 'delivery-bridge',
     },
     sessions: {
       kind: 'resumable',
       tuiResume: 'provider-id',
-      // Context7 official OpenCode SDK/TUI sources define fork as `client.session.fork({
-      // sessionID, messageID? })`, backed by HTTP `POST /session/{id}/fork`:
-      // https://github.com/anomalyco/opencode/blob/dev/packages/opencode/src/session/session.ts
-      // https://github.com/anomalyco/opencode/blob/dev/packages/tui/src/routes/session/dialog-fork-from-timeline.tsx
-      // Gugu's session-TUI host calls that HTTP endpoint; ACP's `unstable_forkSession` is deliberately not used.
-      fork: 'supported',
+      // No `fork`: the command line of 2.x has no fork flag. A chat session still forks (ACP `session/fork`).
     },
   },
   { icon }
 );
 
 export const provider = registerPluginBehavior(plugin, {
-  sessionBundle: { materialize: materializeOpencodeSessionBundle, platformModel },
+  sessionBundle: { materialize: materializeOpencodeSessionBundle, platformModel, tuiConfigDialect: 'opencode-config-content' },
   subscription: opencodeSubscription,
   auth: {
     checkStatus: opencodeAuthStatus,
@@ -280,63 +269,6 @@ export const provider = registerPluginBehavior(plugin, {
         ? { key: 'chat.opencodeDatabaseFrom2x' }
         : undefined;
     },
-    async resolveForkSource({ sourceProviderSessionId, sourceSession, sourceConnection, host }) {
-      const endpoint = sourceSession.providerSessionEndpoint?.replace(/\/$/, '')
-      if (endpoint) {
-        const path = `/session/${encodeURIComponent(sourceProviderSessionId)}/fork`
-        // The endpoint is the local OpenCode process (loopback), not the network. Loaded on use: the renderer also
-        // imports this registry, and the loopback transport is Node only.
-        const { loopbackFetch } = await import('@gugu/core/local/loopback')
-        const response = await loopbackFetch(`${endpoint}${path}`, { method: 'POST' })
-        const body = await response.text()
-        if (!response.ok) {
-          throw new Error(
-            `OpenCode runtime fork POST ${path} failed (${response.status}): ${body || '<empty response>'}`,
-          )
-        }
-        let parsed: unknown
-        try {
-          parsed = JSON.parse(body)
-        } catch {
-          throw new Error(`OpenCode runtime fork POST ${path} returned invalid JSON: ${body || '<empty response>'}`)
-        }
-        const id = typeof parsed === 'object' && parsed !== null && typeof (parsed as { id?: unknown }).id === 'string'
-          ? (parsed as { id: string }).id
-          : ''
-        if (!id.startsWith('ses_')) {
-          throw new Error(`OpenCode runtime fork POST ${path} returned no session id: ${body || '<empty response>'}`)
-        }
-        return { loadProviderSessionId: id }
-      }
-
-      // OpenCode 1.18.25 ships ACP's unstable session/fork even though the protocol marks it
-      // experimental. A acp parent has no serve endpoint, so this call must stay on the
-      // parent's live connection; the runtime will load the returned id in a new private adapter.
-      if (!sourceConnection) {
-        throw new Error(
-          `OpenCode runtime fork requires the parent ACP connection for session ${sourceSession.id}; `
-            + 'no live source connection is available (OpenCode 1.18.25 unstable session/fork)',
-        )
-      }
-      if (!sourceConnection.supportsForkSession || !sourceConnection.agent.unstable_forkSession) {
-        throw new Error(
-          `OpenCode runtime fork requires sessionCapabilities.fork on the parent ACP connection `
-            + `(OpenCode 1.18.25 unstable session/fork) for session ${sourceSession.id}`,
-        )
-      }
-      const forked = await sourceConnection.agent.unstable_forkSession({
-        cwd: host.cwd,
-        sessionId: sourceProviderSessionId,
-        mcpServers: [],
-      })
-      const id = typeof forked?.sessionId === 'string' ? forked.sessionId : ''
-      if (!id.startsWith('ses_')) {
-        throw new Error(
-          `OpenCode runtime ACP session/fork returned no session id for session ${sourceSession.id}`,
-        )
-      }
-      return { loadProviderSessionId: id }
-    },
     buildSpawn: (ctx) => {
       const credentialLifecycle = opencodeCredentialLifecycle('acp');
       if (credentialLifecycle.delivery !== 'credential-proxy' || credentialLifecycle.recovery !== 'reopen') {
@@ -354,22 +286,20 @@ export const provider = registerPluginBehavior(plugin, {
   },
   prompt: {
     buildCommand: (ctx) =>
+      // The permission mode and the model are in the session's config (`tuiConfigDialect`): 2.x has no flag for either.
       buildStandardCommand(ctx, {
-        extraEnv: resolveSessionPermissionMode(ctx) === 'full-access' ? { OPENCODE_PERMISSION: '{"*":"allow"}' } : {},
-        // `--agent plan` 选中 opencode 的 plan agent(禁掉全部 edit 工具)。
-        // ❌ 不能靠"不加 flag"顶替:不加就是 build,那是可写档。
-        planFlag: '--agent plan',
+        // 2.x otherwise joins the machine's shared server, which has another session's config.
+        defaultArgs: opencodeIs2x(ctx.harnessVersion) ? ['--standalone'] : [],
+        extraEnv: ctx.isResuming && ctx.providerSessionId ? { [OPENCODE_RESUMED_SESSION_ENV]: ctx.providerSessionId } : {},
         initialPromptFlag: '--prompt',
-        modelFlag: '--model',
         resumeFlag: '--session',
         cliSessionIdFlag: '--session',
         cliSessionIdOnResumeOnly: true,
         resumeWithoutSessionFlag: '--continue',
-        // The sessionpage host forks through serve HTTP and replaces the visible attach argv.
-        forkHandledByHost: true,
         validateProviderSessionId,
       }),
   },
+  hooks: { parseHookEvent: parseOpencodeHook },
   sessions: { validateProviderSessionId },
   mcp: opencodeScopedMcpAdapter(),
   plugins: createFileDropPlugin({

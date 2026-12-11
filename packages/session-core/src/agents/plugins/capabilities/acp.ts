@@ -407,33 +407,6 @@ export interface IAcpBehavior {
    */
   forkSessionInStorage?(ctx: AcpStorageForkContext): Promise<{ providerSessionId: string }>;
   /**
-   * Resolve a runtime fork into a provider session that the new ACP adapter can load.
-   * The runtime manager owns the control flow; providers own the transport-specific fork.
-   */
-  resolveForkSource?(input: {
-    sourceProviderSessionId: string;
-    sourceSession: {
-      id: string;
-      title: string;
-      providerId: string;
-      providerSessionEndpoint?: string;
-    };
-    host: {
-      cwd: string;
-      workspaceId: string;
-    };
-    /**
-     * The live source ACP connection, when the parent runs on the ACP leg. The runtime resolves this
-     * from the parent's own session record; providers must fail loud when their non-HTTP fork path
-     * needs it but it is unavailable.
-     */
-    sourceConnection?: {
-      supportsForkSession: boolean;
-      agent: Pick<AcpAgentApi, 'unstable_forkSession'>;
-    };
-  }): Promise<{ loadProviderSessionId: string }>;
-
-  /**
    * 这一家的分叉**不走 ACP 的 `session/fork`**,而是走 `session/new` + 这一份 `_meta`。
    * 返回 `undefined`(缺省)= 照旧用 `session/fork`。
    * Runtime forks using this hook are created in a fresh adapter process. The metadata resumes

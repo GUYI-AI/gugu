@@ -149,17 +149,9 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
           : id === 'codex'
             ? ['acp', 'app-server']
             : ['tui'],
-        sessionpage: id === 'droid' || id === 'antigravity'
+        sessionpage: id === 'droid' || id === 'antigravity' || id === 'opencode'
           ? { 'tui': { identity: 'addressable', messageTransport: 'local-session' } }
-          : id === 'opencode'
-            ? {
-                'tui': {
-                  identity: 'addressable',
-                  messageTransport: 'router',
-                  hostAdapter: 'opencode-serve-attach-v1',
-                },
-              }
-            : { 'tui': { identity: 'addressable', messageTransport: 'router' } },
+          : { 'tui': { identity: 'addressable', messageTransport: 'router' } },
         units: {
           mcp: { kind: 'none', degraded: { code: 'unverified', reason: 'test fixture' } },
           env: { kind: 'none', degraded: { code: 'unverified', reason: 'test fixture' } },
@@ -777,7 +769,7 @@ describe('conversation provider respawn state', () => {
     expect(spawnArgs.join(' ')).not.toMatch(/default_permissions|approval_policy|sandbox_mode/);
   });
 
-  it('carries read-only from the conversation hook through the OpenCode serve bundle into config', async () => {
+  it('carries read-only from the conversation hook through the OpenCode session bundle into config', async () => {
     let hookInfo: EmdashPtySessionpageStartInfo | undefined;
     let bundlePermissionMode: string | undefined;
     setEmdashPtySessionpageHook(async (info) => {

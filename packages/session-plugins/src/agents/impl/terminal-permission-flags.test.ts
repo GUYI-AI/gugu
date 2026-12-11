@@ -43,7 +43,6 @@ const EXPECTED: Record<string, Partial<Record<GuguPermissionMode, readonly strin
   },
   kimi: { plan: ['--plan'], 'full-access': ['--yolo'] },
   hermes: { 'full-access': ['--yolo'] },
-  opencode: { plan: ['--agent', 'plan'] },
   kilocode: { plan: ['--agent', 'plan'], 'read-only': ['--agent', 'ask'], 'full-access': ['--agent', 'full-access'] },
   codex: {
     edit: ['-s', 'workspace-write', '-a', 'on-request', '-c', 'approvals_reviewer="user"'],
@@ -56,7 +55,7 @@ const EXPECTED: Record<string, Partial<Record<GuguPermissionMode, readonly strin
 
 /** 终端腿不在 argv 上兑现的格,每条写明理由。 */
 const NOT_ON_ARGV: Record<string, { modes: readonly GuguPermissionMode[]; reason: string }> = {
-  opencode: { modes: ['edit'], reason: '档位由会话包写进 OPENCODE 配置的 permission 规则' },
+  opencode: { modes: ['plan', 'edit'], reason: '档位由会话包写进 OPENCODE 配置(规划档 default_agent,编辑档 permission 规则);2.x 没有对应的旗标' },
   kilocode: { modes: ['edit'], reason: '编辑档就是默认的 code agent,规则在 KILO_CONFIG_CONTENT' },
   kimi: { modes: ['edit'], reason: 'kimi 0.40.1 --help 只有 --yolo/--auto/--plan,没有「每次都问」的旗标' },
   hermes: { modes: ['edit'], reason: 'hermes v0.21.0 --help 只有 --yolo,没有「每次都问」的旗标' },

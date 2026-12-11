@@ -23,6 +23,7 @@ type SessionContext = {
 type ParsedHookEvent =
   | { kind: 'status'; event: AgentEvent }
   | { kind: 'session'; ctx: SessionContext; providerSessionId: string }
+  | { kind: 'title'; ctx: SessionContext; title: string }
   | { kind: 'ignore' };
 
 async function resolveContext(raw: RawHookRequest): Promise<SessionContext | null> {
@@ -103,6 +104,8 @@ export async function parseHookEvent(raw: RawHookRequest): Promise<ParsedHookEve
   if (canonical.kind === 'session') {
     return { kind: 'session', ctx, providerSessionId: canonical.providerSessionId };
   }
+
+  if (canonical.kind === 'title') return { kind: 'title', ctx, title: canonical.title };
 
   return { kind: 'status', event: canonicalToAgentEvent(canonical, ctx) };
 }
