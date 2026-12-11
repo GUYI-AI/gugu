@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import photon from '@silvia-odwyer/photon-node'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -7,6 +8,10 @@ import { createHash } from 'node:crypto'
 import { openPhoneAgentStore } from './phone-agent-store.mjs'
 import { receivePhoneArtifact, phoneFileSender, phoneFileTools, registerArtifact } from './phone-agent-files.mjs'
 import { createPhoneChatAccess } from './phone-agent-chat.mjs'
+import { canonicalTestSticker } from '../../../tests/support/animatedStickerFixture.ts'
+import { prepareAgentStickerImage } from '../../../packages/core/src/shared/ui/agentStickerWrites.ts'
+import { sourceFrames, stickerWebpFirstFrame } from '../../../packages/core/src/shared/ui/stickerAnimation.ts'
+import { phoneStickerScale } from './image-preview.mjs'
 import { phoneCommunicationTools } from './phone-agent-tools.mjs'
 import { drawImagePreviews } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 
@@ -92,7 +97,7 @@ test('phone Agent sends only its current owner’s unique saved name through the
   const id = '22456789-abcd-4567-8765-123456789abc'
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII='
   const privateUrl = 'https://private-gallery.invalid/image'
-  const items = [{ id, name: 'Cat', thumbnail_b64: png, private_url: privateUrl }]
+  const items = [{ id, name: 'Cat', revision: 1, thumbnail_b64: png, private_url: privateUrl }]
   const readOps = []
   fx.cloud.rpc = async (schema, op, args) => {
     if (op === 'chat_facts') return [{ kind: 'group', group_prompt: null }]
@@ -107,7 +112,7 @@ test('phone Agent sends only its current owner’s unique saved name through the
     emit: () => {}, authorize: async () => {} })
   assert(!tools.some(tool => tool.name === 'message_react'))
   const run = (name, callId, args) => tools.find(tool => tool.name === name).execute(callId, args)
-  assert.deepEqual((await run('sticker_catalog', 'list', {})).details, { names: ['Cat'], more: false })
+  assert.deepEqual((await run('sticker_catalog', 'list', {})).details, { names: ['Cat'], candidates: [{ id, name: 'Cat', usage_scenarios: [], revision: 1 }], more: false })
   const sent = await run('message_send', 'image', { chat_id: chatId, sticker_name: 'Cat', text: 'Look' })
   assert.equal(sent.details.file, `gugu-file://${placedId}`)
   assert.equal(sent.details.is_sticker, true)
@@ -125,7 +130,7 @@ test('phone Agent sends only its current owner’s unique saved name through the
   items.push({ id: '33456789-abcd-4567-8765-123456789abc', name: 'Cat' })
   await assert.rejects(run('message_send', 'dup', { chat_id: chatId, sticker_name: 'Cat' }), /Multiple stickers/)
   const before = readOps.length
-  await assert.rejects(run('sticker_catalog', 'choose-owner', { owner_id: 'b' }), /only a name search/)
+  await assert.rejects(run('sticker_catalog', 'choose-owner', { owner_id: 'b' }), /only a search query/)
   profile = { ...profile, owner_user_id: 'other-owner' }
   await assert.rejects(run('sticker_catalog', 'foreign', {}), /not bound/)
   await assert.rejects(run('message_send', 'foreign-image', { chat_id: chatId, sticker_name: 'Cat' }), /not bound/)
@@ -133,6 +138,81 @@ test('phone Agent sends only its current owner’s unique saved name through the
   await assert.rejects(run('sticker_catalog', 'stale', {}), /not bound/)
   assert.equal(readOps.length, before)
   assert.equal(fx.requests.filter(([url]) => route(url) === 'share').length, 1)
+})
+
+test('phone decodes the first frame without flattening the saved animated picture', async () => {
+  const bytes = canonicalTestSticker()
+  const { picture, animated } = await prepareAgentStickerImage(new Blob([bytes], { type: 'image/webp' }), phoneStickerScale, true)
+  assert.equal(animated, true)
+  assert.equal(picture.picture_b64, bytes.toString('base64'))
+  assert.equal(picture.thumbnail_type, 'image/png')
+  const still = Buffer.from(picture.thumbnail_b64, 'base64')
+  assert.equal(sourceFrames(still, picture.thumbnail_type), 1)
+  const expected = await phoneStickerScale(stickerWebpFirstFrame(bytes), 'image/webp', { max: 96 })
+  const rgba = png => {
+    const image = photon.PhotonImage.new_from_byteslice(png)
+    try { return { width: image.get_width(), height: image.get_height(), pixels: image.get_raw_pixels() } }
+    finally { image.free() }
+  }
+  const decoded = rgba(still)
+  assert.deepEqual(decoded, rgba(expected.bytes))
+  assert.deepEqual([decoded.width, decoded.height], [96, 48])
+  assert(decoded.pixels.some((byte, i) => i % 4 === 3 && byte < 255))
+})
+
+test('phone sticker mutations are in the catalog and trust only a current stored owner-panel task', async t => {
+  const fx = await fixture()
+  t.after(fx.close)
+  const deviceId = '558fcc98-9d61-4054-8a18-900d969b1822'
+  const ownerAgent = { ...agent, ownerId, deviceId }
+  fx.store.state.agents[agent.agentUserId] = ownerAgent
+  fx.cloud.identity = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({
+    data: { id: agent.agentUserId, type: 'agent', owner_user_id: ownerId, device_id: deviceId },
+  }) }) }) }) }
+  const id = '22456789-abcd-4567-8765-123456789abc'
+  let writes = 0
+  fx.cloud.rpc = async (schema, op, args) => {
+    assert.equal(schema, 'identity')
+    assert.equal(op, 'patch_my_sticker')
+    assert.deepEqual(args, { p_id: id, p_revision: 1, p_patch: { description: 'A waving cat' } })
+    writes++
+    return 'ok'
+  }
+  const ownerRoute = { kind: 'task', senderUserId: ownerId, personalAdmission: 'owner-input' }
+  const job = { ...fx.job, status: 'running', agentUserId: agent.agentUserId, route: ownerRoute,
+    clientMessageId: '432c67c5-ef6d-410a-8b37-c19f6de6bc02', createdAt: '2026-12-01T00:00:00Z' }
+  fx.store.state.jobs[job.id] = job
+  const tools = phoneCommunicationTools({ agent: ownerAgent, job, cloud: fx.cloud, store: fx.store, deviceId,
+    emit: () => {}, authorize: async () => {} })
+  assert(!tools.some(tool => tool.name === 'sticker_save' || tool.name === 'sticker_manage'))
+  for (const name of ['sticker_save', 'sticker_manage']) {
+    const answer = await tools.find(tool => tool.name === 'catalog_list').execute('list', { name })
+    assert.equal(answer.details.name, name)
+    assert.equal(answer.details.inputSchema.type, 'object')
+    if (name === 'sticker_manage') {
+      const properties = answer.details.inputSchema.properties
+      assert(!Object.hasOwn(properties, 'deleted'))
+      assert.deepEqual(properties.operations.items.properties.action.enum, ['update'])
+      assert.match(answer.details.description, /Edit/)
+    }
+  }
+  const manage = (args = { operations: [{ id, revision: 1, action: 'update', patch: { description: 'A waving cat' } }] }) =>
+    tools.find(tool => tool.name === 'catalog_call').execute('manage', { tool: 'sticker_manage', args })
+  assert.deepEqual((await manage()).details, { results: [{ id, action: 'update', status: 'ok' }] })
+  await assert.rejects(manage({ operations: [{ id, revision: 1, action: 'delete' }] }), /Invalid revision or operation/)
+  await assert.rejects(manage({ deleted: true }), /Unknown sticker_manage argument/)
+  await assert.rejects(manage({ operations: [{ id, revision: 1, action: 'restore' }] }), /Invalid revision or operation/)
+  job.route = { kind: 'chat', senderUserId: ownerId, chatId }
+  await assert.rejects(manage(), /current owner-panel/)
+  job.route = { ...ownerRoute, senderUserId: agent.agentUserId }
+  await assert.rejects(manage(), /current owner-panel/)
+  job.route = ownerRoute
+  job.retryOf = 'older'
+  await assert.rejects(manage(), /current owner-panel/)
+  delete job.retryOf
+  job.status = 'completed'
+  await assert.rejects(manage(), /current owner-panel/)
+  assert.equal(writes, 1)
 })
 
 test('phone Agent reuse consumes the authorized message RPC receipt, not files or private gallery paths', async t => {

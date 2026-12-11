@@ -11,7 +11,6 @@ import '@/styles/tokens.css'
 import '@renderer/index.css'
 
 vi.mock('react-i18next', async (original) => ({ ...(await original<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => ({ 'contextMenu.setAlias': 'Set alias', 'group.editName': 'Edit group name', 'group.namePlaceholder': 'Group name' } as Record<string, string>)[key] ?? key }) }))
-vi.mock('@/lib/log', () => ({ rendererLogger: () => ({ error: vi.fn() }) }))
 vi.mock('@/lib/userFacingError', () => ({ messageForUser: (error: unknown) => String(error) }))
 vi.mock('@/store/auth', () => ({ useAuth: () => ({ user: null }) }))
 vi.mock('@/store/chatContext', () => ({ useChatStore: () => ({ patchChat: vi.fn() }) }))

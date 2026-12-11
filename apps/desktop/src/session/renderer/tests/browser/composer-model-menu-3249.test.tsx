@@ -126,7 +126,8 @@ describe('#3249 composer 模型下拉', () => {
   const renderComposer = (
     selectedModel: string,
     effort: { selected?: string; default?: string } = { selected: 'medium' },
-    effortOptions: Record<string, { name: string }> = EFFORTS
+    effortOptions: Record<string, { name: string }> = EFFORTS,
+    phone = true,
   ) => {
     root!.render(
       <SessionLocalizationProvider>
@@ -134,7 +135,7 @@ describe('#3249 composer 模型下拉', () => {
           modelOptions={MODELS}
           selectedModel={selectedModel}
           onModelChange={onModelChange}
-          phoneActions
+          phoneActions={phone}
           effortOptions={effortOptions}
           selectedEffort={effort.selected}
           onEffortChange={onEffortChange}
@@ -646,6 +647,20 @@ describe('#3249 composer 模型下拉', () => {
     const firstRow = document.querySelector('[data-slot="combobox-content"] [role="option"]')
     expect(search && firstRow && search.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(document.querySelector('[data-slot="combobox-content"] [data-testid^="composer-model-provider-"]')).toBeNull()
+  })
+
+  it('opens the desktop model list at the checked model below the fold', async () => {
+    MODELS = { ...MODELS, ...Object.fromEntries(Array.from({ length: 32 }, (_, i) =>
+      [`fixture-model-${i}`, { name: `Fixture Model ${i}` }])) }
+    renderComposer('fixture-model-31', undefined, undefined, false)
+    await openPanel()
+    const selected = document.querySelector<HTMLElement>('[data-model-option-id="fixture-model-31"]')!
+    const list = selected.closest<HTMLElement>('[data-slot="combobox-list"]')!
+    expect(selected.querySelector('[data-slot="composer-model-check"] svg')).not.toBeNull()
+    await until('the checked model is within the scrollable list', () => {
+      const row = selected.getBoundingClientRect(), clip = list.getBoundingClientRect()
+      return row.top >= clip.top && row.bottom <= clip.bottom
+    })
   })
 
   it('认不出厂商的那一行,名字仍与其它行左对齐', async () => {

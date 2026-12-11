@@ -21,11 +21,12 @@ export function ModelMenuFooter({
   onLeave: () => void
 }) {
   return (
-    <div className="gg-aw-choice-section gg-aw-model-footer" data-testid="agent-watch-model-footer">
+    <div className="gg-aw-model-footer" data-testid="agent-watch-model-footer">
       <div className="gg-aw-model-footer-actions">
         <Button
           variant="ghost"
           size="sm"
+          className="px-2"
           data-testid="agent-watch-model-manage"
           onClick={() => {
             onLeave()

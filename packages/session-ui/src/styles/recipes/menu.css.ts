@@ -134,6 +134,17 @@ export const menuRowTrailing = style(inRecipes({
   color: 'var(--menu-icon)',
 }));
 
+/** The source label shared by the phone and desktop model pickers. */
+export const modelSourceTag = style(inRecipes({
+  paddingInline: 'var(--spacing-xs)',
+  border: '1px solid var(--border-color)',
+  borderRadius: '999px',
+  background: 'var(--muted)',
+  color: 'var(--text-secondary)',
+  fontSize: 'var(--font-caption)',
+  whiteSpace: 'nowrap',
+}));
+
 /**
  * The chosen row of a choice: a check at the trailing edge (pushed there even when the label does not grow), so every label of the list starts on one edge.
  * ❌ A leading tick column, a coloured tick, a tick only some rows reserve room for.

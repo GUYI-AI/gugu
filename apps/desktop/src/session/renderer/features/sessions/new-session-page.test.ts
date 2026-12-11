@@ -5,6 +5,8 @@ import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { prepareProductTourTask, type ProductTourTask } from '@/lib/productTourTask';
+import { resolveSessionProviderSelection } from '@shared/core/sessions/provider-selection';
 import { publishChatSummaries } from '@/lib/chatSummariesBridge';
 import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation';
 import { followRendererSession, queryClient } from '@/lib/replica';
@@ -32,6 +34,7 @@ import { readComposerVerb, setComposerVerb, takeComposerCarry } from '@/lib/comp
 
 const mocks = vi.hoisted(() => ({
   realMenus: false,
+  tourInstalled: null as null | string[],
   preferredProvider: undefined as string | undefined,
   rememberConfiguration: undefined as boolean | undefined,
   notify: vi.fn(),
@@ -96,14 +99,15 @@ vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
 vi.mock('@/lib/notices', () => ({ notify: mocks.notify, dismissNotice: mocks.dismissNotice }));
 
 vi.mock('@renderer/features/sessions/create-session-modal/use-create-session-callback', () => ({
-  useCreateSessionCallback: ({ selectedProjectId, onCreated }: {
+  useCreateSessionCallback: ({ selectedProjectId, onCreated, initialSession }: {
     selectedProjectId?: string;
+    initialSession?: { provider: string | null };
     onCreated?: typeof mocks.onCreated;
   }) => {
     mocks.createSessionCallbackProjectId = selectedProjectId;
     mocks.onCreated = onCreated;
     // As the real hook: no project (no folder chosen yet) means nothing to create in.
-    return { handleCreateSession: mocks.handleCreateSession, canCreate: Boolean(mocks.createSessionCallbackProjectId), deliveryError: mocks.deliveryError };
+    return { handleCreateSession: mocks.handleCreateSession, canCreate: Boolean(mocks.createSessionCallbackProjectId) && (mocks.tourInstalled === null || !!initialSession?.provider), deliveryError: mocks.deliveryError };
   }
 }));
 
@@ -143,7 +147,10 @@ vi.mock('@renderer/features/sessions/session-config/initial-session-section', ()
     mocks.initialPrompt = options?.draft?.prompt ?? options?.initialPrompt;
     mocks.preferredProvider = options?.preferredProvider;
     mocks.rememberConfiguration = options?.rememberConfiguration;
-    const provider = options?.preferredProvider ?? 'codex';
+    const provider = mocks.tourInstalled === null ? options?.preferredProvider ?? 'codex' : resolveSessionProviderSelection({
+      defaultProviderId: null, providerOverride: null, knownProviderIds: ['codex', 'claude'],
+      installedProviderIds: mocks.tourInstalled, availabilityKnown: true,
+    }).providerId;
     return {
       provider,
       prompt: mocks.prompt ?? mocks.initialPrompt ?? '',
@@ -435,6 +442,83 @@ describe('NewSessionPage', () => {
       await act(async () => draft.setPrompt(''));
       expect(draft.prompt).toBe('');
     } finally { composerDrafts.discard(key); }
+  });
+
+  it('reports pending installs before auto-selection and never flashes a name once an engine is usable', async () => {
+    const installQuery = new QueryClient();
+    const task: ProductTourTask = { chatId: 'group-1', prompt: 'Write a README in this folder.' };
+    const key = 'guided-install';
+    const cleanup = prepareProductTourTask(task);
+    const observed: Array<string | undefined> = [];
+    const notice = () => observed.push(task.creation?.installing);
+    window.addEventListener('gugu:tour-task-changed', notice);
+    const applyReading = (installed: readonly string[]) => agentInstallationStatus.set([null],
+      ['codex', 'claude'].map((id) => ({ id, reading: installed.includes(id) ? 'installed' : 'not-detected' })) as AgentInstallationStatus[]);
+    // Same TanStack mutation channel that useAgentInstallationStatuses uses for all install entry points.
+    const finishes: Array<() => Promise<void>> = [];
+    const install = (id: string, action = 'install') => {
+      let complete!: () => void;
+      const mutation = installQuery.getMutationCache().build(installQuery, {
+        mutationKey: ['agents', action, 'local'],
+        mutationFn: () => new Promise<void>((resolve) => { complete = resolve; }),
+      });
+      const done = mutation.execute({ id });
+      const finish = async () => { complete(); await done; };
+      finishes.push(finish);
+      return finish;
+    };
+    const render = () => root.render(React.createElement(QueryClientProvider, { client: installQuery },
+      React.createElement(SessionLocalizationProvider, null,
+        React.createElement(NewSessionComposer, { projectId: 'project-1', draftKey: key, tourTask: task, placeholder: mocks.tourInstalled?.join(',') }))));
+    const settle = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
+    try {
+      mocks.tourInstalled = [];
+      mocks.prompt = task.prompt;
+      applyReading([]);
+      await act(async () => render());
+      expect(mocks.preferredProvider).toBeUndefined();
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+      expect(task.creation).toBeUndefined();
+
+      await act(async () => { install('codex', 'update'); });
+      await settle();
+      expect(task.creation).toBeUndefined();
+
+      let finishClaude!: () => Promise<void>;
+      let finishCodex!: () => Promise<void>;
+      await act(async () => { finishClaude = install('claude'); });
+      await settle();
+      expect(task.creation?.installing?.toLowerCase()).toBe('claude');
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+      await act(async () => { finishCodex = install('codex'); });
+      await settle();
+      expect(task.creation?.installing?.toLowerCase()).toBe('codex');
+      expect(mocks.preferredProvider).toBeUndefined();
+
+      // The installed replica can arrive while the install call is still pending, and before the composer auto-selects.
+      observed.length = 0;
+      await act(async () => { applyReading(['codex']); render(); });
+      await settle();
+      expect(task.creation).toBeUndefined();
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+      mocks.tourInstalled = ['codex'];
+      await act(async () => render());
+      expect(mocks.preferredProvider).toBe('codex');
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+      expect(task.creation).toBeUndefined();
+      await act(async () => { await finishCodex(); await finishClaude(); });
+      await settle();
+      expect(observed).not.toHaveLength(0);
+      expect(observed.every((value) => value === undefined)).toBe(true);
+    } finally {
+      mocks.tourInstalled = null;
+      mocks.prompt = null;
+      window.removeEventListener('gugu:tour-task-changed', notice);
+      await act(async () => { await Promise.all(finishes.map((finish) => finish())); });
+      cleanup();
+      composerDrafts.discard(key);
+      installQuery.clear();
+    }
   });
 
   it('replay preserves an existing draft, attachments, and a failed first send instead of reseeding or auto-sending', async () => {
