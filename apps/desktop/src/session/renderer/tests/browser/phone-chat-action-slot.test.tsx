@@ -524,3 +524,91 @@ it.each(['light', 'dark'] as const)('paints a true 32px send circle without chan
   expect(onImSend.mock.calls[0]?.[0]).toBe(one)
   expect(u.attach()).not.toBeNull()
 })
+
+
+it.each([
+  { width: 347, theme: 'light' as const }, { width: 390, theme: 'light' as const },
+  { width: 347, theme: 'dark' as const }, { width: 390, theme: 'dark' as const },
+])('keeps the in-flow expression footer at signed width and height at $width/$theme', async ({ width, theme }) => {
+  const { root } = await mount('im', theme, true)
+  await page.viewport(width, 704)
+  const u = view(root)
+  await page.elementLocator(u.expression()).click()
+  await until('in-flow expression footer', () => !!root.querySelector('[data-phone-flow-expression-tabs] [data-expression-footer]'))
+  const footer = u.get('[data-phone-flow-expression-tabs] [data-expression-footer]')
+  expect(footer.getBoundingClientRect().left).toBe(0)
+  expect(footer.getBoundingClientRect().width).toBe(width)
+  expect(footer.getBoundingClientRect().height).toBe(49)
+  const emoji = footer.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')!
+  expect(emoji.getBoundingClientRect().width).toBe(40)
+  expect(emoji.getBoundingClientRect().height).toBe(32)
+  expect(emoji.querySelector('svg circle')?.getAttribute('r')).toBe('10')
+  expect(footer.querySelectorAll('[role="tab"]')[1].querySelector('svg path')?.getAttribute('d')).toContain('M19 14c1.5-1.5')
+  const keyboardIcon = u.expression().querySelector('svg')!
+  expect(keyboardIcon.querySelector('rect')?.getAttribute('width')).toBe('20')
+  expect(keyboardIcon.querySelector('rect')?.getAttribute('height')).toBe('16')
+  expect(getComputedStyle(keyboardIcon).strokeWidth).toBe('1.75px')
+  expect(root.querySelector('[data-slot="composer-input"] [contenteditable]')).toBe(u.editor)
+  await page.elementLocator(u.expression()).click()
+  await until('return to original editor', () => !root.querySelector('[data-testid="chat-composer-phone-panel"]'))
+  expect(document.activeElement).toBe(u.editor)
+})
+
+it.each([347, 390])('keeps the actual chat input fixed when the keyboard slot becomes either picker at %i px', async width => {
+  const { root } = await mount('im', 'light', true)
+  const native = cdp()
+  const safeArea = (bottom: number) => native.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom, left: 0, right: 0 } })
+  const keyboard = async (visible: boolean) => act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible })) })
+  try {
+    await page.viewport(width, 808)
+    await safeArea(24)
+    const u = view(root)
+    await settle()
+    await act(async () => { u.editor.focus() })
+    await keyboard(true)
+    await page.viewport(width, 488)
+    await safeArea(0)
+    await until('actual App keyboard viewport', () => root.querySelector('.gg-phone-viewport-shell')!.getBoundingClientRect().height === 488)
+    const top = () => u.input.getBoundingClientRect().top
+    const keyboardTop = top()
+    const panel = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+    await page.elementLocator(u.expression()).click()
+    await until('picker mounted under the native keyboard', () => !!panel())
+    expect(top()).toBe(keyboardTop)
+    await keyboard(false)
+    await page.viewport(width, 808)
+    await safeArea(24)
+    await until('measured picker fills the released 320px keyboard slot', () => panel()?.getBoundingClientRect().height === 320)
+    expect(panel()!.getBoundingClientRect().top - u.input.getBoundingClientRect().bottom).toBe(8)
+    expect(top()).toBe(keyboardTop)
+    await page.elementLocator(u.attach()).click()
+    await until('attachment content replaces the emoji content', () => !!root.querySelector('[data-testid="chat-composer-attach-panel"]'))
+    expect(top()).toBe(keyboardTop)
+    await page.elementLocator(u.attach()).click()
+    await until('original editor regains focus', () => document.activeElement === u.editor)
+    await keyboard(true)
+    await page.viewport(width, 488)
+    await safeArea(0)
+    await until('keyboard owns the slot again', () => !panel())
+    expect(top()).toBe(keyboardTop)
+    expect(root.querySelector('[contenteditable]')).toBe(u.editor)
+  } finally {
+    await safeArea(0)
+    await keyboard(false)
+  }
+})
+
+
+it.each(['light', 'dark'] as const)('keeps the signed image removal contrast and target in %s', async theme => {
+  const { root } = await mount('im', theme, true)
+  await putPhoto(root)
+  const remove = root.querySelector<HTMLButtonElement>('[data-slot="composer-attachment-remove"]')!
+  expect(remove.getBoundingClientRect().width).toBe(20)
+  expect(remove.getBoundingClientRect().height).toBe(20)
+  expect(getComputedStyle(remove).backgroundColor).toBe('rgba(0, 0, 0, 0.56)')
+  expect(getComputedStyle(remove).color).toBe('rgb(255, 255, 255)')
+  expect(getComputedStyle(remove.querySelector('svg path')!).strokeWidth).toBe('2.5px')
+  await page.elementLocator(remove).click()
+  await until('only the selected attachment is removed', () => !root.querySelector('[data-slot="composer-attachment"]'))
+  expect(root.querySelector('[data-slot="composer-input"] [contenteditable]')).not.toBeNull()
+})

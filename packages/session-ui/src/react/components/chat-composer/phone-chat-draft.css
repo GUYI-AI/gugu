@@ -132,3 +132,22 @@
   pointer-events: none;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] > svg { position: relative; }
+
+/* Keep image removals legible over any photo, using the signed existing 20px target. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment-remove'] {
+  background: rgba(0, 0, 0, .56);
+  color: #fff;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment-remove'] svg path { stroke-width: 2.5; }
+
+/* Only completed photo-only drafts use the signed fixed-size horizontal filmstrip. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'][data-ready-photos] {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment'] {
+  width: 56px;
+  height: 56px;
+}

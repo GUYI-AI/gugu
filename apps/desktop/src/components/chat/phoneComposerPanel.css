@@ -6,9 +6,8 @@
   box-sizing: border-box;
   block-size: max(0px, calc(var(--gg-phone-picker-height) - var(--gg-phone-picker-occupied)));
   overflow: clip;
-  /* Bleed only the panel and its rule to the viewport edges, not the internal grid. */
+  /* The scrollport and its bottom tabs share the full viewport width. */
   margin-inline: calc(-1 * var(--phone-chat-dock-inline-inset, 0px));
-  padding-inline: var(--phone-chat-dock-inline-inset, 0px);
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--page);
 }
@@ -17,7 +16,7 @@
   min-block-size: 0;
   flex: none;
   box-sizing: border-box;
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--border-strong);
   block-size: max(0px, calc(var(--gg-phone-picker-height) - env(safe-area-inset-bottom)));
   overflow-y: auto;
   overscroll-behavior-y: contain;
@@ -41,6 +40,7 @@
 [data-phone-flow-expression-tabs] [data-expression-footer] .gg-composer-expression-tab {
   width: 40px;
   height: 32px;
+  min-height: 32px;
 }
 [data-phone-flow-expression-tabs] .gg-sticker-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));

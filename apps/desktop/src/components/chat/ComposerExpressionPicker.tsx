@@ -6,7 +6,7 @@ import { searchComposerEmoji } from '@gugu/core/shared/ui/stickerExpressions'
 import { readExpressionPreferences, RECENT_LIMIT, writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
 import { Dialog } from '../ui/Dialog'
 import { PopoverContent, PopoverTitle } from '../ui/Popover'
-import { Heart, Smile } from '@/lib/icons'
+import { Heart, PhoneChatHeart, PhoneChatSmile, Smile } from '@/lib/icons'
 import { Hint } from '../ui/Tooltip'
 import { Sheet } from '../ui/Sheet'
 import { Button } from '../ui/Button'
@@ -23,6 +23,8 @@ type Props = {
 export default function ComposerExpressionPicker({ accountId, shelfUserId, canStage, mobile, onClose, onEmoji, onSticker, inFlow }: Props) {
   const { t, i18n } = useTranslation('messaging')
   const tr = (k: string) => t('composerExpressions.' + k)
+  const EmojiIcon = inFlow ? PhoneChatSmile : Smile
+  const FavoritesIcon = inFlow ? PhoneChatHeart : Heart
   const enabled = !!shelfUserId && canStage
   const [tab, setTab] = useState<Tab>('emoji')
   const [query, setQuery] = useState('')
@@ -88,11 +90,11 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
       className="flex items-center gap-1 border-t border-[var(--border)] px-2 py-2">
       <Hint side="top" label={tr('emoji')}>
         <Tabs.Tab ref={defaultTab} value="emoji" aria-label={tr('emoji')} render={<Button variant="ghost" size="icon"
-          className="gg-composer-expression-tab"><Smile size={18} aria-hidden="true" /></Button>} />
+          className="gg-composer-expression-tab"><EmojiIcon size={18} aria-hidden="true" /></Button>} />
       </Hint>
       <Hint side="top" label={tr('favorites')}>
         <Tabs.Tab value="stickers" aria-label={tr('favorites')} render={<Button variant="ghost" size="icon"
-          className="gg-composer-expression-tab"><Heart size={18} aria-hidden="true" /></Button>} />
+          className="gg-composer-expression-tab"><FavoritesIcon size={18} aria-hidden="true" /></Button>} />
       </Hint>
     </Tabs.List>
   </Tabs.Root>

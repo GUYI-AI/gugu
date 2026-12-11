@@ -1,12 +1,9 @@
 import { useTranslation } from 'react-i18next'
-import { PhoneChatSmile, Smile } from '@/lib/icons'
+import { PhoneChatKeyboard, PhoneChatSmile, Smile } from '@/lib/icons'
 import { ComposerToolbarButton } from './ComposerAttachButton'
 
 export function PhoneComposerKeyboardIcon() {
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-    <rect x="2.75" y="5.75" width="18.5" height="12.5" rx="3" />
-    <path d="M7 10h.01M10.33 10h.01M13.67 10h.01M17 10h.01M7 14h.01M10 14h4M17 14h.01" />
-  </svg>
+  return <PhoneChatKeyboard aria-hidden />
 }
 
 export function PhoneComposerExpressionButton({ open, disabled, matchMicrophone, inFlow, controls, onClick }: {

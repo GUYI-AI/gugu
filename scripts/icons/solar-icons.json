@@ -241,7 +241,12 @@
     "PhoneChatEllipsis": "<circle cx=\"5\" cy=\"12\" r=\"2\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/><circle cx=\"19\" cy=\"12\" r=\"2\"/>",
     "PhoneChatChevronUp": "<path d=\"m18 15-6-6-6 6\"/>",
     "PhoneChatExpand": "<path d=\"M15 3h6v6\"/><path d=\"m21 3-7 7\"/><path d=\"m3 21 7-7\"/><path d=\"M9 21H3v-6\"/>",
-    "PhoneChatCollapse": "<path d=\"m14 10 7-7\"/><path d=\"M20 10h-6V4\"/><path d=\"m3 21 7-7\"/><path d=\"M4 14h6v6\"/>"
+    "PhoneChatCollapse": "<path d=\"m14 10 7-7\"/><path d=\"M20 10h-6V4\"/><path d=\"m3 21 7-7\"/><path d=\"M4 14h6v6\"/>",
+    "PhoneChatImage": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><circle cx=\"9\" cy=\"9\" r=\"2\"/><path d=\"m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21\"/>",
+    "PhoneChatCamera": "<path d=\"M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z\"/><circle cx=\"12\" cy=\"13\" r=\"3\"/>",
+    "PhoneChatHeart": "<path d=\"M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z\"/>",
+    "PhoneChatCheck": "<path d=\"M20 6 9 17l-5-5\"/>",
+    "PhoneChatKeyboard": "<rect width=\"20\" height=\"16\" x=\"2\" y=\"4\" rx=\"2\"/><path d=\"M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10\"/>"
   },
   "shared": [
     "File",
@@ -580,6 +585,46 @@
       "strokeLinecap": "round",
       "strokeLinejoin": "round",
       "className": "lucide lucide-minimize-2"
+    },
+    "PhoneChatImage": {
+      "fill": "none",
+      "stroke": "currentColor",
+      "strokeWidth": 1.75,
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round",
+      "className": "lucide lucide-image"
+    },
+    "PhoneChatCamera": {
+      "fill": "none",
+      "stroke": "currentColor",
+      "strokeWidth": 1.75,
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round",
+      "className": "lucide lucide-camera"
+    },
+    "PhoneChatHeart": {
+      "fill": "none",
+      "stroke": "currentColor",
+      "strokeWidth": 1.75,
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round",
+      "className": "lucide lucide-heart"
+    },
+    "PhoneChatCheck": {
+      "fill": "none",
+      "stroke": "currentColor",
+      "strokeWidth": 3,
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round",
+      "className": "lucide lucide-check"
+    },
+    "PhoneChatKeyboard": {
+      "fill": "none",
+      "stroke": "currentColor",
+      "strokeWidth": 1.75,
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round",
+      "className": "lucide lucide-keyboard"
     }
   }
 }

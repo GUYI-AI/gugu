@@ -4,7 +4,6 @@
   flex-direction: column;
   block-size: 100%;
   min-block-size: 0;
-  margin-inline: calc(-1 * var(--phone-chat-dock-inline-inset, 0px));
 }
 .gg-phone-attach-bar {
   flex: none;
@@ -13,6 +12,7 @@
   align-items: center;
   padding: 0 4px;
   margin-block-start: auto;
+  -webkit-font-smoothing: auto;
 }
 .gg-phone-attach-bar > .gg-phone-attach-tile,
 .gg-phone-attach-bar > .gg-phone-attach-original {
@@ -21,7 +21,11 @@
   gap: 8px;
   padding: 0 8px;
   font-size: 14px;
+  font-weight: 400;
+  line-height: normal;
+  border: 0;
 }
+.gg-phone-attach-tile { color: var(--fg); }
 .gg-phone-attach-icon { color: var(--muted-fg); }
 .gg-phone-attach-icon > svg { display: block; width: 20px; height: 20px; }
 .gg-phone-recent-photos { flex: 1; min-height: 0; }
@@ -29,7 +33,9 @@
   height: 100%;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-auto-rows: calc((100% - 4px) / 3);
+  /* Divide the measured keyboard slot after its 1px rule, 40px bar, 2px top and two 2px gaps.
+     Resolving a percentage first rounds each row down and resamples otherwise identical photos. */
+  grid-auto-rows: calc((var(--gg-phone-picker-height) - env(safe-area-inset-bottom) - 47px) / 3);
   align-content: start;
   gap: 2px;
   padding-top: 2px;
@@ -41,6 +47,7 @@
 .gg-phone-recent-photo {
   position: relative;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   min-height: 0;
   padding: 0;
@@ -52,7 +59,14 @@
   scroll-snap-align: start;
 }
 .gg-phone-recent-photo img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
-.gg-phone-recent-photo[aria-pressed='true'] { outline: 2px solid var(--live); outline-offset: -2px; }
+/* Selection is not focus: pointer focus must not erase the selected photo border. */
+.gg-phone-recent-photo[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--live);
+  pointer-events: none;
+}
 .gg-phone-recent-check {
   position: absolute;
   inset: 4px 4px auto auto;

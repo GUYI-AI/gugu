@@ -36,7 +36,7 @@ import { compressImage, sendsCompressed, type ImageSource } from '@/lib/files/co
 import { Popover } from '../ui/Popover'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
-import { Camera, Check, Image, Paperclip, PhoneChatPaperclip, Smile } from '@/lib/icons'
+import { PhoneChatCamera, PhoneChatCheck, PhoneChatImage, PhoneChatPaperclip, Smile } from '@/lib/icons'
 import { useComposerVerbTakeover } from './useComposerVerbTakeover'
 import { ChatComposerContextBands } from './ChatComposerContextBands'
 import { useGroupMentionProvider } from './useGroupMentionProvider'
@@ -294,11 +294,11 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
         {phonePanelOpen && <PhoneComposerPanel id={phonePanelId} onClose={closePicker}
           height={pickerHeight} occupied={occupiedHeight}>
           {attachOpen ? <PhoneAttachPanel onClose={closePicker} entries={[
-            { id: 'photos', label: t('composer.photos'), icon: <Image />, onSelect: () => photoInputRef.current?.click() },
-            { id: 'camera', label: t('composer.camera'), icon: <Camera />, onSelect: () => cameraInputRef.current?.click() },
-            { id: 'file', label: t('composer.file'), icon: <Paperclip />, onSelect: () => fileInputRef.current?.click() },
+            { id: 'photos', label: t('composer.photos'), icon: <PhoneChatImage />, onSelect: () => photoInputRef.current?.click() },
+            { id: 'camera', label: t('composer.camera'), icon: <PhoneChatCamera />, onSelect: () => cameraInputRef.current?.click() },
+            { id: 'file', label: t('composer.file'), icon: <PhoneChatPaperclip />, onSelect: () => fileInputRef.current?.click() },
           ]} original={<Button variant="ghost" className="gg-phone-attach-original" aria-pressed={originalPick} data-testid="chat-composer-attach-original" onClick={() => setOriginalPick(current => !current)}>
-            <span className="gg-phone-attach-original-mark" aria-hidden>{originalPick && <Check />}</span>
+            <span className="gg-phone-attach-original-mark" aria-hidden>{originalPick && <PhoneChatCheck />}</span>
             {t('composer.originalPhotos')}
           </Button>}>
             {!hidden && !disabled && <PhoneRecentPhotos key={chatId} selected={new Set(attachments.flatMap(item => item.recentPhotoId ? [item.recentPhotoId] : []))}

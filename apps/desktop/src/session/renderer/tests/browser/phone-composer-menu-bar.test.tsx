@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { cdp, page } from 'vitest/browser'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
@@ -31,7 +31,7 @@ vi.mock('@/mobile/phone-device/recentPhotos', () => ({
 }))
 
 let harness: ReturnType<typeof createReactHarness> | undefined
-afterEach(() => { harness?.cleanup(); media.available = false; document.documentElement.removeAttribute('data-phone-shell') })
+afterEach(async () => { harness?.cleanup(); media.available = false; document.documentElement.removeAttribute('data-phone-shell'); await cdp().send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0, left: 0, right: 0 } }) })
 it.each([true])('group=%s: the input composer menu bar collapses fully without moving or replacing the input', async group => {
   await page.viewport(390, 844); setLocalePreference('zh-CN'); document.documentElement.dataset.theme = 'dark'; document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
@@ -124,6 +124,8 @@ it('selects and removes multiple photos inside one open panel and retains the in
   await until('the photo is staged', () => staged() === 1)
   await expect.element(recent).toBeVisible()
   await expect.element(first).toHaveAttribute('aria-pressed', 'true')
+  expect(getComputedStyle(first.element(), '::after').borderWidth).toBe('2px')
+  expect(getComputedStyle(first.element(), '::after').pointerEvents).toBe('none')
   await expect.element(page.getByRole('button', { name: '发送消息' })).toBeEnabled()
   const second = recent.getByRole('button', { name: photos[1].name })
   await second.click()
@@ -142,19 +144,22 @@ it('selects and removes multiple photos inside one open panel and retains the in
 })
 
 it.each([
-  { width: 347, theme: 'light' }, { width: 347, theme: 'dark' },
-  { width: 390, theme: 'light' }, { width: 390, theme: 'dark' },
-])('keeps three complete photo rows above the fixed 40px attachment bar at $width px ($theme)', async ({ width, theme }) => {
+  { width: 347, theme: 'light', safeBottom: 0 }, { width: 347, theme: 'dark', safeBottom: 0 },
+  { width: 390, theme: 'light', safeBottom: 0 }, { width: 390, theme: 'dark', safeBottom: 0 },
+  { width: 347, theme: 'light', safeBottom: 24 }, { width: 390, theme: 'dark', safeBottom: 24 },
+])('keeps three complete photo rows above the fixed 40px attachment bar at $width px ($theme, safe $safeBottom)', async ({ width, theme, safeBottom }) => {
   await page.viewport(width, 844)
   setLocalePreference('zh-CN')
   document.documentElement.dataset.theme = theme
   document.documentElement.setAttribute('data-phone-shell', '')
+  await cdp().send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: safeBottom, left: 0, right: 0 } })
   media.available = true
   media.list.mockResolvedValue(Array.from({ length: 20 }, (_, index) => ({
     id: String(index + 1), version: `attachment-grid-${index + 1}`, name: `photo-${index + 1}.png`, mime_type: 'image/png',
   })))
-  media.thumbnail.mockResolvedValue(null)
+  media.thumbnail.mockResolvedValue('data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><path fill="#269" d="M0 0h200v200H0z"/><path fill="#fc0" d="M0 0h100v200H0z"/></svg>'))
   harness = createReactHarness()
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column'
   await renderWithAppProviders(harness, <LocalizationProvider><ChatBottomDock reserve={false}>
     <ChatMessageComposer chatId="photo-grid-geometry" currentUserId="owner" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
   </ChatBottomDock></LocalizationProvider>)
@@ -166,12 +171,55 @@ it.each([
   const tiles = [...grid.querySelectorAll('button')].map(tile => tile.getBoundingClientRect())
   expect(getComputedStyle(grid).gap).toBe('2px')
   expect(tiles.slice(0, 4).every(tile => tile.top === tiles[0].top)).toBe(true)
-  expect(tiles[11].bottom).toBeCloseTo(grid.getBoundingClientRect().bottom, 0)
+  expect(tiles[11].bottom).toBe(grid.getBoundingClientRect().bottom)
+  expect(tiles[0].height).toBe((grid.getBoundingClientRect().height - 6) / 3)
   expect(tiles[12].top).toBeGreaterThanOrEqual(grid.getBoundingClientRect().bottom)
+  const scrollport = inPanel('.gg-phone-composer-panel-scroll')
+  expect(scrollport.getBoundingClientRect().left).toBe(0)
+  expect(scrollport.getBoundingClientRect().right).toBe(width)
+  expect(tiles[0].left).toBe(0)
+  expect(tiles[3].right).toBe(width)
+  await until('all three visible rows have decoded thumbnails', () => [...grid.querySelectorAll('img')].filter(image => image.complete && image.naturalWidth > 0).length === 12)
+  for (const image of grid.querySelectorAll('img')) {
+    const cell = image.parentElement!.getBoundingClientRect()
+    const frame = image.getBoundingClientRect()
+    expect(frame.left).toBe(cell.left)
+    expect(frame.top).toBe(cell.top)
+    expect(frame.width).toBe(cell.width)
+    expect(frame.height).toBe(cell.height)
+    expect(getComputedStyle(image).objectFit).toBe('cover')
+  }
+  const tileCenterY = tiles[0].top + tiles[0].height / 2
+  expect(document.elementFromPoint(1, tileCenterY)?.closest('button')).toBe(grid.querySelectorAll('button')[0])
+  expect(document.elementFromPoint(width - 1, tileCenterY)?.closest('button')).toBe(grid.querySelectorAll('button')[3])
+  expect(scrollport.scrollWidth).toBe(scrollport.clientWidth)
+  expect(scrollport.scrollLeft).toBe(0)
+  grid.querySelectorAll('button')[0].focus()
+  grid.querySelectorAll('button')[3].focus()
+  expect(scrollport.scrollLeft).toBe(0)
   const bar = box('.gg-phone-attach-bar')
+  expect(bar.left).toBe(0)
+  expect(bar.right).toBe(width)
   expect(bar.height).toBe(40)
+  const photo = inPanel('[data-testid="chat-composer-attach-photos"]')
+  expect(photo.querySelector('svg circle')?.getAttribute('r')).toBe('2')
+  expect(photo.getBoundingClientRect().width).toBe(72)
+  expect(getComputedStyle(photo).fontWeight).toBe('400')
+  expect(getComputedStyle(photo).lineHeight).toBe('normal')
+  expect(getComputedStyle(photo).borderWidth).toBe('0px')
+  expect(getComputedStyle(photo).color).toBe(new Map([['light', 'rgb(10, 10, 10)'], ['dark', 'rgb(250, 250, 250)']]).get(theme))
+  expect(inPanel('[data-testid="chat-composer-attach-camera"]').querySelector('svg path')?.getAttribute('d')).toContain('M14.5 4h-5')
+  expect(inPanel('[data-testid="chat-composer-attach-file"]').querySelector('svg path')?.getAttribute('d')).toContain('m16 6-8.41')
   expect(bar.top).toBeCloseTo(grid.getBoundingClientRect().bottom, 0)
   expect(box('[data-testid="chat-composer-attach-original"]').right).toBeGreaterThan(box('[data-testid="chat-composer-attach-file"]').right)
+  grid.scrollTop = grid.scrollHeight
+  await until('the last photo loads after scrolling', () => !!grid.querySelectorAll('button')[19].querySelector('img'))
+  expect(grid.querySelectorAll('button')[19].getBoundingClientRect().bottom).toBeLessThanOrEqual(grid.getBoundingClientRect().bottom)
+  expect(box('.gg-phone-attach-bar').top).toBe(bar.top)
+  expect(scrollport.scrollLeft).toBe(0)
+  grid.scrollTop = 0
+  await until('the first photo row returns without horizontal movement', () => grid.scrollTop === 0)
+  expect(scrollport.scrollLeft).toBe(0)
   if (import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE) {
     await page.screenshot({ path: `__screenshots__/phone-chat-actions/d2-layout-real/${width}-${theme}-attach.png`, animations: 'disabled' })
   }
