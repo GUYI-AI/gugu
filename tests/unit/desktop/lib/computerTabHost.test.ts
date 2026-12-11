@@ -9,6 +9,11 @@ vi.mock('../../../../apps/desktop/electron/mcp/gugu-im-server.mjs', () => ({ res
 vi.mock('@main/core/app-pages/bindings', () => ({ bindings: f.binding }))
 vi.mock('@main/core/session-extension-services', () => ({ agentRecord: async () => ({ projectId: 'project' }), sessionActions: async () => ({ showSessionAppPageOnDesktop: async () => {}, desktopSessionTabs: f.beside }) }))
 vi.mock('@main/core/apps/session-app-page-host', () => ({ accountSessionBrowser: () => f.server }))
+// Waiting for a page that never comes takes 8 s; here a tenth.
+vi.mock('node:timers/promises', async original => {
+  const real = await original<typeof import('node:timers/promises')>()
+  return { ...real, setTimeout: (ms: number, value?: unknown, options?: object) => real.setTimeout(ms / 10, value, options) }
+})
 vi.mock('@main/core/browser/computer-pane-read', () => ({ readLocalComputerPanes: f.read }))
 vi.mock('@main/core/browser/agent-browser-state', () => ({ setAgentBrowserState: vi.fn() }))
 vi.mock('@main/core/browser/browser-page-runtime', () => ({ acquireBrowserPage: vi.fn() }))
@@ -101,7 +106,7 @@ describe('computer tabs on this computer', () => {
     } finally { vi.unstubAllEnvs() }
   })
 
-  it('waits for the page of an App tab that is still coming up, and says how to show one that is out of view', async () => {
+  it('has an App tab that is not shown drawn while it is lent, and says when its page does not come', async () => {
     f.pages.clear(); f.binding.clear()
     const api = bindComputerTabs(context, request())
     expect(await api.list(request())).toMatchObject([{ kind: 'app', canBorrow: true }])
@@ -109,11 +114,14 @@ describe('computer tabs on this computer', () => {
     const lease = await api.borrow('gugu-chat://group/tab/ui', request())
     f.act.mockResolvedValue('tree')
     expect(await lease.act({ kind: 'ax', full: false }, request())).toBe('tree')
+    const asked = () => f.read.mock.calls.flatMap(([{ wake, rest }]) => wake ? [`wake ${wake}`] : rest ? [`rest ${rest}`] : [])
+    expect(asked()).toEqual(['wake ui'])
     await lease.release()
+    expect(asked()).toEqual(['wake ui', 'rest ui'])
 
     f.binding.set(101, { ...bound, pageId: 101, resourceChat: 'group', metrics: { visible: false } })
     const hidden = await api.borrow('gugu-chat://group/tab/ui', request())
-    await expect(hidden.act({ kind: 'ax', full: false }, request())).rejects.toThrow('bring its tab up first')
+    await expect(hidden.act({ kind: 'ax', full: false }, request())).rejects.toThrow('That App did not come up here')
     await hidden.release()
   })
 

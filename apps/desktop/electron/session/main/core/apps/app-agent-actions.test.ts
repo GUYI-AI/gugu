@@ -607,8 +607,8 @@ describe('app_create 写得出给 agent 的程序、skills 与后台页 (#6615 �
     inspectDirectory.mockReturnValue({ manifest, manifestDigest: 'digest-cu' });
     list.mockReturnValue({ extensions: [], invalid: [] });
     revokedPermissions.mockReturnValue([]);
-    installFromDirectory.mockReturnValue({ manifest, rootDir: '/tmp/cu' });
-    const result = (await runAppAgentAction({ action: 'install', source_dir: '/tmp/cu-source' }, {
+    installFromDirectory.mockReturnValue({ manifest, rootDir: 'cu' });
+    const result = (await runAppAgentAction({ action: 'install', source_dir: 'cu-source' }, {
       requestInstallConsent: vi.fn().mockResolvedValue({ outcome: 'confirmed' }),
       notifyInstalledChanged: vi.fn().mockResolvedValue(undefined), afterInstall: vi.fn(),
     })) as { for_agents: string };
