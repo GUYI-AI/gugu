@@ -8,6 +8,8 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resolveGuguHome } from '@gugu/core/local/state/paths';
+import { CODEX_NATIVE_AUTH_ROOT } from '@gugu/core/local/codex-native-auth.mjs';
+import { agentShellEnvPassThrough } from '@gugu/session-plugins/agents';
 import { composeAgentSpawnEnv } from '@gugu/session-core/agents/agent-run-context';
 import { diskFileStamp } from '@gugu/session-core/exec';
 import { eq } from 'drizzle-orm';
@@ -95,18 +97,9 @@ export function wireHarnessModelCatalog(): void {
 }
 
 /**
- * 这家 harness 此刻的「跑哪一份」身份：解析出的可执行文件 + 它此刻指着的那份文件 + 递给子进程的那份 env。
- *
- * env 里就有 `CLAUDE_CONFIG_DIR` / `CODEX_HOME` 这类决定**读哪个配置根**(= 哪个账号)的变量,
- * 以及 `ANTHROPIC_BASE_URL` 这类决定**连哪儿**的变量 —— 它们和可执行文件一样,是模型目录的输入。
- *
- * 只有路径不够(#7081):就地升级路径不变 —— 原生安装器只改 `~/.local/bin/claude` 的软链接指向,
- * npm / brew 原地覆盖文件;而 harness 版本只在启动时探一次,也认不出来。于是升级前那份清单
- * 靠 TTL 再活 12 小时。`diskFileStamp` 把「这条路径此刻是哪一份文件」并进来,一次 stat,不起进程。
- * 盖不住的:wrapper 脚本(`~/bin/claude` 里再 exec 真身)本身没变,那一类仍靠 TTL。
- *
- * ❌ 不走 `buildSpawn`:那要一个 cwd,而 cwd 每趟都是新建的临时目录、并不是身份的一部分。
- * 解析不出来(没装 / 运行时版本不兼容)返回 `null`,由调用方退回 TTL。
+ * 指纹只认 CLI/宿主版本、声明过的 env 和实际配置根。不认登录 shell 的随机值和 Codex
+ * 本地续签服务的临时端口、口令；切根仍要作废。就地升级用文件 stamp 识别，不起探针。
+ * 解析失败退回 TTL。❌ 不用每次都不同的 probe cwd 算身份。
  */
 async function resolveHarnessSpawnIdentity(
   pluginId: string,
@@ -116,11 +109,11 @@ async function resolveHarnessSpawnIdentity(
   try {
     const { resolveLocalAcpSpawnContext } = await import('../acp/transport/local-acp-process-host');
     const { cli, agentEnv, runContext } = await resolveLocalAcpSpawnContext(pluginId, connectionId);
-    // 键序不是语义:随手一个顺序变化不该被算成「换了一份东西」。
-    const env = Object.entries({ ...agentEnv, ...legConfigRootEnv(pluginId, leg) })
+    const legRoot = legConfigRootEnv(pluginId, leg);
+    const inputs = new Set([...agentShellEnvPassThrough(), ...Object.keys(runContext.configRootEnv), ...Object.keys(legRoot), CODEX_NATIVE_AUTH_ROOT]);
+    const env = Object.entries({ ...agentEnv, ...legRoot }).filter(([name]) => inputs.has(name))
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    // 选中的是一把 API Key 连接(#2507):走模型注入的那几家,连接不进这份 env(它随宿主造的模型声明进进程),
-    // 但目录照它读 ⇒ 换一把连接就得作废。只在选了 API Key 连接时并进来,其余家的身份与改动前逐字相同。
+    // 配置外的 API Key 连接换了也必须作废(#2507)。
     const connection = runContext.vendorKeyAccount ? { connection: runContext.connectionId ?? null } : {};
     // `host`: gugu's own bridge code runs in the probe, so an update must re-probe.
     return JSON.stringify({ cli, cliVersion: runContext.cliVersion, file: diskFileStamp(cli), host: diskFileStamp(process.execPath), env, ...connection });
