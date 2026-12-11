@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ComposerModelMenu, type ComposerModelMenuProps } from '../../../../packages/session-ui/src/react/components/chat-composer/composer-model-menu';
+import { menuRow } from '../../../../packages/session-ui/src/styles/recipes/menu.css';
 import { MessageProvider } from '../../../../packages/session-ui/src/react/localization/message-provider';
 import { clickElement, createReactHarness, waitForCondition } from '../../../support/testHarness';
 
@@ -68,6 +69,21 @@ describe('composer model menu', () => {
     expect(nextModel).not.toBeNull();
     await clickElement(nextModel!);
     expect(onModelChange).toHaveBeenCalledExactlyOnceWith('new', expected);
+  });
+
+  it('gives the passive rate row the same inset recipe as the thinking row', async () => {
+    await renderMenu({
+      modelItems: [{ id: 'old', name: 'Old model', creditRate: '1.00x' }],
+      effortItems: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }],
+      selectedEffort: 'high', onEffortChange: vi.fn(),
+    });
+    await clickElement(trigger()!);
+    const selected = document.querySelector<HTMLElement>('[data-model-option-id="old"]')!;
+    await act(async () => { selected.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+    const detail = document.querySelector('[data-slot="composer-model-detail"]');
+    const rateValue = detail?.querySelector('[data-slot="composer-model-detail-rate"]');
+    expect(detail?.querySelector('button')?.classList.contains(menuRow)).toBe(true);
+    expect(rateValue?.parentElement?.classList.contains(menuRow)).toBe(true);
   });
 
   it('opens the current model’s effort choices from its row and commits the choice', async () => {
