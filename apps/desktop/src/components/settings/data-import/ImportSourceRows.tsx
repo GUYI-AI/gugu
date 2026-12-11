@@ -162,7 +162,7 @@ function LongList({ children }: { children: ReactNode[] }) {
   const [all, setAll] = useState(false)
   return <>
     {all ? children : children.slice(0, 5)}
-    {children.length > 5 && <Button variant="ghost" size="sm" className="-ml-3 self-start" onClick={() => setAll(!all)}>
+    {children.length > 5 && <Button variant="ghost" size="sm" onClick={() => setAll(!all)}>
       {all ? t('fileStorage.dashboard.showLess') : t('fileStorage.dashboard.showAll', { count: children.length })}
     </Button>}
   </>
