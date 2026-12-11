@@ -112,7 +112,15 @@ it.each([
   expect.soft(getComputedStyle(longBubbleNode).backgroundColor, 'uses the real phone bubble skin').not.toBe('rgba(0, 0, 0, 0)')
   expect.soft(shell.width).toBe(width)
   expect.soft(getComputedStyle(longBubbleNode).padding).toBe('6px 10px')
+  expect.soft(decodeURIComponent(getComputedStyle(longBubbleNode, '::before').maskImage)).toContain('M6 0C6 5 4.2 8.5 0 10h6Z')
   expect.soft(getComputedStyle(longBubbleNode.querySelector('.gg-md p')!).textAlign).toBe('justify')
+  const time = longBubbleNode.querySelector('.msg-time')!
+  expect.soft(getComputedStyle(time).lineHeight).toBe('16px')
+  const referenceColor = document.createElement('span')
+  referenceColor.style.color = 'var(--muted-fg)'
+  longBubbleNode.append(referenceColor)
+  expect.soft(getComputedStyle(time).color).toBe(getComputedStyle(referenceColor).color)
+  referenceColor.remove()
   expect.soft(parseFloat(longBubbleNode.style.getPropertyValue('--gg-phone-fitted-width'))).toBeLessThanOrEqual(width - 102)
   expect.soft(shortBubble.right).toBe(longBubble.right)
   expect.soft(shortInk.right).toBeLessThan(shortBubble.left)
@@ -207,4 +215,30 @@ it.each([347, 390])('%s px: phone paragraphs and tight lists use the signed 8px 
   expect(list.getBoundingClientRect().top - paragraphs[1].getBoundingClientRect().bottom).toBe(8)
   expect(getComputedStyle(list).paddingLeft).toBe('20px')
   expect(items[1].getBoundingClientRect().top - items[0].getBoundingClientRect().bottom).toBe(0)
+})
+
+it.each([347, 390])('keeps the last long message 8px above the phone dock at %i px', async width => {
+  const host = await mount('light', width, words.repeat(20))
+  const bubble = host.querySelector('[data-msg-id="long-outgoing"] [data-message-bubble]')!
+  const dock = host.querySelector('[data-chat-bottom-dock]')!
+  const list = host.querySelector<HTMLElement>('[data-phone-chat-list]')!
+  await until('the overflowing transcript settles at its scroll end', () => list.scrollHeight > list.clientHeight && Math.abs(list.scrollHeight - list.scrollTop - list.clientHeight) < 1)
+  expect(dock.getBoundingClientRect().top - bubble.getBoundingClientRect().bottom).toBe(8)
+})
+
+
+it('uses the signed phone chat font fallback order without changing the surrounding phone shell', async () => {
+  const host = await mount('light', 390)
+  const shell = host.querySelector('[data-phone-shell]')!
+  const surface = host.querySelector('[data-chat-surface]')!
+  const time = surface.querySelector('.msg-time')!
+  const signed = '-apple-system, "PingFang SC", "Noto Sans CJK SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif'
+  expect(getComputedStyle(surface).fontFamily).toBe(signed)
+  expect(getComputedStyle(time).fontFamily).toBe(signed)
+  expect(getComputedStyle(shell).fontFamily).not.toBe(signed)
+  const canvas = document.createElement('canvas').getContext('2d')!
+  canvas.font = '12px ' + signed
+  const referenceWidth = canvas.measureText('02:59').width
+  canvas.font = '12px ' + getComputedStyle(time).fontFamily
+  expect(canvas.measureText('02:59').width).toBe(referenceWidth)
 })

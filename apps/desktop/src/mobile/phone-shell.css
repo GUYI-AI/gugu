@@ -13,6 +13,13 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* The signed chat uses the CJK fallbacks before the generic system face. Keep other phone pages and desktop unchanged. */
+[data-phone-chat-surface] [data-chat-area-header] .gg-icon-btn:not(:disabled):not([data-on]):not([data-popup-open]) { color: var(--muted-fg); }
+[data-phone-chat-surface] {
+  --font-sans: -apple-system, "PingFang SC", "Noto Sans CJK SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-family: var(--font-sans);
+}
+
 [data-phone-shell] .gg-pane[data-mobile] {
   border: 0;
   background: transparent;

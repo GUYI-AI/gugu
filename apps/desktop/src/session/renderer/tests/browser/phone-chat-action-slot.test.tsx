@@ -253,6 +253,11 @@ it.each([
   expect(getComputedStyle(heading).fontSize).toBe('18px')
   expect(getComputedStyle(heading).fontWeight).toBe('700')
   expect(getComputedStyle(heading).getPropertyValue('-webkit-font-smoothing')).toBe('auto')
+  const referenceIconColor = document.createElement('span')
+  referenceIconColor.style.color = 'var(--muted-fg)'
+  header.append(referenceIconColor)
+  const iconColor = getComputedStyle(referenceIconColor).color
+  referenceIconColor.remove()
   const headerButtons = [...header.querySelectorAll('[data-slot="icon-button"]')]
   expect(headerButtons).toHaveLength(3)
   for (const button of headerButtons) {
@@ -264,6 +269,7 @@ it.each([
     expect(glyph.x + glyph.width / 2).toBe(box.x + box.width / 2)
     expect(glyph.y + glyph.height / 2).toBe(box.y + box.height / 2)
     expect(getComputedStyle(icon).strokeWidth).toBe('1.75px')
+    expect(getComputedStyle(icon).color).toBe(iconColor)
   }
 
   const topicControl = root.querySelector<HTMLElement>('[data-testid="phone-room-topics"]')!
