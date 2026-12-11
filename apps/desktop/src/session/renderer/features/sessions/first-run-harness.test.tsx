@@ -6,11 +6,10 @@ import { FirstRunHarness } from '@/components/firstRun/FirstRunHarness';
 import { queryClient } from '@/lib/replica';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 
-const f = vi.hoisted(() => ({ queue: vi.fn(), remember: vi.fn(), save: vi.fn(), done: vi.fn(), local: vi.fn(), homes: vi.fn(), bring: vi.fn() }));
+const f = vi.hoisted(() => ({ queue: vi.fn(), remember: vi.fn(), save: vi.fn(), done: vi.fn(), local: vi.fn(), homes: vi.fn(), bring: vi.fn(), read: vi.fn() }));
 vi.mock('react-i18next', async (importOriginal) => ({ ...(await importOriginal<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock('@renderer/features/settings/use-app-settings-key', () => ({
-  useAppSettingsKey: () => ({ updateAsync: f.save, isSaving: false, settings: { state: 'value', value: { value: {}, defaults: {}, overrides: {} }, stale: false, error: null } }),
-}));
+// The real settings client over main's two calls.
+vi.mock('@renderer/lib/ipc', () => ({ events: { on: () => () => {} }, rpcOn: () => ({}), rpc: { appSettings: { getWithMeta: f.read, update: f.save } } }));
 vi.mock('@renderer/lib/components/app-icon', () => ({ AppIcon: () => null }));
 vi.mock('@/components/firstRun/agent-installer', () => ({ installAgents: f.queue }));
 vi.mock('@/lib/firstRun', () => ({ writeFirstRunHarness: f.remember }));
@@ -36,6 +35,7 @@ const choice = (id: string) => host.querySelector<HTMLInputElement>(`[data-testi
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   f.queue.mockReset().mockResolvedValue(undefined); f.remember.mockReset().mockResolvedValue(undefined); f.save.mockReset().mockResolvedValue(undefined); f.done.mockReset();
+  f.read.mockReset().mockResolvedValue({ value: { lastPicked: null, lastStarted: null }, defaults: {}, overrides: {} });
   f.local.mockReset().mockResolvedValue([]); f.homes.mockReset().mockResolvedValue([]); f.bring.mockReset().mockResolvedValue({ success: true, data: { issues: [] } });
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
@@ -49,7 +49,8 @@ describe('first-run agent selection (#7582)', () => {
     expect(choice('codex').checked && choice('claude').checked).toBe(true);
     await act(async () => next().click());
     expect(f.queue).toHaveBeenCalledWith(['codex', 'claude']);
-    expect(f.save).toHaveBeenCalledWith({ lastPicked: 'codex' });
+    await until('the pick is remembered', () => f.save.mock.calls.length > 0);
+    expect(f.save).toHaveBeenCalledWith('newSessionMemory', { lastPicked: 'codex', lastStarted: null });
     expect(f.remember).toHaveBeenCalledWith('qa-user', ['codex', 'claude']);
     expect(f.done).toHaveBeenCalledOnce();
   });
@@ -58,7 +59,8 @@ describe('first-run agent selection (#7582)', () => {
     expect(next().disabled).toBe(true);
     await act(async () => choice('claude').click()); await act(async () => next().click());
     expect(f.queue).toHaveBeenCalledWith(['claude']);
-    expect(f.save).toHaveBeenCalledWith({ lastPicked: 'claude' });
+    await until('the pick is remembered', () => f.save.mock.calls.length > 0);
+    expect(f.save).toHaveBeenCalledWith('newSessionMemory', { lastPicked: 'claude', lastStarted: null });
   });
   it('skips without choosing, installing or recording an agent', async () => {
     await render();
@@ -67,10 +69,22 @@ describe('first-run agent selection (#7582)', () => {
     expect(f.queue).not.toHaveBeenCalled(); expect(f.save).not.toHaveBeenCalled(); expect(f.remember).not.toHaveBeenCalled();
   });
   it('keeps failed setup saves on screen without starting an unrecorded install', async () => {
-    f.save.mockRejectedValueOnce(new Error('offline'));
+    f.remember.mockRejectedValueOnce(new Error('offline'));
     await render(); await act(async () => next().click());
     expect(f.queue).not.toHaveBeenCalled(); expect(f.done).not.toHaveBeenCalled();
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('offline');
+  });
+  it.each([
+    ['is still being read', () => new Promise(() => {})],
+    ['cannot be read', () => Promise.reject(new Error('disk I/O error'))],
+  ])('continues with the ticked agent while the last pick %s', async (_state, read) => {
+    f.read.mockImplementation(read);
+    await render(); await act(async () => {});
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(next().disabled).toBe(false);
+    await act(async () => next().click());
+    expect(f.queue).toHaveBeenCalledWith(['codex']);
+    expect(f.done).toHaveBeenCalledWith(['codex']);
   });
   it('says on each tile what this computer has', async () => {
     f.local.mockResolvedValue([

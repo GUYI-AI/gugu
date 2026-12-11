@@ -334,7 +334,6 @@ export default {
     "bringFailed": "Could not bring over {{name}}. Try again, or untick it for now.",
     "backgroundInstall": "Agent installation",
     "harnessVerifyFailed": "Could not detect the agent after installation. Try again.",
-    "harnessReadFailed": "Could not read agent status. Try again.",
     "terminalTitle": "Terminal",
     "terminalSub": "Used to driving Claude Code or Codex from the command line? Turn this on to keep using them in a terminal.",
     "terminalToggle": "Enable terminal",

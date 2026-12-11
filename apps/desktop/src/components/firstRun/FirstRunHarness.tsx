@@ -4,10 +4,9 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import type { FirstRunHarness as FirstRunHarnessId } from '@gugu/core/shared/firstRun'
-import { invalidateAppSettingsKey } from '@renderer/features/settings/app-settings-client'
+import { fetchAppSettingValue, writeAppSetting } from '@renderer/features/settings/app-settings-client'
 import { PREFERRED_SESSION_PROVIDERS } from '@shared/core/sessions/new-session-defaults'
 import { AppIcon } from '@renderer/lib/components/app-icon'
-import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key'
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
 import { Check } from '@/lib/icons'
@@ -33,7 +32,6 @@ export function FirstRunHarness({ userId, initial, onBack, onDone }: {
   onDone: (selected: string[]) => void
 }) {
   const { t } = useTranslation('main')
-  const memory = useAppSettingsKey('newSessionMemory')
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(initial?.length ? initial : ['codex']))
   const bring = useBringRows()
   const [changed, setChanged] = useState<ReadonlySet<string>>(new Set())
@@ -41,7 +39,7 @@ export function FirstRunHarness({ userId, initial, onBack, onDone }: {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const selected = PREFERRED_SESSION_PROVIDERS.filter((id) => picked.has(id))
-  const canContinue = selected.length > 0 && memory.settings.state === 'value' && !saving
+  const canContinue = selected.length > 0 && !saving
 
   const flip = (id: string) => (current: ReadonlySet<string>) => {
     const next = new Set(current)
@@ -62,10 +60,10 @@ export function FirstRunHarness({ userId, initial, onBack, onDone }: {
     setSaving(true)
     setError(null)
     try {
-      await memory.updateAsync({ lastPicked: selected[0] })
       await bringAll()
       await writeFirstRunHarness(userId, selected)
       await installAgents(selected)
+      rememberPick(selected[0])
       onDone(selected)
     } catch (error) {
       rendererLogger('actions/FirstRunHarness').error({ error: error }, 'action failed')
@@ -92,15 +90,16 @@ export function FirstRunHarness({ userId, initial, onBack, onDone }: {
         <MoreAgents />
       </div>
       <FirstRunBring {...bring} ticked={bringing} disabled={saving} onToggle={(id) => setChanged(flip(id))} />
-      {memory.settings.state === 'error' ? (
-        <div role="alert">
-          <p className="ta-onb-error">{t('firstRun.harnessReadFailed')}</p>
-          <Button variant="secondary" size="sm" onClick={() => invalidateAppSettingsKey('newSessionMemory')}>{t('firstRun.retry')}</Button>
-        </div>
-      ) : null}
       {error ? <p className="ta-onb-error" role="alert">{error}</p> : null}
     </FirstRunFrame>
   )
+}
+
+/** The agent a new session starts on. A convenience: reading or saving it never holds up the choice itself. */
+function rememberPick(id: FirstRunHarnessId): void {
+  void fetchAppSettingValue('newSessionMemory')
+    .then((memory) => writeAppSetting('newSessionMemory', { ...memory, lastPicked: id }))
+    .catch((error: unknown) => rendererLogger('actions/FirstRunHarness').warn({ error }, 'the picked agent was not remembered'))
 }
 
 const MORE_ICONS = 7

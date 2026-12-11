@@ -11,7 +11,7 @@ import { rpc } from '@renderer/lib/ipc'
 import { Button } from '../ui/Button'
 import { useNotice } from '@/lib/notices'
 import { valueOf } from '@/lib/replica'
-import { getAppSettingValueSnapshot } from '@renderer/features/settings/app-settings-client'
+import { fetchAppSettingValue, getAppSettingValueSnapshot } from '@renderer/features/settings/app-settings-client'
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key'
 import { useAgents } from '@renderer/lib/stores/use-agents'
 import { setAgentInstaller } from './agent-installer'
@@ -86,6 +86,7 @@ export function AgentInstallHost({ showNotification = true }: { showNotification
   } : null)
 
   const want = async (ids: readonly AgentProviderId[]) => {
+    await fetchAppSettingValue('agentInstalls') // may not be read yet this early; the write below adds to it
     await write((current) => [...new Set([...current, ...ids])])
     for (const task of tasks) if (task.state === 'failed' && ids.includes(task.id)) void run(task.id)
   }

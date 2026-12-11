@@ -16,7 +16,9 @@ vi.mock('@renderer/lib/stores/use-agent-installation-statuses', () => ({
 vi.mock('@renderer/lib/stores/use-agents', () => ({ useAgents: () => ({ state: 'value', value: [{ id: 'codex', name: 'Codex' }, { id: 'claude', name: 'Claude Code' }], stale: false, error: null }) }));
 // This computer's saved record: it outlives the mounted provider, as the settings store outlives a quit.
 const record = vi.hoisted(() => ({ wanted: [] as string[], listeners: new Set<() => void>() }));
-vi.mock('@renderer/features/settings/app-settings-client', () => ({ getAppSettingValueSnapshot: () => ({ wanted: record.wanted }) }));
+vi.mock('@renderer/features/settings/app-settings-client', () => ({
+  getAppSettingValueSnapshot: () => ({ wanted: record.wanted }), fetchAppSettingValue: async () => ({ wanted: record.wanted }),
+}));
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => {
   const { useSyncExternalStore } = await import('react');
   return { useAppSettingsKey: () => {

@@ -322,7 +322,6 @@ export default {
     "bringFailed": "{{name}} 的配置没有带过来，请重试，或先不勾它。",
     "backgroundInstall": "智能体安装",
     "harnessVerifyFailed": "安装后未检测到智能体，请重试。",
-    "harnessReadFailed": "无法读取智能体状态，请重试。",
     "terminalTitle": "终端",
     "terminalSub": "习惯用命令行操作 Claude Code 或 Codex？开启后可以继续在终端里使用。",
     "terminalToggle": "启用终端",
