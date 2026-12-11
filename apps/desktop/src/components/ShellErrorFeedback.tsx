@@ -49,7 +49,7 @@ export function ShellErrorFeedback({ error, caught, userId, os }: {
     }
   }
   const failure = state === 'network-failed' ? t('errors.offline', { ns: 'common' })
-    : state === 'failed' ? t('errorBoundary.shell.feedbackRetry', { error: t('errorBoundary.shell.feedbackFailed') }) : null
+    : state === 'failed' ? t('errorBoundary.shell.feedbackFailed') : null
   return (
     <div className="mt-4 border-t border-[var(--border-subtle)] pt-4">
       <Button onClick={submit} disabled={state === 'sending' || state === 'sent'}>
