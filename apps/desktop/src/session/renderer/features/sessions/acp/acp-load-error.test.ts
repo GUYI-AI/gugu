@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AcpStartError } from '@renderer/lib/acp/acp-live-session';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { enUSMessages, zhCNMessages } from '@renderer/localization/messages';
+import { reasonActions } from '../gugu-reason';
 import { initialAuthAction, toLoadError } from './acp-load-error';
 
 function spawnFailed(data: Record<string, string>) {
@@ -54,6 +55,17 @@ describe('toLoadError — structured harness resolution', () => {
       expect(toLoadError(error(message))).toEqual({ kind: 'generic', message });
     },
   );
+});
+
+it.each([
+  ['key-missing', 'chat.recoveryOpenModelSettings'],
+  ['key-rejected', 'chat.openModelSettings'],
+] as const)('uses the existing model settings copy for %s', (reason, messageKey) => {
+  const openModelSettings = () => {};
+  for (const messages of [enUSMessages, zhCNMessages]) {
+    const actions = reasonActions(reason, { openModelSettings }, (key) => messages[key]);
+    expect(actions).toEqual([{ kind: 'model-settings', label: messages[messageKey], run: openModelSettings }]);
+  }
 });
 
 describe('initial ACP authentication — Q395 signed-out receipts', () => {
