@@ -27,6 +27,7 @@ const fixture = [
   ' const ready=()=>out({id:m.id,result:{thread:{id:"same-thread",historyMode:"paginated",turns:[],preview:"before\\u2028middle\\u2029after"},model:"gpt-6.2-sol"}}); if(process.env.SCENARIO==="slow"){process.stderr.write("NATIVE_RESUME_PENDING\\n");const waiting=setInterval(()=>{if(require("fs").existsSync(process.env.RESUME_RELEASE)){clearInterval(waiting);ready()}},10)}else ready();',
   '} else if(m.method==="model/list") out({id:m.id,result:{data:[{id:"gpt-6.2-sol",model:"gpt-6.2-sol",displayName:"GPT-6.2-Sol",supportedReasoningEfforts:[]}]}});',
   'else if(m.method==="turn/start"){',
+ ' if(process.env.SCENARIO==="turn-exit") process.exit(9);',
   ' out({method:"item/started",params:{item:{type:"userMessage",id:"user-1",clientId:m.params.clientUserMessageId,content:m.params.input}}});',
   ' out({id:m.id,result:{turn:{id:"turn-1",status:"completed"}}});',
   ' out({method:"item/agentMessage/delta",params:{threadId:"same-thread",turnId:"turn-1",itemId:"answer",delta:"before\\u2028middle\\u2029after"}});',
@@ -220,6 +221,16 @@ describe('Codex bridge JSONL boundary', () => {
     const h = await bridge('eof')
     expect(await h.request('session/resume', { sessionId: 'same-thread', cwd: dir, mcpServers: [] }))
       .toMatchObject({ error: { message: expect.stringContaining('exited (code=7'), data: { codexStartupKind: 'exited' } } })
+  })
+  it('keeps the native exit code in its own record when Codex dies after the thread opened', async () => {
+    const h = await bridge('turn-exit')
+    await h.request('session/resume', { sessionId: 'same-thread', cwd: dir, mcpServers: [] })
+    const ended = new Promise(resolve => h.processChild.once('exit', resolve))
+    expect(await h.request('session/prompt', { sessionId: 'same-thread', prompt: [{ type: 'text', text: 'hi' }] }))
+      .toMatchObject({ error: { message: expect.stringContaining('exited (code=9') } })
+    await ended
+    expect(h.stderr()).toContain('[codex-app-server-acp] local Codex app-server exited (code=9 signal=null)')
+    expect(h.processChild.exitCode).toBe(9)
   })
   it('reports corrupt host input as a parse error and terminates the broken channel', async () => {
     const h = await bridge()
