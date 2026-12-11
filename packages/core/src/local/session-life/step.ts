@@ -194,7 +194,7 @@ type Ready = Extract<LifeShape, { kind: 'ready' }>
 
 /** Goes in while the agent works: an inserted row, or a delivery after the backlog, where the harness takes one mid-reply. */
 function goesWhileBusy(state: Ready, q: PendingView, seq: Seq): boolean {
-  return state.have.channel.timing === 'next-tool-call' && !q.editing?.includes(seq) && (!!q.inserted?.includes(seq)
+  return state.have.channel.timing === 'next-tool-call' && !q.editing?.includes(seq) && !q.betweenTurns?.includes(seq) && (!!q.inserted?.includes(seq)
     || (!!q.eager?.includes(seq) && (state.backlog === null || seq > state.backlog)))
 }
 

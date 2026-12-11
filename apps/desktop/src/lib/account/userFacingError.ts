@@ -18,6 +18,7 @@ const CONVERSATION_FAILURES = {
   group_manager_required: 'conversationDelete.managerRequired',
   group_not_visible: 'conversationDelete.notVisible',
   assistant_retired: 'assistant.retired',
+  queued_message_not_a_command: 'transcript.queuedNotACommand',
   permission_command_withheld: 'transcript.permissionCommandWithheld',
 } as const
 type ServerDenial = keyof typeof CONVERSATION_FAILURES
