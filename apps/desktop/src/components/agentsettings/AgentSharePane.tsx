@@ -68,7 +68,7 @@ export function ExtPanel({ agent }: { agent: ContactUser }) {
       // 公开 = 铸咕咕号;走通讯录的同一个动作,号随之进通讯录,下面的链接就地出现(与名片浮层同一条路)。
       await setAgentPublic(agent.id, !isPublic)
     } catch (err) {
-      setError(messageForUser(err, { fallback: t('agentShare.makePublicFailed', { ns: 'common' }), scope: 'agents/share' }))
+      setError(messageForUser(err, { fallback: t(isPublic ? 'agentShare.makePrivateFailed' : 'agentShare.makePublicFailed', { ns: 'common' }), scope: 'agents/share' }))
     } finally {
       setSaving(false)
     }
