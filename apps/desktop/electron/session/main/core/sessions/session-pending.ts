@@ -217,6 +217,7 @@ export const lifeStore: LifeStore = {
             ...(receipt.state === 'dispatching' ? {} : { failure: receipt.state === 'failed' ? JSON.stringify(receipt.cause)
               : receipt.state === 'unknown' && receipt.cause ? JSON.stringify(receipt.cause)
               : receipt.state === 'queued' && receipt.channelLost ? JSON.stringify(receipt.channelLost) : null }),
+            enqueuedAt: effect.resentAt,
             settledAt: receipt.state === 'failed' || receipt.state === 'unknown' ? new Date().toISOString() : null,
           }).where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.seq, effect.seq))).run();
           if (changed.changes !== 1) throw new Error(`Receipt ${effect.seq} has no pending row`);

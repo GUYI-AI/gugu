@@ -1,10 +1,10 @@
-/* Replacing one picker with another must not change the transcript's available height. */
+/* As high as what it holds, up to a keyboard's height. */
 .gg-phone-composer-panel {
   display: flex;
   flex-direction: column;
   flex: none;
   box-sizing: border-box;
-  block-size: min(21rem, 44dvh);
+  max-block-size: min(21rem, 44dvh);
   /* Bleed only the panel and its rule to the viewport edges, not the internal grid. */
   margin-inline: calc(-1 * var(--phone-chat-dock-inline-inset, 0px));
   padding-inline: var(--phone-chat-dock-inline-inset, 0px);

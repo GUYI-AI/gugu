@@ -1,5 +1,5 @@
 import { Pencil, Plus, Sparkles, Trash2, X } from '@/lib/icons'
-import { refreshFailure, useReplicas } from '@/lib/replica';
+import { useReplicas } from '@/lib/replica';
 import { RefreshFailed } from '@/components/ui/RefreshFailed';
 import { ReadingSlot } from '@/components/ui/ReadingSlot';
 import { configuredConnections } from '@/components/connections/connection-replicas';
@@ -431,7 +431,6 @@ const DeviceAvailability = observer(function DeviceAvailability({ integration }:
           const query = machine.key === current.key ? null : configured.get(machine.key);
           const known = query === null ? integration.isConfigurationKnown : query?.state === 'value';
           const isConfigured = query === null ? integration.isConfigured : query?.state === 'value' && query.value[integration.id] === true;
-          const failure = query ? refreshFailure(query) : null;
           const state = !machine.online
             ? translate('integrations.deviceOffline')
             : query?.state === 'error'
@@ -444,7 +443,7 @@ const DeviceAvailability = observer(function DeviceAvailability({ integration }:
           return (
             <InfoRow key={machine.key} label={machine.label}>
               {machine.online && known && <StatusDot tone={deviceStatusTone(isConfigured)} />}
-              <span className="text-foreground-muted" title={failure ? String(failure) : undefined}>
+              <span className="text-foreground-muted">
                 {state}
               </span>
               {/* Read before on that machine, its re-read failed: said beside what was read (❌ shown as current). */}

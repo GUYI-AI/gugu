@@ -106,7 +106,7 @@ function host(from: Element, data: { kind: string; href: string; text: string })
   from.replaceWith(made)
 }
 
-/** Idempotent: what is already a host stays one, so a second pass over the same HTML finds the same slots. */
+/** What is already a host stays one: a second pass finds the same slots, as long as nothing is drawn in them yet. */
 function takeSlots(root: HTMLElement, { chat, pictures }: { chat: boolean; pictures: boolean }): Slot[] {
   for (const link of root.querySelectorAll<HTMLAnchorElement>(`a.${FILE_PILL_CLASS}, a.${LINK_PILL_CLASS}`)) {
     host(link, { kind: link.classList.contains(FILE_PILL_CLASS) ? 'file-pill' : 'link-pill', href: link.getAttribute('href') ?? '', text: link.textContent })
@@ -207,7 +207,9 @@ export const Markdown = memo(function Markdown({
         ...(decorateEmoji ? [rehypeFluentEmojiText] : []), ...(wholeNames ? [rehypeWholeNames] : [])]) }),
     [content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker, decorateEmoji, wholeNames])
   const pictures = !!renderImage
-  // Before the first paint: the hosts are in place and their components drawn in the same frame as the words.
+  // Before the first paint: the hosts are in place and their components drawn in the same frame as the words. Once per HTML:
+  // a drawn pill is itself a link that takeSlots takes, and React still holds it.
+  useLayoutEffect(() => { if (root.current) setSlots(takeSlots(root.current, { chat: trust === 'chat', pictures })) }, [html, trust, pictures])
   useLayoutEffect(() => {
     const painted = root.current
     if (!painted) return
@@ -215,9 +217,6 @@ export const Markdown = memo(function Markdown({
     for (const button of painted.querySelectorAll('[data-gg-copy]')) { button.setAttribute('aria-label', copy); button.setAttribute('title', copy) }
     // A link nobody claims is left to the browser (`linkClick`): it opens outside, never in this window.
     for (const link of painted.querySelectorAll<HTMLAnchorElement>('a[href]:not([href^="#"])')) { link.target = '_blank'; link.rel = 'noopener noreferrer' }
-    // The same hosts are the same slots: painting again (another language, a caller's new `t`) draws nothing anew.
-    const taken = takeSlots(painted, { chat: trust === 'chat', pictures })
-    setSlots((held) => (held.length === taken.length && held.every((slot, index) => slot.host === taken[index]!.host) ? held : taken))
     // The transcript's own words for a diagram and a page: one figure, one name.
     return shown ? finish(painted, {
       diagram: translateSessionMessage('transcript.mermaidDiagram'),
@@ -229,7 +228,7 @@ export const Markdown = memo(function Markdown({
       closePage: translateSessionMessage('transcript.htmlRenderClose'),
       svgFailed: (reason) => t(`messaging:message.svgFigure.${SVG_FAILURE[reason]}`),
     }) : undefined
-  }, [html, trust, pictures, t, shown])
+  }, [html, t, shown])
 
   /** A link's click: the message's chat, the host, the web-link policy, in that order; true when one of them took it. */
   const follow = (href: string, event: WebLinkClick): boolean => {

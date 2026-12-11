@@ -149,17 +149,9 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
           : id === 'codex'
             ? ['acp', 'app-server']
             : ['tui'],
-        sessionpage: id === 'droid' || id === 'antigravity'
+        sessionpage: id === 'droid' || id === 'antigravity' || id === 'opencode'
           ? { 'tui': { identity: 'addressable', messageTransport: 'local-session' } }
-          : id === 'opencode'
-            ? {
-                'tui': {
-                  identity: 'addressable',
-                  messageTransport: 'router',
-                  hostAdapter: 'opencode-serve-attach-v1',
-                },
-              }
-            : { 'tui': { identity: 'addressable', messageTransport: 'router' } },
+          : { 'tui': { identity: 'addressable', messageTransport: 'router' } },
         units: {
           mcp: { kind: 'none', degraded: { code: 'unverified', reason: 'test fixture' } },
           env: { kind: 'none', degraded: { code: 'unverified', reason: 'test fixture' } },
@@ -284,10 +276,10 @@ vi.mock('@main/core/dependencies/dependency-managers', () => ({
   })),
 }));
 
-vi.mock('./resolve-agent-executable', () => ({
+vi.mock('./resolve-agent-executable', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   resolveAgentExecutable: vi.fn(async ({ binaryName }: { binaryName: string }) => binaryName),
   clearResolvedPathCache: vi.fn(),
-  HarnessNotInstalledError: class HarnessNotInstalledError extends Error {},
 }));
 
 vi.mock('@main/core/settings/settings-service', () => ({
@@ -777,7 +769,8 @@ describe('conversation provider respawn state', () => {
     expect(spawnArgs.join(' ')).not.toMatch(/default_permissions|approval_policy|sandbox_mode/);
   });
 
-  it('carries read-only from the conversation hook through the OpenCode serve bundle into config', async () => {
+  it('carries read-only from the conversation hook through the OpenCode session bundle into config', async () => {
+    localAgentForSessionMock.mockResolvedValue({ gugu_user_id: 'agent-opencode', cache: {} });
     let hookInfo: EmdashPtySessionpageStartInfo | undefined;
     let bundlePermissionMode: string | undefined;
     setEmdashPtySessionpageHook(async (info) => {

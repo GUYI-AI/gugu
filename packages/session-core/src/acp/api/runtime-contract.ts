@@ -64,13 +64,6 @@ export { agentRunContextKey, agentRunContextSchema, type AgentRunContext } from 
 export const acpRuntimeStartInputSchema = acpStartInputSchema.extend({
   /** Host-owned executable resolution (#5681); never accepted from the renderer contract. */
   runContext: agentRunContextSchema,
-  /** Host-resolved source facts for a provider-specific runtime fork. */
-  forkSourceSession: z.object({
-    id: z.string(),
-    title: z.string(),
-    providerId: z.string(),
-    providerSessionEndpoint: z.string().url().optional(),
-  }).optional(),
   platform: acpPlatformInjectionSchema.optional(),
   /**
    * 这次启动**钉的那个平台模型**(咕咕规范 id),由宿主按会话记录给出;不走平台额度时缺席。

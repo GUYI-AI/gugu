@@ -1,8 +1,8 @@
 import { replica, valueOf } from '@/lib/replica'
 import { TeamCheckoutError, type TeamTopupOrder } from '../../../shared/team-topup'
-import { TeamApiError } from './errors'
+import { TeamApiError } from '../../session/shared/team/errors'
 import { teamApi } from './runtime'
-import type { CurrentTeamContext, TeamMemberState, TeamProfile } from './types'
+import type { CurrentTeamContext, TeamMemberState, TeamProfile } from '../../session/shared/team/types'
 
 /** Every team read: a change the team makes (a member, a cap, a top-up) reads them all again (`refreshTag(TEAM)`). */
 export const TEAM = 'team'

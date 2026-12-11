@@ -130,7 +130,7 @@ export function openCodeFamilyMcpConfig(
  *
  * ❌ 不静默覆盖：用户自己写过的键被咕咕悄悄顶掉，等于替他把他亲手设的东西拆了，
  * 而且他看不见。两个例外是有明确合并语义的：
- *  · `instructions` —— 数组并集（两边的指令文件都该生效，去重）
+ *  · `instructions` / `plugin` —— 数组并集（两边的都该生效，去重）
  *  · `mcp` —— 按 server 名逐个并入；**同名**才算撞车（用户自己有个也叫 `gugu-im` 的
  *    server，咕咕顶掉它就会把 agent 的消息发到别处去）
  * 值完全相等时不算撞车（幂等物化）。
@@ -146,7 +146,7 @@ export function mergeOpenCodeFamilyOwnedConfig(
       merged[key] = value;
       continue;
     }
-    if (key === 'instructions' && Array.isArray(merged[key]) && Array.isArray(value)) {
+    if ((key === 'instructions' || key === 'plugin') && Array.isArray(merged[key]) && Array.isArray(value)) {
       merged[key] = [...new Set([...(merged[key] as unknown[]), ...value])];
       continue;
     }

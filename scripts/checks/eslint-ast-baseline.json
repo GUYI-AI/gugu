@@ -1101,11 +1101,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/sample-project/sample-conversion.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/session-history/session-history-row.tsx",
     "count": 1
   },
@@ -1957,7 +1952,7 @@
   {
     "rule": "test-tmp-path",
     "file": "packages/session-runtime/src/acp-agents/runtime/session-manager.test.ts",
-    "count": 12
+    "count": 10
   },
   {
     "rule": "test-tmp-path",

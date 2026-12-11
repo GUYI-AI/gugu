@@ -3,7 +3,7 @@ import { chatService } from '@/lib/chat';
 import { mountFolder } from '@/lib/groups/groupMounts';
 import type { Expert } from '@/lib/experts';
 import { openChatOnScreen } from '@renderer/features/chats/open-chat';
-import { whenGroupRowShown } from '@renderer/features/sample-project/sample-group-row';
+import { whenGroupRowShown } from '@/lib/groups/whenGroupRowShown';
 import type { InitialSessionState } from './session-config/initial-session-section';
 import { composerDrafts } from './composer-drafts';
 import { sessionDispatchDraftKey } from './composer-verb-tag';

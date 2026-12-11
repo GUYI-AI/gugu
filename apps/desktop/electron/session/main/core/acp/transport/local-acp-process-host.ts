@@ -32,7 +32,7 @@ export async function resolveLocalAcpSpawnContext(
   const runContext = await resolveLocalAgentRunContext(providerId, { role: 'acp', connectionId });
   if (runContext.cli.kind === 'unresolved') {
     // An absent CLI carries the errno a failed spawn of a missing binary would, so readers judge "not installed" by `code`.
-    throw Object.assign(new Error(runContext.cli.message), runContext.cli.missing ? { code: 'ENOENT' } : {});
+    throw Object.assign(new Error(runContext.cli.message), runContext.cli.code === 'harness-not-installed' ? { code: 'ENOENT' } : {});
   }
 
   const compatible = await resolveSessionRuntimeCompatible({

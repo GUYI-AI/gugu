@@ -518,7 +518,6 @@ export default {
       "serverNone": "咕咕 server 不提供设备动作：它不是个人电脑，没有可授权的屏幕、剪贴板或通知。",
       "thisReadFailed": "无法读取这台电脑能做的事：{{message}}",
       "otherReadFailed": "无法读取该设备的工具清单：{{message}}",
-      "otherOffline": "这台设备当前离线。",
       "availableNow": "可用",
       "unavailable": {
         "not_granted": "未授权",

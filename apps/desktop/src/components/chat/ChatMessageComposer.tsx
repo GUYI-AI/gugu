@@ -22,7 +22,7 @@ import { sessionComposerDockedWidthClassName } from '../../session/renderer/feat
 import { useChatSessionDrop } from './useChatSessionDrop'
 import { translateSessionMessage } from '../../session/renderer/localization/locale-store'
 import { useDraftAttachmentPreview } from './useDraftAttachmentPreview'
-import { useChatDraft, makePendingAttachment, revokeAttachmentPreviewUrls } from './useChatDraft'
+import { useChatDraft, makePendingAttachment, revokeAttachmentPreviewUrls, type PendingAttachment } from './useChatDraft'
 import { useChatMessageSend } from './useChatMessageSend'
 import { ComposerToolbarButton, ComposerAttachButton } from './ComposerAttachButton'
 import { PhoneAttachPanel } from './PhoneAttachPanel'
@@ -46,7 +46,7 @@ import { useGroupMentionHint } from './useGroupMentionHint'
 import { useComposerNotification } from './useComposerNotification'
 import { ComposerNotificationControl } from './ComposerNotificationControl'
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library'
-import { promptSlashItems } from '@renderer/features/library/prompts/prompt-slash-items'
+import { promptSlashItems, runPromptCommand } from '@renderer/features/library/prompts/prompt-slash-items'
 import './group-mention-hint.css'
 export type { ComposerAttachAction } from './ComposerAttachButton'
 export type { ChatMessageComposerProps } from './chatComposerModels'
@@ -148,23 +148,23 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     return picked
   }, [fileSelection, setAttachments])
   const { dataDropTypes, onDataDropped, onDirectoriesDropped, invitation } = useChatSessionDrop({ chatId, isGroupChat: isGroupChat && !mobile, groupMembers, provider: mentionProvider, editorApiRef, enabled: !hidden && !disabled, attachFiles: enqueueFiles })
-  // The empty draft's attachment panel owns the next photo pick's quality.
-  // Once files enter the draft that panel closes; its choice must not leak to the next draft.
-  const [originalPick, setOriginalPick] = useState(false)
-  const keepCompressed = useCallback((id: string, file: File) => {
+  const photos = attachments.filter((item) => item.photo)
+  const sendsOriginal = (pending: PendingAttachment[]) => pending.some((item) => item.photo?.original === item.file)
+  const keepCompressed = useCallback((id: string, file: File, original = false) => {
     void compressImage(file).then((compressed) => {
       if (compressed !== file) setAttachments((pending) => pending.map((item) => item.id === id && item.file === file
-        ? { ...item, file: compressed, photo: { original: file, compressed } } : item))
+        ? { ...item, file: original || sendsOriginal(pending) ? file : compressed, photo: { original: file, compressed } } : item))
     })
   }, [setAttachments])
-  // Album and camera use the chosen quality; paste, drop and files keep their original bytes.
+  // Album and camera photos go compressed unless the draft's photos are set to Original; paste, drop and files keep their bytes.
   const enqueueImages = useCallback((files: File[], source: ImageSource | undefined, recentPhotoId?: string) => {
     const picked = enqueueFiles(files, recentPhotoId)
-    if (picked.length && sendsCompressed('people', source)) {
-      if (!originalPick) for (const { file, id } of picked) keepCompressed(id, file)
-      setOriginalPick(false)
-    }
-  }, [enqueueFiles, keepCompressed, originalPick])
+    if (sendsCompressed('people', source)) for (const { file, id } of picked) keepCompressed(id, file)
+  }, [enqueueFiles, keepCompressed])
+  const toggleOriginal = () => setAttachments((pending) => {
+    const version = sendsOriginal(pending) ? 'compressed' : 'original'
+    return pending.map((item) => item.photo ? { ...item, file: item.photo[version] } : item)
+  })
   // Edited compressed photos remain on the same compression path and retain their draft id.
   const currentAttachments = useRef(attachments)
   currentAttachments.current = attachments
@@ -175,7 +175,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     setAttachments((pending) => pending.map((item) => item.id === id
       ? { ...makePendingAttachment(file, id), recentPhotoId: item.recentPhotoId, readOnly: item.readOnly } : item))
     if (caption) editorApiRef.current?.insertText(caption, 'end')
-    if (previous.photo) keepCompressed(id, file)
+    if (previous.photo) keepCompressed(id, file, sendsOriginal([previous]))
   }
 
   useEffect(() => registerComposerFocusTarget(() => inputRef.current), [])
@@ -262,10 +262,16 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
           disabled={disabled} disabledPlaceholder={placeholder ?? disabledReason} canSubmit={!sending && plan.canSubmit}
           placeholder={props.conversation ? undefined : (whisperTarget ? t('composer.whisperPlaceholder', { name: whisperTarget.displayName }) : placeholder ?? (mobile && isGroupChat ? t('composer.mobilePlaceholder') : t('composer.placeholder')))}
           onInputChange={setText} onSubmitWhileWorking={props.conversation ? handleSend : undefined} onSubmit={handleSend} onMentionInsert={onMentionInsert}
-          mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon} queryCommands={queryPrompts} dataDropTypes={dataDropTypes} onDataDropped={onDataDropped}
+          mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon} queryCommands={queryPrompts} onCommand={runPromptCommand} dataDropTypes={dataDropTypes} onDataDropped={onDataDropped}
           onFilesDropped={enqueueFiles} onImageFilesDropped={enqueueImages} inlineImages={!props.conversation} onDirectoriesDropped={onDirectoriesDropped}
           attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => { const kept = attachments.filter((file) => next.some((item) => item.id === file.id)); revokeAttachmentPreviewUrls(attachments.filter((file) => !kept.includes(file))); setAttachments(kept) }}
-          attachmentExtra={annotationConversation && annotationDraft?.items.length ? <AnnotationTray conversation={annotationConversation} onSend={() => { void handleSend() }} enabled={plan.canSubmit && !disabled && !sending && !hidden && !takenOver} /> : null}
+          attachmentExtra={photos.length || annotationDraft?.items.length ? <>
+            {photos.length > 0 && <Button variant="ghost" className="gg-phone-photo-original" aria-pressed={sendsOriginal(photos)} disabled={sending} data-testid="chat-composer-original" onClick={toggleOriginal}>
+              <span className="gg-phone-photo-original-mark" aria-hidden>{sendsOriginal(photos) && <Check />}</span>
+              {t('composer.originalPhotos')}
+            </Button>}
+            {annotationConversation && annotationDraft?.items.length ? <AnnotationTray conversation={annotationConversation} onSend={() => { void handleSend() }} enabled={plan.canSubmit && !disabled && !sending && !hidden && !takenOver} /> : null}
+          </> : null}
           onAttachmentReadOnlyChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id ? { ...item, readOnly: !item.readOnly } : item))}
           beforeSubmit={<ComposerNotificationControl key={chatId} preview={notification.preview} status={notification.status} mentionMenuOpen={mentionMenuOpen} userId={currentUserId} onMention={member => editorApiRef.current?.insertMention({
             id: member.id, label: member.name, name: member.name, role: member.type, kind: 'custom',
@@ -301,10 +307,6 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
                 revokeAttachmentPreviewUrls(removed)
                 setAttachments(pending => pending.filter(item => item.recentPhotoId !== photo.id))
               }} />}
-            <Button variant="ghost" className="gg-phone-attach-original" aria-pressed={originalPick} data-testid="chat-composer-attach-original" onClick={() => setOriginalPick(current => !current)}>
-              <span className="gg-phone-attach-original-mark" aria-hidden>{originalPick && <Check />}</span>
-              {t('composer.originalPhotos')}
-            </Button>
           </PhoneAttachPanel> : expressionPicker}
         </PhoneComposerPanel>}
       </div>

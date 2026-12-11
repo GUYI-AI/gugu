@@ -1,3 +1,4 @@
+import { wakeCreditPrompt } from '@/lib/billing/creditExhaustion'
 import { creationMessageId } from '@shared/core/sessions/session-life'
 import type { FirstPrompt } from '../../components/session-watch/use-timeline-session'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -36,8 +37,7 @@ import { CreateTarget, type CreationConfiguration } from '../../components/sessi
 import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSetupEntry'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import { connectionStateOf } from '@/components/connection/connectionState'
-import { IconButton } from '@/components/ui/IconButton'
-import { RefreshCw } from '@/lib/icons'
+import { CloudWakeAction } from '../../components/session-watch/CloudWakeAction'
 import { useCloudComputerWake } from '../../hooks/useWakeCloudComputer'
 import { guguReasonInText, remoteFailureKind } from '@gugu/session-core/session-record/contract'
 import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
@@ -345,7 +345,8 @@ function CreateOnMachine({
   const modelNeedsSignIn = !phoneAttempt && createModelNeedsSignIn(selection, models)
   const modelReadFailed = !!cwd && modelsState === 'failed' && !models
   const modelNotice = modelReadFailed ? tFlow('modelCatalogFailed')
-    : modelNeedsSignIn ? (phone ? tFlow('errors.modelRequired') : t('agentWatch.create.modelHarnessState.auth-required'))
+    : modelNeedsSignIn ? (models?.harnessAuthExpired ? tFlow('errors.modelAuthExpired')
+      : phone ? tFlow('errors.modelRequired') : t('agentWatch.create.modelHarnessState.auth-required'))
     : readingModelDefault ? t('agentWatch.create.modelLoading') : null
   const creating = pendingText !== null
   // The native retry journal is device-wide. A different group must never resume that request.
@@ -601,14 +602,16 @@ function CreateOnMachine({
       : null
   // Not reachable: the machine's state is the header subtitle (owner 11-08), ❌ a line under the header.
   const cloudAsleep = device.cloud_computer === 'asleep' || device.cloud_computer === 'waking'
+  const wakeCredit = wakeCreditPrompt(wakeIssue?.kind, online)
   const wakeFailure = cloudAsleep ? wakeIssue : null
-  const connection = online ? 'online' as const : connectionStateOf({ deviceOnline: false, cloudWaking: cloudAsleep, cloudWakeFailed: wakeFailure !== null })
+  const connection = online ? 'online' as const : connectionStateOf({ answering: false, deviceOnline: device.is_online, cloudWaking: cloudAsleep, cloudWakeFailed: wakeFailure !== null })
   const subtitle = connection !== 'online' ? (
     <ConnectionStatus
       state={connection}
+      word={wakeFailure ? tc('connection.unreachable') : undefined}
       subject={machineLabel(device)}
       lastSeenAt={device.last_seen_at}
-      detail={wakeFailure ? tc(`cloudComputer.reason.${wakeFailure.kind}`) : null}
+      detail={wakeCredit?.text ?? (wakeFailure ? tc(`cloudComputer.reason.${wakeFailure.kind}`) : null)}
       testId="agent-watch-connection-status"
     />
   ) : busyLabel ? (
@@ -618,11 +621,7 @@ function CreateOnMachine({
     </span>
   ) : null
 
-  const actions = cloudAsleep && (wakeIssue || wakeDropped) ? (
-    <IconButton size="md" aria-label={tc('connection.retry')} title={tc('connection.retry')} data-testid="agent-watch-cloud-computer-retry" onClick={retryWake}>
-      <RefreshCw />
-    </IconButton>
-  ) : undefined
+  const actions = <CloudWakeAction credit={wakeCredit} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
   const controls = <div className="gg-aw-thread-extras">
     {errorNotice}
     {optionsNotice}

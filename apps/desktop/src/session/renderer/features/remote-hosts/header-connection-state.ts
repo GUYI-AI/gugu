@@ -16,8 +16,9 @@ export function headerConnectionState(state: HostConnectionState | null): Connec
     case 'updating':
       return 'connecting';
     case 'offline':
-    case 'wake-failed':
       return 'device_offline';
+    case 'wake-failed':
+      return 'connecting';
     case 'sign-in':
     case 'outdated':
     case 'update-failed':
@@ -29,5 +30,6 @@ export function headerConnectionState(state: HostConnectionState | null): Connec
 // The word beside the glyph when the glyph alone would mislead: the observed SSH cause, or that the server is updating.
 export function headerConnectionWord(state: HostConnectionState | null, translate: Translate): string | undefined {
   if (isSshAttention(state)) return translate(`remoteHost.ssh.${state}`);
+  if (state === 'wake-failed') return translate('machinePicker.wakeFailed');
   return state === 'updating' ? translate('machinePicker.updating') : undefined;
 }
