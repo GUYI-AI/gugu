@@ -333,6 +333,8 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
               }
             }}
             onBlur={() => setPathDraft(null)}
+            // Without it Android's keyboard offers "next", which moves to the filter and drops the path.
+            enterKeyHint="go"
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"

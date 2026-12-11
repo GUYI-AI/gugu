@@ -173,6 +173,8 @@ it('the keyboard leaves the path field, the folders and the one action in view',
   await page.viewport(360, 444)
   await until('the menu fits what the keyboard leaves', () => sheet().getBoundingClientRect().bottom <= 444)
   expect(inside(part('remote-folder-path-input')!, sheet())).toBe(true)
+  // Android: the key must submit the path. "next" would move to the filter, and leaving the field drops what was typed.
+  expect((part('remote-folder-path-input')! as HTMLInputElement).enterKeyHint).toBe('go')
   expect(inside(use(), sheet())).toBe(true)
   expect(inside(treeRows()[0]!, sheet())).toBe(true)
 })
