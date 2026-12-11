@@ -160,8 +160,10 @@ function tokensTable(): string {
   for (const [name] of APP_PALETTE_SCALES) {
     const value = css.slice(css.indexOf(`${name}: `) + name.length + 2).split(';', 1)[0]!
     const [, family, step] = /^(--em-.+)-([^-]+)$/.exec(name) ?? [null, name, null]
-    if (step === null) families.set(`\`${name}\``, [value])
-    else families.set(`\`${family}-*\``, [...(families.get(`\`${family}-*\``) ?? []), /^[\d.]+(px|ms)$/.test(value) ? `${step} ${value}` : step!])
+    const scaled = /^calc\(([\d.]+px) \* var\(--(text|title)-scale, 1\)\)$/.exec(value)
+    const size = scaled ? `${scaled[1]} (${scaled[2] === 'text' ? 'follows the phone’s system text size' : 'grows more gently with the phone’s system text size'})` : value
+    if (step === null) families.set(`\`${name}\``, [size])
+    else families.set(`\`${family}-*\``, [...(families.get(`\`${family}-*\``) ?? []), scaled || /^[\d.]+(px|ms)$/.test(value) ? `${step} ${size}` : step!])
   }
   return [
     ...[...uses].map(([says, names]) => `- ${names.join(', ')}: ${says}`),
