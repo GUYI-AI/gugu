@@ -30,6 +30,8 @@ export const computerPageAction = z.discriminatedUnion('kind', [
 export type ComputerPageAction = z.output<typeof computerPageAction>
 
 type Place = z.output<typeof place>
+type Do = (action: ComputerPageAction) => Promise<unknown>
+type Doing<K extends ComputerPageAction['kind']> = { [Kind in K]: (action: Extract<ComputerPageAction, { kind: Kind }>) => Promise<unknown> }
 /** A document of the page. One from another site runs in a process of its own: its own session, in the box of its `owner`. */
 interface Frame { session?: string; owner?: { frame: Frame; node: AXNode } }
 interface Line { frame: Frame; node: AXNode; depth: number; line: string }
@@ -193,41 +195,39 @@ export function computerPageView(page: WebContents, options: {
       await cdp('Input.dispatchKeyEvent', { ...event, type: typed ? 'keyDown' : 'rawKeyDown', ...(typed ? { text: typed } : {}) })
       await cdp('Input.dispatchKeyEvent', { ...event, type: 'keyUp' })
     }
-    switch (action.kind) {
-      case 'ax': return read(await outline(), action.full)
-      case 'picture': return picture(cdp)
-      case 'evaluate': return valueOf(await cdp('Runtime.evaluate', { expression: action.expression, throwOnSideEffect: true, returnByValue: true, timeout: 5_000 }))
-      case 'wait': {
+    const reading: Doing<'ax' | 'picture' | 'evaluate' | 'wait'> = {
+      ax: async action => read(await outline(), action.full),
+      picture: async () => picture(cdp),
+      evaluate: async action => valueOf(await cdp('Runtime.evaluate', { expression: action.expression, throwOnSideEffect: true, returnByValue: true, timeout: 5_000 })),
+      wait: async action => {
         const wanted = action.text.toLowerCase()
         for (const until = Date.now() + action.timeoutMs; (await outline()).some(({ line }) => line.toLowerCase().includes(wanted)) === action.gone;) {
           if (Date.now() >= until) throw new Error(`${JSON.stringify(action.text)} is ${action.gone ? 'still' : 'not'} on the page after ${action.timeoutMs} ms`)
           await new Promise(resolve => setTimeout(resolve, 250))
           signal.throwIfAborted()
         }
-        return undefined
-      }
-      case 'click': {
+      },
+    }
+    const acting: Doing<'click' | 'drag' | 'scroll' | 'value' | 'select' | 'type' | 'key' | 'navigate' | 'history'> = {
+      click: async action => {
         const modifiers = action.keys ? action.keys.split('+').reduce((bits, name) => bits | (MODIFIERS[name.trim().toLowerCase()] ?? 0), 0) : 0
         await press(action.at, action.button, action.count, modifiers)
-        break
-      }
-      case 'drag': {
+      },
+      drag: async action => {
         const from = await pointOf(action.from), to = await pointOf(action.to)
         await mouse('mouseMoved', from)
         await mouse('mousePressed', { ...from, button: 'left', clickCount: 1 })
         for (let step = 1; step <= 8; step++) await mouse('mouseMoved', { x: from.x + (to.x - from.x) * step / 8, y: from.y + (to.y - from.y) * step / 8, button: 'left', buttons: 1 })
         await mouse('mouseReleased', { ...to, button: 'left', clickCount: 1 })
-        break
-      }
-      case 'scroll': {
+      },
+      scroll: async action => {
         const { cssLayoutViewport: view } = await cdp('Page.getLayoutMetrics') as { cssLayoutViewport: { clientWidth: number; clientHeight: number } }
         const across = action.direction === 'left' || action.direction === 'right'
         const by = (action.direction === 'up' || action.direction === 'left' ? -1 : 1) * action.pages * (across ? view.clientWidth : view.clientHeight)
         const at = action.at === null ? { x: view.clientWidth / 2, y: view.clientHeight / 2 } : await pointOf(action.at)
         await mouse('mouseWheel', { ...at, deltaX: across ? by : 0, deltaY: across ? 0 : by })
-        break
-      }
-      case 'value': {
+      },
+      value: async action => {
         // A list, a slider or a date takes its value; a text field is typed over, as a person does.
         const set = await onNode(action.index, `function (value) {
           if (this.disabled || this.readOnly) throw new Error('This field cannot be changed')
@@ -240,12 +240,11 @@ export function computerPageView(page: WebContents, options: {
           this.dispatchEvent(new Event('input', { bubbles: true })); this.dispatchEvent(new Event('change', { bubbles: true }))
           return true
         }`, [action.text])
-        if (set) break
+        if (set) return
         if (action.text) await cdp('Input.insertText', { text: action.text })
         else await key('Backspace')
-        break
-      }
-      case 'select': {
+      },
+      select: async action => {
         const found = await onNode(action.index, `function (text, prefix, suffix, selection) {
           const field = 'selectionStart' in this && typeof this.value === 'string'
           const whole = field ? this.value : this.textContent
@@ -267,30 +266,29 @@ export function computerPageView(page: WebContents, options: {
           return true
         }`, [action.text, action.prefix ?? '', action.suffix ?? '', action.selection])
         if (!found) throw new Error(`Element ${action.index} does not contain that text`)
-        break
-      }
-      case 'type':
+      },
+      type: async action => {
         if (action.index !== null) await focus(action.index)
         await cdp('Input.insertText', { text: action.text })
-        break
-      case 'key':
+      },
+      key: async action => {
         if (action.index !== null) await focus(action.index)
         await key(action.key)
-        break
-      case 'navigate': {
+      },
+      navigate: async action => {
         const { errorText } = await cdp('Page.navigate', { url: action.url }) as { errorText?: string }
         if (errorText) throw new Error(`The page did not open: ${errorText}`)
-        break
-      }
-      case 'history': {
-        if (action.go === 'reload') { await cdp('Page.reload'); break }
+      },
+      history: async action => {
+        if (action.go === 'reload') { await cdp('Page.reload'); return }
         const { entries, currentIndex } = await cdp('Page.getNavigationHistory') as { entries: { id: number }[]; currentIndex: number }
         const entry = entries[currentIndex + (action.go === 'back' ? -1 : 1)]
         if (!entry) throw new Error(`There is no page to go ${action.go} to`)
         await cdp('Page.navigateToHistoryEntry', { entryId: entry.id })
-        break
-      }
+      },
     }
+    if (action.kind in reading) return (reading[action.kind as keyof typeof reading] as Do)(action)
+    await (acting[action.kind as keyof typeof acting] as Do)(action)
     await settle(signal)
     return undefined
   }

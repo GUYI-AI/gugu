@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import { spawn } from '@gugu/core/local/childProcess'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { anySignal } from '@gugu/core/shared/anySignal'

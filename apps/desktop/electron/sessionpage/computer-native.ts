@@ -48,6 +48,12 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
   const target = { pid: window.pid, window_id: window.window_id }
   let snapshot: string | undefined
 
+  async function outline(full: boolean, signal: AbortSignal) {
+    const result = await said(use('get_window_state', { ...target, include_screenshot: false, ...(snapshot && !full ? { since: 'latest' } : {}) }, signal))
+    snapshot = (result.structuredContent as { snapshot_id?: string } | undefined)?.snapshot_id ?? snapshot
+    return outlineOf(result)
+  }
+
   async function act(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {
     const at = (place: number | [number, number]) => {
       if (typeof place !== 'number') return { ...target, x: place[0], y: place[1] }
@@ -61,11 +67,7 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
     }
     const run = async (tool: string, args: Record<string, unknown>) => textOf(await said(use(tool, args, signal)))
     switch (action.kind) {
-      case 'ax': {
-        const result = await said(use('get_window_state', { ...target, include_screenshot: false, ...(snapshot && !action.full ? { since: 'latest' } : {}) }, signal))
-        snapshot = (result.structuredContent as { snapshot_id?: string } | undefined)?.snapshot_id ?? snapshot
-        return outlineOf(result)
-      }
+      case 'ax': return outline(action.full, signal)
       case 'picture': {
         const image = (await said(use('get_window_state', { ...target, include_accessibility_tree: false }, signal))).content.find(part => part.type === 'image')
         if (!image) throw new Error('The window gave no picture')
