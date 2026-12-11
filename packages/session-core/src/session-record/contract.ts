@@ -756,18 +756,24 @@ export type SessionOptionGroup = {
   available: SessionOptionChoice[];
 };
 
+export type SessionpageAdvertisedCommand = { name: string; token: string; description: string; inputHint?: string };
+
 export type SessionpageSessionOptions = {
   /** 权限档（plan / 只读 / 可改 / 全放开，各家声明的那几档）。 */
   mode: SessionOptionGroup | null;
   model: SessionOptionGroup | null;
   effort: SessionOptionGroup | null;
   fast?: SessionOptionGroup | null;
+  /** Only when requested and reported by the provider. An explicit empty list is meaningful. */
+  advertisedCommands?: SessionpageAdvertisedCommand[];
 };
 
 export type SessionpageSessionOptionsRequest = {
   conversationId: string;
   /** The model menu opened; include the host catalog for a running BYOK session. */
   includeOwnModelCatalog?: true;
+  /** Read the existing live command advertisement, without starting the session. */
+  includeAdvertisedCommands?: true;
 };
 
 export const SESSION_OPTION_DIMENSIONS = ['mode', 'model', 'effort', 'fast'] as const;

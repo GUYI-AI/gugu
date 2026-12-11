@@ -10,7 +10,6 @@ import { useChatStore } from '@/store/chatContext'
 import { PhoneComposerControl } from '../composer/PhoneComposerControls'
 import { openPhoneSidebarSession } from './phone-sidebar-navigation'
 import { CreateTarget, type ExistingSessionModel } from '../../components/session-watch/CreateTarget'
-import type { creationSkillInput } from '../../components/session-watch/create-skill-draft'
 import { engineLabel } from '@/lib/usage/engineLabel'
 import type { PhoneSessionSidebarModel } from './usePhoneSessionSidebar'
 import './room-composer-catalog'
@@ -18,7 +17,7 @@ import { phoneMenuBar } from '../composer/phone-menu-bar'
 import { PhoneAgentMenuItem, PhoneMenuRows, PhoneRoomMenu } from './PhoneRoomMenu'
 import { phoneTopicRows } from './room-composer-models'
 
-export const PhoneSessionSidebarControls = observer(function PhoneSessionSidebarControls({ sidebar, model, skillDraft, nativeSkills }: { sidebar: PhoneSessionSidebarModel; modelControl?: ReactNode; model?: ExistingSessionModel; skillDraft?: ReturnType<typeof creationSkillInput>; nativeSkills?: ReactNode }) {
+export const PhoneSessionSidebarControls = observer(function PhoneSessionSidebarControls({ sidebar, model, openSlashMenu, nativeSkills }: { sidebar: PhoneSessionSidebarModel; modelControl?: ReactNode; model?: ExistingSessionModel; openSlashMenu?: () => void; nativeSkills?: ReactNode }) {
   const { t } = useTranslation('mobileRoomControls')
   const { anchor, listed, directory, devices, identitiesById, families, source, topics, sessionId } = sidebar
   const current = directory.find(row => row.session.conversationId === sessionId)
@@ -38,8 +37,8 @@ export const PhoneSessionSidebarControls = observer(function PhoneSessionSidebar
   }) : []
   return <div className="gg-phone-room-controls" data-testid="phone-session-sidebar-controls" data-anchor-kind={anchor?.kind} data-anchor-chat={anchor?.chatId}>
     <CreateTarget machine={machine} machineLabel={one => one.label ?? one.hostname ?? ''} busy={false}
-      existingSession={{ agentName: harness ? engineLabel(harness) : '', model }}
-      configuration={{ options: null, selection: { harness, model: null, effort: null, permissionMode: null }, onChange: () => {}, models: null, modelsState: 'ready', skills: skillDraft?.skills ?? [], onSkills: next => skillDraft?.update(next) }}
+      existingSession={{ agentName: harness ? engineLabel(harness) : '', model }} openSlashMenu={openSlashMenu}
+      configuration={{ options: null, selection: { harness, model: null, effort: null, permissionMode: null }, onChange: () => {}, models: null, modelsState: 'ready' }}
       controlsExtra={<>
       {nativeSkills}
       {menu.includes('topics') && <PhoneRoomMenu open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}

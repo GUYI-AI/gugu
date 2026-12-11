@@ -1163,7 +1163,7 @@ function reduceConfigurationEvent(s: ParserState, event: NormalizedEvent): Parse
         name, description, source: 'provider-command',
         ...(input?.hint ? { inputHint: input.hint } : {}),
       }));
-      return { ...s, config: { ...s.config, availableCommands } };
+      return { ...s, config: { ...s.config, availableCommands, commandsAdvertised: true } };
     }
     default:
       return undefined;
