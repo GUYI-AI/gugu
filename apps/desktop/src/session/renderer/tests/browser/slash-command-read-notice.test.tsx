@@ -68,6 +68,16 @@ function NewComposer() {
   return <InitialSessionField state={state} includeIssueContextByDefault={false} onSubmit={vi.fn()} />
 }
 
+const notices = () => Array.from(document.querySelectorAll('[data-sonner-toast]'), toast => toast.textContent)
+const savedPrompt = () => [...document.querySelectorAll('[role="option"]')].find(row => row.textContent?.includes('My saved note'))
+
+function renderComposer(harness: ReturnType<typeof createReactHarness>, create: boolean) {
+  return renderWithAppProviders(harness, <QueryClientProvider client={queryClient}><SessionUiTheme theme="light"><SessionLocalizationProvider>
+    <NoticeHost />
+    {create ? <NewComposer /> : <ExistingComposer />}
+  </SessionLocalizationProvider></SessionUiTheme></QueryClientProvider>, { contacts: {} })
+}
+
 let harness: ReturnType<typeof createReactHarness> | undefined
 afterEach(() => {
   dismissNotice('slash-command-read:main')
@@ -80,10 +90,7 @@ it.each(cases)('explains a failed command read without replacing prompts: %s', a
   await page.viewport(1000, 700)
   await i18n.changeLanguage(locale)
   harness = createReactHarness()
-  await renderWithAppProviders(harness, <QueryClientProvider client={queryClient}><SessionUiTheme theme="light"><SessionLocalizationProvider>
-    <NoticeHost />
-    {create ? <NewComposer /> : <ExistingComposer />}
-  </SessionLocalizationProvider></SessionUiTheme></QueryClientProvider>, { contacts: {} })
+  await renderComposer(harness, create)
 
   const editor = harness.container.querySelector<HTMLElement>('[contenteditable]')!
   await page.elementLocator(editor).click()
@@ -91,7 +98,99 @@ it.each(cases)('explains a failed command read without replacing prompts: %s', a
   await until('the real slash query returned a previously saved prompt', () => document.body.textContent?.includes('My saved note') === true)
   expect(editor.textContent).toBe('/')
   if (!create) expect(document.body.textContent).toContain('/mcp')
-  const notices = () => Array.from(document.querySelectorAll('[data-sonner-toast]'), toast => toast.textContent)
   if (copy) await until('the read failure has one localized notice, without raw details', notices, rows => rows.length === 1 && rows[0] === copy)
   else expect(notices()).toEqual([])
+})
+
+it.each([
+  ['untouched existing session', false, 'en-US', 'Could not read slash commands.'],
+  ['new agent', true, 'zh-CN', '无法读取斜杠命令。'],
+] as const)('reports a late command-read failure without another keystroke: %s', async (_name, create, locale, copy) => {
+  fixture.catalog = { kind: 'unknown' }
+  await page.viewport(1000, 700)
+  await i18n.changeLanguage(locale)
+  harness = createReactHarness()
+  await renderComposer(harness, create)
+  const editor = harness.container.querySelector<HTMLElement>('[contenteditable]')!
+  await page.elementLocator(editor).click()
+  await userEvent.keyboard('/')
+  await until('the slash list opened with an actual saved-prompt option', savedPrompt, Boolean)
+  expect(notices()).toEqual([])
+
+  // Inject the completed catalog read, not an editor event. Use the same editor and draft.
+  fixture.catalog = readFailed
+  await renderComposer(harness, create)
+  expect(harness.container.querySelector('[contenteditable]')).toBe(editor)
+  expect(editor.textContent).toBe('/')
+  expect(savedPrompt()).toBeDefined()
+  expect(notices()).toEqual([copy])
+})
+
+it('does not reopen a dismissed slash list when the catalog read fails', async () => {
+  fixture.catalog = { kind: 'unknown' }
+  await page.viewport(1000, 700)
+  await i18n.changeLanguage('en-US')
+  harness = createReactHarness()
+  await renderComposer(harness, true)
+  const editor = harness.container.querySelector<HTMLElement>('[contenteditable]')!
+  await page.elementLocator(editor).click()
+  await userEvent.keyboard('/')
+  await until('the slash list opened before dismissal', savedPrompt, Boolean)
+  await userEvent.keyboard('{Escape}')
+  await until('the slash list was dismissed', savedPrompt, row => row === undefined)
+
+  fixture.catalog = readFailed
+  await renderComposer(harness, true)
+  expect(editor.textContent).toBe('/')
+  expect(savedPrompt()).toBeUndefined()
+  expect(notices()).toEqual([])
+})
+
+it('shows newly available commands in the open slash list without losing prompts', async () => {
+  fixture.catalog = { kind: 'unknown' }
+  await page.viewport(1000, 700)
+  await i18n.changeLanguage('en-US')
+  harness = createReactHarness()
+  await renderComposer(harness, true)
+  const editor = harness.container.querySelector<HTMLElement>('[contenteditable]')!
+  const goal = () => [...document.querySelectorAll('[role="option"]')].find(row => row.textContent?.includes('/goal'))
+  await page.elementLocator(editor).click()
+  await userEvent.keyboard('/')
+  await until('the slash list opened before a successful read', savedPrompt, Boolean)
+  expect(goal()).toBeUndefined()
+
+  fixture.catalog = { ...readyEmpty, commands: [{ name: 'goal', description: 'Set a goal' }] }
+  await renderComposer(harness, true)
+  expect(editor.textContent).toBe('/')
+  expect(savedPrompt()).toBeDefined()
+  expect(goal()).toBeDefined()
+  expect(notices()).toEqual([])
+})
+
+it('reports a failure while filtered without warning again on typing', async () => {
+  fixture.catalog = { kind: 'unknown' }
+  await page.viewport(1000, 700)
+  await i18n.changeLanguage('en-US')
+  harness = createReactHarness()
+  await renderComposer(harness, false)
+  const editor = harness.container.querySelector<HTMLElement>('[contenteditable]')!
+  await page.elementLocator(editor).click()
+  await userEvent.keyboard('/not')
+  await until('the filtered slash list still offers the saved note', savedPrompt, Boolean)
+  expect(editor.textContent).toBe('/not')
+  expect(document.body.textContent).not.toContain('/mcp')
+  expect(notices()).toEqual([])
+
+  fixture.catalog = readFailed
+  await renderComposer(harness, false)
+  expect(editor.textContent).toBe('/not')
+  expect(savedPrompt()).toBeDefined()
+  expect(notices()).toEqual(['Could not read slash commands.'])
+
+  dismissNotice('slash-command-read:main')
+  await until('the notice was dismissed', notices, rows => rows.length === 0)
+  await userEvent.keyboard('e')
+  await until('the filtered prompt remains as the query is edited', savedPrompt, Boolean)
+  expect(editor.textContent).toBe('/note')
+  expect(notices()).toEqual([])
 })
