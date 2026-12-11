@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EXTENSION_API_VERSION, parseExtensionManifest, type ExtensionManifest } from './manifest';
-import { addedPermissions, keptRevocations, replacesWithoutAsking, type AppOrigin } from './upgrade';
+import { addedPermissions, installAsks, keptRevocations, replacesWithoutAsking, type AppOrigin } from './upgrade';
 
 function manifest(version: string, permissions: { capabilities?: string[]; network?: string[] } = {}): ExtensionManifest {
   return parseExtensionManifest({
@@ -98,6 +98,44 @@ describe('replacesWithoutAsking: the one rule — the same source replacing its 
 
   it('a preinstalled App is never replaced this way', () => {
     expect(ask(v1, 'preinstalled', same, 'preinstalled')).toBe(false);
+  });
+});
+
+describe('how an App runs its programs, the permission words unchanged', () => {
+  const app = (contributes: object, apiVersion = EXTENSION_API_VERSION) => parseExtensionManifest({
+    id: 'notes', name: 'Notes', version: '1.0.0', apiVersion, defaultLocale: 'en', entry: 'index.html',
+    permissions: { capabilities: ['agents:tools'], network: ['a.example.com'] },
+    contributes: { tabs: [{ name: 'main', title: 'Notes' }], instructions: 'Notes tools.', ...contributes },
+  });
+  const skills = app({ skills: 'skills' });
+  const confined = app({ mcpServers: [{ tools: 'tools.js' }] });
+  const command = app({ mcpServers: [{ name: 'notes-command', command: 'node', args: ['server.mjs'] }] });
+  const both = app({ mcpServers: [{ tools: 'tools.js' }, { name: 'notes-command', command: 'node', args: ['server.mjs'] }] });
+  const beforeConfinement = app({ mcpServers: [{ tools: 'tools.js' }] }, 28);
+  const asks = (installed: ExtensionManifest, candidate: ExtensionManifest, revokedPermissions: string[] = []) =>
+    installAsks({ installed, installedOrigin: 'folder', revokedPermissions, candidate, origin: 'folder' });
+
+  it.each([
+    ['a confined program becomes a command', confined, command],
+    ['a command is added beside it', confined, both],
+    ['skills alone gain a program', skills, confined],
+  ])('asks for agents:tools again when %s', (_, installed, candidate) => {
+    expect(asks(installed, candidate)).toEqual({ newlyAsked: ['agents:tools'], asks: true });
+  });
+
+  it.each([
+    ['a confined program stays confined', confined, confined],
+    ['a command stays a command', command, command],
+    ['a command becomes confined', command, confined],
+    ['a tools module from before confinement becomes confined', beforeConfinement, confined],
+    ['a tools module from before confinement becomes a command', beforeConfinement, command],
+    ['the programs go and skills stay', command, skills],
+  ])('asks nothing when %s', (_, installed, candidate) => {
+    expect(asks(installed, candidate)).toEqual({ newlyAsked: [], asks: false });
+  });
+
+  it('asks nothing while the person has agents:tools taken back: nothing of it runs', () => {
+    expect(asks(confined, command, ['agents:tools'])).toEqual({ newlyAsked: [], asks: false });
   });
 });
 
