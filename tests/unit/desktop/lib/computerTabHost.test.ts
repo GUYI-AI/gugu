@@ -2,17 +2,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const f = vi.hoisted(() => ({
   pages: new Map<number, unknown>(), binding: new Map<number, unknown>(),
-  read: vi.fn(), member: vi.fn(), browser: vi.fn(), act: vi.fn(), giveBack: vi.fn(async () => {}), view: vi.fn(),
+  server: { existingPage: vi.fn(), pageFor: vi.fn(), closeSession: vi.fn() }, beside: vi.fn(), read: vi.fn(), member: vi.fn(), browser: vi.fn(), act: vi.fn(), giveBack: vi.fn(async () => {}), view: vi.fn(),
 }))
 vi.mock('electron', () => ({ webContents: { fromId: (id: number) => f.pages.get(id) } }))
 vi.mock('../../../../apps/desktop/electron/mcp/gugu-im-server.mjs', () => ({ restRpc: f.member }))
 vi.mock('@main/core/app-pages/bindings', () => ({ bindings: f.binding }))
-vi.mock('@main/core/session-extension-services', () => ({ agentRecord: async () => ({ projectId: 'project' }), sessionActions: vi.fn() }))
+vi.mock('@main/core/session-extension-services', () => ({ agentRecord: async () => ({ projectId: 'project' }), sessionActions: async () => ({ showSessionAppPageOnDesktop: async () => {}, desktopSessionTabs: f.beside }) }))
+vi.mock('@main/core/apps/session-app-page-host', () => ({ accountSessionBrowser: () => f.server }))
 vi.mock('@main/core/browser/computer-pane-read', () => ({ readLocalComputerPanes: f.read }))
 vi.mock('@main/core/browser/agent-browser-state', () => ({ setAgentBrowserState: vi.fn() }))
 vi.mock('@main/core/browser/browser-page-runtime', () => ({ acquireBrowserPage: vi.fn() }))
 vi.mock('@main/core/browser/browser-webcontents-registry', () => ({ browserWebContentsRegistry: { browserForConversation: f.browser } }))
-vi.mock('@main/core/browser/computer-page-view', () => ({ computerPageView: f.view }))
+vi.mock('@main/core/browser/computer-page-view', () => ({ computerPageView: f.view, NO_LOGS: 'Nothing new.' }))
 
 import { bindComputerTabs } from '../../../../apps/desktop/electron/sessionpage/computer-tab-host'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
@@ -62,6 +63,37 @@ describe('computer tabs on this computer', () => {
     expect(f.giveBack).toHaveBeenCalledTimes(1)
     expect(app.listeners.size).toBe(0)
     await expect(api.borrow(row!.link, request())).rejects.toThrow('not available')
+  })
+
+  it('answers an App tab\'s logs with what the App reported, each report once', async () => {
+    f.pages.set(101, page(101))
+    const reports = ['error: No file is open']
+    f.binding.set(101, { ...bound, pageId: 101, resourceChat: 'group', reports })
+    f.act.mockResolvedValueOnce('warning: slow').mockResolvedValue('Nothing new.')
+    const lease = await bindComputerTabs(context, request()).borrow('gugu-chat://group/tab/ui', request())
+    const logs = () => lease.act({ kind: 'logs' }, request())
+    expect(await logs()).toBe('App reported error: No file is open\nwarning: slow')
+    expect(await logs()).toBe('Nothing new.')
+    reports.push('hint: no such icon')
+    expect(await logs()).toBe('App reported hint: no such icon')
+  })
+
+  it('keeps the one page a session has on a Gugu server, and closes its picture on the desktop with it', async () => {
+    vi.stubEnv('GUGU_SERVER_MODE', '1')
+    try {
+      const own = { ...page(0), getTitle: () => 'Order', getURL: () => 'https://shop.example/' }
+      f.server.existingPage.mockResolvedValueOnce(null).mockResolvedValue(own)
+      f.beside.mockResolvedValue([{ tab_id: 'picture', kind: 'task-page', title: 'Page', closable: true }, { tab_id: 'web', kind: 'browser', title: 'Beside', closable: true }])
+      const api = bindComputerTabs(context, request())
+      const link = await api.open('https://shop.example/', request())
+      await expect(api.open('https://other.example/', request())).rejects.toThrow(`(await cua.getTab("${link}")).goto(url)`)
+      expect(f.server.pageFor).toHaveBeenCalledExactlyOnceWith('mine', 'https://shop.example/', expect.anything())
+
+      expect((await api.list(request())).map(({ title, canBorrow }) => [title, canBorrow])).toEqual([['Order', true], ['Beside', false]])
+      await (await api.borrow(link, request())).closeTab(request())
+      expect(f.server.closeSession).toHaveBeenCalledExactlyOnceWith('mine')
+      expect(f.beside).toHaveBeenLastCalledWith('mine', expect.anything(), 'picture')
+    } finally { vi.unstubAllEnvs() }
   })
 
   it('does not let a side conversation borrow its source agent’s group or request the directory', async () => {

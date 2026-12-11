@@ -300,7 +300,7 @@ describe('binding an App surface', () => {
       extensionId: APP, tabName: 'main', tabId: 'notes', workspace,
       conversation: null, resourceChat: null, itemId: 'the-file',
       pageId: PAGE, embedderId: WINDOW, operator: { kind: 'person' },
-      viewState, navigation, filePath: 'docs/index.md', metrics: { visible: true, width: 0, height: 0 }, themeMode: null,
+      viewState, navigation, filePath: 'docs/index.md', metrics: { visible: true, width: 0, height: 0 },
     });
   });
 
@@ -671,13 +671,13 @@ describe('dispatch at the App host boundary', () => {
     expect(hooks.members).toHaveBeenCalledExactlyOnceWith(CHAT, { asAgent: AGENT });
   });
 
-  it('keeps capability refusal ahead of agent hand-back and skips delivery in both cases', async () => {
+  it('refuses a page an agent works by capability first, then for a draft into the person's binding', async () => {
     await bind(AGENT_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
     const draft = { text: 'Notes', draft: true, to: { binding: 'notes' } };
     expect(await call(AGENT_PAGE, 'dispatch', draft, true)).toMatchObject({ ok: false, code: 'denied' });
 
     hooks.capabilities.add('chat:draft');
-    expect(await call(AGENT_PAGE, 'dispatch', draft, true)).toEqual(ok({ cancelled: true }));
+    expect(await call(AGENT_PAGE, 'dispatch', draft, true)).toMatchObject({ ok: false, code: 'denied', message: expect.stringContaining('binding is the person') });
     expect(await call(AGENT_PAGE, 'dispatch', { text: 'Notes', to: { binding: 'notes' } })).toMatchObject({
       ok: false, code: 'denied', message: expect.stringContaining('binding is the person'),
     });
