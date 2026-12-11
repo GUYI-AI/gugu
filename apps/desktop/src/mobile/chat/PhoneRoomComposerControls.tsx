@@ -17,6 +17,7 @@ import { useAgentSessionRow } from '../../components/session-watch/useAgentSessi
 import { PhoneComposerControl, PhoneComposerControlRow } from '../composer/PhoneComposerControls'
 import { phoneTopicRows, roomAgentEntry, roomAgentsByRecentActivity, roomLineMark, roomTopicsDot } from './room-composer-models'
 import { PhoneAgentMenuItem, PhoneMenuRows, PhoneRoomMenu } from './PhoneRoomMenu'
+import '@/i18n/registerContactsCatalog'
 import '../../components/session-watch/create-controls-catalog'
 import './room-composer-catalog'
 import { phoneMenuBar } from '../composer/phone-menu-bar'
@@ -25,6 +26,7 @@ type PhoneRoomComposerControlsProps = {
   chatId: string
   topics: readonly TopicSummary[]
   topicsReady: boolean
+  topicRead?: { failed: boolean; retry: () => void }
   current: { chatId: string; name: string } | null
   onPick: (topic: TopicSummary | null) => void
   members: readonly MemberProfileCardModel[]
@@ -38,7 +40,7 @@ export function PhoneRoomComposerControls(props: PhoneRoomComposerControlsProps)
   return <RoomComposerControls key={`${props.chatId}:${props.current?.chatId ?? ''}`} {...props} />
 }
 
-function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, members, roster, userId, profileOpener, onOpenAgent }: PhoneRoomComposerControlsProps) {
+function RoomComposerControls({ chatId, topics, topicsReady, topicRead, current, onPick, members, roster, userId, profileOpener, onOpenAgent }: PhoneRoomComposerControlsProps) {
   const { t } = useTranslation('mobileRoomControls')
   const { t: tm } = useTranslation('messaging')
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
@@ -65,7 +67,8 @@ function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, me
     <PhoneComposerControlRow>
       {menu.includes('topics') && <PhoneRoomMenu open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}
         control={<PhoneComposerControl label={t('topics')} menuExpanded={view === 'topics'} active={!!current} dot={roomTopicsDot(chatId, rows, chats)} testId="phone-room-topics" />}>
-        {!topicsReady && rows.length === 0 ? <MenuRow><span role="status">{t('loadingTopics')}</span></MenuRow> : <GroupTopicsRows topics={rows} currentId={current?.chatId} onOpen={openTopic}
+        {topicRead?.failed ? <MenuRow><span role="alert" className="min-w-0 flex-1">{t('common.loadFailed', { ns: 'contacts' })}</span><Button variant="ghost" size="sm" onClick={topicRead.retry}>{t('retry')}</Button></MenuRow>
+          : !topicsReady && rows.length === 0 ? <MenuRow><span role="status">{t('loadingTopics')}</span></MenuRow> : <GroupTopicsRows topics={rows} currentId={current?.chatId} onOpen={openTopic}
           lead={current && <>
             <MenuItem data-testid="phone-room-main" icon={<ArrowLeft />} mark={<TopicAttention calls={main.calls} unread={main.news} />} onClick={() => onPick(null)}>{tm('groupDetails.backToGroup')}</MenuItem>
             <MenuSeparator />

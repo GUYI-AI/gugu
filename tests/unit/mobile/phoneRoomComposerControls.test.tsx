@@ -76,3 +76,17 @@ it.each([true, false])('closes the roster and falls back to the room callback on
   else expect(fallback).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'agent',
     session: { projectId: 'project', sessionId: 'agent-task' } }))
 })
+
+it('shows a cold topic failure and retries using the existing topic reader', async () => {
+  const retryTopics = vi.fn()
+  await act(async () => root.render(<PhoneRoomComposerControls chatId="room" topics={[]} topicsReady={false}
+    topicRead={{ failed: true, retry: retryTopics }} current={null} onPick={vi.fn()}
+    members={[]} roster={{ ready: true, failed: false, retry: vi.fn() }} userId="owner"
+    profileOpener={{ handle: Popover.createHandle<ActiveMemberProfile>() }} />))
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="phone-room-topics"]')?.click())
+  const alert = host.querySelector('[data-sheet] [role=alert]')
+  expect(alert?.textContent).toBe('common.loadFailed')
+  expect(host.querySelector('[data-sheet] [role=status]')).toBeNull()
+  await act(async () => alert?.parentElement?.querySelector('button')?.click())
+  expect(retryTopics).toHaveBeenCalledOnce()
+})

@@ -40,6 +40,7 @@ type TopicSurface = {
   /** The source line's topics (the line itself, or a topic's source). */
   topics: TopicSummary[]
   topicsReady: boolean
+  topicsFailed: boolean
   reloadTopics: () => void
   /** 从一条消息开一条话题:建完直接换成主会话,这就是 spec 的「建立是一步」。 */
   openTopicFromMessage: (sourceMessageId: string) => Promise<void>
@@ -54,7 +55,7 @@ export function useTopicSurface({ chat, messages, lineSettled, refreshLine, onCr
   const onCreateFailedRef = useRef(onCreateFailed)
   onCreateFailedRef.current = onCreateFailed
   // 清单只有一个属主:useTopicsOfChat。锚点卡与顶栏话题面板读的是同一份,❌ 不各拉各的。
-  const { topics: read, bySourceMessageId, reload: reloadTopics } = useTopicsOfChat(
+  const { topics: read, bySourceMessageId, error, reload: reloadTopics } = useTopicsOfChat(
     topicChatId ? chat?.source_chat_id ?? null : topicsSourceChatId(chat),
   )
   const topics = useMemo(() => read ?? [], [read])
@@ -102,6 +103,7 @@ export function useTopicSurface({ chat, messages, lineSettled, refreshLine, onCr
     anchorsByMessageId: topicChatId ? null : bySourceMessageId,
     topics,
     topicsReady: read !== null,
+    topicsFailed: read === null && error !== null,
     reloadTopics,
     openTopicFromMessage,
   }
