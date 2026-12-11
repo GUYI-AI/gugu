@@ -289,13 +289,23 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
 
   // 路径永远一行:放不下就从最前面一级级省掉,换成一个「…」;省到只剩上一级和当前这级还放不下,名字才各自用省略号。
   const crumbsRef = useRef<HTMLDivElement | null>(null)
-  const [omitted, setOmitted] = useState({ path: selectedPath, levels: 0 })
-  const omit = omitted.path === selectedPath ? omitted.levels : 0
+  const typing = pathDraft !== null
+  const [rowWidth, setRowWidth] = useState(0)
+  useLayoutEffect(() => {
+    const row = crumbsRef.current
+    if (!row || typing) return
+    const observer = new ResizeObserver(() => setRowWidth(row.clientWidth))
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [typing])
+  // 省几级是按这条路径、这个宽度量出来的,换了哪个都从头量。
+  const [omitted, setOmitted] = useState({ path: selectedPath, rowWidth, levels: 0 })
+  const omit = omitted.path === selectedPath && omitted.rowWidth === rowWidth ? omitted.levels : 0
   const onlyTwoLeft = omit >= segments.length - 2
   useLayoutEffect(() => {
     const row = crumbsRef.current
-    if (row && !onlyTwoLeft && row.scrollWidth > row.clientWidth) setOmitted({ path: selectedPath, levels: omit + 1 })
-  })
+    if (row && !onlyTwoLeft && row.scrollWidth > row.clientWidth) setOmitted({ path: selectedPath, rowWidth, levels: omit + 1 })
+  }, [omit, onlyTwoLeft, rowWidth, selectedPath])
 
   return (
     <div

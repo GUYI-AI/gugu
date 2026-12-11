@@ -202,6 +202,12 @@ it.each([
   const current = crumbs.find(one => one.textContent === path.split('/').at(-1))!
   expect(current.getBoundingClientRect().right).toBeLessThanOrEqual(box.right + 0.5)
   expect(current.getBoundingClientRect().width).toBeGreaterThan(24)
+  // A wider screen brings them back, a narrow one leaves them out again.
+  const omitted = () => part('remote-folder-path-omitted')
+  await page.viewport(900, 817)
+  await until('the levels further up are back', () => !omitted() && sheet().textContent!.includes('home'))
+  await page.viewport(375, 817)
+  await until('they are left out again', () => !!omitted())
   // The levels left out are one tap away: the whole path, to read or to edit.
   await page.getByTestId('remote-folder-path-omitted').click()
   expect((part('remote-folder-path-input') as HTMLInputElement).value).toBe(path)
