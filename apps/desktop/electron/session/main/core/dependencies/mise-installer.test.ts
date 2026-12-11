@@ -192,6 +192,23 @@ describe('application-owned mise lifecycle', () => {
     expect(mocks.run.mock.calls.some((call) => JSON.stringify(call[1]) === JSON.stringify(['uninstall', '--all', tool]))).toBe(true);
     await expect(readFile(launcher())).rejects.toMatchObject({ code: 'ENOENT' });
   });
+  it('repairs the selected version when mise inventory still marks a missing executable as installed', async () => {
+    const installed = path.join(home, 'agents/mise/data/installs/http-gugu-agent', version);
+    await mkdir(installed, { recursive: true });
+    entries = [{ version, install_path: installed, installed: true }];
+    const normal = mocks.run.getMockImplementation()!;
+    mocks.run.mockImplementation(async (command, args, options) => {
+      if (args[0] === 'install' && !args.includes('--force')) return ''; // mise reuses the broken bytes.
+      if (args[0] === 'install') entries = [];
+      return normal(command, args, options);
+    });
+    const result = await runMiseOperation({ mise: { target, operation: 'install' } });
+    expect(result.success).toBe(true);
+    expect(await readFile(path.join(installed, 'bin/agent'), 'utf8')).toBe('actual native program');
+    expect(mocks.run.mock.calls.filter(call => call[1][0] === 'install').map(call => call[1]))
+      .toEqual([['install', '--force', tool + '@' + version]]);
+  });
+
   it('an upgrade retains all earlier installed versions, including a long-running older program', async () => {
     const earlier = path.join(home, 'agents/mise/data/installs/http-gugu-agent', '0.9.0');
     await mkdir(path.join(earlier, 'bin'), { recursive: true });
@@ -383,6 +400,23 @@ describe('application-owned mise lifecycle', () => {
       // 托管配置写下去的就是解析器给的那份(钉着 node)。
       expect(await readFile(path.join(home, 'agents/mise/operations/agent/global.toml'), 'utf8'))
         .toContain('node = "24.21.0"');
+    });
+
+    it.each([true, false])('only forces the agent during same-version repair (Node installed: %s)', async installed => {
+      entries = [{ version: '4.5.6', install_path: packageInstall(), installed: true }];
+      const original = mocks.run.getMockImplementation()!;
+      let missing = !installed;
+      mocks.run.mockImplementation(async (command, args, options) => {
+        if (args[0] === 'ls' && args[2] === 'node' && missing) return '[]';
+        if (args[0] === 'install' && args[1] === 'node@24.21.0') missing = false;
+        return original(command, args, options);
+      });
+      expect((await runMiseOperation({ mise: { target: npmTarget, operation: 'install' } })).success).toBe(true);
+      const commands = mocks.run.mock.calls.filter(call => call[1][0] === 'install').map(call => call[1]);
+      expect(commands).toEqual([
+        ...(!installed ? [['install', 'node@24.21.0']] : []),
+        ['install', '--force', 'npm:@vendor/js-agent@4.5.6'],
+      ]);
     });
 
     it('启动器把咕咕自己那份 node 前置到 PATH —— 那个壳是 `#!/usr/bin/env node`', async () => {

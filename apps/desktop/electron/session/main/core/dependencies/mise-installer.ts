@@ -409,6 +409,17 @@ class MiseInstallOperation {
     };
   }
 
+  private async runInstall(distribution: MiseDistribution, candidate: string): Promise<void> {
+    const repair = this.operation === 'install' && this.candidateExisted;
+    if (repair && distribution.kind === 'npm' && !installedVersion(await this.inventory('node'), distribution.node)) {
+      await this.run(['install', 'node@' + distribution.node], true, this.installOutputHandler());
+    }
+    // Reinstall only the broken tool, not the Node runtime that other agents may be using.
+    const installArgs = repair ? ['install', '--force', candidate]
+      : distribution.kind === 'npm' ? ['install', 'node@' + distribution.node, candidate] : ['install', candidate];
+    await this.run(installArgs, true, this.installOutputHandler());
+  }
+
   private async installAttempt(selected: InstallSourceCandidate, old: InventoryRow[]): Promise<MiseOperationResult> {
     this.resetAttempt();
     try {
@@ -428,10 +439,7 @@ class MiseInstallOperation {
       // npm backend:node 与包一条命令一起装。mise 把 `node` 当**安装依赖**,它没装好就直接
       // 拒绝装包(实测:「requires configured install dependency 'node@…', but its selected
       // version is not installed」)—— 所以 node 必须显式出现在这条命令里。
-      const installArgs = distribution.kind === 'npm'
-        ? ['install', 'node@' + distribution.node, this.tool + '@' + this.candidate]
-        : ['install', this.tool + '@' + this.candidate];
-      await this.run(installArgs, true, this.installOutputHandler());
+      await this.runInstall(distribution, this.tool + '@' + this.candidate);
       clearTimeout(this.timer);
       // 取包那一段到这里为止:之后的失败(启动器写不进去、版本对不上)换源不会有任何不同。
       this.downloading = false;
