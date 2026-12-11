@@ -209,7 +209,8 @@ export function createTeamOrgApi(rpc: TeamOrgRpc = async () => { throw new TeamA
     async memberAgents(memberId: string, group: BirthGroup | null, page: number, size: number, signal?: AbortSignal): Promise<TeamAgentsPage> {
       if (group?.kind === 'restricted') throw new TeamApiError('not_authorized')
       const row = read.object(await rpc('team_agents_page', { p_owner_id: memberId,
-        ...(group?.kind === 'group' ? { p_birth_group_ids: [group.id] } : group ? { p_include_private: true } : {}), p_page: page, p_page_size: size }, signal), 'member agents')
+        ...(group?.kind === 'group' ? { p_birth_group_ids: [group.id] } : {}),
+        ...(group?.kind === 'private' ? { p_include_private: true } : {}), p_page: page, p_page_size: size }, signal), 'member agents')
       const rows = read.list(row.rows, 'rows').map(agentPreview)
       return { ...envelope(row), ...pagination(row, page, size, rows), rows }
     },
