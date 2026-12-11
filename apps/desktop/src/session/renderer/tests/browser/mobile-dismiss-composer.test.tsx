@@ -148,6 +148,8 @@ function directExpressions(root: HTMLElement) {
 
 const expressions = () => page.getByTestId('chat-composer-expression-panel')
 const sharedPanel = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+/** The signed tray rises over 250ms; its measured place is where that ends. */
+const traySettled = (root: HTMLElement) => Promise.all(sharedPanel(root)!.getAnimations().map(motion => motion.finished))
 const attachmentButton = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('[data-testid="chat-composer-attach-menu"]')!
 
 async function tapBlankMessageArea(viewport: HTMLElement) {
@@ -245,6 +247,7 @@ it.each([{ signed: true, surface: 'ordinary phone group' }, { signed: false, sur
 
   await openAttachments(root)
   const panel = sharedPanel(root)!
+  await traySettled(root)
   const attachmentsBounds = panel.getBoundingClientRect()
   expect(root.querySelector('[data-testid="chat-composer-attach-original"]') !== null).toBe(signed)
   const open = { top: composerTop(), height: transcriptHeight() }
@@ -361,6 +364,7 @@ it.each([
     const trigger = attachment ? attachmentButton(root) : directExpressions(root)
     await tapCenter(trigger)
     await expect.element(attachment ? attachments() : expressions()).toBeVisible()
+    await traySettled(root)
     expectEdgeToEdgePanel(root, sharedPanel(root)!, signed)
     expect(trigger.hasAttribute('data-phone-keyboard')).toBe(true)
     expect([trigger.offsetWidth, trigger.offsetHeight]).toEqual(signed ? [36, 40] : [attachment ? 44 : 40, 44])

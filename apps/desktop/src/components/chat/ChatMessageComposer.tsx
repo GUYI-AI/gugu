@@ -27,6 +27,7 @@ import { useChatMessageSend } from './useChatMessageSend'
 import { ComposerToolbarButton, ComposerAttachButton } from './ComposerAttachButton'
 import { PhoneAttachPanel } from './PhoneAttachPanel'
 import { PhoneComposerPanel } from './PhoneComposerPanel'
+import { usePhoneTray } from './use-phone-tray'
 import { usePhonePickerTransition } from './use-phone-picker-transition'
 import { sendsOriginal, usePhoneGroupOriginalPhotos } from './usePhoneGroupOriginalPhotos'
 import ExpressionPicker from './ComposerExpressionPicker'
@@ -115,13 +116,17 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const hasDraft = !!text.trim() || attachments.length > 0
   const attachOpen = mobile && (signedPhoneGroup || !hasDraft) && activePicker === 'attachments'
   const phonePanelOpen = mobile && (attachOpen || expressionsOpen)
-  const { onPhonePanelOpenChange } = props
-  useLayoutEffect(() => {
-    onPhonePanelOpenChange?.(phonePanelOpen)
-    return () => onPhonePanelOpenChange?.(false)
-  }, [phonePanelOpen, onPhonePanelOpenChange])
   const closePicker = useCallback(() => setPicker(null), [])
   const { returnToKeyboard, cancelReturn, pickerHeight, occupiedHeight } = usePhonePickerTransition(signedPhoneGroup, phonePanelOpen, closePicker)
+  const { tray, onFallen } = usePhoneTray({ animated: signedPhoneGroup && !hidden && !takenOver, scope, keyboardUp: occupiedHeight > 0,
+    open: !phonePanelOpen ? null : attachOpen ? 'attachments' : 'expressions' })
+  // The dock stays in the column until the tray has fallen, so the transcript comes down with it.
+  const trayShown = tray !== null
+  const { onPhonePanelOpenChange } = props
+  useLayoutEffect(() => {
+    onPhonePanelOpenChange?.(trayShown)
+    return () => onPhonePanelOpenChange?.(false)
+  }, [trayShown, onPhonePanelOpenChange])
   const closeForKeyboard = signedPhoneGroup ? returnToKeyboard : closePicker
   const openPicker = (kind: NonNullable<typeof picker>['kind']) => setPicker({ kind, scope })
   const openKeyboard = () => {
@@ -250,8 +255,8 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const queryPrompts = useCallback(async (query: string) => promptSlashItems(prompts, overrides, translateSessionMessage('chat.prompts'), query.trim().toLowerCase()), [prompts, overrides])
   const Composer = props.conversation ? AgentConversationComposer : ChatComposer
   const resumeDraft = () => { if (!mobile) scheduleComposerFocus('caret-move', { target: () => inputRef.current }) }
-  const expressionPicker = expressionsOpen &&
-    <ExpressionPicker key={scope} mobile={mobile} inFlow={mobile} measuredSlot={signedPhoneGroup} shelfUserId={shelfOwner} accountId={currentUserId} canStage={!!props.onSendAttachments}
+  const expressionPicker = (expressionsOpen || tray?.kind === 'expressions') &&
+    <ExpressionPicker key={`${scope}:${tray?.turn}`} mobile={mobile} inFlow={mobile} measuredSlot={signedPhoneGroup} shelfUserId={shelfOwner} accountId={currentUserId} canStage={!!props.onSendAttachments}
       onClose={closePicker}
       onEmoji={emoji => editorApiRef.current?.insertText(emoji, 'selection')}
       onSticker={async (id, signal) => {
@@ -314,9 +319,9 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
               </Popover.Root></>}
           className={inChatSlot ? sessionComposerDockedWidthClassName : undefined} />
         {draftPreview.panel}
-        {phonePanelOpen && <PhoneComposerPanel id={phonePanelId} onClose={closePicker}
+        {tray && <PhoneComposerPanel id={phonePanelId} onClose={closePicker} motion={tray.motion} onFallen={onFallen}
           height={signedPhoneGroup ? pickerHeight : undefined} occupied={occupiedHeight}>
-          {attachOpen ? <PhoneAttachPanel onClose={closePicker} entries={[
+          {tray.kind === 'attachments' ? <PhoneAttachPanel key={tray.turn} onClose={closePicker} entries={[
             { id: 'photos', label: t('composer.photos'), icon: signedPhoneGroup ? <PhoneChatImage /> : <Image />, onSelect: () => photoInputRef.current?.click() },
             { id: 'camera', label: t('composer.camera'), icon: signedPhoneGroup ? <PhoneChatCamera /> : <Camera />, onSelect: () => cameraInputRef.current?.click() },
             { id: 'file', label: t('composer.file'), icon: signedPhoneGroup ? <PhoneChatPaperclip /> : <Paperclip />, onSelect: () => fileInputRef.current?.click() },

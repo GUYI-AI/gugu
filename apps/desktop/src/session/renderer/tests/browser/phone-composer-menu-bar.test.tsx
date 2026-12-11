@@ -227,3 +227,52 @@ it.each([
     await page.screenshot({ path: `__screenshots__/phone-chat-actions/d2-layout-real/${width}-${theme}-attach.png`, animations: 'disabled' })
   }
 })
+
+it('the signed tray falls over 250ms with the editor, and a reopen on the way down turns it round and reads the photos again', async () => {
+  await page.viewport(390, 844)
+  setLocalePreference('zh-CN')
+  document.documentElement.setAttribute('data-phone-shell', '')
+  await cdp().send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 24, left: 0, right: 0 } })
+  media.available = true
+  const photo = (id: string) => ({ id, version: `tray-${id}`, name: `tray-${id}.png`, mime_type: 'image/png' })
+  media.list.mockReset()
+  media.list.mockResolvedValue([photo('before')])
+  media.thumbnail.mockResolvedValue('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/%3E')
+  harness = createReactHarness()
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end'
+  const dismiss = { current: null as (() => void) | null }
+  await renderWithAppProviders(harness, <LocalizationProvider><ChatBottomDock reserve={false} inFlow>
+    <ChatMessageComposer chatId="tray-motion" signedPhoneGroup currentUserId="owner" mobileDismissRef={dismiss} onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
+  </ChatBottomDock></LocalizationProvider>)
+  const paperclip = page.getByTestId('chat-composer-attach-menu')
+  const tray = () => harness!.container.querySelector<HTMLElement>('.gg-phone-composer-panel')
+  const height = () => tray()!.getBoundingClientRect().height
+  const at = (time: number) => { for (const motion of tray()!.getAnimations()) { motion.pause(); motion.currentTime = time } }
+  await paperclip.click()
+  await until('the first photo', () => !!harness!.container.querySelector('[aria-label="tray-before.png"]'))
+  await Promise.all(tray()!.getAnimations().map(motion => motion.finished))
+  const open = height()
+
+  dismiss.current!()
+  await until('the tray starts to fall', () => tray()?.dataset.phonePanelMotion === 'falls')
+  expect(tray()!.getAnimations().map(motion => motion.effect!.getTiming().duration)).toEqual([250])
+  expect(tray()!.inert, 'a closing tray takes no press').toBe(true)
+  await expect.element(paperclip).toHaveAttribute('aria-expanded', 'false')
+  at(125)
+  const halfway = height()
+  expect(halfway).toBeGreaterThan(24)
+  expect(halfway).toBeLessThan(open)
+
+  media.list.mockResolvedValue([photo('after')])
+  await paperclip.click()
+  await until('the reopened tray', () => tray()?.dataset.phonePanelMotion === 'returns')
+  at(0)
+  expect(height(), 'it turns round where it was').toBeCloseTo(halfway, 0)
+  await until('the photos of this opening', () => !!harness!.container.querySelector('[aria-label="tray-after.png"]'))
+  expect(harness.container.querySelector('[aria-label="tray-before.png"]')).toBeNull()
+  for (const motion of tray()!.getAnimations()) motion.finish()
+  expect(height()).toBe(open)
+
+  dismiss.current!()
+  await until('the tray is gone after its fall', () => !tray())
+})

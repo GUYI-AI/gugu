@@ -35,9 +35,12 @@
   will-change: transform;
 }
 /* Opened with no keyboard up, the tray rises like one: from the safe area the closed dock already left below the editor. */
-[data-phone-keyboard-slot][data-phone-panel-rises] { animation: gg-phone-panel-rise 250ms cubic-bezier(.4, 0, .2, 1); }
-@keyframes gg-phone-panel-rise { from { block-size: env(safe-area-inset-bottom); } }
-@media (prefers-reduced-motion: reduce) { [data-phone-keyboard-slot][data-phone-panel-rises] { animation: none; } }
+[data-phone-keyboard-slot][data-phone-panel-motion='rises'] { animation: gg-phone-panel-rise 250ms cubic-bezier(.4, 0, .2, 1); }
+@keyframes gg-phone-panel-rise { from { block-size: env(safe-area-inset-bottom, 0px); } }
+/* Closed, it falls the same way back to that safe area; opened again meanwhile, it turns round where it is. */
+[data-phone-keyboard-slot]:is([data-phone-panel-motion='falls'], [data-phone-panel-motion='returns']) { transition: block-size 250ms cubic-bezier(.4, 0, .2, 1); }
+[data-phone-keyboard-slot][data-phone-panel-motion='falls'] { block-size: env(safe-area-inset-bottom, 0px); }
+@media (prefers-reduced-motion: reduce) { [data-phone-keyboard-slot][data-phone-panel-motion] { animation: none; transition: none; } }
 [data-phone-keyboard-slot] > .gg-phone-composer-panel-scroll {
   flex: none;
   box-sizing: border-box;
