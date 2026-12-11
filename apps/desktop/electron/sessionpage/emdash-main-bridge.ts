@@ -26,6 +26,7 @@ export { serverSessionPrivateLogin } from '../session/main/core/apps/session-app
 export { archiveSession } from '../session/main/core/sessions/archiveSession'
 // #3938 The bound session's model for the agent's card (presence `model_name`), and when to ask again.
 export { sessionModelName } from '../session/main/core/sessions/session-model-name'
+export { readOwnSessionExecution } from '../session/main/core/sessions/orchestration/rows'
 export { onSessionModelChanged } from '../session/main/core/sessions/session-model-events'
 // #3884 The host's quit intent reaches session starts before the shutdown closes what an engine needs.
 export { beginSessionLifeHostQuit } from '../session/main/core/sessions/session-life'

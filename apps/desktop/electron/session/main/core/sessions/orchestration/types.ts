@@ -12,6 +12,8 @@ export type SessionCallerContext = {
   sessionId: string;
   projectId: string;
   workspaceId: string;
+  /** Set by the native bridge for a view which borrows another session's management context. */
+  executionSelf?: false;
 };
 
 export type SessionAction =

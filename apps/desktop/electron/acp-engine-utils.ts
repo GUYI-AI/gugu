@@ -161,6 +161,7 @@ interface GuguMcpContextBase {
   webSearch?: SessionWebSearch
   expectedOwnerUserId: string
   subjectId: string
+  readExecution?: () => Promise<unknown>
   runSessionAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
   /** @@@2374 `gugu_session` 的 app_* 动作:写一个会话页 tab 扩展并装上。不需要 owner 令牌。 */
   runAppAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
@@ -430,6 +431,7 @@ export interface BuildSocialBridgeDeps {
   host: DesktopGuguMcpHost
   grantKey: string
   nativeSessionId?: string
+  readExecution?: () => Promise<unknown>
   ownerReads?: 'session' | 'terminal'
   runHostAction?: (action: unknown, auth: RuntimeAuth, signal: AbortSignal) => Promise<unknown>
   runSessionAction?: (action: unknown, auth: RuntimeAuth, signal: AbortSignal) => Promise<unknown>
@@ -484,6 +486,7 @@ export async function buildSocialBridge(
       guguHome: resolveGuguHome(context.env),
       grantKey: deps.grantKey,
       nativeSessionId: deps.nativeSessionId,
+      ...(deps.readExecution ? { readExecution: deps.readExecution } : {}),
       ...(deps.ownerReads ? { ownerReads: deps.ownerReads } : {}),
       ...(transcription ? { transcribeAudio: {
         available: transcription.available,

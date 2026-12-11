@@ -63,6 +63,28 @@ async function flushDrains(): Promise<void> {
 }
 
 describe('SessionCell prompts', () => {
+  it('timestamps only an explicit live quota update, never replay or a later ordinary usage event', () => {
+    const { cell } = makeCell();
+    const clock = vi.spyOn(Date, 'now');
+    const usage = { contextUsed: 4, contextSize: 100, cost: null };
+    const rateLimit = { status: 'allowed', window: 'five_hour', resetsAt: 5000, utilization: .2 } as const;
+    try {
+      cell.beginReplay(1);
+      cell.push({ kind: 'usage', usage: { ...usage, rateLimit } });
+      cell.endReplay(2);
+      expect(cell.rateLimitReadAt).toBeUndefined();
+      clock.mockReturnValue(1000);
+      cell.push({ kind: 'usage', usage: { ...usage, rateLimit } });
+      expect(cell.rateLimitReadAt).toBe(1000);
+      clock.mockReturnValue(2000);
+      cell.push({ kind: 'usage', usage });
+      expect(cell.rateLimitReadAt).toBe(1000);
+    } finally {
+      clock.mockRestore();
+      cell.dispose();
+    }
+  });
+
   it('publishes an explicit provider retry without changing work or cancellation, and clears it at its cycle end', () => {
     const { cell } = makeCell();
     try {

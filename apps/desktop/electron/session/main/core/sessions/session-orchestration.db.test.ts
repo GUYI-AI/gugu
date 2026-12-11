@@ -6,6 +6,9 @@ import { openFixture } from '@tooling/utils/db';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { readOwnSessionExecution } from './orchestration/rows';
+// @ts-expect-error The existing social MCP server is untyped JavaScript.
+import { createGuguImServer, callTool as callSocialTool } from '../../../../mcp/gugu-im-server.mjs';
 import { registerGuguSessionTools } from '../../../../../shared/mcp/gugu-session-tool';
 import { HarnessNotInstalledError } from './impl/resolve-agent-executable';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
@@ -44,6 +47,7 @@ const mocks = vi.hoisted(() => ({
   stat: vi.fn(),
   workspaces: new Map<string, { path: string; fileSystem: { stat: typeof vi.fn } }>(),
   summaries: {} as Record<string, Record<string, unknown>>,
+  executionSummaries: {} as Record<string, Record<string, unknown>>,
   ptyStartSession: vi.fn(),
   ptyStopSession: vi.fn(),
   settleSessionExited: vi.fn(async (_params: { sessionId: string; projectId: string }): Promise<void> => undefined),
@@ -86,6 +90,9 @@ const mocks = vi.hoisted(() => ({
   })),
 }));
 
+vi.mock('@main/core/acp/agent-status-bridge', () => ({
+  acpAgentStatusBridge: { currentLive: (id: string) => mocks.executionSummaries[id] },
+}));
 vi.mock('@main/core/agents/controller', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@main/core/agents/controller')>();
   return {
@@ -2807,6 +2814,52 @@ describe('session orchestration', () => {
   it('reads the calling session and its preview when local get omits the target', async () => {
     await expect(runSessionAction(context, { action: 'get' })).resolves.toMatchObject({ session_id: 'caller' });
     expect(mocks.readSessionPreview).toHaveBeenCalledWith('caller');
+  });
+
+  it('returns the same cache-only execution from both tools, and none for another target or legacy profile', async () => {
+    fixture.sqlite.prepare("UPDATE sessions SET provider = 'claude', runtime = 'acp' WHERE id = 'caller'").run();
+    const now = Date.now();
+    const status = { providerId: 'claude', lifecycle: 'working', modelSource: 'harness', modelId: 'same-name',
+      rateLimitReadAt: now, rateLimit: { status: 'allowed', window: 'five_hour', resetsAt: now + 60_000, utilization: .4 } };
+    mocks.executionSummaries.caller = mocks.summaries.caller = status;
+    const ctx = { agentId: 'agent-1', supabaseUrl: 'https://db.example.test', anonKey: '',
+      getAccessToken: async () => { throw new Error('unexpected authentication'); } };
+    const calls = { restGet: async () => [], restRpc: async () => [], trackRequest: <T>(work: Promise<T>) => work };
+    const server: McpServer = createGuguImServer(() => ({
+      ...ctx, readExecution: () => readOwnSessionExecution('caller'),
+    }), calls);
+    registerGuguSessionTools(server, (action, signal) => runSessionAction(context, action as Parameters<typeof runSessionAction>[1], signal), work => work);
+    const client = new Client({ name: 'execution-reader', version: '1' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const read = async (name: string, args: Record<string, unknown> = {}) => {
+      const response = await client.callTool({ name, arguments: args });
+      expect(response.isError, JSON.stringify(response.content)).not.toBe(true);
+      return JSON.parse((response.content as Array<{ text?: string }>).map(block => block.text).join('\n'));
+    };
+    try {
+      const legacy = JSON.parse(await callSocialTool(ctx, 'profile_whoami', {}, calls));
+      const me = await read('profile_whoami', { session_id: 'other' });
+      const expected = { harness: 'claude', model_id: 'same-name', billing_source: 'unknown',
+        quota: { kind: 'subscription', read_at: now, windows: [{ window: 'five_hour', used_percent: 40, resets_at: now + 60_000 }] } };
+      const snapshot = await read('session_get');
+      expect(snapshot).toMatchObject({ execution: expected });
+      expect(snapshot).not.toHaveProperty('runtime.rateLimitReadAt');
+      await expect(runSessionAction({ ...context, executionSelf: false }, { action: 'get' })).resolves.not.toHaveProperty('execution');
+      expect(await read('session_get', { session_id: 'session:caller' })).toEqual(snapshot);
+      expect(me).toEqual({ ...legacy, execution: expected });
+      expect(legacy).not.toHaveProperty('execution');
+      insertPtyChild('other');
+      mocks.executionSummaries.other = status;
+      expect(await read('session_get', { session_id: 'session:other' })).not.toHaveProperty('execution');
+    } finally {
+      await client.close();
+      await server.close();
+      delete mocks.executionSummaries.caller;
+      delete mocks.executionSummaries.other;
+      delete mocks.summaries.caller;
+    }
   });
 
   it('reports a target removed while its terminal stop was in flight', async () => {
