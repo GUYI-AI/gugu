@@ -21,8 +21,8 @@ async function said(call: Promise<CallToolResult>) {
 }
 /** The App's program writes for its own tools: what names them, and their tokens, is not for a reader of numbers. */
 const outlineOf = (result: CallToolResult) => textOf(result).split('\n')
-  .filter(line => !/^(window_id=|element_token |since |Invalidated snapshots |target:0x|selector:)/.test(line))
-  .join('\n').replace(/ \(menus collapsed:.*?\)$/m, '') || 'No changes.'
+  .filter(line => !/^(window_id=|element_token |since |no change since |Invalidated snapshots |target:0x|selector:)/.test(line))
+  .join('\n').trim().replace(/ \(menus collapsed:.*?\)$/m, '') || 'No changes.'
 const windowsIn = (result: CallToolResult) => ((result.structuredContent as { windows?: Window[] } | undefined)?.windows ?? []).filter(window => !window.layer)
 
 /** What is open in this computer's own software, or why that cannot be said. */
