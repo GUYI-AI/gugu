@@ -11,7 +11,7 @@ import { setAgentBrowserState } from './agent-browser-state'
 import { isSupportedBrowserNavigationUrl } from './browser-navigation'
 import { acquireBrowserPage } from './browser-page-runtime'
 import { browserWebContentsRegistry } from './browser-webcontents-registry'
-import { computerPageView, type ComputerPageAction } from './computer-page-view'
+import { computerPageView, NO_LOGS, type ComputerPageAction } from './computer-page-view'
 import { createComputerTabDirectory, type ComputerTab, type ComputerTabCaller, type Groups } from './computer-tab-directory'
 import { readLocalComputerPanes } from './computer-pane-read'
 
@@ -164,7 +164,11 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
       if (tab.kind === 'app' && action.kind === 'evaluate') throw new Error('An App tab is read and worked, not run code in')
       runtime?.setActive(true)
       show('driving')
-      try { return await view.act(action, request) } finally { runtime?.setActive(false); show('lent') }
+      try {
+        const answer = await view.act(action, request), binding = tab.kind === 'app' && action.kind === 'logs' ? bindings.get(page.id) : undefined
+        if (!binding?.reports.length) return answer
+        return [...binding.reports.splice(0).map(said => `App reported ${said}`), ...(answer === NO_LOGS ? [] : [answer])].join('\n')
+      } finally { runtime?.setActive(false); show('lent') }
     },
     closeTab,
   }

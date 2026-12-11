@@ -1,6 +1,6 @@
 import type { WebContents } from 'electron'
 import { z } from 'zod'
-import { ariaLines, centreOf, readTree, type AXNode } from '../apps/app-check-steps'
+import { ariaLines, centreOf, readNodes, type AXNode } from './page-outline'
 import { leasePageProtocol } from './leased-page-protocol'
 
 const index = z.number().int().positive()
@@ -36,6 +36,7 @@ type Doing<K extends ComputerPageAction['kind']> = { [Kind in K]: (action: Extra
 interface Frame { session?: string; owner?: { frame: Frame; node: AXNode } }
 interface Line { frame: Frame; node: AXNode; depth: number; line: string }
 const MAX_LOGS = 200
+export const NO_LOGS = 'Nothing new.'
 const MAX_LINES = 1_500
 const SETTLE_MS = 3_000
 const MODIFIERS: Record<string, number> = { alt: 1, option: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, command: 4, super: 4, shift: 8 }
@@ -121,7 +122,7 @@ export function computerPageView(page: WebContents, options: {
 
   async function act(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {
     await (prepared ??= prepare(signal))
-    if (action.kind === 'logs') { const said = logs; logs = []; return said.join('\n') || 'Nothing new.' }
+    if (action.kind === 'logs') { const said = logs; logs = []; return said.join('\n') || NO_LOGS }
     if (action.kind === 'dialog') {
       if (!dialog) throw new Error('The page shows no dialog')
       await protocol.send('Page.handleJavaScriptDialog', { accept: action.accept }, undefined, signal)
@@ -157,7 +158,7 @@ export function computerPageView(page: WebContents, options: {
     /** The page's outline, with each frame's own under the frame. */
     const outline = async (frame: Frame = {}, frameId?: string, deeper = 0): Promise<Line[]> => {
       const lines: Line[] = []
-      for (const { node, depth, line } of ariaLines((await readTree({ cdp: within(frame) }, frameId)).nodes)) {
+      for (const { node, depth, line } of ariaLines(await readNodes(within(frame), frameId))) {
         lines.push({ frame, node, line, depth: depth + deeper })
         if (node.role?.value !== 'Iframe') continue
         const { node: element } = await within(frame)('DOM.describeNode', { backendNodeId: node.backendDOMNodeId }) as { node: { frameId?: string } }

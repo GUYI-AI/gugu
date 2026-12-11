@@ -2,7 +2,6 @@ import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protoco
 import { chatForCapabilities } from '@shared/extensions/bridge-protocol';
 import { appStateOf } from '@shared/extensions/app-state';
 import { sameWidgetIdentity, widgetContext } from '@shared/extensions/widget-context';
-import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { redactAll } from '@gugu/session-shared/logger';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -48,10 +47,6 @@ import {
   type ExtensionSurfaceMetrics,
   type ExtensionBridgeMethod,
   type MachineVerb,
-  type CheckReadings,
-  type PageCounts,
-  verbFacts,
-  needsGesture,
   callRefusal,
   type CallRefusalCaller,
 } from '@shared/extensions/bridge-protocol';
@@ -204,51 +199,6 @@ function backgroundCaller(appId: string, webContentsId: number): BridgeCaller {
 }
 
 /**
- * A page an agent works (owner 10-14; `app_check`'s): its counts (the runtime reports them, 摩擦单 F69), and what reached
- * no one's screen but was handed back to the agent (`VerbFacts.toAgent`).
- */
-interface AgentPage {
-  counts: PageCounts | null;
-  shown: CheckReadings['shown'];
-}
-const agentPages = new Map<number, AgentPage>();
-
-/** What the check's page did (摩擦单 F69): null when it opened nothing and handed back nothing. */
-export function checkReadingsOf(webContentsId: number): CheckReadings | null {
-  const page = agentPages.get(webContentsId);
-  if (!page || (!page.counts && page.shown.length === 0)) return null;
-  const counts = page.counts ?? { writes: 0, writesPerSecond: 0, presenceSets: 0, presencePerSecond: 0, opens: 0, opensSettled: 0 };
-  return { ...counts, shown: [...page.shown] };
-}
-
-/**
- * One thing handed back to the agent, in words it can follow: the verb and its arguments, shortened — a chat file to save
- * as its link, however the page named it (an entry, its id, its name), found as the agent finds it — the agent reads it
- * with its own tools (owner 10-14). One it cannot open is refused, as the save would be.
- */
-async function handToAgent(caller: BridgeCaller, page: AgentPage, verb: string, args: Record<string, unknown>): Promise<void> {
-  if (verb === 'filesDownload' && args.ref !== undefined && !isWorkspace(fileRefOf(args.ref))) {
-    const files = await import('@main/core/apps/app-files');
-    const found = await files.openWithTarget(caller.filePage(args), { ref: args.ref });
-    if (found.kind === 'chat') {
-      page.shown.push({ verb, detail: groupFileLink(found.target.itemId) });
-      return;
-    }
-  }
-  let detail: string;
-  try {
-    detail = JSON.stringify(args ?? {});
-  } catch {
-    detail = String(args);
-  }
-  page.shown.push({ verb, detail: detail.length > 200 ? `${detail.slice(0, 199)}…` : detail });
-}
-
-function countOf(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : 0;
-}
-
-/**
  * A reload, or the App moving to another of its pages (`location.href`, a reader back to its shelf), is a new document:
  * what the old one said about itself goes, and the slot starts from the manifest's title — as the old one's open files
  * end there (file-sync.ts). Main hears the commit (`did-navigate`) ahead of the new document's first call.
@@ -260,6 +210,7 @@ function newDocument(webContentsId: number): void {
   stopPageWatches(webContentsId);
   const binding = bindings.get(webContentsId);
   if (!binding) return;
+  binding.reports = [];
   void sayAboutPage(binding, { kind: 'newDocument' }).catch((error: unknown) => {
     log.warn('A page\'s new document was not told to its window', { webContentsId, error: String(error) });
   });
@@ -473,7 +424,7 @@ type BindAppSurfaceInput = {
   /** The host opened `filePath` for an App (`files.openWith`, an App's link), not a person or an agent of theirs. */
   byHost?: boolean;
   itemId?: string;
-  /** Who works it: the person unless main binds it for an agent (`app_check`); never the renderer's to say. */
+  /** Who works it: the person unless main binds it for an agent; never the renderer's to say. */
   operator?: ExtensionOperator;
   modal?: { id: string; data?: unknown };
   surface?: { id: string; data?: unknown; decorative?: boolean };
@@ -498,7 +449,6 @@ export async function bindAppSurface(input: BindAppSurfaceInput): Promise<void> 
   }
   bindings.set(input.webContentsId, createSurfaceBinding(input, identity, workspace, filePath, resourceChat, surface));
   preloadFolder(bindings.get(input.webContentsId)!, input.webContentsId);
-  if (input.operator?.kind === 'agent') agentPages.set(input.webContentsId, { counts: null, shown: [] });
   // Which machine its session is on, found once now: whose program's notifications it hears is read from that
   // (`knownSessionMachine`), never asked of every machine per notification.
   const sessionId = workspace ? workspaceSession({ workspace }) : null;
@@ -592,7 +542,7 @@ function createSurfaceBinding(
     // Zero until the pane reports its box. Stated rather than guessed: a made-up
     // size would be indistinguishable from a measured one.
     metrics: { visible: true, width: 0, height: 0 },
-    themeMode: null,
+    reports: bindings.get(input.webContentsId)?.reports ?? [],
   };
 }
 
@@ -719,7 +669,6 @@ export function unbindAppSurface(webContentsId: number): void {
   appProjections.closePage(webContentsId);
   void appModals.pageGone(webContentsId);
   bindings.delete(webContentsId);
-  agentPages.delete(webContentsId);
   // Its open files rested on the binding — but only a page that lives on (uninstall, disable) loses
   // them here. A page that is gone is the relay's to finish: it writes out what the page handed
   // over and keeps its will. Revoking here first would throw the will away (measured: an offline
@@ -749,8 +698,7 @@ export function hasOpenPage(appId: string): boolean {
   return false;
 }
 
-/** Only the visible person's bound widget can enter the local picture cache.
- * Hidden app_check pages have an agent operator and are excluded. */
+/** Only the visible person's bound widget can enter the local picture cache. */
 export async function captureWidgetSurface(webContentsId: number, widgetId: string): Promise<string> {
   const binding = bindings.get(webContentsId);
   if (!binding?.widget || binding.widget.id !== widgetId || binding.operator?.kind === 'agent' || !binding.metrics.visible) {
@@ -1153,9 +1101,8 @@ function contextFor(binding: SurfaceBinding, workspace: ExtensionWorkspace | und
     ...pickedDevice(binding),
     operator: binding.operator.kind === 'person' ? personOperator() : binding.operator,
     locale,
-    themeMode: binding.themeMode ?? themeMode,
-    // A page shown in a theme of its own (`showAgentPageInTheme`) is a picture of that palette, not of the person's.
-    ...(themeColors && !binding.themeMode ? { themeColors } : {}),
+    themeMode,
+    ...(themeColors ? { themeColors } : {}),
     capabilities,
     // `occluded` only tells native views to step aside; to the App a page partly under a toast is still on screen.
     layout: { ...withoutOcclusion(binding.metrics), fullscreen },
@@ -1166,26 +1113,6 @@ function contextFor(binding: SurfaceBinding, workspace: ExtensionWorkspace | und
 function contextOutside(appId: string): ExtensionHostContext {
   const { locale, themeMode } = requireHost().presentation();
   return { apiVersion: EXTENSION_API_VERSION, locale, themeMode, capabilities: appsService().grantedCapabilities(appId) };
-}
-
-/**
- * `app_check`'s pictures: its page in light, then dark, through the same context every page gets (ui.js picks the
- * palette from `themeMode`). Only a page an agent works may be shown in a theme of its own: no host shows it.
- */
-export function showAgentPageInTheme(webContentsId: number, themeMode: 'light' | 'dark' | null): void {
-  const binding = bindings.get(webContentsId);
-  if (binding?.operator.kind !== 'agent') throw new Error('only a page an agent works is shown in a theme of its own');
-  binding.themeMode = themeMode;
-  pushContext(webContentsId);
-}
-
-/** How wide this App's tab is shown in `sessionId` now, as its pane reported it — what `app_check` lays it out at (owner 10-13). */
-export function shownTabWidth(appId: string, tabName: string, sessionId: string): number | null {
-  for (const binding of bindings.values()) {
-    const shown = binding.operator.kind === 'person' && binding.metrics.visible && binding.metrics.width > 0;
-    if (shown && binding.extensionId === appId && binding.tabName === tabName && sessionOfBinding(binding) === sessionId) return binding.metrics.width;
-  }
-  return null;
 }
 
 /** Pushes the current context to one surface. Silent if it has gone away. */
@@ -1450,15 +1377,7 @@ export async function answerCall(caller: BridgeCaller, method: string, args: Rec
   const refusal = callRefusal(method, args, caller.kind === 'page' ? { kind: 'page', has, gesture: caller.gesture === true,
     widget: Boolean(caller.binding?.widget), decorative: caller.binding?.surface?.decorative === true } : { kind: caller.kind, has });
   if (refusal) return { ok: false, ...refusal };
-  const facts = verbFacts(method)!;
-  // A page an agent works (owner 10-14): what would reach the person's screen is handed back to the agent instead — after
-  // the capability, so a verb the App may not use is refused there as anywhere.
-  const agentPage = caller.binding?.operator.kind === 'agent' ? agentPages.get(caller.pageId) : undefined;
   try {
-    if (agentPage && facts.toAgent && (facts.gesture === undefined || needsGesture(method, args))) {
-      await handToAgent(caller, agentPage, method, args);
-      return { ok: true, value: facts.toAgent.answer };
-    }
     return { ok: true, value: await dispatch(caller, method as ExtensionBridgeMethod, args) };
   } catch (error) {
     return failure(caller.extensionId, method, error);
@@ -1666,20 +1585,6 @@ const pageDispatchHandlers = {
   },
   async reportError(caller, args) {
     await reportFrom(caller, String(args.message ?? '').slice(0, 500), args.level === 'hint' ? 'hint' : 'error');
-    return undefined;
-  },
-  async checkCounts(caller, args) {
-    const page = agentPages.get(caller.pageId);
-    // Only a page an agent works is heard: any other that calls it changes nothing.
-    if (!page) return undefined;
-    page.counts = {
-      writes: countOf(args.writes),
-      writesPerSecond: countOf(args.writesPerSecond),
-      presenceSets: countOf(args.presenceSets),
-      presencePerSecond: countOf(args.presencePerSecond),
-      opens: countOf(args.opens),
-      opensSettled: countOf(args.opensSettled),
-    };
     return undefined;
   },
   async sendToBackground(caller, args) {
@@ -2527,7 +2432,7 @@ export function registerAppBridge(): void {
   // loading, so it may not be bound yet — then the host's theme, which is what its context says too.
   ipcMain.on(EXTENSION_THEME_CHANNEL, (event) => {
     const { themeMode, themeColors } = requireHost().presentation();
-    const own = cardPreviews.get(event.sender)?.context.themeMode ?? bindings.get(event.sender.id)?.themeMode;
+    const own = cardPreviews.get(event.sender)?.context.themeMode;
     event.returnValue = { theme: own ?? themeMode, ...(themeColors && !own ? { themeColors } : {}) };
   });
 }

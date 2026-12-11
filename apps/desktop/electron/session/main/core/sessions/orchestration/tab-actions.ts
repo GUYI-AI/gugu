@@ -245,7 +245,7 @@ export async function openSessionBrowserPane(
   return ack.browserId;
 }
 
-/** Close the browser tab holding this page: an App closing the page it was lent (Browser Use's `browser_close`). */
+/** Close the browser tab holding this page: an App closing the page it was lent (`gugu.pages`). */
 export async function closeSessionBrowserPane(target: { projectId: string; sessionId: string }, browserId: string, signal?: AbortSignal): Promise<void> {
   await requestPaneOpen(sessionManageTabsResultChannel, 'browser page', (requestId) => {
     events.emit(sessionManageTabsChannel, { requestId, projectId: target.projectId, sessionId: target.sessionId, browserId });
@@ -389,7 +389,7 @@ export async function openAppInTab(
 
 /**
  * #7317 Bring up an App's pages that are one per task (`perSession`) in this task, beside the conversation — when the task's
- * agent first uses the App's program (Computer Use's 「电脑」), the way a browser tab comes up for Browser Use. The same
+ * agent first uses the App's program (Computer Use's 「电脑」), the way its browser tab comes up. The same
  * request-and-wait as `open_in_tab`; one already open anywhere in the task stays where it is, and the tab the person is
  * looking at stays in front. Resolves with the tab kinds it brought up.
  */

@@ -127,8 +127,6 @@ export {
   emdashAppPrograms,
   // D-30 每条会话开场时读:一个 App 在这台电脑上给了哪些地方,和它在库里的身份。
   emdashAppGiven,
-  // F14 少了它,app_check 在哪儿都不列 —— 而症状只是「agent 从来不自检」。
-  emdashExtensionCheckAvailable,
   // 少了它,guide_read apps/ui 只有字没有图 —— agent 写之前看不到咕咕的样子长什么样。
   emdashLookPicture,
   // #4008 —— 会话页会话的 agent 状态(working/…)是「这个 agent 在不在干活」的事实源;宿主读它、发布成

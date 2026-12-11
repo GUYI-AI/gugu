@@ -82,7 +82,6 @@ import '@main/core/apps/app-agent-actions' // load order only: used by ./core/ap
 import { heardAgentEvent, spawnAgentForApp } from '@main/core/apps/app-agents'
 import '@main/core/apps/consent-in-session' // load order only: used by ./core/apps/host-app-management
 import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./core/apps/host-app-management
-import { closeCheckPages } from '@main/core/apps/app-check' // also loads app-look-picture for host App management
 import { rpcRouter } from '@main/rpc' // ← the complete router, every controller
 import '@main/db/initialize' // load order only: used by ./boot-database
 import { installDatabaseMaintenance } from '@main/core/install-database-maintenance'
@@ -599,8 +598,6 @@ export async function emdashOpenSessionFile(
 
 export { emdashSessionpageInventory, onEmdashSessionpageArchivalTrigger } from './core/sessions/host-inventory'
 
-// app_check 给这条会话留着接着用的页面(owner 10-13):会话走了(含随项目一起走),页面跟着关。
-onSessionsGone((scope) => closeCheckPages(scope))
 
 /**
  * TEST-ONLY (host exposes it env-gated behind GUGU_SESSION_TEST_HOOKS). Feed a REAL AgentEvent into the

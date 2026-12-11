@@ -888,7 +888,7 @@ async function currentAuthUserId(deps) {
 // ── 群文件(#6492)── agent 碰群文件夹,只经 chat.workspace_*_as:按 **agent 自己**是不是来源群/私聊的成员判,
 // created_by 写 agent。❌ 以主人的 JWT 直读直写 workspace_items —— 那是主人的可见域,agent 不在的群也读得到。
 // 读写文件本身是群文件夹 App 的工具(preinstalled-apps/workspace/folder.mjs);这里只剩 App 平台以 agent 身份做的两件事:
-// app_install 的数据文件(groupDataFileOf)、app_check 的范围(appCheckScopeOf)。
+// app_install 的数据文件(groupDataFileOf)、卡片预览读的群文件(fileScopeOf)。
 // CI 闸 scripts/checks/check-im-server-direct-access.mts 钉着:本文件不许出现 workspace_items 的 REST 路径。
 async function workspaceRpcRows(deps, name, body, label) {
   const rows = await deps.restRpc(name, { ...body, p_as_user_id: deps.context.agentId })
@@ -1070,29 +1070,15 @@ async function appCardIn(deps, chatId, fileName) {
 }
 
 /**
- * F5 app_check { chat_id?, file? } (the host hands the file's id here as itemId): the host runs the App as a hidden page in that group, on that file, and
- * hands the agent what the page shows — so only for a group this agent is in and a file of it the agent may read (the
- * workspace_*_as rule: the agent itself, not its owner). A file names its group; given both, they must agree.
+ * The file an App card's preview asks for, in its chat: only a chat this agent is in and a file of it the agent may read
+ * (the workspace_*_as rule: the agent itself, not its owner). A file names its group; the two must agree.
  */
-export async function appCheckScopeOf(context, { chatId, itemId }, injected = {}) {
+export async function fileScopeOf(context, { chatId, itemId }, injected = {}) {
   const deps = createDeps(context, injected)
-  // L5 S1 rerun: an agent passed the group's public_id ("208920") and was told the file is in some other chat. chat_id
-  // reads here the way every other tool reads it — one resolver — so either spelling of the same group is that group.
-  const addressed = chatId ? await requireChat({ chat_id: String(chatId) }, deps) : null
-  const chat = addressed ? await folderChatIdOf(deps, addressed) : null
-  if (itemId) {
-    const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: String(itemId) }, 'app_check')
-    const itemChat = String(item.chat_id)
-    if (chat && chat !== itemChat) {
-      throw new Error(`app_check: file ${groupFileLink(itemId)} is in chat ${itemChat}, not ${chatId}; pass its file alone`)
-    }
-    return { chatId: itemChat, itemId: String(item.id ?? itemId) }
-  }
-  const members = await memberRowsOfMyChat(chat, deps)
-  if (!members.some((row) => String(row.user_id) === context.agentId)) {
-    throw new Error(`app_check: you are not in chat ${chatId}`)
-  }
-  return { chatId: chat }
+  const chat = await folderChatIdOf(deps, await requireChat({ chat_id: String(chatId) }, deps))
+  const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: String(itemId) }, 'html_preview')
+  if (String(item.chat_id) !== chat) throw new Error(`html_preview: file ${groupFileLink(itemId)} is not in chat ${chatId}`)
+  return { chatId: chat, itemId: String(item.id ?? itemId) }
 }
 
 /**
@@ -1154,43 +1140,6 @@ async function readableWidgetOf(deps, widgetId) {
   const widget = { id: origin.widget_id, message_id: message.id, chat_id: message.chat_id,
     app: spec.app, view: spec.view, text: spec.text, data: spec.data ?? {}, created_by: message.sender_user_id }
   return { widget, message }
-}
-
-/** A checked widget resolves its original message through the same registry as references. */
-export async function widgetCheckScopeOf(context, target, injected = {}) {
-  const deps = createDeps(context, injected)
-  const messageId = typeof target === 'object' && target !== null ? await fullMessageId(deps, target.messageId) : undefined
-  const id = typeof target === 'object' && target !== null ? messageId ?? target.widgetId : target
-  const unreadable = () => new Error(`app_check: there is no widget message ${id} you can read`)
-  if (typeof id !== 'string' || !id.length || id.includes('\0')) throw unreadable()
-  // Both public entries resolve through the registry, then share the original agent checks below. A message's widget is
-  // registered under its body's wid (new sends) or its own id (history); widget_origin must name this very message, so a
-  // forged historical wid cannot point the check at another widget.
-  let widgetId = messageId === undefined ? id : undefined
-  const message = messageId === undefined ? null : await messageAs(deps, id)
-  if (message) {
-    for (const candidate of new Set([parseWidgetMessage(message.content)?.wid, id].filter(Boolean))) {
-      const [origin] = await deps.restRpc('widget_origin', { p_widget_id: candidate })
-      if (origin?.origin_message_id === id) { widgetId = candidate; break }
-    }
-  }
-  const found = widgetId ? await readableWidgetOf(deps, widgetId) : null
-  if (found && messageId !== undefined && found.message.id !== id) throw unreadable()
-  if (!found) {
-    // A message the agent reads that only references a widget is explained; a widget identity is never recovered from
-    // its untrusted historical body.wid.
-    const named = messageId === undefined ? await messageAs(deps, id) : message
-    if (named && messageReferenceBlocks(named.content ?? '').blocks.some(block => block.target.kind === 'widget')) {
-      throw new Error('app_check: this message is a widget reference; pass its widget_id')
-    }
-    throw unreadable()
-  }
-  const { widget } = found
-  const height = parseWidgetMessage(found.message.content)?.height
-  return {
-    tabKind: `${widget.app}.${widget.view}`, chatId: String(widget.chat_id),
-    widget: { id: String(widget.id), originMessageId: String(widget.message_id), messageId: String(widget.message_id), senderId: widget.created_by ?? null, text: widget.text, data: widget.data ?? {}, ...(height === undefined ? {} : { height }) },
-  }
 }
 
 /** A history row with the cards its text cites (gugu-widget://), each as this agent may read it: one it may not is left out. */

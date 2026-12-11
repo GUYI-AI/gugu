@@ -572,7 +572,7 @@ async function acquireBrowserPage(
     ?? existing[0];
   const created = !chosen;
   if (!chosen) {
-    if (!request.createIfMissing) throw new Error('This session has no browser tab. Use browser_navigate with a URL first.');
+    if (!request.createIfMissing) throw new Error('This session has no browser tab. Open one with a URL first.');
     view.showPage(url, { ...(request.newTab ? { intent: 'newTab' as const } : {}), reload: false, beside: true, activate: false });
     chosen = tabs().find(({ tab }) => !existing.some((old) => old.tab.tabId === tab.tabId));
   }

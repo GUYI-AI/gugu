@@ -1,4 +1,4 @@
-// app_* 域 —— 会话页 tab 扩展的原子工具(manage / create / pack / install / check);找 App 是 app_search 的事(gugu-app-search-tool.ts);怎么写扩展在 guide 域(gugu-guide-tool.ts)。
+// app_* 域 —— 会话页 tab 扩展的原子工具(manage / create / pack / install);找 App 是 app_search 的事(gugu-app-search-tool.ts);怎么写扩展在 guide 域(gugu-guide-tool.ts)。
 // 与社交域、session 域注册在同一个会话 MCP server 上。单 server 下「域」是架构一等公民(#4191):
 // 本文件只有这个域的定义,注册机制在 sessionpage-tool-registrar.ts。
 //
@@ -15,7 +15,7 @@ import {
   type SessionpageToolDef,
 } from './sessionpage-tool-registrar'
 import { APP_RUNTIME_GLUE_MODULE } from '../../src/session/shared/extensions/app-runtime-protocol'
-import { APP_CHECK_ARGS, APP_CREATE_ARGS, APP_INSTALL_ARGS, APP_PACK_ARGS, APP_MANAGE_ARGS, appCheckTargetError } from '../../src/session/shared/extensions/app-tool-args'
+import { APP_CREATE_ARGS, APP_INSTALL_ARGS, APP_PACK_ARGS, APP_MANAGE_ARGS } from '../../src/session/shared/extensions/app-tool-args'
 import { describeToolFamilies } from './register-gugu-tool.mjs'
 
 export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
@@ -70,32 +70,7 @@ export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
     }),
     action: 'install',
   },
-  {
-    name: 'app_check',
-    // Owner 10-13: the page is kept to go on with (page), it runs where it opens. Owner 10-14: you work it — the one
-    // sentence says so, and nothing else warns.
-    description: 'Run an installed App as a hidden page and work it as yourself: operations and shared-state writes are real. A widget message (message_id or widget_id) opens the original card with its data, sender and manifest size; tab_kind is inferred. Otherwise give tab_kind: file opens a chat file (its link), chat_id its side panel, file_path a session file. Returns loaded, errors with source/line (including separately labelled historical page errors), console, accessibility snapshot, pictures by default, and shown instead of changing the person’s screen or composer. Widget checks report their version, size, locale/theme or rendered:false with reason/text. Steps click/tap, fill, press and wait using roles/names from snapshot. The returned page continues where it stopped; give page with tab_kind and steps. Real operations and vote identity: guide_read apps/ui/widgets.',
-    schema: z.object(APP_CHECK_ARGS).strict().superRefine((args, ctx) => {
-      const message = appCheckTargetError(args)
-      if (message) ctx.addIssue({ code: 'custom', message })
-    }),
-    action: 'check',
-  },
 ]
-
-// F14 (L7-b) 列出来就得能用:app_check 要宿主真能把 App 开成隐藏页(有窗口、接上了那条检查通路)。做不到的宿主
-// 干脆不列它,❌ 列出来再逐次拒 —— agent 看见工具就会去调,拒了还会换着参数重试。这是进程级的一件事实:宿主加载会话页
-// 模块时问一次(main.ts loadEmdashBridge),不随 grant 变,所以工具清单仍不随 grant 变。
-let appCheckAvailable = false
-
-export function setAppCheckAvailable(available: boolean): void {
-  appCheckAvailable = available
-}
-
-/** F40 app_install { data } checks the App on its new data file only where app_check itself is listed. */
-export function isAppCheckAvailable(): boolean {
-  return appCheckAvailable
-}
 
 /** 把 app_* 原子工具注册进已有 MCP server，动作交给宿主的扩展分派器。 */
 export function registerGuguAppTools(
@@ -103,10 +78,10 @@ export function registerGuguAppTools(
   runAppAction: SessionDispatcher | undefined,
   track: GuguMcpRequestTracker,
 ): void {
-  describeToolFamilies(server, { app: 'Apps: find installed and market ones, make, install, check, pack; look after a fork.' })
+  describeToolFamilies(server, { app: 'Apps: find installed and market ones, make, install, pack; look after a fork.' })
   registerSessionpageTools(
     server,
-    APP_TOOL_DEFS.filter((def) => def.action !== 'check' || appCheckAvailable),
+    APP_TOOL_DEFS,
     runAppAction,
     (tool) => `${tool} is unavailable for this grant`,
     track,

@@ -7,11 +7,9 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { REMOTE_WORKSPACE_CHUNK_BYTES } from '@gugu/session-core/session-record/contract'
-import { readTypedIdLenient } from '@gugu/core/shared/typedId.mjs'
 import type { GuguMcpContext } from '../acp-engine-utils'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
-import { appAttachmentOf, appCheckScopeOf, widgetCheckScopeOf, groupDataFileOf, sendAppCardOf } from './gugu-im-server.mjs'
-import { appCheckTargetError } from '../../src/session/shared/extensions/app-tool-args'
+import { appAttachmentOf, groupDataFileOf, sendAppCardOf } from './gugu-im-server.mjs'
 import { APP_TOOL_DEFS } from './gugu-app-tool'
 import { FOLDER_PACKAGE_MAX_BYTES, INSTALLED_NOT_SHOWN_NOTE } from '../../src/session/shared/extensions/host-actions'
 import { typedFileName } from '../../src/session/shared/extensions/app-runtime-protocol'
@@ -66,45 +64,14 @@ async function manageResource(action: Record<string, unknown>, context: GuguMcpC
   return done && 'declined' in done ? { installed: false, removed: false, outcome: done.declined, device_id: target.deviceId } : { ...done, device_id: target.deviceId }
 }
 
-/** #6646 Install the message attachment. F5 Only check files the agent may read in a chat it belongs to. */
+/** #6646 Install the message attachment. */
 async function withMessageAttachment(action: unknown, context: GuguMcpContext): Promise<unknown> {
-  const { action: name, file, chat_id: chatId } = action as {
-    action?: unknown; file?: unknown; chat_id?: unknown
-  }
-  if (name === 'check') {
-    // The tab's chat file, as every tool names a file: its link. What runs the page takes its id.
-    const itemId = file === undefined ? undefined : fileLinkId('app_check', file)
-    const args = action as Parameters<typeof appCheckTargetError>[0]
-    const error = appCheckTargetError(args)
-    if (error) throw new Error(error)
-    const target = args.message_id ?? args.widget_id
-    if (target !== undefined) return widgetCheckAction(action, args, target, context)
-    if (chatId !== undefined || itemId !== undefined) {
-      if (context.kind !== 'social' || context.forkOf !== undefined) {
-        throw new Error('app_check: chat_id and file need a session with a Gugu identity; leave them out to check the tab on its own')
-      }
-      const { file: _file, ...rest } = action as Record<string, unknown>
-      const scope = await appCheckScopeOf(context, { chatId, itemId })
-      return { ...rest, chat_id: scope.chatId, ...(scope.itemId ? { item_id: scope.itemId } : {}) }
-    }
-    return action
-  }
+  const { action: name, file } = action as { action?: unknown; file?: unknown }
   if (name !== 'install' || file === undefined) return action
   if (context.kind !== 'social' || context.forkOf !== undefined) {
     throw new Error('app_install: file needs a session with a Gugu identity; pass source_dir instead')
   }
   return { action: 'install_attachment', ...(await appAttachmentOf(context, file)) }
-}
-
-async function widgetCheckAction(
-  action: unknown, args: Parameters<typeof appCheckTargetError>[0], target: unknown, context: GuguMcpContext,
-) {
-  if (context.kind !== 'social' || context.forkOf !== undefined) throw new Error('app_check: widget messages need a session with a Gugu identity')
-  const id = readTypedIdLenient('msg', target) ?? target
-  const scope = await widgetCheckScopeOf(context, args.message_id !== undefined ? { messageId: id } : { widgetId: id })
-  if (args.tab_kind !== undefined && args.tab_kind !== scope.tabKind) throw new Error(`app_check: this widget uses ${scope.tabKind}, not ${args.tab_kind}`)
-  const { message_id: _message, widget_id: _widget, ...rest } = action as Record<string, unknown>
-  return { ...rest, tab_kind: scope.tabKind, chat_id: scope.chatId, widget: scope.widget }
 }
 
 /**

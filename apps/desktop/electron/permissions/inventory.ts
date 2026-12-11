@@ -16,7 +16,7 @@ export const CORE_TOOL_RISKS: Readonly<Record<string, ToolRisk>> = {
     session_open_in_tab session_set_parent session_stop group_avatar_set group_leave
     group_announcement_delete group_announcement_post group_announcement_update topic_delete`),
   ...entries('send', 'medium', `message_send file_put session_message widget_send session_ask_user`),
-  ...entries('execute', 'high', `app_check app_create app_pack js js_reset session_spawn`),
+  ...entries('execute', 'high', `app_create app_pack js js_reset session_spawn`),
   ...entries('owner', 'high', `message_send_as_owner`),
   ...entries('social', 'high', `contact_friend message_invite topic_invite topic_open group_create group_add_agent group_join_decide`),
   ...entries('permission', 'high', `app_install app_manage group_remove_member group_set_role group_update

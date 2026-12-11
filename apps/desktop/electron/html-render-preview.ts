@@ -13,7 +13,7 @@ import type { CardPreviewRequest, HtmlPreviewRequest, HtmlPreviewResult } from '
  * `html_preview` paints the same document and theme tokens off screen at a sample width. The returned height
  * describes that preview. The message measures its height at the reader's width.
  *
- * The page's own hidden window, as `app_check`'s pictures (extension-look-picture.ts): sandboxed, in an in-memory
+ * The page's own hidden window, as every picture of an App page (app-look-picture.ts): sandboxed, in an in-memory
  * session of its own, no navigation, no popups, no permissions.
  */
 

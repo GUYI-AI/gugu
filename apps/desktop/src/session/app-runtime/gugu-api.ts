@@ -400,7 +400,7 @@ export interface GuguApi {
   getContext(): Promise<Context>;
   /** Theme, language, size, visibility or place changed. */
   onContextChanged(handler: (context: Context) => void): Off;
-  /** Shown on your tab and in `app_check`'s errors. `level: 'hint'`: a note for the author only. */
+  /** Shown on your tab, and to an agent that works it. `level: 'hint'`: a note for the author only. */
   reportError(message: string, options?: { level?: 'error' | 'hint' }): Promise<void>;
 
   /** The tab's title, up to 48 characters; a file's tab shows it on hover. */

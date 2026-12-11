@@ -66,6 +66,7 @@ const RETIRED_TOOLS: Readonly<Record<string, string>> = {
   group_device_restore: 'group_folder_add with device',
   session_list_tabs: 'js: cua.getState() lists the tabs',
   session_close_tab: 'js: (await cua.getTab(link)).close()',
+  app_check: 'open the App with session_open_in_tab, then js: await cua.getState(). A card: html_preview with card',
   widget_get: 'message_history: a card is a message with its App, view and data, and a message that cites cards has them in cards',
   workspace__create: 'file_put with file_path (a file you wrote on this computer; its name is its format)',
 }
@@ -202,7 +203,7 @@ const shortEnum = (property: unknown): string | null => {
 }
 
 /**
- * A row's parameters, required ones first: `app_check(tab_kind, item_id?, chat_id?)`, a short enum written out
+ * A row's parameters, required ones first: `widget_send(chat_id, app, view, text, height?)`, a short enum written out
  * (`mode?: crawl|map`). L5 S1 rerun: two of 29 calls were the then catalog_describe, made only to learn the argument names before catalog_call.
  */
 const callOf = (name: string, schema: Tool['inputSchema']): string => {

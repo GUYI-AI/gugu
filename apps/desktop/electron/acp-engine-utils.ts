@@ -328,10 +328,10 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
       if (current.kind !== 'social' || current.forkOf !== undefined || current.agentId !== context.agentId ||
         current.grantKey !== context.grantKey) throw new Error('App card preview no longer has its session scope')
       // @ts-expect-error -- the shared MCP resolver lives in an untyped ESM module.
-      const { appCheckScopeOf } = await import('./mcp/gugu-im-server.mjs')
+      const { fileScopeOf } = await import('./mcp/gugu-im-server.mjs')
       const bound = { ...current, getAccessToken: () => current.getAccessToken(lifetime) }
       const group = await resolveOwnerGroupOf(bound, chatId)
-      const scope = await appCheckScopeOf(bound, { chatId: group, itemId })
+      const scope = await fileScopeOf(bound, { chatId: group, itemId })
       lifetime.throwIfAborted()
       return scope
     })

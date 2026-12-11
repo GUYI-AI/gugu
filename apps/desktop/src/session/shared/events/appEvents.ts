@@ -92,7 +92,7 @@ export const sessionOpenBrowserInPaneChannel = defineEvent<{
   url: string;
   linkTarget?: GuguLinkTarget;
   intent: 'preview' | 'pinned';
-  /** Browser Use resolves a persisted tab before restoring its page; ordinary open_in_tab still opens a URL. */
+  /** Resolves a persisted tab before restoring its page, for an agent or an App; ordinary open_in_tab still opens a URL. */
   /** `tabId`: the tab the App asked for; absent = the tab the person looked at last. */
   /** `newTab`: a tab of its own for `url`, whatever is open. */
   acquire?: { tabId?: string; createIfMissing: boolean; newTab?: boolean; deadline: number };
@@ -104,12 +104,12 @@ export const sessionOpenBrowserInPaneResultChannel = defineEvent<{
   success: boolean;
   error?: string;
   browserId?: string;
-  /** Browser Use 这一次新开了页签(会话原来一个浏览器页签都没有):宿主据此把它记成这条会话的产出。 */
+  /** 这一次新开了页签(会话原来一个浏览器页签都没有):宿主据此把它记成这条会话的产出。 */
   created?: boolean;
   tabs?: SessionPaneTab[];
 }>('session:open-browser-in-pane-result');
 
-/** Cancel a Browser Use acquisition that timed out or whose caller ended before the pane replied. */
+/** Cancel an acquisition that timed out or whose caller ended before the pane replied. */
 export const sessionCancelBrowserAcquireChannel = defineEvent<{ requestId: string }>('session:cancel-browser-acquire');
 
 /** One read of local native panes, never a public tool or a source of membership. */
