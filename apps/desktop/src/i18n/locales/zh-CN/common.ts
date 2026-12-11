@@ -20,7 +20,6 @@ export default {
   "cloudComputer": {
     "reason": {
       "plan_required": "你的咕咕需要 Plus 及以上套餐。",
-      "credits_exhausted": "积分已用完。",
       "membership_expired": "会员已到期，云端资源已停用。请续费，或将其迁移到你自己的电脑。",
       "timeout": "两分钟内未能建立连接。",
       "network": "无法连接咕咕服务，请检查网络后重试。",

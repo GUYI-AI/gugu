@@ -7,14 +7,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const env = vi.hoisted(() => ({
   connection: 'asleep' as string,
+  cloudHost: true,
+  failure: { reason: 'timeout', code: null as string | null, message: 'x' },
   provisionSession: vi.fn(async () => {}),
   mountProject: vi.fn(async () => {}),
 }));
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({
   remoteHostsStore: {
     connectionState: () => env.connection,
-    device: () => ({ label: '云电脑' }),
-    wakeFailure: () => ({ reason: 'timeout', code: null, message: 'x' }),
+    device: () => ({ label: '云电脑', cloudComputerHost: env.cloudHost }),
+    wakeFailure: () => env.failure,
   },
 }));
 vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => 'cloud' } }));
@@ -34,6 +36,8 @@ let root: Root;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 beforeEach(() => {
   env.connection = 'asleep';
+  env.cloudHost = true;
+  env.failure = { reason: 'timeout', code: null, message: 'x' };
   env.provisionSession.mockClear();
   env.mountProject.mockClear();
   root = createRoot(document.createElement('div'));
@@ -49,6 +53,26 @@ describe('useCloudComputerGate', () => {
     env.connection = 'wake-failed';
     act(() => root.render(createElement(Probe, { kind: 'provision-error' })));
     expect(seen?.failure).toMatchObject({ reason: 'timeout' });
+  });
+
+  it('keeps the typed quota refusal after the cloud directory falls back to offline', () => {
+    env.connection = 'offline';
+    env.failure = { reason: 'refused', code: 'credits_exhausted', message: 'provider-only detail' };
+    act(() => root.render(createElement(Probe, { kind: 'provision-error' })));
+    expect(seen?.failure).toBe(env.failure);
+    env.connection = 'connected';
+    act(() => root.render(createElement(Probe, { kind: 'ready' })));
+    expect(seen).toBeNull();
+  });
+
+  it('does not report an offline wake quota for another kind of failure or a regular machine', () => {
+    env.connection = 'offline';
+    act(() => root.render(createElement(Probe, { kind: 'provision-error' })));
+    expect(seen).toBeNull();
+    env.cloudHost = false;
+    env.failure = { reason: 'refused', code: 'credits_exhausted', message: 'provider-only detail' };
+    act(() => root.render(createElement(Probe, { kind: 'provision-error' })));
+    expect(seen).toBeNull();
   });
 
   it('醒了而准备文件那一下失败过:自己重来一次,只一次', () => {
