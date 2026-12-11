@@ -84,8 +84,12 @@ const ofThisComputer: Record<string, () => Promise<unknown>> = {
 }
 
 it.each(Object.entries(ofThisComputer))('the link is down: %s is still read', async (_name, read) => {
-  const waited = new Promise((resolve) => setTimeout(resolve, 2_000, 'it waits for the link'))
-  expect(await Promise.race([read(), waited])).not.toBe('it waits for the link')
+  // A read that waits for the link is held as paused: that is asked, not how long it took (the first read of a file also loads its module).
+  let stop = (): void => undefined
+  const waits = new Promise((resolve) => {
+    stop = queryClient.getQueryCache().subscribe(({ query }) => { if (query.state.fetchStatus === 'paused') resolve('it waits for the link') })
+  })
+  try { expect(await Promise.race([read(), waits])).not.toBe('it waits for the link') } finally { stop() }
 }, 20_000)
 
 /** `replica({…})` of an account whose own text asks this computer (its main process) and which does not say `networkMode`. */
