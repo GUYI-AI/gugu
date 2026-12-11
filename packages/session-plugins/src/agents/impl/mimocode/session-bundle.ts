@@ -314,6 +314,15 @@ const MIMOCODE_FAMILY_CONFIG_SPEC: OpenCodeFamilyConfigSpec = {
   runHomeSlug: 'mimocode-capability-runs',
 };
 
+function mimocodePermissionConfig(
+  autonomy: SessionCapabilityBundle['autonomy'],
+  surface: SessionMaterializationContext['surface'],
+): Record<string, unknown> {
+  const config = openCodeFamilyModePermissionConfig(MIMOCODE_FAMILY_PERMISSION_SPEC, autonomy, surface);
+  // Start the native plan agent only on the terminal leg; ACP selects its mode over the protocol.
+  return surface === 'tui' && autonomy?.permissionMode === 'plan' ? { ...config, default_agent: 'plan' } : config;
+}
+
 /**
  * MiMo-Code 的物化。
  *
@@ -358,7 +367,7 @@ export function materializeMimocodeSessionBundle(
         parseOpenCodeFamilyConfig(MIMOCODE_FAMILY_CONFIG_SPEC, bundle.env[MIMOCODE_CONFIG_ENV]),
         openCodeFamilyModelConfig(MIMOCODE_FAMILY_MODEL_SPEC, bundle.model),
       ),
-      openCodeFamilyModePermissionConfig(MIMOCODE_FAMILY_PERMISSION_SPEC, bundle.autonomy, ctx.surface),
+      mimocodePermissionConfig(bundle.autonomy, ctx.surface),
     ),
     {
       ...mcpPatch,

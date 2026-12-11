@@ -58,6 +58,7 @@ const EXPECTED: Record<string, Partial<Record<GuguPermissionMode, readonly strin
 const NOT_ON_ARGV: Record<string, { modes: readonly GuguPermissionMode[]; reason: string }> = {
   copilot: { modes: ['read-only'], reason: 'copilot 1.0.124 --help 只有放行的旗标(--allow-*),没有「每次都问」的旗标;不加就是问' },
   opencode: { modes: ['plan', 'edit', 'full-access'], reason: '档位由会话包写进 OPENCODE 配置(default_agent 和 permission 规则);2.x 没有对应的旗标' },
+  mimocode: { modes: ['plan', 'edit', 'full-access'], reason: 'MiMo reads its mode from the generated session configuration; it has no per-tier argv flags' },
   kilocode: { modes: ['edit'], reason: '编辑档就是默认的 code agent,规则在 KILO_CONFIG_CONTENT' },
   kimi: { modes: ['edit'], reason: 'kimi 0.40.1 --help 只有 --yolo/--auto/--plan,没有「每次都问」的旗标' },
   hermes: { modes: ['edit'], reason: 'hermes v0.21.0 --help 只有 --yolo,没有「每次都问」的旗标' },
