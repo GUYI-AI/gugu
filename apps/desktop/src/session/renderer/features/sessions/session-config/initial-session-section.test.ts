@@ -1381,6 +1381,16 @@ describe('useInitialSessionState', () => {
 
   // owner 2026-09-21 真机实遇:在群页把 Codex 改成 Claude,回到「新建任务」又变回 Codex。
   // 换页面 = 重新挂载,而「这一次的选择」是挂载态;点一下就要落盘,❌ 不能等到会话建起来。
+  it('a guided one-off provider does not change the usual configuration even after creation', async () => {
+    remember({ provider: 'claude', model: 'usual-model' });
+    const before = remembered();
+    await renderProbe('project-1', { preferredProvider: 'codex', rememberConfiguration: false });
+    expect(latestState?.provider).toBe('codex');
+    await act(async () => { latestState?.setProvider('claude'); });
+    await latestState?.rememberStartedConfiguration('guided-session');
+    expect(remembered()).toEqual(before);
+  });
+
   it('carries a manual pick across a remount of the composer', async () => {
     await renderProbe('project-1');
     await act(async () => { latestState?.setProvider('codex'); });

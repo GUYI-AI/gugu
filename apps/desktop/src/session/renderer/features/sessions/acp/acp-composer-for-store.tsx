@@ -36,7 +36,7 @@ import type {
 import { observer } from 'mobx-react-lite';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
-import { createPortal, flushSync } from 'react-dom';
+import { createPortal } from 'react-dom';
 import { CodexPreparationStatus } from './codex-preparation-status';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
@@ -215,20 +215,21 @@ export const ComposerForStore = observer(function ComposerForStore({
           hasFailedAttachments: () => attachmentsRef.current.some(att => att.state === 'error'),
           attachedFiles: () => attachmentsRef.current.filter(att => fileUploads.has(att.id)).length,
           status: setSendHold,
-          deliver: async (text, annotations) => {
+          deliver: async (text, annotations, accepted) => {
             const ids = attachmentsRef.current.map(att => att.id);
             const files = await fileUploads.handOver(ids);
-            return deliver(composerTurnText(text, ids, id => files.get(id), translate('composer.inlineImage')), annotations, () => {
-              const editor = editorApiRef.current;
-              if (editor?.getText() === value) editor.clear();
-              if (!editor && store.draftText === value) store.setDraftText('');
-            });
+            return deliver(composerTurnText(text, ids, id => files.get(id), translate('composer.inlineImage')), annotations, accepted);
           },
-          committed: () => flushSync(() => {
+          committed: () => {
+            const editor = editorApiRef.current;
+            if (editor?.getText() === value) editor.clear();
+            if (!editor && store.draftText === value) store.setDraftText('');
+            // Remove the same attachments before the outbox publishes the cleared editor.
+            // Otherwise reconciliation can put the images (and their spacing) back.
             annotationDraft.submitted(annotated);
             setAttachments([]);
             fileUploads.clear();
-          }),
+          },
         });
         // 只在本机发起时选择跟随；等待期间的上翻优先，提交完成不再改阅读位置。
       } finally {

@@ -316,6 +316,8 @@ export type InitialSessionState = {
 };
 
 interface InitialSessionStateOptions {
+  /** Guided one-off tasks must not replace the user's usual configuration. */
+  rememberConfiguration?: boolean;
   preferredProvider?: AgentProviderId;
   draft?: ComposerDraft;
   resetPromptOnProjectChange?: boolean;
@@ -1134,7 +1136,7 @@ function useInitialSessionOrigin(
   // 新会话默认通用。设置里开着「允许以终端（TUI）模式启动 agent」时,框里给「终端 | 通用」由人选(owner 10-30);
   // 编辑一条已存的自动化时,先由那条记录自己的展示播种。两者都只覆盖这一个框(`setSessionView`,❌ 写回任何全局设置)。
   const terminalEnabled = terminalShown(useTerminalEnabled());
-  // #2569 a draft handed over from another box (the sample project's first message) opens with what was picked there.
+  // #2569 a draft handed over from another box (an expert team handoff) opens with what was picked there.
   const handed = draft?.handoff?.picked;
   const [localContextSelection, setLocalContextSelection] = useState<DraftContextSelection>();
   const contextSelection = draft ? draft.contextSelection : localContextSelection;
@@ -1466,6 +1468,7 @@ function initialSessionProviderActions({
   updateMemory,
   updateMemoryAsync,
   editingStoredRecord,
+  rememberConfiguration,
   providerId,
   providerChosenByUser,
   memory,
@@ -1480,6 +1483,7 @@ function initialSessionProviderActions({
   updateMemory: ReturnType<typeof useInitialSessionOrigin>['updateMemory'];
   updateMemoryAsync: ReturnType<typeof useInitialSessionOrigin>['updateMemoryAsync'];
   editingStoredRecord: boolean;
+  rememberConfiguration: boolean;
   providerId: AgentProviderId | null;
   providerChosenByUser: boolean;
   memory: ReturnType<typeof useInitialSessionOrigin>['memory'];
@@ -1494,11 +1498,11 @@ function initialSessionProviderActions({
       setFastModeDraft(false);
       setProviderOverride(next);
       // 点一下就记住 —— ❌ 不等到「发送成功」:用户点完换个页面是常态,而那时还没有会话可记。
-      if (next && !editingStoredRecord) updateMemory({ lastPicked: next });
+      if (next && !editingStoredRecord && rememberConfiguration) updateMemory({ lastPicked: next });
     },
     rememberStartedConfiguration: async (sessionId) => {
       if (sessionId && pickedEffort) rememberPickedEffort(sessionId, pickedEffort);
-      if (!providerId) return;
+      if (!providerId || !rememberConfiguration) return;
       // 真启动过的那一家同样算「用户选的」(除非它是出厂偏好猜出来的),同步进上面那一格,
       // 两份记忆就不会一新一旧地分叉。
       await updateMemoryAsync({
@@ -1765,6 +1769,7 @@ export function useInitialSessionState(
   const { setProvider, rememberStartedConfiguration } = initialSessionProviderActions({
     setFastModeDraft, setProviderOverride, updateMemory, updateMemoryAsync, editingStoredRecord,
     providerId, providerChosenByUser, memory, model, effort, pickedEffort, platformModel, permissionMode,
+    rememberConfiguration: options.rememberConfiguration !== false,
   });
   const { setModel, setPlatformModel, effortOptions, effortOptionsForModel, setEffort } = initialSessionModelActions({
     setFastModeDraft, providerId, setPlatformModelOverrides, writeEffort, setPickedEffortOverride, setModelOverrides,

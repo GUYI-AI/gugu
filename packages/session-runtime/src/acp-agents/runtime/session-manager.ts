@@ -1858,6 +1858,7 @@ export class SessionManager implements InboundRouter {
         ? { sessionModes: provider.capabilities.acp.sessionModes }
         : {}),
       historyRecovery: this.deps.agentHost.resolveAcp(input.providerId)?.behavior.historyRecovery,
+      withheldCommands: this.deps.agentHost.resolveAcp(input.providerId)?.behavior.withheldCommands,
       revert: this.deps.agentHost.resolveAcp(input.providerId)?.behavior.revert,
       ...this.cellTurnFailure(input.providerId),
       // 完全访问档的 request_permission 由 cell 当场作答 —— 判据与 TUI 推 flag 同一条表达式。

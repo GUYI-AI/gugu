@@ -169,7 +169,7 @@ describe('phone first-send host readiness', () => {
     expect(document.querySelector('[data-testid="prompt-editor"]')).toBeNull()
     await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
     await until('the folder menu', () => !!document.querySelector('[data-testid="phone-task-folder"]'))
-    expect(document.querySelector('[data-testid="phone-task-folder"]')!.getAttribute('aria-disabled')).toBe('true')
+    expect(document.querySelector<HTMLButtonElement>('[data-testid="phone-task-folder"]')!.disabled).toBe(true)
     expect(rpc.options).not.toHaveBeenCalled()
   })
 

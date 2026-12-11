@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from 'react'
+import { useRef, useState } from 'react'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { valueOf } from '@/lib/replica'
 import { mountFolder, useAgentCreationMounts } from '@/lib/groups/groupMounts'
@@ -50,8 +50,7 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   const phones = chatId ? [] : rows.filter((row) => isPhoneDevice(row.device))
   const usable = (place: Place) => isPhone(place) ? place.phone.available : available(place.folder)
   const [chosenKey, setChosenKey] = useState<string | null>(null)
-  const button = useRef<HTMLButtonElement | null>(null)
-  const [picker, setPicker] = useState<{ anchor: RefObject<HTMLButtonElement | null>; submit: boolean } | null>(null)
+  const [picker, setPicker] = useState<{ submit: boolean } | null>(null)
   const [browsed, setBrowsed] = useState<FolderPlace | null>(null)
   const pending = useRef<string | null>(null)
   const folders = browsed && !places.some(folder => sameFolder(folder, browsed)) ? [...places, browsed] : places
@@ -73,18 +72,18 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
     label: chosen && placeLabel(chosen, machine, machineLabel),
     placeReady,
     pickerOpen: !!picker,
-    control: { open: !!picker, buttonRef: button, disabled: !offered.length && !onlineComputers.length, onFolder: (anchor: RefObject<HTMLButtonElement | null>) => {
+    control: { open: !!picker, disabled: !offered.length && !onlineComputers.length, onFolder: () => {
       pending.current = null
-      setPicker({ anchor, submit: false })
+      setPicker({ submit: false })
     } },
-    askFolder: () => setPicker(current => current ?? { anchor: button, submit: true }),
+    askFolder: () => setPicker(current => current ?? { submit: true }),
     consumePickedForSend: () => {
       if (!chosen || pending.current !== placeKey(chosen)) return false
       pending.current = null
       return true
     },
     overlay: picker ? <PhoneTaskPlaceMenu offered={offered} chosen={chosen} usable={usable} rowOf={rowOf}
-      computers={onlineComputers} anchor={picker.anchor} onPick={pick} onClose={() => setPicker(null)}
+      computers={rows.filter(row => !isPhoneDevice(row.device))} last={remembered} onPick={pick} onClose={() => setPicker(null)}
       onBrowse={async folder => {
         if (chatId && !places.some(place => sameFolder(place, folder))) await mountFolder({ chatId, ...folder })
         setBrowsed(folder)

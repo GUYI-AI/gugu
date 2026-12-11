@@ -84,6 +84,9 @@ export interface LiveSettingCapability {
    * 一条 `model` 都不报;而 `session/set_config_option {configId:'model'}` 照收,
    * 下一轮送出去的 `model` 就是新值(2026-09-22 mac1 本地记录端点实测,#6182)。
    * ⇒ 没有这一格,「能热切」这件事在咕咕里表达不出来。
+   *
+   * effort 与 permission 写了它,就是说「这一维是这个 id 的那一项」,不管 provider 把它归在哪一类
+   * (`withDeclaredCategories`)。实例:copilot 的 `mode` 是工作方式(agent/plan/autopilot),权限是 `allow_all`。
    */
   configId?: string;
   /**
@@ -97,8 +100,7 @@ export interface LiveSettingCapability {
  * 三维**各自**声明。某一维缺席 = 那一维没人量过 ⇒ 没有活通道(cell 响亮拒;权限维照
  * `applyConfiguredPermissionMode` 的「未声明」规则启动)。
  *
- * ⚠️ 缺席不是省略:按维度分开,是为了让「量过模型那一维」不必顺手替另外两维编一个声明 ——
- * 权限维一旦声明,启动时就会走 mode 阶梯(copilot 报的是 agent/plan/autopilot),那是另一个命题。
+ * ⚠️ 缺席不是省略:按维度分开,是为了让「量过模型那一维」不必顺手替另外两维编一个声明。
  */
 export interface LiveSettingsCapability {
   model?: LiveSettingCapability;
@@ -338,6 +340,11 @@ export interface IAcpBehavior {
    * its last lines).
    */
   explainError?(cause: SerializedError): AcpErrorExplanation | undefined;
+  /**
+   * Commands of this agent that Gugu neither lists nor sends, because they change what the agent may do without asking
+   * and Gugu's permission menu would go on showing the old level. Lower-case names, aliases the agent does not list included.
+   */
+  withheldCommands?: readonly string[];
   /** Provider-owned record/replay contract; the runtime does not infer it from the provider id. */
   historyRecovery?: {
     /** Replayed user messages are canonical evidence of received communication deliveries. */
