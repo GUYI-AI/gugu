@@ -20,7 +20,8 @@
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-voice-recording] [data-slot='composer-input'] {
   min-height: 48px;
   max-height: 48px;
-  padding: 0 var(--gg-phone-draft-inline-end) 0 16px;
+  margin-inline-end: calc(var(--gg-phone-draft-inline-end) - 4px); /* the field ends before its keys, as drawn */
+  padding: 0 4px 0 16px;
   border-block-width: 12px;
   border-color: transparent;
   border-radius: 24px;
@@ -29,6 +30,7 @@
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline][data-phone-chat-actions] [data-slot='composer-input'] {
   min-height: 84px;
   max-height: 156px;
+  margin-inline-end: 0;
   padding-inline: 16px;
   border-bottom-width: 48px;
   border-radius: 20px;
@@ -36,6 +38,7 @@
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded][data-phone-chat-actions] [data-slot='composer-input'] {
   min-height: 0;
   max-height: none;
+  margin-inline-end: 0;
   padding-inline: 16px;
   border-bottom-width: 48px;
   border-radius: 0;
