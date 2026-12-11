@@ -486,13 +486,12 @@ it.each([false, true])('without a folder, sending asks for one; cancel keeps dra
   expect(editor?.textContent).toBe('保留这条草稿')
   expect(fixture.registerProject).not.toHaveBeenCalled()
   await submit()
-  await page.getByTestId('phone-task-browse-folder').click()
   // The folder exists in the host's normal picker but is not registered yet (actual host: folder_not_in_project).
   fixture.create.mockImplementationOnce(async (_device, input: SessionpageSessionCreateRequest) => {
     if (input.projectId !== 'registered-project') throw new Error('folder_not_in_project')
     return created
   })
-  await page.getByRole('button', { name: '使用此目录' }).click()
+  await page.getByRole('button', { name: '使用这个文件夹' }).click()
   await until('a request for the new session', () => fixture.create.mock.calls.length === 1)
   expect(fixture.create).toHaveBeenCalledExactlyOnceWith('attachment-device', expect.objectContaining({
     prompt: '保留这条草稿', projectId: 'registered-project', cwd: '/work/selected',
@@ -536,8 +535,7 @@ it('does not dispatch through a rejected group mount or consume the draft', asyn
   const editor = surface.querySelector<HTMLElement>('[contenteditable]')!
   await page.elementLocator(editor).fill('保留这条草稿')
   await page.elementLocator(surface.querySelector<HTMLElement>('[data-phone-send]')!).click()
-  await page.getByTestId('phone-task-browse-folder').click()
-  await page.getByRole('button', { name: '使用此目录' }).click()
+  await page.getByRole('button', { name: '使用这个文件夹' }).click()
   await expect.element(page.getByTestId('phone-task-folder-card').getByRole('alert')).toBeVisible()
   expect(editor.textContent).toBe('保留这条草稿')
   expect(fixture.create).not.toHaveBeenCalled()
