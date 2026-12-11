@@ -87,17 +87,16 @@ describe('what the host says about the link', () => {
 
 describe('reads that wait for the link', () => {
   it('the OS never says online: one answered request lets them go in the same moment', async () => {
-    const reads = vi.fn(async () => 'v')
+    const reads = vi.fn(async () => { if (link.state() === 'down') throw new Error('no network'); return 'v' })
     const model = rm.replica({ name: 'test-waits-for-link', scope: 'account', read: reads })
     function Probe() { rm.useReplica(model, []); return null }
     window.dispatchEvent(new Event('offline'))
     const harness = createReactHarness()
     await harness.render(createElement(Probe)); await settle()
-    expect(reads).not.toHaveBeenCalled()
+    expect(reads).toHaveBeenCalledTimes(1) // somebody looks: sent once, and not answered
     link.request()('answered')
     expect(link.state()).toBe('up')
-    await settle()
-    expect(reads).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(2))
     harness.cleanup({ keepReads: true })
   })
 

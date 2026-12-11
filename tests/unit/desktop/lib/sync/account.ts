@@ -1,6 +1,7 @@
 import { vi } from 'vitest'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { resetServer, server as socketServer } from '../../../../support/realtimeServer'
+import { link } from '../../../../../apps/desktop/src/lib/connection/link'
 import { createServer, ME, type Sent } from './server'
 
 /**
@@ -48,7 +49,14 @@ function openChat(chatId: string) {
 }
 
 type Answer = { data: unknown; error: null | { message: string } }
+/** Each request tells the link what became of it, as the product's do (authBoundedFetch). */
 async function answer(name: string, args: Record<string, unknown>): Promise<Answer> {
+  const said = link.request()
+  const answered = await answerOf(name, args)
+  said(backend.offline ? 'failed' : 'served')
+  return answered
+}
+async function answerOf(name: string, args: Record<string, unknown>): Promise<Answer> {
   asked.push({ name, ids: (args.p_chat_ids ?? args.p_agent_user_ids) as string[] | undefined ?? (args.p_chat_id ? [args.p_chat_id as string] : null) })
   if (backend.offline) return { data: null, error: { message: 'Failed to fetch' } }
   const { server } = backend

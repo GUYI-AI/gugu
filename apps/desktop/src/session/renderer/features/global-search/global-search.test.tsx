@@ -321,9 +321,12 @@ describe('global search panel', () => {
 
   it('offline, one conversation is not searched either: it says so (no local index)', async () => {
     setNetwork(false)
+    remote.messages.mockRejectedValue(new Error('no network'))
     resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] })
     await render('orchid', false)
-    expect(remote.messages).not.toHaveBeenCalled()
+    // Sent once each, here and for the count elsewhere, and not again by itself.
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    expect(remote.messages.mock.calls.map(([, args]) => args.p_chat_id)).toEqual([GROUP, null])
     expect(host.querySelector('[role="status"][data-testid="awaiting-network"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="global-search-pending"]')).toBeNull()
   })
@@ -393,11 +396,12 @@ describe('global search panel', () => {
     expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining('已经把回滚开关打开了')])
   })
 
-  it('keeps unscoped cloud search paused while offline', async () => {
+  it('offline, an unscoped cloud search is sent once, then waits for the network', async () => {
     setNetwork(false)
+    remote.messages.mockRejectedValue(new Error('no network'))
     await render('orchid', false)
     expect(replicaClient.getQueryCache().find({ queryKey: ['messageSearch', 'me-1', 'orchid', null, null, false, []] })?.state.fetchStatus).toBe('paused')
-    expect(remote.messages).not.toHaveBeenCalled()
+    expect(remote.messages).toHaveBeenCalledTimes(1)
     // Said, ❌ three placeholder rows for as long as the network is away.
     expect(host.querySelector('[role="status"][data-testid="awaiting-network"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="global-search-pending"]')).toBeNull()

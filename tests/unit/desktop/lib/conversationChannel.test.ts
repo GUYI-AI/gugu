@@ -49,18 +49,18 @@ function topicBus() {
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 
-/** `down`: opened while the link is down, so its first read waits for a return or the wave holding its channel. */
+/** `down`: opened while the link is down, so its first read is not answered and the next waits for a return or the wave holding its channel. */
 function rig(opened = { ev: 5, room: ROOM }, since: Ports['eventsSince'] = async () => ({ events: [], truncated: false }), { down = false } = {}) {
   const bus = topicBus(), topic = `chat:${CHAT}`
   const landed: Array<{ from: number; to: number; evs: number[] }> = []
   const wakes = new Set<() => void>()
   const ports = {
-    open: vi.fn(async () => opened),
+    open: vi.fn(async () => { if (down && ports.open.mock.calls.length === 1) throw new Error('offline'); return opened }),
     land: vi.fn(async (span: Parameters<Ports['land']>[0]) => { landed.push({ from: span.from, to: span.to, evs: span.events.map(event => event.ev) }) }),
     eventsSince: vi.fn(since),
     read: vi.fn(), room: vi.fn(), failed: vi.fn(), current: vi.fn(),
   }
-  const link = { state: () => down ? 'down' as const : 'up' as const, onLook: (listener: () => void) => { wakes.add(listener); return () => { wakes.delete(listener) } } }
+  const link = { breaks: () => 0, onLook: (listener: () => void) => { wakes.add(listener); return () => { wakes.delete(listener) } } }
   const { stop, reopen } = attachConversationChannel(CHAT, B, { ...bus, link, clock: createClock(() => !down) }, ports)
   return { bus, ports, landed, stop, reopen, wakes, wake: () => { for (const listener of wakes) listener() },
     join: () => bus.stood(topic), answer: bus.settled, subscribed: () => { bus.stood(topic); bus.settled(topic) },
@@ -68,14 +68,19 @@ function rig(opened = { ev: 5, room: ROOM }, since: Ports['eventsSince'] = async
 }
 
 describe('a conversation\'s channel', () => {
-  it('opened while the link is down: reads once the wave holding its channel is answered, then lands each next event with no read', async () => {
+  it('opened while the link is down: asks once, then reads once the wave holding its channel is answered, and lands each next event with no read', async () => {
     const r = rig(undefined, undefined, { down: true })
     expect(r.bus.topics()).toEqual([`chat:${CHAT}|*`])
     r.emit('message', message(6, 5))
-    expect(r.ports.open).not.toHaveBeenCalled()
-    r.subscribed()
     await settle()
     expect(r.ports.open).toHaveBeenCalledTimes(1)
+    expect(r.ports.failed).toHaveBeenCalledTimes(1)
+    await new Promise(resolve => setTimeout(resolve, 1_100)) // the clock's first step: not while it is down
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+    r.emit('message', message(6, 5))
+    r.subscribed()
+    await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
     // The event that arrived before the read is in it (ev 5 <= 5).
     expect(r.landed).toEqual([])
     r.emit('message', message(6, 6))
@@ -84,7 +89,7 @@ describe('a conversation\'s channel', () => {
     // Events that arrive together land as one span.
     expect(r.landed).toEqual([{ from: 5, to: 7, evs: [6, 7] }])
     expect(r.ports.eventsSince).not.toHaveBeenCalled()
-    expect(r.ports.failed).not.toHaveBeenCalled()
+    expect(r.ports.failed).toHaveBeenCalledTimes(1)
   })
 
   // gugu#4903 A send's rows are one transaction but one event each: landed one by one, the reader drew the first file
@@ -129,6 +134,7 @@ describe('a conversation\'s channel', () => {
   it('fills a gap in the numbers with events_since, then lands them in order', async () => {
     const numbered = [readConversationEvent(CHAT, 'hidden', { ev: 6, seq: 1 }, B), readConversationEvent(CHAT, 'message', message(2, 7), B)]
     const r = rig(undefined, async ev => ({ truncated: false, events: numbered.filter(event => 'ev' in event && event.ev > ev) as never }), { down: true })
+    await settle()
     r.subscribed(); await settle()
     r.emit('message', message(3, 8))
     await settle()
@@ -177,12 +183,13 @@ describe('a conversation\'s channel', () => {
   // The list's two moments, not triggers of its own: a join answer alone reads nothing; the wave holding it does.
   it('reads at the wave holding its channel and at coming back, not at its own join answer', async () => {
     const r = rig(undefined, undefined, { down: true })
+    await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(1) // asked for, not answered
     r.join(); await settle()
-    expect(r.ports.open).not.toHaveBeenCalled()
     r.answer('chat:other'); await settle()
-    expect(r.ports.open).not.toHaveBeenCalled()
-    r.answer(`chat:${CHAT}`); await settle()
     expect(r.ports.open).toHaveBeenCalledTimes(1)
+    r.answer(`chat:${CHAT}`); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
     r.stop()
   })
 
@@ -206,17 +213,18 @@ describe('a conversation\'s channel', () => {
   it('when the app wakes holding no number, opens the conversation without waiting for its channel', async () => {
     const opens = [{ ev: 5, room: ROOM }, { ev: 9, room: ROOM }]
     const r = rig(undefined, async ev => { if (ev === 5) throw new Error('offline'); return { truncated: false, events: [] } }, { down: true })
+    await settle()
     r.ports.open.mockImplementation(async () => opens.shift()!)
-    // Not opened yet: the wake opens it, and the channel standing later reads only what came between.
-    r.wake(); await settle()
-    expect(r.ports.open).toHaveBeenCalledTimes(1)
-    r.subscribed(); await settle()
-    expect(r.ports.open).toHaveBeenCalledTimes(1)
-    expect(r.ports.eventsSince).toHaveBeenLastCalledWith(5)
-    // That read failed while offline and dropped the number: the next wake opens again, with the channel still down.
-    expect(r.ports.failed).toHaveBeenCalledTimes(1)
+    // Its first read was not answered: the wake opens it, and the channel standing later reads only what came between.
     r.wake(); await settle()
     expect(r.ports.open).toHaveBeenCalledTimes(2)
+    r.subscribed(); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
+    expect(r.ports.eventsSince).toHaveBeenLastCalledWith(5)
+    // That read failed while offline and dropped the number: the next wake opens again, with the channel still down.
+    expect(r.ports.failed).toHaveBeenCalledTimes(2)
+    r.wake(); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(3)
     r.emit('message', message(10, 10)); await settle()
     expect(r.landed).toEqual([{ from: 9, to: 10, evs: [10] }])
   })
@@ -264,12 +272,14 @@ describe('a conversation\'s channel', () => {
   })
 
   it('a page read of a conversation still opening waits for its open (the stored ranges it confirms)', async () => {
-    const r = rig(undefined, undefined, { down: true })
+    const r = rig()
+    let answer = () => {}
+    r.ports.open.mockImplementation(() => new Promise(resolve => { answer = () => resolve({ ev: 5, room: ROOM }) }))
     let waited = false
     const page = conversationOpened(B, CHAT).then(() => { waited = true; return heldConversationEv(B, CHAT) })
     await settle()
     expect(waited).toBe(false)
-    r.subscribed()
+    answer()
     expect(await page).toBe(5)
     r.stop()
     await expect(conversationOpened(B, CHAT)).resolves.toBeUndefined()

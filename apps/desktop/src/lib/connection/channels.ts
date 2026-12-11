@@ -82,6 +82,7 @@ export function createChannels(at: {
     void closing.then(() => {
       if (socket !== 'waiting') return
       socket = 'opening'
+      stood = false // of this connection, not the last
       realtime.connect()
       deadline = setTimeout(ended, OPEN_MS)
       if (!realtime.isConnecting() && !realtime.isConnected()) ended() // the library opened none
@@ -93,7 +94,6 @@ export function createChannels(at: {
     socket = 'open'
     clearTimeout(deadline)
     deadline = undefined
-    stood = false
     lastBeat = Date.now()
     for (const topic of topics.values()) { queue.add(topic); awaited.add(topic) }
     link.socketOpened()

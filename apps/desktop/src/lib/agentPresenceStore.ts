@@ -254,8 +254,10 @@ export function subscribeAgentPresence(
   listener: AgentPresenceListener,
 ): () => void {
   const entry = ensureEntry(agentUserId)
+  const first = entry.listeners.size === 0
   entry.listeners.add(listener)
-  want(entry)
+  if (first && link.state() === 'down') { requests.done(retryKey(entry)); want(entry, 0, true) }
+  else want(entry)
   // Synchronous push so the caller doesn't have to special-case the first render.
   queueMicrotask(() => {
     if (entry.listeners.has(listener)) listener(entry.state)
@@ -415,11 +417,11 @@ const batch = new Set<Entry>()
 let gathering: ReturnType<typeof setTimeout> | null = null
 let presenceClient: Promise<typeof import('./supabase')> | null = null
 
-/** A cell is read while somebody looks at it and it is not fresh: with what is asked for in the same task, or `within` this long. */
-function want(entry: Entry, within = 0): void {
+/** A cell is read while somebody looks at it and it is not fresh: with what is asked for in the same task, or `within` this long. `looked`: somebody begins to. */
+function want(entry: Entry, within = 0, looked = false): void {
   if (entry.listeners.size === 0 || entry.reading || entry.readOf === entry.stale || requests.waiting(retryKey(entry))) return
-  // Without a link it waits for the link to be back, and then for what was written.
-  if (link.state() === 'down' || link.writing()) { requests.when(retryKey(entry), () => want(entry)); return }
+  // Without a link it is sent once (@@@asked-for), then waits for the link to be back, and for what was written.
+  if ((link.state() === 'down' && !looked) || link.writing()) { requests.when(retryKey(entry), () => want(entry)); return }
   entry.reading = true
   batch.add(entry)
   if (within > 0) gathering ??= setTimeout(readBatch, within)

@@ -431,6 +431,57 @@ describe('a message that cannot be read', () => {
   })
 })
 
+describe('a network that lets HTTP through and no socket (SPEC scenario 16)', () => {
+  it('half an hour: the list is polled by nobody; each conversation opened is read once and is as it is now, after a request without an answer too', async () => {
+    const { attachChatLine } = await import('../../../../../apps/desktop/src/lib/chatLineChannel')
+    const { openConversation } = await import('../../../../../apps/desktop/src/lib/conversationReads')
+    sockets.reachable = 'refuses'
+    const closing: Array<() => void> = []
+    const open = async (chatId: string) => {
+      let done = false
+      closing.push(attachChatLine({ userId: 'me', chatId, open: () => openConversation('me', chatId).then(opened => { done = true; return opened }), failed: vi.fn(), current: vi.fn(),
+        threadRootId: () => null, setThreadMessages: vi.fn(), noteCommittedMessages: vi.fn(), memberReadSeqsChatRef: { current: null }, setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) }))
+      await vi.waitFor(async () => { await wait(); expect(done).toBe(true) })
+    }
+    const held = async (chatId: string) => {
+      const { readMessagePage } = await import('../../../../../apps/desktop/src/lib/messageIngest')
+      let rows: string[] | null = null
+      void readMessagePage('me', { chatId, limit: 10 }).then(page => { rows = page.rows.map(row => row.id) })
+      await vi.waitFor(async () => { await wait(); expect(rows).not.toBeNull() })
+      return rows
+    }
+    try {
+      await start()
+      await wait(60_000)
+      counts()
+      await wait(30 * 60_000)
+      expect(counts()).toEqual({})
+      backend.server.message('g2', 'ann', false)
+      await open('g2')
+      expect(await held('g2')).toEqual(['m0'])
+      await wait(60_000)
+      expect(counts()).toEqual({ open_chat: 1 })
+
+      // One request gets no answer: without a socket that is a link that is down, and nothing goes by itself to find out.
+      backend.offline = true
+      await open('g1').catch(() => undefined)
+      expect(link.state()).toBe('down')
+      backend.offline = false
+      counts()
+      await wait(30 * 60_000)
+      expect([counts(), link.state()]).toEqual([{}, 'down'])
+      backend.server.message('g1/a', 'ann', false)
+      await open('g1/a')
+      expect(await held('g1/a')).toEqual(['m1'])
+      expect(link.state()).toBe('up')
+      await wait(60_000)
+      const read = counts()
+      expect(read.open_chat).toBe(2) // the one opened, and the one that waited
+      expect(read.my_list).toBe(1) // the return's
+    } finally { for (const close of closing) close() }
+  })
+})
+
 describe('people', () => {
   const name = (id: string) => imSelectors.identitiesById(at!.repository.snapshot())[id]?.display_name
 

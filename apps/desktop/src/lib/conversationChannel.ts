@@ -88,7 +88,7 @@ type ConversationPorts = {
 }
 
 /** The connection this document has, as far as a conversation uses it. */
-export type ConversationConnection = Pick<Channels, 'listen' | 'stands' | 'onSettled'> & { link: Pick<Link, 'state' | 'onLook'>; clock: Clock }
+export type ConversationConnection = Pick<Channels, 'listen' | 'stands' | 'onSettled'> & { link: Pick<Link, 'onLook' | 'breaks'>; clock: Clock }
 
 type Attached = {
   held: () => number | null; isCurrent: () => boolean; opened: Promise<void>
@@ -246,11 +246,14 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   /** Asked for and not yet out: whoever asks for a read now means that one. `anew`: it is to be open_chat. */
   let next: Promise<void> | null = null
   let anew = false
+  /** A read is out, sent at this break of the link: it is what a return would read. */
+  let out: number | null = null
   function read(): Promise<void> {
     const run: Promise<void> = next ?? serial(async () => {
       next = null
       if (anew) { anew = false; pending.clear(); held = null }
-      await catchUp()
+      out = at.link.breaks()
+      await catchUp().finally(() => { out = null })
       at.clock.done(retryKey)
       if (current !== run) return
       current = true
@@ -270,11 +273,11 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   attached.set(key, entry)
   const stops = [
     at.listen(topic, '*', (payload, event) => onEvent(event, payload), (state) => { if (state === 'fell') current = false }),
-    at.link.onLook(() => void read()),
+    at.link.onLook(() => { if (out !== at.link.breaks()) void read() }),
     at.onSettled((topics) => { if (topics.includes(topic) && at.stands(topic) && !current) void read() }),
   ]
-  // A person asked for it: it goes whatever is known of the link, unless there is none.
-  if (at.link.state() !== 'down') void read()
+  // A person asked for it: it goes whatever is known of the link (@@@asked-for).
+  void read()
   return {
     stop: () => {
       stopped = true

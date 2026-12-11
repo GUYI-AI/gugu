@@ -1,4 +1,4 @@
-import { QueryClient, QueryObserver, hashKey, keepPreviousData, onlineManager, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
+import { CancelledError, QueryClient, QueryObserver, hashKey, keepPreviousData, onlineManager, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type QueryOptions, type UseQueryResult } from '@tanstack/react-query'
 import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { observeRendererSession } from './sessionPublication'
 import { link } from './connection/link'
@@ -216,9 +216,33 @@ link.onReadAgain(() => {
   // Those that waited for the link go now: that is their read.
   const waited = new Set(queryClient.getQueryCache().findAll({ fetchStatus: 'paused' }))
   onlineManager.setOnline(true)
-  readToldAgain(undefined, (query) => !waited.has(query)).catch(() => undefined) // each reading says its own failure
+  readToldAgain(undefined, (query) => !waited.has(query) && !readSinceBreak(query)).catch(() => undefined) // each reading says its own failure
 })
 queryClient.mount()
+
+/**
+ * @@@asked-for - what goes by itself waits for a link that is down. What a person asks for (a page opened, a retry, a pull)
+ * is sent once all the same: without a socket nothing else would ever find the backend answering again. Answered, the
+ * link is back; not answered, it waits with the others.
+ */
+function asked<O extends QueryOptions>(options: O): O {
+  if (link.state() !== 'down' || options.networkMode !== 'online') return options
+  const again = options.retry as (failures: number, error: Error) => boolean
+  const delay = (options.retryDelay ?? ((failures: number) => Math.min(1_000 * 2 ** failures, 30_000))) as (failures: number, error: Error) => number
+  return { ...options, networkMode: 'offlineFirst',
+    retry: (failures: number, error: Error) => link.state() === 'down' || again(failures, error),
+    retryDelay: (failures: number, error: Error) => link.state() === 'down' ? 0 : delay(failures, error) }
+}
+function ask(query: Query | undefined): void {
+  if (!query || link.state() !== 'down' || query.state.fetchStatus !== 'paused') return
+  void query.cancel({ silent: true }) // whoever waits for it gets the new one's answer
+  query.fetch(asked(query.options)).catch(() => undefined)
+}
+
+/** At which break of the link each entry's last read began: one sent since the last is not read again for the return it proved. */
+const begun = new WeakMap<Query, number>()
+const readSinceBreak = (query: Query): boolean => begun.get(query) === link.breaks() && (query.state.fetchStatus !== 'idle' || query.state.status === 'success')
+
 /**
  * The failure of a read that has no value, kept while it is read again: react-query empties `error` when the next read
  * starts, turning it back into unknown — a surface remounting on unknown would loop. An answer (or a reset) clears it.
@@ -260,6 +284,9 @@ type ReplicaCacheEvent = { query: Query } & (
 queryClient.getQueryCache().subscribe((event: ReplicaCacheEvent) => {
   if (event.type === 'updated' && event.action.type === 'error' && event.query.state.data === undefined) lastFailure.set(event.query.queryHash, event.action.error)
   if ((event.type === 'updated' && event.action.type === 'success') || event.type === 'removed') lastFailure.delete(event.query.queryHash)
+  if (event.type === 'updated' && (event.action.type === 'fetch' || event.action.type === 'continue')) begun.set(event.query, link.breaks())
+  // Somebody begins to look at it; its own read is begun right after.
+  if (event.type === 'observerAdded' && event.query.getObserversCount() === 1) queueMicrotask(() => ask(event.query))
   if (event.type === 'updated') followReadAgain(event.query, event.action.type)
   if (event.type === 'removed') { readAgainAfter.get(event.query.queryHash)?.settle(); readAgainAfter.delete(event.query.queryHash) }
   const name = String(event.query.queryKey[0])
@@ -641,8 +668,8 @@ async function refreshWhere(definition: Definition<unknown[], unknown>, filters:
   // refreshes in one moment are that one read. A later read is cancelled and read again.
   const firstReads = queryClient.getQueryCache().findAll(filters)
     .filter((query) => query.state.fetchStatus !== 'idle' && query.state.data === undefined)
-  // One waiting out a retry after a failure has no attempt on its way: read now (its awaiters get the new read's answer).
-  const backingOff = definition.refreshJoinsRead ? [] : firstReads.filter((query) => query.state.fetchFailureCount > 0)
+  // One waiting out a retry, or for the link, has no attempt on its way: read now (its awaiters get the new read's answer).
+  const backingOff = definition.refreshJoinsRead ? [] : firstReads.filter((query) => query.state.fetchFailureCount > 0 || query.state.fetchStatus === 'paused')
   const marked = firstReads.filter((query) => !backingOff.includes(query)).map(markReadAgain)
   const restarted = backingOff.map((query) => {
     void query.cancel({ silent: true })
@@ -652,13 +679,20 @@ async function refreshWhere(definition: Definition<unknown[], unknown>, filters:
   await Promise.all([...restarted, ...marked])
 }
 
+/** The same, asked for by a person or by what one did (@@@asked-for). */
+function refreshAsked(...[definition, filters]: Parameters<typeof refreshWhere>): Promise<void> {
+  const done = refreshWhere(definition, filters)
+  for (const query of queryClient.getQueryCache().findAll({ ...filters, type: 'active' })) ask(query)
+  return done
+}
+
 /** One function per entry: a reading's `retry` keeps its identity across renders (a memoised child is not redrawn for it). */
 const retries = new Map<string, Retry>()
 function retryOfKey(key: QueryKey): Retry {
   const hash = hashKey(key)
   let retry = retries.get(hash)
   if (!retry) {
-    retry = () => refreshWhere(definitions.get(String(key[0]))!, { queryKey: key, exact: true })
+    retry = () => refreshAsked(definitions.get(String(key[0]))!, { queryKey: key, exact: true })
     retries.set(hash, retry)
   }
   return retry
@@ -704,11 +738,10 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
     queryKey: key,
     staleTime: definition.fresh ?? 0,
     gcTime: keepOf(key),
-    retry: typeof definition.retry === 'function' ? retryPolicyOf(definition.retry, key) : definition.retry ?? false,
+    retry: mayTryAgain(definition, key),
     ...(definition.retryDelay ? { retryDelay: definition.retryDelay } : {}),
     ...(definition.refreshEvery ? { refetchInterval: refetchIntervalOf(definition.refreshEvery, key) } : {}),
-    networkMode: typeof definition.networkMode === 'function' ? definition.networkMode(...(key.slice(2) as Later<A>))
-      : definition.networkMode ?? (definition.scope === DEVICE ? 'always' : 'online'),
+    networkMode: networkModeOf(definition, key),
     structuralSharing: read,
   })
   const key = (...args: A): QueryKey | null => {
@@ -747,7 +780,16 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
       return k ? queryClient.prefetchQuery(options(k)) : Promise.resolve()
     },
     // Async throughout: no signed-in account is a rejected read (a caller's `.catch` hears it), ❌ a throw before the promise.
-    fetch: async (...args) => queryClient.fetchQuery(options(requireKey(args))) as Promise<V>,
+    fetch: async (...args) => {
+      const k = requireKey(args), entry = () => queryClient.getQueryCache().get(hashKey(k))
+      ask(entry())
+      for (;;) {
+        try { return await queryClient.fetchQuery(asked(options(k))) as V } catch (error) {
+          // Begun anew meanwhile (a refresh, somebody who looks at it): its answer is this one's.
+          if (!(error instanceof CancelledError) || !error.silent || (entry()?.state.fetchStatus ?? 'idle') === 'idle') throw error
+        }
+      }
+    },
     set: (args, value) => { putValue(requireKey(args), value) },
     at: (...args) => {
       // Bound now: a write that answers after the account changed lands in the account that asked, ❌ in the next one.
@@ -789,7 +831,7 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
     },
     refresh: async (...args) => {
       const owner = ownerOf(definition.scope)
-      if (owner) await refreshWhere(definition as Definition<unknown[], unknown>, matching(definition as Definition<unknown[], unknown>, owner, args))
+      if (owner) await refreshAsked(definition as Definition<unknown[], unknown>, matching(definition as Definition<unknown[], unknown>, owner, args))
     },
     reread: async (...args) => {
       const k = requireKey(args)
@@ -831,8 +873,16 @@ function refetchIntervalOf<A extends unknown[], V>(every: number | ((value: V | 
   return typeof every === 'number' ? every
     : (query: { state: { data: unknown; error: Error | null } }) => every(query.state.data as V | undefined, query.state.error, ...(key.slice(2) as A))
 }
-function retryPolicyOf<A extends unknown[]>(retry: (failures: number, error: Error, ...args: A) => boolean, key: QueryKey) {
-  return (failures: number, error: Error) => retry(failures, error, ...(key.slice(2) as A))
+const networkModeOf = <A extends unknown[], V>({ networkMode, scope }: Definition<A, V>, key: QueryKey): 'online' | 'always' =>
+  typeof networkMode === 'function' ? networkMode(...(key.slice(2) as Later<A>)) : networkMode ?? (scope === DEVICE ? 'always' : 'online')
+
+/** The read that finds the link down is no failure of what it read, where it shows: it waits for the link with the others (@@@asked-for). */
+function mayTryAgain<A extends unknown[], V>(definition: Definition<A, V>, key: QueryKey) {
+  const { retry = false } = definition
+  const policy = typeof retry === 'function' ? (failures: number, error: Error) => retry(failures, error, ...(key.slice(2) as Later<A>)) : retry
+  if (networkModeOf(definition, key) === 'always') return policy
+  return (failures: number, error: Error) => (link.state() === 'down' && !!queryClient.getQueryCache().get(hashKey(key))?.isActive())
+    || (typeof policy === 'function' ? policy(failures, error) : policy === true || failures < Number(policy))
 }
 
 function readingOfState(state: { data: unknown; error: Error | null } | undefined, stale: boolean, key: QueryKey, previous = false): Reading<never> {

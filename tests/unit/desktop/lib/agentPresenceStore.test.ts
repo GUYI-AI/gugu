@@ -167,13 +167,19 @@ describe('read only while looked at and not fresh', () => {
     away(); stop()
   })
 
-  it('looked at without a link: read once it is back', async () => {
+  it('looked at without a link: sent once each time somebody begins to look, not by itself, and read once it is back', async () => {
     link.os(false)
-    const away = look(['waiting']); await pass(60_000)
-    expect(asked()).toEqual([])
-    link.os(true); await pass(0)
+    rpc.mockReset().mockResolvedValue({ data: null, error: { message: 'Failed to fetch' } })
+    const away = look(['waiting']), too = look(['waiting']); await pass(60_000)
     expect(asked()).toEqual([['waiting']])
-    away()
+    away(); too()
+    const back = look(['waiting']); await pass(60_000)
+    expect(asked()).toEqual([['waiting'], ['waiting']])
+    rpc.mockReset().mockImplementation(async (_name: string, { p_agent_user_ids }: { p_agent_user_ids: string[] }) =>
+      response(Object.fromEntries(p_agent_user_ids.map(id => [id, snapshot(id)]))))
+    link.os(true); await pass(10)
+    expect(asked()).toEqual([['waiting']])
+    back()
   })
 
   // An agent I could not see becomes visible when it takes a seat in a group of mine (gugu-dev#181).

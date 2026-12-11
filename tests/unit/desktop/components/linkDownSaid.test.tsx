@@ -30,16 +30,20 @@ async function searchBob() {
 }
 
 it('down: said once by my name, and the place of the results says what it waits for; up: both go and it is read', async () => {
-  const search = vi.spyOn(contactsService, 'searchUsers').mockResolvedValue([contact({ id: 'bob', display_name: 'Bob' })])
+  const search = vi.spyOn(contactsService, 'searchUsers').mockImplementation(async () => {
+    if (link.state() === 'down') throw new Error('egress connect: backend.test')
+    return [contact({ id: 'bob', display_name: 'Bob' })]
+  })
   await network('offline')
   await searchBob()
   await waitForCondition(() => at('awaiting-network') !== null, 'the place should say it waits for the network')
   expect(at('link-down')).not.toBeNull()
   expect(harness.container.querySelector('[data-testid="friend-search-empty"]')).toBeNull()
-  expect(search).not.toHaveBeenCalled()
+  expect(search).toHaveBeenCalledTimes(1) // asked for, so sent; its failure is the network's, and not shown
+  expect(harness.container.textContent).not.toContain('egress')
   await network('online')
   await waitForCondition(() => harness.container.querySelector('[data-testid="friend-search-add"]') !== null, 'the results should be read')
-  expect(search).toHaveBeenCalledTimes(1)
+  expect(search).toHaveBeenCalledTimes(2)
   expect([at('link-down'), at('awaiting-network')]).toEqual([null, null])
 })
 
