@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
+import { markdownPlainText } from '../../../../apps/desktop/src/lib/markdownPlainText'
 import { chatPreviewText } from '../../../../apps/desktop/src/lib/systemNoticeText'
 
 // The chat list's last-message line is made in the viewer's language when it is drawn: files sent at once are stored as
@@ -45,4 +46,44 @@ it('formats the latest call in place of the last message, using its own marker',
   setLocalePreference('en-US')
   expect(chatPreviewText(file, call)).toBe('note.webp')
   expect(chatPreviewText(file, { ...call, is_sticker: true })).toBe('Image')
+})
+
+it.each(['html-render', 'mermaid', 'svg'])('keeps a localized marker for %s without showing source', (kind) => {
+  const content = ['~~~' + kind, 'private source', '~~~'].join('\n')
+  const read = (text: string) => chatPreviewText({ last_message_preview: text, last_message_notice: null })
+  setLocalePreference('zh-CN')
+  expect(read(content)).toBe('[图表]')
+  expect(read('字\n' + content)).toBe('字 [图表]')
+  setLocalePreference('en-US')
+  expect(read(content)).toBe('[Chart]')
+  expect(read('text\n' + content)).toBe('text [Chart]')
+  expect(chatPreviewText({ last_message_preview: 'unrelated', last_message_notice: null }, {
+    chat_id: 'chat', message_id: 'call', seq: 1, created_at: '2026-12-01T00:00:00Z', preview: content,
+  })).toBe('[Chart]')
+})
+
+describe('chat row gugu-link previews', () => {
+  const chat = 'gugu-chat://99999999-9999-4999-8999-999999999999'
+  const modelName = () => 'Research _Team_'
+  it('shows cached names as literal draft text and preserves code', () => {
+    expect(markdownPlainText('**see** <' + chat + '> `' + chat + '`', { resolveLink: modelName })).toBe('see Research _Team_ `' + chat + '`')
+  })
+  it('shows both the cached link name and the chart marker in the last-message and call previews', () => {
+    setLocalePreference('en-US')
+    const body = 'see [link](' + chat + ')\n~~~mermaid\nprivate source\n~~~'
+    const call = { chat_id: 'chat', message_id: 'call', seq: 1, created_at: '2026-12-01T00:00:00Z', preview: body }
+    expect(chatPreviewText({ last_message_preview: body }, null, modelName)).toBe('see Research _Team_ [Chart]')
+    expect(chatPreviewText({ last_message_preview: 'unrelated' }, call, modelName)).toBe('see Research _Team_ [Chart]')
+  })
+  it.each(['gug…', 'gugu-file://99999999-9999-4999-8999-99999…', chat])('keeps only the label of a cut Markdown link (%s)', (href) => {
+    const resolveLink = vi.fn(modelName)
+    expect(chatPreviewText({ last_message_preview: '[说明.md](' + href }, null, resolveLink)).toBe('说明.md')
+    expect(resolveLink).not.toHaveBeenCalled()
+  })
+  it('does not look up ordinary previews at all', () => {
+    const resolveLink = vi.fn(modelName)
+    expect(markdownPlainText('**draft**', { resolveLink })).toBe('draft')
+    expect(chatPreviewText({ last_message_preview: 'ordinary last message' }, null, resolveLink)).toBe('ordinary last message')
+    expect(resolveLink).not.toHaveBeenCalled()
+  })
 })

@@ -1,6 +1,6 @@
-import { REACTIONS } from '@gugu/core/shared/ui/reactionCatalog'
+import { findComposerFluentEmoji } from './composerFluentEmojiCatalog'
 export const RECENT_LIMIT = 24
-const emojiKeys = new Set(REACTIONS.map(({ emoji }) => `emoji:${emoji}`))
+const emojiKeys = new Set(findComposerFluentEmoji('').map(({ emoji }) => `emoji:${emoji}`))
 
 export interface ExpressionPreferences {
   readonly recent: readonly string[]

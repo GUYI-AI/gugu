@@ -146,6 +146,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
           ...(selection !== undefined && at && !acts.phone ? { onCommentSelection: usable(() => openCommentLine({ kind: 'session', sessionId: current.sessionId }, at,
             root.closest<HTMLElement>('[data-chat-scroll]') ?? root, {
               kind: 'message', messageId: itemId, authorId: null, text: selection,
+              ...(source?.kind === 'session' ? { source } : {}),
               authorName: target.sender?.() ?? latest.current.translate(message.role === 'user' ? 'globalSearch.you' : 'globalSearch.agent'),
             })) } : {}),
           ...linkActions(anchor, usable),

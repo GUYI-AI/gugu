@@ -77,10 +77,11 @@ export const isCompact = ({ message }: Pick<PendingRow, 'message'>): boolean => 
 /** What the life reducer reads of a session's rows: their states, and which waiting rows may go in mid-reply. A person's
  * message (queue) and a personal DM wait for the agent unless inserted; other deliveries go in where the harness takes them. */
 export function pendingView(rows: readonly PendingRow[]): PendingView {
-  const queued = rows.filter(row => row.state === 'queued')
+  const queued = rows.filter(row => row.state === 'queued'), dispatching = rows.filter(row => row.state === 'dispatching')
   return {
     queued: queued.map(row => row.seq),
-    dispatching: rows.filter(row => row.state === 'dispatching').map(row => row.seq),
+    dispatching: dispatching.map(row => row.seq),
+    dispatchingInserts: dispatching.filter(row => discardable(row) && isInserted(row)).map(row => row.seq),
     inserted: queued.filter(isInserted).map(row => row.seq),
     betweenTurns: queued.filter(isCompact).map(row => row.seq),
     eager: queued.filter(row => !row.message.delivery?.queue && !isHumanDmDelivery(row.message.text)).map(row => row.seq),

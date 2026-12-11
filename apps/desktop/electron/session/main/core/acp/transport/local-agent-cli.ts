@@ -11,9 +11,12 @@ import { LocalExecutionContext } from '@main/core/execution-context/local-execut
  * 入参与终端腿(`local-session.ts`)逐项相同。❌ 别在别处另拼一份 `resolveAgentExecutable`
  * 的入参,也❌ 别让 worker 自己探:worker 读不到 selection,只会拿到 PATH 上赢的那份。
  */
-export async function resolveLocalAgentCli(providerId: string): Promise<string> {
+export async function resolveLocalAgentCli(providerId: string, launch = false): Promise<string> {
   const executionContext = new LocalExecutionContext();
   try {
+    if (providerId === 'codex' && (launch || !localDependencyManager.getHostDependency('codex'))) {
+      await localDependencyManager.probe('codex', { waitForInstallations: true });
+    }
     return await resolveAgentExecutable({
       providerId,
       binaryName: getPlugin(providerId).capabilities.hostDependency.binaryNames[0] ?? providerId,

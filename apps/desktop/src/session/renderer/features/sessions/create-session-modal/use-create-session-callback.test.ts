@@ -388,6 +388,21 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     }
   });
 
+  it('keeps the first sentence and retries an installation refusal without editing it', async () => {
+    const detail = 'Failed to install codex on this machine: could not connect';
+    mocks.createSession.mockRejectedValueOnce(new SessionCreationFailedError('harness-unavailable', {
+      kind: 'harness-unavailable', reason: 'install-failed', providerId: 'codex', harnessName: 'Codex', detail,
+    }));
+    await act(async () => latest!.handleCreateSession());
+    expect(latest!.deliveryError).toMatchObject({ kind: 'harness-unavailable', reason: 'install-failed', detail });
+    expect(initialSession.prompt).toBe('make one task');
+    await act(async () => latest!.handleCreateSession());
+    const firstTurn = (index: number) => mocks.createSession.mock.calls[index]?.[0].sessionConfig.initialSession.origin.firstUtterance;
+    expect(mocks.createSession).toHaveBeenCalledTimes(2);
+    expect(firstTurn(1)).toBe(firstTurn(0));
+    expect(latest!.deliveryError).toBeNull();
+  });
+
   it('keeps a typed missing-engine failure with its target for the shared composer notice', async () => {
     mocks.createSession.mockRejectedValue(new SessionCreationFailedError('harness-unavailable', { kind: 'harness-unavailable', reason: 'missing', providerId: 'codex', harnessName: 'Codex', detail: 'missing executable' }));
     await act(async () => latest!.handleCreateSession());

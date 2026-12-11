@@ -101,6 +101,7 @@ export function sessionMetadata(row: SessionRow): Omit<SessionSnapshot, 'model' 
     detail: parseAgentStatusDetail(row.agentStatusDetail, status),
     pinned: row.isPinned === 1,
     last_active_at: row.lastInteractedAt ?? null,
+    created_at: row.createdAt,
   };
 }
 

@@ -14,7 +14,7 @@ export function bindingDispatchHandlers({ thePage, setPanel, watchSchedules }: B
       return await appUnreadBinding(caller.extensionId, args);
     },
     async bindingsList(caller: BridgeCaller, args: Record<string, unknown>) {
-      // The person's grant (#1927): an agent working the page (app_check) is not that account, and reads nothing of it.
+      // The person's grant (#1927): an agent working the page is not that account, and reads nothing of it.
       if (thePage(caller).operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works reads none of it'), { code: 'denied' });
       const { appBindingList } = await import('./app-unread-bindings');
       return await appBindingList(caller.extensionId, args);
@@ -40,7 +40,7 @@ export function bindingDispatchHandlers({ thePage, setPanel, watchSchedules }: B
       });
     },
     async bindingsSchedules(caller: BridgeCaller, args: Record<string, unknown>) {
-      // #1928 The person's own agent, by the person's grant: an agent working the page (app_check) reaches none of it.
+      // #1928 The person's own agent, by the person's grant: an agent working the page reaches none of it.
       if (thePage(caller).operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works reaches none of its agent\'s schedules'), { code: 'denied' });
       const { appBoundSchedules } = await import('./app-bound-schedules');
       return await appBoundSchedules(caller.extensionId, args);

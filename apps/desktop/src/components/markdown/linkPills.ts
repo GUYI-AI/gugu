@@ -1,4 +1,4 @@
-import { parseGuguLink, parseShortRef } from '@gugu/core/shared/ui/guguLink'
+import { linkPillTarget } from '@gugu/core/shared/ui/guguLink'
 import type { Element, Root } from 'hast'
 import { FILE_PILL_CLASS } from './filePills'
 
@@ -9,13 +9,7 @@ import { FILE_PILL_CLASS } from './filePills'
  */
 export const LINK_PILL_CLASS = 'gg-link-pill'
 
-/** What a pill is drawn for. A session is named by its id or a prefix of it (`session:<id>`), a `msg:` prefix in its message's chat. */
-export function linkPillTarget(href: string) {
-  const short = parseShortRef(href)
-  if (short) return short.kind === 'session' ? { kind: 'session' as const, sessionId: short.id } : { kind: 'msg' as const, prefix: short.id }
-  const target = parseGuguLink(href)
-  return target?.kind === 'file' || target?.kind === 'chat' || target?.kind === 'session' ? target : null
-}
+export { linkPillTarget }
 
 export function rehypeLinkPills() {
   return (tree: Root) => mark(tree)

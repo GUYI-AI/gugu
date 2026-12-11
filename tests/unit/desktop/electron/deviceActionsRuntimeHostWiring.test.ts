@@ -16,7 +16,6 @@ function setup() {
     createDeviceActionsRuntime,
     nativeComponentsDir: vi.fn(),
     createLogger: vi.fn(),
-    createScreenCapture: vi.fn(),
     process: { platform: 'linux' },
   }
   const compilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }

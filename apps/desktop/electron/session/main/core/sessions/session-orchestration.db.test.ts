@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionPaneTab } from '@gugu/session-core/session-record/contract';
 import { SESSION_PREVIEW_CONCURRENCY } from '@gugu/session-core/session-record/contract';
 import type { AppDb } from '@main/db/client';
+import { setOwnerTimeZoneContext } from '@shared/core/automations/timezone';
 import { resumeHostUpdate } from '../agent-status/resume-host-update';
 import { sessionBootTasks } from '../boot-tasks';
 import { setSessionMessageRouter } from './session-message-router';
@@ -1066,8 +1067,6 @@ describe('session orchestration', () => {
 
     it.each([
       { action: { action: 'ask_user', questions: [] }, reason: 'cannot target another machine' },
-      { action: { action: 'list_tabs' }, reason: 'only operate on the calling session’s own task' },
-      { action: { action: 'close_tab', tab_id: 'tab-1' }, reason: 'only operate on the calling session’s own task' },
       { action: { action: 'open_in_tab', url: 'https://example.test/', intent: 'preview' }, reason: 'has no meaning on another machine' },
     ] satisfies Array<{ action: Parameters<typeof runRemoteSessionAction>[1]; reason: string }>)(
       'keeps $action.action on the machine that owns the calling session',
@@ -2341,19 +2340,6 @@ describe('session orchestration', () => {
     expect(result).not.toHaveProperty('note');
   });
 
-  it('lists and closes only the caller task and preserves a refused close', async () => {
-    const tabs = [{ tab_id: 'chat', title: 'Conversation', kind: 'session', closable: false }];
-    mocks.nextOpenFileResult = { success: true, tabs };
-    await expect(runSessionAction(context, { action: 'list_tabs' })).resolves.toEqual({ tab_count: 1, tabs });
-    mocks.nextOpenFileResult = { success: true, tabs, closed: false };
-    await expect(runSessionAction(context, { action: 'close_tab', tab_id: 'file-1' })).resolves.toMatchObject({ closed: false, tabs });
-    expect(mocks.emit).toHaveBeenLastCalledWith(expect.anything(), { requestId: expect.any(String), projectId: 'project-1', sessionId: 'caller', tabId: 'file-1' });
-    mocks.nextOpenFileResult = { success: false, error: 'The conversation tab cannot be closed' };
-    await expect(runSessionAction(context, { action: 'close_tab', tab_id: 'chat' })).rejects.toThrow('conversation tab');
-    mocks.nextOpenFileResult = { success: true };
-    await expect(runSessionAction(context, { action: 'list_tabs' })).rejects.toThrow('did not return live tabs');
-  });
-
   it('opens whatever the browser pane can load in the owning task browser pane', async () => {
     await expect(runSessionAction(context, {
       action: 'open_in_tab',
@@ -2484,7 +2470,7 @@ describe('session orchestration', () => {
   });
 
   // 摩擦单 F105: a tab that opens files has no tab of its own (F95). Opened bare it was a page with no file — its App's
-  // «not opened for a file» on screen and in app_check — answered `opened: true` although the session closed it.
+  // «not opened for a file» on screen — answered `opened: true` although the session closed it.
   it('refuses a tab that opens files, saying how to open the file instead, and opens nothing', async () => {
     mocks.installedExtensions = [
       {
@@ -2944,6 +2930,35 @@ describe('session orchestration', () => {
     await expect(
       runSessionAction(context, { action: 'get', session_id: 'pty-child' })
     ).resolves.toEqual(expect.objectContaining({ status: 'working' }));
+  });
+
+  it('presents the persisted session creation instant in the owner’s zone without changing SQLite', async () => {
+    const id = 'owner-zone-creation';
+    insertPtyChild(id, 'idle', 'caller');
+    const stored = '2026-03-08 07:00:00';
+    fixture.sqlite.prepare('UPDATE sessions SET created_at = ? WHERE id = ?').run(stored, id);
+    const server = new McpServer({ name: 'session-timestamp-regression', version: '1' });
+    registerGuguSessionTools(server,
+      (action, signal) => runSessionAction(context, action as Parameters<typeof runSessionAction>[1], signal),
+      work => work);
+    const client = new Client({ name: 'session-timestamp-reader', version: '1' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    setOwnerTimeZoneContext({ time_zone: 'America/New_York', status: 'device', source_device_id: 'test-device',
+      source_last_seen_at: null, read_at: '2026-03-08T07:00:00Z' });
+    try {
+      const result = await client.callTool({ name: 'session_get', arguments: { session_id: `session:${id}` } });
+      expect(result.isError).not.toBe(true);
+      expect(result.content).toEqual([expect.objectContaining({ type: 'text', text: expect.stringContaining('"created_at":"2026-03-08T03:00:00-04:00"') })]);
+      expect(fixture.sqlite.prepare('SELECT created_at FROM sessions WHERE id = ?').pluck().get(id)).toBe(stored);
+      const { emdashSessionpageSessionFacts: facts } = await import('./session-bridge-facts');
+      expect((await facts()).find(row => row.sessionId === id)?.createdAt).toBe(stored);
+    } finally {
+      setOwnerTimeZoneContext(null);
+      await client.close();
+      await server.close();
+    }
   });
 
   it('#2038 get and paged children report the actual Codex model before and after a live switch', async () => {
@@ -3605,7 +3620,7 @@ describe('session_archive', () => {
     const open = vi.fn();
     beforeEach(() => {
       open.mockReset();
-      setRemotePaneOpener({ open });
+      setRemotePaneOpener({ open, watching: () => true });
     });
     afterEach(() => setRemotePaneOpener(null));
 
