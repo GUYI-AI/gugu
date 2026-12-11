@@ -7,6 +7,8 @@ import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral'
 import { prependMentions } from '@gugu/core/shared/prependMentions'
 import { readSendReceipt } from './message-delivery-blocks.mjs'
+import { getLocalTimeZone } from '../../src/session/shared/core/automations/timezone'
+import { withMcpSessionTimestamps, withMcpTimestamps } from '../../preinstalled-apps/workspace/tool-timestamp.mjs'
 
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 import { createHash, randomUUID } from 'node:crypto'
@@ -461,9 +463,10 @@ async function restPatch(context, path, body, profile = 'chat', fetchImpl = egre
   if (!res.ok) throw new Error(`PATCH ${path} → ${res.status} ${await res.text()}`)
   return returning ? res.json() : undefined
 }
-export async function restRpc(context, name, body, profile = 'chat', fetchImpl = egress.fetch) {
-  const accessToken = await context.getAccessToken()
+export async function restRpc(context, name, body, profile = 'chat', fetchImpl = egress.fetch, signal) {
+  const accessToken = await context.getAccessToken(signal)
   const res = await cloudRequest(fetchImpl, `${context.supabaseUrl}/rest/v1/rpc/${name}`, {
+    signal,
     method: 'POST',
     headers: restHeaders(context, accessToken, profile),
     body: JSON.stringify(body || {}),
@@ -886,7 +889,7 @@ async function currentAuthUserId(deps) {
 // ── 群文件(#6492)── agent 碰群文件夹,只经 chat.workspace_*_as:按 **agent 自己**是不是来源群/私聊的成员判,
 // created_by 写 agent。❌ 以主人的 JWT 直读直写 workspace_items —— 那是主人的可见域,agent 不在的群也读得到。
 // 读写文件本身是群文件夹 App 的工具(preinstalled-apps/workspace/folder.mjs);这里只剩 App 平台以 agent 身份做的两件事:
-// app_install 的数据文件(groupDataFileOf)、app_check 的范围(appCheckScopeOf)。
+// app_install 的数据文件(groupDataFileOf)、卡片预览读的群文件(fileScopeOf)。
 // CI 闸 scripts/checks/check-im-server-direct-access.mts 钉着:本文件不许出现 workspace_items 的 REST 路径。
 async function workspaceRpcRows(deps, name, body, label) {
   const rows = await deps.restRpc(name, { ...body, p_as_user_id: deps.context.agentId })
@@ -1068,29 +1071,15 @@ async function appCardIn(deps, chatId, fileName) {
 }
 
 /**
- * F5 app_check { chat_id?, file? } (the host hands the file's id here as itemId): the host runs the App as a hidden page in that group, on that file, and
- * hands the agent what the page shows — so only for a group this agent is in and a file of it the agent may read (the
- * workspace_*_as rule: the agent itself, not its owner). A file names its group; given both, they must agree.
+ * The file an App card's preview asks for, in its chat: only a chat this agent is in and a file of it the agent may read
+ * (the workspace_*_as rule: the agent itself, not its owner). A file names its group; the two must agree.
  */
-export async function appCheckScopeOf(context, { chatId, itemId }, injected = {}) {
+export async function fileScopeOf(context, { chatId, itemId }, injected = {}) {
   const deps = createDeps(context, injected)
-  // L5 S1 rerun: an agent passed the group's public_id ("208920") and was told the file is in some other chat. chat_id
-  // reads here the way every other tool reads it — one resolver — so either spelling of the same group is that group.
-  const addressed = chatId ? await requireChat({ chat_id: String(chatId) }, deps) : null
-  const chat = addressed ? await folderChatIdOf(deps, addressed) : null
-  if (itemId) {
-    const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: String(itemId) }, 'app_check')
-    const itemChat = String(item.chat_id)
-    if (chat && chat !== itemChat) {
-      throw new Error(`app_check: file ${groupFileLink(itemId)} is in chat ${itemChat}, not ${chatId}; pass its file alone`)
-    }
-    return { chatId: itemChat, itemId: String(item.id ?? itemId) }
-  }
-  const members = await memberRowsOfMyChat(chat, deps)
-  if (!members.some((row) => String(row.user_id) === context.agentId)) {
-    throw new Error(`app_check: you are not in chat ${chatId}`)
-  }
-  return { chatId: chat }
+  const chat = await folderChatIdOf(deps, await requireChat({ chat_id: String(chatId) }, deps))
+  const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: String(itemId) }, 'html_preview')
+  if (String(item.chat_id) !== chat) throw new Error(`html_preview: file ${groupFileLink(itemId)} is not in chat ${chatId}`)
+  return { chatId: chat, itemId: String(item.id ?? itemId) }
 }
 
 /**
@@ -1154,54 +1143,16 @@ async function readableWidgetOf(deps, widgetId) {
   return { widget, message }
 }
 
-/** A checked widget resolves its original message through the same registry as references. */
-export async function widgetCheckScopeOf(context, target, injected = {}) {
-  const deps = createDeps(context, injected)
-  const messageId = typeof target === 'object' && target !== null ? await fullMessageId(deps, target.messageId) : undefined
-  const id = typeof target === 'object' && target !== null ? messageId ?? target.widgetId : target
-  const unreadable = () => new Error(`app_check: there is no widget message ${id} you can read`)
-  if (typeof id !== 'string' || !id.length || id.includes('\0')) throw unreadable()
-  // Both public entries resolve through the registry, then share the original agent checks below. A message's widget is
-  // registered under its body's wid (new sends) or its own id (history); widget_origin must name this very message, so a
-  // forged historical wid cannot point the check at another widget.
-  let widgetId = messageId === undefined ? id : undefined
-  const message = messageId === undefined ? null : await messageAs(deps, id)
-  if (message) {
-    for (const candidate of new Set([parseWidgetMessage(message.content)?.wid, id].filter(Boolean))) {
-      const [origin] = await deps.restRpc('widget_origin', { p_widget_id: candidate })
-      if (origin?.origin_message_id === id) { widgetId = candidate; break }
-    }
-  }
-  const found = widgetId ? await readableWidgetOf(deps, widgetId) : null
-  if (found && messageId !== undefined && found.message.id !== id) throw unreadable()
-  if (!found) {
-    // A message the agent reads that only references a widget is explained; a widget identity is never recovered from
-    // its untrusted historical body.wid.
-    const named = messageId === undefined ? await messageAs(deps, id) : message
-    if (named && messageReferenceBlocks(named.content ?? '').blocks.some(block => block.target.kind === 'widget')) {
-      throw new Error('app_check: this message is a widget reference; pass its widget_id')
-    }
-    throw unreadable()
-  }
-  const { widget } = found
-  const height = parseWidgetMessage(found.message.content)?.height
-  return {
-    tabKind: `${widget.app}.${widget.view}`, chatId: String(widget.chat_id),
-    widget: { id: String(widget.id), originMessageId: String(widget.message_id), messageId: String(widget.message_id), senderId: widget.created_by ?? null, text: widget.text, data: widget.data ?? {}, ...(height === undefined ? {} : { height }) },
-  }
-}
-
-/** widget_get: a widget's spec by its id, read as this agent through the same registry and checks as references. */
-export async function widgetGetOf(context, widgetId, injected = {}) {
-  const deps = createDeps(context, injected)
-  const unreadable = () => new Error(`widget_get: there is no widget ${widgetId} you can read`)
-  if (typeof widgetId !== 'string' || !widgetId.length || widgetId.includes('\0')) throw unreadable()
-  const found = await readableWidgetOf(deps, widgetId)
-  if (!found) throw unreadable()
-  const { widget, message } = found
-  const height = parseWidgetMessage(message.content)?.height
-  return JSON.stringify({ widget_id: widget.id, chat_id: widget.chat_id, message_id: widget.message_id, app: widget.app, view: widget.view,
-    text: widget.text, ...(height === undefined ? {} : { height }), data: widget.data, sender: widget.created_by })
+/** A history row with the cards its text cites (gugu-widget://), each as this agent may read it: one it may not is left out. */
+async function withCitedCards(deps, row) {
+  const ids = messageReferenceBlocks(String(row.content ?? '')).blocks.flatMap(({ target }) => target.kind === 'widget' ? [target.widgetId] : [])
+  const cards = (await Promise.all(ids.map((id) => readableWidgetOf(deps, id)))).flatMap((found) => {
+    if (!found) return []
+    const { widget: { id, created_by: sender, ...card }, message } = found
+    const height = parseWidgetMessage(message.content)?.height
+    return [{ widget_id: id, ...card, sender, ...(height === undefined ? {} : { height }) }]
+  })
+  return cards.length ? { ...row, cards } : row
 }
 
 async function assertReadableMessageReferences(deps, content) {
@@ -1931,7 +1882,7 @@ async function handleMessage(args, deps) {
       threadRootId: args.thread_root_id ? String(args.thread_root_id) : null,
       beforeSeq: seqArg(args.before_seq), aroundSeq: around ? Number(around.seq) : null, afterSeq: seqArg(args.after_seq),
       limit: clampLimit(args.limit, 20, 1, 100) })
-    return JSON.stringify(withinOutputBudget((rows ?? []).map(withFolderFile)))
+    return JSON.stringify(withinOutputBudget(await Promise.all((rows ?? []).map((row) => withCitedCards(deps, withFolderFile(row))))))
   }
   if (args.action === 'search') {
     const rows = await deps.restRpc('message_search_as', {
@@ -2187,6 +2138,11 @@ async function readConversationMembers(args, deps) {
     .map((m) => (m.type === 'agent' ? { ...m, ...status.readings.get(m.user_id) } : m))
     .sort((a, b) => compareByName({ id: a.user_id, name: a.display_name }, { id: b.user_id, name: b.display_name }))
   return status.unavailable ? { items, status_unavailable: status.unavailable } : { items }
+}
+
+function showGroupRecency(window) {
+  const timeZone = getLocalTimeZone()
+  return { ...window, items: window.items.map((row) => row.kind === 'group' ? withMcpTimestamps(row, timeZone, 'last_message_at') : row) }
 }
 
 async function listConversationRows(deps) {
@@ -2587,7 +2543,7 @@ const EXPERT_SKILLS = z.array(z.object({
   body: z.string().min(1).max(60000).describe('The SKILL.md text.'),
 })).max(20).optional().describe('Replaces the expert\'s skills; leave it out to keep them, [] to remove them.')
 // What expert_list shows of each expert; expert_get adds the team's people and the body.
-const EXPERT_LIST_FIELDS = ['id', 'kind', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts']
+const EXPERT_LIST_FIELDS = ['id', 'kind', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts', 'updated_at']
 
 // The experts `agentId` reads (its owner's account's and the platform's), judged by the agent: all, or `ids`, of `kind`.
 async function expertRows(deps, agentId, { ids = null, kind = null } = {}) {
@@ -2634,13 +2590,14 @@ async function handleExpert(args, deps) {
   }
   if (args.action === 'list') {
     const rows = await expertRows(deps, deps.context.agentId, { kind: args.kind ?? null })
-    return rows.map((row) => ({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: row.owner_user_id !== null }))
+    const timeZone = getLocalTimeZone()
+    return rows.map((row) => withMcpTimestamps({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: row.owner_user_id !== null }, timeZone, 'updated_at'))
   }
   if (args.action === 'get') {
     const [row] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
     if (!row) throw new Error(`expert_get: no expert ${args.expert_id} you can read`)
     const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body', 'avatar'].map((field) => [field, row[field]]))
-    return JSON.stringify({ ...expert, mine: row.owner_user_id !== null })
+    return JSON.stringify(withMcpTimestamps({ ...expert, mine: row.owner_user_id !== null }, getLocalTimeZone(), 'updated_at'))
   }
   if (args.action === 'use') {
     await deps.restRpc('use_expert', { p_agent_user_id: deps.context.agentId, p_expert_id: args.expert_id, p_team_id: null }, 'identity')
@@ -2666,9 +2623,10 @@ async function handleProfile(args, deps) {
       ownerAliases(deps, ownerUserId),
       friendsWithPinnedDm(deps, ownerUserId, friendIds),
     ])
+    const timeZone = getLocalTimeZone()
     const humanFriends = users
       .filter((user) => friendsById.has(user.id) && user.type === 'human')
-      .map((user) => ({
+      .map((user) => withMcpTimestamps({
         user_id: user.id,
         display_name: user.display_name,
         owner_remark: aliasById.get(user.id) ?? null,
@@ -2677,7 +2635,7 @@ async function handleProfile(args, deps) {
         bio: user.bio ?? null,
         pinned: pinnedFriends.has(user.id),
         friends_since: friendsById.get(user.id),
-      }))
+      }, timeZone, 'friends_since'))
       .sort((left, right) => compareByName({ id: left.user_id, name: left.display_name }, { id: right.user_id, name: right.display_name }))
     return humanFriends
   }
@@ -2690,7 +2648,9 @@ async function handleProfile(args, deps) {
       myChats(deps),
     ])
     const owner = owners[0]
+    const execution = await deps.context.readExecution?.().catch(() => undefined)
     return JSON.stringify({
+      ...(execution ? { execution } : {}),
       user_id: deps.context.agentId,
       ...profile,
       owner: owner ? { user_id: owner.id, display_name: owner.display_name, gugu_number: owner.gugu_number ?? null } : null,
@@ -3490,7 +3450,7 @@ function preflightGuguMessageArgs(args) {
  * name only when it is not the title, pinned only when set (MCP surface review 11-16: the nested identity, a bare
  * sessionId and default flags made these rows twice their size, and 13% of all gugu tool output).
  */
-function peerRow(row, agentId) {
+function peerRow(row, agentId, timeZone) {
   const { identity, sessionId, is_self: _self, pinned, ...rest } = row ?? {}
   const user = identity?.users ?? {}
   const userId = typeof user.id === 'string' ? user.id.replace(/^user:/, '') : null
@@ -3498,7 +3458,7 @@ function peerRow(row, agentId) {
     ...(typeof sessionId === 'string' ? { session: sessionId.includes(':') ? sessionId : encodeTypedId('session', sessionId) } : {}),
     ...(userId ? { aid: `aid:${userId}` } : {}),
     ...(user.gugu_number != null ? { gugu: `gugu:${user.gugu_number}` } : {}),
-    ...rest,
+    ...withMcpSessionTimestamps(rest, timeZone),
     ...(user.display_name && user.display_name !== rest.title ? { name: user.display_name } : {}),
     ...(pinned === true ? { pinned: true } : {}),
     // #5947 always said, true or false: the caller's own row is never presented to it as a third party.
@@ -3675,7 +3635,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'message_conversations',
-    description: 'Your conversations, most recent message first. owner_dm rows: your owner\'s friend DMs; read only when your owner asks.',
+    description: 'Your conversations, most recent message first. Group last_message_at uses the owner’s local time zone and is null when none. owner_dm rows: your owner\'s friend DMs; read only when your owner asks.',
     schema: z.object({
       ...listWindowShape,
       kind: z.enum(['dm', 'group', 'topic', 'ai']).optional(),
@@ -3687,6 +3647,7 @@ export const TOOL_DEFS = [
       keep: (row, args) => (!args.kind || row.kind === args.kind) && (args.pinned === undefined || row.pinned === args.pinned),
     },
     handler: (args, deps) => handleConv({ ...args, action: 'list' }, deps),
+    presentList: showGroupRecency,
   },
   {
     name: 'message_rules',
@@ -3880,13 +3841,13 @@ export const TOOL_DEFS = [
   // ── profile_ ── 自己的资料 + 咕咕号解析
   {
     name: 'profile_whoami',
-    description: 'Your profile, owner, and groups with your role and listen_mode.',
+    description: 'Your profile, owner, groups with your role and listen_mode, and cached execution facts when available.',
     schema: z.object({}),
     handler: (args, deps) => handleProfile({ ...args, action: 'whoami' }, deps),
   },
   {
     name: 'owner_friends_list',
-    description: 'The owner\'s human friends. Their user_id goes to message_send_as_owner or contact_friend.',
+    description: 'The owner\'s human friends. friends_since uses the owner’s local time zone. Their user_id goes to message_send_as_owner or contact_friend.',
     schema: z.object({ ...listWindowShape, pinned: pinnedFilterSchema }),
     list: {
       namesOf: (row) => [row.display_name, row.owner_remark],
@@ -3921,7 +3882,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'expert_list',
-    description: 'Experts you can use: the market\'s (mine:false) and your owner\'s own (mine:true). No body: expert_get reads one.',
+    description: 'Experts you can use: the market\'s (mine:false) and your owner\'s own (mine:true). updated_at uses the owner’s local time zone. No body: expert_get reads one.',
     schema: z.object({ ...listWindowShape, kind: z.enum(['expert', 'team']).optional() }),
     list: { namesOf: (row) => [row.name, row.profession, row.description, ...row.tags] },
     handler: (args, deps) => handleExpert({ ...args, action: 'list' }, deps),
@@ -3958,7 +3919,7 @@ export const TOOL_DEFS = [
   // 和第 2 条同一个源头 —— 寻址说法别再停在「session: 只在本项目、跨项目用 aid:」。
   {
     name: 'session_peers',
-    description: 'Sessions on this machine (or another, with device), most recent first. Address one by its row\'s session, aid or gugu value as written — never a name.',
+    description: 'Sessions on this machine (or another, with device), most recent first. created_at is when the session was created, in the owner’s local time zone. Address one by its row\'s session, aid or gugu value as written — never a name.',
     schema: z.object({
       ...listWindowShape,
       // device 的写法在 session_spawn 上写一次(P5)。
@@ -3979,7 +3940,8 @@ export const TOOL_DEFS = [
       const result = await deps.context.runHostAction(device === undefined ? { action: 'peers' } : { action: 'peers', device })
       if (!Array.isArray(result)) throw new Error('local peers host returned a non-directory result')
       // 名录不按调用者过滤,调用者自己那一行也在里面:与 message_members 同一判据标出来,别把读者当第三方呈现给他自己(#5947)。
-      return result.map((row) => peerRow(row, deps.context.agentId))
+      const timeZone = getLocalTimeZone()
+      return result.map((row) => peerRow(row, deps.context.agentId, timeZone))
     },
   },
 ]
@@ -4017,7 +3979,9 @@ async function dispatchTool(context, name, args, injected, state) {
   const out = await def.handler(decoded, deps)
   if (def.rawOutput || def.structuredOutput) return out
   // 列表工具(def.list)的 handler 回整张排好序的表,在这里按 list-window 的约定切窗(与 sessionpage 注册机同一个函数)。
-  return encodeImOutput(name, decoded, def.list ? JSON.stringify(windowResult(def.list, out, decoded)) : out)
+  if (!def.list) return encodeImOutput(name, decoded, out)
+  const windowed = windowResult(def.list, out, decoded)
+  return encodeImOutput(name, decoded, JSON.stringify(def.presentList ? def.presentList(windowed) : windowed))
 }
 
 // 业务分派（导出供单测：value-based context，不经 SDK transport）。

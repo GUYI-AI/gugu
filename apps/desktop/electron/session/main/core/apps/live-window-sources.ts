@@ -1,6 +1,6 @@
 import type { LiveWindowResourceDescriptor } from '@shared/extensions/live-window-protocol';
 import { appProjections } from './app-projection-bridge';
-import { appSessionAppPages, sessionAppPageForScreen } from './session-app-page-host';
+import { sessionAppPageForScreen, sessionTaskPage } from './session-app-page-host';
 import { appsService } from './apps-root';
 import { projectionSessionProject } from './projection-session';
 import { liveWindowActivity } from './live-window-activity';
@@ -14,7 +14,7 @@ export async function readLiveWindowSources(sessionId: string): Promise<LiveWind
     return { id: source.id, sessionId, type: 'app-projection', appId: source.extensionId, appVersion: manifest.version,
       title: manifest.name, size: source.size, activity: liveWindowActivity(sessionId, source.extensionId) };
   });
-  const lease = appSessionAppPages.describeSession(sessionId).at(0);
+  const lease = sessionTaskPage(sessionId);
   if (lease) {
     const page = await sessionAppPageForScreen(sessionId);
     lease.signal.throwIfAborted();

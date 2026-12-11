@@ -19,7 +19,8 @@ function deviceDeps(): FirstRunDeps {
       (await (await import('./market-catalog-root')).cloudAppMarket().offers()).map((entry) => ({
         manifest: entry.manifest,
         version: entry.version,
-        firstRun: entry.firstRun,
+        // Agents work web pages with `js` now; the market still marks Browser Use for older gugu.
+        firstRun: entry.firstRun && entry.manifest.id !== 'browser-use',
         source: entry.source,
       })),
     // An App whose files landed but whose record did not (the start ended in between) is not whole: put in again.

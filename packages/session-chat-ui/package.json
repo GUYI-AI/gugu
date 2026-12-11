@@ -20,6 +20,7 @@
     "./opened-outputs": "./src/state/opened-outputs.ts",
     "./activity-preview": "./src/state/activity-preview.ts",
     "./agent-send": "./src/state/agent-send.ts",
+    "./message-citation": "./src/lib/message-citation.ts",
     "./source-preview": "./src/lib/source-preview.ts",
     "./source-preview-style": "./src/styles/source-preview.css.ts",
     "./layout-geometry": "./src/layout-geometry.ts",

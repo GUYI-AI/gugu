@@ -12,6 +12,8 @@ export type SessionCallerContext = {
   sessionId: string;
   projectId: string;
   workspaceId: string;
+  /** Set by the native bridge for a view which borrows another session's management context. */
+  executionSelf?: false;
 };
 
 export type SessionAction =
@@ -62,9 +64,7 @@ export type SessionAction =
   /** `app_tab` with a path (摩擦单 F122): open the file with that App — the tab must claim it. */
   | { action: 'open_in_tab'; path: string; app_tab?: string; intent: 'preview' | 'pinned' }
   | { action: 'open_in_tab'; url: string; intent: 'preview' | 'pinned' }
-  | { action: 'open_in_tab'; app_tab: string; intent: 'preview' | 'pinned' }
-  | { action: 'list_tabs' }
-  | { action: 'close_tab'; tab_id: string }
+  | { action: 'open_in_tab'; app_tab: string; phone?: true; intent: 'preview' | 'pinned' }
   | { action: 'get'; session_id?: string }
   | { action: 'stop'; session_id: string }
   | { action: 'archive'; session_id: string; with_children?: boolean; remove_social_identity?: boolean }
@@ -111,6 +111,8 @@ export type SessionSnapshot = {
   pinned: boolean;
   /** 最近一次交互(`last_interacted_at`,侧栏排序用的同一列);列表按它倒序。 */
   last_active_at: string | null;
+  /** The existing local sessions.created_at, not the start of the last turn. */
+  created_at?: string;
   /** ACP live summary. Always null for a pty session, which has no ACP session to summarize. */
   runtime: SessionSummary | null;
   message_route?: SessionMessageRoute;

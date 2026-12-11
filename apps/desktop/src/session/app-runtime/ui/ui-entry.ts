@@ -97,7 +97,7 @@ class GuguIcon extends HTMLElement {
     if (!ICONS.has(name) && !warned.has(name)) {
       warned.add(name);
       const near = [...ICONS.keys()].filter((known) => name && (known.includes(name) || name.includes(known))).slice(0, 6);
-      // A hint for the App's author (app_check reads it back), never a failure of the page.
+      // A hint for the App's author (an agent reads it in the tab's logs), never a failure of the page.
       void host()?.reportError?.(
         `gugu: <gugu-icon name="${name}">: no such icon.${near.length ? ` Close: ${near.join(', ')}.` : ''} All names: customElements.get('gugu-icon').names`,
         { level: 'hint' },

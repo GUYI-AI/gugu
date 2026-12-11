@@ -32,6 +32,7 @@ import { reloadWorkingModel } from './reload-working-model';
 import type {
   ComposerAgentOption,
   ComposerAttachment,
+  ComposerModelOption,
   PromptEditorRef,
 } from '@gugu/session-ui/react/components';
 import { observer } from 'mobx-react-lite';
@@ -116,7 +117,7 @@ import {
 import { CONTEXT_COMMAND, invokesCommand, clientSlashCommand } from '@gugu/session-core/acp/commands';
 import { classifyProviderPermissionMode, launchPermissionTier, type TurnAnnotation } from '@gugu/session-core/acp/client';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { customModelFastSupported, fastTokenMultiplier, sessionFastMode } from '../session-config/fast-mode';
+import { agentOffersFastMode, customModelFastSupported, fastTokenMultiplier, sessionFastMode } from '../session-config/fast-mode';
 import { fastModeHint } from '../session-config/fast-mode-hint';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { useCodexPreparationNotice } from '@renderer/lib/stores/use-codex-preparation-notice';
@@ -129,6 +130,10 @@ import { declaredMessageKey } from '@renderer/localization/declared-message-key'
 //
 // Keyed by conversationId in the parent so that drafts, focus, and editor state
 // reset when switching conversations — the same isolation the old remount gave.
+
+function canChangeModel(capabilities: unknown, options: Record<string, ComposerModelOption> | null, id: string, enableFast?: true): boolean {
+  return !!capabilities && (!enableFast || options?.[id]?.modelFeatures?.fastSupported === true);
+}
 
 export const ComposerForStore = observer(function ComposerForStore({
   store,
@@ -595,6 +600,9 @@ export const ComposerForStore = observer(function ComposerForStore({
     liveSetting: providerCapabilities?.acp.liveSettings?.model,
   }), [advertisedModels, platformCatalog.models, runningOn, runningCustomModel, store.model, providerCapabilities]);
 
+  const fastModelIds = store.fastModelIds;
+  const canHotSwitchFast = agentOffersFastMode(providerCapabilities) && route !== 'unknown' && !runningCustomModel
+    && !store.loadError;
   const sessionModelOptions = useMemo(() => {
     // 能力声明还没到 ⇒ 还答不出「哪些能当场换」:❌ 不拿「未声明」去判(那会把整张菜单暂时置灰)。
     if ((!merged && !retiredModel && !runningCustomModel) || !providerCapabilities) return null;
@@ -604,7 +612,11 @@ export const ComposerForStore = observer(function ComposerForStore({
         // 四态见 @@@session-options-disabled。hot / reload 都是"能选",
         // unavailable / unsupported 才置灰 —— ❌ 别按 `platform:` 前缀判,那会把能重开换成的也灰掉。
         const plan = planForOption(id);
-        if (plan.kind !== 'unavailable' && plan.kind !== 'unsupported') return [id, option];
+        const fastSupported = canHotSwitchFast && plan.kind === 'hot'
+          && fastModelIds.has(plan.wireValue);
+        if (plan.kind !== 'unavailable' && plan.kind !== 'unsupported') {
+          return [id, fastSupported ? { ...option, modelFeatures: { ...option.modelFeatures, fastSupported } } : option];
+        }
         return [
           id,
           {
@@ -635,7 +647,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     }
     return options;
   }, [merged, retiredModel, planForOption, runningCustomModel, runningPlatformModel,
-    providerCapabilities, translate]);
+    providerCapabilities, translate, canHotSwitchFast, fastModelIds]);
 
   const effortOptionsForModel = (optionId: string) => {
     const plan = planForOption(optionId);
@@ -796,7 +808,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     store.isTransient || !sessionRecord?.providerSessionId ? undefined
       : model => restartForContext(model, sessionRecord.contextChoice?.model === model ? sessionRecord.contextChoice : undefined));
   const handleModelChange = useCallback(
-    (optionId: string, effort?: string, effortPicked?: boolean) => {
+    (optionId: string, effort?: string, effortPicked?: boolean, enableFast?: true) => {
       if (writingModel.current) {
         toast({ title: translate('composer.settingChanging') });
         return;
@@ -804,7 +816,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       // gugu-dev#1579 A level picked on the model being switched to is the person's: it follows later switches.
       if (effortPicked && effort) rememberPickedEffort(store.sessionId, effort);
       // 与 `sessionModelOptions` 同一个前提:能力声明没到,菜单本来就没摆出来。
-      if (!providerCapabilities) return;
+      if (!canChangeModel(providerCapabilities, sessionModelOptions, optionId, enableFast)) return;
       if (
         store.loadError
         && !sessionRegistry.get(store.sessionId)?.sessions.get(store.sessionId)?.data.providerSessionId
@@ -838,18 +850,25 @@ export const ComposerForStore = observer(function ComposerForStore({
         const catalogName = platformCatalog.models
           .find((entry) => entry.id === plan.modelId)?.displayName;
         const source = selection.source === 'platform' ? 'platform' : 'own';
+        const reportTargetUnavailable = () => reportInputFailure(
+          translate('chat.modelUnavailableTitle', { agentName: providerId ?? '' }),
+          undefined, translate('chat.modelSwitchUnsupportedHint'),
+        );
+        const recoverHotSwitch = () => {
+          if (enableFast) return reportTargetUnavailable();
+          return applyReload({
+            dimension: 'model', value: plan.modelId, label: catalogName ?? runtimeModelId(plan.modelId) ?? '', source, effort,
+          });
+        };
+        const applyPickedOptions = async (effectiveValue: string) => {
+          if (effort !== undefined) await handleEffortChange(effort);
+          if (enableFast && effectiveValue !== plan.wireValue) return reportTargetUnavailable();
+          if (enableFast) await store.setFastMode(true);
+          setInputFailure(null);
+        };
         writingModel.current = true;
         void store.setModel(plan.wireValue).then(async (outcome) => {
-          if (outcome?.kind === 'restart-required') {
-            await applyReload({
-              dimension: 'model',
-              value: plan.modelId,
-              label: catalogName ?? runtimeModelId(plan.modelId) ?? '',
-              source,
-              effort,
-            });
-            return;
-          }
+          if (outcome?.kind === 'restart-required') return recoverHotSwitch();
           // 活会话确认生效之后,会话记录跟上(宿主的 `recordLiveModelSwitch`,与 Agent 级改模型同一个写者)。
           // 不跟上:不报当前模型的家(copilot)触发器读的就是旧记录;任何一家冷启动都按旧记录 spawn(#6182)。
           // 运行时分叉视图(`isTransient`)没有会话记录,活会话本身就是它的全部。
@@ -857,11 +876,7 @@ export const ComposerForStore = observer(function ComposerForStore({
             platformCatalog.refresh();
             return;
           }
-          if (store.isTransient) {
-            if (effort !== undefined) await handleEffortChange(effort);
-            setInputFailure(null);
-            return;
-          }
+          if (store.isTransient) return applyPickedOptions(outcome.effectiveValue);
           // 记的是活会话**确认在跑的**那个(`effectiveValue`),不是我们请求的那个 —— provider 可能把别名规范成另一条。
           // 平台模型的生效值是它自己的寻址形式(`gugu-platform/<id>`),翻回规范 id;翻不出就是我们请求的那条(copilot 这类不回读的家)。
           const recorded = source === 'platform'
@@ -881,8 +896,7 @@ export const ComposerForStore = observer(function ComposerForStore({
             reportInputFailure(translate('chat.modelSwitchNotRecordedTitle', { target: catalogName ?? plan.modelId }), error instanceof Error ? error.message : String(error));
             return;
           }
-          if (effort !== undefined) await handleEffortChange(effort);
-          setInputFailure(null);
+          await applyPickedOptions(outcome.effectiveValue);
           platformCatalog.refresh();
         }).finally(() => { writingModel.current = false; });
         return;

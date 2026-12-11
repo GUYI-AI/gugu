@@ -28,3 +28,21 @@ describe('chat list preview words', () => {
     expect(chatPreviewText({ last_message_preview: 'a.png', last_message_notice: null, last_message_send_group_size: 1 })).toBe('a.png')
   })
 })
+
+it('uses the viewer’s image label, not the private file name, for sticker previews', () => {
+  const file = { last_message_preview: 'saved-sticker.webp', last_message_notice: null }
+  const sticker = { ...file, last_message_is_sticker: true }
+  setLocalePreference('zh-CN')
+  expect(chatPreviewText(sticker)).toBe('图片')
+  setLocalePreference('en-US')
+  expect(chatPreviewText(sticker)).toBe('Image')
+  expect(chatPreviewText(file)).toBe('saved-sticker.webp')
+})
+
+it('formats the latest call in place of the last message, using its own marker', () => {
+  const file = { last_message_preview: 'sticker.webp', last_message_notice: null, last_message_is_sticker: true }
+  const call = { chat_id: 'chat', message_id: 'call', seq: 1, created_at: '2026-12-01T00:00:00Z', preview: 'note.webp' }
+  setLocalePreference('en-US')
+  expect(chatPreviewText(file, call)).toBe('note.webp')
+  expect(chatPreviewText(file, { ...call, is_sticker: true })).toBe('Image')
+})

@@ -2184,6 +2184,7 @@ export class SessionManager implements InboundRouter {
       contextModelId: cell?.usageModelId ?? null,
       modelId: cell?.config.modelOptions?.selected ?? null,
       rateLimit: cell?.usage?.rateLimit ?? null,
+      rateLimitReadAt: cell?.rateLimitReadAt,
       title: cell?.transcript.title ?? null,
       ...(cell?.transcriptPath ? { transcriptPath: cell.transcriptPath, providerSessionId: cell.acpSessionId } : {}),
     };

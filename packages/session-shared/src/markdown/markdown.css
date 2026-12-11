@@ -533,6 +533,7 @@
    text (a code block, a table) gets a line of --gg-md-tail-line instead. On the markdown body itself or on a wrapper around
    it (`.gg-md-tail-room`), or on a run of plain text (`.gg-md-tail-room-inline`). */
 .gg-md-tail-room-inline::after,
+.gg-md-tail-room [data-annotation-only] [data-message-annotation]:last-child > :not([data-citation-frame])::after,
 :is(.gg-md-tail-room .gg-md, .gg-md.gg-md-tail-room) > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
 :is(.gg-md-tail-room .gg-md, .gg-md.gg-md-tail-room) > :is(ul, ol):last-child > li:last-child::after,
 :is(.gg-md-tail-room .gg-md, .gg-md.gg-md-tail-room) > :is(ul, ol):last-child > li:last-child > p:last-child::after,
@@ -546,5 +547,6 @@
   white-space: nowrap;
 }
 :is(.gg-md-tail-room .gg-md, .gg-md.gg-md-tail-room) > :is(ul, ol):last-child > li:last-child:has(> p:last-child)::after { content: none; }
+.gg-md-tail-room [data-annotation-only]:has([data-message-annotation]:last-child > [data-citation-frame]:only-child),
 .gg-md-tail-room:has(.gg-md > :last-child:not(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote)),
 .gg-md.gg-md-tail-room:has(> :last-child:not(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote)) { padding-bottom: var(--gg-md-tail-line, var(--lh-caption)); }

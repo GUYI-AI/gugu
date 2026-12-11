@@ -651,7 +651,18 @@ function withModelConfigOptions(existing, modelSelected, effortSelected, models)
   if (!has('thought_level')) {
     list.push(...effortConfigOptions(modelSelected, effortSelected, models))
   }
-  return list
+  const fastModelIds = new Set(models.filter(codexFastTier).map(({ id }) => id))
+  return list.map((option) => {
+    if (option?.category !== 'model' || !('options' in option) || !Array.isArray(option.options)) return option
+    const entries = option.options.map((entry) => Array.isArray(entry.options)
+      ? { ...entry, options: entry.options.map(withFastAvailability) } : withFastAvailability(entry))
+    return { ...option, options: entries }
+  })
+
+  /** @param {{value?: string, _meta?: Record<string, unknown>}} entry */
+  function withFastAvailability(entry) {
+    return { ...entry, _meta: { ...entry._meta, 'gugu:fast-supported': fastModelIds.has(entry.value ?? '') } }
+  }
 }
 
 // Serialize settings changes even when a preceding change fails.

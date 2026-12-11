@@ -6,6 +6,9 @@ import { openFixture } from '@tooling/utils/db';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { readOwnSessionExecution } from './orchestration/rows';
+// @ts-expect-error The existing social MCP server is untyped JavaScript.
+import { createGuguImServer, callTool as callSocialTool } from '../../../../mcp/gugu-im-server.mjs';
 import { registerGuguSessionTools } from '../../../../../shared/mcp/gugu-session-tool';
 import { HarnessNotInstalledError } from './impl/resolve-agent-executable';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
@@ -13,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionPaneTab } from '@gugu/session-core/session-record/contract';
 import { SESSION_PREVIEW_CONCURRENCY } from '@gugu/session-core/session-record/contract';
 import type { AppDb } from '@main/db/client';
+import { setOwnerTimeZoneContext } from '@shared/core/automations/timezone';
 import { resumeHostUpdate } from '../agent-status/resume-host-update';
 import { sessionBootTasks } from '../boot-tasks';
 import { setSessionMessageRouter } from './session-message-router';
@@ -44,6 +48,7 @@ const mocks = vi.hoisted(() => ({
   stat: vi.fn(),
   workspaces: new Map<string, { path: string; fileSystem: { stat: typeof vi.fn } }>(),
   summaries: {} as Record<string, Record<string, unknown>>,
+  executionSummaries: {} as Record<string, Record<string, unknown>>,
   ptyStartSession: vi.fn(),
   ptyStopSession: vi.fn(),
   settleSessionExited: vi.fn(async (_params: { sessionId: string; projectId: string }): Promise<void> => undefined),
@@ -86,6 +91,9 @@ const mocks = vi.hoisted(() => ({
   })),
 }));
 
+vi.mock('@main/core/acp/agent-status-bridge', () => ({
+  acpAgentStatusBridge: { currentLive: (id: string) => mocks.executionSummaries[id] },
+}));
 vi.mock('@main/core/agents/controller', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@main/core/agents/controller')>();
   return {
@@ -1059,8 +1067,6 @@ describe('session orchestration', () => {
 
     it.each([
       { action: { action: 'ask_user', questions: [] }, reason: 'cannot target another machine' },
-      { action: { action: 'list_tabs' }, reason: 'only operate on the calling session’s own task' },
-      { action: { action: 'close_tab', tab_id: 'tab-1' }, reason: 'only operate on the calling session’s own task' },
       { action: { action: 'open_in_tab', url: 'https://example.test/', intent: 'preview' }, reason: 'has no meaning on another machine' },
     ] satisfies Array<{ action: Parameters<typeof runRemoteSessionAction>[1]; reason: string }>)(
       'keeps $action.action on the machine that owns the calling session',
@@ -2334,19 +2340,6 @@ describe('session orchestration', () => {
     expect(result).not.toHaveProperty('note');
   });
 
-  it('lists and closes only the caller task and preserves a refused close', async () => {
-    const tabs = [{ tab_id: 'chat', title: 'Conversation', kind: 'session', closable: false }];
-    mocks.nextOpenFileResult = { success: true, tabs };
-    await expect(runSessionAction(context, { action: 'list_tabs' })).resolves.toEqual({ tab_count: 1, tabs });
-    mocks.nextOpenFileResult = { success: true, tabs, closed: false };
-    await expect(runSessionAction(context, { action: 'close_tab', tab_id: 'file-1' })).resolves.toMatchObject({ closed: false, tabs });
-    expect(mocks.emit).toHaveBeenLastCalledWith(expect.anything(), { requestId: expect.any(String), projectId: 'project-1', sessionId: 'caller', tabId: 'file-1' });
-    mocks.nextOpenFileResult = { success: false, error: 'The conversation tab cannot be closed' };
-    await expect(runSessionAction(context, { action: 'close_tab', tab_id: 'chat' })).rejects.toThrow('conversation tab');
-    mocks.nextOpenFileResult = { success: true };
-    await expect(runSessionAction(context, { action: 'list_tabs' })).rejects.toThrow('did not return live tabs');
-  });
-
   it('opens whatever the browser pane can load in the owning task browser pane', async () => {
     await expect(runSessionAction(context, {
       action: 'open_in_tab',
@@ -2477,7 +2470,7 @@ describe('session orchestration', () => {
   });
 
   // 摩擦单 F105: a tab that opens files has no tab of its own (F95). Opened bare it was a page with no file — its App's
-  // «not opened for a file» on screen and in app_check — answered `opened: true` although the session closed it.
+  // «not opened for a file» on screen — answered `opened: true` although the session closed it.
   it('refuses a tab that opens files, saying how to open the file instead, and opens nothing', async () => {
     mocks.installedExtensions = [
       {
@@ -2809,6 +2802,52 @@ describe('session orchestration', () => {
     expect(mocks.readSessionPreview).toHaveBeenCalledWith('caller');
   });
 
+  it('returns the same cache-only execution from both tools, and none for another target or legacy profile', async () => {
+    fixture.sqlite.prepare("UPDATE sessions SET provider = 'claude', runtime = 'acp' WHERE id = 'caller'").run();
+    const now = Date.now();
+    const status = { providerId: 'claude', lifecycle: 'working', modelSource: 'harness', modelId: 'same-name',
+      rateLimitReadAt: now, rateLimit: { status: 'allowed', window: 'five_hour', resetsAt: now + 60_000, utilization: .4 } };
+    mocks.executionSummaries.caller = mocks.summaries.caller = status;
+    const ctx = { agentId: 'agent-1', supabaseUrl: 'https://db.example.test', anonKey: '',
+      getAccessToken: async () => { throw new Error('unexpected authentication'); } };
+    const calls = { restGet: async () => [], restRpc: async () => [], trackRequest: <T>(work: Promise<T>) => work };
+    const server: McpServer = createGuguImServer(() => ({
+      ...ctx, readExecution: () => readOwnSessionExecution('caller'),
+    }), calls);
+    registerGuguSessionTools(server, (action, signal) => runSessionAction(context, action as Parameters<typeof runSessionAction>[1], signal), work => work);
+    const client = new Client({ name: 'execution-reader', version: '1' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const read = async (name: string, args: Record<string, unknown> = {}) => {
+      const response = await client.callTool({ name, arguments: args });
+      expect(response.isError, JSON.stringify(response.content)).not.toBe(true);
+      return JSON.parse((response.content as Array<{ text?: string }>).map(block => block.text).join('\n'));
+    };
+    try {
+      const legacy = JSON.parse(await callSocialTool(ctx, 'profile_whoami', {}, calls));
+      const me = await read('profile_whoami', { session_id: 'other' });
+      const expected = { harness: 'claude', model_id: 'same-name', billing_source: 'unknown',
+        quota: { kind: 'subscription', read_at: now, windows: [{ window: 'five_hour', used_percent: 40, resets_at: now + 60_000 }] } };
+      const snapshot = await read('session_get');
+      expect(snapshot).toMatchObject({ execution: expected });
+      expect(snapshot).not.toHaveProperty('runtime.rateLimitReadAt');
+      await expect(runSessionAction({ ...context, executionSelf: false }, { action: 'get' })).resolves.not.toHaveProperty('execution');
+      expect(await read('session_get', { session_id: 'session:caller' })).toEqual(snapshot);
+      expect(me).toEqual({ ...legacy, execution: expected });
+      expect(legacy).not.toHaveProperty('execution');
+      insertPtyChild('other');
+      mocks.executionSummaries.other = status;
+      expect(await read('session_get', { session_id: 'session:other' })).not.toHaveProperty('execution');
+    } finally {
+      await client.close();
+      await server.close();
+      delete mocks.executionSummaries.caller;
+      delete mocks.executionSummaries.other;
+      delete mocks.summaries.caller;
+    }
+  });
+
   it('reports a target removed while its terminal stop was in flight', async () => {
     insertPtyChild('removed');
     mocks.lifeInterrupt.mockImplementationOnce(async () => {
@@ -2891,6 +2930,35 @@ describe('session orchestration', () => {
     await expect(
       runSessionAction(context, { action: 'get', session_id: 'pty-child' })
     ).resolves.toEqual(expect.objectContaining({ status: 'working' }));
+  });
+
+  it('presents the persisted session creation instant in the owner’s zone without changing SQLite', async () => {
+    const id = 'owner-zone-creation';
+    insertPtyChild(id, 'idle', 'caller');
+    const stored = '2026-03-08 07:00:00';
+    fixture.sqlite.prepare('UPDATE sessions SET created_at = ? WHERE id = ?').run(stored, id);
+    const server = new McpServer({ name: 'session-timestamp-regression', version: '1' });
+    registerGuguSessionTools(server,
+      (action, signal) => runSessionAction(context, action as Parameters<typeof runSessionAction>[1], signal),
+      work => work);
+    const client = new Client({ name: 'session-timestamp-reader', version: '1' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    setOwnerTimeZoneContext({ time_zone: 'America/New_York', status: 'device', source_device_id: 'test-device',
+      source_last_seen_at: null, read_at: '2026-03-08T07:00:00Z' });
+    try {
+      const result = await client.callTool({ name: 'session_get', arguments: { session_id: `session:${id}` } });
+      expect(result.isError).not.toBe(true);
+      expect(result.content).toEqual([expect.objectContaining({ type: 'text', text: expect.stringContaining('"created_at":"2026-03-08T03:00:00-04:00"') })]);
+      expect(fixture.sqlite.prepare('SELECT created_at FROM sessions WHERE id = ?').pluck().get(id)).toBe(stored);
+      const { emdashSessionpageSessionFacts: facts } = await import('./session-bridge-facts');
+      expect((await facts()).find(row => row.sessionId === id)?.createdAt).toBe(stored);
+    } finally {
+      setOwnerTimeZoneContext(null);
+      await client.close();
+      await server.close();
+    }
   });
 
   it('#2038 get and paged children report the actual Codex model before and after a live switch', async () => {
@@ -3552,7 +3620,7 @@ describe('session_archive', () => {
     const open = vi.fn();
     beforeEach(() => {
       open.mockReset();
-      setRemotePaneOpener({ open });
+      setRemotePaneOpener({ open, watching: () => true });
     });
     afterEach(() => setRemotePaneOpener(null));
 

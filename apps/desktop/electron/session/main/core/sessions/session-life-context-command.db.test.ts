@@ -128,9 +128,61 @@ it('holds a steer that was still awaiting admission at Stop and sends it only wh
   expect(s.life.status('s').kind).toBe('ready');
   expect(s.waiting()).toMatchObject([{ text: 'steer', state: 'queued', held: true }]);
   expect(s.waiting()[0]).not.toHaveProperty('inserted');
+  expect(lifeStore.pending('s').inserted).toEqual([]);
+  expect(lifeStore.unaccepted('s')[0]?.message.delivery?.sentNow).toBeUndefined();
   expect(s.sent).toEqual(['steer (mid-turn)']);
   expect(s.life.reviseQueued('s', { kind: 'insert', messageId: 'steer' })).toBe(true);
   await s.life.quiescent('s');
   expect(s.sent).toEqual(['steer (mid-turn)', 'steer']);
   await s.life.signOut();
+});
+
+it('a refused compact steer becomes ordinary waiting and dispatches once the same run is idle', async () => {
+  const s = await working('next-tool-call', async (_have, _row, { steer }) =>
+    steer ? { result: 'agent-busy' } : { result: 'accepted', nativeReceiptId: 'native' });
+  try {
+    const text = 'q599-compact-probe';
+    await s.send(text, true);
+    expect(s.sent).toEqual([text + ' (mid-turn)']);
+    expect(s.life.read('s').kind).toBe('ready');
+    expect(s.waiting()).toMatchObject([{ text, state: 'queued', waits: true }]);
+    expect(s.waiting()[0]).not.toHaveProperty('inserted');
+    expect(lifeStore.pending('s').inserted).toEqual([]);
+    expect(lifeStore.unaccepted('s')[0]?.message.delivery?.sentNow).toBeUndefined();
+    await s.send('next');
+    expect(s.sent).toEqual([text + ' (mid-turn)']);
+    await s.idle();
+    expect(s.sent).toEqual([text + ' (mid-turn)', text]);
+    expect(s.waiting()).toMatchObject([{ text: 'next', state: 'queued' }]);
+    await s.idle();
+    await s.idle();
+    expect(s.sent).toEqual([text + ' (mid-turn)', text, 'next']);
+    expect(s.waiting()).toEqual([]);
+  } finally { await s.life.signOut(); }
+});
+
+it('pumps the refused steer in order when its compact reported idle before the busy receipt arrived', async () => {
+  const requested = Promise.withResolvers<void>();
+  const receipt = Promise.withResolvers<{ result: 'agent-busy' }>();
+  const dispatch = vi.fn<LegAdapter['dispatch']>().mockImplementationOnce(() => {
+    requested.resolve();
+    return receipt.promise;
+  }).mockResolvedValue({ result: 'accepted', nativeReceiptId: 'native' });
+  const s = await working('next-tool-call', dispatch);
+  const pending = s.send('first', true);
+  try {
+    await requested.promise;
+    s.life.enqueue({ sessionId: 's', messageId: 'second', text: 'second', kind: 'session-direct', delivery: { queue: true, origin: 'manual' } });
+    const idle = s.idle();
+    receipt.resolve({ result: 'agent-busy' });
+    await Promise.all([pending, idle]);
+    expect(s.life.read('s').kind).toBe('ready');
+    expect(s.sent).toEqual(['first (mid-turn)', 'first']);
+    await s.idle();
+    expect(s.sent).toEqual(['first (mid-turn)', 'first', 'second']);
+  } finally {
+    receipt.resolve({ result: 'agent-busy' });
+    await pending;
+    await s.life.signOut();
+  }
 });

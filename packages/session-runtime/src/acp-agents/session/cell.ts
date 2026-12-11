@@ -178,6 +178,7 @@ export class SessionCell {
   private _canReattach = false;
   private lastRunningAgentCount = 0;
   /** #7342 最后一次上下文读数到达那一刻会话自报的模型 —— 读数归它,换了模型就不归了(上限随模型变)。 */
+  rateLimitReadAt: number | undefined;
   private usageModelIdAtReport: string | null = null;
   /** harness 报的这条会话记录的路径(`transcript_path` 事件);还没报 = null。 */
   private reportedTranscriptPath: string | null = null;
@@ -781,7 +782,10 @@ export class SessionCell {
       event.kind === 'session_notice' && (this.transcript.activeTurn === null || nothingRunning);
     const previousRunningAgentCount = this.lastRunningAgentCount;
     // 读数归属取**到达这一刻**的模型:热切之后、下一份读数到之前,手里那份仍是旧模型量的。
-    if (event.kind === 'usage') this.usageModelIdAtReport = this.transcript.config.modelOptions?.selected ?? null;
+    if (event.kind === 'usage') {
+      this.usageModelIdAtReport = this.transcript.config.modelOptions?.selected ?? null;
+      if (event.usage.rateLimit) this.rateLimitReadAt = this.replayingHistory ? undefined : Date.now();
+    }
     this.transcript.pushEvent(event);
     // A notice outside a model turn is already a complete historical event.
     // Commit it now; closing the session must not depend on another user prompt.
@@ -2496,7 +2500,7 @@ export class SessionCell {
     }
     this.requests.delete(requestId);
     if (!stopped()) return outcome === 'injected'
-      ? this.admitNativeSteer(attempt, generation, confirmPreparation) : this.retryAfterNativeSteer(prompt, opts);
+      ? this.admitNativeSteer(attempt, generation, confirmPreparation) : this.retryAfterNativeSteer(prompt, outcome === 'promptRequired' ? opts : { ...opts, noQueue: false });
     // No replay from an old turn. A lost receipt may already be delivered; promptRequired was not.
     if (outcome === 'injected' || outcome === 'unknown') {
       if (opts?.fromQueue) this.dispatch({ type: 'ReleaseQueuedPrompt', id: prompt.id, accepted: true });
@@ -2561,6 +2565,7 @@ export class SessionCell {
     // once; it is sent now, or waits in the queue until the agent reports it stopped.
     const retried = await this.sendPromptInternal(prompt, {
       fromQueue: opts?.fromQueue,
+      noQueue: opts?.noQueue,
       onAdmission: opts?.skipAdmission ? undefined : opts?.onAdmission,
     });
     // 「立即发送」的那句仍在排队 ⇒ 排在队首,与 steerQueuedPrompt 没有在干的活时同一个去处。

@@ -126,10 +126,15 @@ export class InsertPlaces {
   private known = new Map<string, HeldInsert & { held: boolean }>();
 
   /** Told every insert the host holds now, and the turn that runs: a new one gets its place. True when anything changed. */
-  hold(inserts: readonly TimelineInsert[], running: TranscriptTurn | null): boolean {
+  hold(inserts: readonly TimelineInsert[], running: TranscriptTurn | null, waiting: readonly string[] = []): boolean {
     let changed = false;
     for (const [id, entry] of this.known) {
       const told = inserts.find((insert) => insert.id === id);
+      if (!told && waiting.includes(id)) {
+        this.known.delete(id);
+        changed = true;
+        continue;
+      }
       if (entry.held === !!told && (!told || told.undelivered === entry.insert.undelivered)) continue;
       changed = true;
       // Let go of undelivered: it was discarded. Let go of otherwise: the agent took it, and it stays where it stands.

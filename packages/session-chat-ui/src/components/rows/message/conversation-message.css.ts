@@ -3,6 +3,7 @@ import { chevron, collapseHeader } from '@session-chat/components/primitives/col
 import { summaryChip } from '@session-chat/components/primitives/summary-chip.css';
 import { toolName } from '../tools/tool/tool.css';
 import { cardFadeOverlay, userMessageExpandRow } from './user-message.css';
+import { citationFrame } from '@session-chat/styles/source-preview.css';
 import { vars } from '@session-chat/styles/theme.css';
 
 export const conversationRoot = style({ position: 'relative', color: vars.fgBody });
@@ -30,6 +31,9 @@ globalStyle(`${conversationRoot} [data-user-card]`, { background: MINE_BG, color
 globalStyle(`${conversationRoot}[data-side="right"] [data-user-card]`, { colorScheme: MINE_SCHEME, vars: { [vars.fgBody]: MINE_FG, [vars.link]: MINE_FG, [vars.mentionChipBg]: `color-mix(in srgb, ${MINE_FG} 16%, transparent)`, [vars.mentionChipFg]: MINE_FG } });
 // A cite in my own bubble is tinted from the bubble's text colour, not a light chip pasted on a dark bubble.
 globalStyle(`${conversationRoot}[data-side="right"] [data-user-card] .gg-md-mention`, { boxShadow: 'none' });
+globalStyle(`${conversationRoot}[data-side="right"] [data-user-card] ${citationFrame}[data-mine="true"]`, {
+  borderLeftColor: 'color-mix(in srgb, currentColor 35%, transparent)',
+});
 // The reply mark in a person's bubble is the bubble's own muted ink, as a chat bubble's time and reply mark are.
 globalStyle(`${conversationRoot}[data-side="right"] [data-bubble-reply-mark] ${conversationReference}`, { color: `color-mix(in srgb, ${MINE_FG} 60%, transparent)` });
 globalStyle(`${conversationRoot}[data-side="left"] [data-user-card]`, { background: 'var(--bubble-agent, var(--chat-bg-2))', colorScheme: 'inherit' });
