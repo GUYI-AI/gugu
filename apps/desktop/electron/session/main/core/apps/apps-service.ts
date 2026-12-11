@@ -15,7 +15,7 @@ import {
   type ExtensionCapability,
   type ExtensionManifest,
 } from '@shared/extensions/manifest';
-import { APP_ORIGINS, keptRevocations, type AppOrigin } from '@shared/extensions/upgrade';
+import { APP_ORIGINS, keptRevocations, type AppOrigin, type ApprovedApp } from '@shared/extensions/upgrade';
 import { appIdentityOf, appKey, type AppIdentity } from '@shared/extensions/app-identity';
 import { resolveAppSettings, type AppSettings } from '@shared/extensions/app-settings';
 import { requireAppPlatform } from '@shared/extensions/app-platforms';
@@ -782,15 +782,15 @@ export class AppsService {
   /**
    * An installed App this build does not run because its manifest is for an older interface (App 模型 v2, owner 10-31: one
    * switch, nothing older runs): what that manifest says of it — its version, for the market to move it to one this build
-   * runs, and the permissions the person approved, so the move asks only for what is new (installPlan). Null for anything
-   * else, a readable App included.
+   * runs, and the permissions and programs the person approved, so the move asks only for what is new (installPlan).
+   * Null for anything else, a readable App included.
    */
-  olderInterface(id: string): { id: string; version: string; permissions: NonNullable<ExtensionManifest['permissions']> } | null {
+  olderInterface(id: string): (ApprovedApp & { id: string; version: string }) | null {
     if (!this.isInstalled(id) || this.list().extensions.some((entry) => entry.manifest.id === id)) return null;
-    const raw = readManifestJson(path.join(this.rootDir, id)) as { id?: unknown; version?: unknown; apiVersion?: unknown; permissions?: ExtensionManifest['permissions'] };
+    const raw = readManifestJson(path.join(this.rootDir, id)) as { id?: unknown; version?: unknown; apiVersion?: unknown } & Pick<ApprovedApp, 'permissions' | 'contributes'>;
     if (raw.id !== id || typeof raw.version !== 'string' || typeof raw.apiVersion !== 'number' || raw.apiVersion >= EXTENSION_API_VERSION_MIN_SUPPORTED) return null;
     const identity = this.identityOf(id);
-    return { id, version: raw.version, permissions: (identity ? this.grantsFile.read()[appKey(identity)] : undefined) ?? raw.permissions ?? {} };
+    return { id, version: raw.version, apiVersion: raw.apiVersion, contributes: raw.contributes, permissions: (identity ? this.grantsFile.read()[appKey(identity)] : undefined) ?? raw.permissions ?? {} };
   }
 
   identityOf(id: string): AppIdentity | null {
