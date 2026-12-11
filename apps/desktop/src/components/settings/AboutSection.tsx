@@ -65,14 +65,14 @@ export function AboutSection() {
   const reading = useReplica(appUpdateState, showUpdates ? [] : null)
   const updateStatus = reading.state === 'value' ? reading.value : null
   const [queryFailed, setQueryFailed] = useState(false)
-  // A download blocks the button only while the host still reports the clicked status.
-  const [checking, setChecking] = useState<boolean | UpdateStatusDetail>(false)
+  // true = checking for updates; a stored status = Update was clicked, waiting for the host to push a newer status.
+  const [pending, setPending] = useState<boolean | UpdateStatusDetail>(false)
   const live = useReplica(appVersion, [])
   const version = live.state === 'value' ? live.value : null
   const updateMessage = updateStatusMessage(t, updateStatus)
 
   async function handleCheckForUpdates() {
-    setChecking(true)
+    setPending(true)
     setQueryFailed(false)
     try {
       const result = await platform.checkForUpdates() as UpdateStatusDetail
@@ -82,7 +82,7 @@ export function AboutSection() {
       updateLog.warn({ error: err instanceof Error ? err.message : String(err) }, 'Update check request failed')
       setQueryFailed(true)
     } finally {
-      setChecking(false)
+      setPending(false)
     }
   }
 
@@ -112,14 +112,14 @@ export function AboutSection() {
           ) : updateStatus?.status === 'downloaded' ? (
             <Button variant="primary" size="sm" onClick={() => { void platform.installUpdate() }}>{t('about.restartToInstall')}</Button>
           ) : updateStatus?.status === 'available' ? (
-            <Button variant="primary" size="sm" disabled={checking === true || checking === updateStatus} onClick={() => {
-              setChecking(updateStatus)
+            <Button variant="primary" size="sm" disabled={pending === true || pending === updateStatus} onClick={() => {
+              setPending(updateStatus)
               setQueryFailed(false)
-              void platform.downloadUpdate().catch(() => { setChecking(false); setQueryFailed(true) })
+              void platform.downloadUpdate().catch(() => { setPending(false); setQueryFailed(true) })
             }}>{t('shell.update.download', { ns: 'main' })}</Button>
           ) : (
-            <Button variant="secondary" size="sm" onClick={handleCheckForUpdates} disabled={checking === true || updateStatus?.status === 'downloading'}>
-              {checking === true ? t('about.checking') : t('about.checkUpdates')}
+            <Button variant="secondary" size="sm" onClick={handleCheckForUpdates} disabled={pending === true || updateStatus?.status === 'downloading'}>
+              {pending === true ? t('about.checking') : t('about.checkUpdates')}
             </Button>
           ))}
           <Button variant="secondary" size="sm" data-testid="about-github-star" onClick={() => openExternalLinkInBrowser(GUGU_REPO_URL)}>
