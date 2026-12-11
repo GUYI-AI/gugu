@@ -84,6 +84,7 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
       rowToInput: rect(input).top - rect(row).bottom,
     }
     expect(dock.hasAttribute('data-running-status')).toBe(count > 0)
+    expect(getComputedStyle(dock).backgroundColor).toBe(theme === 'dark' ? 'rgb(15, 15, 15)' : 'rgb(255, 255, 255)')
     expect(rect(button).height).toBe(44)
     expect(rect(dock).bottom - rect(input).bottom).toBe(8)
     if (token) {

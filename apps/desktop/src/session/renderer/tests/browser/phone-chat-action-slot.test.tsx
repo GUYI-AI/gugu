@@ -420,6 +420,22 @@ it('the independent send action sends accepted files or text once without removi
 })
 
 
+it.each([360, 390])('opens attachments beside Send without replacing or changing the draft at %i px', async width => {
+  const { root, onImSend, onImFiles } = await mount('im', 'dark', true)
+  await page.viewport(width, 844)
+  const u = view(root)
+  const attach = u.attach()
+  await setText(u.editor, '第一行<br>第二行<br>第三行')
+  const draft = u.editor.textContent
+  await page.elementLocator(attach).click()
+  await expect.element(page.getByTestId('chat-composer-attach-photos')).toBeVisible()
+  expect(u.attach()).toBe(attach)
+  expect(u.send()).not.toBeNull()
+  expect(u.editor.textContent).toBe(draft)
+  expect(onImSend).not.toHaveBeenCalled()
+  expect(onImFiles).not.toHaveBeenCalled()
+})
+
 it.each([347, 390])('keeps one bottom gap when the safe area closes for the keyboard at %i px', async width => {
   const { root } = await mount('im', 'light', true)
   const u = view(root)
