@@ -18,6 +18,17 @@ export function billingLinksAvailable(): boolean {
   return !(Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios')
 }
 
+/** vite define(vite.config.mts serverChannelForDb):这次构建连的是正式库就是 `stable`。单测里没有。 */
+declare const __GUGU_SERVER_CHANNEL__: 'stable' | 'beta' | undefined
+
+/**
+ * 面板是正式站,登录的是正式库的账号。只有连着正式库的构建,这里登着的人在面板上才是同一个账号;
+ * Beta、开发版、自建后端带过去的登录面板认不了(每次都落到「登录已失效」),还把那套库的凭据送去了别处。
+ */
+export function dashboardSharesLogin(): boolean {
+  return typeof __GUGU_SERVER_CHANNEL__ === 'string' && __GUGU_SERVER_CHANNEL__ === 'stable'
+}
+
 export type DashboardSection = 'topup'
 
 /**

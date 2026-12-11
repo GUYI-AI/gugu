@@ -19,6 +19,7 @@ beforeEach(() => {
   shell.kind = 'electron'
   open = vi.fn()
   vi.stubGlobal('window', { open })
+  vi.stubGlobal('__GUGU_SERVER_CHANNEL__', 'stable')
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -34,7 +35,7 @@ describe('openDashboard', () => {
     invoke.mockResolvedValue({ data: { token_hash: 'h1', type: 'magiclink' }, error: null })
     openDashboard('topup')
     await settle()
-    expect(invoke).toHaveBeenCalledWith('dashboard-handoff', { body: {} })
+    expect(invoke).toHaveBeenCalledWith('dashboard-handoff', { body: {}, timeout: 4000 })
     expect(open).toHaveBeenCalledWith('https://gugu.nextmind.space/dashboard/#topup&handoff=h1', '_blank', 'noopener,noreferrer')
   })
 
@@ -44,6 +45,18 @@ describe('openDashboard', () => {
     await settle()
     expect(open).toHaveBeenCalledWith('https://gugu.nextmind.space/dashboard/', '_blank', 'noopener,noreferrer')
     expect(warn).toHaveBeenCalledWith({ reason: 'FunctionsHttpError 401' }, expect.stringMatching(/dashboard-handoff/))
+  })
+
+  it('a build connected to another database (Beta, development, self-hosted) asks for no login and opens the plain dashboard', async () => {
+    // Beta builds are baked with the shared test database; the dashboard is the production site and cannot use their login.
+    for (const channel of ['beta', undefined]) {
+      vi.stubGlobal('__GUGU_SERVER_CHANNEL__', channel)
+      open.mockReset()
+      openDashboard('topup')
+      await settle()
+      expect(invoke).not.toHaveBeenCalled()
+      expect(open).toHaveBeenCalledWith('https://gugu.nextmind.space/dashboard/#topup', '_blank', 'noopener,noreferrer')
+    }
   })
 
   it('on the web version reserves the tab during the click, then navigates it without an opener', async () => {
