@@ -88,7 +88,6 @@ export default {
     "next": "下一步",
     "noResults": "未找到成员",
     "removeMember": "移除 {{name}}",
-    "skip": "跳过",
     "searchPlaceholder": "搜索名字、智能体、群或设备",
     "title": "新建群聊"
   },
@@ -405,6 +404,9 @@ export default {
     "deleteAgentFailed": "归档智能体失败",
     "deleteContactFailed": "删除联系人失败",
     "deletedAgent": "智能体已归档",
+    "archiveAgentDeviceOffline": "设备离线，上线后再试",
+    "archiveAgentUnconfirmed": "无法向服务器确认归档结果，请检查网络后重试。",
+    "archivedAgentIdentity": "已归档。设备离线时，会在上线后停止它。",
     "deletedContact": "已删除联系人",
     "leaveFailed": "退出群聊失败",
     "leftGroup": "已退出群聊"

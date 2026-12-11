@@ -101,8 +101,8 @@ it('the real room Topics and Agents entries both expose and reset their own expa
     direction(id, false)
     await expect.element(page.getByTestId(id)).toHaveTextContent(title)
     await page.getByTestId(id).click(); direction(id, true)
-    await expect.element(page.getByRole('heading', { name: `${title} 0`, exact: true })).toBeVisible()
-    await page.getByTestId('phone-room-controls-sheet-close').click()
+    await expect.element(page.getByRole('menu', { name: title, exact: true })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
     await until('room menu closed', () => !document.querySelector('[data-testid="phone-room-controls-sheet"]'))
     direction(id, false)
   }

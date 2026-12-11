@@ -158,8 +158,9 @@ export type SessionMessage = {
  * added to. Only the ACP adapter reads it — a terminal session is refused before anything is sent.
  */
 /** waits: sent while the agent worked, so it shows in the queue above the composer until it goes. queueEdit: the person is
- * editing it there (nothing goes until they finish). steerIfBusy: inserted (send now). */
-export type SessionMessageDelivery = { queue: true; steerIfBusy?: true; waits?: true; queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit;
+ * editing it there (nothing goes until they finish). steerIfBusy: sent to go in while the agent works, as the sender asked
+ * (a message that `waits` was not let in). sentNow: the person sent the waiting one now. */
+export type SessionMessageDelivery = { queue: true; steerIfBusy?: true; waits?: true; sentNow?: true; queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit;
   coalesceKey?: string; origin?: 'manual'; attachments?: import('@gugu/session-core/acp/client').PromptAttachment[];
   annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[]; pictureSizes?: import('@gugu/session-core/acp/client').PromptInput['pictureSizes'] };
 
@@ -287,8 +288,6 @@ export type Session = {
   forkFromProviderSessionId?: string;
   /** The next start forks this (still current) provider session onto the new billing route. See session-config. */
   forkOnStartProviderSessionId?: string;
-  /** Native provider control endpoint recorded by a host-owned session-TUI transport. */
-  providerSessionEndpoint?: string;
   /**
    * spec session-resume:咕咕记着的那句首轮。引擎侧没有这条会话时,它决定了还有没有出路 ——
    * 有它就能照它重来,没有它(存量空壳)就只剩删掉。界面靠它决定摆哪个动作,

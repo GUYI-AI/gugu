@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, Image } from '@/lib/icons'
+import { PhoneChatCheck, PhoneChatImage } from '@/lib/icons'
 import { notify } from '@/lib/notices'
 import { replica, useReplica, valueOf } from '@/lib/replica'
 import {
@@ -35,8 +35,8 @@ function RecentPhotoButton({ photo, selected, scope, onClick }: {
   const thumbnail = valueOf(useReplica(recentThumbnail, visible ? [scope, photo.id, photo.version] : null))
   return <Button ref={button} variant="ghost" className="gg-phone-recent-photo" aria-label={photo.name}
     aria-pressed={selected} onClick={onClick}>
-    {thumbnail ? <img src={thumbnail} alt="" /> : <Image aria-hidden />}
-    {selected && <span className="gg-phone-recent-check" aria-hidden><Check /></span>}
+    {thumbnail ? <img src={thumbnail} alt="" /> : <PhoneChatImage aria-hidden />}
+    {selected && <span className="gg-phone-recent-check" aria-hidden><PhoneChatCheck /></span>}
   </Button>
 }
 

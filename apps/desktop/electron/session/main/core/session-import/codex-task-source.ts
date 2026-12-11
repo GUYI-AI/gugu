@@ -142,7 +142,8 @@ export async function scanCodexTasks(sourceRoot: string): Promise<CodexTaskScan>
     return result;
   };
   for (const row of rows) {
-    if (!uuid.test(row.id) || typeof row.rollout_path !== 'string') { result.invalid++; result.blocked.push({ id: String(row.id), reason: 'invalid-history' }); continue; }
+    const title = String(row.title ?? '').slice(0, 1000);
+    if (!uuid.test(row.id) || typeof row.rollout_path !== 'string') { result.invalid++; result.blocked.push({ id: String(row.id), title, reason: 'invalid-history' }); continue; }
     try {
       let file: Awaited<ReturnType<typeof transcript>>;
       try { file = await transcript(root, row.rollout_path, false, sourceRoot); }
@@ -176,13 +177,13 @@ export async function scanCodexTasks(sourceRoot: string): Promise<CodexTaskScan>
         if (current.meta.historyMode !== 'paginated') throw new Error('Invalid ancestor history mode');
         if (current.file.path.endsWith('.jsonl') && current.file.before.size < base.end_byte_offset) throw new Error('Truncated ancestor history');
       }
-      const metadata = { id: row.id, title: String(row.title ?? '').slice(0, 1000), cwd: meta.cwd,
+      const metadata = { id: row.id, title, cwd: meta.cwd,
         relativePath: file.relativePath, updatedAt: Number(row.updated_at) * 1000, sizeBytes: files.reduce((sum, file) => sum + file.sizeBytes, 0), files };
       const revision = createHash('sha256').update(JSON.stringify([metadata, revisions])).digest('hex');
       result.rows.push({ ...metadata, revision } satisfies CodexTaskSourceRow);
     } catch (error) {
-      if (missing(error)) { result.missing++; result.blocked.push({ id: row.id, reason: 'missing-original' }); }
-      else { result.invalid++; result.blocked.push({ id: row.id, reason: (error as NodeJS.ErrnoException).code === 'HISTORY_DEPENDENCY' ? 'missing-history' : 'invalid-history' }); }
+      if (missing(error)) { result.missing++; result.blocked.push({ id: row.id, title, reason: 'missing-original' }); }
+      else { result.invalid++; result.blocked.push({ id: row.id, title, reason: (error as NodeJS.ErrnoException).code === 'HISTORY_DEPENDENCY' ? 'missing-history' : 'invalid-history' }); }
     }
   }
   return result;

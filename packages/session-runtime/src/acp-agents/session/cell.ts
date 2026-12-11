@@ -48,11 +48,11 @@ import {
   makeToolId,
   permissionWaitKind,
   runningBackgroundCommands,
-  withDeclaredEffortCategory,
+  withDeclaredCategories,
 } from '@gugu/session-core/acp';
 import type { Result } from '@gugu/session-shared';
 import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
-import { GOAL_TOKENS_FLAG, goalAcceptsTokenBudget, invokesCommand, parseGoalCommand } from '@gugu/session-core/acp/commands';
+import { GOAL_TOKENS_FLAG, commandToken, goalAcceptsTokenBudget, invokesCommand, isWithheldCommand, parseGoalCommand } from '@gugu/session-core/acp/commands';
 import { nativePromptDigest, nativePromptMeta, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
 import { annotationPromptText } from '@gugu/session-core/acp/client';
 import { STORED_PICTURE_SIZES } from '@gugu/core/shared/ui/fileLinkLines';
@@ -642,7 +642,8 @@ export class SessionCell {
 
   push(event: NormalizedEvent, submitted = false): void {
     if (event.kind === 'ignored') return;
-    if (event.kind === 'config') event = { ...event, options: this.withDeclaredCategories(event.options) };
+    if (event.kind === 'config') event = { ...event, options: withDeclaredCategories(event.options, this.liveSettings) };
+    if (event.kind === 'commands') event = { ...event, commands: event.commands.filter(({ name }) => !isWithheldCommand(commandToken(name), this.deps.withheldCommands)) };
     if (event.kind === 'terminal_snapshots') {
       this.transcript.pushEvent(event);
       return; // Materialization consumes a snapshot; it cannot notify its own producer.
@@ -710,7 +711,7 @@ export class SessionCell {
     this.requeueTokenBoundaryPrompt(event, request);
     if (event.error && request && !request.steered && request.cycle === this.activeTurnCompletion
       && this.machine.phase.kind === 'ready') {
-      const classified = classifyTurnFailure({ at: 'prompt', cause: event.error,
+      const classified = classifyTurnFailure({ at: 'prompt', cause: event.error, providerId: this.deps.providerId,
         hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
         credentialRefusal: this.credentialRefusal });
       this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId, stopReason: null, error: event.error });
@@ -1781,7 +1782,7 @@ export class SessionCell {
     // A delivery the provider refused at its token boundary is kept for the next turn (`requeuedAfterTokenBoundary`):
     // that is the delivery's fact, handed to whoever sent it. The turn still ended as it ended (turn-identity C6).
     const requeued = this.requeuedAfterTokenBoundary;
-    const classified = classifyTurnFailure({ at: 'prompt',
+    const classified = classifyTurnFailure({ at: 'prompt', providerId: this.deps.providerId,
       cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
       hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
       credentialRefusal: this.credentialRefusal });
@@ -2164,6 +2165,7 @@ export class SessionCell {
 
   private planPromptSend(prompt: QueuedPrompt, opts: SendPromptOptions | undefined): CompletedPromptDispatch | PromptAttempt {
     if (this.closeRequested) return { kind: 'complete', result: acpErr.sessionBusy('Session is closing; resume it after teardown') };
+    if (isWithheldCommand(prompt.text ?? '', this.deps.withheldCommands)) return { kind: 'complete', result: acpErr.invalidState('permission_command_withheld') };
     const invalidGoal = this.promptGoalError(prompt);
     if (invalidGoal) return { kind: 'complete', result: invalidGoal };
     if (!opts?.fromQueue) {
@@ -2434,9 +2436,9 @@ export class SessionCell {
     // behavior `acp 命令必须是第一个块` —— 三家 harness 都只在 prompt 的**开头**找命令:
     // claude 与 codex 只读 `prompt[0]`,opencode 把所有 text 块拼起来再判首字符。所以只要
     // 这一轮前面还坐着别的块(会话级系统提示词、或用户随手带的一张图),同一句 `/review`
-    // 就会静默退化成一句普通的话 —— 用户看见命令芯片、agent 收到的却是散文。
+    // 就会静默退化成一句普通的话。
     // ⚠️ 判据用 agent **真的报过**的那份名单,不是「以 / 开头」:后者会把
-    // `/Users/foo 这个文件…` 也当成命令(opencode 会把它整轮吞掉)。
+    // `/Users/foo 这个文件…` 也当成命令。
     // Routed envelopes are not commands; with no command list their leading '<' otherwise reorders the reply hint.
     const leadsWithCommand =
       prompt.origin !== 'communication'
@@ -2723,11 +2725,6 @@ export class SessionCell {
     return this.agent.steer(promptRequest, dispatch);
   }
 
-  /** The provider's depth option counts as the effort axis however it is filed (its declared `effort.configId`). */
-  private withDeclaredCategories<T extends { id?: unknown; category?: unknown }>(options: readonly T[]): T[] {
-    return withDeclaredEffortCategory(options, this.liveSettings?.effort?.configId);
-  }
-
   private seedTranscriptMeta(meta?: {
     modes?: SessionModeState | null;
     configOptions?: readonly SessionConfigOption[] | null;
@@ -2738,7 +2735,7 @@ export class SessionCell {
     if (meta.configOptions !== undefined) {
       this.transcript.pushEvent({
         kind: 'config',
-        options: this.withDeclaredCategories(meta.configOptions ?? []),
+        options: withDeclaredCategories(meta.configOptions ?? [], this.liveSettings),
       });
     }
     // 稳定版 `modes` 是 unstable `configOptions` 之外的**另一条**档位来源(gemini 只报这条)。

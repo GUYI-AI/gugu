@@ -6,7 +6,7 @@ import { toolActivationNames } from '../lib/tool-activation';
 import { conversationMessages, type ConversationProjectionCache } from './conversation-messages';
 import { joinContinuedTurns, type ContinuedTurnCache } from './conversation-segments';
 import { withSentReplies, withSettledSentReplies } from './sent-replies';
-import { agentSendOf, replyItems } from '@gugu/session-core/session-record/reply-process';
+import { agentSendOf, turnInputs } from '@gugu/session-core/session-record/reply-process';
 import type { TranscriptSessionNotice } from '@gugu/session-core/acp';
 import { presentedField, type SegmentCtx } from '@session-chat/core/units';
 import type { ChatItem, SyntheticItem, ToolRunItem, TranscriptTurn } from '@session-chat/model';
@@ -46,7 +46,8 @@ const sentReplyCall = (id: string): string | undefined => /^(.*):sent:[^:]+$/.ex
 
 /** Drop the sent replies whose call renders as an agent-send. */
 function withoutSentRepliesOfAgentSends(turn: TranscriptTurn): TranscriptTurn {
-  const sends = new Set(replyItems(turn).filter((item) => agentSendOf(item, turn)).map((item) => item.id));
+  const inputs = turnInputs(turn);
+  const sends = new Set(inputs.items.filter((item) => agentSendOf(item, inputs)).map((item) => item.id));
   if (sends.size === 0) return turn;
   const drawnAsSend = (item: TranscriptTurn['items'][number]) => {
     const call = item.kind === 'message' ? sentReplyCall(item.id) : undefined;

@@ -31,9 +31,10 @@ function dockRule(doc: Document, column: string): { sheet: CSSStyleSheet; rule: 
  * 它把自己的高度写成所在那一栏里 [data-chat-dock-reads] 元素的 --chat-dock-h,消息流在最后一条后面让出同样高的一格,滚到底时最后一条落在运行条上面。
  * `above` 是运行条那一行:固定高度,里面有没有 pill 都不改变这一摞的高度,所以运行条出现、消失不改变布局。
  * reserve:没有消息流可让(空态、骨架)时,在列底占一格同高的位置,空态的内容不被盖住。
+ * A phone picker instead puts the dock in the column flow so the transcript ends above its visible bounds.
  */
-export function ChatBottomDock({ reserve, above, running = false, mentionJump, children }: {
-  reserve: boolean; above?: ReactNode; running?: boolean; mentionJump?: ReactNode; children: ReactNode
+export function ChatBottomDock({ reserve, inFlow, above, running = false, mentionJump, children }: {
+  reserve: boolean; inFlow?: boolean; above?: ReactNode; running?: boolean; mentionJump?: ReactNode; children: ReactNode
 }) {
   const mobile = useMobileShell()
   const ref = useRef<HTMLDivElement | null>(null)
@@ -73,8 +74,8 @@ export function ChatBottomDock({ reserve, above, running = false, mentionJump, c
   }, [hasAbove, columnId])
   return (
     <>
-      {reserve && <div aria-hidden data-chat-dock-reads="" className="h-[var(--chat-dock-h,0px)] shrink-0" />}
-      <div ref={ref} data-chat-bottom-dock="" data-running-status={running || undefined} className={`${composerSlotClass} absolute!${mobile ? ' gg-phone-chat-dock' : ''}`}>
+      {reserve && !inFlow && <div aria-hidden data-chat-dock-reads="" className="h-[var(--chat-dock-h,0px)] shrink-0" />}
+      <div ref={ref} data-chat-bottom-dock="" data-phone-composer-flow={inFlow || undefined} data-running-status={running || undefined} className={`${composerSlotClass} ${inFlow ? 'relative! shrink-0' : 'absolute!'}${mobile ? ' gg-phone-chat-dock' : ''}`}>
         <div className={`${composerSlotInnerClass} pb-0! pointer-events-none!`}>{above}</div>
         <div className={`${composerSlotInnerClass}${mentionJump ? ' relative' : ''}`}>
           {mentionJump}

@@ -9,7 +9,6 @@ import type { ReadReceiptHandle } from '@/hooks/useReadReceiptPanel'
 import { Popover } from '../ui/Popover'
 import { useTranslation } from 'react-i18next'
 import { useToast } from '../toastContext'
-import { downloadAttachment } from '../../lib/attachmentBytes'
 import { GroupAvatarSlot } from './StickyGroupAvatar'
 import { MessageSenderAvatar } from './MessageSenderAvatar'
 import { platform } from '../../platform'
@@ -28,10 +27,10 @@ import type { MemberProfileOpener } from '../memberProfileModels'
 import { readReceiptLabel } from './chatPresentation'
 import { MessageSendStatus } from './MessageSendStatus'
 import { useMessageAlbum } from './MessageAlbumContext'
-import { downloadSendFiles } from './messageAlbumDownload'
+import { messageFileActions, messagePressAt, NO_PRESS, useMessageFileHandlers, type MessagePress } from './messageFileActions'
 import { sendCaption } from './messageAlbum'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
-import { buildBubbleStyle, messageStatusSlot } from './messageBubbleStyle'
+import { buildBubbleStyle, messageStatusSlot, usePhoneTextBubble } from './messageBubbleStyle'
 import { MessageBody } from './MessageBody'
 import { parseQuotedContent, selectionActions, type QuoteSelection } from './messageQuoteContent'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
@@ -51,7 +50,6 @@ import { ReactionBar } from './ReactionBar'
 import { AgentReplyFailureBody, ReplyFailureRecovery } from './AgentReplyFailure'
 import { replyFailureReason } from '@gugu/core/shared/replyFailure'
 import { messageLinkActions, selectLinkForMenu } from './messageLink'
-import { isDom } from '@shared/dom-realm'
 // Sending/failed state and its retry/discard menu live in MessageSendStatus.
 
 interface BubbleProps {
@@ -139,8 +137,8 @@ export const MessageBubble = memo(function MessageBubble({
   const phone = usePhoneMessageMenu(compactMobile && showMenu)
   const [showMoreMenu, setShowMoreMenu] = useState(false)
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
-  const bubbleRef = useRef<HTMLDivElement>(null)
-  const [menuLink, setMenuLink] = useState<HTMLAnchorElement | null>(null)
+  const { bubbleRef, fitPhoneText } = usePhoneTextBubble(compactMobile, msg)
+  const [press, setPress] = useState(NO_PRESS)
   const [menuSelection, setMenuSelection] = useState('')
   const menuSelectionAt = useRef<Range | null>(null)
   const commentOn = (at: Range | DOMRect, text: string) => {
@@ -171,22 +169,28 @@ export const MessageBubble = memo(function MessageBubble({
   }, [showMenu, showMoreMenu, showEmojiPicker])
   // Words a person can pick: a text message's, or a picture's caption under it. One menu for both (复制 · 引用 · 评论).
   const hasWords = msg.content_type === 'text' || !!sendCaption(album ?? [msg])
-  const messageActions = (close: () => void) => ({
-    isRetracted: !!msg.retracted_at, content: copyText, hasHoverBar: !compactMobile, hasSelection: !compactMobile && !!menuSelection, onClose: close,
-    onReply: () => { onQuote(msg); close() },
-    onReact: (emoji: string) => { onReaction(msg.id, emoji); close() },
-    ...(hasWords ? selectionActions(menuSelection, menuSelectionAt.current, () => onQuote({ ...msg, content: menuSelection }, { originalContent: msg.content }), commentOn, close) : {}),
-    onCopy: (content = menuSelection || undefined) => { void handleCopyText(content); close() },
-    onSelectText: compactMobile && hasWords && phone.source ? () => { phone.setSelecting(true); close() } : undefined,
-    ...messageLinkActions(menuLink, (text) => void handleCopyText(text), close),
-    onForward: () => { onForward(msg); close() },
-    star: msg.seq > 0 ? msg : undefined,
-    stickerSource: { message: msg, media: mediaAttachment, streaming },
-    onDownload: mediaAttachment && mediaAttachment.source.kind !== 'gone' ? () => { void (album ? downloadSendFiles(album) : downloadAttachment(mediaAttachment.source, mediaAttachment.fileName)).catch((error) => toast(t('chatArea.downloadFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error)))); close() } : undefined,
-    onDelete: () => { onDelete(msg.id); close() },
-    onSelect: onEnterSelectMode ? () => { onEnterSelectMode(msg); close() } : undefined,
-    onOpenTopic: onOpenTopic && canSourceTopic(msg) ? () => { onOpenTopic(msg.id); close() } : undefined,
-  })
+  const rows = album ?? [msg]
+  const fileHandlers = useMessageFileHandlers()
+  const messageActions = (close: () => void, menuPress?: MessagePress) => {
+    const { attachmentMenu, copyAttachment, ...fileActions } = mediaAttachment
+      ? messageFileActions(rows, { press: menuPress, hasWords, mobile: compactMobile, streaming, close, ...fileHandlers }) : {}
+    return {
+      isRetracted: !!msg.retracted_at, content: copyText, hasHoverBar: !compactMobile, attachmentMenu,
+      hasSelection: !attachmentMenu && !compactMobile && !!menuSelection, onClose: close,
+      onReply: () => { onQuote(msg); close() },
+      onReact: (emoji: string) => { onReaction(msg.id, emoji); close() },
+      ...(hasWords ? selectionActions(menuSelection, menuSelectionAt.current, () => onQuote({ ...msg, content: menuSelection }, { originalContent: msg.content }), commentOn, close) : {}),
+      onCopy: attachmentMenu ? copyAttachment : (content = menuSelection || undefined) => { void handleCopyText(content); close() },
+      onSelectText: compactMobile && hasWords && phone.source ? () => { phone.setSelecting(true); close() } : undefined,
+      ...messageLinkActions(menuPress?.link ?? null, (text) => void handleCopyText(text), close),
+      onForward: () => { onForward(msg); close() },
+      star: msg.seq > 0 ? msg : undefined,
+      ...fileActions,
+      onDelete: () => { onDelete(msg.id); close() },
+      onSelect: onEnterSelectMode ? () => { onEnterSelectMode(msg); close() } : undefined,
+      onOpenTopic: onOpenTopic && canSourceTopic(msg) ? () => { onOpenTopic(msg.id); close() } : undefined,
+    }
+  }
 
   const captureMenuSelection = () => {
     const selection = window.getSelection(), inside = !!selection?.rangeCount && !!bubbleRef.current?.contains(selection.anchorNode) && bubbleRef.current.contains(selection.focusNode)
@@ -195,7 +199,7 @@ export const MessageBubble = memo(function MessageBubble({
   }
 
   const openMenuAt = (x: number, y: number) => {
-    if (!compactMobile) selectLinkForMenu(menuLink)
+    if (!compactMobile) selectLinkForMenu(press.link)
     captureMenuSelection()
     if (compactMobile) phone.captureAt(bubbleRef.current, x, y)
     document.dispatchEvent(new CustomEvent(UI_EVENTS.closeContextMenus))
@@ -207,7 +211,7 @@ export const MessageBubble = memo(function MessageBubble({
   const setMoreMenuOpen = (open: boolean) => {
     if (open) {
       captureMenuSelection()
-      setMenuLink(null)
+      setPress(NO_PRESS)
       document.dispatchEvent(new CustomEvent(UI_EVENTS.closeContextMenus))
     }
     setShowMoreMenu(open)
@@ -252,9 +256,10 @@ export const MessageBubble = memo(function MessageBubble({
   const showSender = (isGroup || !!msg.via_webhook) && !msg.is_mine && !groupedWithPrev && !card && !!avatarName
   // 时间在气泡右下角:正文是文字 ⇒ 和最后一行同一行;引用回复、附件、小组件 ⇒ 单独占最后一行。Agent 卡 自己绘制时间。
   const showTime = !hideTime && !card
+  const replyInFooter = compactMobile || !showSender
   const timeInline = !!failure || !!placeholder || (msg.content_type === 'text' && !parseQuotedContent(msg.content ?? '')?.replyText)
   const timestamp = messageTimestamp(msg, streaming)
-  const replyQuote = msg.reply_to_message_id && showReplyQuote ? (isGroup ? <MessageQuote disclosure={{ showMarker: true, mobile: compactMobile }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : <DirectMessageQuote disclosure={{ showMarker: true, mobile: compactMobile }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} />) : null
+  const replyQuote = msg.reply_to_message_id && showReplyQuote ? (isGroup ? <MessageQuote disclosure={{ showMarker: true, mobile: compactMobile, phoneChat: compactMobile && !card }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : <DirectMessageQuote disclosure={{ showMarker: true, mobile: compactMobile, phoneChat: compactMobile && !card }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} />) : null
   return (
     <ReplyFailureRecovery message={msg} name={avatarName}><div
       data-kbd-scope=""
@@ -262,10 +267,10 @@ export const MessageBubble = memo(function MessageBubble({
         display: 'flex',
         flexDirection: msg.is_mine ? 'row-reverse' : 'row',
         alignItems: 'flex-start',
-        gap: layout.avatarGap,
+        gap: compactMobile ? layout.avatarGap.phone : layout.avatarGap.desktop,
         // @@@msg-air - 行间留白加大 + 头像与气泡间距加大，求轻量呼吸感。
-        // 合组的后续消息收紧上下距（组内 1px，组间仍 5px），气泡簇视觉上归属同一发言。
-        padding: `${groupedWithPrev ? 1 : 5}px ${layout.rowPadX}px`,
+        // 合组的后续消息收紧上下距（桌面组内 1px、组间 5px；手机只留上边距，组内 4、组间 12），气泡簇视觉上归属同一发言。
+        padding: compactMobile ? `${groupedWithPrev ? 4 : 12}px ${layout.rowPadX.phone}px 0` : `${groupedWithPrev ? 1 : 5}px ${layout.rowPadX.desktop}px`,
       }}
     >
       {/* Avatar — both sent and received；一组只在组尾画一个头像(sticky 贴滚动区底边),其余几条用等宽占位保持气泡对齐 */}
@@ -291,13 +296,13 @@ export const MessageBubble = memo(function MessageBubble({
           // 链里唯一能拿到「确定宽度」的锚点——气泡/markdown/公式往下全是 fit-content 或 flex-column 的 align-items
           // shrink-to-fit(宽度不确定)。不可断的超宽块公式(KaTeX 单个 inline-block)会把这条不确定链一路顶到公式
           // 内在宽度,而气泡的百分比 max-width 在内在尺寸计算里被当 none 忽略 → 气泡连同整列胀破越出聊天区。
-          //   ① flexBasis 定成 70%/78% + minWidth:0 → 本列是确定宽度(= 可用宽的 70%),不再被内容顶宽;短消息里
+          //   ① flexBasis 定成桌面 70%、手机整行减 90px + minWidth:0 → 本列是确定宽度,不再被内容顶宽;短消息里
           //   ② containerType:inline-size → 本列成为行内尺寸查询容器,气泡即可用 100cqw 拿到确定长度的 max-width
           //      真正封顶(见 bubbleStyle.maxWidth);封顶后气泡内的 .katex-display/pre 的 overflow-x-auto 才在气泡
           //      内横滚。直接给 flex 列上 container-type 会把 auto flex-basis 的内容尺寸算成 0 → 列塌成 0,故必须显式 flexBasis。
           //   ③ 桌面上(手机没有按钮条)这一列再宽出按钮条那一格(--gg-msg-actions-w,messageBubbleChrome.css @@@message-actions),气泡最宽仍是 70%。
-          flexBasis: compactMobile ? `${100 * layout.column.phone}%` : `calc(${100 * layout.column.desktop}% + var(--gg-msg-actions-w, 0px))`,
-          maxWidth: compactMobile ? `${100 * layout.column.phone}%` : `calc(${100 * layout.column.desktop}% + var(--gg-msg-actions-w, 0px))`,
+          flexBasis: compactMobile ? `calc(100% - ${layout.column.phoneRest}px)` : `calc(${100 * layout.column.desktop}% + var(--gg-msg-actions-w, 0px))`,
+          maxWidth: compactMobile ? `calc(100% - ${layout.column.phoneRest}px)` : `calc(${100 * layout.column.desktop}% + var(--gg-msg-actions-w, 0px))`,
           minWidth: 0,
           containerType: 'inline-size',
           gap: '3px',
@@ -352,7 +357,7 @@ export const MessageBubble = memo(function MessageBubble({
                 title={readReceiptLabel(readReceiptRead, readReceiptTotal, t)}
                 style={{ ...messageStatusSlot(compactMobile), border: 0, background: 'transparent', padding: 0, cursor: readReceiptHandle ? 'pointer' : 'default' }}
               >
-                <ReadReceiptRing read={readReceiptRead} total={readReceiptTotal} />
+                <ReadReceiptRing read={readReceiptRead} total={readReceiptTotal} phoneChat={compactMobile} />
               </button>
             )
             return readReceiptHandle ? <Popover.Trigger handle={readReceiptHandle} payload={msg.id} render={ring} /> : ring
@@ -360,14 +365,14 @@ export const MessageBubble = memo(function MessageBubble({
 
           <div
             ref={bubbleRef}
-            data-message-bubble data-star-slot={timestamp.star ? '' : undefined}
+            data-message-bubble data-phone-chat-bubble={compactMobile || undefined} data-phone-fit-text={fitPhoneText || undefined} data-star-slot={timestamp.star ? '' : undefined}
             data-testid={AUTOMATION_TEST_IDS.messageBubbleActionTarget}
-            style={phone.selecting ? { ...bubbleStyle, userSelect: 'text', WebkitUserSelect: 'text', WebkitTouchCallout: 'default' } : bubbleStyle} data-message-reply-footer={!showSender && !!replyQuote && showReplyQuote || undefined} data-bubble-tail={!card && !msg.is_whisper && !groupedWithNext ? (msg.is_mine ? 'mine' : 'other') : undefined}
+            style={phone.selecting ? { ...bubbleStyle, userSelect: 'text', WebkitUserSelect: 'text', WebkitTouchCallout: 'default' } : bubbleStyle} data-message-reply-footer={replyInFooter && !!replyQuote && showReplyQuote || undefined} data-bubble-tail={!card && !msg.is_whisper && !groupedWithNext ? (msg.is_mine ? 'mine' : 'other') : undefined}
             {...bubbleMenuGestures(longPress, openMenuAt, phone.selecting)}
-            onPointerDownCapture={(e) => setMenuLink(isDom(e.target, 'Element') ? e.target.closest<HTMLAnchorElement>('a[href]') : null)}
+            onPointerDownCapture={(e) => setPress(messagePressAt(e.target))}
           >
             {/* 名字只在群里收到的、一组的第一条上(DM 头栏已经说了是谁);Agent 卡 自己写着是谁发的。 */}
-            {showSender && <BubbleSender member={memberProfile} displayName={avatarName} senderId={msg.sender_user_id} replyMark={replyQuote} profile={compactMobile ? null : profile} webhook={msg.via_webhook ? { chatId: msg.chat_id, id: msg.via_webhook } : null} />}
+            {showSender && <BubbleSender phoneChat={compactMobile && isGroup} member={memberProfile} displayName={avatarName} senderId={msg.sender_user_id} replyMark={replyInFooter ? undefined : replyQuote} profile={compactMobile ? null : profile} webhook={msg.via_webhook ? { chatId: msg.chat_id, id: msg.via_webhook } : null} />}
             {placeholder ? (
               // #1323 模块3 — 撤回文字 --faint-fg→--muted-fg(原偏淡)
               <span className="gg-md-tail-room-inline" style={{ color: 'var(--muted-fg)', fontStyle: 'italic', '--gg-md-tail-text': timestamp.tailText } as React.CSSProperties}>{placeholder}</span>
@@ -376,7 +381,7 @@ export const MessageBubble = memo(function MessageBubble({
                 {failure ? <AgentReplyFailureBody message={msg} /> : <MessageBody message={msg} compact={compactMobile} isGroup={isGroup} senderName={avatarName} time={replyQuote ? <>{replyQuote}{timestamp.text}</> : timestamp.text} star={timestamp.star} mention={mentionRender} memberProfiles={memberProfiles} onOpenTopic={onOpenTopic} onOpenFile={onOpenFile} />}
               </div>
             )}
-            {!card && (showTime || timestamp.star || (!showSender && replyQuote)) && <BubbleTime iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} replyMark={!showSender ? replyQuote : undefined} hideTime={!showTime} star={timestamp.star} />}
+            {!card && <BubbleTime phoneTail={compactMobile && !msg.is_whisper && !groupedWithNext} iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} replyMark={replyInFooter ? replyQuote : undefined} hideTime={!showTime} star={timestamp.star} />}
           </div>
         </MessageActionRow>
 
@@ -393,8 +398,8 @@ export const MessageBubble = memo(function MessageBubble({
 
       {/* ── 右键:指针处的同一份菜单。手机长按:同一份动作,气泡浮起、菜单贴在它上下(owner 11-05 方案 A;返回键先关它) ── */}
       {compactMobile
-        ? phone.mounted && !phone.selecting && <MsgMoreMenu lift={{ open: showMenu, bubble: bubbleRef, touchY: menuPos.y, mine: msg.is_mine }} {...messageActions(() => setShowMenu(false))} />
-        : showMenu && <MsgMoreMenu x={menuPos.x} y={menuPos.y} {...messageActions(() => setShowMenu(false))} />}
+        ? phone.mounted && !phone.selecting && <MsgMoreMenu lift={{ open: showMenu, bubble: bubbleRef, touchY: menuPos.y, mine: msg.is_mine }} {...messageActions(() => setShowMenu(false), press)} />
+        : showMenu && <MsgMoreMenu x={menuPos.x} y={menuPos.y} {...messageActions(() => setShowMenu(false), press)} />}
       {phone.selecting && phone.source && <PhoneTextSelection source={phone.source} onDone={() => phone.setSelecting(false)} onComment={hasWords ? (words) => commentOn(bubbleRef.current!.getBoundingClientRect(), words) : undefined} />}
 
     </div></ReplyFailureRecovery>

@@ -27,7 +27,7 @@ type SessionListSyncHandlers = {
 
 export type SessionListSync = {
   /** 「重新连接」:不等退避,整个重来一遍(新订阅号、重新列)。 */
-  reconnect: () => void
+  reconnect: () => Promise<void>
   stop: () => void
 }
 
@@ -70,7 +70,7 @@ export function startSessionListSync(
   handlers: SessionListSyncHandlers,
 ): SessionListSync {
   let stopped = false
-  let stopRound: (() => void) | null = null
+  let round: ReturnType<typeof startRound> | undefined
   /** 连着列不出来几次了(决定下一次等多久:5、5、10…30 秒,与桌面断线重连同一份节奏)。 */
   let failures = 0
   let retryTimer: ReturnType<typeof setTimeout> | null = null
@@ -100,8 +100,8 @@ export function startSessionListSync(
       retryTimer = setTimeout(() => {
         retryTimer = null
         if (stopped) return
-        stopRound?.()
-        stopRound = startRound()
+        round?.stop()
+        round = startRound()
       }, reconnectDelayMs(failures + 1))
     }
     const stopEvents = client.subscribeSessionsListEvents(deviceId, subscriptionId, (event) => {
@@ -117,7 +117,7 @@ export function startSessionListSync(
       handlers.onError?.(null)
     })
 
-    void (async () => {
+    const ready = (async () => {
       try {
         await client.subscribeSessionsList(deviceId, subscriptionId)
         if (cancelled) return
@@ -130,14 +130,17 @@ export function startSessionListSync(
       }
     })()
 
-    return () => {
-      cancelled = true
-      stopEvents()
-      void client.unsubscribeSessionsList(deviceId, subscriptionId).catch(() => undefined)
+    return {
+      ready,
+      stop: () => {
+        cancelled = true
+        stopEvents()
+        void client.unsubscribeSessionsList(deviceId, subscriptionId).catch(() => undefined)
+      },
     }
   }
 
-  stopRound = startRound()
+  round = startRound()
   // 窗口断过再通:那台机器已经拆了旧窗口上的订阅,整个重来(新订阅号、重新列)。
   const stopLink = client.onLinkChange(deviceId, (open) => {
     if (!stopped) handlers.onLink?.(open)
@@ -145,17 +148,18 @@ export function startSessionListSync(
     // 窗口通了就重来,在等的退避作废:那一轮是因为窗口没通才失败的。
     if (retryTimer) clearTimeout(retryTimer)
     retryTimer = null
-    stopRound?.()
-    stopRound = startRound()
+    round?.stop()
+    round = startRound()
   })
   return {
-    reconnect: () => {
+    reconnect: async () => {
       if (stopped) return
       if (retryTimer) clearTimeout(retryTimer)
       retryTimer = null
       failures = 0
-      stopRound?.()
-      stopRound = startRound()
+      round?.stop()
+      round = startRound()
+      await round.ready
     },
     stop: () => {
       if (stopped) return
@@ -164,8 +168,8 @@ export function startSessionListSync(
       stopLink()
       if (retryTimer) clearTimeout(retryTimer)
       retryTimer = null
-      stopRound?.()
-      stopRound = null
+      round?.stop()
+      round = undefined
     },
   }
 }

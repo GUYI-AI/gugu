@@ -165,7 +165,9 @@
   --window-titlebar-height: 0px;
 }
 :root[data-window-titlebar='row'] {
-  /* rail 顶上原来那 32px 是给「窗口顶沿」留的呼吸;现在顶沿是标题栏,rail 从标题栏下沿起。 */
+  /* 侧栏顶上那一截是给窗口顶沿留的;这里顶沿是标题栏行,「创建智能体」和右边对话卡片的顶边对齐:
+     卡片离标题栏 8px(desktop-shell.css),侧栏自己已留 --desktop-surface-inset。 */
+  --sidebar-head-height: calc(8px - var(--desktop-surface-inset));
 }
 /* 选择器按结构写(壳根下的阶段容器),❌ 给 MainLayout 再加类名。 */
 :root[data-window-titlebar='row'] [data-gugu-shell-phase] {
@@ -276,6 +278,7 @@
   --font-caption: var(--font-size-xs);     /* 12/18 — 时间、计数、辅助说明 */
   /* 消息与长段正文(IM 人聊 / IM agent 的气泡正文、文档预览):16/24。与 --font-title 同号不同角色。 */
   --font-prose: var(--font-size-md);
+  --font-prose-phone: calc(15px * var(--text-scale, 1)); /* 手机消息气泡正文:15/20 */
   --text-code: calc(13px * var(--text-scale, 1)); /* 等宽诊断与代码；与会话页代码角色13/20一致，冷启动时也可独立消费。 */
 
   /* Semantic spacing is intentionally outside @theme / theme.extend.spacing: Tailwind v4
@@ -402,6 +405,7 @@
   --transition-fast: var(--dur-fast) var(--ease);
   --transition-normal: var(--dur-med) var(--ease);
   --transition-slow: var(--dur-slow) var(--ease);
+  --transition-phone-keyboard: 250ms cubic-bezier(.4, 0, .2, 1); /* 跟安卓键盘同节奏 */
   --mobile-motion-duration: var(--dur-med);
   --mobile-motion-ease: var(--ease);
   --mobile-motion-distance: var(--spacing-xl);
@@ -1843,6 +1847,7 @@ body.barcode-scanner-active #root {
   --lh-heading: calc(28px * var(--title-scale, 1));
   --lh-page: calc(32px * var(--title-scale, 1));
   --lh-prose: calc(24px * var(--text-scale, 1)); /* --font-prose 的行高:16/24 */
+  --lh-prose-phone: calc(20px * var(--text-scale, 1)); /* --font-prose-phone 的行高:15/20 */
   /* @@@type-12 这里曾有过一个 12px 的「副标题」档 —— 字阶外偷偷长出来的第六档(主 renderer 174 处)。
      owner 2026-09-03 拍板消灭它:11、12、13 相邻各差 1px,人眼分辨不出,三档在干一档的事。
      分流规则(已执行完):要读的内容 → --font-body(13) 配次级色;只是标记(时间戳/计数/徽标/归属小字)

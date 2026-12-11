@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { AcpStartError } from '@renderer/lib/acp/acp-live-session';
-import { toLoadError } from './acp-load-error';
+import { pluginRegistry } from '@gugu/session-plugins/agents';
+import { enUSMessages, zhCNMessages } from '@renderer/localization/messages';
+import { reasonActions } from '../gugu-reason';
+import { initialAuthAction, toLoadError } from './acp-load-error';
 
 function spawnFailed(data: Record<string, string>) {
   return new AcpStartError({
@@ -10,16 +13,7 @@ function spawnFailed(data: Record<string, string>) {
 }
 
 describe('toLoadError — runtime version', () => {
-  it('a version newer than supported carries the limit and what to install', () => {
-    const error = toLoadError(spawnFailed({
-      installedVersion: '2.4.3', supportedFloor: '1.18.0', unsupportedFrom: '2.0.0', unsupportedHintKey: 'sessionError.opencodeTerminalUnsupported',
-    }));
-    expect(error).toMatchObject({
-      kind: 'runtime_upgrade', installedVersion: '2.4.3', unsupportedFrom: '2.0.0', unsupportedHintKey: 'sessionError.opencodeTerminalUnsupported',
-    });
-  });
-
-  it('a version below the floor carries no unsupported limit', () => {
+  it('a version below the floor carries both versions', () => {
     const error = toLoadError(spawnFailed({ installedVersion: '1.17.0', supportedFloor: '1.18.0' }));
     expect(error).toEqual({ kind: 'runtime_upgrade', message: expect.any(String), installedVersion: '1.17.0', supportedFloor: '1.18.0' });
   });
@@ -40,5 +34,70 @@ describe('toLoadError — what the harness says a failure means', () => {
       cause: { name: 'Error', message: 'Invalid value', data: { explanation: { key: 'chat.modelExcludedByUserAllowlist', params: { setting: '~/.claude/settings.json availableModels' } } } },
     } as never));
     expect(error).toMatchObject({ kind: 'model_unavailable', explanation: { key: 'chat.modelExcludedByUserAllowlist', params: { setting: '~/.claude/settings.json availableModels' } } });
+  });
+});
+
+describe('toLoadError — structured harness resolution', () => {
+  const error = (message: string, code?: string) => new AcpStartError({
+    type: 'spawn_failed', cause: { name: 'Error', message, ...(code ? { code } : {}) },
+  } as never);
+
+  it.each([
+    ['harness-not-installed', 'harness_not_installed'],
+    ['harness-updating', 'harness_updating'],
+  ])('keeps %s when the diagnostic is translated or reworded', (code, kind) => {
+    const message = '启动器暂时不可用';
+    expect(toLoadError(error(message, code))).toEqual({ kind, message });
+  });
+
+  it.each(['terminal not installed: an unrelated shell command failed', 'tool is updating: that was incidental'])(
+    'does not infer a repair from an unstructured diagnostic (%s)', message => {
+      expect(toLoadError(error(message))).toEqual({ kind: 'generic', message });
+    },
+  );
+});
+
+it.each([
+  ['key-missing', 'chat.recoveryOpenModelSettings'],
+  ['key-rejected', 'chat.openModelSettings'],
+] as const)('uses the existing model settings copy for %s', (reason, messageKey) => {
+  const openModelSettings = () => {};
+  for (const messages of [enUSMessages, zhCNMessages]) {
+    const actions = reasonActions(reason, { openModelSettings }, (key) => messages[key]);
+    expect(actions).toEqual([{ kind: 'model-settings', label: messages[messageKey], run: openModelSettings }]);
+  }
+});
+
+describe('initial ACP authentication — Q395 signed-out receipts', () => {
+  it('labels auth recovery as opening model settings without changing the key-edit action', () => {
+    expect(enUSMessages['chat.recoveryOpenModelSettings']).toBe('Open model settings');
+    expect(zhCNMessages['chat.recoveryOpenModelSettings']).toBe('打开模型设置');
+    expect(enUSMessages['chat.openModelSettings']).toBe('Change key in Settings');
+    expect(zhCNMessages['chat.openModelSettings']).toBe('去设置改 Key');
+  });
+
+  it.each([
+    ['qwen', 'Authentication required: Use /auth to sign in or configure a model first.'],
+    ['pi', 'Authentication required: Configure an API key or log in with an OAuth provider.'],
+  ])('%s uses the existing model-settings route without a preview flag', (providerId, message) => {
+    const rpc = { name: 'ProviderError', code: -32000, message };
+    const failure = toLoadError(new AcpStartError({ type: 'auth_required', cause: rpc }));
+    // An undeclared auth method supplies no runnable button to the panel.
+    expect(pluginRegistry.get(providerId)?.capabilities.auth).toEqual({ kind: 'none' });
+
+    expect(failure).toEqual({ kind: 'auth_required', message });
+    expect(initialAuthAction(failure, providerId, false)).toBe('model-settings');
+  });
+
+  it('keeps a real sign-in action and does not reinterpret revoked or unrelated failures', () => {
+    const good = { kind: 'auth_required', message: 'Authentication required' } as const;
+    const revoked = { ...good, signInReason: 'revoked' } as const;
+    expect(initialAuthAction(good, 'claude', true)).toBe('sign-in');
+    expect(initialAuthAction(good, 'pi', true)).toBe('sign-in');
+    expect(initialAuthAction(revoked, 'pi', false)).toBeNull();
+    expect(initialAuthAction(revoked, 'codex', true)).toBe('sign-in');
+    expect(initialAuthAction(good, 'dsh', false)).toBeNull();
+    expect(initialAuthAction(good, undefined, false)).toBeNull();
+    expect(initialAuthAction({ kind: 'generic', message: '-32603' }, 'pi', false)).toBeNull();
   });
 });

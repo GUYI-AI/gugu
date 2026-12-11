@@ -5,6 +5,7 @@ import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { sessionPeek } from './session-peek';
 import { screenPark, sessionPageHost } from './screen-block-boxes';
 import { SurfaceBox } from '@renderer/lib/layout/place-in';
+import { ChatAreaEmpty } from '@/components/chat/ChatAreaEmpty';
 import { Settings } from '@/lib/icons';
 import { groupParticipantPanes } from '@renderer/features/chats/group-participant-panes';
 import { participantSplitSizes } from '@renderer/features/chats/group-participant-width';
@@ -39,7 +40,6 @@ import { ChatTabMenuItems, chatTabHasActions } from '@renderer/features/chats/ch
 import { ChatPanes, ChatTabChip } from '@renderer/features/chats/chat-tabs/chat-panes';
 import { openPanelItem } from '@renderer/features/chats/chat-tabs/chat-layouts';
 import { GroupAgentChatBody } from '@renderer/features/sessions/group-agent-creation';
-import { SampleProjectBlock } from '@renderer/features/sample-project/sample-project-block';
 import { screenLayout, type ScreenBlockContent } from './screen-layout';
 import { useScreenBlock } from './screen-block-context';
 import { getDraggedScreenContent, hasDraggedScreenContent } from '@renderer/lib/drag-screen-content';
@@ -53,7 +53,7 @@ import { getDraggedScreenContent, hasDraggedScreenContent } from '@renderer/lib/
  */
 export const ScreenFrame = observer(function ScreenFrame() {
   const layout = screenLayout.layout;
-  if (!layout) return null;
+  if (!layout) return <ChatAreaEmpty />;
   return (
     // 工作区的锚点:页签全屏(tab-fullscreen.ts)的那一格贴到这里的四条边上。
     <div className="flex h-full min-h-0 min-w-0 flex-1 bg-[var(--screen-ground,var(--color-background-tertiary))]" data-screen-frame="" style={{ anchorName: WORKSPACE_ANCHOR } as CSSProperties}>
@@ -145,7 +145,6 @@ const BlockSlot = observer(function BlockSlot({ blockId }: { blockId: string }) 
         <BlockFrame blockId={blockId} content={{ ...block, title: '' }} label={translate('screen.gripApp')}
           menu={block.kind === 'app' ? <AppGripMenu blockId={blockId} tabKind={block.tabKind} /> : undefined}>
           {block.kind === 'app' ? <AppBlock blockId={blockId} tabKind={block.tabKind} /> : null}
-          {block.kind === 'sample-project' ? <SampleProjectBlock blockId={blockId} /> : null}
           {block.kind === 'chat' ? <ChatBlock blockId={blockId} chatId={block.chatId} /> : null}
           {block.kind === 'chat-app' ? <ChatAppBlock blockId={blockId} content={block} /> : null}
         </BlockFrame>

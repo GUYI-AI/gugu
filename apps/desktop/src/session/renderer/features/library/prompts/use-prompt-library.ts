@@ -73,9 +73,9 @@ export const deletePrompt = (id: string) => change(() => rpc.promptLibrary.delet
 /** Edit or hide an App's prompt (`<App id>/<name>`) for this person; null restores the App's own. */
 export const overridePrompt = (key: string, override: PromptOverride | null) => change(() => rpc.promptLibrary.override(key, override));
 
-export function usePromptLibrary() {
+export function usePromptLibrary(read = true) {
   const account = useShellIdentity()?.ownerId ?? null;
-  useEffect(() => follow(account), [account]);
+  useEffect(() => { if (read) follow(account); }, [account, read]);
   const snapshot = useSyncExternalStore(
     (listener) => {
       listeners.add(listener);

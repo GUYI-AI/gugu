@@ -18,8 +18,9 @@
 import { fileLabelParts } from '@gugu/session-shared/markdown';
 import { cx } from '@session-ui/styles/utilities/cx';
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
-import { X, Sparkles } from '../../../icons'
+import { X } from '../../../icons'
 import { FileMark } from '../../../file-mark';
+import { caretAfterChip } from './chip-caret';
 import type { MentionAttrs } from './serialize';
 import type { MentionKind } from './types';
 import * as styles from './mention-pill.css';
@@ -35,16 +36,16 @@ function mentionDisplayOf(attrs: Partial<MentionAttrs>) {
   // A participant's role takes precedence over a stale file kind so the remove control cannot cover @name.
   // #5736 The old hover cover erased the whole file label. ❌ The ✕ may cover only the icon.
   const isFile = !isParticipant && kind === 'file';
-  const isSkill = isFile && /[\\/]SKILL\.md$/.test(label);
   const title = isAgent || isFile
     ? (attrs.title?.trim() || name)
     : null;
-  return { label, name, kind, role, engine, isParticipant, isFile, isSkill, title };
+  return { name, kind, role, engine, isParticipant, isFile, title };
 }
 
-export function MentionPill({ node, deleteNode }: NodeViewProps) {
+export function MentionPill(props: NodeViewProps) {
+  const { node, deleteNode } = props;
   const attrs = node.attrs as Partial<MentionAttrs>;
-  const { label, name, kind, role, engine, isParticipant, isFile, isSkill, title } = mentionDisplayOf(attrs);
+  const { name, kind, role, engine, isParticipant, isFile, title } = mentionDisplayOf(attrs);
   const pending = attrs.pending === true;
   // A file's place stays whole and the name gives way, as in the sent message (`fileLabelParts`).
   const { name: pillName, place } = isFile ? fileLabelParts(name) : { name, place: '' };
@@ -66,16 +67,14 @@ export function MentionPill({ node, deleteNode }: NodeViewProps) {
   );
 
   return (
-    <NodeViewWrapper as="span" className={cx('mention-pill-wrapper', styles.pillWrapper)}>
+    <NodeViewWrapper as="span" className={cx('mention-pill-wrapper', styles.pillWrapper)} onMouseDown={caretAfterChip(props)}>
       <span
         contentEditable={false}
         className={cx(
           styles.pill,
           isFile ? undefined : styles.pillPlain,
-          isSkill && styles.skillPill,
           pending && styles.pillPending,
         )}
-        data-skill-reference={isSkill ? label : undefined}
         data-mention-id={attrs.id}
         data-mention-kind={kind}
         data-mention-role={role ?? undefined}
@@ -88,7 +87,7 @@ export function MentionPill({ node, deleteNode }: NodeViewProps) {
             like Slack / Discord they are one token, removed whole by Backspace / Delete. */}
         {isFile && (
           <span className={styles.pillIconArea}>
-            {isSkill ? <Sparkles style={{ width: 12, height: 12 }} /> : <FileMark name={pillName} size={12} ink />}
+            <FileMark name={pillName} size={12} ink />
             {removeBtn}
           </span>
         )}

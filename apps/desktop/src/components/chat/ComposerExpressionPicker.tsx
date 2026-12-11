@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
 import { useTranslation } from 'react-i18next'
 import { REACTIONS } from '@gugu/core/shared/ui/reactionCatalog'
@@ -6,23 +6,26 @@ import { searchComposerEmoji } from '@gugu/core/shared/ui/stickerExpressions'
 import { readExpressionPreferences, RECENT_LIMIT, writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
 import { Dialog } from '../ui/Dialog'
 import { PopoverContent, PopoverTitle } from '../ui/Popover'
-import { Heart, Smile } from '@/lib/icons'
+import { Heart, PhoneChatHeart, PhoneChatSmile, Smile } from '@/lib/icons'
 import { Hint } from '../ui/Tooltip'
 import { Sheet } from '../ui/Sheet'
 import { Button } from '../ui/Button'
 import { SearchField } from '../ui/SearchField'
-import { StickerShelfLoading } from './sticker-library/StickerShelfLoading'
+import { CustomStickerShelf } from './CustomStickerShelf'
+import { usePhoneEmojiRows } from './use-phone-emoji-rows'
 import './sticker-library/stickerPicker.css'
 
-const Shelf = lazy(() => import('./CustomStickerShelf').then(m => ({ default: m.CustomStickerShelf })))
 type Tab = 'stickers' | 'emoji'
 type Props = {
   accountId?: string | null; shelfUserId?: string | null; canStage: boolean; mobile: boolean; onClose: () => void
+  inFlow?: boolean; measuredSlot?: boolean
   onEmoji: (emoji: string) => void; onSticker: (id: string, signal: AbortSignal) => Promise<boolean>
 }
-export default function ComposerExpressionPicker({ accountId, shelfUserId, canStage, mobile, onClose, onEmoji, onSticker }: Props) {
+export default function ComposerExpressionPicker({ accountId, shelfUserId, canStage, mobile, onClose, onEmoji, onSticker, inFlow, measuredSlot }: Props) {
   const { t, i18n } = useTranslation('messaging')
   const tr = (k: string) => t('composerExpressions.' + k)
+  const EmojiIcon = measuredSlot ? PhoneChatSmile : Smile
+  const FavoritesIcon = measuredSlot ? PhoneChatHeart : Heart
   const enabled = !!shelfUserId && canStage
   const [tab, setTab] = useState<Tab>('emoji')
   const [query, setQuery] = useState('')
@@ -38,6 +41,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     const item = REACTIONS.find(e => 'emoji:' + e.emoji === key)
     return item ? [item] : []
   })
+  usePhoneEmojiRows(emojiGrid, enabled && !!measuredSlot && tab === 'emoji', recent.length, all.length)
   const total = recent.length + all.length
   const finish = () => { picked.current = true; onClose() }
   const move = (event: KeyboardEvent) => {
@@ -68,11 +72,11 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     </div>
   </section>
   const emoji = <div ref={emojiGrid} role="toolbar" aria-label={tr('emoji')} onKeyDown={move}
-    className="max-h-[min(21rem,44dvh)] overflow-y-auto">
+    className={inFlow ? undefined : 'max-h-[min(21rem,44dvh)] overflow-y-auto'}>
     {recent.length > 0 && section('recent', recent, 0)}
     {section('all', all, recent.length)}
   </div>
-  const body = enabled ? <Tabs.Root value={tab} onValueChange={next => {
+  const body = enabled ? <Tabs.Root data-phone-flow-expression-tabs={measuredSlot || undefined} value={tab} onValueChange={next => {
     if ((next !== 'emoji' && next !== 'stickers') || next === tab) return
     setTab(next); setQuery(''); setActive(0)
   }}>
@@ -82,19 +86,17 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
         <SearchField maxLength={80} aria-label={tr('findStickers')} placeholder={tr('findStickers')} value={query}
           onChange={event => setQuery(event.currentTarget.value)} />
       </div>
-      <Suspense fallback={<StickerShelfLoading label={tr('loading')} />}>
-        <Shelf userId={shelfUserId} query={query} onPickSticker={onSticker} onSent={finish} />
-      </Suspense>
+      <CustomStickerShelf userId={shelfUserId} query={query} onPickSticker={onSticker} onSent={finish} />
     </Tabs.Panel>
     <Tabs.List activateOnFocus={false} aria-label={tr('title')} data-expression-footer
       className="flex items-center gap-1 border-t border-[var(--border)] px-2 py-2">
       <Hint side="top" label={tr('emoji')}>
         <Tabs.Tab ref={defaultTab} value="emoji" aria-label={tr('emoji')} render={<Button variant="ghost" size="icon"
-          className="gg-composer-expression-tab"><Smile size={18} aria-hidden="true" /></Button>} />
+          className="gg-composer-expression-tab"><EmojiIcon size={18} aria-hidden="true" /></Button>} />
       </Hint>
       <Hint side="top" label={tr('favorites')}>
         <Tabs.Tab value="stickers" aria-label={tr('favorites')} render={<Button variant="ghost" size="icon"
-          className="gg-composer-expression-tab"><Heart size={18} aria-hidden="true" /></Button>} />
+          className="gg-composer-expression-tab"><FavoritesIcon size={18} aria-hidden="true" /></Button>} />
       </Hint>
     </Tabs.List>
   </Tabs.Root>
@@ -111,6 +113,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     finalFocus={() => !picked.current} aria-label={tr('title')} className="w-[min(26rem,calc(100vw-1rem))] p-0 pt-2">
     <PopoverTitle className="sr-only">{tr('title')}</PopoverTitle>{body}
   </PopoverContent>
+  if (inFlow) return <section aria-label={tr('title')} data-testid="chat-composer-expression-panel">{body}</section>
   return <Sheet titleId={id + '-title'} mobileFitContent focusFrame onClose={onClose}>
     <Dialog.Header className="px-3 py-2" closeLabel={tr('close')}><Dialog.Title id={id + '-title'}>{tr('title')}</Dialog.Title></Dialog.Header>{body}</Sheet>
 }

@@ -23,7 +23,7 @@ import { useTerminalEnabled } from '@renderer/features/settings/use-terminal-ena
 import { HelpImproveSettingGroup } from '../HelpImprove'
 import { AndroidChatBatteryGuidance } from './AndroidChatBatteryGuidance'
 import { useGroupDetailsEntryHint } from '../../lib/messages/groupDetailsEntryHint'
-import { VOICE_INPUT_LANGUAGES } from '../../../shared/device-preferences'
+import { CHAT_FONT_SIZES, MESSAGE_DENSITIES, VOICE_INPUT_LANGUAGES } from '../../../shared/device-preferences'
 
 const LANGUAGE_OPTIONS: readonly LocalePreference[] = ['system', ...SUPPORTED_LOCALES]
 const THEME_OPTIONS = ['light', 'dark', 'system'] as const
@@ -96,6 +96,7 @@ export function GeneralSection() {
             options={LANGUAGE_OPTIONS.map(value => ({ value, label: t(`settings.general.languageOptions.${value}`) }))} />}
         />
         <SettingsRow
+          stack="wrap"
           title={<label htmlFor="settings-voice-input-language">{t('settings.general.voiceInputLanguage')}</label>}
           description={t('settings.general.voiceInputLanguageDescription')}
           control={<SettingsChoice id="settings-voice-input-language" label={t('settings.general.voiceInputLanguage')} mobile={mobile}
@@ -120,6 +121,19 @@ export function GeneralSection() {
             </div>
           )}
         />
+        {(['chatFontSize', 'messageDensity'] as const).map(key => {
+          const label = t(`settings.general.${key}`)
+          const items = (key === 'chatFontSize' ? CHAT_FONT_SIZES : MESSAGE_DENSITIES).map(value => ({ value, label: t(`settings.general.${key}Options.${value}`) }))
+          const select = (value: string) => writeDevicePreferences({ [key]: value })
+          return <SettingsRow key={key} title={label} stack={key === 'chatFontSize'} control={mobile ? (
+            <div className="[&_.gg-segtab]:min-h-[var(--control-h-touch)]">
+              <SegmentedTabs ariaLabel={label} value={devicePreferences[key]} onChange={select} items={items} />
+            </div>
+          ) : <div role="radiogroup" aria-label={label} className="flex gap-[var(--spacing-xs)]">
+            {items.map(item => <Button key={item.value} variant="option" size="sm" role="radio"
+              aria-checked={devicePreferences[key] === item.value} onClick={() => select(item.value)}>{item.label}</Button>)}
+          </div>} />
+        })}
       </SettingsGroup>
 
       <SettingsGroup title={t('settings.general.composerHints')}>

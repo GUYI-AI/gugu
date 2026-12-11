@@ -1,0 +1,107 @@
+import { noopLogger } from '@gugu/session-shared/logger';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { openFixture } from '@tooling/utils/db';
+import type { AppDb } from '@main/db/client';
+import type { Gen, StageName, StageOut, Timing } from '@gugu/core/local/session-life/types';
+import type { LegAdapter } from './session-life-adapter';
+import { SessionLife } from './session-life';
+
+const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined }));
+vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('Missing fixture'); return mocks.db; } }));
+import { lifeStore } from './session-pending';
+
+let fixture: Awaited<ReturnType<typeof openFixture>>;
+beforeEach(async () => {
+  fixture = await openFixture('empty'); mocks.db = fixture.db;
+  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title) VALUES ('s','p','S')");
+});
+afterEach(() => { fixture.close(); mocks.db = undefined; });
+
+/** A session whose agent took `work` and is busy with it; `sent` lists what it was given since, and how. */
+async function working(timing: Timing) {
+  const sent: string[] = [];
+  let agent: (busy: boolean) => void = () => {};
+  const life = new SessionLife({ logger: noopLogger, sessions: () => ['s'], store: () => lifeStore,
+    adapter: () => ({ leg: 'acp', timing,
+      run: async <K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }) =>
+        (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing }) as StageOut[K],
+      dispatch: async (_have, row, { steer }) => { sent.push(`${row.message.text}${steer ? ' (mid-turn)' : ''}`); return { result: 'accepted', nativeReceiptId: 'native' }; },
+      teardown: async () => {}, onExit: () => () => {}, onAgent: (_have, cb) => { agent = cb; return () => {}; } } satisfies LegAdapter),
+    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
+    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
+  const send = async (text: string, steerIfBusy = false) => {
+    life.enqueue({ sessionId: 's', messageId: text, text, kind: 'session-direct', delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}) } });
+    await life.quiescent('s');
+  };
+  await life.signIn('A');
+  await send('work');
+  expect(sent.splice(0)).toEqual(['work']);
+  return { life, sent, send, idle: async () => { agent(false); await life.quiescent('s'); },
+    stopsTurn: (id: string) => life.insertWaitsBehindTurn('s', id), waiting: () => life.read('s').pending.items };
+}
+
+it.each(['next-tool-call', 'idle-only'] as const)('an inserted /compact waits for the running turn and never stops it (%s)', async timing => {
+  const s = await working(timing);
+  await s.send('/compact keep the plan', true);
+  expect(s.sent).toEqual([]);
+  expect(s.stopsTurn('/compact keep the plan')).toBe(false);
+  expect(s.waiting()).toMatchObject([{ text: '/compact keep the plan', state: 'queued', waits: true }]);
+  expect(s.waiting()[0]).not.toHaveProperty('inserted');
+  // "Send now" on the waiting one changes nothing either.
+  s.life.reviseQueued('s', { kind: 'insert', messageId: '/compact keep the plan' });
+  await s.life.quiescent('s');
+  expect(s.sent).toEqual([]);
+  expect(s.stopsTurn('/compact keep the plan')).toBe(false);
+  await s.idle();
+  expect(s.sent).toEqual(['/compact keep the plan']);
+  await s.life.signOut();
+});
+
+it.each(['/review', '/compactor', '/Users/me/notes.md is wrong', 'please /compact'])('any other words are inserted as before: %s', async text => {
+  const steers = await working('next-tool-call');
+  await steers.send(text, true);
+  expect(steers.sent).toEqual([`${text} (mid-turn)`]);
+  await steers.life.signOut();
+});
+
+it('an ordinary insert still stops the turn of an agent that takes nothing mid-reply', async () => {
+  const s = await working('idle-only');
+  await s.send('/review', true);
+  expect(s.stopsTurn('/review')).toBe(true);
+  await s.life.signOut();
+});
+
+it.each([true, false])('/clear is refused while the agent works (inserted: %s), and runs once it is idle', async inserted => {
+  const s = await working('next-tool-call');
+  await expect(s.send('/clear', inserted)).rejects.toMatchObject({ admission: 'rejected', message: expect.stringContaining('/clear') });
+  expect(s.waiting()).toEqual([]);
+  await s.idle();
+  await s.send('/clear');
+  expect(s.sent).toEqual(['/clear']);
+  await s.life.signOut();
+});
+
+it.each(['next-tool-call', 'idle-only'] as const)('a /compact the person\'s stop holds goes when they send it (%s)', async timing => {
+  const s = await working(timing);
+  await s.send('/compact');
+  s.life.stopTurn('s');
+  await s.idle();
+  expect(s.sent).toEqual([]);
+  s.life.reviseQueued('s', { kind: 'insert', messageId: '/compact' });
+  await s.life.quiescent('s');
+  expect(s.sent).toEqual(['/compact']);
+  await s.life.signOut();
+});
+
+it.each(['next-tool-call', 'idle-only'] as const)('what is sent after a waiting /compact goes after it (%s)', async timing => {
+  const s = await working(timing);
+  await s.send('/compact');
+  await s.send('then run the tests', true);
+  expect(s.sent).toEqual([]);
+  expect(s.stopsTurn('then run the tests')).toBe(false);
+  await s.idle();
+  expect(s.sent).toEqual(['/compact']);
+  await s.idle();
+  expect(s.sent).toEqual(['/compact', 'then run the tests']);
+  await s.life.signOut();
+});

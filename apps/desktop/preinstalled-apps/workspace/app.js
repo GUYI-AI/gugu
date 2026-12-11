@@ -4218,7 +4218,7 @@ function editorTheme(cm, prose = true) {
     '.cm-selectionMatch': { backgroundColor: 'var(--em-hover)' },
     '&.cm-focused': { outline: 'none' },
   })
-  if (!prose) return look
+  if (!prose) return [look, cm.code.highlighting]
   const { tags: t } = cm.lezerHighlight
   const writing = cm.language.HighlightStyle.define([
     { tag: t.heading1, fontSize: '1.5em', fontWeight: '600' },
@@ -4380,6 +4380,9 @@ function watchPresence(current) {
 function showDoc(entry) {
   reveal()
   document.body.classList.remove('gone', 'json-dirty', 'binary')
+  const badge = $('doc-status')
+  badge.textContent = ''
+  delete badge.dataset.status
   $('doc-sync').textContent = ''
   document.body.dataset.state = 'doc'
   $('doc-title').textContent = entry.name
@@ -5117,7 +5120,15 @@ function start() {
   gugu.getContext().then(applyContext).catch(contextFailed)
   const bar = document.querySelector('.files-toolbar')
   new ResizeObserver(() => fitTools(bar, $('sort-label'))).observe(bar)
-  const fitPath = new ResizeObserver(() => fitDocPath())
+  let fitPathFrame = 0
+  const fitPath = new ResizeObserver(() => {
+    if (fitPathFrame) return
+    // Fitting the breadcrumbs can resize the observed title itself. Don't write layout during observer delivery.
+    fitPathFrame = requestAnimationFrame(() => {
+      fitPathFrame = 0
+      fitDocPath()
+    })
+  })
   fitPath.observe(document.querySelector('.doc-head'))
   fitPath.observe($('doc-title'))
 }

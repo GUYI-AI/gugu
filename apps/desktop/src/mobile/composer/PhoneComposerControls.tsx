@@ -1,20 +1,20 @@
-import { useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/Button'
 import { IconButton } from '@/components/ui/IconButton'
-import { ChevronDown, ChevronLeft, ChevronUp, X } from '@/lib/icons'
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from '@/lib/icons'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { preserveComposerFocus, preservePanelComposerFocus } from './composer-focus'
 import { PhoneViewportContext } from '../usePhoneViewport'
 import '../../components/session-watch/create-controls-catalog'
 import './phone-composer-controls.css'
 
-export function PhoneComposerControlRow({ children, conversationKey }: { children: ReactNode; conversationKey?: string }) {
-  return <ComposerControlRow key={conversationKey}>{children}</ComposerControlRow>
+export function PhoneComposerControlRow({ children, conversationKey, keepVisibleWhileEditing = false }: { children: ReactNode; conversationKey?: string; keepVisibleWhileEditing?: boolean }) {
+  return <ComposerControlRow key={conversationKey} keepVisibleWhileEditing={keepVisibleWhileEditing}>{children}</ComposerControlRow>
 }
 
-function ComposerControlRow({ children }: { children: ReactNode }) {
+function ComposerControlRow({ children, keepVisibleWhileEditing }: { children: ReactNode; keepVisibleWhileEditing: boolean }) {
   const row = useRef<HTMLDivElement>(null)
   const [editorFocused, setEditorFocused] = useState(false)
   const [hasDraft, setHasDraft] = useState(false)
@@ -45,7 +45,7 @@ function ComposerControlRow({ children }: { children: ReactNode }) {
     const next = !row.current?.querySelector('.gg-phone-composer-controls-items > *')
     if (next !== empty) setEmpty(next)
   }, [children, empty])
-  const hidden = editing || hasDraft || empty
+  const hidden = empty || (!keepVisibleWhileEditing && (editing || hasDraft))
   // A shown, non-empty row is the top band of the composer stack: jump-to-latest stands above it (thread-scroll-to-bottom).
   return <div ref={row} className="gg-phone-composer-controls" data-phone-composer-controls="" data-editing={editing || undefined}
     hidden={hidden}>
@@ -53,19 +53,21 @@ function ComposerControlRow({ children }: { children: ReactNode }) {
   </div>
 }
 
-export function PhoneComposerControl({ label, icon, active, dot, disabled, onClick, testId, buttonRef, menuExpanded }: {
-  label: string; icon?: ReactNode; active?: boolean; disabled?: boolean
+export function PhoneComposerControl({ label, icon, active, dot, disabled, onClick, testId, buttonRef, menuExpanded, menuArrow, caption, ref, ...trigger }: {
+  label: string; caption?: string; icon?: ReactNode; active?: boolean; disabled?: boolean
   /** Unread behind this control, chat-list rule: 'call' (calls you) is red, 'news' is grey. */
   dot?: 'call' | 'news'
-  onClick: () => void; testId: string; buttonRef?: RefObject<HTMLButtonElement | null>; menuExpanded?: boolean
-}) {
-  return <Button ref={buttonRef} variant="ghost" className="gg-phone-composer-control gap-1" disabled={disabled}
+  /** Absent when the control is a menu's Trigger (PhoneRoomMenu): the menu gives it its press, ref and ARIA state. */
+  onClick?: () => void; testId: string; buttonRef?: RefObject<HTMLButtonElement | null>; menuExpanded?: boolean; menuArrow?: ReactNode
+} & Omit<ComponentProps<typeof Button>, 'children' | 'onClick' | 'className' | 'variant'>) {
+  return <Button ref={ref ?? buttonRef} variant="ghost" className="gg-phone-composer-control gap-1" disabled={disabled}
     aria-haspopup={menuExpanded === undefined ? undefined : 'dialog'} aria-expanded={menuExpanded}
-    data-testid={testId} data-active={active || undefined} onClick={onClick}>
-    {menuExpanded === undefined && icon}<span className="gg-phone-composer-control-label">{label}</span>
-    {menuExpanded !== undefined && (menuExpanded
+    data-testid={testId} data-settings-row={caption ? true : undefined} data-active={active || undefined} onClick={onClick} {...trigger}>
+    {(caption || menuExpanded === undefined) && icon}{caption && <span className="gg-phone-composer-control-caption">{caption}</span>}
+    <span className="gg-phone-composer-control-label" title={caption ? label : undefined}>{label}</span>
+    {caption ? <ChevronRight aria-hidden /> : menuExpanded !== undefined && (menuArrow ?? (menuExpanded
       ? <ChevronDown data-phone-menu-direction="down" aria-hidden />
-      : <ChevronUp data-phone-menu-direction="up" aria-hidden />)}
+      : <ChevronUp data-phone-menu-direction="up" aria-hidden />))}
     {dot && <span className="gg-phone-composer-control-dot" data-tone={dot} />}
   </Button>
 }

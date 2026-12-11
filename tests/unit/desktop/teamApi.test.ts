@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createTeamApi, type TeamRequest } from '../../../apps/desktop/src/features/team/api'
-import { TeamApiError } from '../../../apps/desktop/src/features/team/errors'
-import { myUsage, currentContext, members, profile, directorySummary } from '../../../apps/desktop/src/features/team/readers'
+import { createTeamApi, type TeamRequest } from '../../../apps/desktop/src/session/shared/team/api'
+import { TeamApiError } from '../../../apps/desktop/src/session/shared/team/errors'
+import { myUsage, currentContext, members, profile, directorySummary } from '../../../apps/desktop/src/session/shared/team/readers'
 import { creditDecimal as cd } from '@gugu/core/billing/creditAmount'
 import { mockTeamApi, teamContext, teamSignIn, teamProfile } from '../../fixtures/teamEdition'
 

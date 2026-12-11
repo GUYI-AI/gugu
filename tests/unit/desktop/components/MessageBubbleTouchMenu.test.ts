@@ -376,14 +376,14 @@ describe('MessageBubble touch menu', () => {
     const bubble = messageBubble()
     const sender = harness.container.querySelector('[data-message-sender-name="true"]') as HTMLElement | null
     const bubbleColumn = bubble.closest('[data-message-bubble-column="true"]') as HTMLElement | null
-    // #7333 气泡正文是「消息与长段正文」那一档(16/24,用户 2026-10-17 裁决),桌面与手机同一档(≥ #1787 的移动 14 下限)。
-    expect(bubble.style.fontSize).toBe('var(--font-prose)')
-    expect(bubble.style.lineHeight).toBe('var(--lh-prose)')
+    // 手机气泡正文 15/20(≥ #1787 的移动 14 下限);桌面 16/24。
+    expect(bubble.style.fontSize).toBe('var(--font-prose-phone)')
+    expect(bubble.style.lineHeight).toBe('var(--lh-prose-phone)')
     const tokensCss = readFileSync('apps/desktop/src/styles/tokens.css', 'utf8')
-    expect(tokensCss).toMatch(/--font-prose:\s*var\(--font-size-md\)/)
-    expect(tokensCss).toMatch(/--font-size-md:\s*calc\(16px \* var\(--text-scale, 1\)\)/)
-    expect(tokensCss).toMatch(/--lh-prose:\s*calc\(24px \* var\(--text-scale, 1\)\)/)
-    expect(bubbleColumn?.style.maxWidth).toBe('78%')
+    expect(tokensCss).toMatch(/--font-prose-phone:\s*calc\(15px \* var\(--text-scale, 1\)\)/)
+    expect(tokensCss).toMatch(/--lh-prose-phone:\s*calc\(20px \* var\(--text-scale, 1\)\)/)
+    expect(bubbleColumn?.style.maxWidth).toBe('calc(100% - 90px)')
+    expect(bubble.style.padding).toBe('calc(6px + var(--message-density-padding, 0px)) calc(10px + var(--message-density-padding, 0px))')
     // 名字在气泡第一行,比正文小一号(14/20);时间是标注那一档(12/18)。
     expect(bubble.contains(sender), 'the sender name sits inside the bubble').toBe(true)
     expect(sender?.classList.contains('msg-sender')).toBe(true)

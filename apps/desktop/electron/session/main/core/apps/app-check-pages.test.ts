@@ -365,8 +365,8 @@ describe('hidden widget checks', () => {
   });
   it('h3 uses the message height at the phone bubble width without pictures', async () => {
     const report = await check({ widget: { ...widget, height: 360 }, chatId: 'chat-1', caller: 's1', phone: true, look: false });
-    expect(windows[0]!.size).toEqual({ width: 267, height: 360 });
-    expect(report.widget?.size).toEqual({ w: 267, h: 360 });
+    expect(windows[0]!.size).toEqual({ width: 290, height: 360 });
+    expect(report.widget?.size).toEqual({ w: 290, h: 360 });
     expect(report.pictures).toBeUndefined();
   });
   it('binds the original input as the real operator before loading, and pictures only the fixed slot', async () => {
@@ -387,8 +387,8 @@ describe('hidden widget checks', () => {
   });
   it('uses a phone bubble slot with touch without requiring steps', async () => {
     const report = await check({ widget, chatId: 'chat-1', caller: 's1', phone: true, look: false });
-    expect(report.widget?.size).toEqual({ w: 267, h: 240 });
-    expect(windows[0]!.size).toEqual({ width: 267, height: 240 });
+    expect(report.widget?.size).toEqual({ w: 290, h: 240 });
+    expect(windows[0]!.size).toEqual({ width: 290, height: 240 });
     expect(navigation.slice(0, 3)).toEqual(['loaded:100', 'sized:100', 'snapshot:100']);
     expect(report.snapshot).toContain('button "Go"');
     expect(report.pictures).toBeUndefined();

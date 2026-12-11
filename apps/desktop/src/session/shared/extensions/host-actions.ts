@@ -2,9 +2,10 @@ import type { TabOpenIntent } from '@shared/view-state';
 import type { GuguLinkTarget, LinkPlace } from '@gugu/core/shared/ui/guguLink';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import type { AppComposeDetail, AppForwardFilesDetail, AppOpenWithDetail, AppShowMessageDetail, MountedFilePeek, PeekTarget, ViewBox } from './app-runtime-protocol';
+import type { ChooseDeviceArgs } from './bridge-protocol';
 import type { ExtensionManifest } from './manifest';
 import type { MarketCodeSource } from './market';
-import type { AppOrigin } from './upgrade';
+import type { AppOrigin, ApprovedApp } from './upgrade';
 import type { AppModalPage } from './app-modal';
 
 /**
@@ -132,6 +133,9 @@ export type FolderTerminalOffer = { ok: true } | { ok: false; reason: string } |
  */
 export const APP_PICK_DISPATCH_TARGET_METHOD = 'extensions.pickDispatchTarget';
 
+/** API 81 `<gugu-device-picker>`: the host's list of computers, opened at the element in the window that draws the page. */
+export const APP_CHOOSE_DEVICE_METHOD = 'extensions.chooseDevice';
+export interface AppChooseDeviceAsk extends ChooseDeviceArgs { extensionId: string; webContentsId: number }
 /** API 65 `gugu.credentials.choose`: the host's dialog to pick or save the App's credential for a website, in this window. */
 export const APP_CHOOSE_CREDENTIAL_METHOD = 'extensions.chooseCredential';
 
@@ -203,7 +207,7 @@ export interface AppInstallConsentRequest {
   sourceDir: string;
   manifest: ExtensionManifest;
   manifestDigest: string;
-  installed?: Pick<ExtensionManifest, 'version' | 'permissions'>;
+  installed?: ApprovedApp & Pick<ExtensionManifest, 'version'>;
   revokedPermissions: string[];
   /** A package from a chat: who sent it, and what installed here it replaces (`AttachmentSheetSource`). */
   attachment?: AttachmentSheetSource;

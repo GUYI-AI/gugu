@@ -178,7 +178,7 @@ export const lifeStore: LifeStore = {
         .orderBy(asc(sessionPending.seq)).all();
       if (rows.length !== ids.length) return false;
       if (revision.kind === 'order') {
-        // The rows trade places: each seq slot stays (a stop's barrier still splits the queue where it did), its row changes.
+        // Only the slots trade owners; a user stop follows the message ID.
         const slots = rows.map(row => row.pending.seq);
         tx.delete(sessionPending).where(inArray(sessionPending.seq, slots)).run();
         revision.messageIds.forEach((id, index) => tx.insert(sessionPending).values({ ...rows.find(row => row.message.id === id)!.pending, seq: slots[index]! }).run());
@@ -217,6 +217,7 @@ export const lifeStore: LifeStore = {
             ...(receipt.state === 'dispatching' ? {} : { failure: receipt.state === 'failed' ? JSON.stringify(receipt.cause)
               : receipt.state === 'unknown' && receipt.cause ? JSON.stringify(receipt.cause)
               : receipt.state === 'queued' && receipt.channelLost ? JSON.stringify(receipt.channelLost) : null }),
+            enqueuedAt: effect.resentAt,
             settledAt: receipt.state === 'failed' || receipt.state === 'unknown' ? new Date().toISOString() : null,
           }).where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.seq, effect.seq))).run();
           if (changed.changes !== 1) throw new Error(`Receipt ${effect.seq} has no pending row`);

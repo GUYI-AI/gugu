@@ -140,6 +140,19 @@ const buttonByText = (text: string) => [...document.querySelectorAll('button')].
 const switchByLabel = (label: string) => q(`[data-slot="switch"][aria-label="${label}"]`)
 
 describe('#6418 群聊设置 —— 即时生效', () => {
+  it('手机从群资料的二级页返回原处，而不是重新回到顶部', async () => {
+    shell.mobile = true
+    await renderDrawer('owner-1')
+    const body = () => q('[data-testid="group-settings-description"]')!.parentElement!
+    body().scrollTop = 237
+    body().dispatchEvent(new Event('scroll'))
+    await click(q('[data-testid="group-settings-description"]'))
+    expect(page()).toBe('description')
+    await act(async () => { window.dispatchEvent(new Event(NATIVE_BACK_EVENT)) })
+    expect(page()).toBe('main')
+    expect(body().scrollTop).toBe(237)
+  })
+
   it('没有「保存」;群管理里拨一个开关就只写那一个字段', async () => {
     updateSettings.mockResolvedValue(settingsRow({ allow_member_invite: true }))
     await renderDrawer('owner-1')

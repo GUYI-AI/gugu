@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// GUYI-AI/gugu#2548 rows of the one list that are not a conversation: a task with no agent identity and the sample are
+// GUYI-AI/gugu#2548 rows of the one list that are not a conversation: tasks with no agent identity are
 // drawn as conversation rows after every conversation row.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -10,10 +10,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({
   /** Top-level standalone tasks whose session has no 咕咕 identity (sidebarStore.tasksWithoutAgent). */
   sessions: [] as { projectId: string; sessionId: string; time?: number; agentUserId?: string | null }[],
-  sampleShown: false,
-}));
-vi.mock('@renderer/features/sample-project/use-sample-project', () => ({
-  useSampleProject: () => ({ shown: state.sampleShown, settled: true, owner: { id: 'me', name: 'Me', avatarUrl: null } }),
 }));
 vi.mock('@renderer/lib/stores/app-state', () => ({
   sidebarStore: {
@@ -29,11 +25,6 @@ vi.mock('./sidebar-chats-section', () => ({
 }));
 // Opening and lighting a row are the rows' own (their files' tests); here only what the walk is handed is recorded.
 const walked = vi.hoisted(() => ({ opened: [] as string[], lit: null as string | null }));
-vi.mock('./sample-project-row', () => ({
-  SampleProjectSidebar: () => <div data-row="sample" />,
-  openSampleProject: () => walked.opened.push('sample'),
-}));
-vi.mock('@renderer/features/sample-project/sample-project-view', () => ({ sampleProjectInView: () => walked.lit === 'sample' }));
 vi.mock('./sidebar-session-item', () => ({ openSidebarSession: (_projectId: string, sessionId: string) => walked.opened.push(`task:${sessionId}`) }));
 vi.mock('./one-list-session-row', () => ({
   OneListSessionRow: ({ sessionId }: { sessionId: string }) => <div data-row={`task:${sessionId}`} />,
@@ -53,7 +44,6 @@ beforeEach(() => {
   state.sessions = [];
   walked.opened = [];
   walked.lit = null;
-  state.sampleShown = true;
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -68,24 +58,24 @@ const render = () => act(async () => root.render(<SidebarOneList />));
 /** Everything the list draws, top to bottom: the conversation rows' slot, then each row of its own. */
 const order = () => [...host.querySelectorAll<HTMLElement>('[data-region="sidebar-chat-list"], [data-row]')].map((node) => node.dataset.row ?? 'conversations');
 describe('rows that are not a conversation yet', () => {
-  it('the sample comes after every conversation row', async () => {
+  it('does not append a bundled sample group after real conversations', async () => {
     await render();
-    expect(order()).toEqual(['conversations', 'sample']);
+    expect(order()).toEqual(['conversations']);
   });
 
   // A standalone task is its agent's conversation row; one whose session has no identity has no conversation to be.
-  it('a top-level task with no agent identity is a row of its own, after the conversations and before the sample', async () => {
+  it('a top-level task with no agent identity is a row of its own, after the conversations', async () => {
     state.sessions = [{ projectId: 'workspace', sessionId: 'pty-new' }, { projectId: 'workspace', sessionId: 'pty-old' }];
     await render();
-    expect(order()).toEqual(['conversations', 'task:pty-new', 'task:pty-old', 'sample']);
+    expect(order()).toEqual(['conversations', 'task:pty-new', 'task:pty-old']);
     // ⌘↑/⌘↓ walk the order drawn: these rows go after the chat list's, each opening and lighting itself as its click does.
     const ends = readOneListEnds();
     expect(ends.head).toEqual([]);
-    expect(ends.tail.map((row) => row.id)).toEqual(['task:pty-new', 'task:pty-old', 'sample']);
+    expect(ends.tail.map((row) => row.id)).toEqual(['task:pty-new', 'task:pty-old']);
     walked.lit = 'task:pty-old';
-    expect(ends.tail.map((row) => row.lit())).toEqual([false, true, false]);
+    expect(ends.tail.map((row) => row.lit())).toEqual([false, true]);
     ends.tail.forEach((row) => row.open());
-    expect(walked.opened).toEqual(['task:pty-new', 'task:pty-old', 'sample']);
+    expect(walked.opened).toEqual(['task:pty-new', 'task:pty-old']);
   });
 
   // #2304 A just-created agent's task is not drawn here: it belongs among the conversations, where its agent's
@@ -97,12 +87,12 @@ describe('rows that are not a conversation yet', () => {
       { projectId: 'workspace', sessionId: 'older', time: Date.parse('2026-12-05T09:00:00.000Z') },
     ];
     await render();
-    expect(order()).toEqual(['conversations', 'task:older', 'sample']);
+    expect(order()).toEqual(['conversations', 'task:older']);
     expect(readSidebarFreshAgents().map((agent) => agent.sessionId)).toEqual(['just-created']);
     const ends = readOneListEnds();
     // Walked by the chat list where it draws it, so it is neither end of the list.
     expect(ends.head.map((row) => row.id)).toEqual([]);
-    expect(ends.tail.map((row) => row.id)).toEqual(['task:older', 'sample']);
+    expect(ends.tail.map((row) => row.id)).toEqual(['task:older']);
   });
 
   it.each(['group', 'mentions'] as const)('applies the %s filter to pinned, fresh, and older agents and their keyboard order', async (filter) => {
@@ -113,16 +103,16 @@ describe('rows that are not a conversation yet', () => {
       { projectId: 'workspace', sessionId: 'older', time: Date.parse('2026-12-05T09:00:00.000Z') },
     ];
     await render();
-    expect(order()).toEqual(['task:pinned', 'conversations', 'task:older', 'sample']);
+    expect(order()).toEqual(['task:pinned', 'conversations', 'task:older']);
     expect(readSidebarFreshAgents().map((agent) => agent.sessionId)).toEqual(['fresh']);
     await act(async () => toggleSidebarFilter(filter));
-    const sample = filter === 'group' ? ['sample'] : [];
-    expect(order()).toEqual(['conversations', ...sample]);
+    const remaining: string[] = [];
+    expect(order()).toEqual(['conversations', ...remaining]);
     expect(readSidebarFreshAgents()).toEqual([]);
     expect(readOneListEnds().head).toEqual([]);
-    expect(readOneListEnds().tail.map((row) => row.id)).toEqual(sample);
+    expect(readOneListEnds().tail.map((row) => row.id)).toEqual(remaining);
     await act(async () => toggleSidebarFilter(filter));
-    expect(order()).toEqual(['task:pinned', 'conversations', 'task:older', 'sample']);
+    expect(order()).toEqual(['task:pinned', 'conversations', 'task:older']);
   });
 
   it('the handed-over task carries when it was created, and the open its row needs', async () => {
@@ -150,45 +140,13 @@ describe('rows that are not a conversation yet', () => {
     expect(readSidebarFreshAgents().map((agent) => agent.sessionId)).toEqual(['just-created']);
     publishChats([{ id: 'group', kind: 'group', at: '2026-12-05T10:00:00.000Z' }, { id: 'dm', kind: 'dm', peer: 'agent-new', at: '2026-12-05T10:00:06.000Z' }]);
     await render();
-    expect(order()).toEqual(['conversations', 'sample']);
+    expect(order()).toEqual(['conversations']);
     expect(readSidebarFreshAgents()).toEqual([]);
     expect(readOneListEnds().head).toEqual([]);
   });
 
-  it('no sample when it is not shown', async () => {
-    state.sampleShown = false;
+  it('an empty tail does not create another row', async () => {
     await render();
     expect(order()).toEqual(['conversations']);
-  });
-});
-
-describe('the sample is drawn as a group\'s conversation row is (ListRow + group face)', () => {
-  it('cover, name, no time (界面减法 #66), then the chip and the preview in the list row\'s slots; a click opens, so does a ⌘ click (no split from the one list)', async () => {
-    const { OneListProjectRow } = await import('./project-row-parts');
-    const open = vi.fn();
-    await act(async () => root.render(<OneListProjectRow name="Weekend" faceId="sample-project" tag="Sample" preview="Codex 6: Three files" selected onOpen={open} />));
-    const row = host.querySelector<HTMLElement>('[data-slot="list-row"]')!;
-    expect(row.className).toContain('gg-list-row');
-    expect(row.dataset.selected).toBe('true');
-    expect(row.querySelector('.gg-list-row-leading [data-group-face]'), 'a project wears the face a group does').not.toBeNull();
-    expect(row.querySelector('.gg-list-row-title')!.textContent).toBe('Weekend');
-    expect(row.querySelector('.gg-list-row-meta')).toBeNull();
-    const subtitle = row.querySelector('.gg-list-row-subtitle')!;
-    expect(subtitle.querySelector('.gg-chip')!.textContent).toBe('Sample');
-    expect(subtitle.textContent).toBe('Sample Codex 6: Three files');
-    await act(async () => row.click());
-    await act(async () => { row.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true })); });
-    expect(open.mock.calls).toEqual([[false], [true]]);
-  });
-
-  it('a project with no group chat yet: nothing said, so an empty preview line, same two lines', async () => {
-    const { OneListProjectRow } = await import('./project-row-parts');
-    await act(async () => root.render(<OneListProjectRow name="App" faceId="project-app" preview="" selected={false} onOpen={vi.fn()} />));
-    const row = host.querySelector<HTMLElement>('[data-slot="list-row"]')!;
-    expect(row.querySelector('.gg-list-row-leading [data-group-face]'), 'a project wears the face a group does').not.toBeNull();
-    expect(row.querySelector('.gg-chip')).toBeNull();
-    expect(row.querySelector('.gg-list-row-meta')).toBeNull();
-    expect(row.querySelectorAll('.gg-list-row-line')).toHaveLength(2);
-    expect(row.querySelector('.gg-list-row-subtitle')!.textContent).toBe('');
   });
 });

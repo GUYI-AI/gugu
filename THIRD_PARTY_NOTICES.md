@@ -82,6 +82,8 @@ SOFTWARE.
 
 ## Lucide 0.564.0
 
+The phone chat design uses the original Lucide smile, paperclip, arrow-up, microphone, chevron-left, chevron-up, square-pen, ellipsis, maximize-2, minimize-2, image, camera, heart, check, keyboard and reply glyphs as scoped `PhoneChat*` exports; other surfaces retain their existing glyphs.
+
 - Project: Lucide — https://github.com/lucide-icons/lucide
 - Used in: pinned original glyphs in `scripts/icons/solar-icons.json`, generated
   `packages/session-ui/src/icon-bodies.ts` and the shared SVG factory.
