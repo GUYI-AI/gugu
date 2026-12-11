@@ -529,13 +529,15 @@ it.each(['light', 'dark'] as const)('paints a true 32px send circle without chan
 it.each([
   { width: 347, theme: 'light' as const }, { width: 390, theme: 'light' as const },
   { width: 347, theme: 'dark' as const }, { width: 390, theme: 'dark' as const },
-])('keeps the in-flow expression footer at signed width and height at $width/$theme', async ({ width, theme }) => {
+])('keeps the signed in-flow action rows on the picker surface at $width/$theme', async ({ width, theme }) => {
   const { root } = await mount('im', theme, true)
   await page.viewport(width, 704)
   const u = view(root)
   await page.elementLocator(u.expression()).click()
   await until('in-flow expression footer', () => !!root.querySelector('[data-phone-flow-expression-tabs] [data-expression-footer]'))
   const footer = u.get('[data-phone-flow-expression-tabs] [data-expression-footer]')
+  const panelBackground = () => getComputedStyle(u.get('[data-testid="chat-composer-phone-panel"]')).backgroundColor
+  expect(getComputedStyle(footer).backgroundColor).toBe(panelBackground())
   expect(footer.getBoundingClientRect().left).toBe(0)
   expect(footer.getBoundingClientRect().width).toBe(width)
   expect(footer.getBoundingClientRect().height).toBe(49)
@@ -552,6 +554,15 @@ it.each([
   await page.elementLocator(u.expression()).click()
   await until('return to original editor', () => !root.querySelector('[data-testid="chat-composer-phone-panel"]'))
   expect(document.activeElement).toBe(u.editor)
+  await page.elementLocator(u.attach()).click()
+  await until('in-flow attachment action row', () => !!root.querySelector('.gg-phone-attach-bar'))
+  const attachBar = u.get('.gg-phone-attach-bar')
+  expect(getComputedStyle(attachBar).backgroundColor).toBe(panelBackground())
+  expect(attachBar.getBoundingClientRect().width).toBe(width)
+  expect(attachBar.getBoundingClientRect().height).toBe(40)
+  const photos = u.get('[data-testid="chat-composer-attach-photos"]')
+  const { x, y, width: hitWidth, height: hitHeight } = photos.getBoundingClientRect()
+  expect(photos.contains(document.elementFromPoint(x + hitWidth / 2, y + hitHeight / 2))).toBe(true)
 })
 
 it.each([347, 390])('keeps the actual chat input fixed when the keyboard slot becomes either picker at %i px', async width => {

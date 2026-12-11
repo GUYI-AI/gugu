@@ -18,6 +18,10 @@
 /* The same 8px editor gap stays above the in-flow picker when it replaces the native keyboard. */
 [data-chat-bottom-dock][data-phone-composer-flow] .gg-phone-composer-panel { margin-top: 8px; }
 
+/* Give both fixed picker action rows the tray surface beneath their glyphs and dividers. */
+.gg-phone-chat-dock [data-phone-flow-expression-tabs] > [data-expression-footer],
+.gg-phone-chat-dock .gg-phone-attach-bar { background-color: var(--page); }
+
 /* An open picker already takes layout space beside the transcript; do not reserve its height a second time. */
 [data-phone-picker-open] [data-chat-dock-padding] { height: 0; }
 /* Sticky transcript chrome avoids only a dock that overlaps the scroll viewport. */
