@@ -22,6 +22,8 @@ const POPUP_SURFACE = ':is([role="menu"], [role="dialog"], [role="alertdialog"],
 const OPEN_SURFACE = `${POPUP_SURFACE}:not(.product-tour-bubble, [hidden], [hidden] *, [inert] *)`
 const YIELD_TO_POPUP = 'data-product-tour-yielding'
 const popupOwnsEscape = (event: KeyboardEvent) => isImeComposing(event) || isSheetOpen() || document.querySelector(OPEN_SURFACE)
+const TEXT_FIELD = 'input,textarea,[contenteditable]:not([contenteditable="false"])'
+const pressedIn = (event: KeyboardEvent, selector: string) => event.target instanceof Element && event.target.closest(selector) !== null
 
 /** Keep the subscription's lifetime separate from the action it runs for the current step. */
 function useLatestTourAction<T>(action: T) {
@@ -339,12 +341,12 @@ export function TourSteps<S extends string>({ steps, start, useTarget, targetSco
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // 高亮的设置入口照常可用。设置盖在非模态导览上方时,键盘由设置自己处理,导览停在原步骤。
-      if (event.target instanceof Element && event.target.closest('[data-settings-modal-card]')) return
+      if (pressedIn(event, '[data-settings-modal-card]')) return
       if (event.key === 'Escape') {
         if (popupOwnsEscape(event)) return
         event.preventDefault(); event.stopPropagation(); exit('skipped'); return
       }
-      if ((event.target instanceof Element && event.target.closest('input,textarea,[contenteditable]:not([contenteditable="false"])'))
+      if (pressedIn(event, TEXT_FIELD)
         || (tightSpotlight?.(step) && event.target === target?.element && (event.key === 'ArrowLeft' || event.key === 'ArrowRight'))) return
       if (event.key === 'ArrowLeft') { event.preventDefault(); previous(); return }
       if (event.key === 'ArrowRight' || event.key === 'Enter') {
