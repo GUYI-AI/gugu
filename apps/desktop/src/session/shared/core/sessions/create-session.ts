@@ -1,4 +1,5 @@
 import type { Session } from '@shared/core/sessions/sessions';
+import type { DependencyInstallError } from '@gugu/session-core/deps/runtime/types';
 import type { NewSessionConfig } from '@shared/core/sessions/new-session-config';
 import type { WorkspaceConfig } from '@shared/core/workspaces/workspace-config';
 
@@ -78,6 +79,8 @@ export type CreateSessionError =
       harnessName: string;
       /** 解析器自己的诊断原文(查过的位置),逐字保留、永不翻译。 */
       detail: string;
+      /** install-failed: the installer's typed error, worded by the renderer in the UI language. */
+      installError?: DependencyInstallError;
     }
   | { type: 'provision-failed'; message: string }
   | { type: 'provision-timeout'; timeoutMs: number; step?: string };

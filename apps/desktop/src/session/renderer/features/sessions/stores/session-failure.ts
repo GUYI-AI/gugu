@@ -24,6 +24,7 @@ export type SessionFailure =
       providerId: string;
       harnessName: string;
       detail: string;
+      installError?: Extract<CreateSessionError, { type: 'harness-unavailable' }>['installError'];
       target?: { machineId: string | null; leg: 'acp' | 'tui' };
     }
   | { kind: 'provision-timeout'; timeoutMs: number }

@@ -53,7 +53,9 @@ async function preflightCodex(ic: InitialSession, alreadyPassed: boolean): Promi
     await resolveLocalAgentRunContext('codex', { role: ic.type === 'acp' ? 'acp' : 'tui', startRuntime: { preflightOnly: true } });
   } catch (error) {
     if (!(error instanceof AgentInstallFailedError)) throw error;
-    return { type: 'harness-unavailable', reason: 'install-failed', providerId: 'codex', harnessName: 'Codex', detail: error.message };
+    return { type: 'harness-unavailable', reason: 'install-failed', providerId: 'codex', harnessName: 'Codex', detail: error.message,
+      // The kind and its facts for the wording; the tool's own words (cause, output) stay in the log.
+      ...(!(error.cause instanceof Error) && { installError: JSON.parse(JSON.stringify(error.cause, (k, v) => k === 'cause' || k === 'output' ? undefined : v)) }) };
   }
 }
 

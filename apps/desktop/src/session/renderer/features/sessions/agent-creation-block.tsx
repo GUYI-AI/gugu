@@ -33,7 +33,6 @@ import { expertChoices } from './expert-choice';
 import { handTeamToNewGroup } from './expert-team-handoff';
 
 
-type Selection = { deviceId: string | null; folder: ComposerFolder | null };
 type ComposerExtras = Omit<Parameters<typeof NewSessionComposer>[0], 'draftKey' | 'workspaceId' | 'onSessionCreated' | 'projectId'>;
 type Created = { projectId: string; sessionId: string };
 
@@ -66,7 +65,9 @@ function useAddedComputerPick(ids: readonly (string | null)[], usable: (id: stri
  */
 function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, initialDeviceId }: { memoryKey: string; draftKey: string; chatId: string | null; required?: boolean; initialDeviceId?: string }) {
   const { translate, locale } = useSessionMessages();
-  const [selection, setSelection] = useState<Selection | undefined>();
+  // In the draft, not here: a send that fails comes back to a remounted box, which keeps the folder picked like the words.
+  const draft = composerDrafts.forKey(draftKey);
+  const selection = draft.folderSelection;
   const { userId, memory } = useGroupFolderMemory(memoryKey, required);
   const localDeviceId = useThisDeviceId();
   const mountsReading = useAgentCreationMounts(chatId);
@@ -101,7 +102,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
         throw error;
       }
     }
-    setSelection({ deviceId: picked.deviceId, folder: picked });
+    draft.setFolderSelection({ deviceId: picked.deviceId, folder: picked });
   });
   const path = !selection && !waiting && !readFailed && !missing ? defaultPlace?.path : undefined;
   const connecting = Boolean(path && remote && remoteHostsStore.connectionState(remote) === 'connecting');
@@ -144,7 +145,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
 
   const pickFolder = (folder: ComposerFolderPlace) => { answer(browse.pick(folder)); };
   const addingMachine = useAddedComputerPick(ownedIds, (id) => hostAcceptsWork(remoteHostsStore.device(id)), (id) => {
-    setSelection({ deviceId: id, folder: null });
+    draft.setFolderSelection({ deviceId: id, folder: null });
     browse.clearFailed();
     setMountFailed(false);
   });

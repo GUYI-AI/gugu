@@ -1,4 +1,5 @@
 import { safeFailureLine } from './gugu-reason';
+import { getAgentInstallErrorPresentation } from '@renderer/features/settings/agents-page/agent-install';
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { describeSessionFailure, type SessionTranslate } from './stores/session-failure-message';
 import type { SessionFailure } from './stores/session-failure';
@@ -48,7 +49,10 @@ export function creationFailureCopy(failure: SessionFailure, translate: SessionT
   switch (failure.kind) {
     case 'attachment-host-update-required': return translate('composer.attachmentHostUpdateRequired');
     case 'raw': return isCodexStartupFailure(failure) ? sessionStartupFailureCopy(failure, translate) : safeFailureLine(failure.detail) || translate('sessionError.createFailedRetry');
-    case 'harness-unavailable': return describeSessionFailure(failure, translate);
+    // One sentence in the UI language: not installed, why, what to do. The installer's stages stay in the log.
+    case 'harness-unavailable': return failure.installError ? translate('sessionError.harnessInstallFailed', {
+      harnessName: failure.harnessName, reason: getAgentInstallErrorPresentation(failure.installError, { translate }).message,
+    }) : describeSessionFailure(failure, translate);
     case 'project-not-found': return translate('sessionError.createProjectMissing');
     case 'workspace-no-intent':
     case 'workspace-missing': return translate('sessionError.createWorkspaceMissing');
