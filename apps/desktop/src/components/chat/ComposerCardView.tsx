@@ -87,7 +87,7 @@ export function ComposerCardView({ card, messageId, isMine, isGroup, chatId, sen
   const words = readFileLinkLines(card.text)
   const guide = useContext(ProductTourCardResult)
   const issue = guide?.cardId === messageId ? guide : undefined
-  const failure = issue?.offline ? t('failure.hostOffline') : issue?.failure
+  const failure = issue?.offline ? t('message.sendStatus.failure.hostOffline') : issue?.failure
   return (
     <ComposerCardFrame
       cardType={card.type}
