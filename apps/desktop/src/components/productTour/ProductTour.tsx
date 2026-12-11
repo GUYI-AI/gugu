@@ -338,6 +338,7 @@ export function TourSteps<S extends string>({ steps, start, useTarget, targetSco
   // 键盘(规范 2.2):Enter / → 下一步,← 上一步,Esc 跳过;Tab 只在卡片里转。
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // 高亮的设置入口照常可用。设置盖在非模态导览上方时,键盘由设置自己处理,导览停在原步骤。
       if (event.target instanceof Element && event.target.closest('[data-settings-modal-card]')) return
       if (event.key === 'Escape') {
         if (popupOwnsEscape(event)) return
