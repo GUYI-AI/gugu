@@ -475,6 +475,44 @@ it.each(['首页这版按你说的改', '首页这版按你说的改<br>其余�
   for (const key of [u.mic, u.expression(), u.attach(), u.send()!]) expect(bottom - key.getBoundingClientRect().bottom).toBe(4)
 })
 
+it('ends the one-line field where its keys begin', async () => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(347, 704)
+  const u = view(root)
+  await setText(u.editor, '好的')
+  await until('the draft has its keys', () => !!u.send())
+  await Promise.all(u.get('[data-slot="composer-bar"]').getAnimations({ subtree: true }).map(motion => motion.finished))
+  expect(u.input.getBoundingClientRect().right).toBe(u.mic.getBoundingClientRect().left)
+  await setText(u.editor, '第一行<br>第二行')
+  expect(u.input.getBoundingClientRect().right).toBe(u.get('[data-slot="composer-bar"]').getBoundingClientRect().right)
+})
+
+it('turns the card round where it is when a row leaves while the card is still growing for it', async () => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(347, 704)
+  const u = view(root)
+  await setText(u.editor, '好的')
+  await until('the draft has its keys', () => !!u.send())
+  const bar = u.get('[data-slot="composer-bar"]')
+  const height = () => bar.getBoundingClientRect().height
+  const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => setTimeout(resolve)))
+  await Promise.all(bar.getAnimations({ subtree: true }).map(motion => motion.finished))
+  await settle()
+  expect(height()).toBe(48)
+  // A host row of the toolbar, whose own wrappers have no box on a phone.
+  const row = Object.assign(document.createElement('div'), { style: 'height: 28px' })
+  u.get('[data-slot="composer-actions-end"]').prepend(row)
+  await frame()
+  expect(height()).toBeLessThan(76)
+  while (height() <= 56) await frame()
+  const left = height()
+  row.remove()
+  await frame()
+  expect(Math.abs(height() - left)).toBeLessThan(12)
+  await Promise.all(bar.getAnimations().map(turn => turn.finished))
+  expect(height()).toBe(48)
+})
+
 it.each([347, 390])('keeps the last four draft lines visible with the signed scroll fade at %s px', async width => {
   const { root } = await mount('im', 'light', true)
   await page.viewport(width, 704)

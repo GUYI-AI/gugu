@@ -25,6 +25,8 @@ export function ComposerNotificationControl({ preview, status, userId, mentionMe
   const anchor = useRef<HTMLDivElement>(null)
   const copy = (key: string, values?: Record<string, string | number>) => t('composer.notification.' + key, values)
   const role = (member: NotificationMember) => copy(member.type === 'human' ? 'human' : member.role)
+  // The signed chat draws no line for the moment of the lookup: it would raise the card and drop it again.
+  if (signedPhoneChat && status === 'pending') return null
   if (status) return prefs.composerListeningHint || prefs.composerMentionHint
     ? <div className="composer-notification" role="status" data-testid="composer-notification-status">
       <span className="composer-notification-label composer-notification-status">{copy(status)}</span>

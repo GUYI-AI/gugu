@@ -119,6 +119,17 @@ it.each(['active', 'passive'] as const)('signed phone chat omits a normal %s rec
   expect(send.mock.calls[0][1]).toMatchObject({ toUserIds: [] })
 })
 
+it('signed phone chat draws no line while the recipients are being looked up', async () => {
+  await page.viewport(347, 760)
+  await mount(agents, undefined, { chatId: 'signed-recipient-pending', signedPhoneGroup: true })
+  audienceRpc.mockReturnValue(new Promise(() => {}))
+  await type('你')
+  await until('the recipients are being read', () => audienceRpc.mock.calls.some(call => call[0] === 'preview_message_notifications'))
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  expect(notificationAudience.peek('signed-recipient-pending', null, null).state).toBe('unknown')
+  expect(page.getByTestId('composer-notification-status').elements()).toHaveLength(0)
+})
+
 it('keeps an actual phone recipient error not drawn in the signed chat', async () => {
   await page.viewport(347, 760)
   await mount(agents, undefined, { chatId: 'signed-recipient-error', signedPhoneGroup: true })
