@@ -1,7 +1,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
+import { cdp, page, userEvent } from 'vitest/browser'
 import { REACTIONS } from '@gugu/core/shared/ui/reactionCatalog'
 import ComposerExpressionPicker from '@/components/chat/ComposerExpressionPicker'
 import { PhoneComposerPanel } from '@/components/chat/PhoneComposerPanel'
@@ -122,4 +122,26 @@ it('reattaches measurement when returning from favorites without losing the real
   await until('emoji toolbar restored', () => buttons().length === 35)
   await settleLayout()
   expect(buttons().map(button => button.getBoundingClientRect().height)).toEqual(Array(35).fill(34))
+})
+
+it.each([347, 390])('%i px: the signed emoji rows keep the full keyboard slot scale above a nonzero safe area', async width => {
+  const insets = { top: 0, bottom: 24, left: 0, right: 0 }
+  await cdp().send('Emulation.setSafeAreaInsetsOverride', { insets })
+  try {
+    const { buttons, pick } = await mount(width, 'dark')
+    await settleLayout()
+    expect(buttons()[0].getBoundingClientRect().height).toBe(34)
+    const panel = host!.querySelector<HTMLElement>('[role="tabpanel"]')!
+    const footer = host!.querySelector('[data-expression-footer]')!
+    expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight)
+    expect(footer.getBoundingClientRect().bottom).toBe(844 - insets.bottom)
+    buttons()[0].focus(); await userEvent.keyboard('{End}')
+    const last = buttons().at(-1)!
+    expect(document.activeElement).toBe(last)
+    expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(footer.getBoundingClientRect().top)
+    await page.elementLocator(last).click()
+    expect(pick).toHaveBeenCalledWith(REACTIONS.at(-1)!.emoji)
+  } finally {
+    await cdp().send('Emulation.setSafeAreaInsetsOverride', { insets: {} })
+  }
 })
