@@ -2485,41 +2485,30 @@ export class SessionCell {
     { releasePreparation, confirmPreparation }: PromptPreparationCallbacks,
   ): Promise<PromptResult> {
     const { requestId, request, prompt, opts } = attempt;
-    if (personStopGeneration !== this.nativePersonStopGeneration) {
-      return this.withdrawNativeSteer(attempt, releasePreparation);
-    }
+    const stopped = () => personStopGeneration !== this.nativePersonStopGeneration;
     const generation = this.nativeAdmissionGeneration;
-    let outcome: 'injected' | 'promptRequired';
+    let outcome: 'injected' | 'promptRequired' | 'unknown' | undefined;
     try {
-      outcome = await this.requestSteering(input, { requestId, message: request.submitted });
+      if (!stopped()) outcome = await this.requestSteering(input, { requestId, message: request.submitted });
     } catch (error) {
-      if (generation < this.nativePersonStopGeneration) {
-        // The wire request left; without its receipt we cannot tell whether it was consumed.
-        // Do not revisit the old transcript or retire a successor foreground cycle.
-        if (opts?.fromQueue) this.dispatch({ type: 'ReleaseQueuedPrompt', id: prompt.id, accepted: true });
-        attempt.logReceipt({ state: 'unknown' });
-        return this.withdrawNativeSteer(attempt, releasePreparation);
-      }
-      return this.rejectNativeSteer(attempt, error, releasePreparation);
+      if (!stopped()) return this.rejectNativeSteer(attempt, error, releasePreparation);
+      outcome = 'unknown';
     }
     this.requests.delete(requestId);
-    if (generation < this.nativePersonStopGeneration) {
+    if (!stopped()) return outcome === 'injected'
+      ? this.admitNativeSteer(attempt, generation, confirmPreparation) : this.retryAfterNativeSteer(prompt, opts);
+    // No replay from an old turn. A lost receipt may already be delivered; promptRequired was not.
+    if (outcome === 'injected' || outcome === 'unknown') {
       if (opts?.fromQueue) this.dispatch({ type: 'ReleaseQueuedPrompt', id: prompt.id, accepted: true });
-      if (outcome !== 'injected') return this.withdrawNativeSteer(attempt, releasePreparation);
-      attempt.logReceipt({ state: 'unknown', admission: 'injected' });
-      confirmPreparation();
-      attempt.admit();
-      return ok({ queued: false });
+      attempt.logReceipt(outcome === 'injected' ? { state: 'unknown', admission: 'injected' } : { state: 'unknown' });
+      if (outcome === 'injected') {
+        confirmPreparation();
+        attempt.admit();
+        return ok({ queued: false });
+      }
     }
-    if (outcome === 'promptRequired') return this.retryAfterNativeSteer(prompt, opts);
-    return this.admitNativeSteer(attempt, generation, confirmPreparation);
-  }
-
-  private async withdrawNativeSteer(attempt: PromptAttempt, release: PromptPreparationCallbacks['releasePreparation']): Promise<PromptResult> {
-    this.requests.delete(attempt.requestId);
-    this.promptEchoes.settle(attempt.request);
-    await release();
-    return cancelledPromptResult(this.sessionId, attempt.requestId);
+    await releasePreparation();
+    return cancelledPromptResult(this.sessionId, requestId);
   }
 
   private async rejectNativeSteer(
