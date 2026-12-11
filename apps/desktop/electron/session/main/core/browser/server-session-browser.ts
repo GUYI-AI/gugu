@@ -130,8 +130,8 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
   private readonly onEvent = (message: CdpMessage) => {
     if (message.method === 'Target.targetDestroyed' && message.params?.targetId === this.targetId) return this.destroy();
     if (message.method === 'Target.targetInfoChanged') {
-      const info = message.params?.targetInfo as { targetId?: string; title?: string; url?: string } | undefined;
-      if (info?.targetId === this.targetId) { this.title = info.title ?? this.title; this.url = info.url ?? this.url; this.changed(); }
+      const info = message.params?.targetInfo as { targetId?: string; url?: string } | undefined;
+      if (info?.targetId === this.targetId) { this.url = info.url ?? this.url; this.changed(); void this.readTitle(); }
       return;
     }
     if (message.method === 'Target.detachedFromTarget' && message.params?.sessionId === this.session) {
@@ -249,7 +249,7 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
     this.changed();
   }
 
-  /** The page's title once it loaded, from the page: the browser's own copy can still be the address then. */
+  /** The page's title, from the page: the browser's own copy can still be the address long after it loaded. */
   private async readTitle() {
     if (!this.watchSession || this.destroyed) return;
     const read = await this.connection.send('Runtime.evaluate', { expression: 'document.title || location.host', returnByValue: true }, this.watchSession).catch(() => null) as

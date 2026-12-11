@@ -96,6 +96,15 @@ describe('host computer tabs', () => {
     expect(own.signal.aborted).toBe(true)
     await own.release()
   })
+  it('answers a close as done when the page going away takes the tab back first', async () => {
+    const f = fixture()
+    const lease = await f.get(0)
+    const native = await f.lend.mock.results[0]!.value
+    native.closeTab = async (signal: AbortSignal) => { for (const gone of [...f.listeners]) gone(); signal.throwIfAborted() }
+    await expect(lease.closeTab(f.req())).resolves.toBeUndefined()
+    expect(lease.signal.aborted).toBe(true)
+    expect(f.release).toHaveBeenCalledTimes(1)
+  })
   it('allows own tabs without reading group ACL', async () => {
     const f = fixture()
     f.ownChats.mockRejectedValue(new Error('unreachable'))

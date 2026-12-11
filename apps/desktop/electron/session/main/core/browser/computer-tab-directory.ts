@@ -129,7 +129,8 @@ export function createComputerTabDirectory<Action, Result>(host: Host<Action, Re
           release,
           kind: tab.kind, title: tab.title,
           act: (action: Action, call: AbortSignal) => guarded(signal => held.act(action, signal), call),
-          closeTab: (call: AbortSignal) => guarded(signal => held.closeTab(signal), call),
+          // Its page going away takes the tab back, and is what was asked for: it does not cut the closing short.
+          closeTab: (call: AbortSignal) => guarded(() => held.closeTab(anySignal([requestLifetime, call])), call),
         }
       } catch (error) {
         await release()
