@@ -435,8 +435,19 @@ function useComposerModelRowDetail(modelPanelOpen: boolean) {
     panelEl.querySelector(`[data-model-option-id="${CSS.escape(repairTarget)}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [panelEl, modelPanelOpen, repairTarget]);
 
-  // The hover controller anchors to the full row, including standalone action buttons.
-  const detailHoverProps = (key: string) => detailCard.getRowHoverProps(key, () => setKeyboardEntry(0));
+  // Mounting the list can put a row under a parked pointer. A boundary event is not a handoff from the keyboard.
+  const keyboardOwnsDetail = () => keyboardEntry > 0 && detailCard.getState().open;
+  const detailHoverProps = (key: string): ReturnType<typeof detailCard.getRowHoverProps> => {
+    const hover = detailCard.getRowHoverProps(key, () => setKeyboardEntry(0));
+    return {
+      onMouseEnter(event) { if (!keyboardOwnsDetail()) hover.onMouseEnter(event); },
+      onMouseLeave(event) { if (!keyboardOwnsDetail()) hover.onMouseLeave(event); },
+      onMouseMove(event) {
+        if (!keyboardOwnsDetail()) hover.onMouseMove?.(event);
+        else if (event.movementX || event.movementY) hover.onMouseEnter(event);
+      },
+    };
+  };
   return { detailCard, keyboardEntry, setKeyboardEntry, panelEl, setPanelEl, repairTarget, setRepairTarget, detailHoverProps };
 }
 
