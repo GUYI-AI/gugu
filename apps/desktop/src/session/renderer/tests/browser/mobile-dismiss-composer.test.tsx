@@ -228,7 +228,7 @@ it('dismisses the in-flow expression picker on the same tap that runs a message 
   expect(reaction.mock.calls).toEqual([['synthetic-bubble', '👍']])
 })
 
-it('moves the composer up, shrinks the transcript, then swaps either picker in the same slot', async () => {
+it('moves the composer up, shrinks the transcript, then swaps either picker in the same slot at its own height', async () => {
   const { root, viewport } = await renderGroup()
   const composer = root.querySelector<HTMLElement>('[data-chat-composer] [data-slot="composer"]')!
   const composerTop = () => composer.getBoundingClientRect().top
@@ -253,9 +253,11 @@ it('moves the composer up, shrinks the transcript, then swaps either picker in t
   await expect.element(expressions()).toBeVisible()
   await expect.element(attachments()).not.toBeInTheDocument()
   expect(sharedPanel(root)).toBe(panel)
-  expect(panel.getBoundingClientRect().height).toBeCloseTo(attachmentsBounds.height, 0)
-  expect(composerTop()).toBeCloseTo(open.top, 0)
-  expect(transcriptHeight()).toBeCloseTo(open.height, 0)
+  // Each picker is as high as what it holds: the composer moves by exactly the difference.
+  const taller = panel.getBoundingClientRect().height - attachmentsBounds.height
+  expect(taller).toBeGreaterThan(0)
+  expect(composerTop()).toBeCloseTo(open.top - taller, 0)
+  expect(transcriptHeight()).toBeCloseTo(open.height - taller, 0)
   expect(document.querySelector('.gg-sheet-backdrop[data-sheet-mobile="true"]')).toBeNull()
   expect(avatarTop()).toBeCloseTo(closed.avatarTop, 0)
 
@@ -297,8 +299,9 @@ function expectEdgeToEdgePanel(root: HTMLElement, panel: HTMLElement) {
   expect.soft(bounds.left).toBeCloseTo(viewport.left, 2)
   expect.soft(bounds.right).toBeCloseTo(viewport.right, 2)
   expect.soft(bounds.bottom).toBeCloseTo(viewport.bottom, 2)
-  // The existing 44dvh slot is about 292px in the 390 × 665 review viewport.
-  expect.soft(bounds.height).toBeCloseTo(viewport.height * 0.44, 1)
+  // As high as its content plus the top rule, 44dvh at most.
+  expect.soft(bounds.height).toBeCloseTo(panel.firstElementChild!.firstElementChild!.getBoundingClientRect().height + 1, 1)
+  expect.soft(bounds.height).toBeLessThanOrEqual(viewport.height * 0.44)
   expect.soft(panel.firstElementChild?.getBoundingClientRect().width).toBe(366)
 }
 

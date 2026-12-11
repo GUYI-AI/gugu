@@ -1,6 +1,7 @@
 import { getAcpRuntimeClient } from '@main/core/acp/runtime-process/host';
 import { readAcpSessionState } from '@main/core/acp/session-summary-reader';
 import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract';
+import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
 import { editedConversationQueueText } from '@shared/core/sessions/conversation-queue-text';
 import { sessionLife } from '@main/core/sessions/session-life';
@@ -90,4 +91,6 @@ function assertQueueAction(action: SessionpageQueueAction | null | undefined): v
   if (!action || !['edit', 'delete', 'reorder', 'send-now'].includes(action.kind)) throw new Error('Unsupported queue action');
   if (action.kind === 'reorder' ? !Array.isArray(action.ids) || action.ids.some(id => typeof id !== 'string') : typeof action.id !== 'string') throw new Error('Invalid queue action');
   if (action.kind === 'edit' && (typeof action.text !== 'string' || action.queueEdit && (typeof action.queueEdit.draftText !== 'string' || typeof action.queueEdit.originalDraftText !== 'string'))) throw new Error('Invalid queue edit');
+  // A waiting `/compact` is sent or deleted, and no message becomes one by an edit: what was sent after it is already in line.
+  if (action.kind === 'edit' && CONTEXT_COMMAND.test(action.text)) throw new Error('queued_message_not_a_command');
 }

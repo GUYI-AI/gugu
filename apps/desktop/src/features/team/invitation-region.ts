@@ -1,6 +1,6 @@
 import type { TeamInvitationLink } from '../../../shared/team-invitation-link'
-import type { TeamApi } from './types'
-import { TeamApiError } from './errors'
+import type { TeamApi } from '../../session/shared/team/types'
+import { TeamApiError } from '../../session/shared/team/errors'
 
 /** The configured backend's successful read is authoritative. Never infer a region from a 404 or hostname. */
 export async function readRegionalInvitation(api: Pick<TeamApi, 'invitationInfo'>, link: TeamInvitationLink) {

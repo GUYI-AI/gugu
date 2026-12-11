@@ -7,7 +7,8 @@ type ComposerSendPort = {
   /** How many files are attached (they go with the words, in the folder or on their way there). */
   attachedFiles(): number;
   status(value: 'blocked' | null): void;
-  deliver(text: string, annotations?: TurnAnnotation[]): void | Promise<void>;
+  /** Call accepted inside the same durable acceptance that publishes the pending message. */
+  deliver(text: string, annotations: TurnAnnotation[] | undefined, accepted: () => void): Promise<void>;
   committed(): void;
 };
 
@@ -21,6 +22,5 @@ export async function sendComposerInput({ text, annotations }: AnnotatedSend, po
   const failed = port.hasFailedAttachments();
   port.status(failed ? 'blocked' : null);
   if (failed) return;
-  try { await port.deliver(text, annotations); } catch { return; }
-  port.committed();
+  try { await port.deliver(text, annotations, port.committed); } catch { return; }
 }

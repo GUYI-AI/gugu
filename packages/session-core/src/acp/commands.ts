@@ -57,6 +57,12 @@ export function invokesCommand(
   return commands.some((command) => commandToken(command.name) === head);
 }
 
+/** Whether this text runs a command in `IAcpBehavior.withheldCommands`. Agents ignore its case and what follows it. */
+export function isWithheldCommand(text: string, withheld: readonly string[] | undefined): boolean {
+  const name = /^\s*\/(\S+)/.exec(text)?.[1];
+  return name !== undefined && withheld?.includes(name.toLowerCase()) === true;
+}
+
 /**
  * The two commands about the conversation itself, as a message's first word. While the agent works the host keeps
  * `/compact` waiting for the turn to end and refuses `/clear`; any other command is sent like any message.
@@ -76,11 +82,6 @@ export const CONTEXT_COMMAND = /^\s*\/(compact|clear)(?!\S)/;
  * 表现是一条永远「运行中」的 turn(见 `mcp/gugu-mcp-name.mjs`)。
  */
 export const GUGU_CLIENT_COMMAND_MCP = 'gugu-client:mcp';
-
-/** 这条命令是咕咕自己的吗(⇒ 拦下来,❌ 不发给 agent)。 */
-export function isGuguClientCommand(id: string): boolean {
-  return id.startsWith('gugu-client:');
-}
 
 /**
  * `/goal` 的参数 —— 两条腿共用一份解析,❌ 各写一份正则。

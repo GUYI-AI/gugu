@@ -182,6 +182,8 @@ export interface ChatComposerProps {
 
   permissionModeOptions?: Record<string, ComposerPermissionModeOption> | null;
   selectedPermissionMode?: string;
+  // Read-only label while a detached session's known tier cannot yet be matched to a native option.
+  detachedPermissionLabel?: Pick<ComposerPermissionModeOption, 'name' | 'destructive'>;
   onPermissionModeChange?: (modeId: string) => void;
   /** Extra control(s) appended to the toolbar-left row, after the permission selector. */
   toolbarExtra?: React.ReactNode;
@@ -245,7 +247,7 @@ export interface ChatComposerProps {
   /** Sent prompts, oldest first, read at each recall keypress. Omission leaves arrow keys to the caret. */
   getPromptHistory?: () => readonly string[];
   /** Async callback returning / command suggestions for the given query. */
-  queryCommands?: (query: string) => Promise<CommandItem[]>;
+  queryCommands?: import('../prompt-editor/types').PromptEditorProps['queryCommands'];
   /** Called when a / command with behavior='execute' is selected. */
   onCommand?: (item: CommandItem) => void;
   /** Session-state notice shown flush above the input (e.g. ACP stop reasons). */
@@ -974,7 +976,7 @@ function renderComposerAttachmentButton(props: ChatComposerProps, state: Compose
 
 function renderComposerPermission(props: ChatComposerProps, disabled: boolean, translate: Translate) {
   const {
-    permissionModeOptions, selectedPermissionMode, onPermissionModeChange,
+    permissionModeOptions, selectedPermissionMode, detachedPermissionLabel, onPermissionModeChange,
     permissionMenuOpenRequest, onAttach,
   } = props;
   const permissionModeItems: ComposerPermissionModeItem[] = optionItems(permissionModeOptions);
@@ -996,15 +998,16 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
       openRequest={permissionMenuOpenRequest}
       // 权限键不画下拉箭头:ComboboxPopover 自己画一枚,只有这一处关掉;另外 8 个消费方(设置页等)不受影响。
       hideChevron
+      triggerTitle={(selected) => selected?.name ?? detachedPermissionLabel?.name ?? translate('composer.permissions')}
       renderTrigger={(selected) => (
         <span
           data-slot="composer-permission-mode"
           data-permission-mode-id={selected?.id}
           // 档 2 起名字被收掉、只剩图标:悬停时把名字说出来。
-          title={selected?.name ?? translate('composer.permissions')}
+          title={selected?.name ?? detachedPermissionLabel?.name ?? translate('composer.permissions')}
           className={cx(
             styles.permissionModeContent,
-            selected?.destructive && styles.permissionModeContentDestructive,
+            (selected ?? detachedPermissionLabel)?.destructive && styles.permissionModeContentDestructive,
           )}
         >
           {/* @@@composer-permission-icon — 图标**只在名字被收掉之后**才出现
@@ -1017,7 +1020,7 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
               ❌ 但不能整枚删掉:档 2 起名字被藏,图标是这颗控件仅剩的身份 ——
               删了那一档就是个空药丸。形状随危险性换(⚠ / 盾)而不只换色调:
               余光里形状比色相好认,而这是底排唯一一个能造成破坏的控件。 */}
-          {selected?.icon ? <span className={styles.permissionModeProvidedIcon}>{selected.icon}</span> : selected?.destructive ? (
+          {selected?.icon ? <span className={styles.permissionModeProvidedIcon}>{selected.icon}</span> : (selected ?? detachedPermissionLabel)?.destructive ? (
             <CircleAlert
               className={styles.permissionModeIcon}
               style={{ width: '0.75rem', height: '0.75rem', flexShrink: 0 }}
@@ -1029,7 +1032,7 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
             />
           )}
           <span className={styles.permissionModeLabel}>
-            {selected?.name ?? translate('composer.permissions')}
+            {selected?.name ?? detachedPermissionLabel?.name ?? translate('composer.permissions')}
           </span>
         </span>
       )}

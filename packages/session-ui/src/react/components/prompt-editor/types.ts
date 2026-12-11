@@ -120,6 +120,8 @@ export interface CommandItem {
    * 不摆出来用户就只能猜。缺席 = 这条命令不吃参数。
    */
   inputHint?: string;
+  /** The action of its `section`, drawn as a + at the end of the group's title (`ComboboxPopupItem.sectionAction`). */
+  sectionAction?: boolean;
   /** Optional visual grouping label in the slash command popup. */
   section?: string;
   /**
@@ -227,9 +229,9 @@ export interface PromptEditorProps {
   queryMentions?: (query: string) => Promise<MentionItem[]>;
   /**
    * Async callback that returns / command suggestions for the given query.
-   * Return an empty array if no commands are available.
+   * Return an empty array if no commands are available. A requery refreshes an already open list without typing.
    */
-  queryCommands?: (query: string) => Promise<CommandItem[]>;
+  queryCommands?: (query: string, requery?: boolean) => Promise<CommandItem[]>;
   /**
    * Called when a / command with behavior='execute' is selected.
    * The trigger range is deleted; text is NOT inserted.

@@ -73,5 +73,5 @@ function showMigrationSpaceNotice(homes: readonly AgentHomeScan[]): void {
   const shortfall = Math.max(...blocked.map(({ migrationSpace }) => migrationSpace.shortfallBytes))
   notify({ key, title: t('agentHome.migrationDeferredTitle'), tier: 'info', duration: 12000,
     description: t('agentHome.migrationSpaceNotice', { size: Math.ceil(shortfall / 100_000_000) / 10 }),
-    action: { label: t('agentHome.migrationResults'), onClick: () => openShellSettings('data-import') } })
+    action: { label: t('agentHome.migrationView'), onClick: () => openShellSettings('data-import') } })
 }

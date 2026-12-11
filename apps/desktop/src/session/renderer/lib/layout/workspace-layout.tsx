@@ -80,8 +80,7 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
           isSidebar
           hitWidth={16}
           anchor={`${edges}-list`}
-          // #2548 the sidebar as one list draws no line on its edge: hovering it only shows the resize cursor.
-          className="z-[var(--z-sidebar-resize)] hover:bg-transparent"
+          className="z-[var(--z-sidebar-resize)]"
           // A drag starts from where the edge is now (the rail, or mid-animation).
           getSize={() => track.drawn('list')}
           minSize={SIDEBAR_MIN_WIDTH_PX}

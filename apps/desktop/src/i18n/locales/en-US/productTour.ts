@@ -1,7 +1,6 @@
 export default {
   "stepProgress": "{{current}} / {{total}}",
   "stepAria": "Step {{current}} of {{total}}",
-  "skip": "Skip",
   "previous": "Back",
   "next": "Next",
   "done": "Done",
@@ -22,45 +21,66 @@ export default {
   "steps": {
     "assistant": {
       "title": "Gugu: your assistant",
-      "body": "Tell it your schedule and to-dos directly."
-    },
-    "tasks": {
-      "title": "Create agent",
-      "body": "Describe what you need in one line to create an agent. New agents appear in the list on the left."
-    },
-    "group": {
-      "title": "Groups: one per project",
-      "body": "Put people, agents, devices and folders in the same group."
+      "body": "Click your avatar at the bottom left, then choose Gugu to share your schedule and to-dos."
     },
     "chats": {
       "title": "Chats",
-      "body": "Agents, groups and contacts appear in one list, sorted by latest activity. Items that need you show a red number."
+      "body": "Click a chat in the sidebar to open it. A red number means something needs your attention."
+    },
+    "resizeSidebar": {
+      "title": "Resize the conversation list",
+      "body": "Drag this edge to make the list wider or narrower."
     },
     "contacts": {
       "title": "Contacts: find collaborators",
-      "body": "Search for someone and add them as a contact to collaborate."
+      "body": "Click your avatar at the bottom left, then Contacts to find and add collaborators."
     },
     "apps": {
       "title": "Marketplace: extend your agents",
-      "body": "Install apps to extend what your agents can do, such as operating your computer."
+      "body": "Click your avatar at the bottom left, then Marketplace to find apps that extend what agents can do."
     },
     "settings": {
       "title": "Settings: credits and preferences",
-      "body": "Check your credits and adjust the app."
+      "body": "Click your avatar at the bottom left, then Settings to check credits or adjust preferences."
     }
   },
   "group": {
     "endGuide": "End guide",
     "build": {
-      "menu": { "title": "Start a group", "body": "Click +, then choose New group chat." },
-      "name": { "title": "Name the group", "body": "Name it after the work. You can change it anytime." },
-      "members": { "title": "Add members", "body": "Add agents or contacts. You can skip this for now." }
+      "menu": {
+        "title": "Start a group",
+        "body": "Click +, then choose New group chat."
+      },
+      "name": {
+        "title": "Name the group",
+        "body": "Name it after the work. You can change it anytime. When you’ve named it, click Next."
+      },
+      "members": {
+        "title": "Add members",
+        "body": "Select agents or contacts, then click Create group chat. You can create it without selecting anyone."
+      }
     },
     "inside": {
-      "agent": { "title": "Create an agent in the group", "body": "It joins as a member, and anyone can @ it to give it work." },
-      "mention": { "title": "@ an agent to hand off work", "body": "Type @, pick an agent and say what needs doing." },
-      "topic": { "title": "One topic per piece of work", "body": "Have the agent open a topic; progress and discussion stay in it." },
-      "details": { "title": "Click the group name for details", "body": "Add people and folders from the details." }
+      "agent": {
+        "title": "Create an agent in the group",
+        "body": "Click Create agent. It joins as a member, and anyone can @ it to give it work."
+      },
+      "mention": {
+        "title": "@ an agent to hand off work",
+        "body": "Type @ in the message box, pick an agent, describe what needs doing, then click Send."
+      },
+      "topic": {
+        "title": "One topic per piece of work",
+        "body": "Click the topic below the message to see its progress and discussion."
+      },
+      "details": {
+        "title": "Click the group name for details",
+        "body": "Click the group name at the top, then Details. If the group name is on a tab, right-click the tab to open its card."
+      },
+      "task": {
+        "title": "Choose a folder and send a task",
+        "body": "Read through this folder and write a guide explaining what is in it and what each part does. Save it as README.md."
+      }
     },
     "doneTitle": "Group tour complete",
     "doneBody": "To see it again: Settings → Help & tour.",

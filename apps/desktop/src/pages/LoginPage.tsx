@@ -91,15 +91,26 @@ export function LoginPage() {
     verifying.current = true
     setLoading(true)
     setSubmitFailed(false)
-    const attempt = sessionCoordinator.beginInteractiveLogin()
-    const result = await authService.verifyLoginOtp(email, otpCode)
-    if (result.success && result.session) await sessionCoordinator.acceptInteractiveSession(attempt, result.session)
-    verifying.current = false
-    setLoading(false)
-    if (result.success) return
-    // While resend is disabled, ask the user to check the digits.
-    setError(result.otpRejected && otpSend.countdown > 0 ? t('auth.otpCheckDigits') : result.error ?? t('auth.verifyFailed'))
-    setSubmitFailed(true)
+    try {
+      const attempt = sessionCoordinator.beginInteractiveLogin()
+      const result = await authService.verifyLoginOtp(email, otpCode)
+      let failure: string | undefined
+      if (!result.success) {
+        // While resend is disabled, ask the user to check the digits.
+        failure = result.otpRejected && otpSend.countdown > 0 ? t('auth.otpCheckDigits') : result.error ?? t('auth.verifyFailed')
+      } else if (result.session) {
+        await sessionCoordinator.acceptInteractiveSession(attempt, result.session).catch(() => {
+          // The coordinator already logs why the local save failed.
+          failure = t('auth.sessionStorageFailed')
+        })
+      }
+      if (failure === undefined) return
+      setError(failure)
+      setSubmitFailed(true)
+    } finally {
+      verifying.current = false
+      setLoading(false)
+    }
   }
 
   const resetCode = () => { otpSend.reset(); setStep('email'); setOtpCode('') }

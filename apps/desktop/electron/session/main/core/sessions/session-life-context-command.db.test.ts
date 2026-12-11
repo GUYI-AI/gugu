@@ -80,3 +80,28 @@ it.each([true, false])('/clear is refused while the agent works (inserted: %s), 
   expect(s.sent).toEqual(['/clear']);
   await s.life.signOut();
 });
+
+it.each(['next-tool-call', 'idle-only'] as const)('a /compact the person\'s stop holds goes when they send it (%s)', async timing => {
+  const s = await working(timing);
+  await s.send('/compact');
+  s.life.stopTurn('s');
+  await s.idle();
+  expect(s.sent).toEqual([]);
+  s.life.reviseQueued('s', { kind: 'insert', messageId: '/compact' });
+  await s.life.quiescent('s');
+  expect(s.sent).toEqual(['/compact']);
+  await s.life.signOut();
+});
+
+it.each(['next-tool-call', 'idle-only'] as const)('what is sent after a waiting /compact goes after it (%s)', async timing => {
+  const s = await working(timing);
+  await s.send('/compact');
+  await s.send('then run the tests', true);
+  expect(s.sent).toEqual([]);
+  expect(s.stopsTurn('then run the tests')).toBe(false);
+  await s.idle();
+  expect(s.sent).toEqual(['/compact']);
+  await s.idle();
+  expect(s.sent).toEqual(['/compact', 'then run the tests']);
+  await s.life.signOut();
+});

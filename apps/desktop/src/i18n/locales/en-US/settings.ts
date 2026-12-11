@@ -518,7 +518,6 @@ export default {
       "serverNone": "A Gugu server does not offer device actions: it is not a personal computer, so there is no screen, clipboard or notifications to authorize.",
       "thisReadFailed": "Could not read what this computer can do: {{message}}",
       "otherReadFailed": "Could not read this device’s tool list: {{message}}",
-      "otherOffline": "This device is offline.",
       "availableNow": "Available",
       "unavailable": {
         "not_granted": "Not authorized",
