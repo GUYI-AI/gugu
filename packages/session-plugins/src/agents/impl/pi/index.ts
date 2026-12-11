@@ -267,6 +267,7 @@ export const provider = registerPluginBehavior(plugin, {
         // provider/id"). Without it the pick was never delivered and pi ran its own default. Platform
         // sessions carry no `config.model` and get `--provider gugu-platform --model` from the bundle.
         modelFlag: '--model',
+        effortChoice: { flag: '--thinking', levels: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] },
         resumeFlag: '--session',
         cliSessionIdFlag: '--session',
         cliSessionIdOnResumeOnly: true,

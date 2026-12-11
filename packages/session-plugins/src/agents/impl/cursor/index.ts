@@ -119,6 +119,7 @@ export const provider = registerPluginBehavior(plugin, {
         // unmeasured and the descriptor keeps tui none/none.
         planFlag: '--plan',
         readOnlyFlag: '--mode ask',
+        nativeModelFlags: ['--model'],
         initialPromptFlag: '',
         resumeFlag: '--resume',
       }),

@@ -53,6 +53,7 @@ function buildKimiCommand(ctx: CommandContext): AgentCommand {
     //    （实测：被接受、退出码 0、行为等于基线；阳性对照 `--permission-mode yolo` 会被拒，
     //     说明这条路确实会拒未知 flag ⇒ 它们是被吃掉而不是被拒）。ACP 那边走
     //     `session/set_mode` / `session/set_config_option`，由运行时按 modes 映射表下发。
+    nativeModelFlags: ['--model', '-m'],
     planFlag: '--plan',
     // resume 与新起一样推档位旗标。0.40.1 TUI 实测(假上游,`--plan` 起的会话):`-S <id>` 不带旗标仍是 plan
     // (kimi 恢复会话自己存的档);`-S <id> --plan` 照常;`-S <id> --yolo` 被接受且生效(页脚「Ask When Needed」,

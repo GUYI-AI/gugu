@@ -122,6 +122,8 @@ export type StandardCommandSpec = {
    * Supports both '--flag value' and '--flag=value' forms via appendFlagValue.
    */
   modelFlag?: string;
+  /** Name followed by aliases; only an explicit own-account model may take this slot. */
+  nativeModelFlags?: readonly [string, ...string[]];
   /**
    * CLI flag carrying the reasoning-effort level, e.g. '--effort' or
    * '-c model_reasoning_effort='. Applied like modelFlag when ctx.effort is non-empty.
@@ -129,6 +131,8 @@ export type StandardCommandSpec = {
    * no way to honour a pre-session pick on the PTY path, so the level must not be offered.
    */
   effortFlag?: string;
+  /** Exact levels accepted by a launch flag on all supported versions of this terminal leg. */
+  effortChoice?: { flag: string; levels: readonly string[] };
 };
 
 /**
@@ -142,9 +146,7 @@ export function buildStandardCommand(ctx: CommandContext, spec: StandardCommandS
   const env: Record<string, string> = { ...spec.extraEnv };
   appendSessionFlags(args, ctx, spec);
   const autoApproved = appendPermissionFlags(args, ctx, spec);
-  if (spec.modelFlag && ctx.model) appendFlagValue(args, spec.modelFlag, ctx.model);
-  if (spec.effortFlag && ctx.effort) appendFlagValue(args, spec.effortFlag, ctx.effort);
-  args.push(...(ctx.extraArgs ?? []));
+  args.push(...buildSelectionArgs(ctx, spec));
 
   const initial = ctx.isResuming ? undefined : ctx.initialPrompt;
   if (initial && !spec.initialPromptViaStdinPipe && spec.initialPromptFlag !== undefined) {
@@ -163,6 +165,32 @@ export function buildStandardCommand(ctx: CommandContext, spec: StandardCommandS
   };
 
   return initial && spec.initialPromptViaStdinPipe ? wrapWithStdinPipe(command, initial) : command;
+}
+
+function buildSelectionArgs(ctx: CommandContext, spec: StandardCommandSpec): string[] {
+  const args: string[] = [];
+  const own = ctx.ownAccount ? ctx.model : '';
+  const nativeFlags = spec.nativeModelFlags && own.trim() && !own.trimStart().startsWith('-')
+    ? spec.nativeModelFlags : undefined;
+  if (nativeFlags && own) appendFlagValue(args, nativeFlags[0], own);
+  else if (spec.modelFlag && ctx.model) appendFlagValue(args, spec.modelFlag, ctx.model);
+
+  const effort = ctx.ownAccount && spec.effortChoice;
+  const effortFlag = effort && ctx.effort && effort.levels.includes(ctx.effort) ? effort.flag : spec.effortFlag;
+  if (effortFlag && ctx.effort) appendFlagValue(args, effortFlag, ctx.effort);
+  const ownedFlags = [...(nativeFlags ?? []), ...(effort && effortFlag === effort.flag ? [effort.flag] : [])];
+  return args.concat(withoutSelectedOptions(ctx.extraArgs ?? [], ownedFlags));
+}
+
+/** A composer choice owns one option value. Keep other arguments, especially positionals after `--`. */
+function withoutSelectedOptions(args: string[], flags: string[]): string[] {
+  if (!flags.length) return args;
+  const stop = args.indexOf('--');
+  return args.filter((arg, i) => {
+    if (stop >= 0 && i >= stop) return true;
+    if (flags.some(flag => arg === flag || arg.startsWith(`${flag}=`))) return false;
+    return i === 0 || arg.startsWith('-') || !flags.includes(args[i - 1]!);
+  });
 }
 
 function validateForkRequest(ctx: CommandContext, spec: StandardCommandSpec): void {
