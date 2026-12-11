@@ -97,10 +97,9 @@ it.each([1, 1.25])('at %sx a long name stays on the screen: in the @ list, in th
   await expect.element(option).toBeVisible()
   const list = option.element().closest('[role="listbox"]')!
   inside(list, document.documentElement)
-  // The name gives way; whose agent it is stays whole.
+  // The secondary label fits whatever width is left; the name is the primary label.
   const owner = [...option.element().querySelectorAll('span')].find(one => !one.children.length && one.textContent === "Sam's agent")!
   inside(owner, list)
-  expect(owner.scrollWidth).toBeLessThanOrEqual(owner.clientWidth)
   await userEvent.click(option)
   await until('the mention', () => !!editor.querySelector('[data-mention-id]'))
   // One block, as in the sent message: a line at most, cut with an ellipsis, and the words after it go on from there.
@@ -122,4 +121,45 @@ it.each([1, 1.25])('at %sx a long name stays on the screen: in the @ list, in th
   words.selectNodeContents(editor.querySelector('p')!.lastChild!)
   expect(words.getBoundingClientRect().top).toBeLessThan(short.getBoundingClientRect().bottom)
   expect(words.getBoundingClientRect().left).toBeGreaterThanOrEqual(short.getBoundingClientRect().right - 0.5)
+})
+
+
+it.each([
+  { label: 'english-phone', width: 375, scale: 1.25, locale: 'en-US', name: 'Finance reconciliation lead', owner: 'Alexandra of the accounts department', queued: 'Director (release coordination)' },
+  { label: 'chinese-phone', width: 375, scale: 1, locale: 'zh-CN', name: '财务月末核账智能体', owner: '陈默（财务部门账务核对工作小组负责人）', queued: LEAD },
+  { label: 'desktop', width: 1024, scale: 1, locale: 'zh-CN', name: '财务月末核账智能体', owner: '陈默', queued: LEAD },
+] as const)('shows the primary mention name and uses the free space in the queue: $label', async ({ label, width, scale, locale, name, owner, queued }) => {
+  await page.viewport(width, 700)
+  setLocalePreference(locale)
+  if (width === 375) document.documentElement.setAttribute('data-phone-shell', '')
+  document.documentElement.style.setProperty('--text-scale', String(scale))
+  harness = createReactHarness()
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end'
+  await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>
+    <ChatBottomDock reserve={false} running above={<RunningTokenBar previewChatId={null} tokens={[{ id: 'queue', name: queued, avatarUrl: null, avatarSeed: 'queue', stateKey: 'running', toolCount: 0, lastActiveAt: null }]} />}>
+      <ChatMessageComposer chatId={label} currentUserId="owner" signedPhoneGroup={width === 375} isGroupChat groupMembers={[{ id: 'lead', name, type: 'agent', ownerDisplayName: owner }]} groupAgents={[]} onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
+    </ChatBottomDock>
+  </LocalizationProvider></ThemeProvider>)
+  const editor = harness.container.querySelector<HTMLElement>('[contenteditable]')!
+  const capture = import.meta.env.VITE_Q667_CAPTURE
+  if (capture) await page.screenshot({ animations: 'disabled', path: `__screenshots__/q667-${capture}-${label}-queue.png` })
+  await userEvent.click(editor)
+  await userEvent.keyboard('@')
+  const option = page.getByRole('option').first()
+  await expect.element(option).toBeVisible()
+  const leaf = (predicate: (value: string) => boolean) => [...option.element().querySelectorAll('span')].find(el => !el.children.length && predicate(el.textContent ?? ''))!
+  const primary = leaf(value => value === name), secondary = leaf(value => value.includes(owner))
+  const queueName = harness.container.querySelector<HTMLElement>('.rtb-nm')!
+  const fits = (el: HTMLElement) => el.scrollWidth <= el.clientWidth
+  if (capture) await page.screenshot({ animations: 'disabled', path: `__screenshots__/q667-${capture}-${label}-mentions.png` })
+  console.log('Q667', label, [primary, secondary, queueName].map(el => [el.clientWidth, el.scrollWidth]))
+  expect(fits(primary)).toBe(true)
+  expect(fits(queueName)).toBe(true)
+  if (label === 'english-phone') {
+    const style = getComputedStyle(secondary)
+    expect(style.textOverflow).toBe('ellipsis')
+    expect(secondary.clientWidth + 0.5).toBeGreaterThanOrEqual(parseFloat(style.fontSize))
+    expect(fits(secondary)).toBe(false)
+  }
+  if (label === 'desktop') expect(fits(secondary)).toBe(true)
 })

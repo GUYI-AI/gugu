@@ -97,6 +97,19 @@ describe('running strip: one row, +N opens a grouped, capped, scrolling panel', 
     } finally { style.remove() }
   })
 
+  it('only trims a wide first name at the row edge and keeps the overflow control visible', async () => {
+    const [first, second] = tokens(2, () => false)
+    await mount(375, [{ ...first!, name: 'Long agent name for the finance and reconciliation team that will not fit' }, second!])
+    const [firstPill, more] = shown('.rtb-bar > .rtb-tok, .rtb-bar > .rtb-more')
+    const label = firstPill!.querySelector<HTMLElement>('.rtb-nm')!
+    const row = firstPill!.parentElement!.getBoundingClientRect()
+    expect(more!.textContent).toBe('+1')
+    expect(more!.getBoundingClientRect().right).toBeLessThanOrEqual(row.right + 1)
+    expect(more!.getBoundingClientRect().left).toBeLessThanOrEqual(firstPill!.getBoundingClientRect().right + 9)
+    expect(firstPill!.getBoundingClientRect().width).toBeGreaterThan(row.width * 0.8)
+    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth)
+  })
+
   for (const width of [320, 900]) for (const count of [1, 20, 60]) {
     it(`${width}px, ${count} agents`, async () => {
       const onTokenClick = vi.fn()
