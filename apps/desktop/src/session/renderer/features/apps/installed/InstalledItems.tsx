@@ -1,3 +1,4 @@
+import { MachineConnectionEmpty } from '@/components/connection/MachineConnectionNotice'
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlignJustify, ArrowUp, Check, ChevronRight, LayoutGrid, X } from '@/lib/icons'
@@ -95,9 +96,11 @@ function groupsOf(items: readonly InstalledItem[]): [string | undefined, Install
   return [...groups]
 }
 
-export function InstalledItems({ items, groupHeads, groupLabels, loading, error, offline, section, layout, setLayout, remoteLabel, itemsRef, scroll, focusId, query, setQuery, searchLabel: searchLabelOverride }: InstalledItemsState & {
+export function InstalledItems({ items, groupHeads, groupLabels, loading, error, offline, offlineReason, onRetry, section, layout, setLayout, remoteLabel, itemsRef, scroll, focusId, query, setQuery, searchLabel: searchLabelOverride }: InstalledItemsState & {
   items: readonly InstalledItem[]
   offline?: boolean
+  offlineReason?: string
+  onRetry?: () => Promise<boolean | void>
   section: InstalledSection
   layout: InventoryView
   setLayout: (next: InventoryView) => void
@@ -203,8 +206,8 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
       )}
       <div ref={itemsRef}>
         {loading && <div className="gg-installed-empty"><LoadingIndicator size="inline" /></div>}
-        {error && <p className="gg-installed-empty">{t('installedManager.readFailed')}</p>}
-        {offline ? <p className="gg-installed-empty">{t('installedManager.offline')}</p>
+        {!offline && error && <p className="gg-installed-empty">{t('installedManager.readFailed')}</p>}
+        {offline && onRetry ? <MachineConnectionEmpty reason={offlineReason ?? t('installedManager.offline')} onRetry={onRetry} />
           : shown.length === 0 && !loading && !error ? <p className="gg-installed-empty">{t(query.trim() ? 'installedManager.noResults' : 'installedManager.empty', { section: phrase })}</p>
           : groupsOf(shown).map(([group, rows]) => {
             const head = group === undefined ? undefined : groupHeads?.get(group)

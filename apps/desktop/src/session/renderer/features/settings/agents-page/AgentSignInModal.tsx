@@ -7,9 +7,8 @@ import { AcpAuthLoginBinding } from '@renderer/lib/acp/auth-login-binding';
 import { LoginRefusedError } from '@renderer/lib/acp/login-refused-error';
 import type { AuthStatusModelState } from '@gugu/session-core/workspace-server/agent-config';
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
-import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link';
-import { cancelsLoginOnClose, loginAttemptSucceeded, pendingUrlToOpen, rereadOnReturn } from './login-success';
-import { SignInLinkBody, SubscriptionAuthPanel, type SignInCodeEntry, type SignInLinkPhase } from './SignInLinkBody';
+import { cancelsLoginOnClose, loginAttemptSucceeded, pendingUrlToOpen, rereadOnReturn, signInFailureDetail } from './login-success';
+import { SignInLinkBody, SubscriptionAuthPanel, useSignInBrowserLink, type SignInCodeEntry, type SignInLinkPhase } from './SignInLinkBody';
 import { AcpAuthenticateSignIn } from './AcpAuthenticateSignIn';
 import { resolveSignInMethods, signInManualCommand } from './agent-account';
 import { useAgent } from '@renderer/lib/stores/use-agents';
@@ -391,12 +390,13 @@ export function LinkSignIn({
 
   const prompts = login?.inputPromptCount ?? 0;
   const askingAgain = submittedAt !== null && login?.awaitingInput === true && prompts > submittedAt;
+  const browser = useSignInBrowserLink(link, attempt);
   const failed = startFailure !== null || login?.outcome?.kind === 'failed' || (exit !== null && (!exitedCleanly || exitGraceOver));
   useEffect(() => {
     if (failed) stopInline.current?.();
   }, [failed]);
   // 登录命令自己打出来的最后几行是给人看的原话(厂商写给用户的);起不来时是宿主说的原因。
-  const failure = startFailure || (failed ? exit?.tail || null : null);
+  const failure = signInFailureDetail(startFailure, login?.outcome, failed ? exit?.tail : undefined);
   const signInPhase = (): SignInLinkPhase => {
     if (failed) return 'failed';
     if (confirming || exit || login?.outcome?.kind === 'succeeded' || (submittedAt !== null && !askingAgain)) return 'verifying';
@@ -431,7 +431,7 @@ export function LinkSignIn({
         </Button>
         {failed ? !confirmationFailed && <Button variant="default" onClick={() => setAttempt((n) => n + 1)}>
           {translate('agentsPage.signInRetry')}
-        </Button> : <Button variant="default" disabled={!link} onClick={() => link && openExternalLinkInBrowser(link)}
+        </Button> : <Button variant="default" disabled={!link} onClick={browser?.open}
           data-testid="agent-sign-in-open-page">
           <ExternalLink className="h-4 w-4" />
           {translate('agentsPage.signInOpenPage')}
@@ -440,7 +440,7 @@ export function LinkSignIn({
   );
   if (inline) {
     return <SubscriptionAuthPanel phase={signInPhase()} link={link} userCode={login?.userCode}
-      codeEntry={signInCode()} mode={inline.mode} onClose={onClose} onBack={inline.onBack} onCancel={inline.onCancel} onRetry={inline.onRetry} />;
+      codeEntry={signInCode()} browser={browser} failure={failure} mode={inline.mode} onClose={onClose} onBack={inline.onBack} onCancel={inline.onCancel} onRetry={inline.onRetry} />;
   }
   return (
     <>
@@ -458,6 +458,7 @@ export function LinkSignIn({
           userCode={login?.userCode ?? null}
           codeEntry={signInCode()}
           failure={failure}
+          browserOpenFailed={browser.failed}
         />
       </DialogContentArea>
       {linkFooter()}

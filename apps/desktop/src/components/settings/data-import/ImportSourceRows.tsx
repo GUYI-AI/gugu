@@ -1,3 +1,5 @@
+import { MachineConnectionEmpty } from '@/components/connection/MachineConnectionNotice'
+import { devicesModel } from '@/store/devicesCache'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { importJobs } from './import-queue'
 import { AgentHomePreparationStatus } from './AgentHomePreparationStatus'
@@ -13,6 +15,8 @@ import { IconButton } from '@/components/ui/IconButton'
 import { SettingsGroup, SettingsRow, type SettingsRowProps } from '../SettingsPrimitives'
 import { Collapse } from '@/components/ui/Collapse'
 import { AppIcon } from '@renderer/lib/components/app-icon'
+import { machineUnavailableReason } from '@renderer/features/remote-hosts/connection-status'
+import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store'
 import type { MachineChoice } from '@renderer/features/remote-hosts/machine-choice'
 import { importsAgents, type ImportProvider } from './import-providers'
 import type { BirthGroup } from '@shared/core/sessions/create-session'
@@ -259,11 +263,19 @@ function AppImportRows({ providers, ownerId, jobs, modelImports, deviceId, devic
 /** Another machine picked in the settings' machine picker: that machine's app rows, the same rows as This computer. */
 export function RemoteImportSources({ machine, ...props }: RowsProps & { machine: MachineChoice | undefined }) {
   const { t } = useTranslation('main')
+  const { translate } = useSessionMessages()
+  const connection = machine ? remoteHostsStore.connectionState(machine.id) : null
+  const reason = machineUnavailableReason(connection ?? machine?.cloudComputer ?? null, machine?.label ?? null, translate, undefined,
+    machine ? remoteHostsStore.device(machine.id)?.signInExpiredAt : undefined)
   return (
     <SettingsGroup title={t('settings.dataImport.deviceTab')} note={t('settings.dataImport.remoteDescription')}>
       {machine?.isOnline && !machine.cloudComputer
         ? <AppImportRows key={machine.id} {...props} deviceId={machine.id} deviceName={machine.label} />
-        : <SettingsRow title={t('settings.dataImport.deviceUnavailable')} />}
+        : <MachineConnectionEmpty reason={reason} onRetry={async () => {
+          await devicesModel.refresh()
+          const reading = devicesModel.peek()
+          return reading.state === 'value' && !reading.error && reading.value.some(row => row.device_id === machine?.id && row.is_online)
+        }} />}
     </SettingsGroup>
   )
 }

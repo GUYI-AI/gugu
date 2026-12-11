@@ -19,7 +19,7 @@ export type MachineNoticeSpec = Pick<Notice, 'title' | 'description' | 'tier' | 
   delayed: boolean;
 };
 
-export function machineNotice(input: {
+type MachineNoticeInput = {
   /** null = 名下已经没有这台机器(设备行不在了):按「用不了」说,❌ 当没事。 */
   connection: HostConnectionState | null;
   label: string | null;
@@ -35,7 +35,9 @@ export function machineNotice(input: {
   /** The composer holds unsent words or files: the notice says they are kept, ❌ when there is nothing to keep. */
   hasDraft?: boolean;
   translate: Translate;
-}): MachineNoticeSpec | null {
+}
+
+export function machineNotice(input: MachineNoticeInput): MachineNoticeSpec | null {
   const { connection, label, dials, translate, serverUpdate: update, signIn, deviceId } = input;
   const versionNotice = machineNoticeLabel(input.notices, label ?? '', translate, { connection, protocolOnly: true, serverUpdate: update });
   if (versionNotice) {
@@ -47,7 +49,7 @@ export function machineNotice(input: {
   // 第一次拨不算「重试」;连上过的机器断了,拨的每一次都是。
   const retries = connection === 'connecting' ? dials - 1 : dials;
   return {
-    title: machineUnavailableReason(connection, label, translate, input.wakeFailure, input.signInExpiredAt),
+    title: noticeTitle(input),
     description: noticeDescription(trying ? retries : 0, input.hasDraft === true && sendWaitsFor(connection, input.signInExpiredAt), translate),
     // 离线 / 休眠 / 正在连只是那台此刻用不了;叫醒没成、要先登录、版本太旧是要人知道、可能要人去做点什么的事。
     tier: machineBlockIsStatus(connection, input.signInExpiredAt) ? 'info' : 'error',
@@ -58,6 +60,14 @@ export function machineNotice(input: {
         } : undefined,
     delayed: trying,
   };
+}
+
+/** This notice follows the live link, including backoff between dials. Failed content reads use their own copy. */
+function noticeTitle({ connection, label, translate, wakeFailure, signInExpiredAt }: MachineNoticeInput): string {
+  if (connection === 'reconnecting') {
+    return translate('remoteHost.status.reconnecting', { device: label ?? translate('session.remoteDevice') });
+  }
+  return machineUnavailableReason(connection, label, translate, wakeFailure, signInExpiredAt);
 }
 
 /** The second line: which retry this is while dialing, else that the words in the box are kept. */

@@ -113,7 +113,7 @@ export default {
     "addSkill": "添加技能",
     "addSkillFailed": "这个文件夹里没有可用的 SKILL.md（需要 name 和 description）。",
     "searchSkills": "搜索技能",
-    "importedSkills": "Imported · 按来源，开关决定给谁",
+    "importedSkills": "已导入 · 按来源，开关决定给谁",
     "importedShared": "共用目录 {{root}}",
     "shareOwn": "只给 {{names}}",
     "shareAll": "给所有智能体",
@@ -126,7 +126,7 @@ export default {
     "groupCount_other": "{{count}} 个技能",
     "skillFrom": {
       "library": "技能 · 这台电脑上所有智能体都能用",
-      "imported": "Imported · {{source}} · {{audience}}",
+      "imported": "已导入 · {{source}} · {{audience}}",
       "app": "随 {{app}} 安装",
       "project": "{{project}} · {{names}} 在 {{root}} 里读"
     },
@@ -169,7 +169,7 @@ export default {
     "hooks": "Hooks",
     "mcp": "MCP 服务器",
     "rules": "规则",
-    "skills": "Skills",
+    "skills": "技能",
     "agents": "子代理和命令",
     "models": "模型"
   },
@@ -636,7 +636,8 @@ export default {
       "installed": "已装",
       "update": "可更新",
       "installing": "安装中",
-      "failed": "失败"
+      "failed": "失败",
+      "unconfirmed": "结果未确认"
     },
     "agents": "智能体",
     "apps": "应用",
@@ -815,7 +816,6 @@ export default {
       "deviceTab": "导入其他电脑数据",
       "sessions": "会话",
       "remoteDescription": "从同账号的其他电脑导入。会话仍保留在原来的电脑上。",
-      "deviceUnavailable": "当前设备离线，无法获取可导入的数据。",
       "groupPick": {
         "title": "把 {{count}} 个 {{source}} agent 放到哪",
         "body": "放进一个群，就能在群里一起看它们、给它们派活。",

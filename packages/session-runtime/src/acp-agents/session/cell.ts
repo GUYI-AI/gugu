@@ -2434,9 +2434,9 @@ export class SessionCell {
     // behavior `acp 命令必须是第一个块` —— 三家 harness 都只在 prompt 的**开头**找命令:
     // claude 与 codex 只读 `prompt[0]`,opencode 把所有 text 块拼起来再判首字符。所以只要
     // 这一轮前面还坐着别的块(会话级系统提示词、或用户随手带的一张图),同一句 `/review`
-    // 就会静默退化成一句普通的话 —— 用户看见命令芯片、agent 收到的却是散文。
+    // 就会静默退化成一句普通的话。
     // ⚠️ 判据用 agent **真的报过**的那份名单,不是「以 / 开头」:后者会把
-    // `/Users/foo 这个文件…` 也当成命令(opencode 会把它整轮吞掉)。
+    // `/Users/foo 这个文件…` 也当成命令。
     // Routed envelopes are not commands; with no command list their leading '<' otherwise reorders the reply hint.
     const leadsWithCommand =
       prompt.origin !== 'communication'

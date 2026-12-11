@@ -56,10 +56,6 @@ import { watchRunningSession, type RunningSessionWatch } from '@renderer/lib/acp
 import { machineLinkHandingOff, machineLinkState, onMachineReconnected } from '@renderer/lib/machine-clients';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
-import {
-  registerSessionCommands,
-  unregisterSessionCommands,
-} from '@renderer/lib/chat/advertised-command-provider';
 import { getSharedChatContext } from '@renderer/lib/chat/shared-chat-context';
 import { sideChatOwnTurns } from './history-composition';
 import { TimelineFeed } from './timeline-feed';
@@ -344,9 +340,6 @@ export class AcpChatStore {
     const historyFailed = (error: unknown) => this._toastError('acpFailure.refreshHistory', error);
     this._history = runtimeView ? null : new TimelineFeed(sessionId, machineRegistry.machineOf(sessionId) ?? null, historyChanged, historyFailed);
     if (this._history) this.hostSettlements = this._history.state.settlements;
-    registerSessionCommands(runtimeSessionId, () =>
-      this.commands.map((command) => command.name)
-    );
 
     makeObservable<this, '_timelineRunningTurn' | '_nextTurnStart' | '_bootstrapped' | '_bootstrapsInFlight' | '_runtimeBackgroundTaskIds' | '_runtimeLiveSubagentIds' | '_runtimeLiveSubagents' | '_storedQueue' | '_loadError' | '_lifeRetriedVersion' | '_senderInputs'>(this, {
       _senderInputs: observable.ref,
@@ -783,7 +776,7 @@ export class AcpChatStore {
     void this.transcriptRevision; // `pendingPrompt` is solid-js state: see `affordances`.
     const delivery = this.chatState.session.state.pendingPrompt?.delivery?.state;
     const ownDrawn = this.transcriptPendingId !== null && delivery !== 'waiting' && delivery !== 'failed' && delivery !== 'unknown';
-    return ownDrawn || view?.pending.items.some(row => !row.waits && row.state !== 'failed') ? next : undefined;
+    return ownDrawn || view?.pending.items.some(row => !row.waits && row.state !== 'failed' && row.state !== 'unknown') ? next : undefined;
   }
 
   /**
@@ -1401,7 +1394,6 @@ export class AcpChatStore {
     this._awaitingRegistration = null;
     this._attachmentAbort?.abort();
     this._history?.close();
-    unregisterSessionCommands(this.runtimeSessionId);
     if (this._draftTimer !== null) {
       window.clearTimeout(this._draftTimer);
       this._draftTimer = null;
@@ -2569,15 +2561,14 @@ export class AcpChatStore {
   }
 
   /**
-   * Input actions show repair copy; their complete causes stay in the existing diagnostic log.
+   * A setting that fails shows repair copy; a refused send says why, as on every other surface. Complete causes stay in the diagnostic log.
    * @internal Also called by the edit / revert group in acp-chat-store-edit.ts.
    */
   _toastError(title: AcpFailureTitle, error: unknown, displayReason?: string, attempt?: MessageFailureAttempt): void {
     const cause = describeFailureCause(error);
     const errorType = error && typeof error === 'object' && 'type' in error ? error.type : undefined;
     log.error('ACP chat action failed', { sessionId: this.sessionId, title, errorType, error: cause });
-    // Export/history/revert feedback is outside this input-surface batch.
-    const inputAction = title !== 'acpFailure.exportTranscript' && title !== 'acpFailure.refreshHistory' && title !== 'acpFailure.revert';
+    const inputAction = title !== 'acpFailure.sendMessage' && title !== 'acpFailure.exportTranscript' && title !== 'acpFailure.refreshHistory' && title !== 'acpFailure.revert';
     const description = errorType === 'conversation_not_found'
       ? translateSessionMessage('acpFailure.sessionUnavailable')
       : !inputAction || failureReason(displayReason ?? cause ?? '')

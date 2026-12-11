@@ -1085,6 +1085,14 @@ describe('pluginRegistry', () => {
     });
   });
 
+  it.each(['acp', 'tui'] as const)('disables Kimi self-update in managed %s chat only', (surface) => {
+    const materialized = pluginRegistry.get('kimi')!.behavior.sessionBundle!.materialize(
+      { surface, lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD },
+      channelProbeBundle('kimi', 'env', false),
+    );
+    expect(materialized.env.KIMI_CODE_NO_AUTO_UPDATE).toBe('1');
+  });
+
   // #6211: the model-catalog probe points the Pi ACP leg at the root the descriptor declares. The live
   // session must be handed that same root, or the "your own model" tier lists what the session never reads.
   it('hands the Pi ACP session the config root its descriptor declares', () => {

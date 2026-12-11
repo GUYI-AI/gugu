@@ -43,11 +43,35 @@ export default {
       "close_incomplete": "关闭未完成，请重试。"
     }
   },
+  "machineNotice": {
+    "singleOffline": "{{device}} 离线。",
+    "singleUnreachable": "暂时连不上 {{device}}。",
+    "manyOffline": "{{count}} 台机器离线：{{names}}。",
+    "manyUnreachable": "{{count}} 台机器暂时连不上：{{names}}。",
+    "moreNames": "{{names}} 等",
+    "cached": "显示的是上次的内容。",
+    "partlyCached": "有缓存的显示上次内容，其余暂时看不到。",
+    "unavailable": "这些机器上的{{content}}暂时看不到。",
+    "unavailableOne": "它上面的{{content}}暂时看不到。",
+    "retry": "重试",
+    "retryAll": "全部重试",
+    "dismiss": "关闭机器连接提示",
+    "retryFailed": "仍然连不上，请稍后重试。",
+    "content": {
+      "sessions": "会话",
+      "settings": "设置",
+      "automations": "定时任务",
+      "actions": "设备操作",
+      "apps": "应用",
+      "folders": "文件夹"
+    }
+  },
   "connection": {
     "checkDeviceAfterMigration": "请在「{{device}}」打开咕咕并检查网络。如果刚迁移了账号，请在那台电脑用原邮箱重新登录，原智能体随后可继续。",
     "signInOnDevice": "请到「{{device}}」用原邮箱重新登录咕咕，原智能体随后可继续。",
     "online": "在线",
     "connecting": "连接中",
+    "unreachable": "暂时连不上",
     "deviceOffline": "设备离线",
     "lastSeen": "最后在线 {{time}}",
     "retry": "重新连接"

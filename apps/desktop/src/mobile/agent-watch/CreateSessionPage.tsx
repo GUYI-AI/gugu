@@ -345,7 +345,8 @@ function CreateOnMachine({
   const modelNeedsSignIn = !phoneAttempt && createModelNeedsSignIn(selection, models)
   const modelReadFailed = !!cwd && modelsState === 'failed' && !models
   const modelNotice = modelReadFailed ? tFlow('modelCatalogFailed')
-    : modelNeedsSignIn ? (phone ? tFlow('errors.modelRequired') : t('agentWatch.create.modelHarnessState.auth-required'))
+    : modelNeedsSignIn ? (models?.harnessAuthExpired ? tFlow('errors.modelAuthExpired')
+      : phone ? tFlow('errors.modelRequired') : t('agentWatch.create.modelHarnessState.auth-required'))
     : readingModelDefault ? t('agentWatch.create.modelLoading') : null
   const creating = pendingText !== null
   // The native retry journal is device-wide. A different group must never resume that request.
@@ -602,10 +603,11 @@ function CreateOnMachine({
   // Not reachable: the machine's state is the header subtitle (owner 11-08), ❌ a line under the header.
   const cloudAsleep = device.cloud_computer === 'asleep' || device.cloud_computer === 'waking'
   const wakeFailure = cloudAsleep ? wakeIssue : null
-  const connection = online ? 'online' as const : connectionStateOf({ deviceOnline: false, cloudWaking: cloudAsleep, cloudWakeFailed: wakeFailure !== null })
+  const connection = online ? 'online' as const : connectionStateOf({ answering: false, deviceOnline: device.is_online, cloudWaking: cloudAsleep, cloudWakeFailed: wakeFailure !== null })
   const subtitle = connection !== 'online' ? (
     <ConnectionStatus
       state={connection}
+      word={wakeFailure ? tc('connection.unreachable') : undefined}
       subject={machineLabel(device)}
       lastSeenAt={device.last_seen_at}
       detail={wakeFailure ? tc(`cloudComputer.reason.${wakeFailure.kind}`) : null}

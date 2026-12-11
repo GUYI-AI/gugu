@@ -3,7 +3,7 @@ import { registerKeyLayer } from '@renderer/lib/commands/keyboard-dispatcher'
 import { useBackLayer } from '../ui/sheetStack'
 import './phoneComposerPanel.css'
 
-/** The two phone chat pickers occupy precisely one in-flow keyboard slot below the composer. */
+/** The two phone chat pickers share one in-flow slot below the composer, where the keyboard would be. */
 export function PhoneComposerPanel({ id, onClose, children }: { id: string; onClose: () => void; children: ReactNode }) {
   const isTop = useBackLayer(onClose)
   useEffect(() => registerKeyLayer(event => {

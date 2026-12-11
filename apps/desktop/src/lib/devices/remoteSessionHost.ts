@@ -263,6 +263,7 @@ export function openRemoteSessionHostPipe(
     log.info({ deviceId, client }, 'session host window opened')
     let outSeq = 0
     let outbox: (string | Uint8Array)[] = []
+    let outboxDispatched: (() => void)[] = []
     let outboxOnlyHeartbeats = true
     let flushScheduled = false
     /** 发出去还没回的批数。 */
@@ -270,13 +271,17 @@ export function openRemoteSessionHostPipe(
     const flush = () => {
       flushScheduled = false
       const frames = outbox
+      const dispatched = outboxDispatched
       // 探活:只装着心跳、前面也没有还没回的批。排在一大批后面的心跳回得慢是在排队,❌ 当成对面没了把正在传的线掐断。
       const probeTimeout = outboxOnlyHeartbeats && unanswered === 0 ? options.heartbeatReplyTimeoutMs : undefined
       const timeoutMs = probeTimeout ?? FRAME_TIMEOUT_MS
       const heardAtSend = heard
       outbox = []
+      outboxDispatched = []
       outboxOnlyHeartbeats = true
-      for (const pieces of toPieces(frames)) {
+      const batches = toPieces(frames)
+      let remaining = batches.length
+      for (const pieces of batches) {
         const batch: SessionHostFrameBatch = { client, seq: outSeq++, frames: pieces }
         unanswered += 1
         void (async () => {
@@ -288,7 +293,11 @@ export function openRemoteSessionHostPipe(
                 observeHostClock(deviceId, (reply.result as { now?: unknown } | undefined)?.now, sentAt, Date.now())
                 // 那台机器已经不认这条窗口(重启过 / 频道换过):断开,客户端会重开一条。
                 if (reply.error) shut(`frame rejected: ${reply.error.code} (client ${client})`)
-                else heard += 1
+                else {
+                  heard += 1
+                  // Only a complete, acknowledged frame batch proves these invocations left the transport.
+                  if (--remaining === 0) dispatched.forEach(mark => mark())
+                }
                 return
               } catch (error) {
                 const deviceLink = deps.usesDeviceLink?.(deviceId) === true
@@ -308,14 +317,16 @@ export function openRemoteSessionHostPipe(
       }
     }
     const pipe: SessionHostPipe = {
-      send: (frame, kind) => {
+      send: (frame, kind, onDispatched) => {
         if (closed) throw new Error('session host link closed')
         outbox.push(frame)
+        if (onDispatched) outboxDispatched.push(onDispatched)
         if (kind !== 'heartbeat') outboxOnlyHeartbeats = false
         if (!flushScheduled) {
           flushScheduled = true
           queueMicrotask(flush)
         }
+        return 'queued'
       },
       close: () => {
         if (closed) return

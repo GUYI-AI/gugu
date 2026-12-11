@@ -134,7 +134,7 @@ describe('resolveAgentExecutable', () => {
         resolveExecutable({
           hostDependencyStore: makeStore({ kind: 'cli', command: 'reclaude' } as HostDependencySelection),
         }),
-      ).rejects.toThrow(/selected command "reclaude" was not found/);
+      ).rejects.toThrow(/^selected command "reclaude" was not found$/);
     });
 
     it('fails loudly when automatic resolution finds no harness', async () => {

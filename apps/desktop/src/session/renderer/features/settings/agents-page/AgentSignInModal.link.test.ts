@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     confirm: ReturnType<typeof vi.fn>;
   },
   opened: [] as string[],
+  refuseBrowser: false,
   startFailure: null as Error | null,
   logged: [] as unknown[],
 }));
@@ -41,7 +42,10 @@ vi.mock('@renderer/lib/acp/auth-login-binding', () => ({
   },
 }));
 vi.mock('@renderer/lib/open-web-link', () => ({
-  openExternalLinkInBrowser: (url: string) => mocks.opened.push(url),
+  openExternalLinkInBrowser: (url: string, onError?: (error: Error) => void) => {
+    mocks.opened.push(url);
+    if (mocks.refuseBrowser) onError?.(new Error('Synthetic browser refusal'));
+  },
   copyExternalLink: async () => true,
 }));
 vi.mock('./AcpAuthenticateSignIn', () => ({ AcpAuthenticateSignIn: () => null }));
@@ -115,6 +119,7 @@ describe('终端登录不摆终端:链接 + 等待 + 填码(#2507)', () => {
     root = createRoot(dom.window.document.getElementById('root')!);
     mocks.binding = null;
     mocks.opened = [];
+    mocks.refuseBrowser = false;
     mocks.startFailure = null;
     mocks.logged = [];
     runInAction(() => state.set({ status: { kind: 'unauthenticated' }, login: null }));
@@ -137,6 +142,26 @@ describe('终端登录不摆终端:链接 + 等待 + 填码(#2507)', () => {
     expect(mocks.opened).toEqual([LINK]);
     // 登录进程放宽,长链接不被 CLI 按终端宽度折开
     expect(mocks.binding?.resize).toHaveBeenCalledWith(1000, 40);
+  });
+
+  it('keeps the link and announces a refused browser launch in the same dialog', async () => {
+    await render();
+    await set({ status: { kind: 'unauthenticated' }, login: login() });
+    mocks.refuseBrowser = true;
+    await act(async () => q('agent-sign-in-open-page')!.click());
+    expect(dom.window.document.querySelector('[role="alert"]')?.textContent).toBe('agentsPage.signInBrowserUnavailable');
+    expect(q('agent-sign-in-copy-link')).not.toBeNull();
+    expect(mocks.binding?.dispose).not.toHaveBeenCalled();
+    expect(mocks.opened).toEqual([LINK]);
+  });
+
+  it('shows the host outcome of a failed Codex browser sign-in', async () => {
+    await render(vi.fn(), 'native');
+    await set({ status: { kind: 'unauthenticated' }, login: login({
+      transport: 'acp-authenticate', outcome: { kind: 'failed', message: 'Synthetic host rejected the login' },
+    }) });
+    expect(q('agent-sign-in-failed')).not.toBeNull();
+    expect(dom.window.document.querySelector('[role="alert"]')?.textContent).toBe('Synthetic host rejected the login');
   });
 
   it('设备码单独摆出来', async () => {

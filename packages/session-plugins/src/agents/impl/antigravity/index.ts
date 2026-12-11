@@ -127,6 +127,7 @@ function buildAntigravityCommand(ctx: CommandContext): AgentCommand {
     cliSessionIdFlag: '--conversation',
     cliSessionIdOnResumeOnly: true,
     modelFlag: '--model',
+    effortChoice: { flag: '--effort', levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] },
   });
   return { ...agy, command: '/bin/sh', args: ['-c', ANTIGRAVITY_LAUNCH_SCRIPT, agy.command, ...agy.args] };
 }

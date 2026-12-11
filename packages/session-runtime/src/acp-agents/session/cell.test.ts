@@ -241,7 +241,7 @@ describe('SessionCell prompts', () => {
     cell.push({ kind: 'commands', commands: [{ name: 'review', description: '' }] });
     agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
 
-    // 以 `/` 开头但**不是**它报过的命令 —— 这就是 opencode 会整轮吞掉的那种路径开头的话。
+    // 以 `/` 开头但**不是**它报过的命令。
     await cell.prompt({
       text: '/Users/me/shot.png 看一下',
       attachments: [{ type: 'attachment', id: 'a1', name: 'shot.png', mimeType: 'image/png' }],
