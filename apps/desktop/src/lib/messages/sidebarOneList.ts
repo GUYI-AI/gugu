@@ -124,7 +124,7 @@ function agentHasOwnRow(agentId: string, homes: AgentHomes): boolean {
 /**
  * Does the one list show this conversation. It holds three kinds, in the list's own order (pinned first, then recent
  * activity): my standalone agents, groups, direct messages with people. Topics are never rows here.
- * `listed` = the list's existing rule for this conversation (isChatListed: an empty DM is not a conversation yet).
+ * `listed` = the list's shared isChatListed rule for this conversation.
  * A standalone agent with a top-level task is shown before its DM has a message: that task is the conversation. So is
  * a pinned agent's pinned session (a top-level task too).
  */

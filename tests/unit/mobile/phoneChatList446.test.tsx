@@ -8,7 +8,7 @@ import { chatService } from '../../../apps/desktop/src/lib/chat'
 import '@renderer/lib/stores/app-state'
 import { ChatListPanel } from '../../../apps/desktop/src/components/ChatListPanel'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
-import { chat, clickElement, createNode, createReactHarness, renderWithAppProviders, unread } from '../../support/testHarness'
+import { chat, clickElement, createNode, createReactHarness, displayIdentity, renderWithAppProviders, unread } from '../../support/testHarness'
 
 const state = vi.hoisted(() => ({ canDissolve: true, sessions: [] as SessionpageSessionSummary[], statuses: {} as Record<string, AgentDisplayStatus>, read: vi.fn(async (_input: { chats: { id: string }[] }) => ({ failedChats: 0 })), select: vi.fn(), open: vi.fn(async () => {}) }))
 vi.mock('../../../apps/desktop/src/lib/chatUnreadLocator', async original => ({ ...await original<typeof import('../../../apps/desktop/src/lib/chatUnreadLocator')>(), markChatsReadAndRefresh: state.read }))
@@ -158,4 +158,27 @@ it.each([false, true])('hides an empty owned agent and uses message time on desk
     await renderWithAppProviders(h, createNode(ChatListPanel, { mobile, activeTab: 'chats' }), { chat: { chats: [empty, older, newer], activeChatId: null } })
     expect([...h.container.querySelectorAll('[data-chat-row]')].map(row => row.getAttribute('data-chat-row'))).toEqual(['newer-dm', 'older-dm'])
   } finally { remove() }
+})
+
+it.each([false, true])('lists a resolved empty human DM in place before the first message (mobile: %s)', async mobile => {
+  const peer = displayIdentity('new-friend', { display_name: '新朋友' })
+  const friend = chat({ id: 'new-friend-dm', kind: 'dm', peer_user_id: peer.id, created_at: '2026-12-11T09:00:00Z',
+    last_message_at: null, last_message_preview: null, ...unread(0) })
+  const earlier = { ...source, id: 'earlier-group', last_message_at: '2026-12-11T08:00:00Z' }
+  const later = { ...source, id: 'later-group', last_message_at: '2026-12-11T10:00:00Z' }
+  const open = (known: boolean, firstMessage = false) => renderWithAppProviders(h,
+    createNode(ChatListPanel, { mobile, placement: mobile ? 'page' : 'sidebar' }), { chat: {
+      activeChatId: null, identitiesById: known ? { [peer.id]: peer } : {},
+      chats: [earlier, firstMessage ? { ...friend, last_message_at: '2026-12-11T09:01:00Z', last_message_preview: '第一句' } : friend, later],
+    } })
+  const ids = () => [...h.container.querySelectorAll('[data-chat-row]')].map(row => row.getAttribute('data-chat-row'))
+  const friendRow = () => h.container.querySelector('[data-chat-row="new-friend-dm"]')
+  await open(false)
+  expect(ids()).toEqual(['later-group', 'earlier-group'])
+  await open(true)
+  expect(ids()).toEqual(['later-group', friend.id, 'earlier-group'])
+  expect(friendRow()?.textContent).toContain('还没有消息')
+  await open(true, true)
+  expect(ids()).toEqual(['later-group', friend.id, 'earlier-group'])
+  expect(friendRow()?.textContent).toContain('第一句')
 })
