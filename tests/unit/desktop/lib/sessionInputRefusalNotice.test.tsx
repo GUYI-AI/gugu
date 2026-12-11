@@ -61,6 +61,13 @@ it.each(['/compact keep the plan', '/clear'])('%s sent with a file says to take 
   expect(state().rows).toEqual([])
 })
 
+it('a picture pasted ahead of /compact is refused the same way', async () => {
+  const store = new AcpChatStore('refused-picture', 'project')
+  await act(async () => { await store.submitPrompt('![Image 1](gugu-file://00000000-0000-4000-8000-000000000001) /compact').catch(() => {}); await settle() })
+  await vi.waitFor(() => expect(notice()).toContain('/compact 不能带图片或文件，请先移除。'))
+  expect(state().rows).toEqual([])
+})
+
 it('a waiting message edited into /compact says why it was not saved', async () => {
   const store = new AcpChatStore('refused-edit', 'project')
   await act(async () => { store._toastError('acpFailure.editQueued', new Error("Error invoking remote method 'sessionTimeline': Error: queued_message_not_a_command")); await settle() })
