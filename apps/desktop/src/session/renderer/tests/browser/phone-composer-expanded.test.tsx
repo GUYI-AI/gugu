@@ -28,7 +28,7 @@ async function mount(width = 390, isGroupChat = false) {
   return { editor: host.querySelector<HTMLElement>('[contenteditable]')!, send }
 }
 
-it.each([320, 390, 600])('%ipx: text scrolls after four lines and the three bottom controls stay inside the capsule', async (width) => {
+it.each([320, 390, 600])('%ipx: signed chat text fills four lines above all four bottom controls', async (width) => {
   const { editor } = await mount(width)
   const input = host!.querySelector<HTMLElement>('[data-slot="composer-input"]')!
   expect(host!.querySelector('[data-testid="chat-composer-attach-menu"]')).not.toBeNull()
@@ -39,28 +39,31 @@ it.each([320, 390, 600])('%ipx: text scrolls after four lines and the three bott
   await until('expand control appears', () => !!host?.querySelector('[data-phone-editor-toggle]'))
   const four = input.getBoundingClientRect().height
   expect(four).toBeGreaterThan(height)
+  expect(four).toBe(156)
   await page.getByTestId('chat-composer').fill(Array.from({ length: 16 }, (_, i) => `第 ${i} 行中文`).join('\n'))
   await until('long input scrolls', () => input.scrollHeight > input.clientHeight)
   expect(input.getBoundingClientRect().height).toBe(four)
   const bounds = input.getBoundingClientRect()
   const send = host!.querySelector<HTMLElement>('[data-phone-send]')!
+  const attachment = host!.querySelector<HTMLElement>('[data-phone-attachment]')!
   const mic = host!.querySelector<HTMLElement>('[data-voice-microphone]')!
   const emoji = host!.querySelector<HTMLElement>('[data-phone-expressions]')!
   const sendStyle = getComputedStyle(send)
   expect(sendStyle.backgroundClip).toBe('padding-box')
-  expect(send.getBoundingClientRect().width - 2 * parseFloat(sendStyle.borderLeftWidth)).toBe(26)
-  expect(host!.querySelector('[data-phone-attachment]')).toBeNull()
-  for (const control of [mic, emoji, send]) {
+  expect(send.getBoundingClientRect().width - 2 * parseFloat(sendStyle.borderLeftWidth)).toBe(32)
+  expect(attachment).not.toBeNull()
+  for (const control of [mic, emoji, attachment, send]) {
     const box = control.getBoundingClientRect()
     expect(box.left).toBeGreaterThanOrEqual(bounds.left)
     expect(box.right).toBeLessThanOrEqual(bounds.right)
     expect(box.bottom).toBeLessThanOrEqual(bounds.bottom)
-    expect(box.height).toBeGreaterThanOrEqual(control === send ? 44 : 32)
+    expect(box.height).toBe(40)
   }
   const text = editor.getBoundingClientRect()
   expect(text.left - bounds.left).toBe(16)
-  expect(emoji.getBoundingClientRect().left).toBeGreaterThanOrEqual(text.right)
-  expect(text.right).toBeLessThanOrEqual(send.getBoundingClientRect().left)
+  expect(bounds.right - text.right).toBe(16)
+  expect(getComputedStyle(input).borderBottomWidth).toBe('48px')
+  expect(mic.getBoundingClientRect().top).toBeGreaterThanOrEqual(bounds.bottom - 48)
 })
 
 it.each(['dark', 'light'] as const)('%s: expand/collapse preserves editor identity, selection and an ongoing composition without blur', async (theme) => {

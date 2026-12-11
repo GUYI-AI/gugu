@@ -104,3 +104,15 @@
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline]:not([data-phone-expanded]) [data-slot='composer-input'][data-phone-editor-scrolled] {
   mask-image: linear-gradient(to bottom, transparent, black 16px);
 }
+
+/* Fullscreen editing fills the App's visual viewport, never the native status/keyboard area. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-bar'] {
+  top: calc(var(--phone-editor-viewport-top) + env(safe-area-inset-top));
+  height: calc(var(--phone-editor-viewport-height) - env(safe-area-inset-top));
+  padding: 0 12px calc(8px + env(safe-area-inset-bottom));
+  border-radius: 0;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-phone-chat-tools'] {
+  right: 16px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+}

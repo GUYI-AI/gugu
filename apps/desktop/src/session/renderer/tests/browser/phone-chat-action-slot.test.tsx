@@ -454,3 +454,53 @@ it.each([347, 390])('keeps the last four draft lines visible with the signed scr
   expect(u.input.hasAttribute('data-phone-editor-scrolled')).toBe(false)
   expect(getComputedStyle(u.input).maskImage).toBe('none')
 })
+
+it.each([{ width: 347, theme: 'light' as const }, { width: 390, theme: 'light' as const }, { width: 347, theme: 'dark' as const }, { width: 390, theme: 'dark' as const }])('expands only the chat draft over the full App viewport at $width/$theme', async ({ width, theme }) => {
+  const { root } = await mount('im', theme, true)
+  await page.viewport(width, 488)
+  const u = view(root)
+  await setText(u.editor, '第一行<br>第二行<br>第三行')
+  await act(async () => { u.editor.editor.commands.focus('end') })
+  const editor = u.editor
+  const draft = editor.textContent
+  const toggle = u.get('[data-phone-editor-toggle]')
+  const toggleX = toggle.getBoundingClientRect().x
+  const compact = u.input.getBoundingClientRect()
+  await page.elementLocator(toggle).click()
+  await until('the chat editor finishes expanding', () => toggle.getAttribute('aria-expanded') === 'true' && u.get('[data-slot="composer-bar"]').getAnimations().every(animation => animation.playState === 'finished'))
+  const bar = u.get('[data-slot="composer-bar"]')
+  expect(bar.getBoundingClientRect().y).toBe(window.visualViewport!.offsetTop)
+  expect(bar.getBoundingClientRect().height).toBe(window.visualViewport!.height)
+  expect(bar.getBoundingClientRect().width).toBe(width)
+  expect(getComputedStyle(bar).borderRadius).toBe('0px')
+  expect(editor.getBoundingClientRect().left).toBe(28)
+  expect(toggle.getBoundingClientRect().x).toBe(toggleX)
+  expect(u.mic.getBoundingClientRect().bottom).toBe(476)
+  expect(u.send().getBoundingClientRect().right).toBe(width - 16)
+  expect(u.get('[data-slot="composer-input"] [contenteditable]')).toBe(editor)
+  expect(editor.textContent).toBe(draft)
+  await page.elementLocator(toggle).click()
+  expect(u.get('[data-phone-editor-toggle]')).toBe(toggle)
+  expect(editor.textContent).toBe(draft)
+  expect(u.input.getBoundingClientRect().height).toBe(compact.height)
+  expect(u.input.getBoundingClientRect().left).toBe(compact.left)
+})
+
+it('keeps the native status safe area outside expanded App editing', async () => {
+  const { root } = await mount('im', 'light', true)
+  const native = cdp() as unknown as { send(method: string, params: object): Promise<unknown> }
+  try {
+    await native.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 36, bottom: 0, left: 0, right: 0 } })
+    await page.viewport(390, 524)
+    const u = view(root)
+    await setText(u.editor, '第一行<br>第二行<br>第三行')
+    await page.elementLocator(u.get('[data-phone-editor-toggle]')).click()
+    await until('expanded viewport settled', () => u.get('[data-slot="composer-bar"]').getAnimations().every(animation => animation.playState === 'finished'))
+    const bar = u.get('[data-slot="composer-bar"]').getBoundingClientRect()
+    expect(bar.top).toBe(36)
+    expect(bar.height).toBe(488)
+    expect(bar.bottom).toBe(window.visualViewport!.height)
+  } finally {
+    await native.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0, left: 0, right: 0 } })
+  }
+})
