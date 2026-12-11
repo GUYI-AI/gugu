@@ -1,6 +1,6 @@
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink'
 import { OUTPUT_MODALITIES, parseOutputModalities, type OutputModality } from './output-modalities'
-import { NOT_IN_ANY_CHAT, SESSION_DETAILS_BATCH_SIZE } from '@gugu/session-core/session-record/contract'
+import { SESSION_DETAILS_BATCH_SIZE } from '@gugu/session-core/session-record/contract'
 // session_* 域 —— 会话页会话管理的十个原子工具(发现 harness/model、列任务、起子会话、读、停、归档、开 tab)。
 // 与社交域、extension 域注册在同一个会话 MCP server 上;是否注册只取决于这条 grant 是否属于
 // 会话页会话。单 server 下「域」是架构一等公民(#4191):本文件只有这个域的定义,注册机制在
@@ -188,19 +188,19 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_spawn',
-    description: 'Start a persistent Gugu agent; returns session_id and model. Omit transport to inherit your chat or terminal UI.',
+    description: 'Start a persistent Gugu agent in a group: under a session that lives in one, or top-level in one. Returns session_id and model. Omit transport to inherit your chat or terminal UI.',
     schema: z.object({
       prompt: z.string().min(1),
       source_link: sourceLinkSchema.optional(),
       title: z.string().min(1).describe('Short name; default automatic.').optional(),
       device: deviceSchema.describe(DEVICE_DESCRIPTION).optional(),
-      cwd: z.string().min(1).describe('The folder on that device the child works in: with a group, one of its folders there (group_folder_list) or a folder inside one; omit: yours when it is in one, else its only one.').optional(),
-      parent_session_id: sessionIdSchema.nullable().describe('session:<id>. Omit: you; null: root.').optional(),
+      cwd: z.string().min(1).describe('The folder on that device the child works in: one of its group\'s folders there (group_folder_list) or a folder inside one; omit: yours when it is in one, else its only one.').optional(),
+      parent_session_id: sessionIdSchema.nullable().describe('session:<id> whose tree lives in a group. Omit: you; null: top-level, with chat_id.').optional(),
       transport: z.enum(['acp', 'pty']).optional(),
       harness: z.string().describe('From session_list_harnesses; default: your sub-agent default.').optional(),
       model: z.string().describe('From session_list_models (verbatim) or model.spawn_model_id; platform: ids bill Gugu credits.').optional(),
       thinking: z.string().trim().min(1).describe('Harness reasoning level.').optional(),
-      chat_id: z.string().min(1).describe(`A group your owner is in, for the child to join; its message_route talks there. Pass "${NOT_IN_ANY_CHAT}" to create it outside any group: its cwd becomes its private chat's folder when that chat opens.`),
+      chat_id: z.string().min(1).describe('The group the child joins; its message_route talks there. Omit: the group its parent\'s tree lives in. Required with parent_session_id null: a group your owner is in.').optional(),
     }).strict(),
     action: 'spawn',
   },

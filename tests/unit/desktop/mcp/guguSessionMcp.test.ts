@@ -94,7 +94,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     const seen: unknown[] = []
     const client = await connectTo(socialContext(async action => { seen.push(action); return {} }))
     for (const args of [{ nest: true }, { nest: false }, { parent_session_id: 'bare-parent' }, { parent_session_id: 'project:other' }]) {
-      expect((await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, ...args } })).isError).toBe(true)
+      expect((await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', ...args } })).isError).toBe(true)
     }
     expect(seen).toEqual([])
   })
@@ -277,22 +277,22 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
       { tool: 'session_list_harnesses', args: { device: 'device:dev-b' }, dispatched: { action: 'list_harnesses', device: 'dev-b' } },
       {
         tool: 'session_spawn',
-        args: { prompt: 'train', chat_id: NOT_IN_ANY_CHAT, device: 'device:dev-b' },
+        args: { prompt: 'train', device: 'device:dev-b' },
         dispatched: { action: 'spawn', prompt: 'train', device: 'dev-b' },
       },
-      // cwd: a folder on that machine, passed as it is (~ is expanded there). The explicit no-chat value never reaches the host.
+      // cwd: a folder on that machine, passed as it is (~ is expanded there). No chat named: the host places the child (spawnTreeHome).
       {
         tool: 'session_spawn',
-        args: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, cwd: '~/Documents/gugu', device: 'device:dev-b' },
+        args: { prompt: 'p', cwd: '~/Documents/gugu', device: 'device:dev-b' },
         dispatched: { action: 'spawn', prompt: 'p', cwd: '~/Documents/gugu', device: 'dev-b' },
       },
-      { tool: 'session_spawn', args: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, parent_session_id: null }, dispatched: { action: 'spawn', prompt: 'p', parent_session_id: null } },
-      { tool: 'session_spawn', args: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, device: 'device:dev-b', parent_session_id: 'session:parent' }, dispatched: { action: 'spawn', prompt: 'p', device: 'dev-b', parent_session_id: 'parent' } },
+      { tool: 'session_spawn', args: { prompt: 'p', parent_session_id: null }, dispatched: { action: 'spawn', prompt: 'p', parent_session_id: null } },
+      { tool: 'session_spawn', args: { prompt: 'p', device: 'device:dev-b', parent_session_id: 'session:parent' }, dispatched: { action: 'spawn', prompt: 'p', device: 'dev-b', parent_session_id: 'parent' } },
       { tool: 'session_list_models', args: {}, dispatched: { action: 'list_models' } },
       { tool: 'session_list_models', args: { output_modalities: 'video' }, dispatched: { action: 'list_models', output_modalities: 'video' } },
-      { tool: 'session_spawn', args: { prompt: 'inspect', chat_id: NOT_IN_ANY_CHAT }, dispatched: { action: 'spawn', prompt: 'inspect' } },
-      { tool: 'session_spawn', args: { prompt: 'inspect', chat_id: NOT_IN_ANY_CHAT, thinking: 'native-level' }, dispatched: { action: 'spawn', prompt: 'inspect', thinking: 'native-level' } },
-      { tool: 'session_spawn', args: { prompt: 'inspect', chat_id: NOT_IN_ANY_CHAT, device: 'device:dev-b', thinking: 'native-level' }, dispatched: { action: 'spawn', prompt: 'inspect', device: 'dev-b', thinking: 'native-level' } },
+      { tool: 'session_spawn', args: { prompt: 'inspect' }, dispatched: { action: 'spawn', prompt: 'inspect' } },
+      { tool: 'session_spawn', args: { prompt: 'inspect', thinking: 'native-level' }, dispatched: { action: 'spawn', prompt: 'inspect', thinking: 'native-level' } },
+      { tool: 'session_spawn', args: { prompt: 'inspect', device: 'device:dev-b', thinking: 'native-level' }, dispatched: { action: 'spawn', prompt: 'inspect', device: 'dev-b', thinking: 'native-level' } },
       { tool: 'session_ask_user', args: { questions: [{ question: 'Which?', options: [{ label: 'One' }, { label: 'Two' }] }] }, dispatched: { action: 'ask_user', questions: [{ question: 'Which?', options: [{ label: 'One' }, { label: 'Two' }] }] } },
       { tool: 'session_children', args: {}, dispatched: { action: 'children', metadata_only: true } },
       { tool: 'session_search', args: { query: 'deploy', limit: 5 }, dispatched: { action: 'session_search', query: 'deploy', limit: 5 } },
@@ -385,7 +385,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     // 严格 schema:多带一个字段被 SDK 校验拒绝并点名那个字段,且不进分派器。
     const strayField = await client.callTool({
       name: 'session_spawn',
-      arguments: { name: 'x', title: 'x', prompt: 'p', chat_id: NOT_IN_ANY_CHAT },
+      arguments: { name: 'x', title: 'x', prompt: 'p' },
     })
     expect(strayField.isError).toBe(true)
     expect(responseText(strayField).toLowerCase()).toContain('unrecognized key')
@@ -399,15 +399,15 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     expect(wrongKind.isError).toBe(true)
     expect(responseText(wrongKind)).toContain('got a msg: id')
 
-    const bareDevice = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, device: 'dev-b' } })
+    const bareDevice = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', device: 'dev-b' } })
     expect(bareDevice.isError).toBe(true)
     expect(responseText(bareDevice)).toContain('device: expected a device: id')
-    // No chat named is refused at the tool: the spawn says where the child lives, or that it lives nowhere.
-    const noChat = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p' } })
+    // A child lives in its tree's group (spawnTreeHome): "not_in_any_chat" is refused by name, saying what to pass instead.
+    const noChat = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT } })
     expect(noChat.isError).toBe(true)
-    expect(responseText(noChat)).toContain('chat_id')
+    expect(responseText(noChat)).toContain('session_spawn has no "not_in_any_chat": a child lives in the group its parent\'s tree lives in')
     // `project` is gone: a folder is `cwd`.
-    const project = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, project: '/work' } })
+    const project = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', project: '/work' } })
     expect(project.isError).toBe(true)
     expect(responseText(project)).toContain('project')
 

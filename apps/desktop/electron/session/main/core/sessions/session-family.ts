@@ -4,7 +4,7 @@ import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
-import { SESSION_PARENT_CYCLE } from '@shared/core/sessions/sessions';
+import { SESSION_PARENT_CYCLE, sessionBornInChatId } from '@shared/core/sessions/sessions';
 import { sessionParentId, storedParent, type SessionParent } from './utils';
 import type { OtherMachines } from '../../../../../shared/other-machines';
 
@@ -23,7 +23,8 @@ type FamilyMember = {
   label: string | null;
 };
 
-type Linked = FamilyMember & { parentId: string | null };
+/** `bornInChatId`: the chat it was created in (sessionBornInChatId); null = none. */
+type Linked = FamilyMember & { parentId: string | null; bornInChatId: string | null };
 
 let others: OtherMachines | null = null;
 
@@ -65,6 +66,7 @@ async function sessionGraph(options: {
       deviceId: null,
       label: null,
       parentId: sessionParentId(row),
+      bornInChatId: sessionBornInChatId(row.config),
     }));
   if (options.askOthers && !options.askOthers(local)) return { nodes: local, unreached: [] };
   const elsewhere = others ? await sessionsElsewhere(others, options.since, options.fresh) : { sessions: [], unreached: [] };
@@ -132,7 +134,7 @@ async function sessionsElsewhere(
 ): Promise<{ sessions: Linked[]; unreached: UnreachedMachine[] }> {
   try {
     const { sessions, unreached } = await machines.sessions(since, { fresh });
-    const nodes = sessions.map(({ deviceId, label, session: s }) => ({ id: s.conversationId, projectId: s.projectId, deviceId, label, parentId: s.parentConversationId ?? null }));
+    const nodes = sessions.map(({ deviceId, label, session: s }) => ({ id: s.conversationId, projectId: s.projectId, deviceId, label, parentId: s.parentConversationId ?? null, bornInChatId: s.bornInChatId ?? null }));
     return { sessions: nodes, unreached };
   } catch (error) {
     return {
@@ -144,6 +146,34 @@ async function sessionsElsewhere(
       }],
     };
   }
+}
+
+/**
+ * The chat the root of `sessionId`'s tree was created in (null = none), for spawnTreeHome: up the parent edges across
+ * this account's machines, archived sessions included (a tree keeps its home when its root is archived). Another machine
+ * is asked only when the walk leaves this one. A walk that breaks on a machine not reached cannot say, and fails naming it.
+ */
+export async function sessionTreeRootChat(sessionId: string): Promise<string | null> {
+  const walk = (nodes: Linked[]) => {
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const seen = new Set<string>();
+    let at = byId.get(sessionId);
+    while (at?.parentId && !seen.has(at.id)) {
+      seen.add(at.id);
+      const parent = byId.get(at.parentId);
+      if (!parent) return { root: null, brokenAt: at.parentId };
+      at = parent;
+    }
+    return at ? { root: at, brokenAt: null } : { root: null, brokenAt: sessionId };
+  };
+  const { nodes, unreached } = await sessionGraph({ includeArchived: true, since: null, askOthers: (local) => walk(local).brokenAt !== null });
+  const { root, brokenAt } = walk(nodes);
+  if (root) return root.bornInChatId;
+  const missed = unreached.map((machine) => machine.label ?? machine.detail);
+  const notReached = missed.length ? ` (not reached: ${missed.join(', ')})` : '';
+  // The same words as resolveSessionParent for a parent that is not there at all.
+  if (brokenAt === sessionId) throw new Error(`parent session not found on any of your machines${notReached}`);
+  throw new Error(`session:${brokenAt}, above session:${sessionId}, was not found on any of your machines${notReached}, so the group its tree lives in is unknown; try again when it is reachable`);
 }
 
 /**

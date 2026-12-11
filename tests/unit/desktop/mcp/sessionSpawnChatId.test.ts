@@ -38,6 +38,21 @@ async function spawn(args: Record<string, unknown>) {
 }
 
 describe('session_spawn chat_id', () => {
+  // A child lives in its tree's group (spawnTreeHome): omitted, the host decides it; "not_in_any_chat" is App-only.
+  it('an omitted chat_id reaches the host as none', async () => {
+    const { result, dispatched } = await spawn({ prompt: 'go' })
+    await result
+    expect(dispatched).toEqual([{ action: 'spawn', prompt: 'go' }])
+  })
+
+  it('"not_in_any_chat" fails at the tool, saying what to pass instead', async () => {
+    const { result, dispatched } = await spawn({ prompt: 'go', chat_id: 'not_in_any_chat' })
+    const answer = await result as { isError?: boolean; content: { text: string }[] }
+    expect(answer.isError).toBe(true)
+    expect(answer.content[0]!.text).toContain('Omit chat_id for that group, or pass parent_session_id: null with a group\'s chat_id')
+    expect(dispatched).toEqual([])
+  })
+
   it('a public_id reaches the spawn as the chat\'s UUID', async () => {
     const { result, dispatched } = await spawn({ prompt: 'go', chat_id: '229808' })
     await result
