@@ -1,7 +1,9 @@
 import { useState, useSyncExternalStore } from 'react';
 import { ChatPickSheet } from '@/components/chat/ChatPickSheet';
-import { chatPickRow } from '@/components/chat/forwardMessageUtils';
+import { chatAvatar } from '@/components/chat/forwardMessageUtils';
 import { Check } from '@/lib/icons';
+import { pickSections } from '@/lib/pick/pickSections';
+import { avatarFace } from '@/lib/pick/sources';
 import { useChatStore } from '@/store/chatContext';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
 import { rpc } from '@renderer/lib/ipc';
@@ -61,11 +63,11 @@ function UnreadBindingChooser({ extensionId: appId, name, api, translate, disabl
       testId="app-unread-binding-sheet"
       onClose={() => { if (!busy) setChoices(null); }}
       // One conversation: a tap binds it. Rows are drawn as every chat pick draws them; the bound one carries the menu's tick.
-      single rows={choices.chats.filter(chat => chat.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(choice => {
+      single sections={pickSections([{ id: 'chats', items: choices.chats.filter(chat => chat.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(choice => {
         const chat = chats.find(({ id }) => id === choice.id);
-        const row = chat ? chatPickRow(chat, choice.name, identitiesById) : { id: choice.id, name: choice.name, avatar: { name: choice.name, seed: choice.id } };
-        return choice.id === choices.selected ? { ...row, badge: <Check size={14} aria-label={translate('apps.unreadBindingCurrent')} /> } : row;
-      })}
+        return { id: choice.id, name: choice.name, face: avatarFace(chat ? chatAvatar(chat, choice.name, identitiesById) : { name: choice.name, seed: choice.id }),
+          badge: choice.id === choices.selected ? <Check size={14} aria-label={translate('apps.unreadBindingCurrent')} /> : undefined };
+      }) }])}
       selected={new Set()} onToggle={id => { if (!busy) void save(id); }}
       query={query} onQuery={setQuery} placeholder={translate('apps.unreadBindingSearch')} empty={translate('apps.unreadBindingEmpty')}
       actionLabel="" onAction={() => {}} error={error}

@@ -13,10 +13,13 @@ import { rankMentionCandidates } from '@/lib/mentionRanking'
 import { useAgentActivityMs } from '@/hooks/useAgentActivityMs'
 import { personId } from '@/session/shared/extensions/app-runtime-protocol'
 import { useOwnedAgents } from '../settings/channels/channelAgents'
-import { personPickRow, sendableConversations, sendablePickRows } from './forwardMessageUtils'
+import { personPickRow, sendableConversations } from './forwardMessageUtils'
+import { pickSections, type PickItem, type PickSection } from '@/lib/pick/pickSections'
+import { avatarFace, conversationSections } from '@/lib/pick/sources'
+import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { useAuth } from '../../store/auth'
 import type { PromptEditorRef } from '@gugu/session-ui/react/components'
-import { ChatPickSheet, type ChatPickRow, type ChatPickSection } from './ChatPickSheet'
+import { ChatPickSheet } from './ChatPickSheet'
 import { NoteEditor } from './NoteEditor'
 import { useGroupMentionProvider } from './useGroupMentionProvider'
 import { DispatchMachine } from './DispatchMachine'
@@ -41,6 +44,7 @@ const uuidOf = (id: string) => id.replace(/^user:/, '')
  */
 export const DispatchSheet = observer(function DispatchSheet() {
   const { t } = useTranslation('messaging')
+  const { translate } = useSessionMessages()
   const { chats, identitiesById, activeChatId, messages } = useChatStore('chats', 'identitiesById', 'activeChatId', 'messages')
   const owned = useOwnedAgents()
   const { user } = useAuth()
@@ -101,7 +105,7 @@ export const DispatchSheet = observer(function DispatchSheet() {
   const here = chats.some((chat) => chat.id === activeChatId && (chat.id === asked.chat?.id || chat.source_chat_id === asked.chat?.id))
   const rank = <T extends { id: string; name: string; type: 'human' | 'agent' }>(rows: T[]) => rankMentionCandidates(rows, query, { chatId: here ? activeChatId : asked.chat?.id, currentUserId: user?.id, messages: here ? messages : [],
     participantIds: chats.find((chat) => chat.id === asked.chat?.id)?.member_user_ids, activityMs, now: Date.now() })
-  const memberRows = (kind: 'agent' | 'human'): ChatPickRow[] => rank((asked.chat?.members ?? []).filter((member) => member.kind === kind).map((member) => ({ ...member, id: uuidOf(member.id), type: member.kind })))
+  const memberRows = (kind: 'agent' | 'human'): PickItem[] => rank((asked.chat?.members ?? []).filter((member) => member.kind === kind).map((member) => ({ ...member, id: uuidOf(member.id), type: member.kind })))
     .map((member) => personPickRow({ id: personId(member.id), name: member.name, avatar: member.avatar, isAgent: member.kind === 'agent' }, `member:${personId(member.id)}`))
   // The person's own agents: the one preselected first; a draft only into one whose session is here (its composer).
   const local = asked.local ? new Set(asked.local) : null
@@ -111,17 +115,15 @@ export const DispatchSheet = observer(function DispatchSheet() {
     .sort((a, b) => Number(personId(b.id) === asked.preselect) - Number(personId(a.id) === asked.preselect))
     .map((agent) => personPickRow({ id: personId(agent.id), name: agent.display_name, avatar: agent.avatar, isAgent: true }, `agent:${personId(agent.id)}`))
   const nameOf = (chat: (typeof chats)[number]) => chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name)
-  const chatRows = !offers.has('chat') ? [] : sendablePickRows(sendableConversations(chats, { ownerId: user?.id, query, displayName: nameOf, identitiesById, retiredAssistantId }),
-    nameOf, identitiesById, { expanded, searching: needle !== '', idOf: (id) => `chat:${id}` })
-  const newRows: ChatPickRow[] = offers.has('new-agent') && (!needle || t('dispatchPick.newAgent').toLocaleLowerCase().includes(needle))
-    ? [{ id: NEW_AGENT, name: t('dispatchPick.newAgent'), avatar: { name: '+', seed: NEW_AGENT, isAgent: true } }]
-    : []
-  const sections: ChatPickSection[] = [
-    { id: 'chat-agents', title: t('dispatchPick.chatAgents', { chat: asked.chat?.name ?? '' }), rows: offers.has('agent-in-chat') ? memberRows('agent') : [] },
-    { id: 'chat-people', title: t('dispatchPick.chatPeople', { chat: asked.chat?.name ?? '' }), rows: offers.has('person-in-chat') ? memberRows('human') : [] },
-    { id: 'agents', title: t('dispatchPick.myAgents'), rows: agentRows },
-    { id: 'new', title: t('dispatchPick.new'), rows: newRows },
-    { id: 'chats', title: t('composePick.chats'), rows: chatRows },
+  const conversations = !offers.has('chat') ? [] : sendableConversations(chats, { ownerId: user?.id, empty: needle !== '', displayName: nameOf, identitiesById, retiredAssistantId })
+    .map((item) => ({ ...item, id: `chat:${item.id}`, parentId: item.parentId && `chat:${item.parentId}` }))
+  const newRows: PickItem[] = offers.has('new-agent') ? [{ id: NEW_AGENT, name: t('dispatchPick.newAgent'), face: avatarFace({ name: '+', seed: NEW_AGENT, isAgent: true }) }] : []
+  const sections: PickSection<PickItem>[] = [
+    { id: 'chat-agents', title: t('dispatchPick.chatAgents', { chat: asked.chat?.name ?? '' }), recalled: true, items: offers.has('agent-in-chat') ? memberRows('agent') : [] },
+    { id: 'chat-people', title: t('dispatchPick.chatPeople', { chat: asked.chat?.name ?? '' }), recalled: true, items: offers.has('person-in-chat') ? memberRows('human') : [] },
+    { id: 'agents', title: t('dispatchPick.myAgents'), recalled: true, items: agentRows },
+    { id: 'new', title: t('dispatchPick.new'), items: newRows },
+    ...conversationSections(conversations, null, needle !== '', translate),
   ]
   const [picked] = selected
   const listHidden = !asked.pick && !!picked && !query.trim()
@@ -174,8 +176,7 @@ export const DispatchSheet = observer(function DispatchSheet() {
       // Mounted by the consent host, outside the page that asked: an App's own page is a page modal (--z-settings), and on
       // the default --z-modal the sheet opened under it — the click looked dead. Same layer as the consent sheet (#3857).
       zIndex="var(--z-settings-modal)"
-      rows={[]}
-      sections={sections}
+      sections={pickSections(sections, query, expanded)}
       above={pick ? preview : undefined}
       // Hand to: whom it goes to on top, what goes below in the composer's editor; once picked, the rows give it their room.
       below={pick ? undefined : preview}
@@ -185,7 +186,7 @@ export const DispatchSheet = observer(function DispatchSheet() {
       onToggle={(id) => setSelected((current) => (current.has(id) ? new Set() : new Set([id])))}
       query={query}
       onQuery={setQuery}
-      onMoreTopics={(id) => setExpanded((open) => new Set([...open, id.replace(/^chat:/, '')]))}
+      onMore={(id) => setExpanded((open) => new Set([...open, id]))}
       placeholder={pick ? pick.search : t('dispatchPick.search')}
       empty={pick ? pick.empty : t('dispatchPick.empty')}
       actionLabel={pick ? pick.action : asked.draft ? t('composePick.action') : t('dispatchPick.send')}

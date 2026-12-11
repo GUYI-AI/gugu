@@ -1,44 +1,51 @@
+import { useSyncExternalStore } from 'react';
 import { useChatSummaries, useContactSummaries } from '@/lib/chatSummariesBridge';
 import { besideLink, followLink } from '@/lib/guguLinks';
-import { readIdentityDirectoryBridge, type IdentityDirectorySnapshot } from '@/lib/identityDirectoryBridge';
-import { useEffect, useSyncExternalStore } from 'react';
+import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
 import { hasOneToOneOfMine, openMessageSender } from '@/lib/openMessageSender';
+import { agentConversationOf } from '@/lib/ownedAgentConversation';
+import type { PickItem } from '@/lib/pick/pickSections';
+import { conversationItems } from '@/lib/pick/sources';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
+import { useSidebarPinnedAgents } from '@/lib/sidebarChatsBridge';
+import { oneListShows, useAgentHomes } from '@/lib/sidebarOneList';
 import { UI_EVENTS } from '@/lib/uiEvents';
+import { ChatFace, OtherDevice, PersonFace } from '@renderer/features/global-search/search-panel-parts';
+import type { ChatKind } from '@gugu/core/shared/types/chat';
+import { isChatListed } from '@gugu/core/shared/ui/chatModels';
 import { conversationLink } from '@gugu/core/shared/ui/guguLink';
-import { rankPaletteMatches } from './palette-rank';
 
 const noSubscribe = () => () => {};
+const useIdentities = () => {
+  const directory = readIdentityDirectoryBridge();
+  return useSyncExternalStore(directory?.subscribe ?? noSubscribe, () => directory?.getSnapshot() ?? null, () => null);
+};
 
-/**
- * Conversations and people named by `query` in both search panels; a person is `agent` by the identity directory (the
- * one avatars read), so a finder can sort it with the agents. `enabled` false: none, without ranking anything.
- */
-export function useNameMatches(query: string, limit: number, enabled = true) {
+/** A row of either finder: `agent` by the identity directory (the one avatars read), so a finder can sort it with the agents. */
+export type FoundItem = PickItem & { agent?: boolean; open: (beside: boolean) => void };
+
+/** Every conversation and contact, for both finders to look among: one list, ❌ each its own. */
+export function useNamedItems(): { conversations: FoundItem[]; people: FoundItem[] } {
   const summaries = useChatSummaries();
   const contacts = useContactSummaries();
-  const directory = readIdentityDirectoryBridge();
-  const identities = useSyncExternalStore(directory?.subscribe ?? noSubscribe, () => directory?.getSnapshot() ?? null, () => null);
-  const found = enabled ? nameMatches(summaries, contacts, identities, query, limit) : { chats: [], people: [] };
-  const unknown = found.people.filter(person => !identities?.[person.id]).map(person => person.id).join();
-  useEffect(() => { if (unknown) directory?.ensure(unknown.split(',')); }, [directory, unknown]);
-  return found;
+  const identities = useIdentities();
+  const person = (id?: string) => ({ agent: identities?.[id ?? '']?.type === 'agent', badge: id && <OtherDevice agentId={id} /> });
+  return {
+    conversations: conversationItems([...summaries].filter(([, chat]) => !!(chat.alias || chat.name)), (id, chat, name) => () =>
+      <ChatFace chatId={id} name={name} topic={chat.kind === 'topic'} peerId={chat.kind === 'dm' ? chat.peerUserId : null} />)
+      // My agent's conversation is its task.
+      .map((item) => ({ ...item, ...person(item.sameAs), open: (beside) => item.sameAs && agentConversationOf('dm', item.sameAs) ? openIdentity(item.sameAs, beside) : openConversation(item.id, beside) })),
+    people: contacts.map(({ id, name }) => ({ id, name, sameAs: id, face: () => <PersonFace userId={id} name={name} />, ...person(id), open: (beside) => openIdentity(id, beside) })),
+  };
 }
 
-function nameMatches(summaries: ReturnType<typeof useChatSummaries>, contacts: ReturnType<typeof useContactSummaries>,
-  identities: IdentityDirectorySnapshot | null, query: string, limit: number) {
-  const chats = rankPaletteMatches([...summaries].filter(([, chat]) => !!chat.name
-    && (chat.kind === 'topic' || chat.kind === 'group')), query, ([, chat]) => [chat.name, chat.alias]).slice(0, limit);
-  const named = new Map<string, { id: string; name: string }>(contacts.map(contact => [contact.id, contact]));
-  for (const chat of summaries.values()) {
-    const name = chat.alias || chat.name;
-    if (chat.kind === 'dm' && chat.peerUserId && name && !named.has(chat.peerUserId)) {
-      named.set(chat.peerUserId, { id: chat.peerUserId, name });
-    }
-  }
-  const people = rankPaletteMatches([...named.values()], query, (contact) => [contact.name]).slice(0, limit)
-    .map(person => ({ ...person, agent: identities?.[person.id]?.type === 'agent' }));
-  return { chats, people };
+/** The conversations the sidebar's list has a row for, by its own rule (oneListShows). */
+export function useSidebarConversations(): ReadonlySet<string> {
+  const chats = [...useChatSummaries()].map(([id, chat]) => ({ id, kind: chat.kind as ChatKind, status: chat.status ?? 'active', hidden: chat.hidden, peer_user_id: chat.peerUserId,
+    source_chat_id: chat.sourceChatId, last_message_at: chat.hasMessages ? chat.activityAt : null, first_unread: chat.firstUnread, calls: chat.calls, is_pinned: chat.pinned }));
+  const homes = useAgentHomes(chats, useSidebarPinnedAgents());
+  const identitiesById = useIdentities() ?? {};
+  return new Set(chats.filter((chat) => !chat.hidden && oneListShows(chat, isChatListed(chat, { identitiesById }), homes)).map((chat) => chat.id));
 }
 
 /** A conversation found by name; `beside` (a Ctrl/Cmd pick): beside what the screen view shows, as its row's Ctrl/Cmd-click. */

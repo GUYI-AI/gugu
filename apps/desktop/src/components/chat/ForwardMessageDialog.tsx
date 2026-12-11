@@ -3,7 +3,10 @@ import { useCallback, useMemo, useState, type ComponentProps, type ReactNode } f
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import { chatPickRow, forwardPreview, PERSON_ROW, personPickRow, sendableConversations, sendablePeople, sendablePickRows } from './forwardMessageUtils'
+import { chatAvatar, forwardPreview, PERSON_ROW, sendableConversations, sendablePeople } from './forwardMessageUtils'
+import { pickSections } from '@/lib/pick/pickSections'
+import { conversationSections, useOrderAtOpen } from '@/lib/pick/sources'
+import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { chatDisplayName, createOptimisticDmChat } from '@gugu/core/shared/ui/chatModels'
 import { ChatPickSheet } from './ChatPickSheet'
 import { useChatStore } from '../../store/chatContext'
@@ -49,8 +52,9 @@ interface ForwardMessageDialogProps {
 /** Pick recipients, then confirm the content and note. The note enables mentions for a single chat. */
 export function ForwardMessageDialog({ messages = [], preview: subject, topRow, chats, contacts = [], ownerId, sourceChatId, onForward, onClose }: ForwardMessageDialogProps) {
   const { t } = useTranslation('messaging')
+  const { translate } = useSessionMessages()
   const store = useChatStore('identitiesById')
-  const identitiesById: Parameters<typeof chatPickRow>[2] = store.identitiesById
+  const identitiesById: Parameters<typeof chatAvatar>[2] = store.identitiesById
   const [several, setSeveral] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [confirming, setConfirming] = useState(false)
@@ -84,16 +88,21 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
     [identitiesById],
   )
   const retiredAssistantId = useRetiredAssistantId()
-  const sendable = useMemo(
-    () => sendableConversations(chats, { ownerId, sourceChatId, query, displayName: forwardTargetName, identitiesById, retiredAssistantId }),
-    [chats, ownerId, sourceChatId, query, forwardTargetName, identitiesById, retiredAssistantId],
-  )
-  const rows = useMemo(() => sendablePickRows(sendable, forwardTargetName, identitiesById, { expanded, searching: query.trim() !== '' }),
-    [sendable, forwardTargetName, identitiesById, expanded, query])
-  // Someone with no conversation yet: drawn as the private chat that sending opens (useResolveTargets).
-  const people = useMemo(() => sendablePeople(contacts, sendable.chats, { ownerId, query, retiredAssistantId, source: chats.find((chat) => chat.id === sourceChatId) })
-    .map((contact) => ({ row: personPickRow({ id: contact.id, name: contact.alias || contact.display_name, avatar: contact.avatar, isAgent: contact.type === 'agent' }, `${PERSON_ROW}${contact.id}`), chat: { ...createOptimisticDmChat(`${PERSON_ROW}${contact.id}`, contact.id), peer_alias: contact.alias || contact.display_name } })),
-  [contacts, sendable, ownerId, query, retiredAssistantId, chats, sourceChatId])
+  const typed = query.trim() !== ''
+  const source = chats.find((chat) => chat.id === sourceChatId)
+  // 「当前群」: the group the words come from, or the one their topic belongs to.
+  const here = source?.kind === 'topic' ? chats.find((chat) => chat.id === source.source_chat_id) : source?.kind === 'group' ? source : undefined
+  const conversations = useOrderAtOpen(useMemo(
+    () => sendableConversations(chats, { ownerId, sourceChatId, empty: typed, displayName: forwardTargetName, identitiesById, retiredAssistantId }),
+    [chats, ownerId, sourceChatId, typed, forwardTargetName, identitiesById, retiredAssistantId],
+  ))
+  // The source's peer is no one to forward to: their private chat is where the words come from.
+  const people = useMemo(() => sendablePeople(contacts.filter((contact) => source?.kind !== 'dm' || contact.id !== source.peer_user_id), { ownerId, retiredAssistantId }),
+    [contacts, source, ownerId, retiredAssistantId])
+  const sections = pickSections([
+    ...conversationSections(conversations, here ? { id: here.id, name: forwardTargetName(here) } : null, typed, translate),
+    { id: 'people', title: t('forward.people'), items: people },
+  ], query, expanded)
 
   const content = (() => {
     const labels = { attachment: t('forward.preview.attachment'), card: t('forward.preview.card'), empty: t('forward.preview.empty') }
@@ -109,7 +118,9 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
     setConfirming(false)
     if (!several) setSelected(new Set())
   }
-  const targets = [...chats, ...people.map((person) => person.chat)].filter((chat) => selected.has(chat.id))
+  // Someone with no conversation yet: drawn as the private chat that sending opens (useResolveTargets).
+  const opened = people.filter((person) => selected.has(person.id)).map((person) => ({ ...createOptimisticDmChat(person.id, person.id.slice(PERSON_ROW.length)), peer_alias: person.name }))
+  const targets = [...chats.filter((chat) => selected.has(chat.id)), ...opened]
   // A person picked is written to once their private chat is known: `sent` hears its chat id, the pick holds the person.
   const send = async (note: ForwardNote) => {
     const chatIds = await resolve(targets.map((chat) => chat.id))
@@ -122,9 +133,8 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
       title={t('forward.title')}
       onClose={onClose}
       testId="forward-message-dialog"
-      rows={rows}
-      sections={[{ id: 'people', title: t('forward.people'), rows: people.map((person) => person.row) }]}
-      onMoreTopics={(id) => setExpanded((open) => new Set([...open, id]))}
+      sections={sections}
+      onMore={(id) => setExpanded((open) => new Set([...open, id]))}
       single={!several}
       selected={selected}
       onToggle={pick}
@@ -182,7 +192,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone }:
   }
   const only = targets.length === 1 ? targets.at(0) : undefined
   const face = (chat: ChatItem) => {
-    const avatar = chatPickRow(chat, name(chat), identitiesById).avatar
+    const avatar = chatAvatar(chat, name(chat), identitiesById)
     return avatar ? <Avatar {...avatar} size="md" /> : <MessageSquare size={20} className="shrink-0" style={{ color: 'var(--faint-fg)' }} />
   }
   return (

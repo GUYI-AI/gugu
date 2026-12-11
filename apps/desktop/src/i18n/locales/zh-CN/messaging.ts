@@ -444,7 +444,6 @@ export default {
   },
   "composePick": {
     "title": "选择发送位置",
-    "chats": "对话",
     "action": "放入输入框"
   },
   "composer": {

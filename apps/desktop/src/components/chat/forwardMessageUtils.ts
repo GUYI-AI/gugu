@@ -1,9 +1,11 @@
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import { compareChatsByActivityDesc, comparePinnedFirst, isChatListed, isRoomChat } from '@gugu/core/shared/ui/chatModels'
+import { isChatListed, isRoomChat } from '@gugu/core/shared/ui/chatModels'
+import { chatSummaryOf } from '@/lib/chatSummariesBridge'
 import { isArchivedOwnedAgent } from '@/lib/ownedAgentConversation'
-import type { ChatPickRow } from './ChatPickSheet'
-import { groupTopicsBySource, isTopLevelChatRow, isTopicRow, splitSunkTopics } from '../chatListTopicNesting'
+import type { PickItem } from '@/lib/pick/pickSections'
+import { avatarFace, conversationItems } from '@/lib/pick/sources'
+import type { AvatarProps } from '../Avatar'
 import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
 
 /** Compact, non-text-content preview label for the forwarded message. */
@@ -21,22 +23,14 @@ export function forwardPreview(
 type Identity = Pick<ContactUser, 'display_name' | 'avatar' | 'type' | 'owner_user_id' | 'removed_at' | 'session_archived_at'>
 type Identities = Readonly<Record<string, Identity | undefined>>
 
-/** A chat as a row, by the name the caller gives it (its own for a group or topic, the peer's for a private chat). */
-export function chatPickRow(chat: ChatItem, name: string, identitiesById: Identities): ChatPickRow {
-  const identity = identitiesById[chat.peer_user_id ?? '']
-  return {
-    id: chat.id,
-    name,
-    // @@@2470 群没有 peer_user_id：不标 variant='group' 会被判成「缺身份 key 的人」，
-    // 每次渲染刷一条诊断（agent e2e 的 console 守卫会当场失败）。口径同 ChatListPanel。
-    avatar: chat.kind === 'topic' ? undefined : {
-      name,
-      avatarUrl: isRoomChat(chat.kind) ? chat.avatar : identity?.avatar,
-      seed: isRoomChat(chat.kind) ? chat.id : chat.peer_user_id ?? undefined,
-      isAgent: identity?.type === 'agent',
-      variant: isRoomChat(chat.kind) ? 'group' : 'default',
-    },
-  }
+/** A chat's avatar, by the name the caller gives it (its own for a group, the peer's for a private chat); a topic has none. */
+export function chatAvatar(chat: ChatItem, name: string, identitiesById: Identities): AvatarProps | undefined {
+  if (chat.kind === 'topic') return undefined
+  const room = isRoomChat(chat.kind), identity = identitiesById[chat.peer_user_id ?? '']
+  // @@@2470 群没有 peer_user_id：不标 variant='group' 会被判成「缺身份 key 的人」，
+  // 每次渲染刷一条诊断（agent e2e 的 console 守卫会当场失败）。口径同 ChatListPanel。
+  return { name, avatarUrl: room ? chat.avatar : identity?.avatar, seed: room ? chat.id : chat.peer_user_id ?? undefined,
+    isAgent: identity?.type === 'agent', variant: room ? 'group' : 'default' }
 }
 
 interface SendableQuery {
@@ -44,11 +38,10 @@ interface SendableQuery {
   ownerId: string | undefined
   /** Left out: the chat a forward comes from. */
   sourceChatId?: string
-  query: string
   displayName: (chat: ChatItem) => string
   identitiesById: Identities
-  /** Topics under their group (forwarding, dispatch); off where a topic is no place to land (a share's draft). */
-  topics?: boolean
+  /** Private chats never written in too: a search finds them, the list does not show them. */
+  empty?: boolean
   /** The chat list's own exceptions to «an empty private chat is not listed»: the one open, one with a draft. */
   activeChatId?: string | null
   drafts?: Readonly<Record<string, string>>
@@ -56,72 +49,31 @@ interface SendableQuery {
   retiredAssistantId?: string | null
 }
 
-interface Sendable {
-  /** Top-level conversations, pinned first, then the latest first; a topic stands here only when its group is not offered. */
-  chats: ChatItem[]
-  /** Each group's topics offered under it, the latest first. */
-  topicsOf: ReadonlyMap<string, ChatItem[]>
-  /** Every chat by id: names the group of a topic that stands alone. */
-  byId: ReadonlyMap<string, ChatItem>
-}
-
-/**
- * The conversations this account can send into follow isChatListed; searches can also find empty agent DMs.
- * Topics hang under their group. A stale chat row cannot make an archived personal agent sendable.
- */
-export function sendableConversations(chats: readonly ChatItem[], q: SendableQuery): Sendable {
-  const needle = q.query.trim().toLocaleLowerCase()
-  const matches = (chat: ChatItem) => !needle || q.displayName(chat).toLocaleLowerCase().includes(needle)
-  const listed = (chat: ChatItem) => chat.id !== q.sourceChatId && (q.topics !== false || !isTopicRow(chat))
+/** The conversations and topics this account can send into, as the chat list lists them (isChatListed). A stale chat row cannot make an archived personal agent sendable. */
+export function sendableConversations(chats: readonly ChatItem[], q: SendableQuery): PickItem[] {
+  const listed = chats.filter((chat) => chat.id !== q.sourceChatId
     && !(chat.kind === 'dm' && isArchivedOwnedAgent(q.identitiesById[chat.peer_user_id ?? ''], q.ownerId))
     && !(chat.kind === 'dm' && !!q.retiredAssistantId && chat.peer_user_id === q.retiredAssistantId)
-    && (needle ? true : isChatListed(chat, { identitiesById: q.identitiesById, activeChatId: q.activeChatId, hasDraft: Boolean(q.drafts?.[chat.id]?.trim()) }))
-  const byId = new Map(chats.map((chat) => [chat.id, chat]))
-  const offered = (chat: ChatItem) => listed(chat) && matches(chat)
-  const nesting = groupTopicsBySource(chats, offered, compareChatsByActivityDesc, (id) => { const group = byId.get(id); return !!group && listed(group) })
-  const top = chats.filter((chat) => isTopLevelChatRow(chat, nesting, listed, matches))
-    .sort((a, b) => comparePinnedFirst(a, b) || compareChatsByActivityDesc(a, b))
-  return { chats: top, topicsOf: nesting.bySource, byId }
+    && (q.empty || isChatListed(chat, { identitiesById: q.identitiesById, activeChatId: q.activeChatId, hasDraft: Boolean(q.drafts?.[chat.id]?.trim()) })))
+  const byId = new Map(listed.map((chat) => [chat.id, chat]))
+  return conversationItems(listed.map((chat) => [chat.id, chatSummaryOf(chat, q.displayName(chat))]), (id, _chat, name) => avatarFace(chatAvatar(byId.get(id)!, name, q.identitiesById)))
 }
 
 /**
- * The people this account can write to who have no conversation above: friends, and its own agents (the contact list carries no archived one). A
- * pick of one is `person:<id>`; the private chat is found, or opened, when the forward is sent (useResolveTargets).
+ * The people this account can write to: friends, and its own agents (the contact list carries no archived one). Who has a conversation in the
+ * same pick is listed there (`sameAs`). A pick of one is `person:<id>`; the private chat is found, or opened, when the forward is sent (useResolveTargets).
  */
-export function sendablePeople(contacts: readonly ContactUser[], shown: readonly ChatItem[], q: Pick<SendableQuery, 'ownerId' | 'query' | 'retiredAssistantId'> & { source?: ChatItem }): ContactUser[] {
-  const needle = q.query.trim().toLocaleLowerCase()
-  // The source's peer is no one to forward to: their private chat is where the words come from.
-  const inList = new Set([...shown, ...(q.source ? [q.source] : [])].flatMap((chat) => chat.kind === 'dm' && chat.peer_user_id ? [chat.peer_user_id] : []))
-  return contacts.filter((contact) => contact.id !== q.ownerId && contact.id !== q.retiredAssistantId && !contact.removed_at && !isArchivedOwnedAgent(contact, q.ownerId) && !inList.has(contact.id)
-    && (contact.type !== 'agent' || (!!q.ownerId && contact.owner_user_id === q.ownerId))
-    && (!needle || `${contact.alias ?? ''} ${contact.display_name}`.toLocaleLowerCase().includes(needle)))
+export function sendablePeople(contacts: readonly ContactUser[], q: Pick<SendableQuery, 'ownerId' | 'retiredAssistantId'>): PickItem[] {
+  return contacts.filter((contact) => contact.id !== q.ownerId && contact.id !== q.retiredAssistantId && !contact.removed_at && !isArchivedOwnedAgent(contact, q.ownerId)
+    && (contact.type !== 'agent' || (!!q.ownerId && contact.owner_user_id === q.ownerId)))
+    .map((contact) => ({ ...personPickRow({ id: contact.id, name: contact.alias || contact.display_name, avatar: contact.avatar, isAgent: contact.type === 'agent' }, `${PERSON_ROW}${contact.id}`),
+      also: [contact.display_name], sameAs: contact.id }))
 }
 
 export const PERSON_ROW = 'person:'
 
-/**
- * The rows a pick offers. A group shows its latest topics (the chat list's TOPIC_SUBROW_LIMIT, unread ones always) and
- * counts the rest on a 「还有 N 个话题」 row, until `expanded` has it; a search shows every topic it finds. `idOf` is the row
- * id a caller keys its pick by.
- */
-export function sendablePickRows(
-  sendable: Sendable,
-  displayName: (chat: ChatItem) => string,
-  identitiesById: Identities,
-  options: { expanded?: ReadonlySet<string>; searching?: boolean; idOf?: (id: string) => string } = {},
-): ChatPickRow[] {
-  const idOf = options.idOf ?? ((id: string) => id)
-  const row = (chat: ChatItem): ChatPickRow => ({ ...chatPickRow(chat, displayName(chat), identitiesById), id: idOf(chat.id) })
-  return sendable.chats.map((chat) => {
-    const group = isTopicRow(chat) ? sendable.byId.get(chat.source_chat_id ?? '') : undefined
-    const all = sendable.topicsOf.get(chat.id) ?? []
-    const { live, sunk } = splitSunkTopics(all, () => false, undefined, options.searching === true || options.expanded?.has(chat.id) === true)
-    return { ...row(chat), hint: group && displayName(group), topics: live.length ? live.map(row) : undefined, moreTopics: sunk.length || undefined }
-  })
-}
-
 /** A person or agent as a row, wherever one is picked (forwarding, dispatch, a topic invite, sharing an agent, a webhook's targets); `rowId` is the id a caller keys its pick by. */
-export function personPickRow(person: { id: string; name: string; avatar?: string | null; isAgent?: boolean; hint?: string }, rowId = person.id): ChatPickRow {
+export function personPickRow(person: { id: string; name: string; avatar?: string | null; isAgent?: boolean; hint?: string }, rowId = person.id): PickItem {
   const { id, name, hint } = person
-  return { id: rowId, name, hint, avatar: { name, avatarUrl: person.avatar, seed: id, isAgent: person.isAgent === true } }
+  return { id: rowId, name, hint, face: avatarFace({ name, avatarUrl: person.avatar, seed: id, isAgent: person.isAgent === true }) }
 }

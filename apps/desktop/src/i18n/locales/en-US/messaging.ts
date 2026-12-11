@@ -445,7 +445,6 @@ export default {
   },
   "composePick": {
     "title": "Choose where to send",
-    "chats": "Chats",
     "action": "Add to composer"
   },
   "composer": {

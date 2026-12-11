@@ -9,7 +9,7 @@
 //
 // 壳那棵树知道每个对话(聊天列表那一份),会话页不知道:壳写、会话页读,同一个 window 对象 +
 // 一个 window 事件(谁先起来都接得上)。两边都只 import 这一个文件,❌ 各写一份键名。
-import type { ChatMessagePosition } from '@gugu/core/shared/types/chat'
+import type { ChatMessagePosition, ChatStatus } from '@gugu/core/shared/types/chat'
 import { useSyncExternalStore } from 'react'
 import { replaceEqualDeep } from '@tanstack/react-query'
 import { memoizeByReference } from '../memoizeByReference'
@@ -25,6 +25,9 @@ export type ChatSummary = {
   readonly calls: number
   /** 置顶 in the chat list (chat.is_pinned). */
   readonly pinned?: boolean
+  /** Deleted from the list on this device (visibleConversationRows). */
+  readonly hidden?: boolean
+  readonly status?: ChatStatus
   readonly hasMessages: boolean
   readonly name: string | null
   readonly kind: string | null
@@ -49,9 +52,10 @@ const RESTORED_KEY = '__GUGU_CHAT_LIST_RESTORED__'
 
 type Summaries = ReadonlyMap<string, ChatSummary>
 type SummarySource = {
-  peer_user_id?: string | null; first_unread: ChatMessagePosition | null; calls: number; id: string; kind: string; is_pinned?: boolean; name?: string | null; alias?: string | null; public_id?: number | null; last_message_at?: string | null; created_at?: string | null; last_message_preview?: string | null; source_chat_id?: string | null; member_user_ids?: readonly string[] | null; avatar?: string | null; notification_level?: 'all' | 'important' | 'none' | null
+  peer_user_id?: string | null; first_unread: ChatMessagePosition | null; calls: number; id: string; kind: string; status?: ChatStatus; hidden?: boolean; is_pinned?: boolean; name?: string | null; alias?: string | null; public_id?: number | null; last_message_at?: string | null; created_at?: string | null; last_message_preview?: string | null; source_chat_id?: string | null; member_user_ids?: readonly string[] | null; avatar?: string | null; notification_level?: 'all' | 'important' | 'none' | null
 }
-const summaryOf = memoizeByReference((chat: SummarySource, name: string | null | undefined): ChatSummary =>
+/** A chat as this file tells of it, under the name it is shown by. */
+export const chatSummaryOf = memoizeByReference((chat: SummarySource, name: string | null | undefined): ChatSummary =>
   replaceEqualDeep(read()?.get(chat.id), {
     ...(chat.alias ? { alias: chat.alias } : {}),
     ...(typeof chat.public_id === 'number' && Number.isSafeInteger(chat.public_id) && chat.public_id > 0 ? { publicId: chat.public_id } : {}),
@@ -59,6 +63,8 @@ const summaryOf = memoizeByReference((chat: SummarySource, name: string | null |
     firstUnread: chat.first_unread,
     calls: chat.calls,
     pinned: chat.is_pinned === true,
+    ...(chat.hidden ? { hidden: true } : {}),
+    status: chat.status,
     hasMessages: Boolean(chat.last_message_at),
     name: name || null,
     kind: chat.kind,
@@ -73,7 +79,7 @@ const summaryOf = memoizeByReference((chat: SummarySource, name: string | null |
 /** 壳:聊天列表那一份(整份替换;没变不通知)。 */
 export function publishChatSummaries<T extends SummarySource>(chats: readonly T[], nameOf?: (chat: T) => string | null | undefined): void {
   const current = read()
-  const next: Summaries = new Map(chats.map(chat => [chat.id, summaryOf(chat, nameOf?.(chat) ?? chat.name)]))
+  const next: Summaries = new Map(chats.map(chat => [chat.id, chatSummaryOf(chat, nameOf?.(chat) ?? chat.name)]))
   if (current && current.size === next.size && [...next].every(([id, summary]) => current.get(id) === summary)) return
   const namesChanged = !current || current.size !== next.size || [...next].some(([id, summary]) => {
     const was = current.get(id)

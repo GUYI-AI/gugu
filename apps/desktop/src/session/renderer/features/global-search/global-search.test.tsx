@@ -811,7 +811,7 @@ describe('picking a sender or a conversation', () => {
         <GoTo initialText="小林" onDone={() => {}} onCommands={() => {}} />
       </QueryClientProvider>))
       await settle()
-      expect(faceWidth(host.querySelector('[data-testid=go-to-row][data-id="person:u2"]')!)).toBe(candidate)
+      expect(faceWidth(host.querySelector('[data-testid=go-to-row][data-id="u2"]')!)).toBe(candidate)
     } finally {
       publishContactSummaries([])
       replicaClient.removeQueries({ queryKey: ['commandPaletteSearch'] })

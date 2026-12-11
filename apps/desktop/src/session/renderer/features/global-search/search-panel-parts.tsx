@@ -13,7 +13,6 @@ import { sidebarStore } from '@renderer/lib/stores/app-state'
 import { Shortcut } from '@renderer/lib/ui/shortcut'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
 import { remoteHostsStore } from '../remote-hosts/remote-hosts-store'
-import { openConversation, openIdentity, type useNameMatches } from '../command-palette/palette-chats'
 
 /**
  * @@@search-panel — the one panel both finders are: global search (Mod+Shift+F, ⌘F in a chat) and Go to (Mod+K / Mod+O).
@@ -69,30 +68,11 @@ export function ResultRow({ id, testId, face, title, accessory, meta, subtitle, 
   selected: boolean; onSelect: () => void; onOpen: (beside: boolean) => void
 }) {
   return (
-    <button type="button" data-testid={testId} data-id={id} role="option" aria-selected={selected} data-selected={selected || undefined}
+    <button type="button" data-testid={testId} data-id={id} data-pick-row={id} role="option" aria-selected={selected} data-selected={selected || undefined}
       onMouseMove={onSelect} onClick={(event) => onOpen(event.metaKey || event.ctrlKey)} className="gg-list-row gg-row max-sm:min-h-11">
       <ListRowContent leading={face} title={title} accessory={accessory} meta={meta} subtitle={subtitle} />
     </button>
   )
-}
-
-/** What a name row is in either finder: the props of its ResultRow, its section, and the kind of hit it filters as
- *  (search's tabs filter names and hits by one rule, inFacet: an agent with the agents, the rest with the chats). */
-export type NameRow = { id: string; section: 'groups' | 'topics' | 'contacts'; kind: 'message' | 'task'; name: string; face: ReactNode; accessory: ReactNode; open: (beside: boolean) => void }
-
-/** The conversations and people `useNameMatches` found, as rows: one function for both finders, ❌ each its own. */
-export function nameRows(named: ReturnType<typeof useNameMatches>): NameRow[] {
-  return [
-    ...named.chats.map(([id, chat]): NameRow => {
-      const name = chat.alias || chat.name || ''
-      const topic = chat.kind === 'topic'
-      return { id, section: topic ? 'topics' : 'groups', kind: 'message', name, face: <ChatFace chatId={id} name={name} topic={topic} />, accessory: null, open: (beside) => openConversation(id, beside) }
-    }),
-    ...named.people.map((person): NameRow => ({
-      id: person.id, section: 'contacts', kind: person.agent ? 'task' : 'message', name: person.name, face: <PersonFace userId={person.id} name={person.name} />,
-      accessory: <OtherDevice agentId={person.id} />, open: (beside) => openIdentity(person.id, beside),
-    })),
-  ]
 }
 
 /**
@@ -111,7 +91,7 @@ export const OtherDevice = observer(function OtherDevice({ sessionId, agentId }:
  * results arrive in the commit that grows the list from the landing's height, so it jumped the first row under the tabs.
  */
 export function useRevealSelected(list: HTMLElement | null, selected: string | undefined) {
-  useEffect(() => { list?.querySelector('[role=option][aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' }) }, [list, selected])
+  useEffect(() => { list?.querySelector('[role=option][data-selected]')?.scrollIntoView?.({ block: 'nearest' }) }, [list, selected])
 }
 
 /** A conversation's face as its sidebar row draws it: a group's (initials or picture), a topic's mark, a 1:1's peer. */

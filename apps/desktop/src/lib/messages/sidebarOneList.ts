@@ -189,7 +189,7 @@ export function oneListAgentRows(
 
 /** Where my agents live, for every list of conversations (desktop sidebar, phone Messages and session sidebar, web). */
 export function useAgentHomes(
-  chats: readonly ChatItem[],
+  chats: readonly Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'>[],
   pins: readonly Pick<SidebarPinnedAgent, 'agentUserId'>[],
 ): AgentHomes {
   const devices = useDirectoryDevices()
