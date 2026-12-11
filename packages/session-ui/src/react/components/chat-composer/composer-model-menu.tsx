@@ -71,14 +71,15 @@ export function composerModelTriggerLabel(label: string, siblings: readonly stri
 
 /**
  * The one model-search rule, for the phone and desktop model lists alike. Besides the model itself it matches who
- * offers it (provider, group, row tag): owner 11-25 removed the provider groups from the menu and left finding one
- * provider's models to the search ("OpenAI", "智谱", "Gugu").
+ * offers it (provider, group, row tag, compact label): owner 11-25 removed the provider groups from the menu and left
+ * finding one provider's models to the search ("OpenAI", "智谱", "Gugu"). Platform rows carry their localized Gugu
+ * source only in the compact label.
  */
 export function modelMatchesSearch(search: string, model: {
-  id: string; name: string; description?: string; providerLabel?: string; groupLabel?: string; tag?: string;
+  id: string; name: string; shortName?: string; description?: string; providerLabel?: string; groupLabel?: string; tag?: string;
 }): boolean {
   const query = search.trim().toLocaleLowerCase();
-  return !query || [model.id, model.name, model.description, model.providerLabel, model.groupLabel, model.tag]
+  return !query || [model.id, model.name, model.shortName, model.description, model.providerLabel, model.groupLabel, model.tag]
     .some(value => value?.toLocaleLowerCase().includes(query));
 }
 
