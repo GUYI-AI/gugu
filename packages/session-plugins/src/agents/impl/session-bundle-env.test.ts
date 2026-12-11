@@ -160,3 +160,15 @@ it('uses a launch-local settings file for CodeBuddy budget and compaction', () =
   expect(settings.env.CODEBUDDY_CONTEXT_WINDOW).toBe('300000');
   expect(Number(settings.env.CODEBUDDY_AUTOCOMPACT_PCT_OVERRIDE)).toBeCloseTo(50, 3);
 });
+
+it('asks before shell commands in OpenCode’s plan tier, as in edit', () => {
+  for (const surface of ['acp', 'tui'] as const) {
+    const permission = (permissionMode: 'plan' | 'edit') => {
+      const { env } = pluginRegistry.get('opencode')!.behavior.sessionBundle!
+        .materialize({ surface, lifecycle: 'fresh', cwd: CWD }, { ...bundle(), autonomy: { permissionMode } });
+      return JSON.parse(env.OPENCODE_CONFIG_CONTENT!).permission;
+    };
+    expect(permission('plan')).toMatchObject({ bash: 'ask' });
+    expect(permission('plan')).toEqual(permission('edit'));
+  }
+});
