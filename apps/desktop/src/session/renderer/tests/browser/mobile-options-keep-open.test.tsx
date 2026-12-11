@@ -117,8 +117,8 @@ it('localizes the phone model list while preserving the native selection ID', as
     // owner 11-25: no 「默认」 placeholder — the default row is named after the model it runs (and keeps the native ID).
     await expect.element(page.getByRole('radio', { name: /^Sonnet 5\.5/ })).toHaveAttribute('aria-checked', 'true');
     expect([...document.querySelectorAll('[role="radio"]')].map((radio) => radio.textContent ?? '').join(' | ')).not.toMatch(/默认|Default/);
-    await expect.element(page.getByRole('radio', { name: 'New model', exact: true })).toBeVisible();
-    await page.getByRole('radio', { name: 'Haiku 5.5 响应速度快，适合简短问答' }).click();
+    await expect.element(page.getByRole('radio', { name: /^New model\b/ })).toBeVisible();
+    await page.getByRole('radio', { name: /^Haiku 5\.5 响应速度快，适合简短问答/ }).click();
     expect(onPick).toHaveBeenCalledExactlyOnceWith('haiku');
   } finally {
     setLocalePreference('system');
@@ -179,4 +179,21 @@ it('uses the shared model order, one footer divider, and a single text inset', a
   const manage = footer.querySelector('[data-testid="agent-watch-model-manage"]')!
   const firstModel = list.querySelector('.gg-phone-composer-choice-name')!
   expect(Math.abs(textLeft(manage) - textLeft(firstModel))).toBeLessThan(1)
+})
+
+it('shows source tags at the end of phone model rows, but never on a Gugu model', async () => {
+  const own = subscriptionModelOptionId('personal', 'sol')
+  mount(<ModelChoices models={null} state="ready" harnessName="Codex"
+    sessionOptions={{
+      'platform:sol': { name: 'GPT-5.6 Sol', creditRate: '0.50x', tag: 'Do not display' },
+      [own]: { name: 'GPT-5.6 Sol', tag: 'ChatGPT Plus' },
+      relay: { name: 'Relay Model', tag: 'relay' },
+    }}
+    selection={{ harness: 'codex', model: 'platform:sol', permissionMode: null, effort: null }}
+    onPick={() => {}} onLeave={() => {}} />)
+  await expect.element(page.getByRole('radio', { name: /Relay Model/ })).toBeVisible()
+  const tag = (id: string) => q(`[data-option-id="${id}"] [data-slot="composer-model-tag"]`)
+  expect(tag(own)?.textContent).toBe('ChatGPT Plus')
+  expect(tag('relay')?.textContent).toBe('relay')
+  expect(tag('platform:sol')).toBeNull()
 })

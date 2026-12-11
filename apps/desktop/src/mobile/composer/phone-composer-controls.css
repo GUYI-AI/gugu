@@ -31,6 +31,7 @@
 .gg-phone-composer-choice-body { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
 .gg-phone-composer-choice-name { flex: 0 0 auto; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-phone-composer-choice-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--font-caption); }
+.gg-phone-composer-choice-tag { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline: var(--spacing-xs); border: 1px solid var(--border-color); border-radius: 999px; background: var(--muted); color: var(--text-secondary); font-size: var(--font-caption); }
 .gg-phone-composer-choice-rate { color: var(--text-secondary); font-size: var(--font-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .gg-phone-composer-choice:not([data-selected]) .gg-phone-composer-choice-check { visibility: hidden; }
 .gg-phone-composer-summary-value { margin-left: auto; }

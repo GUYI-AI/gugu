@@ -406,9 +406,9 @@ export function ModelChoices({
     { source: 'harness', reason: harnessEmptyText(models) },
     { source: 'gugu', reason: guguEmptyText(models.guguReason) },
   ] : []
-  const choice = (id: string | null, name: string, description?: string, source?: 'harness' | 'gugu', disabled = false, rate?: string) => (
+  const choice = (id: string | null, name: string, description?: string, source?: 'harness' | 'gugu', disabled = false, rate?: string, tag?: string) => (
     <PhoneComposerChoice key={id ?? '__default__'} id={id ?? ''} dimension="model" name={name}
-      description={description} rate={rate} selected={(selection.model !== null && options[selection.model]?.aliasOf || selection.model) === id} disabled={disabled}
+      description={description} rate={rate} tag={source === 'harness' ? tag : undefined} selected={(selection.model !== null && options[selection.model]?.aliasOf || selection.model) === id} disabled={disabled}
       testId="agent-watch-create-choice" source={source} onClick={() => onPick(id)} />
   )
   return (
@@ -423,7 +423,7 @@ export function ModelChoices({
           {t('agentWatch.create.modelFailed')}
         </div>
       ) : null}
-      {filteredRows.map((m) => choice(m.id, m.name, m.disabledReason ?? (m.creditRate ? undefined : m.description), m.source, m.disabled, m.creditRate))}
+      {filteredRows.map((m) => choice(m.id, m.name, m.disabledReason ?? (m.creditRate ? undefined : m.description), m.source, m.disabled, m.creditRate, m.tag))}
       {!query && groups.filter(({ source }) =>
         (!source || !platformOnly || source === 'gugu')
         && (source !== 'harness' || offeredRows.length === 0)
