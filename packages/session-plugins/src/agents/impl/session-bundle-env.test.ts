@@ -172,8 +172,8 @@ it('starts an OpenCode terminal on the recorded tier and names its status plugin
   };
 
   const plan = config('tui', 'plan');
-  expect(plan.config).toMatchObject({ default_agent: 'plan', plugin: ['own-plugin', expect.stringMatching(/gugu-status\.js$/)] });
-  expect(plan.paths).toContain(plan.config.plugin[1]);
+  expect(plan.config).toMatchObject({ default_agent: 'plan', plugin: ['own-plugin', expect.stringMatching(/gugu-status$/)] });
+  expect(plan.paths).toContain(join(plan.config.plugin[1], 'index.js'));
   expect(config('tui', 'full-access').config.permission).toBeDefined();
 
   const chat = config('acp', 'plan').config;

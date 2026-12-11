@@ -924,8 +924,3 @@ export class OpencodeServeSession {
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => { setTimeout(resolve, ms).unref() })
 }
-
-function formatResponseBody(body: unknown): string {
-  if (typeof body === 'string') return body
-  try { return JSON.stringify(body) } catch { return String(body) }
-}

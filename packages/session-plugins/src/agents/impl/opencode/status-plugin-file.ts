@@ -5,8 +5,8 @@ export const OPENCODE_RESUMED_SESSION_ENV = 'GUGU_OPENCODE_RESUMED_SESSION';
  * The OpenCode plugin that reports a terminal session's turns to Gugu, embedded as a string constant.
  *
  * One file for both majors, as Orca does it: 1.x calls `server` and hands it events, 2.x calls `setup` and lets it
- * subscribe. The event names are those of 1.18 and 2.4.3. The config names the file by absolute path, which both
- * import directly: nothing is installed and nothing is written to the workspace.
+ * subscribe. The event names are those of 1.18 and 2.4.3. It is the `index.js` of a directory the config names by
+ * absolute path: nothing is installed and nothing is written to the workspace.
  * The posted bodies are the ones `parseOpencodeHook` reads.
  */
 export const OPENCODE_STATUS_PLUGIN_CONTENT = `\

@@ -1,5 +1,5 @@
 import { contextCompactionSettings } from '@gugu/session-core/models/context-threshold';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { mcpToggleDirective, type McpToggleServer } from '@gugu/session-core/mcp';
 import type {
   HarnessSessionSurface,
@@ -73,6 +73,13 @@ function report(
   };
 }
 
+/** The config names its directory: 2.x skips a plugin path that is a file; both majors load `index.js` from a directory. */
+function statusPluginOf(brand: OpenCodeFamilySessionBrand, surface: HarnessSessionSurface, runHome: string) {
+  return surface === 'tui' && brand.statusPluginContent
+    ? { path: join(runHome, 'plugins', 'gugu-status', 'index.js'), content: brand.statusPluginContent, mode: 0o600 as const }
+    : null;
+}
+
 export function materializeOpenCodeFamilySession(
   brand: OpenCodeFamilySessionBrand,
   ctx: SessionMaterializationContext,
@@ -89,9 +96,7 @@ export function materializeOpenCodeFamilySession(
   const runHome = openCodeFamilyRunHome(spec, bundle);
   const promptValue = (bundle.promptBlocks.platform ?? '') + (bundle.promptBlocks.identity ?? '');
   const instructionsPath = join(runHome, 'instructions', 'gugu-session.md');
-  const statusPlugin = ctx.surface === 'tui' && brand.statusPluginContent
-    ? { path: join(runHome, 'plugins', 'gugu-status.js'), content: brand.statusPluginContent, mode: 0o600 as const }
-    : null;
+  const statusPlugin = statusPluginOf(brand, ctx.surface, runHome);
   const baseConfig = parseOpenCodeFamilyConfig(spec, bundle.env[spec.configEnvKey]);
   const merge = (base: Record<string, unknown>, patch: Record<string, unknown>) =>
     mergeOpenCodeFamilyOwnedConfig(spec, base, patch);
@@ -107,7 +112,7 @@ export function materializeOpenCodeFamilySession(
       //    变成「MCP 令牌缺失」,病根指错了地方(单测抓到过,GATE-FAIL test:unit)。
       mcp: openCodeFamilyMcpConfig(spec, bundle),
       ...(promptValue ? { instructions: [instructionsPath] } : {}),
-      ...(statusPlugin ? { plugin: [statusPlugin.path] } : {}),
+      ...(statusPlugin ? { plugin: [dirname(statusPlugin.path)] } : {}),
     }
   );
   // spec `mcp-session-toggle`:用户在 `/mcp` 里关掉的那几台,写成 `mcp.<名>.enabled = false`。
