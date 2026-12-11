@@ -69,6 +69,14 @@ beforeEach(() => {
 
 describe('resolveAgentExecutable', () => {
   describe('auto resolution', () => {
+    it('uses the same auto Codex source as the inventory, not its stale managed PATH winner', async () => {
+      const local = '/fixture/system/codex';
+      resolveCommandPathMock.mockImplementation(async command => command);
+      const result = await resolveExecutable({ providerId: 'codex', cachedStatePath: '/fixture/managed/codex',
+        installations: [{ realpath: local, isActive: true }] as ResolveExecutableArgs['installations'] });
+      expect(result).toBe(local);
+    });
+
     it('replaces an extensionless cached Windows npm shim during live resolution', async () => {
       const cachedShim = String.raw`C:\Users\tester\AppData\Roaming\npm\codex`;
       const cmdLauncher = String.raw`C:\Users\tester\AppData\Roaming\npm\codex.cmd`;

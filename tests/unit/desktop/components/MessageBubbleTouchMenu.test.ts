@@ -24,7 +24,8 @@ const originalPlatformKind = platform.kind
 const originalNativeSelection = platform.textSelection
 const originalCaretRange = Object.getOwnPropertyDescriptor(document, 'caretRangeFromPoint')
 beforeEach(() => {
-  vi.useFakeTimers()
+  // Mock the hold/tooltip delays, not the interval behind the shared window's native animation frames.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.mocked(notifyCopied).mockClear()
   for (const key of ['gugu.reaction-frequency', 'emoji-mart.frequently', 'emoji-mart.last']) localStorage.removeItem(key)
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
