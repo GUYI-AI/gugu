@@ -221,21 +221,23 @@ const voiceSurfaces = [
   { name: 'group sheet', theme: 'dark', inGroup: true },
 ] as const
 
-it.each(voiceSurfaces)('voice entry on the $name sends the finalized recording as the first prompt', async ({ theme, inGroup }) => {
+// The New agent input is the group chat's: the microphone dictates into the draft, and the draft is sent.
+it.each(voiceSurfaces)('voice entry on the $name dictates the first prompt into the draft', async ({ theme, inGroup }) => {
   const stop = vi.fn()
   fixture.capture.mockResolvedValue({ stop })
   const surface = await mount(theme, inGroup)
   const microphone = surface.querySelector<HTMLButtonElement>('[data-voice-microphone]')
-  const sendButton = surface.querySelector<HTMLButtonElement>('[data-phone-send]')!
   expect(microphone).not.toBeNull()
-  expect(microphone!.querySelector('svg')!.getBoundingClientRect().right).toBeLessThanOrEqual(sendButton.querySelector('svg')!.getBoundingClientRect().left)
   await page.elementLocator(microphone!).click()
   await until('the microphone is capturing inside the creation composer', () => fixture.capture.mock.calls.length === 1)
   // 0.3 s at speech level: quiet alone is never transcribed (`realtime-transcription`).
   fixture.capture.mock.calls[0]![1](new Uint8Array(14400).fill(0x22), .5)
-  await until('the recording row replaces the composer', () => !!surface.querySelector('[data-slot="composer-voice-row"]'))
-  const recording = page.elementLocator(surface.querySelector('[data-slot="composer-voice-row"]')!)
-  await recording.getByRole('button', { name: '发送消息' }).click()
+  const mic = () => surface.querySelector<HTMLButtonElement>('[data-voice-microphone]')!
+  await until('the same microphone is listening', () => mic().hasAttribute('data-listening'))
+  await page.elementLocator(mic()).click()
+  await until('the dictation lands in the draft', () => surface.querySelector('[contenteditable]')?.textContent === voicePrompt)
+  await until('the draft can be sent', () => surface.querySelector<HTMLButtonElement>('[data-phone-send]')?.disabled === false)
+  await page.elementLocator(surface.querySelector<HTMLElement>('[data-phone-send]')!).click()
   await until('the first prompt was submitted and accepted', () => fixture.created.mock.calls.length === 1)
   expect(stop).toHaveBeenCalled()
   expect(fixture.create).toHaveBeenCalledExactlyOnceWith(fixture.device.device_id, expect.objectContaining({ prompt: voicePrompt }))
