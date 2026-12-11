@@ -1,8 +1,8 @@
 export default {
   "firstInstallImport": {
-    "remoteDescription": "从 {{machine}} 导入记忆、规则和工作习惯",
+    "remoteDescription": "从 {{machine}} 导入规则、技能和 MCP 服务器",
     "title": "导入已有数据",
-    "description": "导入你的记忆、规则、工作习惯和模型配置"
+    "description": "导入你的规则、技能、MCP 服务器和模型配置"
   },
   "usagePopover": {
     "readFailed": "无法读取用量，请重试。",
@@ -302,7 +302,6 @@ export default {
     "harnessRecommended": "推荐",
     "harnessTitle": "选择智能体",
     "harnessSub": "可多选。本机够新的直接用，否则咕咕在后台装一份。",
-    "harnessInstalled": "已安装",
     "harnessLocalUsable": "用你本机的 {{version}}",
     "harnessLocalOutdated": "本机 {{version}} 太旧，咕咕会装一份",
     "harnessLocalBroken": "本机的 {{command}} 运行不起来，咕咕会装一份",
@@ -311,9 +310,16 @@ export default {
     "installLocalBroken": "你的 {{command}} 运行不起来，正在另装一份…",
     "installLocalMissing": "本机没有 {{name}}，正在下载…",
     "harnessSelect": "选择 {{name}}",
+    "harnessMore": "更多",
+    "harnessMoreHint": "进入咕咕后选择",
+    "bringTitle": "带上你原来的配置",
+    "bringSub": "勾上的：配置复制一份到咕咕，写着「登录」的直接用原来的登录。不勾的从头开始，要重新登录。",
+    "bringSignIn": "登录",
+    "bringSettings": "设置",
+    "bringSeparator": "、",
+    "bringFailed": "{{name}} 的配置没有带过来，请重试，或先不勾它。",
     "backgroundInstall": "智能体安装",
     "harnessVerifyFailed": "安装后未检测到智能体，请重试。",
-    "harnessReadFailed": "无法读取智能体状态，请重试。",
     "terminalTitle": "终端",
     "terminalSub": "习惯用命令行操作 Claude Code 或 Codex？开启后可以继续在终端里使用。",
     "terminalToggle": "启用终端",

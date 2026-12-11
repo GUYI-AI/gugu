@@ -67,9 +67,12 @@ export function discardable(row: PendingRow): boolean {
   return (row.kind === 'ordinary' || row.message.delivery?.origin === 'manual') && row.turn.kind === 'prompt';
 }
 
-/** It goes now, into the running turn or after stopping it. A `/compact` never does: it waits for that turn to end. */
-export const isInserted = ({ message }: Pick<PendingRow, 'message'>): boolean =>
-  message.delivery?.steerIfBusy === true && CONTEXT_COMMAND.exec(message.text)?.[1] !== 'compact';
+/** It goes ahead of what waits, into the running turn or after stopping it. */
+export const isInserted = ({ message: { delivery } }: Pick<PendingRow, 'message'>): boolean =>
+  delivery?.sentNow === true || (delivery?.steerIfBusy === true && !delivery.waits);
+
+/** A `/compact` never goes into a running turn and never stops one, even sent now: it waits for that turn to end. */
+export const isCompact = ({ message }: Pick<PendingRow, 'message'>): boolean => CONTEXT_COMMAND.exec(message.text)?.[1] === 'compact';
 
 /** What the life reducer reads of a session's rows: their states, and which waiting rows may go in mid-reply. A person's
  * message (queue) and a personal DM wait for the agent unless inserted; other deliveries go in where the harness takes them. */
@@ -79,6 +82,7 @@ export function pendingView(rows: readonly PendingRow[]): PendingView {
     queued: queued.map(row => row.seq),
     dispatching: rows.filter(row => row.state === 'dispatching').map(row => row.seq),
     inserted: queued.filter(isInserted).map(row => row.seq),
+    betweenTurns: queued.filter(isCompact).map(row => row.seq),
     eager: queued.filter(row => !row.message.delivery?.queue && !isHumanDmDelivery(row.message.text)).map(row => row.seq),
     editing: queued.filter(row => row.message.delivery?.queueEdit).map(row => row.seq),
     ownIds: Object.fromEntries(rows.filter(row => (row.state === 'queued' || row.state === 'dispatching') && discardable(row)).map(row => [row.seq, row.message.id])),
@@ -94,7 +98,7 @@ export type QueuedRevision =
 /** The delivery a revision leaves on a row (order changes none). */
 export function revisedDelivery(delivery: SessionMessageDelivery | undefined, revision: Exclude<QueuedRevision, { kind: 'order' }>): SessionMessageDelivery {
   const base: SessionMessageDelivery = delivery ?? { queue: true, origin: 'manual' };
-  if (revision.kind === 'insert') return { ...base, steerIfBusy: true };
+  if (revision.kind === 'insert') return { ...base, sentNow: true };
   if (revision.queueEdit === undefined) return base;
   const { queueEdit: _previous, ...rest } = base;
   return revision.queueEdit ? { ...rest, queueEdit: revision.queueEdit } : rest;

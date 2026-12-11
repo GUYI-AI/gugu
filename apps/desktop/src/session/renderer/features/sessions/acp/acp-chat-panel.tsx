@@ -416,21 +416,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
               : {}),
           };
         case 'runtime_upgrade':
-          // 版本太新(这一版不支持 unsupportedFrom 及以上):说「暂不支持」,正文是该装什么;❌ 不给「去更新」。
-          if (error.unsupportedFrom) {
-            return {
-              code: 'start-failed',
-              label: translate('taskError.runtimeUnsupported', {
-                harnessName: agent?.name ?? providerId ?? '',
-                unsupportedFrom: error.unsupportedFrom,
-                installedVersion: error.installedVersion,
-              }),
-              detail: error.unsupportedHintKey
-                ? translate(declaredMessageKey(error.unsupportedHintKey, 'Version-gate hint')!)
-                : error.message,
-              actions: [retry],
-            };
-          }
           // 版本低于下界:说出要几、现在是几(与终端腿 #6341 同一句),给更新入口;升好了点重试。
           return {
             code: 'start-failed',

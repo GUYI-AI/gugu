@@ -63,9 +63,11 @@ export function describeCapability(
   manifest: ExtensionManifest,
   translate: SessionTranslate,
   /** D-31 Asked on another device: the computer it installs on, named instead of 「这台电脑」. */
-  machine?: string
+  machine?: string,
+  /** Whether the hosts it may reach have a line of their own beside this one (`permissionsNetwork`). */
+  hostsListed = true
 ): string {
-  if (capability === 'agents:tools') return describeAgentTools(manifest, translate, machine);
+  if (capability === 'agents:tools') return describeAgentTools(manifest, translate, machine, hostsListed);
   return translate(CAPABILITY_MESSAGE[capability], { computer: computerNamed(translate, machine) });
 }
 
@@ -82,9 +84,10 @@ function describeCapabilities(
   capabilities: readonly ExtensionCapability[],
   translate: SessionTranslate,
   manifest: ExtensionManifest,
-  machine?: string
+  machine?: string,
+  hostsListed?: boolean
 ): string[] {
-  return capabilities.map((capability) => describeCapability(capability, manifest, translate, machine));
+  return capabilities.map((capability) => describeCapability(capability, manifest, translate, machine, hostsListed));
 }
 
 /**
@@ -92,17 +95,18 @@ function describeCapabilities(
  * program running with the person's rights can reach. #6387's point stands — the person agrees to these programs, never to
  * "some tools" — so each command, exactly as it will run, is in the details beside it (`programDetails`).
  */
-function describeAgentTools(manifest: ExtensionManifest, translate: SessionTranslate, machine?: string): string {
+function describeAgentTools(manifest: ExtensionManifest, translate: SessionTranslate, machine: string | undefined, hostsListed: boolean): string {
   const servers = manifest.contributes.mcpServers ?? [];
   if (servers.length === 0) {
     return machine ? translate('apps.permissionsAgentsSkillsOnlyOn', { machine }) : translate('apps.permissionsAgentsSkillsOnly');
   }
   const skills = manifest.contributes.skills ? translate('apps.permissionsAgentsToolsSkills') : '';
   if (servers.every((server) => isConfinedToolProgram(manifest.apiVersion, server))) {
-    const hosts = manifest.permissions?.network?.length
-      ? translate('apps.permissionsAgentsToolsHosts', { hosts: manifest.permissions.network.join(', ') }) : '';
-    return machine ? translate('apps.permissionsAgentsToolsConfinedOn', { skills, machine, hosts })
-      : translate('apps.permissionsAgentsToolsConfined', { skills, hosts });
+    const hosts = manifest.permissions?.network ?? [];
+    const net = hosts.length === 0 ? translate('apps.permissionsAgentsToolsNoNetwork')
+      : hostsListed ? '' : translate('apps.permissionsAgentsToolsHosts', { hosts: hosts.join(', ') });
+    return machine ? translate('apps.permissionsAgentsToolsConfinedOn', { skills, machine, net })
+      : translate('apps.permissionsAgentsToolsConfined', { skills, net });
   }
   return machine ? translate('apps.permissionsAgentsToolsOn', { skills, machine }) : translate('apps.permissionsAgentsTools', { skills });
 }
@@ -195,7 +199,7 @@ export function consentPrompt(
     revokedPermissions,
     candidate
   );
-  const added = [...describeCapabilities(addedCapabilities, translate, candidate, machine)];
+  const added = [...describeCapabilities(addedCapabilities, translate, candidate, machine, addedHosts.length > 0)];
   if (addedHosts.length > 0) {
     added.push(translate('apps.permissionsNetwork', { hosts: addedHosts.join(', ') }));
   }

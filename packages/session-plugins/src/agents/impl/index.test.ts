@@ -263,6 +263,18 @@ describe('pluginRegistry', () => {
       model: '',
     } as const;
 
+    // OpenCode and MiMo take their terminal tiers from the session config, not from argv.
+    const configRung = (provider: CLIAgentPluginProvider, permissionMode: 'plan' | 'read-only' | 'edit' | 'full-access'): string => {
+      const configKey = provider.metadata.id === 'opencode' ? 'OPENCODE_CONFIG_CONTENT'
+        : provider.metadata.id === 'mimocode' ? 'MIMOCODE_CONFIG_CONTENT' : undefined;
+      if (!configKey) return '';
+      const { env } = provider.behavior.sessionBundle!.materialize({ surface: 'tui', lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD }, {
+        mcpServers: [], env: { GUGU_HOME: NATIVE_CHANNEL_CWD }, model: null, autonomy: { permissionMode }, promptBlocks: {}, packages: [],
+      });
+      const { default_agent: agent, permission } = JSON.parse(env[configKey]!) as Record<string, unknown>;
+      return JSON.stringify({ agent, permission });
+    };
+
     const checked: string[] = [];
     for (const provider of pluginRegistry.getAll()) {
       const modes = provider.capabilities.autoApprove.modes;
@@ -280,9 +292,7 @@ describe('pluginRegistry', () => {
         const entry = modes[rung];
         // 只在聊天面板腿兑现的档(`legs` 不含 tui,如 antigravity 的只读)终端腿不摆,也不该有 argv。
         if (!entry || (entry.legs && !entry.legs.includes('tui'))) continue;
-        // OpenCode 的完全访问走 env,不走旗标。
-        const { args, env } = buildCommand({ ...base, permissionMode: rung });
-        argvByRung.set(rung, JSON.stringify([args, env]));
+        argvByRung.set(rung, buildCommand({ ...base, permissionMode: rung }).args.join(' ') + configRung(provider, rung));
         checked.push(provider.metadata.id + ':' + rung);
       }
 
@@ -299,6 +309,9 @@ describe('pluginRegistry', () => {
     expect(checked).toContain('codex:read-only');
     expect(checked).toContain('opencode:plan');
     expect(checked).toContain('opencode:full-access');
+    expect(checked).toContain('mimocode:plan');
+    expect(checked).toContain('mimocode:edit');
+    expect(checked).toContain('mimocode:full-access');
   });
 
   it('keeps the exact 31-entry registry order', () => {
@@ -426,9 +439,9 @@ describe('pluginRegistry', () => {
     ];
     for (const providerId of addressable24) {
       const provider = pluginRegistry.get(providerId)!;
-      // OpenCode and MiMo Code use the provider-agnostic serve/attach host adapter;
+      // Kilo Code and MiMo Code use the provider-agnostic serve/attach host adapter;
       // droid retains its daemon adapter while the remaining providers stay local-session.
-      const expected = providerId === 'opencode' || providerId === 'mimocode' || providerId === 'kilocode'
+      const expected = providerId === 'mimocode' || providerId === 'kilocode'
         ? { identity: 'addressable', messageTransport: 'router', hostAdapter: 'opencode-serve-attach-v1' }
         : {
             identity: 'addressable',
@@ -482,9 +495,9 @@ describe('pluginRegistry', () => {
     const localSessionTransportProviders = pluginRegistry.getAll()
       .filter((provider) => provider.capabilities.sessionBundle.sessionpage['tui']?.messageTransport === 'local-session')
       .map((provider) => provider.metadata.id);
-    // OpenCode and MiMo Code use serve/attach; the remaining addressable TUI legs stay local-session.
+    // Kilo Code and MiMo Code use serve/attach; the remaining addressable TUI legs stay local-session.
     expect(localSessionTransportProviders.sort()).toEqual(
-      addressable24.filter((id) => id !== 'opencode' && id !== 'mimocode' && id !== 'kilocode').sort(),
+      addressable24.filter((id) => id !== 'mimocode' && id !== 'kilocode').sort(),
     );
 
     expect(sessionAcpNone9.every((providerId) =>
@@ -548,8 +561,7 @@ describe('pluginRegistry', () => {
         messageTransport: 'router',
         injection: { timing: 'next-tool-call', evidence: expect.stringContaining('anomalyco/opencode@a3647eb025c7') },
       },
-      // 终端腿经 serve/attach 升档(owner 升档 + #4521):专用 host adapter,serve 跑推理、attach 只渲染,投递经既有 router。
-      'tui': { identity: 'addressable', messageTransport: 'router', hostAdapter: 'opencode-serve-attach-v1' },
+      'tui': { identity: 'addressable', messageTransport: 'local-session' },
     });
     expect(pluginRegistry.get('gemini')!.capabilities.sessionBundle.sessionpage).toEqual({
       // next-tool-call 铺开第二批(2026-09-01):gemini ACP 腿升档,实测
@@ -1637,10 +1649,10 @@ describe('pluginRegistry', () => {
       'claude',
       'codex',
       'oh-my-pi',
-      'opencode',
       'pi',
     ] as const;
-    const unresolvedForkAdapters = [] as const;
+    // 终端腿:2.x 的命令行没有分叉旗标;聊天腿照 ACP `session/fork` 分叉。
+    const unresolvedForkAdapters = ['opencode'] as const;
     const resumableHarnesses = pluginRegistry
       .getAll()
       .filter((provider) => provider.capabilities.sessions.kind === 'resumable')
@@ -1665,8 +1677,6 @@ describe('pluginRegistry', () => {
       expect(provider.capabilities.sessions.fork, `${id} must remain unresolved`).not.toBe(
         'supported',
       );
-      // #4406 起 opencode 有 tui 腿,fork 仍 unresolved —— 走到 fork 的 buildCommand
-      // 由下面的断言钉住:照样响亮拒绝,❌ 不因有腿而静默放行。
       expect(() =>
         provider.behavior.prompt!.buildCommand({
           cli: id,
@@ -1740,19 +1750,27 @@ describe('pluginRegistry', () => {
     }
   });
 
-  it('marks OpenCode fork as host-owned rather than inventing CLI fork argv', () => {
-    const provider = pluginRegistry.get('opencode')!;
-    expect(provider.capabilities.sessions.fork).toBe('supported');
-    const command = provider.behavior.prompt!.buildCommand({
-      cli: 'opencode',
-      permissionMode: 'edit',
-      cliSessionId: 'new-session',
-      forkFromProviderSessionId: 'ses_source',
-      isResuming: false,
-      model: '',
-    });
-    expect(command.args).not.toContain('--fork');
-    expect(command.forkHandledByHost).toBe(true);
+  it('starts OpenCode directly, with --standalone on 2.x only', () => {
+    const build = (harnessVersion: string | null, resume: boolean) =>
+      pluginRegistry.get('opencode')!.behavior.prompt!.buildCommand({
+        cli: 'opencode',
+        permissionMode: 'edit',
+        cliSessionId: 'new-session',
+        harnessVersion,
+        isResuming: resume,
+        ...(resume ? { providerSessionId: 'ses_old' } : { initialPrompt: 'hello' }),
+        model: 'anthropic/claude-sonnet-5-5',
+      });
+
+    expect(build('1.19.6', false).args).toEqual(['--prompt', 'hello']);
+    expect(build('1.19.6', false).env).toEqual({});
+    // 2.x can send `--prompt` to its own online model before it has applied the session's config.
+    expect(build('2.4.3', false).args).toEqual(['--standalone']);
+    expect(build('2.4.3', false).env).toEqual({ GUGU_OPENCODE_FIRST_PROMPT: 'hello' });
+
+    const resumed = build('2.4.3', true);
+    expect(resumed.args).toEqual(['--standalone', '--session', 'ses_old']);
+    expect(resumed.env).toEqual({ GUGU_OPENCODE_RESUMED_SESSION: 'ses_old' });
   });
 
   it('each entry has hostDependency.updates with valid kind', () => {

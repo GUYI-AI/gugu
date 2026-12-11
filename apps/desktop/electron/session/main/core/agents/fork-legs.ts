@@ -30,9 +30,8 @@ export function recordAcpForkHandshake(providerId: string, fork: boolean): void 
  *
  * · `pty`: no handshake exists on the terminal leg, so only the plugin table can say (`sessions.fork`).
  * · `acp`: a provider-owned fork hook decides when there is one (claude `forkViaNewSessionMeta`,
- *   opencode `resolveForkSource`, antigravity `forkSessionInStorage` — their adapters' own
- *   `session/fork` is not the path Gugu takes). Otherwise the adapter's own `initialize` decides
- *   (codex, oh-my-pi, pi …), so an adapter upgrade that adds `session/fork` shows the entry with no
+ *   antigravity `forkSessionInStorage` — their adapters' own `session/fork` is not the path Gugu
+ *   takes). Otherwise the adapter's own `initialize` decides (codex, opencode, oh-my-pi, pi …), so an adapter upgrade that adds `session/fork` shows the entry with no
  *   product change, and the next connection corrects a stale reading. Never handshaken on this
  *   machine ⇒ not offered.
  */
@@ -40,7 +39,7 @@ export function forkRuntimes(provider: CLIAgentPluginProvider): SessionRuntime[]
   const runtimes: SessionRuntime[] = [];
   if (provider.capabilities.sessions.fork === 'supported') runtimes.push('pty');
   const acp = provider.behavior.acp;
-  const hooked = Boolean(acp?.forkViaNewSessionMeta || acp?.resolveForkSource || acp?.forkSessionInStorage);
+  const hooked = Boolean(acp?.forkViaNewSessionMeta || acp?.forkSessionInStorage);
   if (hooked || acpForkHandshakes.get(provider.metadata.id) === true) runtimes.push('acp');
   return runtimes;
 }

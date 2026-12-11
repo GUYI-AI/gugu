@@ -54,7 +54,7 @@ async function catalogDependencyManager() {
 }
 
 /** 正在跑的安装:一台机器上一个 agent 一条。取消要找的就是它。 */
-const inFlightInstalls = new Map<string, AbortController>();
+const inFlightInstalls = new Map<string, { controller: AbortController; installed?: ReturnType<HostDependencyManager['install']> }>();
 
 function installKey(id: AgentProviderId): string {
   return id;
@@ -193,34 +193,35 @@ export const agentsController = createRPCController({
   ) => {
     const mgr = await getDependencyManager();
     const key = installKey(id);
-    // 同一台机器上同一个 agent 只允许一次安装在跑 —— 第二次点安装接管不了第一次的进度条,
-    // 两条命令还会往同一个落点写。
-    if (inFlightInstalls.has(key)) throw new Error('An installation operation is already running.');
+    // 同一台机器上同一个 agent 只允许一次安装在跑(两条命令会往同一个落点写):第二次要的就是正在跑的那一次 ——
+    // 窗口关掉再打开,接着看它装完。在更新的时候要装,照旧拒绝。
+    const running = inFlightInstalls.get(key);
+    if (running?.installed) return running.installed;
+    if (running) throw new Error('An installation operation is already running.');
     const controller = new AbortController();
     const external = options?.signal instanceof AbortSignal ? options.signal : undefined;
     const forwardAbort = () => controller.abort(external?.reason);
     if (external?.aborted) forwardAbort();
     else external?.addEventListener('abort', forwardAbort, { once: true });
-    inFlightInstalls.set(key, controller);
     markInstallStarted(id);
-    try {
-      return await finishInstall(id as DependencyId, method, registry, await mgr.install(id as DependencyId, method, {
-        registry,
-        signal: controller.signal,
-        onProgress: (report) => reportInstallProgress(id, report),
-      }));
-    } finally {
+    const installed = mgr.install(id as DependencyId, method, {
+      registry,
+      signal: controller.signal,
+      onProgress: (report) => reportInstallProgress(id, report),
+    }).then((result) => finishInstall(id as DependencyId, method, registry, result)).finally(() => {
       external?.removeEventListener('abort', forwardAbort);
       markInstallEnded(id);
-      if (inFlightInstalls.get(key) === controller) inFlightInstalls.delete(key);
-    }
+      inFlightInstalls.delete(key);
+    });
+    inFlightInstalls.set(key, { controller, installed });
+    return installed;
   },
 
   /** 中止正在跑的那次安装。没有在跑就是 false —— ❌ 不假装成功。 */
   cancelInstall: async (id: AgentProviderId) => {
-    const controller = inFlightInstalls.get(installKey(id));
-    if (!controller) return false;
-    controller.abort();
+    const running = inFlightInstalls.get(installKey(id));
+    if (!running) return false;
+    running.controller.abort();
     return true;
   },
 
@@ -233,7 +234,7 @@ export const agentsController = createRPCController({
     const key = installKey(id);
     if (inFlightInstalls.has(key)) throw new Error('An installation operation is already running.');
     const controller = new AbortController();
-    inFlightInstalls.set(key, controller);
+    inFlightInstalls.set(key, { controller });
     try {
       const dependencyId = id as DependencyId;
       const previous = await hostDependencyStore.getSelection('local', dependencyId);
@@ -245,7 +246,7 @@ export const agentsController = createRPCController({
       if (!result.success || !hasManagedCopy(mgr, dependencyId)) return result;
       return await finishInstall(dependencyId, 'mise', registry ?? previous?.registry, result);
     } finally {
-      if (inFlightInstalls.get(key) === controller) inFlightInstalls.delete(key);
+      inFlightInstalls.delete(key);
     }
   },
 

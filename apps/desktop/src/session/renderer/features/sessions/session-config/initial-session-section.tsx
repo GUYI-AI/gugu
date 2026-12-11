@@ -63,7 +63,7 @@ import { IntegrationIcon } from '@renderer/features/integrations/integration-ico
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { resolveVendorLoginGate } from './vendor-login-prompt';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
-import { promptSlashItems } from '@renderer/features/library/prompts/prompt-slash-items';
+import { promptSlashItems, runPromptCommand } from '@renderer/features/library/prompts/prompt-slash-items';
 import { catalogCommandItems, filterSlashCommands } from '@renderer/features/sessions/acp/slash-command-matching';
 import { useSlashCommandReadNotice } from '@renderer/features/sessions/acp/slash-command-read-notice';
 import { AgentIcon } from '@renderer/lib/components/agent-icon';
@@ -105,6 +105,9 @@ import { useAgents } from '@renderer/lib/stores/use-agents';
 import { agentsMetadata, harnessModelCatalog } from '@renderer/lib/stores/agent-replicas';
 import { useTranslation } from 'react-i18next';
 import { openAgentAppDetail } from '@renderer/features/apps/agent-app-detail-navigation';
+import { managedInstallOption } from '@renderer/features/settings/agents-page/agent-source-actions';
+import { installAgents } from '@/components/firstRun/agent-installer';
+import { messageForUser } from '@/lib/userFacingError';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { Field } from '@renderer/lib/ui/field';
 import {
@@ -527,8 +530,6 @@ function initialSessionView(
   dispatchesToChat: boolean,
   remoteGeneralOnly: boolean,
   terminalEnabled: boolean,
-  /** The installed version, when the terminal leg does not support it; else null. */
-  terminalRefusedVersion: string | null,
 ) {
   /**
    * **只有聊天腿的引擎** —— 聊天不是偏好，是这一家唯一的形态，所以锁死在聊天。
@@ -541,8 +542,7 @@ function initialSessionView(
    *    「does not declare a session-TUI host adapter」，会话根本起不来。
    *
    * ⇒ 判据用 `sessionpage['tui']` 而不是 `surfaces`：前者才是「会话页给不给这条腿」，
-   *   而 `resolveSessionTuiHostAdapter` 抛不抛正是看它。opencode 从来就是这个形态，
-   *   本条同时把它那一格补上。
+   *   而 `resolveSessionTuiHostAdapter` 抛不抛正是看它。
    */
   // 压根没声明通用视角的 harness(如 Pi:surfaces 只有 tui)没有第二种展示,控件不出现。
   const sessionViewOffered = agentSupportsAcp(capabilities);
@@ -555,8 +555,7 @@ function initialSessionView(
   const generalWired = agentOffersSessionView(capabilities, 'general');
   const resolvablePreferredSurface =
     sessionViewOffered && !generalOnlyAgent && !generalWired ? 'tui' : preferredSessionpageLeg;
-  // 装着的这一版终端腿不支持(OpenCode 2.x)⇒ 与「从这里起不来」一样落到通用腿;锁另说原因(见下)。
-  const terminalUnstartable = terminalRefusedVersion !== null || terminalLegUnstartableForCreation({
+  const terminalUnstartable = terminalLegUnstartableForCreation({
     sessionpage: capabilities?.sessionpage,
     prompt: capabilities?.prompt,
     dispatchesToChat,
@@ -576,7 +575,6 @@ function initialSessionView(
     sessionViewOffered,
     remoteGeneralOnly,
     generalOnlyAgent,
-    terminalRefusedVersion,
     generalForcedHere,
     generalWired,
   });
@@ -1672,9 +1670,8 @@ export function useInitialSessionState(
   // 「去登录」要跳资源库的智能体抽屉(#6100),所以这条状态 hook 也需要导航。
   const { navigate } = useNavigate();
   const selectedAgent = providerError ? undefined : agents?.find((agent) => agent.id === providerId);
-  const terminalRefusedVersion = selectedAgent?.versionRefusedLegs?.tui ? selectedAgent.version : null;
   const { sessionViewOffered, sessionpageSurface, sessionView, sessionViewLock } = initialSessionView(
-    capabilities, preferredSessionpageLeg, dispatchesToChat, remoteGeneralOnly, terminalEnabled, terminalRefusedVersion,
+    capabilities, preferredSessionpageLeg, dispatchesToChat, remoteGeneralOnly, terminalEnabled,
   );
   const { harnessCatalog, harnessCatalogState, modelOptions, staticModelsCapability, resolvedDefaultModel } =
     useInitialSessionHarnessCatalog(providerId, sessionpageSurface, capabilities, lastStartedConfiguration);
@@ -2362,6 +2359,16 @@ export function InitialSessionField({
     composerSelectedOptionId(state)
   );
   const agentOptions = useInitialSessionAgentOptions(agents, state, remoteCreateForActions, translate);
+  const installingAgents = useInstallingAgents();
+  // Install starts here, under first run's card; the pick is kept, so the agent is the one in use once it is ready. One
+  // Gugu cannot install on this system opens its page, which says how.
+  const installAgent = (id: AgentProviderId) => {
+    if (installingAgents.has(id)) return;
+    const agent = agents?.find((item) => item.id === id);
+    if (!agent || !managedInstallOption(agent.installOptions, undefined)) return openAgentAppDetail(navigate, id);
+    state.setProvider(id);
+    installAgents([id]).catch((error: unknown) => toast({ title: messageForUser(error), variant: 'destructive' }));
+  };
   const defaultIssueContext = useMemo(
     () => (linkedIssue ? buildIssueContextText(linkedIssue) : null),
     [linkedIssue]
@@ -2452,10 +2459,11 @@ export function InitialSessionField({
           mentionProvider={mentionProvider}
           renderMentionIcon={renderMentionIcon}
           queryCommands={querySlashItems}
+          onCommand={runPromptCommand}
           agentOptions={agentOptions}
           agentOptionsLoading={agentOptionsLoading}
           onAgentChange={(id) => state.setProvider(id as AgentProviderId)}
-          onAgentAction={remoteCreateForActions ? undefined : (id) => openAgentAppDetail(navigate, id)}
+          onAgentAction={remoteCreateForActions ? undefined : (id) => installAgent(id as AgentProviderId)}
           {...initialSessionModelControls(state, modelOptions, refreshHarnessModels, modelPreparationNotice, contextThresholds, modelFooter)}
           permissionModeOptions={withAutoReviewHint(permissionModeOptions, state.provider, state.autoReviewCostSource ?? 'unknown')}
           selectedPermissionMode={permissionModeOptions ? state.permissionMode : undefined}

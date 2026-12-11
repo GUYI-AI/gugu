@@ -83,11 +83,6 @@ export const CONTEXT_COMMAND = /^\s*\/(compact|clear)(?!\S)/;
  */
 export const GUGU_CLIENT_COMMAND_MCP = 'gugu-client:mcp';
 
-/** 这条命令是咕咕自己的吗(⇒ 拦下来,❌ 不发给 agent)。 */
-export function isGuguClientCommand(id: string): boolean {
-  return id.startsWith('gugu-client:');
-}
-
 /**
  * `/goal` 的参数 —— 两条腿共用一份解析,❌ 各写一份正则。
  *

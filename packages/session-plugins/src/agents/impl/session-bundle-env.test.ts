@@ -161,6 +161,28 @@ it('uses a launch-local settings file for CodeBuddy budget and compaction', () =
   expect(Number(settings.env.CODEBUDDY_AUTOCOMPACT_PCT_OVERRIDE)).toBeCloseTo(50, 3);
 });
 
+it('starts an OpenCode terminal on the recorded tier and names its status plugin, beside the person’s own plugins', () => {
+  const config = (surface: 'acp' | 'tui', permissionMode: 'plan' | 'full-access') => {
+    const input = bundle();
+    input.env = { ...input.env, OPENCODE_CONFIG_CONTENT: JSON.stringify({ plugin: ['own-plugin'] }) };
+    input.autonomy = { permissionMode };
+    const { env, artifacts } = pluginRegistry.get('opencode')!.behavior.sessionBundle!
+      .materialize({ surface, lifecycle: 'fresh', cwd: CWD }, input);
+    return { config: JSON.parse(env.OPENCODE_CONFIG_CONTENT!), paths: (artifacts ?? []).map((artifact) => artifact.path) };
+  };
+
+  const plan = config('tui', 'plan');
+  expect(plan.config).toMatchObject({ default_agent: 'plan', plugin: ['own-plugin', expect.stringMatching(/gugu-status$/)] });
+  for (const name of ['package.json', 'index.js', 'tui.js']) expect(plan.paths).toContain(join(plan.config.plugin[1], name));
+  expect(config('tui', 'full-access').config.permission).toBeDefined();
+
+  const chat = config('acp', 'plan').config;
+  expect(chat).not.toHaveProperty('default_agent');
+  // The plan agent does not stop a shell command by itself.
+  for (const { permission } of [plan.config, chat]) expect(permission).toMatchObject({ bash: 'ask' });
+  expect(chat.plugin).toEqual(['own-plugin']);
+});
+
 it('asks before shell commands in OpenCode’s plan tier, as in edit', () => {
   for (const surface of ['acp', 'tui'] as const) {
     const permission = (permissionMode: 'plan' | 'edit') => {
