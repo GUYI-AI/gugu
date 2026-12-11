@@ -558,6 +558,7 @@ it.each([
   const u = view(root)
   await page.elementLocator(u.expression()).click()
   await until('in-flow expression footer', () => !!root.querySelector('[data-phone-flow-expression-tabs] [data-expression-footer]'))
+  await Promise.all(u.get('.gg-phone-composer-panel').getAnimations().map(rise => rise.finished))
   const footer = u.get('[data-phone-flow-expression-tabs] [data-expression-footer]')
   const panelBackground = () => getComputedStyle(u.get('[data-testid="chat-composer-phone-panel"]')).backgroundColor
   expect(getComputedStyle(footer).backgroundColor).toBe(panelBackground())
@@ -579,6 +580,7 @@ it.each([
   expect(document.activeElement).toBe(u.editor)
   await page.elementLocator(u.attach()).click()
   await until('in-flow attachment action row', () => !!root.querySelector('.gg-phone-attach-bar'))
+  await Promise.all(u.get('.gg-phone-composer-panel').getAnimations().map(rise => rise.finished))
   const attachBar = u.get('.gg-phone-attach-bar')
   expect(getComputedStyle(attachBar).backgroundColor).toBe(panelBackground())
   expect(attachBar.getBoundingClientRect().width).toBe(width)

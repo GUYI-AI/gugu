@@ -32,7 +32,12 @@
   border-top: 0;
   overflow: clip;
   padding-inline: 0;
+  will-change: transform;
 }
+/* Opened with no keyboard up, the tray rises like one: from the safe area the closed dock already left below the editor. */
+[data-phone-keyboard-slot][data-phone-panel-rises] { animation: gg-phone-panel-rise 250ms cubic-bezier(.4, 0, .2, 1); }
+@keyframes gg-phone-panel-rise { from { block-size: env(safe-area-inset-bottom); } }
+@media (prefers-reduced-motion: reduce) { [data-phone-keyboard-slot][data-phone-panel-rises] { animation: none; } }
 [data-phone-keyboard-slot] > .gg-phone-composer-panel-scroll {
   flex: none;
   box-sizing: border-box;
@@ -54,6 +59,7 @@
   width: 40px;
   height: 32px;
   min-height: 32px;
+  border: 0;
 }
 [data-phone-flow-expression-tabs] .gg-sticker-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));

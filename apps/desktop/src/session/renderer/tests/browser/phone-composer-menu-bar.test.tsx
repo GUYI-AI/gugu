@@ -165,6 +165,9 @@ it.each([
   </ChatBottomDock></LocalizationProvider>)
   await page.getByTestId('chat-composer-attach-menu').click()
   await until('photo grid', () => harness!.container.querySelectorAll('.gg-phone-recent-photo').length === 20)
+  const tray = harness.container.querySelector('.gg-phone-composer-panel')!
+  expect(tray.getAnimations().map(rise => rise.effect!.getTiming().duration), 'with no keyboard up the tray rises over the signed 250ms').toEqual([250])
+  await Promise.all(tray.getAnimations().map(rise => rise.finished))
   const inPanel = (selector: string) => harness!.container.querySelector<HTMLElement>(selector)!
   const box = (selector: string) => inPanel(selector).getBoundingClientRect()
   const grid = inPanel('.gg-phone-recent-grid')
