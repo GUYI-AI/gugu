@@ -229,6 +229,7 @@ export class SessionCell {
   private queuedTurnFence = false;
   /** Cancellation/teardown retires native admissions started before that boundary, even after ready/resume. */
   private nativeAdmissionGeneration = 0;
+  private nativePersonStopGeneration = 0;
   /** Cancellation would also withdraw inputs already admitted by the native adapter. */
   private nativeInputAfterStart = false;
   /** 这一轮被这一家以「正常结束」掩盖的失败(见 `acp.turnFailure`)。 */
@@ -1004,13 +1005,17 @@ export class SessionCell {
   }
 
   /** turnId: only that turn; a cancel that arrives after it ended stops nothing (the next turn is not its target). */
-  async cancel(turnId?: string): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+  async cancel(turnId?: string, personStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
     if (turnId !== undefined && this.transcript.activeTurn?.id !== turnId) return ok({ alreadyEnded: true as const });
     const dispatchResult = this.dispatchFor<AcpCancelTurnError>({ type: 'Cancel' }, [
       'invalid_state',
     ]);
     if (!dispatchResult.success) return dispatchResult;
     this.nativeAdmissionGeneration += 1;
+    if (personStop) {
+      this.nativePersonStopGeneration = this.nativeAdmissionGeneration;
+      this.pendingNativeSteers = [];
+    }
     try {
       await this.agent.cancel({ sessionId: this.acpSessionId });
       return ok(null);
@@ -2111,6 +2116,7 @@ export class SessionCell {
     const attempt = this.planPromptSend(input, opts);
     if (attempt.kind === 'complete') return attempt.result;
     const { prompt, request, requestId, nativeSteer, turnContext, refuse, recordUserMessage, logReceipt } = attempt;
+    const personStopGeneration = this.nativePersonStopGeneration;
     let prepared: NativePromptPreparation | null = null;
     const releasePreparation = () => prepared?.rejected?.().catch(() => {
       this.deps.logger.warn('Resource change reservation release failed', { sessionId: this.sessionId });
@@ -2140,18 +2146,7 @@ export class SessionCell {
       const { promptRequest, sessionContext } = this.buildProviderPrompt(prompt, resolvedAttachments, prepared, turnContext);
       this.projectProviderPrompt(attempt, promptRequest, sessionContext);
       const preparation = { releasePreparation, confirmPreparation };
-      if (nativeSteer) {
-        const admissionGeneration = this.nativeAdmissionGeneration;
-        let outcome: 'injected' | 'promptRequired';
-        try {
-          outcome = await this.requestSteering(promptRequest, { requestId, message: request.submitted });
-        } catch (error) {
-          return await this.rejectNativeSteer(attempt, error, releasePreparation);
-        }
-        this.requests.delete(requestId);
-        if (outcome === 'promptRequired') return await this.retryAfterNativeSteer(prompt, opts);
-        return this.admitNativeSteer(attempt, admissionGeneration, confirmPreparation);
-      }
+      if (nativeSteer) return await this.sendNativeSteer(attempt, promptRequest, personStopGeneration, preparation);
       return this.dispatchProviderPrompt(attempt, promptRequest, preparation);
     } catch (error) {
       this.promptEchoes.settle(request);
@@ -2483,6 +2478,40 @@ export class SessionCell {
     });
   }
 
+  private async sendNativeSteer(
+    attempt: PromptAttempt,
+    input: Parameters<NonNullable<SessionCellDeps['agent']>['prompt']>[0],
+    personStopGeneration: number,
+    { releasePreparation, confirmPreparation }: PromptPreparationCallbacks,
+  ): Promise<PromptResult> {
+    const { requestId, request, prompt, opts } = attempt;
+    const stopped = () => personStopGeneration !== this.nativePersonStopGeneration;
+    const generation = this.nativeAdmissionGeneration;
+    let outcome: 'injected' | 'promptRequired' | 'unknown' | undefined;
+    try {
+      if (!stopped()) outcome = await this.requestSteering(input, { requestId, message: request.submitted });
+    } catch (error) {
+      if (!stopped()) return this.rejectNativeSteer(attempt, error, releasePreparation);
+      outcome = 'unknown';
+    }
+    this.requests.delete(requestId);
+    if (!stopped()) return outcome === 'injected'
+      ? this.admitNativeSteer(attempt, generation, confirmPreparation) : this.retryAfterNativeSteer(prompt, opts);
+    // No replay from an old turn. A lost receipt may already be delivered; promptRequired was not.
+    if (outcome === 'injected' || outcome === 'unknown') {
+      if (opts?.fromQueue) this.dispatch({ type: 'ReleaseQueuedPrompt', id: prompt.id, accepted: true });
+      attempt.logReceipt(outcome === 'injected' ? { state: 'unknown', admission: 'injected' } : { state: 'unknown' });
+      if (outcome === 'injected') {
+        confirmPreparation();
+        attempt.admit();
+        return ok({ queued: false });
+      }
+    }
+    await releasePreparation();
+    if (opts?.noQueue && outcome === 'promptRequired') return acpErr.sessionBusy('The stopped turn did not take the message');
+    return cancelledPromptResult(this.sessionId, requestId);
+  }
+
   private async rejectNativeSteer(
     attempt: PromptAttempt, error: unknown, releasePreparation: PromptPreparationCallbacks['releasePreparation'],
   ): Promise<PromptResult> {
@@ -2516,7 +2545,7 @@ export class SessionCell {
     this.pendingNativeSteers.push({ prompt, toolsAtAdmission: this.runningToolIds() });
     // The adapter has the input before a released human tool creates its next boundary.
     this.deps.callbacks?.onPromptSteered?.();
-    // A stop can race the admission receipt; it must retain that accepted input too.
+    // Close or internal cancellation can race admission and must retain that input, in order.
     if (this.closeRequested || admissionGeneration !== this.nativeAdmissionGeneration) {
       this.returnPendingNativeSteers();
       this.releaseDispatch();

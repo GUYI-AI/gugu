@@ -103,3 +103,9 @@ export function revisedDelivery(delivery: SessionMessageDelivery | undefined, re
   const { queueEdit: _previous, ...rest } = base;
   return revision.queueEdit ? { ...rest, queueEdit: revision.queueEdit } : rest;
 }
+
+/** A stopped insert that took no bytes is a normal waiting row again. */
+export function stoppedDelivery(delivery: SessionMessageDelivery | undefined): SessionMessageDelivery {
+  const { sentNow: _beforeStop, ...rest } = delivery ?? { origin: 'manual' as const };
+  return { ...rest, queue: true, waits: true };
+}
