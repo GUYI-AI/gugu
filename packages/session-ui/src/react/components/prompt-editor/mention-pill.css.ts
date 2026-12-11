@@ -97,9 +97,6 @@ export const pillName = style({
   whiteSpace: 'nowrap',
 });
 
-/** A file's place (` (Lines 3–4)`), right after the name with its own leading space; the name gives way, never it. */
-export const pillPlace = style({ flexShrink: 0, whiteSpace: 'pre' });
-
 export const pillAnnotation = style({ marginInlineStart: '0.375rem', fontSize: tokenVars.textTiny, color: vars.foregroundMuted });
 
 /** A saved prompt in the editor, folded (`SlashCommandPill`, kind `prompt`): its title over its first lines; a click unfolds it. */

@@ -74,7 +74,7 @@ for (const { kind, width, theme } of cases) {
     Object.assign(host.style, { position: 'fixed', insetInline: '0', bottom: '16px', marginInline: 'auto', width: 'min(100%, 810px)',
       minHeight: '100px', background: 'var(--background)', display: 'flex', flexDirection: 'column', justifyContent: 'end' })
     let available = false
-    const resolve: PromptLinkResolver = async () => available ? name : null
+    const resolve: PromptLinkResolver = async () => available ? { name, mark: 'file' } : null
     await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>
       <PromptLinkResolverContext.Provider value={resolve}>
         {kind === 'group' ? <GroupInput /> : <SessionInput theme={theme} />}
@@ -89,8 +89,8 @@ for (const { kind, width, theme } of cases) {
     await userEvent.keyboard('{' + mod + '>}a{/' + mod + '}')
     available = true
     paste(input)
-    await until('named real atom rendered', () => input.querySelector('[data-mention-kind=file]')?.textContent === name)
-    expect(input.querySelectorAll('[data-mention-kind=file]')).toHaveLength(1)
+    await until('named real atom rendered', () => input.querySelector('[data-mention-kind=link][data-link-mark=file]')?.textContent === name)
+    expect(input.querySelectorAll('[data-mention-kind=link][data-link-mark=file]')).toHaveLength(1)
     expect(input.querySelector('a')).toBeNull()
     await page.screenshot({ element: host, animations: 'disabled', path: '__screenshots__/gugu-composer-links/' + kind + '-' + width + '-' + theme + '-named.png' })
   })

@@ -44,6 +44,7 @@ export function buildMentionExtension(
         pending: { default: false },
         annotation: { default: null },
         linkSource: { default: null, rendered: false },
+        linkMark: { default: null, rendered: false },
       };
     },
     addNodeView() {

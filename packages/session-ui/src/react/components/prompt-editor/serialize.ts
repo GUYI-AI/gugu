@@ -16,6 +16,7 @@ import { fallbackToken } from './command-token';
 import type { MentionKind } from '@gugu/session-shared/markdown';
 import type { Node } from '@tiptap/pm/model';
 import { markdownMentionReferences } from '@gugu/session-shared/markdown/dialect';
+import type { DraftLinkName, LinkPillKind } from './link-resolver';
 import type { ContextMentionProvider, MentionItem, MentionRole } from './types';
 
 /** A `mention` node's attrs (`extensions/mention.ts` addAttributes; written by `mentionInsertContent`). */
@@ -30,6 +31,7 @@ export interface MentionAttrs {
   pending: boolean;
   annotation: string | null;
   linkSource: string | null;
+  linkMark: LinkPillKind | null;
 }
 
 /** A `slashCommand` node's attrs (`extensions/slash-command.ts` addAttributes). */
@@ -79,9 +81,9 @@ export function retainDraftLinkNames(current: Node, next: Node): boolean {
   return a.ordinary.length === b.ordinary.length && a.ordinary.every((node, i) => node.eq(b.ordinary[i]!));
 }
 
-/** A file-style mention that sends and copies the exact link source, without sending its resolved display name. */
-export function fileMentionAttrs(href: string, name: string, linkSource: string) {
-  return { id: href, label: href, name, kind: 'file', linkSource };
+/** An inline link that sends and copies the exact link source, without sending its resolved display name. */
+export function linkMentionAttrs(href: string, { name, mark, title }: DraftLinkName, linkSource: string) {
+  return { id: href, label: href, name, kind: 'link', linkMark: mark, title, linkSource };
 }
 
 export function mentionText(attrs: MentionAttrs): string {

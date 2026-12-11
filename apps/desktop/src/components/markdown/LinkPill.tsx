@@ -15,7 +15,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { messagesByIdPrefix } from '../../lib/messageIdPrefix'
 import { followLink } from '../../lib/guguLinks'
 import { DropdownMenu, MenuItem } from '../ui/Menu'
-import { Bot, ListChecks, MessageSquare, Reply, User, Users } from '@/lib/icons'
+import { LinkPillMark } from '@gugu/session-ui/react/components'
 import { deviceSessionsOf, directoryRows, unreadDevices, useDeviceSessions, useDirectoryDevices } from '../../session/renderer/lib/remote-sessions/session-directory'
 import { idPrefixMatches } from '@gugu/core/shared/idPrefix'
 import { RowHoverCardController } from '../ui/rowHoverCardController'
@@ -39,12 +39,12 @@ const linkedMessagePrefix = replica({ name: 'link-pill-message-prefix', scope: '
  * mark only where its words alone do not say what it is — a message's words read like any text, a task title like a
  * name, a group's name like a topic's.
  */
-const MESSAGE_MARK = <Reply size={12} />
-const TOPIC_MARK = <MessageSquare size={12} />
-const GROUP_MARK = <Users size={12} />
-const PERSON_MARK = <User size={12} />
-const AGENT_MARK = <Bot size={12} />
-const SESSION_MARK = <ListChecks size={12} />
+const MESSAGE_MARK = <LinkPillMark kind="message" />
+const TOPIC_MARK = <LinkPillMark kind="topic" />
+const GROUP_MARK = <LinkPillMark kind="group" />
+const PERSON_MARK = <LinkPillMark kind="person" />
+const AGENT_MARK = <LinkPillMark kind="agent" />
+const SESSION_MARK = <LinkPillMark kind="session" />
 
 type DrawProps = {
   href: string

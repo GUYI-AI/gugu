@@ -3,8 +3,8 @@ import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import type { Node } from '@tiptap/pm/model';
 import { linkPillReferences, type LinkPillReference } from '@gugu/session-shared/markdown/dialect';
-import { fileMentionAttrs } from '../serialize';
-import type { PromptLinkResolver } from '../link-resolver';
+import { linkMentionAttrs } from '../serialize';
+import type { DraftLinkName, PromptLinkResolver } from '../link-resolver';
 
 type Range = { from: number; to: number };
 type Pending = Range & { key: object; source: string; reference: LinkPillReference };
@@ -50,7 +50,7 @@ function remap(pending: Pending, tr: Transaction): Pending | null {
   return { ...pending, from, to };
 }
 
-function complete(view: EditorView, key: object, name: string | null, chat?: string) {
+function complete(view: EditorView, key: object, name: DraftLinkName | null, chat?: string) {
   const pending = links.getState(view.state)?.find(item => item.key === key);
   if (!pending) return;
   const tr = view.state.tr.setMeta(links, { done: key } satisfies LinkEdit).setMeta('addToHistory', false);
@@ -58,7 +58,7 @@ function complete(view: EditorView, key: object, name: string | null, chat?: str
   const same = name && scan(view.state.doc, pending, chat).some(item =>
     item.from === pending.from && item.to === pending.to && item.source === pending.source);
   if (name && same) {
-    const attrs = fileMentionAttrs(pending.reference.href, name, pending.source);
+    const attrs = linkMentionAttrs(pending.reference.href, name, pending.source);
     tr.replaceWith(pending.from, pending.to, view.state.schema.nodes.mention!.create(attrs));
   }
   view.dispatch(tr);

@@ -1,9 +1,11 @@
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { ChatComposer, PromptLinkResolverContext, type ContextMentionProvider, type PromptEditorRef, type PromptLinkResolver } from '@gugu/session-ui/react/components'
+import { ChatComposer, PromptLinkResolverContext, type ContextMentionProvider, type PromptEditorRef, type DraftLinkName, type PromptLinkResolver } from '@gugu/session-ui/react/components'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { MentionPill } from '@/components/markdown/MentionPill'
+import { LinkPillMark } from '@gugu/session-ui/react/components'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
@@ -11,6 +13,9 @@ const id = '11111111-2222-4333-8444-555555555555'
 const file = 'gugu-file://' + id + '?stamp=2026-12-10T01%3A22%3A30Z#range=销售!B2:D4'
 const group = 'gugu-chat://' + id
 const message = 'gugu-beta://chat/' + id + '/message/22222222-1111-4333-8444-555555555555'
+const topic = 'gugu-chat://aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+const person = 'gugu-chat://bbbbbbbb-aaaa-4ccc-8ddd-eeeeeeeeeeee'
+const agent = 'gugu-chat://cccccccc-bbbb-4aaa-8ddd-eeeeeeeeeeee'
 const session = 'gugu://session/task-139'
 const unavailable = 'gugu-file://a1111111-2222-4333-8444-555555555555'
 const thrown = 'gugu-file://b1111111-2222-4333-8444-555555555555'
@@ -63,9 +68,10 @@ async function clipboardText(input: HTMLElement): Promise<string> {
   return data.getData('text/plain')
 }
 
-const names: Record<string, string> = { [file]: '验收报告.md', [group]: '研发群', [message]: '听澜：修好了', [session]: '验证手机版' }
-const resolved: PromptLinkResolver = async (ref) => names[ref.href] ?? null
-const pills = (input: HTMLElement) => [...input.querySelectorAll('[data-mention-kind=file]')]
+const names: Record<string, string> = { [file]: '验收报告.md', [group]: '研发群', [message]: '听澜：修好了', [session]: '验证手机版', [topic]: '北极熊', [person]: '白石', [agent]: '小明' }
+const marks: Record<string, DraftLinkName['mark']> = { [file]: 'file', [group]: 'group', [message]: 'message', [session]: 'session', [topic]: 'topic', [person]: 'person', [agent]: 'agent' }
+const resolved: PromptLinkResolver = async (ref) => names[ref.href] ? { name: names[ref.href]!, mark: marks[ref.href]! } : null
+const pills = (input: HTMLElement) => [...input.querySelectorAll('[data-mention-kind=link], [data-mention-kind=file]')]
 
 describe('Gugu links in the real composer editor', () => {
   it.each([390, 900])('paste draws the existing file atom, but copy and submit use the exact URL at %i px', async (width) => {
@@ -73,7 +79,11 @@ describe('Gugu links in the real composer editor', () => {
     const { editor, editable, submitted } = await mount(resolved)
     paste(editable, '先看 ' + file + '。')
     await until('existing mention atom renders', () => pills(editable).length === 1)
-    expect(pills(editable)[0]!.textContent).toBe(names[file])
+    const pill = pills(editable)[0]!
+    expect(pill.textContent).toBe(names[file])
+    expect(pill.getAttribute('data-link-mark')).toBe('file')
+    expect(getComputedStyle(pill)).toMatchObject({ borderRadius: '4px', paddingLeft: '4px', paddingRight: '4px' })
+    expect(getComputedStyle(pill).boxShadow).not.toBe('none')
     expect(editable.querySelector('a')).toBeNull()
     expect(editor.getText()).toBe('先看 ' + file + '。')
     expect(await clipboardText(editable)).toBe('先看 ' + file + '。')
@@ -88,11 +98,50 @@ describe('Gugu links in the real composer editor', () => {
     editor.setText(original)
     await until('all four atom names restored', () => pills(editable).length === 4)
     expect(pills(editable).map(pill => pill.textContent)).toEqual([names[file], names[group], names[message], names[session]])
+    expect(pills(editable).map(pill => pill.getAttribute('data-link-mark'))).toEqual(['file', 'group', 'message', 'session'])
     expect(editable.textContent).toContain('https://example.com/page me@example.com')
     expect(editable.querySelector('a')).toBeNull()
     expect(editor.getText()).toBe(original)
     editor.setText(original)
     expect(pills(editable)).toHaveLength(4)
+  })
+
+  it('uses the same surface and glyphs as a sent link for the chat variants', async () => {
+    const { editable } = await mount(resolved)
+    paste(editable, [topic, person, agent].join(' '))
+    await until('typed chat marks', () => pills(editable).length === 3)
+    expect(pills(editable).map(pill => pill.getAttribute('data-link-mark'))).toEqual(['topic', 'person', 'agent'])
+    const sent = document.createElement('div')
+    sent.className = 'gg-md'
+    host!.append(sent)
+    const sentRoot = createRoot(sent)
+    try {
+      sentRoot.render(<MentionPill href={topic} onClick={() => {}} icon={<LinkPillMark kind="topic" />}>{names[topic]}</MentionPill>)
+      await until('sent surface drawn', () => !!sent.querySelector('.gg-md-mention svg'))
+      const draft = pills(editable)[0]!
+      const bubble = sent.querySelector('.gg-md-mention')!
+      const styles = (pill: Element) => {
+        const { backgroundColor, borderRadius, boxShadow, paddingLeft, paddingRight, textDecorationLine } = getComputedStyle(pill)
+        return { backgroundColor, borderRadius, boxShadow, paddingLeft, paddingRight, textDecorationLine }
+      }
+      expect(styles(draft)).toEqual(styles(bubble))
+      expect(draft.querySelector('.gg-md-mention-icon svg')?.innerHTML).toBe(bubble.querySelector('svg')?.innerHTML)
+    } finally {
+      sentRoot.unmount()
+      sent.remove()
+    }
+  })
+
+  it('trims a long pill to the text column on a 390 px viewport', async () => {
+    await page.viewport(390, 680)
+    const { editable } = await mount(async () => ({ name: 'Long-file-name-'.repeat(60), mark: 'file' }))
+    paste(editable, file)
+    await until('long link chip', () => pills(editable).length === 1)
+    const pill = pills(editable)[0]!
+    const label = pill.querySelector<HTMLElement>('.gg-md-mention-label')!
+    expect(pill.getBoundingClientRect().right).toBeLessThanOrEqual(editable.getBoundingClientRect().right)
+    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth)
+    expect(getComputedStyle(label).textOverflow).toBe('ellipsis')
   })
 
   it('does not freeze ordinary mention metadata when a draft also has a named link', async () => {
@@ -111,41 +160,42 @@ describe('Gugu links in the real composer editor', () => {
     expect(editor.getText()).toBe(original)
   })
 
-  it('keeps forbidden, deleted and failed lookups as original editable text', async () => {
-    const resolve = vi.fn<PromptLinkResolver>(async (ref) => {
-      if (ref.href === thrown) throw new Error('fixture request failed')
-      return null
-    })
+  it('shows a denied file as a neutral chip without sending or copying the replacement label', async () => {
+    const title = 'Unavailable: removed, or you cannot see it'
+    const resolve = vi.fn<PromptLinkResolver>(async (ref) => ref.href === unavailable
+      ? { name: 'File unavailable', mark: null, title } : null)
     const { editor, editable } = await mount(resolve)
     const original = unavailable + ' ' + thrown
     paste(editable, original)
-    await until('both references were asked', () => resolve.mock.calls.length === 2)
-    expect(pills(editable)).toHaveLength(0)
-    expect(editable.textContent).toBe(original)
+    await until('both references were asked; only the settled one is drawn', () => resolve.mock.calls.length === 2 && pills(editable).length === 1)
+    expect(editable.textContent).toBe('File unavailable ' + thrown)
+    expect(pills(editable)[0]).toMatchObject({ title })
+    expect(pills(editable)[0]!.getAttribute('data-unavailable')).toBe('true')
     expect(editor.getText()).toBe(original)
+    expect(await clipboardText(editable)).toBe(original)
   })
 
   it('does not replace a URL after the user manually changes its text while the request is pending', async () => {
-    const name = Promise.withResolvers<string>()
+    const name = Promise.withResolvers<DraftLinkName>()
     const resolve = vi.fn<PromptLinkResolver>(() => name.promise)
     const { editor, editable } = await mount(resolve)
     paste(editable, file)
     await until('reader is in flight', () => resolve.mock.calls.length === 1)
     await userEvent.keyboard('{Backspace}')
-    name.resolve(names[file]!)
+    name.resolve({ name: names[file]!, mark: 'file' })
     await new Promise<void>(done => requestAnimationFrame(() => done()))
     expect(editor.getText()).toBe(file.slice(0, -1))
     expect(pills(editable)).toHaveLength(0)
   })
 
   it('keeps a URL that the author extends while the old name is still in flight', async () => {
-    const name = Promise.withResolvers<string>()
+    const name = Promise.withResolvers<DraftLinkName>()
     const resolve = vi.fn<PromptLinkResolver>(() => name.promise)
     const { editor, editable } = await mount(resolve)
     paste(editable, file)
     await until('reader is in flight', () => resolve.mock.calls.length === 1)
     await userEvent.keyboard('5')
-    name.resolve(names[file]!)
+    name.resolve({ name: names[file]!, mark: 'file' })
     await new Promise<void>(done => requestAnimationFrame(() => done()))
     expect(editor.getText()).toBe(file + '5')
     expect(pills(editable)).toHaveLength(0)

@@ -6,13 +6,12 @@
  * 行高 32 / 28 / 24,h3 与正文同号靠字重),行内代码与提及 0.875em(16 正文下 = 14),代码块等宽 13。
  *
  * Unlayered on purpose: an unlayered declaration beats every layer (the host's reset and Tailwind utilities)
- * regardless of specificity. Every selector is scoped under `.gg-md`, so nothing reaches outside a markdown
- * body; a page opened large enters the browser’s top layer (`.gg-md-page-*`).
+ * regardless of specificity. Selectors stay within `.gg-md` except the shared reference styling in the prompt editor; a page opened large enters the browser’s top layer (`.gg-md-page-*`).
  *
  * Text uses the host's muted colours: older Android WebViews resolve color-mix(currentColor, transparent)
  * to transparent when it supplies color itself. Rules and fills can still mix currentColor safely. */
 
-.gg-md {
+:is(.gg-md, .prompt-editor-content) {
   --md-muted: var(--foreground-muted, var(--muted-fg, var(--em-foreground-muted, currentColor)));
   --md-faint: var(--foreground-passive, var(--faint-fg, var(--em-foreground-passive, currentColor)));
   --md-rule: color-mix(in oklab, currentColor 16%, transparent);
@@ -20,6 +19,9 @@
   --md-fill: color-mix(in oklab, currentColor 5%, transparent);
   --md-fill-strong: color-mix(in oklab, currentColor 9%, transparent);
   --md-link: var(--text-link);
+}
+
+.gg-md {
   min-width: 0;
   max-width: 100%;
   color: inherit;
@@ -354,7 +356,7 @@
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-.gg-md .gg-md-mention {
+:is(.gg-md, .prompt-editor-content) .gg-md-mention {
   display: inline-flex;
   max-width: 100%;
   align-items: center;
@@ -366,16 +368,19 @@
   color: var(--chat-mention-chip-fg, inherit);
   font-size: 0.875em; /* 16 正文下 = 14,与 chat 配置的 mention 角色同号(#7333) */
   line-height: 1.3;
+  text-decoration: none;
   cursor: pointer;
 }
+.prompt-editor-content .gg-md-mention { cursor: default; font-weight: inherit; }
+.prompt-editor-content .mention-pill-wrapper { max-width: 100%; }
 /* One line, cut at the end: a long file name or a cited place never wraps the pill across the bubble. The name gives way;
    the place after it (` (Lines 3–4)`) stays whole, up to 60% of the pill, so the name always keeps the rest. No gap
    between them: the place's own leading space parts them, right after the name's ellipsis (an ellipsis leaves slack of
    up to a glyph inside the name's box, which a gap would add to). */
 /* The label supplies the inline flex baseline even when a file icon comes first. */
-.gg-md .gg-md-mention-label, .gg-md .gg-md-mention-place { align-self: baseline; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-.gg-md .gg-md-mention-place { flex-shrink: 0; max-width: 60%; }
-.gg-md .gg-md-mention-icon {
+:is(.gg-md, .prompt-editor-content) .gg-md-mention-label, :is(.gg-md, .prompt-editor-content) .gg-md-mention-place { align-self: baseline; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+:is(.gg-md, .prompt-editor-content) .gg-md-mention-place { flex-shrink: 0; max-width: 60%; }
+:is(.gg-md, .prompt-editor-content) .gg-md-mention-icon {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
@@ -385,7 +390,7 @@
   margin-right: 4px;
   overflow: hidden;
 }
-.gg-md .gg-md-mention-icon > img { width: 100%; height: 100%; object-fit: contain; }
+:is(.gg-md, .prompt-editor-content) .gg-md-mention-icon > img { width: 100%; height: 100%; object-fit: contain; }
 /* 图片在转录里不加载、画成一枚 chip(高度要在绘制前定、渲染时什么都不取,见 to-html 的 imageChip):
    与提及同一副样子,前面一枚图片字形(Solar gallery-linear),点开是原图地址 —— ❌ 画成一条裸链接,看着像坏图。 */
 .gg-md a.gg-md-image {
@@ -413,7 +418,7 @@
 /* A chat bubble's reference to a group file, topic or message (the `@` file pill and LinkPill): drawn in the line of text
    the way Zulip draws a mention — body-sized text in the body colour on a tight link-tinted fill, deeper on hover — not as
    a boxed chip. A long label is cut with an ellipsis rather than pushing the bubble wider (a phone's width). */
-.gg-md a.gg-file-pill {
+.gg-md a.gg-file-pill:not([data-mention-kind='link']) {
   display: inline-flex;
   box-sizing: border-box;
   max-width: 100%;
@@ -429,16 +434,16 @@
   white-space: nowrap;
   text-decoration: none;
 }
-.gg-md a.gg-file-pill:hover { background: color-mix(in srgb, var(--md-link) 30%, transparent); }
-[data-theme='dark'] .gg-md a.gg-file-pill { background: color-mix(in srgb, var(--md-link) 25%, transparent); }
-[data-theme='dark'] .gg-md a.gg-file-pill:hover { background: color-mix(in srgb, var(--md-link) 45%, transparent); }
-.gg-md a.gg-file-pill .gg-md-mention-icon { display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.2em; vertical-align: -0.08em; }
-.gg-md a.gg-file-pill .gg-md-mention-icon svg { width: 100%; height: 100%; }
+.gg-md a.gg-file-pill:not([data-mention-kind='link']):hover { background: color-mix(in srgb, var(--md-link) 30%, transparent); }
+[data-theme='dark'] .gg-md a.gg-file-pill:not([data-mention-kind='link']) { background: color-mix(in srgb, var(--md-link) 25%, transparent); }
+[data-theme='dark'] .gg-md a.gg-file-pill:not([data-mention-kind='link']):hover { background: color-mix(in srgb, var(--md-link) 45%, transparent); }
+.gg-md a.gg-file-pill:not([data-mention-kind='link']) .gg-md-mention-icon { display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.2em; vertical-align: -0.08em; }
+.gg-md a.gg-file-pill:not([data-mention-kind='link']) .gg-md-mention-icon svg { width: 100%; height: 100%; }
 /* A reference the reader cannot open (LinkPill): the link tint goes, leaving muted text on the neutral fill; the reason
    is its title. */
-.gg-md a.gg-file-pill[data-unavailable='true'],
-.gg-md a.gg-file-pill[data-unavailable='true']:hover,
-.gg-md .gg-md-mention[data-mention-kind='file'][data-unavailable='true'] { background: var(--md-fill-strong); color: var(--text-secondary, var(--md-muted)); }
+.gg-md a.gg-file-pill:not([data-mention-kind='link'])[data-unavailable='true'],
+.gg-md a.gg-file-pill:not([data-mention-kind='link'])[data-unavailable='true']:hover,
+:is(.gg-md, .prompt-editor-content) .gg-md-mention[data-unavailable='true'] { background: var(--md-fill-strong); color: var(--text-secondary, var(--md-muted)); }
 /* Code coloured by `paintHighlight` (the transcript's runs, App pages through gugu.markdown()): every token carries the
    dual-theme vars. A host page says dark with `data-theme`, an App page with `data-gugu-theme`. */
 .gg-md pre code span[style*='--shiki-light'] { color: var(--shiki-light); }
