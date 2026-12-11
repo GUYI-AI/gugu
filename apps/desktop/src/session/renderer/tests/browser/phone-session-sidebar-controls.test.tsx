@@ -309,7 +309,7 @@ it.each(['empty', 'legacy', 'offline'] as const)('%s host only shows no-match wi
    expect(actions.scanSkills).not.toHaveBeenCalled()
  } else if (state === 'legacy') {
    await until('legacy host reads its fallback', () => actions.scanSkills.mock.calls.length === 1)
-   expect(menu()).toBeNull()
+   await until('the menu is closed', () => menu() === null)
  } else {
    expect(actions.commandRead).not.toHaveBeenCalled()
    expect(actions.scanSkills).not.toHaveBeenCalled()
