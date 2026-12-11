@@ -27,7 +27,9 @@ import {
   Buildings,
   HelpCircle,
   HelpCircleFilled,
+  MessageSquare,
 } from '@/lib/icons'
+import { UI_EVENTS } from '@/lib/uiEvents'
 import { useTranslation } from 'react-i18next'
 import '../../i18n/registerProductTourCatalog'
 import { platformModels } from '../../lib/agentModelReplicas'
@@ -233,6 +235,11 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
                 {group.items.map(({ key, labelKey, il, ib }) => {
                   // mobile 是单栏入口列表,无「当前选中」概念(那是桌面双栏的态);detail 全屏盖住后高亮也无人看见
                   const isActive = !mobile && activeSection === key
+                  const feedback = mobile && key === 'help'
+                  const choose = () => {
+                    if (feedback) window.dispatchEvent(new Event(UI_EVENTS.sessionpageOpenFeedback))
+                    else onSelect(key)
+                  }
                   return (
                     <ListRow
                       key={key}
@@ -243,22 +250,22 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
                       role="button"
                       tabIndex={0}
                       aria-current={isActive ? 'page' : undefined}
-                      leading={(isActive ? ib : il) ?? <span className="gg-settings-nav-spacer" aria-hidden="true" />}
-                      title={t(labelKey)}
+                      leading={(feedback ? <MessageSquare size={15} /> : isActive ? ib : il) ?? <span className="gg-settings-nav-spacer" aria-hidden="true" />}
+                      title={t(feedback ? 'shell.feedback' : labelKey)}
                       selected={isActive}
                       // #7333 桌面左栏是导航:胶囊行。手机「我的」是整屏入口列表,不是导航胶囊。
                       variant={mobile ? undefined : 'nav'}
                       mobile={mobile}
                       // 手机上这是一张整屏换页的入口列表:每行末尾一枚 ›,说明「点进去是另一页」。
                       // 没有它,六行字看着像一段说明文字,而不是能按的东西。桌面是左右两栏,点了右边就换,不需要。
-                      meta={mobile ? <ChevronRight size={16} aria-hidden="true" className="text-[var(--faint-fg)]" /> : undefined}
-                      onClick={() => onSelect(key)}
+                      meta={mobile && !feedback ? <ChevronRight size={16} aria-hidden="true" className="text-[var(--faint-fg)]" /> : undefined}
+                      onClick={choose}
                       onPointerEnter={() => warmSettingsSection(key)}
                       onKeyDown={(event) => {
                         if (event.target !== event.currentTarget || event.defaultPrevented) return
                         if (event.key === 'Enter' || event.key === ' ') {
                           event.preventDefault()
-                          onSelect(key)
+                          choose()
                         }
                       }}
                     />

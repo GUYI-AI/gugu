@@ -262,11 +262,10 @@ it.each([{ signed: true, surface: 'ordinary phone group' }, { signed: false, sur
   await expect.element(expressions()).toBeVisible()
   await expect.element(attachments()).not.toBeInTheDocument()
   expect(sharedPanel(root)).toBe(panel)
-  // The signed group shares the keyboard slot; the embedded composer retains dev's content-height behavior.
+  // The signed group's expressions take the keyboard slot; without photos its attachments are only the action row.
   expect(panel.hasAttribute('data-phone-keyboard-slot')).toBe(signed)
   const taller = panel.getBoundingClientRect().height - attachmentsBounds.height
-  if (signed) expect(taller).toBe(0)
-  else expect(taller).toBeGreaterThan(0)
+  expect(taller).toBeGreaterThan(0)
   expect(composerTop()).toBeCloseTo(open.top - taller, 0)
   expect(transcriptHeight()).toBeCloseTo(open.height - taller, 0)
   expect(document.querySelector('.gg-sheet-backdrop[data-sheet-mobile="true"]')).toBeNull()
@@ -336,7 +335,7 @@ it.each(['attachments', 'expressions'] as const)('dismisses %s with Escape throu
   expect(document.activeElement?.matches('[contenteditable]')).toBe(false)
 })
 
-function expectEdgeToEdgePanel(root: HTMLElement, panel: HTMLElement, signed: boolean) {
+function expectEdgeToEdgePanel(root: HTMLElement, panel: HTMLElement, signed: boolean, attachment: boolean) {
   const viewport = root.getBoundingClientRect(), bounds = panel.getBoundingClientRect()
   expect.soft(viewport.width).toBe(390)
   expect.soft(bounds.left).toBeCloseTo(viewport.left, 2)
@@ -344,13 +343,23 @@ function expectEdgeToEdgePanel(root: HTMLElement, panel: HTMLElement, signed: bo
   expect.soft(bounds.bottom).toBeCloseTo(viewport.bottom, 2)
   if (signed) {
     expect.soft(panel.hasAttribute('data-phone-keyboard-slot')).toBe(true)
-    expect.soft(bounds.height).toBe(296)
+    expect.soft(bounds.height).toBe(attachment ? 41 : 296)
     expect.soft(panel.firstElementChild?.getBoundingClientRect().width).toBe(390)
   } else {
-    // Embedded panels keep the original content height cap and inset.
-    expect.soft(bounds.height).toBeCloseTo(panel.firstElementChild!.firstElementChild!.getBoundingClientRect().height + 1, 1)
-    expect.soft(bounds.height).toBeLessThanOrEqual(viewport.height * 0.44)
-    expect.soft(panel.firstElementChild?.getBoundingClientRect().width).toBe(366)
+    // Embedded panels are content-sized up to their original keyboard cap. The larger emoji catalog scrolls there.
+    const scrollport = panel.firstElementChild as HTMLElement
+    const natural = scrollport.firstElementChild!.getBoundingClientRect().height + 1
+    const cap = Math.min(viewport.height * 0.44, 21 * parseFloat(getComputedStyle(document.documentElement).fontSize))
+    expect.soft(bounds.height).toBeCloseTo(Math.min(natural, cap), 1)
+    expect.soft(scrollport.getBoundingClientRect().width).toBe(366)
+    if (!attachment) {
+      expect.soft(scrollport.scrollHeight).toBeGreaterThan(scrollport.clientHeight)
+      const last = [...scrollport.querySelectorAll<HTMLElement>('[role="toolbar"] button')].at(-1)!
+      scrollport.scrollTop = scrollport.scrollHeight
+      expect.soft(scrollport.scrollTop).toBeGreaterThan(0)
+      expect.soft(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(scrollport.getBoundingClientRect().bottom + 1)
+      expect.soft(last.getBoundingClientRect().top).toBeGreaterThanOrEqual(scrollport.getBoundingClientRect().top - 1)
+    }
   }
 }
 
@@ -365,7 +374,7 @@ it.each([
     await tapCenter(trigger)
     await expect.element(attachment ? attachments() : expressions()).toBeVisible()
     await traySettled(root)
-    expectEdgeToEdgePanel(root, sharedPanel(root)!, signed)
+    expectEdgeToEdgePanel(root, sharedPanel(root)!, signed, attachment)
     expect(trigger.hasAttribute('data-phone-keyboard')).toBe(true)
     expect([trigger.offsetWidth, trigger.offsetHeight]).toEqual(signed ? [36, 40] : [attachment ? 44 : 40, 44])
     await page.elementLocator(trigger).hover()

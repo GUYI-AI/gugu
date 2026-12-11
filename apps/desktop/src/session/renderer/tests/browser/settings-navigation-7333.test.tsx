@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
+import { UI_EVENTS } from '@/lib/uiEvents';
 import { SettingsNav } from '@/components/settings/SettingsNav';
 import { TourBubble } from '@/components/productTour/TourBubble';
 import { ProductTour } from '@/components/productTour/ProductTour';
@@ -80,7 +81,7 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
     await renderWithAppProviders(harness, <SettingsPanel mobile inline />, { auth: user, contacts: {} });
     const list = () => harness.container.querySelector<HTMLElement>('.gg-settings-nav-scroll')!;
-    const help = () => harness.container.querySelector<HTMLElement>('[data-testid="settings-nav-help"]')!;
+    const help = () => harness.container.querySelector<HTMLElement>('[data-testid="settings-nav-about"]')!;
     help().scrollIntoView({ block: 'center' });
     const before = list().scrollTop;
     expect(before).toBeGreaterThan(0);
@@ -342,4 +343,27 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     verify();
     expect(document.querySelectorAll('[data-settings-modal-card]')).toHaveLength(1);
   });
+});
+
+it('opens feedback directly from mobile without changing desktop Help & tour', async () => {
+  const select = vi.fn();
+  const feedback = vi.fn();
+  window.addEventListener(UI_EVENTS.sessionpageOpenFeedback, feedback);
+  try {
+    const draw = async (mobile: boolean) => {
+      await renderWithAppProviders(harness, <SettingsNav user={user} sections={desktopSections} activeSection="general" onSelect={select} mobile={mobile} />, { auth: user });
+    };
+    await draw(true);
+    const row = page.getByTestId('settings-nav-help');
+    await expect.element(row).toHaveTextContent('问题反馈');
+    await row.click();
+    expect(feedback).toHaveBeenCalledTimes(1);
+    expect(select).not.toHaveBeenCalled();
+    await draw(false);
+    await row.click();
+    expect(select).toHaveBeenCalledWith('help');
+    expect(feedback).toHaveBeenCalledTimes(1);
+  } finally {
+    window.removeEventListener(UI_EVENTS.sessionpageOpenFeedback, feedback);
+  }
 });

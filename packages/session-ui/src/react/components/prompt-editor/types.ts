@@ -176,6 +176,8 @@ export interface InlineImageItem {
 }
 
 export interface PromptEditorProps {
+  /** Chat in which the sent message would resolve a short message reference. */
+  messageChat?: string;
   inputTestId?: string;
   inputRef?: (element: HTMLElement | null) => void;
   enterBehavior?: 'submit' | 'newline';

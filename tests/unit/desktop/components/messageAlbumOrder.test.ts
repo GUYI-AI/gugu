@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { attachmentEnvelope } from '@gugu/core/shared/ui/attachmentModels'
 import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
 import { collapseSendGroups } from '@/components/chat/messageAlbum'
 import { message } from '../../../support/testHarness'
@@ -57,4 +58,12 @@ describe('a send of several files keeps one order while its rows confirm', () =>
   it('orders a send read from the server (another device, a reload) by its seq', () => {
     expect(album(mergeMessagesById([earlier], [2, 0, 1].map(confirmed), 'c'))).toEqual(whole)
   })
+})
+
+it('draws a marked forward and its ordinary files separately, preserving their server order', () => {
+  const rows = [0, 1, 2].map(confirmed)
+  rows[1] = { ...rows[1]!, is_sticker: true, file_item_id: 'group-file', content: attachmentEnvelope('pigeon.webp', 100, 'image/webp') }
+  const result = collapseSendGroups(rows.map(message => ({ type: 'message', message })))
+  expect(result.rows.map(row => row.message.id)).toEqual(ids)
+  expect(result.albums.size).toBe(0)
 })

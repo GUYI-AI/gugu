@@ -1,5 +1,5 @@
 import { modelMatchesSearch, type ComposerModelOption } from '@gugu/session-ui/react/components'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   guguCatalogReasonKind,
@@ -26,7 +26,7 @@ import { allGuguHidden } from '../../../shared/create-model-default'
 import { PhoneComposerChoice } from '../../mobile/composer/PhoneComposerChoice'
 import { ModelMenuFooter } from './ModelMenuFooter'
 import { phoneModelDescription, phoneModelName } from './phone-model-copy'
-import { composerModelSelection, composerTierLabel } from '@renderer/features/sessions/session-config/use-composer-model-options'
+import { composerModelSelection } from '@renderer/features/sessions/session-config/use-composer-model-options'
 import { guguReasonText } from '@renderer/features/sessions/gugu-reason'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { autoReviewReason } from '@renderer/features/sessions/acp/auto-review-permission-hint'
@@ -374,6 +374,10 @@ export function ModelChoices({
   const { t: controls } = useTranslation('mobileCreateControls')
   const [search, setSearch] = useState('')
   const query = search.trim()
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!query) list.current?.querySelector('[aria-checked="true"]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [query, selection.model, state, models, sessionOptions])
   const ownModelCopy = (id: string, name: string, description?: string) => ({
     name: phoneModelName(id, name, controls),
     description: phoneModelDescription(id, name, description, controls),
@@ -398,18 +402,18 @@ export function ModelChoices({
     const kind = guguCatalogReasonKind(raw)
     return kind ? guguReasonText(kind, translateSessionMessage) : null
   }
-  const groups: Array<{ source?: 'harness' | 'gugu'; reason: string | null }> = sessionOptions ? [{ reason: null }] : [
-    { source: 'harness', reason: models ? harnessEmptyText(models) : null },
-    { source: 'gugu', reason: guguEmptyText(models?.guguReason) },
-  ]
-  const choice = (id: string | null, name: string, description?: string, source?: 'harness' | 'gugu', disabled = false) => (
+  const groups: Array<{ source?: 'harness' | 'gugu'; reason: string | null }> = sessionOptions ? [{ reason: null }] : models ? [
+    { source: 'harness', reason: harnessEmptyText(models) },
+    { source: 'gugu', reason: guguEmptyText(models.guguReason) },
+  ] : []
+  const choice = (id: string | null, name: string, description?: string, source?: 'harness' | 'gugu', disabled = false, rate?: string, tag?: string) => (
     <PhoneComposerChoice key={id ?? '__default__'} id={id ?? ''} dimension="model" name={name}
-      description={description} selected={(selection.model !== null && options[selection.model]?.aliasOf || selection.model) === id} disabled={disabled}
+      description={description} rate={rate} tag={source === 'harness' ? tag : undefined} selected={(selection.model !== null && options[selection.model]?.aliasOf || selection.model) === id} disabled={disabled}
       testId="agent-watch-create-choice" source={source} onClick={() => onPick(id)} />
   )
   return (
     <div className="gg-aw-model-choices">{searchField}
-    <div className="gg-aw-choice-group" role="radiogroup" data-dimension="model" data-state={sessionOptions ? 'ready' : state}>
+    <div ref={list} className="gg-aw-choice-group" role="radiogroup" data-dimension="model" data-state={sessionOptions ? 'ready' : state}>
       {!sessionOptions && state === 'loading' ? (
         <div className="gg-aw-choice-desc gg-aw-choice-note" data-testid="agent-watch-create-models-note">
           {t('agentWatch.create.modelLoading')}
@@ -419,28 +423,18 @@ export function ModelChoices({
           {t('agentWatch.create.modelFailed')}
         </div>
       ) : null}
-      {(models || sessionOptions)
-        ? groups.filter(({ source }) => (!source || !platformOnly || source === 'gugu')
-          && (source !== 'harness' || offeredRows.length === 0 || filteredRows.some((model) => model.source === source))
-          && (!query || filteredRows.some((model) => !source || model.source === source))).map(({ source, reason }) => {
-            // 只列点得中、跑得起来的:要会员的、他在设置里关掉的都不列(#7056,与桌面下拉同一个判据)。
-            const rows = filteredRows.filter((m) => !source || m.source === source)
-            return (
-              <div key={source ?? 'session'} className="gg-aw-choice-section" data-source={source}>
-                {source === 'gugu' && <div className="gg-aw-choice-section-title">{composerTierLabel('platform', harnessName)}</div>}
-                {rows.length > 0
-                  ? rows.map((m) => choice(m.id, m.name, m.disabledReason ?? m.description, source, m.disabled))
-                  : (
-                    <div className="gg-aw-choice-desc gg-aw-choice-note" data-testid="agent-watch-create-models-empty" data-source={source}>
-                      {source === 'gugu' && models && allGuguHidden(models)
-                        ? t('agentWatch.create.modelGuguAllHidden')
-                        : (reason ?? t('agentWatch.create.modelNone'))}
-                    </div>
-                  )}
-              </div>
-            )
-          })
-        : null}
+      {filteredRows.map((m) => choice(m.id, m.name, m.disabledReason, m.source, m.disabled, m.creditRate, m.tag))}
+      {!query && groups.filter(({ source }) =>
+        (!source || !platformOnly || source === 'gugu')
+        && (source !== 'harness' || offeredRows.length === 0)
+        && !offeredRows.some((model) => !source || model.source === source)
+      ).map(({ source, reason }) => (
+        <div key={source ?? 'session'} className="gg-aw-choice-desc gg-aw-choice-note" data-testid="agent-watch-create-models-empty" data-source={source}>
+          {source === 'gugu' && models && allGuguHidden(models)
+            ? t('agentWatch.create.modelGuguAllHidden')
+            : (reason ?? t('agentWatch.create.modelNone'))}
+        </div>
+      ))}
       {query && (sessionOptions || state === 'ready') && !filteredRows.length && <p role="status" className="gg-aw-choice-note">{translateSessionMessage('composer.noMatchingModels')}</p>}
       {!sessionOptions && models && !query ? (
         <ModelMenuFooter

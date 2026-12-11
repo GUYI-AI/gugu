@@ -460,8 +460,9 @@ export function useCreateSessionCallback({
         });
       } catch (error) {
         if (card) removePendingAgentCard(card.id);
-        if (draft) draft.setFailedCreationInput(creationInput);
-        else failedCreationRef.current = creationInput;
+        const retryable = error instanceof SessionCreationFailedError && error.failure.kind === 'harness-unavailable' && error.failure.reason === 'install-failed';
+        if (draft) draft.setFailedCreationInput(retryable ? null : creationInput);
+        else failedCreationRef.current = retryable ? null : creationInput;
         throw error;
       }
     }).then(async () => {

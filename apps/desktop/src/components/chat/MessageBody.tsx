@@ -20,6 +20,9 @@ import type { MentionRender } from './useMentionRender'
 import { WidgetBubble } from './WidgetBubble'
 import { MessageAnnotations } from './MessageAnnotations'
 import { MessageQuoteFrame } from './MessageQuoteFrame'
+import { InlineFluentText, StandaloneFluentEmoji } from './FluentEmoji'
+import { standaloneMessageEmoji } from './fluentEmojiMessage'
+import { fluentEmojiAsset } from '@gugu/session-chat-ui/fluent-emoji-assets'
 
 /**
  * What one message says, drawn by its content_type: card, question, widget, attachment (voice / media), text.
@@ -28,8 +31,10 @@ import { MessageQuoteFrame } from './MessageQuoteFrame'
  */
 type MessageBodyProps = {
   message: MessageItem
+  singleEmoji?: string | null
   /** Phone layout. */
   compact: boolean
+  streaming?: boolean
   isGroup: boolean
   senderName: string
   /** Cards render their own timestamp and its actions. */
@@ -53,7 +58,11 @@ export function MessageBody(props: MessageBodyProps) {
   // @@@pending-agent-card - a card on its way is drawn as the card it will be (its type, when known, is its engine).
   const pending = props.message.local_agent_card
   if (pending) return <PendingAgentCardView messageId={props.message.id} text={props.message.content ?? ''} time={props.time} agentType={typeof pending === 'string' ? pending : undefined} />
-  const body = <MessageBodyContent {...props} album={album} />
+  const unicode = props.singleEmoji === undefined ? standaloneMessageEmoji(props.message, props.streaming)?.unicode : props.singleEmoji
+  const asset = unicode ? fluentEmojiAsset(unicode) : undefined
+  const body = unicode && !annotations?.length
+    ? (asset ? <StandaloneFluentEmoji unicode={unicode} asset={asset} /> : <span className="gg-message-single-emoji">{unicode}</span>)
+    : <MessageBodyContent {...props} album={album} />
   if (!annotations?.length) return body
   // Comments sent without words are the whole message: no empty text under them.
   const words = props.message.content_type !== 'text' || !!props.message.content?.trim()
@@ -89,7 +98,7 @@ function MessageBodyContent({
     if (quoted && quoted.replyText) {
       return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
-          <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{quoted.replyText}</div>
+          <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}><InlineFluentText text={quoted.replyText} /></div>
           <MessageQuoteFrame mine={msg.is_mine} head={quoted.senderName} text={quoted.quoteText} />
         </div>
       )

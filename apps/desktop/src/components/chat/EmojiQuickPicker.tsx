@@ -6,6 +6,7 @@ import { Plus } from '@/lib/icons'
 import { Popover } from '../ui/Popover'
 import { Button } from '../ui/Button'
 import { menuSurfaceClassName } from '../ui/Menu'
+import { FluentEmoji } from './FluentEmoji'
 
 const FREQUENCY_KEY = 'gugu.reaction-frequency'
 
@@ -56,20 +57,20 @@ export function EmojiQuickPicker({ popover = false, onPick, onClose, onExpand, c
       <section aria-label={t('emoji.workStatus')} className="pb-2">
         <div className="pb-1 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('emoji.workStatus')}</div>
         <div className="grid grid-cols-3">
-          {REACTIONS.filter(({ kind }) => kind === 'status').map(({ emoji }) => <Button key={emoji} variant="ghost" className="px-1" onClick={() => pick(emoji)}><span className="text-[length:var(--font-size-xl)]">{emoji}</span>{reactionLabel(emoji, i18n.language)}</Button>)}
+          {REACTIONS.filter(({ kind }) => kind === 'status').map(({ emoji }) => <Button key={emoji} variant="ghost" className="px-1" onClick={() => pick(emoji)}><span className="text-[length:var(--font-size-xl)]"><FluentEmoji unicode={emoji} /></span>{reactionLabel(emoji, i18n.language)}</Button>)}
         </div>
       </section>
       <section aria-label={t('emoji.reactions')}>
         <div className="pb-1 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('emoji.reactions')}</div>
         <div className="grid grid-cols-6 justify-items-center">
-          {REACTIONS.filter(({ kind }) => kind === 'mood').map(({ emoji }) => <QuickReactionButton key={emoji} menu={menu} title={reactionLabel(emoji, i18n.language) ?? emoji} label={t('emoji.reactWith', { emoji: `${emoji} ${reactionLabel(emoji, i18n.language) ?? ''}`.trim() })} onClick={() => pick(emoji)}>{emoji}</QuickReactionButton>)}
+          {REACTIONS.filter(({ kind }) => kind === 'mood').map(({ emoji }) => <QuickReactionButton key={emoji} menu={menu} title={reactionLabel(emoji, i18n.language) ?? emoji} label={t('emoji.reactWith', { emoji: `${emoji} ${reactionLabel(emoji, i18n.language) ?? ''}`.trim() })} onClick={() => pick(emoji)}><FluentEmoji unicode={emoji} /></QuickReactionButton>)}
         </div>
       </section>
     </>
   ) : (
     <>
       <div role={menu ? 'group' : 'toolbar'} aria-label={t('emoji.quickReactions')} onKeyDown={handleToolbarKeyDown} className="grid grid-cols-7 justify-items-center pb-2">
-        {emojis.map((emoji) => <QuickReactionButton key={emoji} menu={menu} title={reactionLabel(emoji, i18n.language) ?? emoji} label={t('emoji.reactWith', { emoji: `${emoji} ${reactionLabel(emoji, i18n.language) ?? ''}`.trim() })} onClick={() => pick(emoji)}>{emoji}</QuickReactionButton>)}
+        {emojis.map((emoji) => <QuickReactionButton key={emoji} menu={menu} title={reactionLabel(emoji, i18n.language) ?? emoji} label={t('emoji.reactWith', { emoji: `${emoji} ${reactionLabel(emoji, i18n.language) ?? ''}`.trim() })} onClick={() => pick(emoji)}><FluentEmoji unicode={emoji} /></QuickReactionButton>)}
         <QuickReactionButton menu={menu} label={t('emoji.moreReactions')} onClick={() => { setExpanded(true); onExpand?.() }}><Plus size={20} /></QuickReactionButton>
       </div>
       {children}

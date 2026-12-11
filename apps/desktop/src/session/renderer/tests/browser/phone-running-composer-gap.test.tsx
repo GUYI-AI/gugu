@@ -93,9 +93,16 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
       expect(getComputedStyle(token).paddingLeft).toBe('0px')
       expect(getComputedStyle(token).paddingRight).toBe('12px')
       expect(getComputedStyle(token).backgroundColor).toBe('rgba(0, 0, 0, 0)')
-      expect(rect(token.querySelector('.rtb-state')!).width).toBe(3)
-      expect(rect(token.querySelector('.rtb-state')!).height).toBe(3)
-      expect(rect(token.querySelector('.gg-running-glyph')!).width).toBe(0)
+      // The shared braille mark has an intrinsic width that varies by font.
+      const glyph = token.querySelector<HTMLElement>('.gg-running-glyph')!
+      const strip = glyph.querySelector<HTMLElement>('.gg-running-glyph__strip')!
+      const mark = rect(glyph), pill = rect(token)
+      expect(getComputedStyle(glyph).visibility).toBe('visible')
+      expect(mark.width).toBeGreaterThan(0)
+      expect(mark.height).toBeGreaterThan(0)
+      expect(mark.left).toBeGreaterThanOrEqual(pill.left)
+      expect(mark.right).toBeLessThanOrEqual(pill.right)
+      expect(strip.scrollWidth).toBeLessThanOrEqual(glyph.clientWidth)
       expect(rect(slot).height).toBe(rect(token.closest('.rtb-bar')!).height + parseFloat(getComputedStyle(token.closest('[data-running-bar-content]')!).marginTop))
       if (!keyboard) {
         const gap = parseFloat(getComputedStyle(dock).getPropertyValue('--spacing-sm'))

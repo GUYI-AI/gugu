@@ -78,6 +78,7 @@ function createSessionFailure(error: CreateSessionError): SessionFailure {
       providerId: e.providerId,
       harnessName: e.harnessName,
       detail: e.detail,
+      ...(e.installError && { installError: e.installError }),
     }))
     .with({ type: 'provision-failed' }, (e) => ({ kind: 'raw' as const, detail: e.message }))
     .with({ type: 'provision-timeout' }, (e) => ({
@@ -91,11 +92,11 @@ function provisionWorkspaceFailure(error: ProvisionWorkspaceError): SessionFailu
   return match<ProvisionWorkspaceError, SessionFailure>(error)
     .with({ type: 'no-intent' }, () => ({ kind: 'workspace-no-intent' }))
     .with({ type: 'missing-workspace' }, () => ({ kind: 'workspace-missing' }))
+    .with({ type: 'workspace-folder-missing' }, ({ path }) => ({ kind: 'workspace-folder-missing', path }))
     .with({ type: 'setup-failed' }, (e) => ({
       kind: 'setup-step-failed',
       stepKind: e.stepKind,
       stepErrorType: e.stepErrorType,
-      ...(e.message ? { detail: e.message } : {}),
     }))
     .exhaustive();
 }

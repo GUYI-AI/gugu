@@ -94,7 +94,12 @@ describe('the IM bubble\'s meta and quote bars in the master\'s tiers (#7333)', 
     expect(excerpt.getBoundingClientRect().height, 'the excerpt stays within two compact lines').toBeLessThanOrEqual(40);
     expect(getComputedStyle(title).whiteSpace).toBe('nowrap');
     expect(title.getBoundingClientRect().height, 'the source title stays within one compact line').toBeLessThanOrEqual(20);
-    expect(Math.round(excerpt.parentElement!.getBoundingClientRect().width), 'the quote bar outgrew its cap').toBeLessThanOrEqual(180);
+    const quote = excerpt.parentElement!.getBoundingClientRect();
+    const popup = excerpt.closest('[data-chat-reply-preview-popup]')!.getBoundingClientRect();
+    expect(quote.width, 'a long quote can use space formerly lost to the 180px cap').toBeGreaterThan(180);
+    expect(quote.left).toBeGreaterThanOrEqual(popup.left);
+    expect(quote.right).toBeLessThanOrEqual(popup.right);
+    expect(Math.round(popup.width)).toBeLessThanOrEqual(Math.min(320, window.innerWidth - 16));
     // The reply itself stays the message tier.
     expect(tier(byText(root, '好的,就按这个办。')?.closest('[style*="--font-prose"]'))).toEqual(PROSE);
   });

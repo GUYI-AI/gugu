@@ -23,12 +23,11 @@
   --member-ink-c: 0.13;
 }
 /* 先缩归属标签,再省略名字;回复入口始终留在同一行。 */
-.msg-sender-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.msg-sender > .msg-sender-name { flex-shrink: 0; max-width: 100%; }
+.msg-sender-name { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .msg-sender:has(> .gg-chat-reply-quote) > .msg-sender-name { max-width: calc(100% - var(--lh-caption) - 6px); }
 .msg-sender-link { border: 0; border-radius: 0; padding: 0; min-height: 0; height: auto; background: transparent; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
 .msg-sender-link:hover, .msg-sender-link:focus-visible:not([data-pointer-focus]) { text-decoration: underline; }
-.msg-sender > .gg-chip { flex-shrink: 1; font-weight: var(--font-weight-regular); }
+.msg-sender > .gg-chip { flex-shrink: 100000; font-weight: var(--font-weight-regular); }
 /* Preserve the label’s intrinsic contribution so hiding it cannot shrink the bubble and lock it hidden. */
 .msg-sender[data-owner-hidden] > .gg-chip { visibility: hidden; padding-inline: 0; margin-left: -6px; }
 /* 「xx 的 agent」平时不显示,悬停在这条消息上才浮出(设计稿 #67);留着它的宽度,浮出时气泡不跳。
@@ -38,7 +37,7 @@
 /* 触屏没有悬停:手指点一下会被当成悬停,标签冒出来又只剩几个字。主人看名片。 */
 @media (hover: none) { .msg-sender > [data-message-agent-owner] { display: none; } }
 /* #3934 「Webhook」标签一直在:它说的是「这不是人、回它没人收到」,❌ 悬停才浮出。 */
-.msg-sender > [data-message-webhook-tag] { margin-left: 2px; min-height: 16px; line-height: 16px; border-radius: 6px; color: var(--muted-fg); background: var(--bubble-own); }
+.msg-sender > [data-message-webhook-tag] { flex-shrink: 0; margin-left: 2px; min-height: 16px; line-height: calc(16px * var(--text-scale, 1)); border-radius: 6px; color: var(--muted-fg); background: var(--bubble-own); }
 
 /* 时间:标注字号的灰字,钉在气泡右下角。 */
 .msg-time {
@@ -52,8 +51,11 @@
   user-select: none;
 }
 .msg-time[data-mine] { color: var(--text-on-bubble-muted); }
+[data-message-bubbleless] > .msg-time { color: var(--muted-fg); }
+.gg-message-single-emoji { font-size: 3em; line-height: 1.15; }
 .msg-time[data-inline] { position: absolute; right: 12px; bottom: 5px; }
 .msg-time:not([data-inline]) { display: flex; align-self: flex-end; margin-top: 2px; }
+[data-message-bubbleless] > .msg-time[data-mine]:not([data-inline]) { justify-content: flex-end; }
 [data-phone-shell] .msg-time[data-inline] { bottom: 1px; }
 [data-phone-shell] .msg-time:not([data-inline]) { margin-top: 0; }
 /* 时间(和回复标记)在正文末行的位子:共用的 @@@tail-room(session-shared markdown.css);这里只定它的宽。 */
@@ -66,6 +68,7 @@
 }
 /* 手机:没收藏的消息不给收藏标记留位。 */
 [data-phone-shell] [data-star-slot]:not(:has(.gg-message-star)) { --msg-star-space: 0px; }
+[data-message-bubbleless] .msg-time[data-mine] .msg-star-slot:empty,
 [data-phone-shell] .msg-star-slot:empty { display: none; }
 [data-message-reply-footer] { --gg-md-tail-room: calc(10px + var(--lh-caption) + 4px + var(--msg-star-space, 0px)); }
 
@@ -172,18 +175,12 @@
   translate: 0 calc((var(--msg-avatar-gutter-touch) - var(--msg-avatar-gutter)) / 2);
 }
 
-/* The signed badge: a 12px page-coloured disc with a 6px dot. The mark keeps its accessible name; needs-you, error and
-   offline keep their own shapes. */
-[data-phone-chat-list] .av-status:not(.av-status--solid) { width: 12px; height: 12px; background: var(--bg); }
-[data-phone-chat-list] .av-status:not(.av-status--solid) > * { display: none; }
-[data-phone-chat-list] .av-status:not(.av-status--solid)::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--faint-fg); }
 /* The sticky portrait is its own layer: give its round edge the page to blend into, as it has in the row. */
 [data-phone-chat-list] [data-avatar-track] [data-profile-member-id] > div { background: var(--bg); }
 
 /* Ordinary phone prose follows the fitted text column; code and other block renderers retain their own alignment. */
 [data-phone-chat-bubble] { -webkit-font-smoothing: auto; --gg-md-tail-room: calc(6px + var(--msg-star-space, 0px)); --gg-phone-tail-min: calc(38px + var(--msg-star-space, 0px)); }
 [data-phone-fit-text] .gg-md { --md-gap: 8px; --md-indent: 20px; --md-li-gap: 0px; }
-[data-phone-fit-text] .gg-md > :is(p, ul, ol) { text-align: justify; }
 [data-phone-chat-bubble][data-message-reply-footer] { --gg-md-tail-room: calc(6px + 14px + 4px + var(--msg-star-space, 0px)); --gg-phone-tail-min: calc(56px + var(--msg-star-space, 0px)); }
 [data-phone-chat-bubble] .msg-time { line-height: 16px; color: var(--muted-fg); }
 [data-phone-chat-bubble] .msg-time[data-inline] { right: 10px; bottom: 4px; }

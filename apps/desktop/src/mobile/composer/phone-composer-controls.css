@@ -31,6 +31,11 @@
 .gg-phone-composer-choice-body { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
 .gg-phone-composer-choice-name { flex: 0 0 auto; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-phone-composer-choice-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--font-caption); }
+.gg-phone-composer-choice[data-dimension="model"] .gg-phone-composer-choice-name { max-width: 100%; }
+.gg-phone-composer-choice:has(> .gg-phone-composer-choice-tag) { display: grid; grid-template-columns: minmax(0, max-content) minmax(calc(4ch + 2 * var(--spacing-xs) + 2px), 1fr) auto; }
+.gg-phone-composer-choice-tag { justify-self: end; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline: var(--spacing-xs); border: 1px solid var(--border-color); border-radius: 999px; background: var(--muted); color: var(--text-secondary); font-size: var(--font-caption); }
+.gg-phone-composer-choice-rate { color: var(--text-secondary); font-size: var(--font-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gg-phone-composer-choice:not([data-selected]) .gg-phone-composer-choice-check { visibility: hidden; }
 .gg-phone-composer-summary-value { margin-left: auto; }
 .gg-phone-composer-sheet-status { padding: 12px 8px; font-size: var(--font-body); color: var(--text-secondary); }
 .gg-phone-composer-search { display: flex; align-items: center; min-height: 44px; gap: 10px; padding-inline: 4px; }
@@ -49,21 +54,23 @@
   border-radius: var(--radius-surface);
   background: var(--bg);
 }
-.gg-phone-create-settings .gg-phone-composer-controls-items { display: grid; gap: 0; overflow: clip; }
+.gg-phone-create-settings .gg-phone-composer-controls-items { display: block; overflow: clip; }
 .gg-phone-create-settings [data-settings-row] {
-  justify-content: flex-start;
   width: 100%;
   min-width: 0;
   min-height: var(--control-h-touch);
   height: auto;
   padding: var(--spacing-xs) var(--spacing-sm);
-  gap: var(--spacing-xs);
 }
 .gg-phone-create-settings [data-settings-row] + [data-settings-row] { border-top: 1px solid var(--border-color); }
 .gg-phone-create-settings [data-settings-row]::before { display: none; }
-.gg-phone-create-settings [data-settings-row] > svg { flex: none; color: var(--text-secondary); }
-.gg-phone-create-settings .gg-phone-composer-control-caption { flex: none; color: var(--text-secondary); }
-.gg-phone-create-settings .gg-phone-composer-control-label { max-width: none; min-width: 0; margin-inline-start: auto; text-align: end; white-space: normal; overflow-wrap: anywhere; }
+.gg-phone-create-settings-line { display: flex; width: 100%; align-items: flex-start; gap: var(--spacing-xs); }
+.gg-phone-create-settings-line > svg { flex: none; align-self: center; width: 16px; height: 16px; color: var(--text-secondary); }
+.gg-phone-create-settings .gg-phone-composer-control-caption { display: inline-flex; flex: none; align-items: center; gap: var(--spacing-xs); margin-inline-end: var(--spacing-sm); color: var(--text-secondary); }
+.gg-phone-create-settings .gg-phone-composer-control-caption > svg { width: 16px; height: 16px; flex: none; }
+.gg-phone-create-settings .gg-phone-composer-control-label { max-width: 100%; min-width: 0; margin-left: auto; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+
+.gg-phone-create-model-name { display: inline-block; width: max-content; max-width: 100%; vertical-align: top; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Folder menu: a name and its computer in the height one line used to take; every edge on the rows' 16px. */
 .gg-phone-place-sheet .gg-phone-composer-choice { padding-block: 4px; }

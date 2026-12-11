@@ -12,7 +12,7 @@ export const CORE_TOOL_RISKS: Readonly<Record<string, ToolRisk>> = {
     group_folder_list schedule_list session_children session_get session_peers session_search group_join_requests
     profile_lookup profile_whoami session_devices message_members message_rules topic_list topic_members group_info group_list
     expert_list expert_get sticker_catalog`),
-  ...entries('write', 'medium', `profile_update expert_save expert_use schedule_cancel schedule_create
+  ...entries('write', 'medium', `sticker_save sticker_manage profile_update expert_save expert_use schedule_cancel schedule_create
     session_open_in_tab session_set_parent session_stop group_avatar_set group_leave
     group_announcement_delete group_announcement_post group_announcement_update topic_delete`),
   ...entries('send', 'medium', `message_send file_put session_message widget_send session_ask_user`),

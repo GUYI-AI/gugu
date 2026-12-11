@@ -1,6 +1,6 @@
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { autoReviewReason } from '@renderer/features/sessions/acp/auto-review-permission-hint'
-import { useRef, useState, type ReactNode } from 'react'
+import { useImperativeHandle, useRef, useState, Fragment, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionpageSessionCreateModels, SessionpageSessionCreateOptions } from '@gugu/session-core/session-record/contract'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
@@ -19,7 +19,9 @@ import { PhoneComposerChoice as Choice } from '../../mobile/composer/PhoneCompos
 import { PhoneThinkingOptions } from '../../mobile/composer/PhoneThinkingOptions'
 import { creationThinking } from './creation-thinking'
 
-export type ExistingSessionModel = { options?: Record<string, ComposerModelOption> | null; selected?: string; onPick?: (id: string) => void; onOpen?: () => void; fastModePending?: boolean }
+export type ExistingSessionModel = { options?: Record<string, ComposerModelOption> | null; selected?: string; onPick?: (id: string) => void; onOpen?: () => void; fastModePending?: boolean
+  /** Opens the Work sheet at one of its choices, for a typed `/model` or `/effort`. */
+  workView?: RefObject<((view: 'model' | 'effort') => void) | null> }
   & Pick<ChatComposerProps, 'effortOptions' | 'selectedEffort' | 'onEffortChange' | 'defaultEffort' | 'fastMode' | 'onFastModeChange'
     | 'permissionModeOptions' | 'selectedPermissionMode' | 'onPermissionModeChange'>
 type View = 'device' | 'harness' | 'model' | 'effort' | 'permission'
@@ -59,7 +61,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
       ? tm('agentWatch.create.modelLoading') : tm('agentWatch.create.modelDefault')))
   const activeModelId = existingSession ? existingModel?.selected : configuration?.selection.model
   const activeModel = existingModel?.options?.[activeModelId ?? '']
-  const modelLabel = existingSession ? activeModel?.shortName ?? activeModel?.name : modelName
+  const modelLabel = existingSession ? activeModel?.name : modelName
   const phone = !!machine && isPhoneDevice(machine.device)
   const menu = phoneMenuBar(existingSession ? 'agent' : 'create', {
     work: !existingSession || !!machine || !!existingModel?.options || existingPermissions.length > 0,
@@ -67,6 +69,16 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
   })
   const thinking = existingModel ?? (configuration ? creationThinking(configuration.models, configuration.selection) : null)
   const autoReview = configuration?.models?.autoReview
+  const openModels = () => {
+    setView('model')
+    if (existingSession) existingModel?.onOpen?.()
+    else configuration?.onOpenModels?.()
+  }
+  useImperativeHandle(existingModel?.workView, () => view => {
+    if (!Object.keys((view === 'model' ? existingModel?.options : existingModel?.effortOptions) ?? {}).length) setView('device')
+    else if (view === 'model') openModels()
+    else setView('effort')
+  })
   // A new Agent's control names its agent (its computer is in the folder control); an existing session's keeps 「工作」.
   const machineName = machine ? label(machine.device) : tf('noMachine')
   const workLabel = existingSession ? t('modelDevice') : phone ? tf('phoneAgent') : !machine ? t('notSelected') : selectedHarness?.name ?? t('agent')
@@ -76,15 +88,19 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
     : t(view === 'harness' ? 'agent' : view)
   const select = (next: CreateSelection, modelPicked?: boolean) => { configuration?.onChange(next, modelPicked); setView('device') }
   const workOpen = view !== null
+  const createModel = configuration?.selection.model && modelLabel
+  const placePath = place?.label?.includes('/') ? place.label.split(/(?<=[^\s/]\/)/u) : null
   return <>
     <div className="gg-phone-create-controls" data-testid="agent-watch-create-target">
       {place ? <div className="gg-phone-composer-controls gg-phone-create-settings" data-phone-composer-controls="">
         <div className="gg-phone-composer-controls-items">
           <PhoneComposerControl caption={t('workLocation')} label={place.label ?? translateSessionMessage('groupAgent.chooseFolder')} icon={<Folder />} disabled={busy || place.disabled}
+            labelContent={placePath?.map((part, index) => <Fragment key={index}>{index > 0 && <wbr />}{part}</Fragment>)}
             menuExpanded={place.open} testId="agent-watch-create-folder" onClick={place.onFolder} />
-          <PhoneComposerControl caption={t('agent')} label={configuration?.selection.model && modelLabel ? `${workLabel} · ${modelLabel}` : workLabel}
+          <PhoneComposerControl caption={t('agent')} label={createModel ? `${workLabel} · ${createModel}` : workLabel}
+            labelContent={createModel ? <>{workLabel} · <span className="gg-phone-create-model-name">{createModel}</span></> : undefined}
             active={workOpen} disabled={busy || !machine} menuExpanded={workOpen} testId="agent-watch-create-model-device"
-            buttonRef={modelButton} onClick={() => setView('device')} />
+            onClick={() => setView('device')} />
         </div>
       </div> : <PhoneComposerControlRow conversationKey={conversationKey ?? scopeChatId ?? undefined}>
         {menu.includes('work') && <PhoneComposerControl label={workLabel} icon={existingSession ? <DeviceIcon device={machine?.device} /> : undefined} active={workOpen} disabled={busy}
@@ -93,18 +109,15 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
         {controlsExtra}
       </PhoneComposerControlRow>}
     </div>
+    {/* The new Agent's settings card spans the page, so its sheet is the full-width one its folder control opens; a session's chip keeps the small menu above it. */}
     <PhoneComposerSheet open={workOpen} onClose={() => setView(null)} title={title}
       onBack={workOpen && view !== 'device' ? () => setView('device') : undefined}
-      anchor={modelButton} testId="agent-watch-create-controls-sheet">
+      anchor={place ? undefined : modelButton} testId="agent-watch-create-controls-sheet">
       {view === 'device' && <>
         {existingSession && <Summary dimension="machine" title={t('device')} value={machineName} readOnly onClick={() => {}} />}
         {(!phone || existingSession) && <Summary dimension="harness" title={t('agent')} value={existingSession?.agentName ?? selectedHarness?.name ?? tf('noMachine')} readOnly={!!existingSession} disabled={!configuration?.options} onClick={() => setView('harness')} />}
         <Summary dimension="model" title={t('model')} value={phoneModelName(activeModelId ?? '', modelLabel || tm('agentWatch.create.modelDefault'), t)}
-          disabled={existingSession ? !Object.keys(existingModel?.options ?? {}).length : !configuration?.options} onClick={() => {
-            setView('model')
-            if (existingSession) existingModel?.onOpen?.()
-            else configuration?.onOpenModels?.()
-          }} />
+          disabled={existingSession ? !Object.keys(existingModel?.options ?? {}).length : !configuration?.options} onClick={openModels} />
         {existingModel && <PhoneThinkingOptions {...existingModel} disabled={busy} onOpenEffort={() => setView('effort')} />}
         {!existingSession && configuration && <PhoneThinkingOptions {...thinking} disabled={busy} onOpenEffort={() => setView('effort')}
           onEffortChange={effort => configuration.onChange({ ...configuration.selection, effort })}
