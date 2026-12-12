@@ -7,10 +7,15 @@ import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
 import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { i18n } from '@/i18n'
 import '@/i18n/registerAgentsCatalog'
+import '@gugu/session-ui/styles/global'
+import '@gugu/session-shared/running-glyph.css'
+import '@gugu/session-ui/theme/theme.css'
+import '@gugu/session-ui/theme/semantic.css'
+import '@gugu/session-ui/styles/base.css'
+import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
-import '@renderer/index.css'
 
 // Real token, flex row, dock, ResizeObserver and Base UI popover; avatar drawing and message fetching
 // do not own this geometry contract.
@@ -248,13 +253,13 @@ it.each(['light', 'dark'])('captures the exact 375px 125% running count in %s fo
     const leftInset = text.left - pill.left
     const rightInset = pill.right - text.right
     expect(getComputedStyle(count).fontSize).toBe('15px')
+    console.info('RUNNING-COUNT-EVIDENCE', evidencePhase, theme, JSON.stringify({
+      viewport: innerWidth, fontPx: getComputedStyle(count).fontSize, leftInset, rightInset,
+      x: pill.left, y: pill.top, width: pill.width, height: pill.height, namedY: namePill.top, namedHeight: namePill.height,
+    }))
     expect(pill.top).toBe(namePill.top)
     expect(pill.height).toBe(namePill.height)
     expect(leftInset - rightInset).toBeCloseTo(evidencePhase === 'before' ? -12 : 0, 1)
-    console.info('RUNNING-COUNT-EVIDENCE', evidencePhase, theme, JSON.stringify({
-      viewport: innerWidth, fontPx: getComputedStyle(count).fontSize, leftInset, rightInset,
-      x: pill.left, y: pill.top, width: pill.width, height: pill.height,
-    }))
     await page.screenshot({ path: `test-results/5325-${evidencePhase}-375-125-${theme}.png` })
   } finally {
     html.removeAttribute('data-phone-shell')
