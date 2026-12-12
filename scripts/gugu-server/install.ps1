@@ -47,9 +47,7 @@ foreach ($sid in @($identity.User, [Security.Principal.SecurityIdentifier]::new(
     $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
 }
 Set-Acl -LiteralPath $root -AclObject $acl
-[IO.Directory]::CreateDirectory($versions) | Out-Null
-[IO.Directory]::CreateDirectory($bin) | Out-Null
-$stage = Join-Path $versions ('.install-' + [guid]::NewGuid().ToString('N'))
+$stage = Join-Path $root ('.install-' + [guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($stage) | Out-Null
 function Invoke-Server([string]$File, [string[]]$Arguments) {
     & $File @Arguments
@@ -79,6 +77,8 @@ try {
     if ((Get-Content -LiteralPath (Join-Path $candidate 'version') -Raw).Trim() -cne $Version) { throw 'Package version mismatch' }
     Invoke-Server $launcher @('protocol')
     Invoke-Server $launcher @('selftest')
+    [IO.Directory]::CreateDirectory($versions) | Out-Null
+    [IO.Directory]::CreateDirectory($bin) | Out-Null
     $receipt = '.package-sha256'
     if (Test-Path -LiteralPath $target) {
         if ((Get-Content -LiteralPath (Join-Path $target $receipt) -Raw).Trim() -ne $Sha256) { throw 'Installed version has a different digest' }
@@ -111,7 +111,7 @@ if not defined SELECTED exit /b 78
     if (!$NoLogin -and !(Test-Path -LiteralPath "$root\account\data\server-session.enc")) { Invoke-Server $shim @('login') }
     Write-Output "Installed $command $Version. Check with $command status."
 } finally {
-    if ((Split-Path -Parent $stage) -eq $versions -and (Split-Path -Leaf $stage) -match '^\.install-[a-f0-9]{32}$') {
+    if ((Split-Path -Parent $stage) -eq $root -and (Split-Path -Leaf $stage) -match '^\.install-[a-f0-9]{32}$') {
         Remove-Item -LiteralPath $stage -Recurse -Force
     }
 }

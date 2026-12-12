@@ -65,7 +65,10 @@ export async function checkAccountBoot(binary: string): Promise<void> {
     owned.child.once('exit', code => ready.reject(new Error(`Account boot exited before serving (${code})`)))
     readiness = setInterval(checkReady, 200)
     checkReady()
-    timeout = setTimeout(() => ready.reject(new Error('Account boot did not become ready')), 45_000)
+    // Cold Windows package startup exceeded 45s in a clean VM. Keep the same PID and
+    // timestamp checks through the longer first boot, including in the updater.
+    const bootMs = process.platform === 'win32' ? 120_000 : 45_000
+    timeout = setTimeout(() => ready.reject(new Error(`Account boot did not become ready within ${bootMs}ms`)), bootMs)
     await ready.promise
   } finally {
     if (timeout) clearTimeout(timeout)

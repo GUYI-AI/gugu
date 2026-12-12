@@ -216,7 +216,10 @@ if (windows) {
 run(process.execPath, [join(root, 'scripts', 'build', 'build-frpc-bundle.mjs'), '--platform', process.platform, '--arch', arch], { cwd: root })
 {
   const frpcDir = join(stage, 'app', 'frpc-bundle')
-  cpSync(join(root, 'frpc-bundle', `${miseOs}-${arch}`), frpcDir, { recursive: true })
+  mkdirSync(frpcDir, { recursive: true })
+  for (const file of [windows ? 'frpc.exe' : 'frpc', 'LICENSE']) {
+    cpSync(join(root, 'frpc-bundle', `${miseOs}-${arch}`, file), join(frpcDir, file))
+  }
 }
 
 // Local protocol conversion for custom models (cc-switch-cli, pinned in scripts/cc-switch-release.json). Placed in
@@ -224,7 +227,10 @@ run(process.execPath, [join(root, 'scripts', 'build', 'build-frpc-bundle.mjs'), 
 run(process.execPath, [join(root, 'scripts', 'build', 'build-cc-switch-bundle.mjs'), '--platform', process.platform, '--arch', arch], { cwd: root })
 if (windows || existsSync(join(root, 'cc-switch-bundle', `${miseOs}-${arch}`, 'cc-switch'))) {
   const ccSwitchDir = join(stage, 'app', 'cc-switch-bundle')
-  cpSync(join(root, 'cc-switch-bundle', `${miseOs}-${arch}`), ccSwitchDir, { recursive: true })
+  mkdirSync(ccSwitchDir, { recursive: true })
+  for (const file of windows ? ['cc-switch.exe', 'vcruntime140.dll', 'LICENSE'] : ['cc-switch', 'LICENSE']) {
+    cpSync(join(root, 'cc-switch-bundle', `${miseOs}-${arch}`, file), join(ccSwitchDir, file))
+  }
 }
 
 // 自带 Node:服务器上不要求装任何东西。

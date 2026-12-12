@@ -34,6 +34,7 @@ $exe = Join-Path $PSHOME 'powershell.exe'
 $arguments = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $PSCommandPath + '" Run'
 $task = Get-ScheduledTask -TaskPath '\' | Where-Object TaskName -eq $name
 if ($task -and ($task.Actions.Count -ne 1 -or $task.Actions[0].Execute -ne $exe -or $task.Actions[0].Arguments -ne $arguments)) {
+    if ($Action -eq 'Status') { Write-Output 'Not installed for this directory'; exit 0 }
     throw "Refusing to change a task owned by another installation: $name"
 }
 if ($Action -eq 'Status') {

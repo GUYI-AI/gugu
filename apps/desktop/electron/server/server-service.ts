@@ -393,7 +393,7 @@ type RunningServer = {
   /** 控制器启动的受控云电脑,从活进程环境读取。 */
   managedCloud?: boolean
   /** 谁在管它;unknown = 读不到(macOS 读不了别的进程的环境)。 */
-  supervisedBy: 'systemd' | 'launchd' | 'none' | 'unknown'
+  supervisedBy: 'systemd' | 'launchd' | 'windows-task' | 'none' | 'unknown'
 }
 
 /**
@@ -435,8 +435,9 @@ export function readRunningServer(): RunningServer | null {
   if (pid === null) return null
   if (process.platform === 'win32') {
     const raw = readText(path.join(serverHome(), 'data', SUPERVISOR_HEALTH_FILE))
-    const health = raw ? JSON.parse(raw) as { pid?: number; version?: string } : null
-    return { pid, supervisedBy: 'unknown', version: health?.pid === pid ? health.version ?? null : null }
+    const health = raw ? JSON.parse(raw) as { pid?: number; version?: string; supervised?: boolean } : null
+    return { pid, supervisedBy: health?.pid === pid && health.supervised ? 'windows-task' : 'unknown',
+      version: health?.pid === pid ? health.version ?? null : null }
   }
   if (process.platform === 'linux') {
     return describeProcess(pid, readText(`/proc/${pid}/environ`), readText(`/proc/${pid}/cmdline`)?.replace(/\0/g, ' ') ?? null)
@@ -624,12 +625,15 @@ export async function installService(out: Out): Promise<boolean> {
   if (process.platform === 'win32') {
     const target = process.env.GUGU_TASK_HOST_VERSION
     const before = readRunningServer()
-    if (before && before.version !== target) throw new Error('Stop the previous version before installing the Windows task')
+    if (before && (before.supervisedBy !== 'windows-task' || before.version !== target)) {
+      throw new Error('Stop the running server before installing the Windows task')
+    }
     clearStopped(serverHome())
     windowsTask('Install')
     const deadline = Date.now() + 90_000
     while (Date.now() < deadline) {
-      if (target && readRunningServer()?.version === target) {
+      const current = readRunningServer()
+      if (target && current?.supervisedBy === 'windows-task' && current.version === target) {
         const account = readServerAccount()
         if (!account?.signedIn || readAccountRuntime(account.dataDir).version === target) {
           out(`Windows startup task is running version ${target}.`)
