@@ -453,6 +453,80 @@ describe('standalone Chrome pipe joined to the desktop policy', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('does not give a late ordinary target to a new login at the identical address', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture(() => false);
+      const page = await f.open('opener') as PageTarget;
+      const chrome = f.chromes[0]!;
+      const host = pageFeatureHost();
+      await wireStandalonePageFeatures(page, host);
+      const url = 'https://github.com/login/oauth/authorize';
+      chrome.deliver(windowRequest(page.targetId, url, TAB));
+      await vi.advanceTimersByTimeAsync(2_100);
+      chrome.deliver(windowRequest(page.targetId, url, POPUP), pausedWindow(page.targetId, 'old-tab', 'about:blank'));
+      chrome.deliver({ method: 'Target.targetInfoChanged', params: { targetInfo: { targetId: 'old-tab', url } } },
+        pausedWindow(page.targetId, 'real-login', url));
+      await turn();
+      // Neither target carries window-kind evidence. Even the real login cannot be guessed.
+      expect(host.openLoginWindow).not.toHaveBeenCalled();
+      expect(host.openInNewTab).not.toHaveBeenCalled();
+      expect(chrome.commands.some(command => command.method === 'Runtime.runIfWaitingForDebugger')).toBe(false);
+      await vi.advanceTimersByTimeAsync(2_100);
+      expect(chrome.commands.filter(command => command.method === 'Target.closeTarget').map(command => command.params.targetId)).toEqual(['old-tab', 'real-login']);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('clears only the resolved expired request and accepts a later single initially blank login', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture(() => false);
+      const page = await f.open('opener') as PageTarget;
+      const chrome = f.chromes[0]!;
+      const host = pageFeatureHost();
+      await wireStandalonePageFeatures(page, host);
+      const old = 'https://fixture.test/expired';
+      const login = 'https://github.com/login/oauth/authorize';
+      chrome.deliver(windowRequest(page.targetId, old, TAB));
+      await vi.advanceTimersByTimeAsync(2_100);
+      chrome.deliver(pausedWindow(page.targetId, 'confirmed-old', old));
+      chrome.deliver({ method: 'Target.targetDestroyed', params: { targetId: 'unrelated' } });
+      // Seeing or destroying an unrelated target is not proof that this expired request resolved.
+      expect(host.openInNewTab).not.toHaveBeenCalled();
+      chrome.deliver({ method: 'Target.targetDestroyed', params: { targetId: 'confirmed-old' } });
+      chrome.deliver(windowRequest(page.targetId, login, POPUP), pausedWindow(page.targetId, 'fresh-login', 'about:blank'));
+      await turn();
+      expect(host.openLoginWindow).toHaveBeenCalledExactlyOnceWith(login, 'fresh-login');
+      expect(chrome.commands.filter(command => command.method === 'Runtime.runIfWaitingForDebugger').map(command => command.sessionId)).toEqual(['held-fresh-login']);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('keeps other expired requests unresolved when just one old target is destroyed', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture(() => false);
+      const page = await f.open('opener') as PageTarget;
+      const chrome = f.chromes[0]!;
+      const host = pageFeatureHost();
+      await wireStandalonePageFeatures(page, host);
+      const first = 'https://fixture.test/expired-one';
+      const second = 'https://fixture.test/expired-two';
+      const login = 'https://github.com/login/oauth/authorize';
+      chrome.deliver(windowRequest(page.targetId, first, TAB), windowRequest(page.targetId, second, TAB));
+      await vi.advanceTimersByTimeAsync(2_100);
+      chrome.deliver(pausedWindow(page.targetId, 'old-one', first),
+        { method: 'Target.targetDestroyed', params: { targetId: 'old-one' } },
+        windowRequest(page.targetId, login, POPUP), pausedWindow(page.targetId, 'fresh-login', 'about:blank'));
+      await turn();
+      expect(host.openLoginWindow).not.toHaveBeenCalled();
+      chrome.deliver(pausedWindow(page.targetId, 'old-two', second),
+        { method: 'Target.targetDestroyed', params: { targetId: 'old-two' } });
+      await turn();
+      expect(host.openLoginWindow).toHaveBeenCalledExactlyOnceWith(login, 'fresh-login');
+      expect(host.openInNewTab).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('claims two identical ordinary requests one-to-one in target arrival order', async () => {
     const f = fixture(() => false);
     const page = await f.open('opener') as PageTarget;

@@ -28,7 +28,7 @@ export interface WindowOwner {
   readonly targetId: string;
   /** Chrome holds `popup`, a window this page opened; `session` is the debugger session the hold belongs to. */
   windowPaused(popup: string, session: string, details: { url: string; opener: boolean }): void;
-  windowGone?(popup: string): void;
+  windowGone?(popup: string, targetGone: boolean): void;
   windowAddressChanged?(popup: string, url: string): void;
 }
 
@@ -175,7 +175,7 @@ export class WindowPauser {
     clearTimeout(hold.timer);
     this.holds.delete(id);
     hold.done.abort(reason);
-    for (const owner of this.owners.values()) owner.windowGone?.(id);
+    for (const owner of this.owners.values()) owner.windowGone?.(id, targetGone);
   }
 
   private hold(id: string, session: string, owner?: WindowOwner): void {

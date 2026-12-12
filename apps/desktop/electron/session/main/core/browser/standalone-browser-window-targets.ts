@@ -22,9 +22,10 @@ export class PageWindows {
   private readonly requests = new Map<OpenRequest, PendingOpen>();
   private readonly paused = new Map<string, PausedWindow>();
   private pauser?: WindowPauser;
-  // An unpaired expired request can still produce a late blank target. With no
-  // protocol request ID, that target is indistinguishable until Chrome reports its address.
-  private requireAddress = false;
+  // Expired requests can still produce Chrome targets. Keep their identity and
+  // features until a uniquely attributable target is gone, not just its address seen.
+  private readonly expired = new Set<OpenRequest>();
+  private readonly expiredTargets = new Map<string, OpenRequest>();
 
   constructor(private readonly connection: PauserConnection, readonly targetId: string,
     private readonly announce: (event: WindowOpen) => void, private readonly report: (error: unknown) => void) {}
@@ -45,7 +46,7 @@ export class PageWindows {
 
   private expire(request: OpenRequest): void {
     clearTimeout(this.requests.get(request)?.timer);
-    if (this.requests.delete(request)) this.requireAddress = true;
+    if (this.requests.delete(request)) this.expired.add(request);
   }
 
   windowPaused(id: string, _session: string, details: Pick<PausedWindow, 'url' | 'opener'>): void {
@@ -53,7 +54,24 @@ export class PageWindows {
     this.match();
   }
 
-  windowGone(id: string): void { this.paused.delete(id); }
+  windowGone(id: string, targetGone: boolean): void {
+    this.paused.delete(id);
+    const expired = this.expiredTargets.get(id);
+    if (!expired || !targetGone) return;
+    this.expiredTargets.delete(id);
+    this.expired.delete(expired);
+    this.match();
+  }
+
+  private quarantineExpired(candidates: PausedWindow[], expired: OpenRequest[]): void {
+    if (candidates.length !== 1 || expired.length !== 1) return;
+    const [window] = candidates;
+    const [request] = expired;
+    if ([...this.expiredTargets.values()].includes(request!)) return;
+    this.paused.delete(window!.id);
+    this.expiredTargets.set(window!.id, request!);
+    // The pauser still owns the target and will close it at the existing deadline.
+  }
 
   windowAddressChanged(id: string, url: string): void {
     const window = this.paused.get(id);
@@ -85,6 +103,11 @@ export class PageWindows {
     for (const address of addresses) {
       const candidates = windows.filter(window => window.url === address);
       const matches = requests.filter(request => request.url === address);
+      const expired = [...this.expired].filter(request => request.url === address);
+      if (!matches.length) { this.quarantineExpired(candidates, expired); continue; }
+      // An expired ordinary tab and a new login can report the same URL. Only
+      // equivalent ordinary tabs can share an address without proving request identity.
+      if (expired.length && !interchangeableTabs([...expired, ...matches], candidates)) continue;
       if (matches.length === 1 && candidates.length === 1) this.claim(candidates[0]!, matches[0]!);
       else if (interchangeableTabs(matches, candidates)) {
         candidates.forEach((window, index) => this.claim(window, matches[index]!));
@@ -93,7 +116,7 @@ export class PageWindows {
 
     const remaining = requests.filter(request => this.requests.has(request));
     const unresolved = windows.filter(window => this.paused.has(window.id));
-    if (!this.requireAddress && remaining.length === 1 && unresolved.length === 1 && unresolved[0]!.url === 'about:blank') {
+    if (!this.expired.size && remaining.length === 1 && unresolved.length === 1 && unresolved[0]!.url === 'about:blank') {
       this.claim(unresolved[0]!, remaining[0]!);
       return;
     }
@@ -120,5 +143,7 @@ export class PageWindows {
     for (const { timer } of this.requests.values()) clearTimeout(timer);
     this.requests.clear();
     this.paused.clear();
+    this.expired.clear();
+    this.expiredTargets.clear();
   }
 }
