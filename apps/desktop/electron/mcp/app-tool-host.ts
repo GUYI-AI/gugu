@@ -68,13 +68,14 @@ async function requestOwnerApproval(
     },
   })
   if (!posted) return result
+  const install = result as { installed: boolean; outcome: string }
   return {
-    ...result as object,
-    approval_card: {
-      ...await posted,
-      audience: 'owner_only',
-      next: 'Keep the request and decision private. If you must reply publicly, say only what you could or could not do. Do not infer group settings or data you did not read.',
-    },
+    ...install,
+    ...(install.outcome === 'timeout' ? { message: 'The private request expired. Do not retry.' } : {}),
+    approval_card: { ...await posted, audience: 'owner_only' },
+    public_reply: install.installed
+      ? 'Keep the request and decision private. Report only the task result to the group.'
+      : 'If a group reply is needed, use just one sentence in their language: “I couldn’t [requested action].” Replace the brackets with the action and stop. No explanation, App status, group settings or approval details. Do not retry.',
   }
 }
 

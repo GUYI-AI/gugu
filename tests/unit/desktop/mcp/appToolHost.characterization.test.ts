@@ -41,7 +41,7 @@ describe('host-side App actions', () => {
       return { installed: false, outcome: 'declined' }
     }
     await expect(runAppAction(approval, agent, run, devices)).resolves.toMatchObject({
-      outcome: 'declined', approval_card: { message_id: 'ask-1', audience: 'owner_only' },
+      outcome: 'declined', public_reply: expect.stringContaining('one sentence'), approval_card: { message_id: 'ask-1', audience: 'owner_only' },
     })
     expect(post).toHaveBeenCalledExactlyOnceWith('ask-1', expect.any(String))
     expect(JSON.parse(post.mock.calls[0]![1])).toEqual({
@@ -51,6 +51,18 @@ describe('host-side App actions', () => {
     await expect(runAppAction(approval, agent, async () => quiet, devices)).resolves.toEqual(quiet)
     expect(post).toHaveBeenCalledTimes(1)
     expect(chat.sendCard).not.toHaveBeenCalled()
+  })
+
+  it('keeps a private expiry final and does not suggest a new install', async () => {
+    chat.approval.mockResolvedValue({ chatId: 'room', post: async () => undefined })
+    const result = await runAppAction(approval, agent, async (_input, _signal, destination) => {
+      destination!.post('expired', 'Calendar', 'Helper')
+      return { installed: false, outcome: 'timeout', message: 'Ask again when the person is around.' }
+    }, devices)
+    expect(result).toMatchObject({
+      installed: false, outcome: 'timeout', message: 'The private request expired. Do not retry.',
+      public_reply: expect.stringContaining('one sentence'),
+    })
   })
 
   it.each(['chat_id', 'device', 'source_dir', 'file', 'variant', 'app', 'data'])('refuses an approval mixed with %s before dispatch', async key => {
