@@ -574,7 +574,7 @@ export default {
       "card": "[卡片]",
       "empty": "[空消息]"
     },
-    "searchSources": "搜索对话、话题、个人或设备",
+    "searchSources": "搜索名字或设备",
     "searchChats": "搜索对话",
     "selected": "已选 {{count}} 个",
     "selected_one": "已选 {{count}} 个",

@@ -39,6 +39,25 @@ const goToSearch = replica({
 /** How many conversations, topics or people are drawn before 「还有更多」. */
 const ROWS_SHOWN = 20;
 
+function useGoToDestinations(search: string, tasksSettled: boolean) {
+  const { translate } = useSessionMessages();
+  const named = useNamedItems();
+  const conversations = useOrderAtOpen(named.conversations);
+  const listed = useSidebarConversations();
+  const summaries = useChatSummaries();
+  const viewed = useSidebarChatView().focusedChatId ?? '';
+  const hereId = summaries.get(viewed)?.sourceChatId ?? viewed;
+  const group = summaries.get(hereId);
+  const here = group?.kind === 'group' ? { id: hereId, name: group.alias || group.name || '' } : null;
+  // With no query, wait for tasks before showing conversations so the list does not jump.
+  const shown = search ? conversations : conversations.filter(chat => tasksSettled && (listed.has(chat.id) || chat.parentId === hereId));
+  return [
+    ...conversationSections(shown, here, !!search, translate).map(section => ({ show: ROWS_SHOWN, ...section })),
+    // Only show contacts when searching. An unused contact should not appear among recent conversations.
+    { id: 'contacts', title: translate('palette.contacts'), items: search ? named.people : [], show: ROWS_SHOWN },
+  ];
+}
+
 /**
  * @@@search-panel Go to (Mod+K / Mod+O): find by name, Ctrl/Cmd opens beside. Search messages hands the query
  * to global search, and a leading `>` switches to commands.
@@ -74,21 +93,11 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
     }));
   });
   const tasks = useOrderAtOpen(sessions ?? [], results && !stale ? search : null);
-  const named = useNamedItems();
-  const conversations = useOrderAtOpen(named.conversations);
-  const listed = useSidebarConversations();
-  const summaries = useChatSummaries();
-  const viewed = useSidebarChatView().focusedChatId ?? '';
-  const hereId = summaries.get(viewed)?.sourceChatId ?? viewed;
-  const group = summaries.get(hereId);
+  const destinations = useGoToDestinations(search, !!sessions || !!failed);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const sections = pickSections<FoundItem>([
     { id: 'tasks', title: translate(search ? 'palette.tasks' : 'palette.recentTasks'), items: tasks, recalled: true },
-    // With nothing typed they wait for the tasks above them: ❌ drawn first and pushed down.
-    ...conversationSections(search ? conversations : conversations.filter((chat) => (sessions || failed) && (listed.has(chat.id) || chat.parentId === hereId)),
-      group?.kind === 'group' ? { id: hereId, name: group.alias || group.name || '' } : null, !!search, translate).map((section) => ({ show: ROWS_SHOWN, ...section })),
-    // People only for typed words: the contact list has no order, and would put agents nobody uses among the recent ones.
-    { id: 'contacts', title: translate('palette.contacts'), items: search ? named.people : [], show: ROWS_SHOWN },
+    ...destinations,
     { id: 'search', recalled: true, items: search ? [{
       id: 'search-messages', name: translate('palette.searchMessages', { query: search }), open: () => openGlobalSearch({ text: search }),
       face: () => <span className="grid shrink-0 place-items-center text-foreground/45" style={{ width: AVATAR_PX.sm, height: AVATAR_PX.sm }}><Search size={16} /></span>,

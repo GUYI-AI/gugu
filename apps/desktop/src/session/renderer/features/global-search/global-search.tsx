@@ -64,11 +64,26 @@ function openHit(hit: SearchHit, words = '', beside = false): void {
   window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked))
 }
 
-/** Search chats and local sessions. Opening a result yields focus to it instead of returning focus to the opener. */
+function useMatchingNames({ query, unresolved, scopes }: ReturnType<typeof useGlobalSearch>) {
+  const named = useNamedItems()
+  const enabled = query && !unresolved && (!scopes.length ||
+    (scopes.length === 1 && scopes[0].kind === 'in' && scopes[0].contentOnly === true))
+  const matches = enabled ? pickSections([
+    { id: 'chats', items: named.conversations.filter(chat => !chat.sameAs), show: NAMED_LIMIT },
+    { id: 'people', items: named.people, show: NAMED_LIMIT },
+  ], query).flatMap(section => section.rows.map(row => row.item)) : []
+  // Fetch missing identities before filtering by tab, even if their avatar is not mounted.
+  const identities = readIdentityDirectoryBridge()?.getSnapshot()
+  const unknown = matches.flatMap(row => row.sameAs && !identities?.[row.sameAs] ? [row.sameAs] : []).join()
+  useEffect(() => { if (unknown) readIdentityDirectoryBridge()?.ensure(unknown.split(',')) }, [unknown])
+  return matches
+}
+
 /** No words: the filters alone ran on the server and found nothing. */
 const filtersFoundNothing = (scopes: readonly SearchChip[]) =>
   scopes.some((chip) => chip.kind === 'type' && chip.type === 'starred') ? 'globalSearch.noStarred' : 'globalSearch.noneForFilters'
 
+/** Search chats and local sessions. Opening a result yields focus to it instead of returning focus to the opener. */
 export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean; onClose: () => void; onOpen: () => void }) {
   const { translate } = useSessionMessages()
   const { text, chips, facet, selectedId } = useSearchSession()
@@ -101,15 +116,8 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
     ...(view.scopes.some(chip => chip.kind === 'in' || chip.kind === 'in-task') ? [] : [{ kind: 'scope' as const, group }]),
     ...group.hits.map(hit => ({ kind: 'hit' as const, hit })),
   ])
-  const namesEnabled = () => !!view.query && !view.unresolved
-    && (!view.scopes.length || (view.scopes.length === 1 && view.scopes[0].kind === 'in' && view.scopes[0].contentOnly === true))
-  const named = useNamedItems()
-  const allNames = !namesEnabled() ? [] : pickSections([{ id: 'chats', items: named.conversations.filter(chat => !chat.sameAs), show: NAMED_LIMIT }, { id: 'people', items: named.people, show: NAMED_LIMIT }], view.query)
-    .flatMap((section) => section.rows.map((row) => row.item))
+  const allNames = useMatchingNames(view)
   const names = allNames.filter(row => inFacet(facet, row.agent ? 'task' : 'message', false))
-  // Whom the directory has not loaded is asked for here: a tab may leave their row, and so their face, undrawn.
-  const unknown = allNames.flatMap((row) => row.sameAs && !readIdentityDirectoryBridge()?.getSnapshot()?.[row.sameAs] ? [row.sameAs] : []).join()
-  useEffect(() => { if (unknown) readIdentityDirectoryBridge()?.ensure(unknown.split(',')) }, [unknown])
   const resultIds = [...names.map(row => row.id), ...ordered.map(hit => hit.id)]
   const selected = resultIds.find(id => id === selectedId) ?? resultIds[0]
   const inChat = chips.find((chip) => chip.kind === 'in')?.chatId ?? null

@@ -62,7 +62,7 @@ const TOPIC_ROW_STYLE: CSSProperties = { paddingLeft: 40 }
 export function ChatPickSheet(props: ChatPickSheetProps) {
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
-  const { sections, selected, query, actionDisabled = false, single = false } = props
+  const { sections, selected, query, single = false } = props
   const keys = usePickKeys(sections, !mobile && query.trim() !== '')
   // A chip outlives the search that hid its row.
   const seen = useRef(new Map<string, PickItem>()).current
@@ -101,12 +101,6 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
     </div>
   )
   const chips = single ? [] : [...selected].flatMap((id) => seen.get(id) ?? [])
-  const action = (
-    <Button variant="primary" size={mobile ? 'lg' : 'md'} onClick={props.onAction} disabled={actionDisabled} data-testid={`${props.testId}-action`}
-      className={mobile ? 'flex-1' : undefined}>
-      {props.actionLabel}
-    </Button>
-  )
   const close = <IconButton aria-label={t('common.close')} onClick={props.onClose}><X size={18} /></IconButton>
   return (
     <Sheet
@@ -145,15 +139,26 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
         {props.sources ? <div className="flex min-h-0 flex-1">{props.sources}{list}</div> : list}
         {props.below}
         {props.error ? <p role="alert" className="!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{props.error}</p> : null}
-        {single ? null : mobile ? (
-          <div className="flex shrink-0 border-t border-[var(--border-subtle)] !px-3 !py-2">{action}</div>
-        ) : (
-          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[var(--border-subtle)] !px-5 !py-3">
-            <span className="min-w-0 flex-1 truncate text-[length:var(--font-caption)] text-[var(--muted-fg)]">{props.picked}</span>
-            {action}
-          </div>
-        )}
+        {pickerFooter(props, mobile)}
       </div>
     </Sheet>
+  )
+}
+
+function pickerFooter(props: ChatPickSheetProps, mobile: boolean) {
+  if (props.single) return null
+  const action = (
+    <Button variant="primary" size={mobile ? 'lg' : 'md'} onClick={props.onAction} disabled={props.actionDisabled} data-testid={`${props.testId}-action`}
+      className={mobile ? 'flex-1' : undefined}>
+      {props.actionLabel}
+    </Button>
+  )
+  return mobile ? (
+    <div className="flex shrink-0 border-t border-[var(--border-subtle)] !px-3 !py-2">{action}</div>
+  ) : (
+    <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[var(--border-subtle)] !px-5 !py-3">
+      <span className="min-w-0 flex-1 truncate text-[length:var(--font-caption)] text-[var(--muted-fg)]">{props.picked}</span>
+      {action}
+    </div>
   )
 }
