@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 6
+          fetch-depth: 12
           persist-credentials: false
       - uses: ./.github/actions/setup-community
       - uses: ./.github/actions/setup-playwright
@@ -30,6 +30,7 @@ jobs:
           echo 'Before stylesheet: 9d6831063f98bf481090364801868242d4758d41' | tee test-results/5325-provenance.txt
           echo 'After stylesheet: 6289c238df0a92ecd2470b87020e03eb94aa0039' | tee -a test-results/5325-provenance.txt
           echo 'Identical Chromium production component fixture; not a native device capture.' | tee -a test-results/5325-provenance.txt
+          git cat-file -e "9d6831063f98bf481090364801868242d4758d41:$css"
           git show "9d6831063f98bf481090364801868242d4758d41:$css" > "$css"
           sed -i "s/evidencePhase = 'after'/evidencePhase = 'before'/" "$test_file"
           pnpm exec vitest run --project session-browser "$test_file" -t "$filter" 2>&1 | tee test-results/5325-before.log
