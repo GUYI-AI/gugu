@@ -112,6 +112,37 @@ describe('group alias row', () => {
     expect(updateDisplayAlias).not.toHaveBeenCalled()
   })
 
+  it('does not put a late failure on a newer value that replaced the attempted text', async () => {
+    let reject!: (error: Error) => void
+    vi.mocked(updateDisplayAlias).mockImplementation(() => new Promise((_, fail) => { reject = fail }))
+    root.render(<GroupAliasRow chat={chat('Saved')} />)
+    await input().fill('Local')
+    await userEvent.keyboard('{Enter}')
+    await vi.waitFor(() => expect(updateDisplayAlias).toHaveBeenCalledOnce())
+    root.render(<GroupAliasRow chat={chat('Local')} />)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    root.render(<GroupAliasRow chat={chat('Remote 2')} />)
+    await expect.element(input()).toHaveValue('Remote 2')
+    reject(new Error('offline'))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    await expect.element(input()).not.toHaveAttribute('aria-invalid')
+    expect(input().element().getAttribute('title')).toBeNull()
+  })
+
+  it('keeps a failure on the attempted text when an unrelated newer value leaves it in place', async () => {
+    let reject!: (error: Error) => void
+    vi.mocked(updateDisplayAlias).mockImplementation(() => new Promise((_, fail) => { reject = fail }))
+    root.render(<GroupAliasRow chat={chat('Saved')} />)
+    await input().fill('Local')
+    await userEvent.keyboard('{Enter}')
+    await vi.waitFor(() => expect(updateDisplayAlias).toHaveBeenCalledOnce())
+    root.render(<GroupAliasRow chat={chat('Remote')} />)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    reject(new Error('offline'))
+    await expect.element(input()).toHaveAttribute('aria-invalid', 'true')
+    await expect.element(input()).toHaveValue('Local')
+  })
+
   it('clears the failure mark once the failed value is edited, without saving again', async () => {
     vi.mocked(updateDisplayAlias).mockRejectedValue(new Error('offline'))
     root.render(<GroupAliasRow chat={chat(null)} />)

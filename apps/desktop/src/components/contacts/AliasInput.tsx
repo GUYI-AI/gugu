@@ -42,7 +42,8 @@ export function AliasInput({ alias, onSave, ...input }: {
       await onSave(next)
     } catch (error) {
       rendererLogger('actions/AliasInput').error({ error }, 'alias save failed')
-      setFailed(messageForUser(error))
+      // A newer value may have replaced the text while the save was pending: the failure belongs to the attempted text.
+      if (draftNow.current.trim() === next) setFailed(messageForUser(error))
     } finally {
       setSaving(false)
     }
