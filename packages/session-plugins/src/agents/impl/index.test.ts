@@ -771,7 +771,7 @@ describe('pluginRegistry', () => {
     //        没有会话级落点了)。**同日补回终端腿那一格** —— `--agent-file` 一直在顶层
     //        `kimi` 命令上,当时判它「用不了」只对了一半:与 -S/-C 互斥是真的,但缺的是把
     //        `isResuming` 递到物化层(现已补),不是没法挡。协议腿那一格仍是欠账,没假装补上。
-    //      + qoder 的 model / autonomy（settings 文档 + 两个 QODER_* 变量 ⇒ 'process-config'）
+    //      + qoder 的 model@tui（'config-file'）/ autonomy（'process-config'）
     //      + kimi.promptBlocks **两格**：`@acp`='session-context'（没有系统位，同一段话
     //        以用户级载体进首轮）+ `@tui`='prompt-file-argv'（`--agent-file`）。
     //        ⚠️ 2026-08-28 一度减为一格（`KIMI_SESSION_TUI_ENABLED = false` 让 `surfaces` 不含

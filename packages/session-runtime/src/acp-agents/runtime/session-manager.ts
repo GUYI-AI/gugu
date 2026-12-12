@@ -1730,6 +1730,7 @@ export class SessionManager implements InboundRouter {
       code: notice.code,
       detail: notice.detail,
       ...(notice.effectiveValue !== undefined ? { effectiveValue: notice.effectiveValue } : {}),
+      ...(notice.requestedValue !== undefined ? { requestedValue: notice.requestedValue } : {}),
       ...(notice.explanation !== undefined ? { explanation: notice.explanation } : {}),
     });
   }
@@ -1820,6 +1821,7 @@ export class SessionManager implements InboundRouter {
       // 完全访问档的 request_permission 由 cell 当场作答 —— 判据与 TUI 推 flag 同一条表达式。
       autoApprovePermissions: isAutoApproveIntent(input),
       launchedPermissionMode: resolveSessionPermissionMode(input),
+      permissionReloadTarget: provider?.behavior.acp?.permissionReloadTarget?.(input.capabilitySpawnEnv ?? {}),
       ...(provider?.capabilities.autoApprove.kind === 'supported'
         && provider.capabilities.autoApprove.modes
         ? { permissionModeMap: provider.capabilities.autoApprove.modes }

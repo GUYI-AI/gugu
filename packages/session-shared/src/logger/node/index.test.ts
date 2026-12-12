@@ -11,7 +11,7 @@ async function run(disconnect: boolean, mode: 'early' | 'late' | 'backlog' = 'ea
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
   });
   let stderr = '';
-  child.stderr!.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+  if (mode !== 'backlog') child.stderr!.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
   const exited = once(child, 'exit');
   const stderrClosed = once(child.stderr!, 'close');
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -25,10 +25,10 @@ async function run(disconnect: boolean, mode: 'early' | 'late' | 'backlog' = 'ea
     ]);
     clearTimeout(timer);
     if (mode === 'backlog') {
-      child.stderr!.pause();
-      const queued = once(child, 'message');
+      // A synchronous writer can block on the full pipe. Wait for unread output, not for the writer to finish.
+      const queued = once(child.stderr!, 'readable');
       child.send('queue');
-      const [message] = await Promise.race([
+      await Promise.race([
         queued,
         exited.then(() => { throw new Error('Logging fixture exited before queueing warnings'); }),
         new Promise<never>((_resolve, reject) => {
@@ -36,7 +36,7 @@ async function run(disconnect: boolean, mode: 'early' | 'late' | 'backlog' = 'ea
         }),
       ]);
       clearTimeout(timer);
-      expect(message).toBe('queued');
+      expect(child.stderr!.readableLength).toBeGreaterThan(0);
     }
     if (disconnect) {
       child.stderr!.destroy();

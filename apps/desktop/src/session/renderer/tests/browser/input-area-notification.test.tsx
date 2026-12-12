@@ -1,6 +1,7 @@
 import { onlineManager } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { ComposerNotificationControl } from '@/components/chat/ComposerNotificationControl'
 import { notificationAudience } from '@/components/chat/notificationAudience'
 import { composerCitedEditors } from '@/lib/citedFileEditors'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
@@ -94,6 +95,26 @@ afterEach(() => {
   harness.cleanup(); writeDevicePreferences(preferences)
   publishRendererSession('SIGNED_OUT', null)
   document.documentElement.removeAttribute('data-phone-shell')
+})
+
+vi.mock('@/components/chat/ComposerNotificationControl', async original => {
+  const actual = await original<typeof import('@/components/chat/ComposerNotificationControl')>()
+  return { ...actual, ComposerNotificationControl: vi.fn(actual.ComposerNotificationControl) }
+})
+
+it('keeps ordinary typing out of the recipient control but updates a typed mention', async () => {
+  await mount()
+  await type('hello')
+  await until('the normal audience is visible', () => page.getByTestId('composer-notification').elements().length === 1)
+  vi.mocked(ComposerNotificationControl).mockClear()
+  await userEvent.keyboard(' world')
+  expect(ComposerNotificationControl).not.toHaveBeenCalled()
+  await userEvent.keyboard(' @Agent 2 ')
+  await until('the named recipient appears', () => label().textContent?.includes('Agent 2') === true)
+  await page.getByRole('button', { name: '发送消息', exact: true }).click()
+  await until('the complete draft was sent', () => send.mock.calls.length === 1)
+  expect(send.mock.calls[0][0]).toBe('hello world @Agent 2')
+  expect(send.mock.calls[0][1]?.toUserIds).toEqual([members[2].id])
 })
 
 it('shows nothing before input or while the roster is unread', async () => {
@@ -571,3 +592,14 @@ if (evidence) for (const [width, height] of [[1440, 900], [390, 844]]) for (cons
     })
   }
 }
+
+it('removes whitespace when sending an attachment without a caption', async () => {
+  await beginDraft('attachment-spaces')
+  const input = await type('   ')
+  expect(input.element().textContent).toHaveLength(3)
+  addAttachment(new File(['a'], 'plan.txt', { type: 'text/plain' }))
+  await sendButton().click()
+  await until('file sent', () => attach.mock.calls.length === 1)
+  expect(attach.mock.calls[0][1]?.caption).toBeUndefined()
+  expect(input.element().textContent).toBe('')
+})

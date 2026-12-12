@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { runInAction } from 'mobx';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, expect, it, vi } from 'vitest';
 import { MessageProvider } from '@gugu/session-ui/react/components';
 import { LocalizationProvider, setLocalePreference } from '@/i18n';
 import { registerSessionLocaleResources, translateSessionMessage } from '@renderer/localization/locale-store';
@@ -73,6 +73,7 @@ vi.mock('@renderer/lib/chat/agent-conversation-view', async () => {
     return active.renderComposer ? <ChatComposer {...props} /> : <div data-testid="fixture-composer" />;
   } };
 });
+const previousElectronAPI = Object.getOwnPropertyDescriptor(window, 'electronAPI');
 Object.defineProperty(window, 'electronAPI', {
   configurable: true,
   value: {
@@ -83,6 +84,11 @@ Object.defineProperty(window, 'electronAPI', {
     eventOn: () => () => {}, eventSend: () => {}, getPathForFile: () => '',
     subscribeAppActive: (listener: (active: boolean) => void) => { listener(true); return () => {}; },
   },
+});
+// The shared jsdom worker outlives this file. Keep Electron's bridge local to this fixture.
+afterAll(() => {
+  if (previousElectronAPI) Object.defineProperty(window, 'electronAPI', previousElectronAPI);
+  else Reflect.deleteProperty(window, 'electronAPI');
 });
 const { AcpChatStore } = await import('@renderer/features/sessions/acp/acp-chat-store');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.

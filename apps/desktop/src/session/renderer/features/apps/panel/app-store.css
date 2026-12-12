@@ -611,19 +611,23 @@
   padding-block: 12px;
   background: var(--background);
 }
-.mk-shell > .mk-market-header { margin-bottom: 0; }
+.mk-shell > .mk-market-header {
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--border);
+}
 
 /* @@@market-shell — one skeleton for the five sections (market-rail.tsx). The rail beside the content, and above the
    content a bar whose places have fixed widths: a section without one leaves its place empty, so the search box, the
    list's tools and the Add button never move between sections or between Market and Installed. */
 .mk { min-height: 100%; }
 .mk-shell { display: flex; min-height: 100%; flex: 1; flex-direction: column; container: market-shell / inline-size; }
-.mk-shell-body {
+.mk-shell-body { margin-inline: calc(var(--spacing-2xl) * -1); }
+/* The rail and the toolbar share the measured bottom edge of the tabs, including in a resized modal. */
+.mk-shell-columns {
   display: grid;
   grid-template-columns: var(--mk-rail-w, 272px) minmax(0, 1fr);
-  margin-inline: calc(var(--spacing-2xl) * -1);
-  border-top: 1px solid var(--border);
 }
+.mk-rail-anchor { display: contents; }
 /* Stays under the tabs row while the content scrolls, as tall as the scroller below it (@@@fit-in-scroller); a rail
    longer than that scrolls inside itself. */
 .mk-rail {
@@ -667,14 +671,19 @@
 .mk-rail-row .mk-rail-count { flex: none; color: var(--foreground-passive); font-size: var(--font-caption); font-variant-numeric: tabular-nums; }
 .mk-rail-dot { flex: none; width: 7px; height: 7px; border-radius: var(--radius-circle); background: var(--text-secondary); }
 .mk-rail-dot[data-online] { background: var(--ok); }
-.mk-shell-main { display: flex; min-width: 0; flex-direction: column; padding: var(--spacing-lg) var(--spacing-2xl) 0; container-type: inline-size; }
+.mk-shell-main { display: flex; min-width: 0; flex-direction: column; padding-inline: var(--spacing-2xl); container-type: inline-size; }
 .mk-shell-bar {
+  position: sticky;
+  top: var(--fit-top);
+  z-index: 2;
   display: flex;
+  box-sizing: content-box;
   height: var(--control-h-md);
   flex: none;
   align-items: center;
   gap: var(--spacing-md);
-  margin-bottom: 18px;
+  padding-block: var(--spacing-lg) 18px;
+  background: var(--screen-ground, var(--background));
 }
 .mk-shell-search { width: 320px; flex: none; }
 /* The two places keep their width while empty, so a section without them leaves a gap instead of moving the rest. */
@@ -693,18 +702,27 @@
 }
 .mk-shell:has(.mk-browse[data-browsing]) { --mk-rail-folded: 1; }
 @container market-shell (width < 888px) or style(--mk-rail-folded: 1) {
-  /* The panel hangs under its button, so it is placed against the body: the rail is the main column's sibling, not its
-     child, so making the column relative never governed it. */
-  .mk-shell-body { position: relative; grid-template-columns: minmax(0, 1fr); }
+  /* Only the anchor sticks. A tall panel must neither size a short results row nor be pulled over its button. */
+  .mk-shell-columns { grid-template-columns: minmax(0, 1fr); }
+  .mk-shell-main, .mk-rail-anchor { grid-area: 1 / 1; }
+  .mk-rail-anchor {
+    --mk-rail-offset: calc(var(--spacing-lg) + var(--control-h-md) + 4px);
+    display: block;
+    position: sticky;
+    z-index: 4;
+    top: calc(var(--fit-top) + var(--mk-rail-offset));
+    height: 0;
+    align-self: start;
+  }
   .mk-rail {
     position: absolute;
-    z-index: 4;
-    /* Under the button: the bar's top padding, the bar itself, then 4. Its start edge is the button's. */
-    top: calc(var(--spacing-lg) + var(--control-h-md) + 4px);
+    top: 0;
     inset-inline-start: var(--spacing-2xl);
+    box-sizing: border-box;
     width: var(--mk-rail-w, 272px);
     height: auto;
-    max-height: 60vh;
+    max-height: min(60vh, calc(var(--fit-height) - var(--mk-rail-offset) - var(--spacing-sm)));
+    overscroll-behavior: contain;
     border: 1px solid var(--border);
     border-radius: var(--radius-surface);
     background: var(--popover);
