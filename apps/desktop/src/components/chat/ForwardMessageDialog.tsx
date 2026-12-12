@@ -8,6 +8,7 @@ import { pickSections } from '@/lib/pick/pickSections'
 import { conversationSections, useOrderAtOpen } from '@/lib/pick/sources'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { chatDisplayName, createOptimisticDmChat } from '@gugu/core/shared/ui/chatModels'
+import { ForwardMany } from './ForwardMany'
 import { ChatPickSheet } from './ChatPickSheet'
 import { useChatStore } from '../../store/chatContext'
 import { useContactList } from '../../store/contactsContext'
@@ -53,6 +54,7 @@ interface ForwardMessageDialogProps {
 export function ForwardMessageDialog({ messages = [], preview: subject, topRow, chats, contacts = [], ownerId, sourceChatId, onForward, onClose }: ForwardMessageDialogProps) {
   const { t } = useTranslation('messaging')
   const { translate } = useSessionMessages()
+  const mobile = useMobileShell()
   const store = useChatStore('identitiesById')
   const identitiesById: Parameters<typeof chatAvatar>[2] = store.identitiesById
   const [several, setSeveral] = useState(false)
@@ -99,10 +101,10 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
   // The source's peer is no one to forward to: their private chat is where the words come from.
   const people = useMemo(() => sendablePeople(contacts.filter((contact) => source?.kind !== 'dm' || contact.id !== source.peer_user_id), { ownerId, retiredAssistantId }),
     [contacts, source, ownerId, retiredAssistantId])
-  const sections = pickSections([
+  const sections = [
     ...conversationSections(conversations, here ? { id: here.id, name: forwardTargetName(here) } : null, typed, translate),
     { id: 'people', title: t('forward.people'), items: people },
-  ], query, expanded)
+  ]
 
   const content = (() => {
     const labels = { attachment: t('forward.preview.attachment'), card: t('forward.preview.card'), empty: t('forward.preview.empty') }
@@ -128,32 +130,27 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
     await onForward(chatIds, note, (chatId) => untick(rowOf.get(chatId) ?? chatId))
   }
 
+  const sheet = {
+    title: t('forward.title'), onClose, testId: 'forward-message-dialog',
+    onMore: (id: string) => setExpanded((open) => new Set([...open, id])),
+    single: !several, selected, onToggle: pick, query, onQuery: setQuery,
+    placeholder: t('forward.searchChats'),
+    empty: chats.length + contacts.length <= 1 ? t('forward.noTargets') : t('forward.noResults'),
+    top: topRow ?? <ShareToAppsRow messages={messages} onClose={onClose} />,
+    headerAction: (
+      <Button variant={several ? 'primary' : 'secondary'} size="sm" aria-pressed={several} data-testid="forward-several"
+        onClick={() => { setSeveral((on) => !on); setSelected(new Set()) }}>
+        {t('forward.several')}
+      </Button>
+    ),
+    picked: t('forward.selected', { count: selected.size }), actionLabel: t('forward.next'),
+    onAction: () => setConfirming(true), actionDisabled: selected.size === 0,
+  }
   return <>
-    <ChatPickSheet
-      title={t('forward.title')}
-      onClose={onClose}
-      testId="forward-message-dialog"
-      sections={sections}
-      onMore={(id) => setExpanded((open) => new Set([...open, id]))}
-      single={!several}
-      selected={selected}
-      onToggle={pick}
-      query={query}
-      onQuery={setQuery}
-      placeholder={t('forward.searchChats')}
-      empty={chats.length + contacts.length <= 1 ? t('forward.noTargets') : t('forward.noResults')}
-      top={topRow ?? <ShareToAppsRow messages={messages} onClose={onClose} />}
-      headerAction={
-        <Button variant={several ? 'primary' : 'secondary'} size="sm" aria-pressed={several} data-testid="forward-several"
-          onClick={() => { setSeveral((on) => !on); setSelected(new Set()) }}>
-          {t('forward.several')}
-        </Button>
-      }
-      picked={t('forward.selected', { count: selected.size })}
-      actionLabel={t('forward.next')}
-      onAction={() => setConfirming(true)}
-      actionDisabled={selected.size === 0}
-    />
+    {several && !mobile
+      ? <ForwardMany sheet={sheet} sections={sections} expanded={expanded} chats={chats} contacts={contacts}
+          ownerId={ownerId} retiredAssistantId={retiredAssistantId} identities={identitiesById} />
+      : <ChatPickSheet {...sheet} sections={pickSections(sections, query, expanded)} />}
     {confirming && targets.length > 0 && (
       <ForwardConfirm targets={targets} name={forwardTargetName} line={content.line} detail={content.detail}
         onBack={back} onSend={send} onDone={onClose} />

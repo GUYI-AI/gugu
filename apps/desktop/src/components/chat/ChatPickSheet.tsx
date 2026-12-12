@@ -43,6 +43,8 @@ interface ChatPickSheetProps {
   single?: boolean
   /** In the title bar, before the close button (forwarding: the 「多选」 switch). */
   headerAction?: ReactNode
+  /** A source selector beside the list on wider desktop sheets. */
+  sources?: ReactNode
   /** 「更多话题」 or 「还有更多」 pressed: draw all of that group's topics, or of that section. */
   onMore?: (id: string) => void
   /** Stacking order, as Sheet's: only a sheet mounted outside the surface it serves names its layer. */
@@ -81,6 +83,14 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       subtitle={topic ? undefined : item.hint}
     />
   }
+  const list = (
+    <div ref={keys.setList} role="listbox" aria-multiselectable={!single} hidden={props.listHidden} className="min-h-0 min-w-0 flex-1 overflow-y-auto border-t border-[var(--border-subtle)] !px-2 !pb-3">
+      {!query.trim() && props.top}
+      {sections.length === 0
+        ? <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{props.empty}</p>
+        : <PickList sections={sections} row={renderRow} onMore={(id) => props.onMore?.(id)} />}
+    </div>
+  )
   const chips = single ? [] : [...selected].flatMap((id) => seen.get(id) ?? [])
   const action = (
     <Button variant="primary" size={mobile ? 'lg' : 'md'} onClick={props.onAction} disabled={actionDisabled} data-testid={`${props.testId}-action`}
@@ -94,7 +104,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       open={props.open}
       onClosed={props.onClosed}
       onClose={props.onClose}
-      desktopWidth="min(480px, 100%)"
+      desktopWidth={props.sources ? 'min(704px, 100%)' : 'min(480px, 100%)'}
       desktopHeight="min(640px, calc(100dvh - 32px))"
       fullScreenMobile
       testId={props.testId}
@@ -123,12 +133,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
             ))}
           </div>
         ) : null}
-        <div ref={keys.setList} role="listbox" aria-multiselectable={!single} hidden={props.listHidden} className="min-h-0 flex-1 overflow-y-auto border-t border-[var(--border-subtle)] !px-2 !pb-3">
-          {!query.trim() && props.top}
-          {sections.length === 0
-            ? <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{props.empty}</p>
-            : <PickList sections={sections} row={renderRow} onMore={(id) => props.onMore?.(id)} />}
-        </div>
+        {props.sources ? <div className="flex min-h-0 flex-1">{props.sources}{list}</div> : list}
         {props.below}
         {props.error ? <p role="alert" className="!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{props.error}</p> : null}
         {single ? null : mobile ? (

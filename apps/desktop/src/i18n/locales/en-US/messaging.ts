@@ -572,6 +572,7 @@ export default {
       "card": "[Card]",
       "empty": "[Empty message]"
     },
+    "searchSources": "Search chats, topics, contacts or devices",
     "searchChats": "Search chats",
     "selected": "{{count}} selected",
     "selected_one": "{{count}} selected",

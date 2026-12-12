@@ -8,6 +8,8 @@ import { pickSections } from '../../../../apps/desktop/src/lib/pick/pickSections
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import messagingZhCN from '../../../../apps/desktop/src/i18n/locales/zh-CN/messaging'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import * as shell from '@/hooks/useMobileShell'
+import { DevicesContext } from '@/store/devicesContext'
 import { unread } from '../../../support/testHarness'
 
 // The note's editor and @ are the composer's (ForwardNoteEditor); here it is a plain field saying which chat it may @ in.
@@ -167,14 +169,19 @@ afterEach(() => {
 })
 const click = (el: Element | null) => act(async () => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve() })
 const $ = (selector: string) => document.body.querySelector(selector)
-async function open(props: { messages?: MessageItem[]; preview?: string; chats?: ChatItem[]; contacts?: ContactUser[]; onForward: (...args: never[]) => Promise<void>; onClose?: () => void }) {
+async function open(props: { desktopDevice?: boolean; messages?: MessageItem[]; preview?: string; chats?: ChatItem[]; contacts?: ContactUser[]; onForward: (...args: never[]) => Promise<void>; onClose?: () => void }) {
   await act(async () => {
-    root.render(createElement(ForwardMessageDialog, {
+    const dialog = createElement(ForwardMessageDialog, {
       messages: props.messages ?? [message({ chat_id: 'src' })],
       preview: props.preview,
       chats: props.chats ?? [chat({ id: 'src', name: 'Source' }), chat({ id: 'a', name: 'Alpha', last_message_at: '2026-06-02T00:00:00Z' }), chat({ id: 'b', name: 'Beta', last_message_at: '2026-06-01T00:00:00Z' })],
       contacts: props.contacts, ownerId: 'me', sourceChatId: 'src', onForward: props.onForward as never, onClose: props.onClose ?? vi.fn(),
-    }))
+    })
+    const device = {
+      device_id: 'desk', machine_id: 'system', label: 'Studio Mac', hostname: 'Studio Mac', platform: 'darwin',
+      status: 'online', last_seen_at: '', is_online: true, is_current_device: false, capabilities: { terminals: [], runtimes: [] },
+    }
+    root.render(props.desktopDevice ? createElement(DevicesContext.Provider, { value: { devices: [device] } as never }, dialog) : dialog)
   })
   await flush()
 }
@@ -236,6 +243,70 @@ describe('ForwardMessageDialog: whom, then the send', () => {
   const shown = () => [...document.body.querySelectorAll('[data-pick-section]')].map((el) => [el.getAttribute('data-pick-section'), ...[...el.querySelectorAll('[data-pick-row]')].map((row) => row.getAttribute('data-pick-row'))])
   const inGroup = [chat({ id: 'src', kind: 'group', name: 'Team' }), chat({ id: 'src-a', kind: 'topic', name: 'Alpha plan', source_chat_id: 'src' }), chat({ id: 'src-b', kind: 'topic', name: 'Beta plan', source_chat_id: 'src' }),
     chat({ id: 'g', kind: 'group', name: 'Alpha group', last_message_at: '2026-06-02T00:00:00Z' }), chat({ id: 'g-a', kind: 'topic', name: 'Alpha notes', source_chat_id: 'g' })]
+
+  it('keeps mobile multi-select in one column', async () => {
+    vi.spyOn(shell, 'useMobileShell').mockReturnValue(true)
+    await open({ onForward: vi.fn(async () => {}), chats: inGroup })
+    await click($('[data-testid="forward-several"]'))
+    expect($('[data-picker-source]')).toBeNull()
+    expect($('[data-pick-row="g"]')).not.toBeNull()
+  })
+
+  it('does not pick a second copy of an empty DM after clearing the search', async () => {
+    const contacts: ContactUser[] = [{ id: 'bot', type: 'agent', owner_user_id: 'me', display_name: 'North', avatar: null, bio: null }]
+    const chats = [chat({ id: 'src', kind: 'group' }), chat({ id: 'empty', peer_user_id: 'bot', peer_alias: 'North' })]
+    await open({ chats, contacts, onForward: vi.fn(async () => {}) })
+    await click($('[data-testid="forward-several"]'))
+    await typeSearch('North')
+    await click($('[data-pick-row="empty"]'))
+    await typeSearch('')
+    expect($('[data-pick-row="empty"]')?.getAttribute('aria-selected')).toBe('true')
+    expect($('[data-pick-row="person:bot"]')).toBeNull()
+    await click($('[data-pick-row="empty"]'))
+    expect($('[data-pick-row="person:bot"]')?.getAttribute('aria-selected')).toBe('false')
+  })
+
+  it('only adds the sources to desktop multi-select and keeps checked topics across filters and searches', async () => {
+    await open({ onForward: vi.fn(async () => {}), chats: inGroup })
+    expect($('[data-picker-source]')).toBeNull()
+    await click($('[data-testid="forward-several"]'))
+    await click($('[data-picker-source="topics"]'))
+    expect(shown()).toEqual([['topics', 'src-a', 'src-b', 'g-a']])
+    await click($('[data-pick-row="src-a"]'))
+    await typeSearch('Alpha group')
+    expect(shown()).toEqual([['topics', 'g-a']])
+    expect($('[data-picker-source="topics"]')?.textContent).toContain('✓1')
+    await click($('[data-picker-source="groups"]'))
+    expect(shown()).toEqual([['groups', 'g']])
+    await key('Enter')
+    await click($('[data-testid="forward-message-dialog-action"]'))
+    expect(sentTo().sort()).toEqual(['g', 'src-a'])
+    await click($('[data-testid="forward-cancel"]'))
+    await click($('[data-testid="forward-several"]'))
+    expect($('[data-picker-source]')).toBeNull()
+  })
+
+  it('uses the member device and groups as search fields without adding recipients or duplicating a DM', async () => {
+    const contacts: ContactUser[] = ['agent-a', 'agent-b'].map(id => ({
+      id, type: 'agent', display_name: id, avatar: null, bio: null, owner_user_id: id === 'agent-a' ? 'me' : 'someone', device_id: 'desk',
+    }))
+    const chats = [chat({ id: 'src', kind: 'group', name: 'Launch', member_user_ids: ['agent-a', 'agent-b'] }),
+      chat({ id: 'talk', peer_user_id: 'agent-a', peer_alias: 'Assistant', last_message_at: '2026-10-01T00:00:00Z' })]
+    await open({ chats, contacts, onForward: vi.fn(async () => {}), desktopDevice: true })
+    await click($('[data-testid="forward-several"]'))
+    await typeSearch('Studio Mac')
+    expect(shown()).toEqual([['chats', 'talk']])
+    await click($('[data-pick-row="talk"]'))
+    await click($('[data-picker-source^="device:"]'))
+    await typeSearch('Launch')
+    expect(document.querySelectorAll('[data-pick-row]')).toHaveLength(1)
+    expect($('[data-pick-row="talk"]')?.getAttribute('aria-selected')).toBe('true')
+    await typeSearch('')
+    await click($('[data-picker-source="agents"]'))
+    expect(shown()).toEqual([['agents', 'talk']])
+    expect($('[data-pick-row="talk"]')?.textContent).toContain('Studio Mac')
+    expect($('[data-pick-row="talk"]')?.textContent).toContain('Launch')
+  })
 
   it('from a group: its topics first, under its name; from one of its topics: the others, and the group itself among the conversations', async () => {
     await open({ onForward: vi.fn(async () => {}), chats: inGroup })
