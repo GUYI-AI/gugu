@@ -138,6 +138,7 @@ it('previews disclosed agents for a private group list and never reads a private
   await mount({ ...base, roster, memberBirthGroups, memberAgents })
   await userEvent.click(word('设计组'))
   await expect.element(word('保密成员')).toBeVisible()
+  await expect.element(word('保密成员')).toHaveTextContent('几十个智能体')
   await expect.element(page.getByText('测试智能体', { exact: true })).toBeVisible()
   expect(memberBirthGroups.mock.calls.map(call => call[0])).toEqual(['member-xu'])
   expect(memberAgents.mock.calls.map(call => call.slice(0, 2))).toEqual([['member-xu', null]])
@@ -225,6 +226,33 @@ it('keeps the longer desktop department list on the map and pages and searches w
   expect(roster.mock.calls.some(([input]) => input.page === 1 && input.filter.query === '许澄' && input.filter.unit_ids?.[0] === 'unit-design')).toBe(true)
   await userEvent.click(list.getByRole('button', { name: '收起' }))
   expect(sky().dataset.focus).toBe('unit-design')
+})
+
+it('fits the phone map above its legend and retains units for approximate sizes', async () => {
+  await page.viewport(390, 844)
+  const base = spied(), tree = await base.departments()
+  const source = tree.nodes.find(node => node.id === 'unit-design')!
+  const sizes = [2431, 1190, 1080, 954, 864, 754, 749, 656, 607, 558, 448, 303]
+  const nodes = sizes.map((member_count, i) => ({ ...source, member_count, direct_member_count: member_count,
+    id: i === 5 ? source.id : 'dept-' + i, name: i === 5 ? '产品设计部' : '部门 ' + i }))
+  const roster: TeamApi['roster'] = async input => {
+    const result = await base.roster(input)
+    return { ...result, rows: result.rows.map(row => row.state === 'active' ? { ...row, agents: 'thousands' } : row) }
+  }
+  await mount({ ...base, roster, departments: async () => ({ ...tree, nodes, unassigned: { ...tree.unassigned, member_count: 40 } }) },
+    <div style={{ display: 'flex', height: 844 }}><SettingsPanel mobile inline initialSection="team" pane="detail" /></div>)
+  await expect.element(word('产品设计部')).toBeVisible()
+  const stage = sky().getBoundingClientRect()
+  const ring = [...sky().querySelectorAll('.gg-team-sky-core')].map(n => n.getBoundingClientRect())
+  const left = Math.min(...ring.map(r => r.left)), right = Math.max(...ring.map(r => r.right))
+  expect(right - left).toBeGreaterThan(150)
+  expect(right - left).toBeLessThan(164)
+  const center = sky().querySelector('.gg-team-sky-center')!.getBoundingClientRect()
+  const legend = sky().querySelector('.gg-team-canvas-legend')!.getBoundingClientRect()
+  expect(Math.abs(center.top + center.height / 2 - (stage.top + legend.top) / 2)).toBeLessThan(4)
+  expect(sky().querySelectorAll('.gg-team-sky-word')).toHaveLength(13)
+  await userEvent.click(word('产品设计部'))
+  await expect.element(word('许澄')).toHaveTextContent('上千个智能体')
 })
 
 it('draws the same sky on the phone under its own switch, without the path', async () => {

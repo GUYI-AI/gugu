@@ -1,9 +1,14 @@
 import { TeamCheckoutError, teamCnyCents } from '../../../shared/team-topup'
 import type { TFunction } from 'i18next'
 import { TeamApiError, TeamResponseError } from '../../session/shared/team/errors'
-import type { BirthGroup } from '../../session/shared/team/organization'
+import type { AgentBucket, BirthGroup } from '../../session/shared/team/organization'
 import type { TeamRole, TeamStopReason } from '../../session/shared/team/types'
 import './catalog'
+
+export function agentSizeLabel(bucket: AgentBucket, t: TFunction<'team'>) {
+  const size = t(`agentBucket_${bucket}`)
+  return t(bucket === 'up_to_10' || bucket === 'about100' ? 'agentSize' : 'agentSizePlural', { size })
+}
 
 export function birthGroupLabel(group: BirthGroup, t: TFunction<'team'>) {
   return group.kind === 'group' ? group.name : group.kind === 'private' ? t('privateAgents') : t('hiddenGroupCount', { count: group.group_count })

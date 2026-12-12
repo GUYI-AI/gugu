@@ -13,7 +13,7 @@ import { InlineCap, type CapTarget } from './TeamCredits'
 import { TeamReadFailed, TeamReadingState } from './TeamPrimitives'
 import { teamBirthGroups, teamMemberAgents } from './replicas'
 import { MemberDepartments, type DepartmentEditing } from './TeamDepartmentMembership'
-import { birthGroupLabel, privateGroupList, teamRoleLabel } from './copy'
+import { agentSizeLabel, birthGroupLabel, privateGroupList, teamRoleLabel } from './copy'
 import { readDepartmentDisplay } from '../../session/shared/team/departmentMemberships'
 import type { ActiveSeat, AgentCounts, AgentPreview, BirthGroup, Department, DisclosedAgents, RosterSeat } from '../../session/shared/team/organization'
 import type { CurrentTeamContext, TeamMemberUsage } from '../../session/shared/team/types'
@@ -24,7 +24,7 @@ export const CAP_LIMIT = 100
 /** How many agents someone has in a line of words; only the rough size when they keep them private. */
 export function usePhoneAgentWords() {
   const { t, i18n } = useTranslation('team')
-  return (agents: DisclosedAgents) => typeof agents === 'string' ? t('agentSize', { size: t(`agentBucket_${agents}`) })
+  return (agents: DisclosedAgents) => typeof agents === 'string' ? agentSizeLabel(agents, t)
     : t('agentCount', { number: new Intl.NumberFormat(i18n.resolvedLanguage).format(agents.agent_count) })
 }
 

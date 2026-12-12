@@ -39,7 +39,7 @@ export function skyBranches(tree: Pick<DepartmentTree, 'nodes' | 'unassigned'>, 
 
 export type SkySector = { branch: SkyBranch; /** The slice of sky to press. */ area: string; /** Null when the side is full: the slice still opens and names it. */ word: SkyWord | null
   trails: { from: SkyStar; to: SkyStar }[]; dots: { from: SkyStar; to: SkyStar }[] }
-export const SKY_WORD = { desktop: { line: 38, width: 150 }, phone: { line: 46, width: 132 } }
+export const SKY_WORD = { desktop: { line: 38, width: 150 }, phone: { line: 30, width: 132 } }
 
 /** The whole team: one direction per department, from the middle outwards its departments, theirs, and a ring of dots for the people. */
 export function skyOverview(branches: SkyBranch[], { width, height, phone }: SkySize): { stars: SkyStar[]; sectors: SkySector[]; center: { x: number; y: number; r: number } } {

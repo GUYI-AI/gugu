@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { SearchField } from '@/components/ui/SearchField'
 import { ChevronLeft, ChevronRight, Network } from '@/lib/icons'
 import { useReplica, useReplicas, valueOf } from '@/lib/replica'
-import { birthGroupLabel, privateGroupList } from './copy'
+import { agentSizeLabel, birthGroupLabel, privateGroupList } from './copy'
 import type { ActiveSeat, AgentCounts, BirthGroup, RosterQuery } from '../../session/shared/team/organization'
 import { UNASSIGNED_KEY } from '../../session/shared/team/organizationTree'
 import type { SkyBranch } from '../../session/shared/team/organizationSky'
@@ -98,7 +98,7 @@ export function SkyDepartmentList({ context, branch, openPerson, openDepartment,
       <i /><strong>{child.name}</strong><Meter counts={child.counts.agents} /></Button>)}
     {members.map(seat => seat.state === 'active' && <Button key={seat.id} data-port="" variant="ghost" onClick={() => openPerson(seatTarget(seat))}>
       <Avatar name={seat.name} avatarUrl={seat.avatar} seed={seat.identity_id} isAgent={false} size={20} />
-      <strong>{seat.name}</strong>{typeof seat.agents === 'string' ? <small>{t(`agentBucket_${seat.agents}`)}</small> : <Meter counts={seat.agents} />}</Button>)}
+      <strong>{seat.name}</strong>{typeof seat.agents === 'string' ? <small>{agentSizeLabel(seat.agents, t)}</small> : <Meter counts={seat.agents} />}</Button>)}
     {pending ? <TeamReadingState reading={pending} /> : reads.map((reading, index) => <TeamReadFailed key={index} reading={reading} />)}
     {data && <Pages unit="people" departments={departments.length} page={list.page} size={number} total={total} more={list.page * number < total} change={list.setPage} />}
   </DetailFrame>

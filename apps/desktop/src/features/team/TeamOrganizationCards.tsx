@@ -4,7 +4,7 @@ import type { ActiveSeat, DepartmentCounts, DepartmentTree, DisclosedAgents } fr
 import type { BranchCard } from '../../session/shared/team/organizationTree'
 import type { CurrentTeamContext } from '../../session/shared/team/types'
 import type { OrganizationState } from './TeamOrganization'
-import { teamRoleLabel } from './copy'
+import { agentSizeLabel, teamRoleLabel } from './copy'
 import type { SeatTarget } from './seatLookup'
 import { AgentStatusBar } from './TeamRosterParts'
 
@@ -51,7 +51,7 @@ export function PersonName({ seat, phone = false }: { seat: ActiveSeat; phone?: 
 /** How many agents in words: the count, or only the size they let others see. */
 export function usePersonAgents() {
   const { t, i18n } = useTranslation('team')
-  return (agents: DisclosedAgents) => typeof agents === 'string' ? t(`agentBucket_${agents}`)
+  return (agents: DisclosedAgents) => typeof agents === 'string' ? agentSizeLabel(agents, t)
     : agents.agent_count ? t('agentCount', { number: new Intl.NumberFormat(i18n.resolvedLanguage).format(agents.agent_count) }) : t('noAgentsYet')
 }
 
