@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import JSZip from 'jszip';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   bundleEntryRejection,
   MARKET_PAGE_SIZE,
@@ -516,6 +516,29 @@ describe('CloudExtensionMarket 手上那份目录', () => {
     clock += MARKET_INDEX_MAX_AGE_MS;
     expect((await market.entries()).map((entry) => entry.manifest.id)).toEqual(['one']);
     expect(failures.map((error) => (error as Error).message)).toEqual(['market index.json: fetch failed']);
+  });
+
+  it('freshen()(agent 用了一个 App):没旧过 max-age 不问;旧了问一次、变了报 changed;不等、不抛', async () => {
+    const bytes = await zipOf({ 'manifest.json': '{}' });
+    const site = siteOf([appOf('one', [versionFor(bytes, 'one', '1.0.0')])]);
+    const market = marketOf(site);
+    await market.entries();
+    const heard: MarketRefreshed[] = [];
+    market.onRefreshed((refreshed) => heard.push(refreshed));
+    market.freshen();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(site.indexReads).toBe(1);
+
+    site.index = { apps: [appOf('one', [versionFor(bytes, 'one', '1.0.0'), versionFor(bytes, 'one', '1.1.0')])] };
+    clock += MARKET_INDEX_MAX_AGE_MS;
+    market.freshen();
+    market.freshen();
+    await vi.waitFor(() => expect(heard.map((refreshed) => refreshed.outcome)).toEqual(['changed']));
+    expect(site.indexReads).toBe(2);
+    site.down = true;
+    clock += MARKET_INDEX_MAX_AGE_MS;
+    expect(() => market.freshen()).not.toThrow();
+    await vi.waitFor(() => expect(heard.map((refreshed) => refreshed.outcome)).toEqual(['changed', 'failed']));
   });
 
   // 10-14:咕咕开着时上架的 App,app_install 说市场上没有 —— 它读的是市场页上次取的那份。

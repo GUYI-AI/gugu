@@ -195,6 +195,14 @@ export class CloudAppMarket {
     return this.snapshot.refresh();
   }
 
+  /**
+   * 手上那份旧过 max-age 就去问一次(和每个读点同一趟、同一个判据),不等、不抛:agent 用了一个 App 时(auto-update-apps.ts)。
+   * 没取到的原话照旧进 `onRefreshFailure`。
+   */
+  freshen(): void {
+    void this.snapshot.current().catch(() => undefined);
+  }
+
   /** 每一趟去取的结果,不论谁叫的(打开页面、安装、首启):主进程据此告诉界面重读。返回退订。 */
   onRefreshed(listener: (refreshed: MarketRefreshed) => void): () => void {
     return this.snapshot.onRefreshed(listener);
