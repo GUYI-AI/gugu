@@ -53,6 +53,7 @@ interface ForwardMessageDialogProps {
 /** Pick recipients, then confirm the content and note. The note enables mentions for a single chat. */
 export function ForwardMessageDialog({ messages = [], preview: subject, topRow, chats, contacts = [], ownerId, sourceChatId, onForward, onClose }: ForwardMessageDialogProps) {
   const { t } = useTranslation('messaging')
+  const { t: contactLabel } = useTranslation('contacts')
   const { translate } = useSessionMessages()
   const mobile = useMobileShell()
   const store = useChatStore('identitiesById')
@@ -103,7 +104,7 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
     [contacts, source, ownerId, retiredAssistantId])
   const sections = [
     ...conversationSections(conversations, here ? { id: here.id, name: forwardTargetName(here) } : null, typed, translate),
-    { id: 'people', title: t('forward.people'), items: people },
+    { id: 'people', title: contactLabel('panel.contactSectionTitle'), items: people },
   ]
 
   const content = (() => {

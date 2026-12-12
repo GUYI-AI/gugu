@@ -11,7 +11,7 @@ import { rankPaletteMatches } from '@renderer/features/command-palette/palette-r
 import { useLiveDeviceSessions } from '@renderer/lib/remote-sessions/session-directory'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { MemberPickerSources } from '../member-picker/MemberPickerSources'
-import { pickerModel } from '../member-picker/memberPickerModel'
+import { pickerModel, pickerSourceLabel } from '../member-picker/memberPickerModel'
 import { ChatPickSheet } from './ChatPickSheet'
 import { highlightText } from './highlightText'
 
@@ -54,14 +54,13 @@ export function ForwardMany({ sheet, sections, expanded, chats, contacts, identi
 
   const labels = new Map([
     ['all', label('memberPicker.allProjects')], ['groups', label('panel.groupSectionTitle')],
-    ['topics', translate('palette.topics')], ['people', t('forward.people')], ['agents', label('panel.agentSectionTitle')],
+    ['topics', translate('palette.topics')], ['people', label('panel.contactSectionTitle')], ['agents', label('panel.agentSectionTitle')],
   ])
   const deviceOf = new Map<string, string>()
   for (const source of model.sources) {
     if (source.kind !== 'device' || source.section.scope === 'unknown') continue
-    const { displayLabel, scope } = source.section
     const key = 'device:' + source.key
-    labels.set(key, displayLabel ?? label(scope === 'cloud' ? 'panel.cloudDeviceSectionTitle' : 'panel.localDeviceSectionTitle'))
+    labels.set(key, pickerSourceLabel(source, label))
     for (const { contact } of source.entries) deviceOf.set(contact.id, key)
   }
   // A topic may be in two sections, a person may have both a DM and a contact row.
@@ -117,5 +116,7 @@ export function ForwardMany({ sheet, sections, expanded, chats, contacts, identi
   }) : [{ id: active, recalled: true, items: visible }]
   return <ChatPickSheet {...sheet} sections={pickSections(grouped, query, expanded)}
     placeholder={t('forward.searchSources')} top={active === 'all' ? sheet.top : null}
-    sources={<MemberPickerSources items={items} value={active} onChange={setScope} mobile={false} underline={false} searching={!!needle} />} />
+    sources={<MemberPickerSources items={items} separatorAfter="agents" value={active} onChange={setScope}
+      className={available.has('device:local') ? 'w-[232px]' : undefined}
+      mobile={false} underline={false} searching={!!needle} />} />
 }

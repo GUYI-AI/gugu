@@ -565,14 +565,13 @@ export default {
     "forwarding": "Forwarding…",
     "noResults": "No chats found",
     "noTargets": "No chats available for forwarding",
-    "people": "Contacts",
     "note": "Add a note",
     "preview": {
       "attachment": "[Attachment]",
       "card": "[Card]",
       "empty": "[Empty message]"
     },
-    "searchSources": "Search chats, topics, contacts or devices",
+    "searchSources": "Search chats, topics, people or devices",
     "searchChats": "Search chats",
     "selected": "{{count}} selected",
     "selected_one": "{{count}} selected",

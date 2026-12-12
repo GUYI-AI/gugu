@@ -179,7 +179,7 @@ async function open(props: { desktopDevice?: boolean; messages?: MessageItem[]; 
     })
     const device = {
       device_id: 'desk', machine_id: 'system', label: 'Studio Mac', hostname: 'Studio Mac', platform: 'darwin',
-      status: 'online', last_seen_at: '', is_online: true, is_current_device: false, capabilities: { terminals: [], runtimes: [] },
+      status: 'online', last_seen_at: '', is_online: true, is_current_device: true, capabilities: { terminals: [], runtimes: [] },
     }
     root.render(props.desktopDevice ? createElement(DevicesContext.Provider, { value: { devices: [device] } as never }, dialog) : dialog)
   })
@@ -210,10 +210,10 @@ describe('ForwardMessageDialog: whom, then the send', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('offers a friend with no conversation under 联系人; sending reaches the private chat it opens, and unticks the friend', async () => {
+  it('offers a friend with no conversation under 个人; sending reaches the private chat it opens, and unticks the friend', async () => {
     const onForward = vi.fn(async (_ids: string[], _note: unknown, sent: (chatId: string) => void) => { sent('dm-u9') })
     await open({ onForward, contacts: [{ id: 'u9', display_name: 'Nine', avatar: null, bio: null, type: 'human' }] })
-    expect($('[data-pick-section="people"]')!.textContent).toContain('联系人')
+    expect($('[data-pick-section="people"]')!.textContent).toContain('个人')
     await click($('[data-pick-row="person:u9"]'))
     expect(sentTo()).toEqual(['person:u9'])
     expect($('[data-testid="forward-confirm"]')!.textContent).toContain('Nine')
@@ -270,6 +270,7 @@ describe('ForwardMessageDialog: whom, then the send', () => {
     await open({ onForward: vi.fn(async () => {}), chats: inGroup })
     expect($('[data-picker-source]')).toBeNull()
     await click($('[data-testid="forward-several"]'))
+    expect($('[role="radiogroup"] [role="separator"]')).toBeNull()
     await click($('[data-picker-source="topics"]'))
     expect(shown()).toEqual([['topics', 'src-a', 'src-b', 'g-a']])
     await click($('[data-pick-row="src-a"]'))
@@ -294,6 +295,9 @@ describe('ForwardMessageDialog: whom, then the send', () => {
       chat({ id: 'talk', peer_user_id: 'agent-a', peer_alias: 'Assistant', last_message_at: '2026-10-01T00:00:00Z' })]
     await open({ chats, contacts, onForward: vi.fn(async () => {}), desktopDevice: true })
     await click($('[data-testid="forward-several"]'))
+    expect($('[data-picker-source="people"]')?.textContent).toContain('个人')
+    expect($('[data-picker-source="agents"]')?.nextElementSibling?.getAttribute('role')).toBe('separator')
+    expect($('[data-picker-source="device:local"]')?.textContent).toContain('Studio Mac（本机）')
     await typeSearch('Studio Mac')
     expect(shown()).toEqual([['chats', 'talk']])
     await click($('[data-pick-row="talk"]'))
