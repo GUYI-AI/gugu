@@ -145,27 +145,17 @@ function useDepartmentReads({ context }: Pick<OrganizationViewProps, 'context'>,
   return { direct, people, agents, loading: Boolean(branch?.direct) && !direct && own.state !== 'error', failed: [own, ...beside, ...working].find(reading => reading.state === 'error') }
 }
 
-/** The organization as a sky. Pressing a star goes into it; pressing the empty sky goes back up. */
-export function TeamOrganizationSky({ context, tree, search, phone, focus, setFocus, openPerson, openMore, target, closePerson }: Pick<OrganizationViewProps, 'context' | 'tree' | 'openPerson' | 'openMore'>
-  & { search: ReactNode; phone: boolean; focus: string; setFocus: (key: string) => void; target: SeatTarget | null; closePerson: () => void }) {
-  const { t } = useTranslation('team'), stage = useRef<HTMLDivElement>(null), [box, setBox] = useState({ width: 0, height: 0 })
-  useLayoutEffect(() => {
-    const measure = () => setBox({ width: stage.current!.clientWidth, height: stage.current!.clientHeight }), observer = new ResizeObserver(measure)
-    measure(); observer.observe(stage.current!)
-    return () => observer.disconnect()
-  }, [])
-  const unassigned = t('unassignedDepartment'), branches = useMemo(() => skyBranches(tree, unassigned), [tree, unassigned])
-  // A department someone else has just deleted is no longer there to look at.
-  const path = useMemo(() => find(branches, focus), [branches, focus]), branch = path.at(-1)
+type SkyProps = Pick<OrganizationViewProps, 'context' | 'tree' | 'openPerson' | 'openMore'> & {
+  search: ReactNode; phone: boolean; focus: string; setFocus: (key: string) => void; target: SeatTarget | null; closePerson: () => void
+}
+
+function useSkyNavigation({ context, target, phone, setFocus, closePerson }: SkyProps, path: SkyBranch[]) {
+  const { t } = useTranslation('team'), branch = path.at(-1)
   const [listKey, setListKey] = useState<string | null>(null)
   const [selected, setSelected] = useState<{ target: SeatTarget; group: BirthGroup } | null>(null)
   const { seat, reading } = useSeat(context, target)
   const group = selected && target === selected.target && seat && typeof seat.agents !== 'string' ? selected.group : null
   const list = !phone && branch && listKey === branch.key ? branch : null
-  const detail = Boolean(target || list)
-  const size = useMemo(() => ({ ...box, phone }), [box, phone]), reads = useDepartmentReads({ context }, detail ? undefined : branch)
-  const overview = useMemo(() => skyOverview(branches, size), [branches, size])
-  const scene = !detail && branch && skyDepartment(branch, size, reads.direct, reads.people, reads.agents)
   const navigate = (key: string) => { setListKey(null); setSelected(null); setFocus(key) }
   const back = () => {
     if (group) setSelected(null)
@@ -175,24 +165,49 @@ export function TeamOrganizationSky({ context, tree, search, phone, focus, setFo
   }
   const crumbs = [{ key: ROOT_KEY, name: t('organizationWhole') }, ...path].map(({ key, name }) => ({ key, name, go: () => navigate(key) }))
   if (target) crumbs.push({ key: 'person:' + target.id, name: seat?.name ?? target.query, go: () => setSelected(null) })
-  if (group) crumbs.push({ key: 'group', name: group.kind === 'group' ? group.name : t('privateAgents'), go: () => {} })
+  if (group) crumbs.push({ key: 'group', name: group.kind === 'group' ? group.name : t('privateAgents'), go: () => setSelected(null) })
+  return { group, list, seat, reading, crumbs, navigate, back, setListKey, setSelected }
+}
+
+function StarMap({ context, tree, openPerson, openMore, branches, branch, size, navigate }: Pick<SkyProps, 'context' | 'tree' | 'openPerson' | 'openMore'>
+  & { branches: SkyBranch[]; branch?: SkyBranch; size: SkySize; navigate: (key: string) => void }) {
+  const reads = useDepartmentReads({ context }, branch)
+  const overview = useMemo(() => skyOverview(branches, size), [branches, size])
+  const scene = branch && skyDepartment(branch, size, reads.direct, reads.people, reads.agents)
   return <>
-    <div className="gg-team-sky-bar">{search}{!phone && (branch || target) && <nav aria-label={t('organizationChart')}>{crumbs.map((crumb, index) =>
-      <ButtonPrimitive key={crumb.key} aria-current={index === crumbs.length - 1 ? 'page' : undefined} onClick={crumb.go}>{crumb.name}</ButtonPrimitive>)}</nav>}</div>
     {reads.failed && <TeamReadFailed reading={reads.failed} />}
+    <div key={branch?.key ?? ROOT_KEY} className="gg-team-sky-scene">{scene && branch
+      ? <DepartmentScene branch={branch} scene={scene} phone={size.phone} loading={reads.loading} onOpen={navigate} openPerson={openPerson} openMore={openMore} />
+      : <Overview sky={overview} context={context} tree={tree} phone={size.phone} onOpen={navigate} />}</div>
+    <SkyStars stars={scene?.stars ?? overview.stars} size={size} deep={Boolean(scene)} />
+  </>
+}
+
+/** The organization as a sky. Pressing a star goes into it; pressing the empty sky goes back up. */
+export function TeamOrganizationSky(props: SkyProps) {
+  const { context, tree, search, phone, focus, openPerson, openMore, target } = props
+  const { t } = useTranslation('team'), stage = useRef<HTMLDivElement>(null), [box, setBox] = useState({ width: 0, height: 0 })
+  useLayoutEffect(() => {
+    const measure = () => setBox({ width: stage.current!.clientWidth, height: stage.current!.clientHeight }), observer = new ResizeObserver(measure)
+    measure(); observer.observe(stage.current!)
+    return () => observer.disconnect()
+  }, [])
+  const unassigned = t('unassignedDepartment'), branches = useMemo(() => skyBranches(tree, unassigned), [tree, unassigned])
+  // A department someone else has just deleted is no longer there to look at.
+  const path = useMemo(() => find(branches, focus), [branches, focus]), branch = path.at(-1)
+  const { group, list, seat, reading, crumbs, navigate, back, setListKey, setSelected } = useSkyNavigation(props, path)
+  const size = useMemo(() => ({ ...box, phone }), [box, phone])
+  return <>
+    <div className="gg-team-sky-bar">{search}{!phone && crumbs.length > 1 && <nav aria-label={t('organizationChart')}>{crumbs.map((crumb, index) =>
+      <ButtonPrimitive key={crumb.key} aria-current={index === crumbs.length - 1 ? 'page' : undefined} onClick={crumb.go}>{crumb.name}</ButtonPrimitive>)}</nav>}</div>
     <div ref={stage} className="gg-team-sky" data-testid="team-sky" data-phone={phone || undefined} data-focus={branch?.key ?? ROOT_KEY} onClick={back}>
       {box.width > 0 && <>
-        <SkyDust {...box} depth={path.length + (target ? 1 : 0) + (group ? 1 : 0)} />
+        <SkyDust {...box} depth={crumbs.length - 1} />
         {target ? seat ? <SkyPerson key={seat.id} context={context} seat={seat} group={group} openGroup={next => setSelected({ target, group: next })} />
           : <TeamReadingState reading={reading} />
           : list ? <SkyDepartmentList key={list.key} context={context} branch={list} openPerson={openPerson} openDepartment={navigate} close={back} />
-          : <>
-            <div key={branch?.key ?? ROOT_KEY} className="gg-team-sky-scene">{scene && branch
-              ? <DepartmentScene branch={branch} scene={scene} phone={phone} loading={reads.loading} onOpen={navigate} openPerson={openPerson}
-                openMore={phone ? openMore : () => setListKey(branch.key)} />
-              : <Overview sky={overview} context={context} tree={tree} phone={phone} onOpen={navigate} />}</div>
-            <SkyStars stars={scene ? scene.stars : overview.stars} size={size} deep={Boolean(scene)} />
-          </>}
+          : <StarMap context={context} tree={tree} size={size} branch={branch} branches={branches} navigate={navigate}
+            openPerson={openPerson} openMore={phone ? openMore : () => setListKey(focus)} />}
       </>}
       <OrganizationLegend />
     </div>

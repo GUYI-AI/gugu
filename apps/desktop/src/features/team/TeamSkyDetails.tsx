@@ -123,22 +123,23 @@ function Groups({ context, seat, openGroup }: MemberProps & Pick<GroupProps, 'op
     return <GroupAgents context={context} seat={seat} group={null} />
   }
   const groups = valueOf(reading)
-  if (!groups) return <><header><Network /><strong>{t('skyGroups', { name: seat.name })}</strong>
-    {expanded && <Button variant="ghost" size="sm" onClick={() => expand(false)}>{t('skyCollapse')}</Button>}</header>
-    {expanded && list.field(t('skySearchGroups'))}<TeamReadingState reading={reading} /></>
-  const rest = !expanded && groups.total_count + groups.others.length > 6 ? Math.max(0, groups.total_count - 5) : 0
-  const items = [...groups.rows.slice(0, rest ? 5 : undefined), ...(groups.page === 1 ? groups.others : [])]
-  return <>
+  const heading = <>
     <header><Network /><strong>{t(expanded ? 'skyGroups' : 'skyPerson', { name: seat.name })}</strong>
       {expanded ? <Button variant="ghost" size="sm" onClick={() => expand(false)}>{t('skyCollapse')}</Button>
-        : <small>{t('agentsActive')} {groups.agent_count}</small>}</header>
+        : groups && <small>{t('agentsActive')} {groups.agent_count}</small>}</header>
     {expanded && list.field(t('skySearchGroups'))}
+  </>
+  if (!groups) return <>{heading}<TeamReadingState reading={reading} /></>
+  const rest = !expanded && groups.total_count + groups.others.length > 6 ? Math.max(0, groups.total_count - 5) : 0
+  const items = [...groups.rows.slice(0, rest ? 5 : undefined), ...(groups.page === 1 ? groups.others : [])]
+  if (!items.length && !expanded) return <GroupAgents context={context} seat={seat} group={null} />
+  return <>
+    {heading}
     <TeamReadFailed reading={reading} />
     {items.map(group => <GroupRow key={group.kind === 'group' ? group.id : group.kind} group={group} seat={seat}
       context={context} openGroup={openGroup} compact={expanded} />)}
     {rest > 0 && <Button variant="ghost" data-port="" data-card="" onClick={() => expand(true)}>{t('skyMoreGroups', { count: rest })}<ChevronRight /></Button>}
     {expanded && <Pages page={list.page} size={groups.page_size} total={groups.total_count} more={groups.has_next} change={list.setPage} />}
-    {!items.length && !expanded && <GroupAgents context={context} seat={seat} group={null} />}
   </>
 }
 
