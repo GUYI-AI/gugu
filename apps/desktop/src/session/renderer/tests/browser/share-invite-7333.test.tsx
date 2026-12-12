@@ -157,6 +157,9 @@ describe('share and invite surfaces use the approved roles without changing acti
     await page.getByRole('option', { name: /alice@example\.com/ }).click();
     await page.getByRole('option', { name: /bob@example\.com/ }).click();
     const search = dialog.querySelector<HTMLInputElement>('input')!;
+    await userEvent.fill(search, 'chenxiaochuan');
+    expect(dialog.querySelectorAll('[data-pick-row]')).toHaveLength(1);
+    expect(dialog.querySelector('[data-pick-row="bob"]')?.getAttribute('aria-selected')).toBe('true');
     await userEvent.fill(search, 'bob@example.com');
     expect(dialog.querySelectorAll('[data-pick-row]')).toHaveLength(1);
     expect(dialog.querySelector('[data-pick-row="bob"]')?.getAttribute('aria-selected')).toBe('true');

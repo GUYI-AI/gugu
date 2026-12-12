@@ -14,7 +14,7 @@ import { excerpt, type SessionTurnHit, type SessionTurnIndexStatus } from '@shar
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge'
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens'
-import { rankPaletteMatches } from '../command-palette/palette-rank'
+import { rankPickMatches } from '@/lib/pick/rankMatches'
 import { relevance, type RankFacts } from './search-rank'
 import type { SearchChip, SearchFacet } from './search-session'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'
@@ -146,11 +146,11 @@ function resolveSearchText(text: string, chips: readonly SearchChip[],
     const [, key, value] = scope
     if (!value) continue
     if (key.toLowerCase() === 'in') {
-      const chat = rankPaletteMatches([...summaries], value, ([, summary]) => [summary.name, summary.alias]).at(0)
+      const chat = rankPickMatches([...summaries], value, ([, summary]) => [summary.name, summary.alias]).at(0)
       if (chat) scopes.push({ kind: 'in', chatId: chat[0] })
       else unresolved = word
     } else {
-      const person = rankPaletteMatches(Object.entries(identities), value, ([, identity]) => [identity.display_name]).at(0)
+      const person = rankPickMatches(Object.entries(identities), value, ([, identity]) => [identity.display_name]).at(0)
       if (person) scopes.push({ kind: 'from', userId: person[0], name: person[1].display_name })
       else unresolved = word
     }

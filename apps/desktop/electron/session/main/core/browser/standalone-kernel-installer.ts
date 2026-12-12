@@ -4,18 +4,17 @@ import { z } from 'zod';
 import { execFile, spawn, windowsSystemProgram } from '@gugu/core/local/childProcess';
 import { createJsonlReader } from '@gugu/core/local/jsonl.mjs';
 import type { BrowserKernelProvider } from '@shared/browser-kernel';
-import { compareExtensionVersions } from '@shared/extensions/manifest';
 import { installerEnvironment } from '../../../../foundation/egress/installer';
 import { log } from '@main/lib/logger';
 import { appsService } from '../apps/apps-root';
 
 /**
- * The standalone engine is Chrome for Testing, downloaded by the Browser Use App's installer
- * (`program/lib/install-browser.mjs`, Browser Use 0.4.6): it pins each platform's archive by sha256 and checks it
+ * The standalone engine is Chrome for Testing, downloaded by the Computer Use App's installer
+ * (`program/lib/install-browser.mjs`, Computer Use 0.6.0, moved there unchanged from Browser Use 0.4.7): it pins each platform's archive by sha256 and checks it
  * before the folder is used. Gugu runs it on its own Node with the egress proxy, reads one JSON object per stdout line,
  * and never downloads Chrome itself.
  */
-export const BROWSER_USE_APP_ID = 'browser-use';
+export const ENGINE_APP_ID = 'computer-use';
 const INSTALLER = ['program', 'lib', 'install-browser.mjs'];
 /** The installer's first download host: the proxy route is chosen for it, as for Gugu's other installers. */
 const DOWNLOAD_ORIGIN = 'https://cdn.npmmirror.com';
@@ -45,13 +44,12 @@ export class StandaloneInstallerError extends Error {
 }
 
 /** Where the installer is, or why there is none. */
-export function browserUseInstaller(): { provider: BrowserKernelProvider; program: string | null; digest?: string } {
+export function engineInstaller(): { provider: BrowserKernelProvider; program: string | null; digest?: string } {
   const apps = appsService();
-  if (!apps.isInstalled(BROWSER_USE_APP_ID)) return { provider: 'missing', program: null };
-  if (!apps.isEnabled(BROWSER_USE_APP_ID)) return { provider: 'disabled', program: null };
-  const { rootDir, manifest, manifestDigest } = apps.get(BROWSER_USE_APP_ID);
-  // 0.4.5 ships the same script path but cannot produce the required installation receipt.
-  if (compareExtensionVersions(manifest.version, '0.4.6') < 0) return { provider: 'outdated', program: null };
+  if (!apps.isInstalled(ENGINE_APP_ID)) return { provider: 'missing', program: null };
+  if (!apps.isEnabled(ENGINE_APP_ID)) return { provider: 'disabled', program: null };
+  // Versions before 0.6.0 do not ship it.
+  const { rootDir, manifestDigest } = apps.get(ENGINE_APP_ID);
   const program = path.join(rootDir, ...INSTALLER);
   return existsSync(program) ? { provider: 'ready', program, digest: manifestDigest } : { provider: 'outdated', program: null };
 }
@@ -61,7 +59,7 @@ function stopInstaller(pid: number | undefined): void {
   if (pid === undefined) return;
   if (process.platform === 'win32') {
     execFile(windowsSystemProgram('taskkill.exe'), ['/PID', String(pid), '/T', '/F'], (error) => {
-      if (error) log.warn('Could not stop the Browser Use installer', { pid, error: String(error) });
+      if (error) log.warn('Could not stop the Computer Use installer', { pid, error: String(error) });
     });
   }
   else {
@@ -102,7 +100,7 @@ async function run(program: string, args: string[], options: { signal?: AbortSig
         try {
           last = installerLine.parse(JSON.parse(text));
           options.line?.(last);
-        } catch { fail(new Error('Invalid Browser Use installer output')); }
+        } catch { fail(new Error('Invalid Computer Use installer output')); }
       },
       onError: fail,
     });
@@ -117,7 +115,7 @@ async function run(program: string, args: string[], options: { signal?: AbortSig
       if (failure) reject(failure);
       else if (options.signal?.aborted) reject(options.signal.reason);
       else if (result?.event === 'error') reject(new StandaloneInstallerError(result.code, result.message));
-      else if (code !== 0 || !result) reject(new Error(`The Browser Use installer exited with ${code}: ${stderr.trim()}`));
+      else if (code !== 0 || !result) reject(new Error(`The Computer Use installer exited with ${code}: ${stderr.trim()}`));
       else resolve(result);
     });
   });
@@ -127,7 +125,7 @@ async function run(program: string, args: string[], options: { signal?: AbortSig
 export async function readStandaloneKernelAsset(program: string, timeoutMs = 5_000): Promise<StandaloneKernelAsset | null> {
   const signal = AbortSignal.timeout(timeoutMs);
   const line = await run(program, ['info'], { signal });
-  if (line.event !== 'info') throw new Error(`The Browser Use installer answered ${line.event} to info`);
+  if (line.event !== 'info') throw new Error(`The Computer Use installer answered ${line.event} to info`);
   if (!line.supported) return null;
   return { version: line.browserVersion, revision: line.revision, bytes: line.archiveBytes, sha256: line.sha256 };
 }
@@ -147,15 +145,15 @@ export async function installStandaloneKernel(input: {
       }
     },
   });
-  if (line.event !== 'done') throw new Error(`The Browser Use installer answered ${line.event} to install`);
+  if (line.event !== 'done') throw new Error(`The Computer Use installer answered ${line.event} to install`);
   // The installer checks the archive; this only catches a contract mismatch between its answer and its own pin.
   if (line.sha256 !== input.asset.sha256 || line.revision !== input.asset.revision || line.browserVersion !== input.asset.version) {
-    throw new Error(`The Browser Use installer installed ${line.revision} (${line.sha256}), not the pinned ${input.asset.revision}`);
+    throw new Error(`The Computer Use installer installed ${line.revision} (${line.sha256}), not the pinned ${input.asset.revision}`);
   }
   if (!path.isAbsolute(line.directory) || !path.isAbsolute(line.executablePath)
     || path.resolve(line.directory) !== path.resolve(input.root, 'chromium-' + line.revision)
     || !path.resolve(line.executablePath).startsWith(path.resolve(line.directory) + path.sep)) {
-    throw new Error(`The Browser Use installer installed outside ${input.root}`);
+    throw new Error(`The Computer Use installer installed outside ${input.root}`);
   }
   return {
     version: line.browserVersion, revision: line.revision, directory: line.directory, executablePath: line.executablePath,

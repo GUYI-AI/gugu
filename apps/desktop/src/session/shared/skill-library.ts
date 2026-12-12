@@ -1,6 +1,9 @@
 /** 资源库技能进会话时挂在哪个「扩展」名下(Claude 插件目录里的文件夹前缀、平台块里的来源)。 */
 export const LIBRARY_SKILL_APP_ID = 'library';
 
+/** The list reads capture 1 as YAML. The detail skips the same block, including any comment on the closing line. */
+export const SKILL_FRONTMATTER = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[^\n]*(?:\n|$)/;
+
 /**
  * #1800 资源库 → 技能。不另存一份技能:列表是实时视图(引用原目录),分两类(owner msg:2eed1d6f、msg:0ae0d0b4):
  * - 主列表:人在「添加技能」里加的文件夹(`folder`),这台电脑上每个 Agent 都能用,开着才送进会话;

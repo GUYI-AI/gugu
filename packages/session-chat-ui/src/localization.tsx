@@ -227,6 +227,11 @@ const fallbackMessages = {
   'transcript.deliveryViaUnnamedGroup': 'via a group',
   'transcript.deliveryFromMe': 'You',
   'transcript.questionAnswered': 'You answered: {answer}',
+  'transcript.appInstallDeclined': 'Declined installation of {name}',
+  'transcript.appInstalled': 'Installed {name}',
+  'transcript.appInstallExpired': 'Installation request for {name} expired',
+  'transcript.appNotInstalled': 'Did not install {name}',
+  'transcript.appResultReceived': 'App result received',
   'transcript.questionWithdrawn': 'You withdrew the question',
   'transcript.deliveryWhisper': 'whisper',
   'transcript.deliveryViaApp': 'from app {app}',
@@ -319,6 +324,19 @@ const fallbackMessages = {
   'transcript.sessionNotice.modelSubstitutedUnknown': 'The engine is not running the model picked',
   'transcript.sessionNotice.effortUnavailable':
     'The reasoning level picked is not accepted by this model. Running {running} instead',
+  'transcript.sessionNotice.effortNotOffered': 'This model does not offer {effort}.',
+  // 推理档的档名(id → key 的表在 session-core `models/effort-labels`);与宿主词表同一组 key。
+  'sessionSettings.effortNone': 'Off',
+  'sessionSettings.effortOn': 'On',
+  'sessionSettings.effortMinimal': 'Minimal',
+  'sessionSettings.effortLow': 'Low',
+  'sessionSettings.effortMedium': 'Medium',
+  'sessionSettings.effortHigh': 'High',
+  'sessionSettings.effortXhigh': 'Extra high',
+  'sessionSettings.effortMax': 'Max',
+  'sessionSettings.effortUltra': 'Ultra',
+  'sessionSettings.effortPersistent': 'Persistent',
+  'sessionSettings.effortUltracode': 'UltraCode',
   'transcript.sessionNotice.modelLeaksToolMarkers':
     '{running} may show raw tool-call markers in its replies. The tools still run; another model avoids them',
   'transcript.sessionNotice.autoReviewUnavailable':

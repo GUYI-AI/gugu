@@ -53,7 +53,6 @@ import { canSubmitDraft, draftHasWords } from './composerAddress'
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library'
 import { promptSlashItems, runPromptCommand } from '@renderer/features/library/prompts/prompt-slash-items'
 import './group-mention-hint.css'
-export type { ComposerAttachAction } from './ComposerAttachButton'
 export type { ChatMessageComposerProps } from './chatComposerModels'
 
 const EMPTY_MEMBERS: NonNullable<ChatMessageComposerProps['groupMembers']> = []
@@ -63,7 +62,7 @@ const EMPTY_MESSAGES: NonNullable<ChatMessageComposerProps['messages']> = []
 /** Chat-specific delivery and context around the same editor used by ACP tasks. */
 export const ChatMessageComposer = observer(function ChatMessageComposer(props: ChatMessageComposerProps) {
   const { chatId, isGroupChat, groupMembers = EMPTY_MEMBERS, currentUserId, agentStatuses = EMPTY_STATUSES,
-    placeholder, attachGlyph, attachMenu, mentionToInsert, onMentionInserted, quoteContent, onExitWhisper: exitWhisper,
+    placeholder, mentionToInsert, onMentionInserted, quoteContent, onExitWhisper: exitWhisper,
     messages = EMPTY_MESSAGES, hidden = false } = props
   const [publicQuote, setPublicQuote] = useState<typeof quoteContent>(null)
   const replySource = quoteContent?.source
@@ -327,7 +326,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
               data-phone-keyboard={attachOpen || undefined}
               onClick={() => togglePhonePicker('attachments')}>{signedPhoneGroup ? <PhoneGlyphSwap swapped={attachOpen} main={<AttachmentIcon />} alt={<PhoneComposerKeyboardIcon signedLayout />} /> : attachOpen ? <PhoneComposerKeyboardIcon /> : <AttachmentIcon />}</ComposerToolbarButton>,
           } : undefined}
-          toolbarExtra={!mobile && <><ComposerAttachButton glyph={attachGlyph} actions={attachMenu} disabled={disabled} mobile={mobile} onPickFile={() => fileInputRef.current?.click()} />
+          toolbarExtra={!mobile && <><ComposerAttachButton disabled={disabled} onPickFile={() => fileInputRef.current?.click()} />
               <Popover.Root open={expressionsOpen} onOpenChange={open => { if (open && expressionsEnabled) openPicker('expressions'); else closePicker() }}>
                 <Popover.Trigger disabled={!expressionsEnabled} render={<IconButton shape="pill" size="md" title={t('composerExpressions.title')}
                   aria-label={t('composerExpressions.title')} data-testid="chat-composer-expressions"><Smile /></IconButton>} />

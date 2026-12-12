@@ -6,6 +6,7 @@ final class GuguSceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        window?.overrideUserInterfaceStyle = GuguShellTheme.saved
         open(connectionOptions.urlContexts)
         for activity in connectionOptions.userActivities { continueActivity(activity) }
     }

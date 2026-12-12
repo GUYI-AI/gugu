@@ -81,7 +81,7 @@ const hooks = vi.hoisted(() => ({
   openSessionAppPages: vi.fn(),
   credentials: { request: vi.fn(), choose: vi.fn() },
   bindings: {
-    get: vi.fn(), list: vi.fn(), read: vi.fn(), surface: vi.fn(), panel: vi.fn(),
+    get: vi.fn(), list: vi.fn(), read: vi.fn(),
     schedules: vi.fn(), control: vi.fn(), watch: vi.fn(),
   },
   agents: { visible: vi.fn(), list: vi.fn(), readHistory: vi.fn(), stop: vi.fn() },
@@ -189,8 +189,6 @@ vi.mock('./app-unread-bindings', () => ({
   appUnreadBinding: hooks.bindings.get,
   appBindingList: hooks.bindings.list,
   appBindingRead: hooks.bindings.read,
-  appBindingSurface: hooks.bindings.surface,
-  setBindingSurfacePanel: hooks.bindings.panel,
 }));
 vi.mock('./app-bound-schedules', () => ({
   appBoundSchedules: hooks.bindings.schedules,
@@ -794,23 +792,6 @@ describe('extension host method routing', () => {
     handler.mockResolvedValueOnce(receipt);
     expect(await call(PAGE, method, args, true)).toEqual(ok(receipt));
     expect(handler).toHaveBeenCalledExactlyOnceWith(APP, args);
-  });
-
-  it('routes conversation panel changes to the window drawing the binding', async () => {
-    hooks.capabilities.add('chat:surface');
-    await bind();
-    const args = { name: 'notes', collapsed: true };
-    hooks.bindings.surface.mockResolvedValueOnce({ name: 'notes' });
-    hooks.bindings.panel.mockImplementationOnce(async (_app, _page, _args, setPanel) => {
-      await setPanel(true);
-      return { collapsed: true };
-    });
-    expect(await call(PAGE, 'bindingsSurface', args)).toEqual(ok({ name: 'notes' }));
-    expect(hooks.bindings.surface).toHaveBeenCalledExactlyOnceWith(APP, expect.objectContaining({ embedderId: WINDOW }), args);
-    expect(await call(PAGE, 'bindingsSurfacePanel', args)).toEqual(ok({ collapsed: true }));
-    expect(deliver).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ embedderId: WINDOW }), {
-      kind: 'conversationPanel', collapsed: true,
-    });
   });
 
   it('delivers schedule changes only through the calling page’s active watch', async () => {

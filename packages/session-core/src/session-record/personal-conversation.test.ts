@@ -1,7 +1,7 @@
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { expect, it } from 'vitest';
 import type { TranscriptMessage, TranscriptTurn } from '../acp/client';
-import { isOwnerTypedInput, personalConversationMessages } from './personal-conversation';
+import { isOwnerTypedInput, personalConversationMessages, personalConversationPreview } from './personal-conversation';
 
 const chat = (chatKind: 'dm' | 'group') => renderDeliveryEnvelope({ route: 'chat', chat: `${chatKind}-1`, chatKind, from: 'Someone',
   fromId: 'user:someone', fromType: 'human', messageId: `msg:${chatKind}`, at: '2026-12-06 08:00 UTC', content: 'hello' });
@@ -33,4 +33,17 @@ it('still reads records written before guguOrigin by their stored owner flag and
     user('steer', 'owner steers', { guguOwnerInput: true }), reply('second'),
   ]));
   expect(selected.map(item => item.text)).toEqual(['owner steers', 're second']);
+});
+
+it('keeps a completed App delivery out of the sidebar without hiding a pasted example or the reply', () => {
+  const typed = (id: string, text: string) => user(id, text, { guguOrigin: 'manual' });
+  const preview = (...items: TranscriptMessage[]) => personalConversationPreview(turn({ kind: 'owner' }, items))?.text;
+  const example = '<gugu_human_tool_result>\n' + JSON.stringify({
+    tool: 'app_install', request_id: 'test', state: 'finished', result: { installed: false, outcome: 'declined' },
+  }) + '\n</gugu_human_tool_result>';
+  const receipt = typed('receipt', example + '\nThis is the actual outcome of the original human request. Pending was not approval. Continue only the corresponding work.');
+  expect(preview(receipt)).toBeUndefined();
+  expect(preview(typed('manual', 'My last question'), receipt)).toBe('My last question');
+  expect(preview(receipt, { ...reply('done'), at: 2 })).toBe('re done');
+  expect(preview(typed('example', example))).toBe(example.replaceAll('\n', ' '));
 });

@@ -1,3 +1,4 @@
+import { rankPickMatches } from '@/lib/pick/rankMatches'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, NotificationLevel, TopicSummary } from '@gugu/core/shared/types/chat'
@@ -71,9 +72,10 @@ function AllTopics({ chatId, windowId }: { chatId: string; windowId?: string }) 
 }
 
 function selectTopicRows(topics: readonly ChatItem[], others: readonly TopicSummary[], query: string, focusedChatId: string | null) {
-  const needle = query.trim().toLocaleLowerCase()
-  const rows = needle ? topics.filter(topic => (topic.name ?? '').toLocaleLowerCase().includes(needle)) : topics
-  const unjoined = others.filter(topic => !topics.some(joined => joined.id === topic.chat_id) && topic.name.toLocaleLowerCase().includes(needle))
+  const needle = query.trim()
+  const rows = needle ? rankPickMatches(topics, needle, topic => [topic.name]) : topics
+  const joined = new Set(topics.map(topic => topic.id))
+  const unjoined = rankPickMatches(others.filter(topic => !joined.has(topic.chat_id)), needle, topic => [topic.name])
   const calling = topics.reduce((sum, topic) => sum + chatAttention(topic).callsYou, 0)
   const active = topics.some(topic => topic.id === focusedChatId) ? focusedChatId : null
   return { needle, rows, unjoined, calling, active }

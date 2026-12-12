@@ -785,8 +785,8 @@ describe('the Apps as app_search reads them (10-19)', () => {
     const { apps } = await catalogWith(async () => offered).apps('s1', true)
     expect(apps.find((app) => app.manifest.id === 'agent-notes')).toMatchObject({ state: 'on', publishedAt: '2026-10-12T00:00:00Z', firstPublishedAt: '2026-10-01T00:00:00Z' })
     expect(apps.filter((app) => app.state === 'market').map((app) => [app.manifest.id, app.next])).toEqual([
-      ['turtle-soup', 'Not installed: catalog_call app_install { market: "turtle-soup" } installs it from the market, without asking anyone'],
-      ['paper-club', 'Not installed: catalog_call app_install { market: "paper-club" } installs it from the market — the call itself asks your owner to confirm chat:read, arxiv.org before anything is installed'],
+      ['turtle-soup', 'Not installed. To use it here for a group or topic, catalog_call app_install { market: "turtle-soup", approval_chat_id: <that chat> }. Else use { market: "turtle-soup" }. No declared permissions.'],
+      ['paper-club', 'Not installed. To use it here for a group or topic, catalog_call app_install { market: "paper-club", approval_chat_id: <that chat> }. Else use { market: "paper-club" }. The call itself asks your owner to confirm chat:read, arxiv.org.'],
       ['future', 'Not installed, and this computer cannot install it: Extension future@1.0.0 needs gugu 9.0.0 or newer — ask the person to update gugu'],
     ])
   })
