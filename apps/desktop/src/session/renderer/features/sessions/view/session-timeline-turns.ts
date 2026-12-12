@@ -5,7 +5,8 @@ import { timelineRailAdmits, timelineRailMessages, timelineRailPreviewText, type
 import { shownSender } from '@gugu/session-chat-ui/headless';
 import type { SelfIdentity, TranscriptTurn } from '@gugu/session-chat-ui';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
-import type { SessionOutlineTurn } from '@shared/core/sessions/session-outline';
+import { isHumanToolResultPreview } from '@gugu/core/shared/humanToolResult';
+import { OUTLINE_PROMPT_CHARS, type SessionOutlineTurn } from '@shared/core/sessions/session-outline';
 import { freezeInDev } from '@/lib/freeze-in-dev';
 
 /** Sender shown on a delivered turn's tick and preview. */
@@ -127,7 +128,9 @@ export function timelineTurnsFromOutline(
   const admit = { ...options, selfUserId: self?.userId ?? options.selfUserId };
   const turns: TimelineTurn[] = [];
   for (const turn of outline) for (const input of turn.inputs) {
-    const humans = input.candidates.filter((candidate) => timelineRailAdmits({ sender: candidate.sender as DeliveryReadFacts | null }, admit));
+    const humans = input.candidates.filter((candidate) => candidate.sender
+      ? timelineRailAdmits({ sender: candidate.sender as DeliveryReadFacts }, admit)
+      : !isHumanToolResultPreview(candidate.text, OUTLINE_PROMPT_CHARS));
     // A reply to a mixed batch cannot be attributed to any one human.
     const attributed = input.segments === null || input.segments === humans.length;
     for (const [index, human] of humans.entries()) {

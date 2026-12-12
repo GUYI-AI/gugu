@@ -78,6 +78,28 @@ describe('the rail reads the same entries off an outline as off the turns', () =
     expect(outlined.at(-1)).toMatchObject({ id: 's:turn:s11', anchorItemId: 's:turn:s11:u', reference: 'ref-11:u' });
   });
 
+  it('excludes a delayed App receipt from both rails without attributing its reply to a person', () => {
+    const receipt = '<gugu_human_tool_result>\n' + JSON.stringify({
+      tool: 'app_install', request_id: 'test-request', state: 'finished',
+      result: { installed: false, outcome: 'declined', name: 'Calendar', next: 'internal'.repeat(50) },
+    }) + '\n</gugu_human_tool_result>';
+    const turns = [turn(0, 'user', [
+      msg('first', 'user', 'first input'), msg('status', 'user', receipt), msg('after', 'assistant', 'status follow-up'),
+      msg('last', 'user', 'I saw <gugu_human_tool_result>'), msg('reply', 'assistant', 'answer'),
+    ])];
+    const loaded = timelineTurnsFromTranscript(turns, self);
+    const outline = outlineOfMessages(rowsOf(turns));
+    expect(loaded.map(({ prompt, reply }) => [prompt, reply])).toEqual([['first input', ''], ['I saw <gugu_human_tool_result>', 'answer']]);
+    expect(outline[0]!.inputs.map(one => one.itemId)).toEqual(['first', 'last']);
+    expect(comparable(timelineTurnsFromOutline(outline, self))).toEqual(comparable(loaded));
+    // Older hosts already cut the candidate to the preview limit before sending it.
+    outline[0]!.inputs.splice(1, 0, {
+      itemId: 'status', reference: 'status', first: false, segments: null, reply: 'status follow-up',
+      candidates: [{ text: receipt.slice(0, OUTLINE_PROMPT_CHARS), sender: null }],
+    });
+    expect(comparable(timelineTurnsFromOutline(outline, self))).toEqual(comparable(loaded));
+  });
+
   it('keeps previews short, whatever the message holds', () => {
     const long = 'é'.repeat(5_000);
     const [input] = outlineOfMessages(rowsOf([turn(0, 'user', [msg('u', 'user', long), msg('a', 'assistant', long)])]))[0]!.inputs;

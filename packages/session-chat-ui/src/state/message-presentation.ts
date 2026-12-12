@@ -1,3 +1,4 @@
+import { readHumanToolResult } from '@gugu/core/shared/humanToolResult';
 import { attachmentKind } from '@gugu/core/shared/ui/attachmentType';
 import { nativePublicationRecordKey } from '@gugu/session-core/acp/native-prompt';
 import { fileImageLinks, withoutFileImages } from '@gugu/session-core/acp/inline-file-images';
@@ -18,13 +19,8 @@ type Receipt = NonNullable<ChatMessage['receipt']>;
 
 /** Match the whole host delivery, never a tag quoted in prose, an example, or an assistant response. */
 function toolReceipt(text: string): Receipt | undefined {
-  if (!text.startsWith('<gugu_human_tool_result>')) return undefined;
-  const match = /^<gugu_human_tool_result>\r?\n([^\r\n]+)\r?\n<\/gugu_human_tool_result>(?:\r?\nThis is the actual outcome of the original human request\. Pending was not approval\. Continue only the corresponding work\.(?:\r?\nRead the attached local pictures to inspect the result:\r?\n[\s\S]+)?)?\s*$/.exec(text);
-  if (!match) return undefined;
-  let payload: { tool?: unknown; request_id?: unknown; state?: unknown; result?: Record<string, unknown> | null };
-  try { payload = JSON.parse(match[1]!); } catch { return undefined; }
-  if (payload?.state !== 'finished' || typeof payload.request_id !== 'string' || !payload.request_id
-    || typeof payload.tool !== 'string' || !payload.tool.startsWith('app_')) return undefined;
+  const payload = readHumanToolResult(text);
+  if (!payload) return undefined;
   const result = payload.result;
   const kind = 'human-tool-result';
   if (payload.tool !== 'app_install' || typeof result?.name !== 'string' || !result.name.trim()) {
