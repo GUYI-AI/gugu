@@ -17,6 +17,7 @@ import { useBackLayer } from './ui/sheetStack'
 import { DropdownMenu, MenuItem } from './ui/Menu'
 import { IconButton } from './ui/IconButton'
 import { Button } from './ui/Button'
+import { MobileFileContextMenu } from './preview/MobileFileContextMenu'
 import { bindFileViewerMenu } from './preview/file-viewer-menu'
 import { quoteChatFile } from './preview/quote-preview-file'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
@@ -523,6 +524,9 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
           {copied ? <Check /> : <Copy />}
         </ViewerButton>
         <output aria-live="polite" className="sr-only">{copied ? t('shell.imagePreview.copied') : ''}</output>
+        {mobile && (current.quote || current.resource) && <UiPortalContainerProvider value={viewer.root}>
+          <MobileFileContextMenu label={t('shell.imagePreview.more')} className="gg-image-viewer__btn" />
+        </UiPortalContainerProvider>}
         {!mobile && <><div className="gg-image-viewer__spacer" />{counter}
           {ownWindow && <UiPortalContainerProvider value={viewer.root}>
             <DropdownMenu.Root modal={false}>
