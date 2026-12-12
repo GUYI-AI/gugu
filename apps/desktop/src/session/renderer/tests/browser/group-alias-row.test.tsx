@@ -11,11 +11,11 @@ import '@gugu/session-ui/styles/base.css'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
-const patchChat = vi.fn()
+const { patchChat } = vi.hoisted(() => ({ patchChat: vi.fn() }))
 vi.mock('react-i18next', async (original) => ({ ...(await original<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => ({ 'profile.alias': 'Alias', 'profile.notSet': 'Not set' } as Record<string, string>)[key] ?? key }) }))
 vi.mock('@/lib/userFacingError', () => ({ messageForUser: (error: unknown) => String(error) }))
 vi.mock('@/store/auth', () => ({ useAuth: () => ({ user: { id: 'viewer' } }) }))
-vi.mock('@/store/chatContext', () => ({ useChatStore: () => ({ patchChat }) }))
+vi.mock('@/store/chatContext', async (original) => ({ ...(await original<typeof import('@/store/chatContext')>()), useChatStore: () => ({ patchChat }) }))
 vi.mock('@/lib/displayOverrides', () => ({ updateDisplayAlias: vi.fn() }))
 
 // The group's private alias is a field row of its details, the same field as a person's or agent's card.
