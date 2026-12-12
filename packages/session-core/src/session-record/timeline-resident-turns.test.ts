@@ -177,3 +177,87 @@ it('drains as it reads: a record read cold with a store holds the same turns', a
   expect(store.segments.size).toBe(archive!.stored.count / 64);
   expect(await allPages(stored)).toEqual(whole.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns);
 });
+
+it('remembers an echo in the next native segment in either read order and after a reopen', async () => {
+  const { root } = await stage(300);
+  const store = memoryStore();
+  const archive = await fold(root, store, null);
+  const whole = await open(root, {});
+  const expected = whole.getSnapshot({ limit: 500 }).turns;
+  const echoed = expected[64]!.items.find(item => item.kind === 'message' && item.role === 'user')!;
+  const failed = [{ place: null, insert: { id: echoed.id, text: 'not the same words', sentAt: START + 63 * 60_000 + 30_000, undelivered: true as const } }];
+  for (const reverse of [false, true]) {
+    const stored = await open(root, { store, archive });
+    stored.syncInserts(failed);
+    const read = reverse ? (tl: SessionTimeline) => scrolledBack(tl, 20) : allPages;
+    expect((await read(stored)).map(row => row.id)).toEqual(expected.map(row => row.id));
+    expect((await read(stored)).map(row => row.id)).toEqual(expected.map(row => row.id));
+    stored.dispose();
+  }
+});
+
+it('a journal echo stands for a pending input across the resident cut and after a reset', async () => {
+  const { root } = await stage(300);
+  const notes = [START + 271 * 60_000 + 30_000];
+  const note = { ...journal(notes) };
+  let sink!: Parameters<SessionRecordSource['start']>[0];
+  note.start = async events => { sink = events; };
+  const timeline = await open(root, { store: memoryStore(), journal: note });
+  const input = { id: 'failed-next-page', text: 'sent from another device', sentAt: START + 10 * 60_000 + 30_000, undelivered: true as const };
+  const real: TranscriptTurn = { id: 'held', seq: 0, initiator: 'user', startedAt: notes[0], items: [
+    { id: input.id, kind: 'message', role: 'user', text: input.text, seq: 1 },
+  ] };
+  const write = () => sink.onEntries([{ key: 'gugu:held', committed: real }]);
+  write();
+  timeline.syncInserts([{ insert: input, place: null }]);
+  const copies = (rows: TranscriptTurn[]) => rows.flatMap(row => row.items.filter(item => item.id === input.id).map(() => row.id));
+  expect(copies(await allPages(timeline))).toEqual(['held']);
+  expect(copies(await scrolledBack(timeline, 50))).toEqual(['held']);
+  sink.onReset('source_replaced');
+  expect(copies(await allPages(timeline))).toEqual(['pending:failed-next-page:turn']);
+  write();
+  expect(copies(await allPages(timeline))).toEqual(['held']);
+});
+
+it('retires a visible placeholder as an older segment first supplies its message', async () => {
+  const { root } = await stage(300);
+  const store = memoryStore();
+  const archive = await fold(root, store, null);
+  const whole = await open(root, {});
+  const history = whole.getSnapshot({ limit: 500 }).turns;
+  const id = history[5]!.items.find(item => item.kind === 'message' && item.role === 'user')!.id;
+  const timeline = await open(root, { store, archive });
+  const inputs = [{ place: null, insert: { id, text: 'delayed', sentAt: START + 301 * 60_000, undelivered: true as const } }];
+  timeline.syncInserts(inputs);
+  const placeholder = 'pending:' + id + ':turn';
+  const visible = () => timeline.getSnapshot().turns.some(row => row.id === placeholder);
+  expect(visible()).toBe(true); // No cold scan at open.
+  const removed: string[] = [];
+  const stop = timeline.subscribe(timeline.getCursor(), change => {
+    if (change.ok) removed.push(...change.batch.removedTurnIds);
+  });
+  const page = await timeline.getOlder({ beforeTurnId: history[16]!.id, limit: 16 });
+  expect(page.turns.map(row => row.id)).toEqual(history.slice(0, 16).map(row => row.id));
+  expect(removed).toEqual([placeholder]);
+  expect(visible()).toBe(false);
+  // Neither visiting the resident turns nor evicting an old segment withdraws its evidence.
+  await allPages(timeline);
+  expect(visible()).toBe(false);
+  stop();
+});
+
+it('drops native evidence on a new branch, even if the pending id survives', async () => {
+  let sink!: Parameters<SessionRecordSource['start']>[0];
+  const timeline = await createSessionTimeline({
+    locator: { harness: 'codex', providerSessionId: 'record', roots: [] },
+    async start(events) { sink = events; }, stop() {},
+  }, { sessionId: 'reset' });
+  disposers.push(() => timeline.dispose());
+  sink.onEntries([{ key: 't', event: { kind: 'message', messageId: 'input', role: 'user', text: 'sent' }, at: START }]);
+  const id = timeline.getSnapshot().turns[0]!.items[0]!.id;
+  timeline.syncInserts([{ place: null, insert: { id, text: 'sent', sentAt: START, undelivered: true } }]);
+  expect(timeline.getSnapshot().turns.map(t => t.id)).not.toContain('pending:' + id + ':turn');
+  sink.onReset('source_replaced');
+  sink.onEntries([{ key: 'changed', event: { kind: 'message', messageId: 'other', role: 'user', text: 'sent' }, at: START + 1 }]);
+  expect(timeline.getSnapshot().turns.map(t => t.id)).toContain('pending:' + id + ':turn');
+});

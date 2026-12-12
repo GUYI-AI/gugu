@@ -15,8 +15,12 @@ import { coveredBy, ownIds, ranFrom, turnAnchor } from './runtime-turn';
  * that writes one turn as several, or a message sent into a turn as a turn of its own, reads the same. Both lists keep
  * their own order, so this is a pure function of the two files, the same on every read.
  */
-export function withJournalTurns(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[]): TranscriptTurn[] {
-  if (journal.length === 0) return [...turns];
+export function withJournalTurns(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[],
+  recordOnly?: (uncovered: readonly TranscriptTurn[]) => void): TranscriptTurn[] {
+  if (journal.length === 0) {
+    recordOnly?.(turns);
+    return [...turns];
+  }
   const byId = new Map<string, number>();
   journal.forEach((turn, index) => {
     if (!byId.has(`turn:${turn.id}`)) byId.set(`turn:${turn.id}`, index);
@@ -40,6 +44,7 @@ export function withJournalTurns(turns: readonly TranscriptTurn[], journal: read
   const parts: TranscriptTurn[][] = journal.map(() => []);
   const own: TranscriptTurn[] = [];
   for (const turn of turns) { const index = covering(turn); if (index < 0) own.push(turn); else parts[index]!.push(turn); }
+  recordOnly?.(own);
   const out: TranscriptTurn[] = [];
   let next = 0;
   const drawn = (index: number) => withRecord(journal[index]!, parts[index]!);

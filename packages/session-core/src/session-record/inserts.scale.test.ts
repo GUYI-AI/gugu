@@ -115,3 +115,30 @@ describe('a long-running session', () => {
     } finally { bare.dispose(); }
   }, 120_000);
 });
+
+it('does not recheck all the inputs on an unchanged notification or an assistant-only change', async () => {
+  let sink!: Parameters<SessionRecordSource['start']>[0];
+  const source: SessionRecordSource = { locator: { harness: 'codex', providerSessionId: 'record', roots: [] }, async start() {}, stop() {} };
+  const timeline = await createSessionTimeline(source, {
+    sessionId: 'fixed', journal: { ...source, async start(events) { sink = events; } },
+  });
+  try {
+    const history = Array.from({ length: 100 }, (_, i) => turnOf(i));
+    sink.onEntries(history.map(committed => ({ key: committed.id, committed })));
+    let reads = 0;
+    const pending = insert(8888);
+    const inputs = [{ place: null, insert: { ...pending, get text() { reads++; return pending.text; } } }];
+    timeline.syncInserts(inputs);
+    const running = turnOf(100, 4);
+    timeline.syncActiveTurn(fresh(running));
+    expect(reads).toBeGreaterThan(0);
+    reads = 0;
+    timeline.syncInserts(inputs);
+    expect(reads).toBe(0);
+    timeline.syncActiveTurn(fresh({ ...running, items: [...running.items, says('next')] }));
+    expect(reads).toBe(0);
+    // Its real message arriving must still replace the placeholder.
+    timeline.syncActiveTurn({ ...running, items: [...running.items, echo(8888)] });
+    expect(timeline.getSnapshot().turns.some(t => t.id === 'pending:' + pending.id + ':turn')).toBe(false);
+  } finally { timeline.dispose(); }
+});
