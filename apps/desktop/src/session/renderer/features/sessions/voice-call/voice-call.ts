@@ -560,14 +560,7 @@ export class AgentVoiceCall {
           await this.options.transport.startRecognition!(input.id)
         }
         if (this.closed || generation !== this.generation || input.failed) return
-        const pcm = pcm16(frames, this.context.sampleRate)
-        const packetBytes = 6_400 // 200 ms of mono PCM16 at 16 kHz.
-        let offset = 0
-        for (; offset + packetBytes < pcm.length; offset += packetBytes) {
-          await this.options.transport.sendRecognition!(input.id, pcm.subarray(offset, offset + packetBytes), false)
-          if (this.closed || generation !== this.generation || input.failed) return
-        }
-        const reply = await this.options.transport.sendRecognition!(input.id, pcm.subarray(offset), final)
+        const reply = await this.sendRecognitionPackets(input, generation, pcm16(frames, this.context.sampleRate), final)
         if (final && generation === this.generation && !input.failed && reply?.text.trim()) this.transcriptParts.push(reply.text.trim())
       } catch {
         if (!this.closed && generation === this.generation) this.failStreamingInput(input)
@@ -577,6 +570,16 @@ export class AgentVoiceCall {
         if (!this.queuedUtterances) void this.submitTranscript(this.generation)
       }
     })
+  }
+
+  private async sendRecognitionPackets(input: { id: string; failed: boolean }, generation: number, pcm: Uint8Array, final: boolean) {
+    const packetBytes = 6_400 // 200 ms of mono PCM16 at 16 kHz.
+    let offset = 0
+    for (; offset + packetBytes < pcm.length; offset += packetBytes) {
+      await this.options.transport.sendRecognition!(input.id, pcm.subarray(offset, offset + packetBytes), false)
+      if (this.closed || generation !== this.generation || input.failed) return
+    }
+    return await this.options.transport.sendRecognition!(input.id, pcm.subarray(offset), final)
   }
 
   private failStreamingInput(input: { id: string; failed: boolean }): void {
