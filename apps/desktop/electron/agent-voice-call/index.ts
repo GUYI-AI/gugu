@@ -1,3 +1,4 @@
+import { registerStreamingAsr } from './streaming-asr'
 import { readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 import { app, ipcMain, type WebContents } from 'electron'
@@ -54,6 +55,10 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
   const pending = new Map<string, { owner: string; controller: AbortController }>()
   let registration = Promise.resolve()
   let call: { id: string; sessionId: string; owner: string; expires: number } | undefined
+
+  registerStreamingAsr(getWindow, credentials(settings, 'asr'),
+    settings?.SPEECH_STREAMING_ASR_RESOURCE_ID || settings?.SPEECH_ASR_RESOURCE_ID || 'volc.seedasr.sauc.duration',
+    sender => call?.owner === `window:${sender.id}` && call.expires > Date.now())
 
   function setState(request: Extract<z.infer<typeof requestSchema>, { type: 'state' }>, owner: string, authorized: () => boolean) {
     const result = registration.then(async () => {

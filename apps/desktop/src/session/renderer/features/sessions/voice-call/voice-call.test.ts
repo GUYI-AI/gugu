@@ -7,6 +7,109 @@ import { AgentVoiceCall } from './voice-call'
 import type { VoiceCallRequest } from '../../../../../../shared/agent-voice-call'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 
+it.each(['', '第一段和最后一段。'])('streams after the speech gate and only submits a nonempty final transcript %j', async text => {
+  vi.stubGlobal('AudioContext', class {
+    sampleRate = 16_000
+    currentTime = 0
+    close = async () => {}
+  })
+  const startRecognition = vi.fn(async (_id: string) => {})
+  const sendRecognition = vi.fn(async (_id: string, _pcm: Uint8Array, final: boolean) => ({ text: final ? text : '临时结果' }))
+  const send = vi.fn(async () => {})
+  const call = new AgentVoiceCall({
+    sessionId: 'session', transport: { startRecognition, sendRecognition,
+      async request<T>() { return undefined as T }, subscribeAudio: () => () => {},
+    },
+    prepare: async () => null, greeting: () => '', send,
+    error: vi.fn(), closed: vi.fn(), activity: vi.fn(),
+  })
+  try {
+    const detector = call['detector']
+    const quiet = new Float32Array(320)
+    const voiced = Float32Array.from({ length: 320 }, (_, i) => 0.05 * Math.sin(i * Math.PI / 40))
+    const softStart = new Float32Array(320).fill(0.008)
+    for (let i = 0; i < 10; i++) detector.push(quiet)
+    detector.push(softStart)
+    for (let i = 0; i < 25; i++) detector.push(quiet)
+    for (let i = 0; i < 4; i++) detector.push(voiced)
+    expect(startRecognition).not.toHaveBeenCalled()
+    for (let i = 0; i < 1_550; i++) {
+      detector.push(voiced)
+      if (i % 100 === 0) await call['recognitionTail']
+    }
+    await call['recognitionTail']
+    expect(startRecognition).toHaveBeenCalledOnce()
+    expect(sendRecognition.mock.calls.length).toBeGreaterThan(100)
+    expect(sendRecognition.mock.calls.every(([, pcm]) => pcm.length <= 6_400)).toBe(true)
+    const initialPcm = Buffer.concat(sendRecognition.mock.calls.slice(0, 4).map(([, pcm]) => pcm))
+    expect(initialPcm.readInt16LE(4 * 640)).toBe(262)
+    expect(send).not.toHaveBeenCalled()
+    for (let i = 0; i < 55; i++) detector.push(quiet)
+    await call['recognitionTail']
+    expect(sendRecognition.mock.calls.some(([, , final]) => final)).toBe(false)
+    expect(send).not.toHaveBeenCalled()
+    // Resuming speech restarts the end-of-turn timer.
+    detector.push(voiced)
+    for (let i = 0; i < 59; i++) detector.push(quiet)
+    expect(call['recording']).toBe(true)
+    detector.push(quiet)
+    await call['recognitionTail']
+    expect(new Set(sendRecognition.mock.calls.map(([id]) => id)).size).toBe(1)
+    expect(sendRecognition.mock.calls.filter(([, , final]) => final)).toHaveLength(1)
+    if (text) expect(send).toHaveBeenCalledExactlyOnceWith(text, expect.any(String))
+    else {
+      expect(send).not.toHaveBeenCalled()
+      expect(call['pausedAudio']).toBeUndefined()
+    }
+  } finally {
+    call.close()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('keeps all ASR segments from a long turn and submits once after the final pause', async () => {
+  vi.stubGlobal('AudioContext', class {
+    sampleRate = 16_000
+    currentTime = 0
+    close = async () => {}
+  })
+  const first = Promise.withResolvers<{ text: string }>()
+  const transcribe = vi.fn()
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce({ text: '第二段。' })
+    .mockResolvedValueOnce({ text: '最后一句。' })
+  const send = vi.fn(async () => {})
+  const call = new AgentVoiceCall({
+    sessionId: 'session', transport: {
+      async request<T>(input: VoiceCallRequest) {
+        if (input.type !== 'transcribe') return undefined as T
+        const wav = Buffer.from(input.wavBase64, 'base64')
+        return await transcribe(wav.readUInt32LE(40) / 2) as T
+      },
+      subscribeAudio: () => () => {},
+    },
+    prepare: async () => null, greeting: () => '', send,
+    error: vi.fn(), closed: vi.fn(), activity: vi.fn(),
+  })
+  try {
+    const detector = call['detector']
+    const voiced = Float32Array.from({ length: 320 }, (_, i) => 0.05 * Math.sin(i * Math.PI / 40))
+    for (let i = 0; i < 1_550; i++) detector.push(voiced)
+    await Promise.resolve()
+    expect(transcribe).toHaveBeenCalledOnce()
+    expect(send).not.toHaveBeenCalled()
+    const silence = new Float32Array(320)
+    for (let i = 0; i < 60; i++) detector.push(silence)
+    first.resolve({ text: '第一段。' })
+    await call['recognitionTail']
+    expect(transcribe.mock.calls.map(([length]) => length)).toEqual([239_360, 239_360, 36_480])
+    expect(send).toHaveBeenCalledExactlyOnceWith('第一段。 第二段。 最后一句。', expect.any(String))
+  } finally {
+    call.close()
+    vi.unstubAllGlobals()
+  }
+})
+
 it.each(['  … ', '等一下'])('resolves a tentative interruption after transcribing %j', async text => {
   const start = vi.fn()
   const stop = vi.fn()
@@ -35,7 +138,7 @@ it.each(['  … ', '等一下'])('resolves a tentative interruption after transc
     call['playing'].set(source, { buffer: { duration: 4 } as AudioBuffer, start: 1, offset: 0 })
     call['currentTurn'] = 'reply-turn'
     call['interrupt']()
-    call['capture']([new Float32Array(320)])
+    call['capture']([new Float32Array(320)], true)
     expect(stop).toHaveBeenCalledOnce()
     expect(start).not.toHaveBeenCalled()
     expect(send).not.toHaveBeenCalled()
@@ -162,7 +265,7 @@ describe('voice call audio', () => {
     expect(events).toEqual([])
     detector.push(loud)
     expect(events).toEqual(['barge-in'])
-    for (let i = 0; i < 30; i++) detector.push(quiet)
+    for (let i = 0; i < 60; i++) detector.push(quiet)
     expect(events).toEqual(['barge-in', 'utterance'])
   })
 

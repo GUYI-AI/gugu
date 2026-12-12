@@ -1,13 +1,16 @@
 import { unwrapPayload } from '@gugu/core/cloud/payload'
 import { callDeviceRpc, subscribeDeviceRpcEvents } from '@/lib/deviceRpc'
 import {
-  voiceCallAudioChannel, voiceCallChannel, voiceCallChunkSize, voiceCallDeviceFrame, voiceCallDeviceRpc,
+  streamingAsrChannel, voiceCallAudioChannel, voiceCallChannel, voiceCallChunkSize, voiceCallDeviceFrame, voiceCallDeviceRpc,
   voiceCallMaxPcmBytes, voiceCallPcmFrameBytes,
   type VoiceCallAudio, type VoiceCallDeviceRequest, type VoiceCallRequest,
 } from '../../../../../../shared/agent-voice-call'
 
 export interface VoiceCallTransport {
   request<T = void>(request: VoiceCallRequest, signal?: AbortSignal): Promise<T>
+  startRecognition?(id: string): Promise<void>
+  sendRecognition?(id: string, pcm: Uint8Array, final: boolean): Promise<{ text: string } | undefined>
+  cancelRecognition?(id: string): void
   subscribeAudio(listener: (audio: VoiceCallAudio) => void): () => void
 }
 
@@ -34,6 +37,10 @@ export const desktopVoiceCallTransport: VoiceCallTransport = {
       void pending.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
     })
   },
+  startRecognition: async id => { await window.electronAPI!.invoke(streamingAsrChannel, { type: 'start', id }) },
+  sendRecognition: async (id, pcm, final) => await window.electronAPI!.invoke(streamingAsrChannel,
+    { type: 'audio', id, pcm, final }) as { text: string } | undefined,
+  cancelRecognition: id => { void window.electronAPI!.invoke(streamingAsrChannel, { type: 'cancel', id }).catch(() => {}) },
   subscribeAudio: listener => window.electronAPI!.eventOn(voiceCallAudioChannel, data => listener(data as VoiceCallAudio)),
 }
 

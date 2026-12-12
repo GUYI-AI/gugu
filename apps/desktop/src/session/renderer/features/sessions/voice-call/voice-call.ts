@@ -4,7 +4,7 @@ import { anySignal } from '@gugu/core/shared/anySignal'
 import type { CallSessionFailure } from './prepare-call-session'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { realtimeVoiceChannel, realtimeVoiceEvents, type RealtimeVoiceCommand, type RealtimeVoiceEvent, type VoiceCallPreferences, type VoiceCallAudio } from '../../../../../../shared/agent-voice-call'
-import { UtteranceDetector, wavBase64 } from './audio'
+import { UtteranceDetector, pcm16, wavBase64 } from './audio'
 import { readableSentences, type SpokenText } from './readable-sentences'
 import type { VoiceCallTransport } from './voice-call-transport'
 import { RealtimeTask } from './realtime-task'
@@ -40,6 +40,8 @@ export class AgentVoiceCall {
   private readonly ownedTurns = new Set<string>()
   private recognitionTail = Promise.resolve()
   private recognition?: AbortController
+  private streamingInput?: { id: string; failed: boolean }
+  private readonly streamingIds = new Set<string>()
   private readonly transcriptParts: string[] = []
   private generation = 0
   private queuedUtterances = 0
@@ -48,7 +50,7 @@ export class AgentVoiceCall {
   private readonly playing = new Map<AudioBufferSourceNode, PlaybackChunk & { start: number }>()
   private pausedAudio: PlaybackChunk[] | undefined
   private readonly queue: string[] = []
-  private readonly detector = new UtteranceDetector(this.context.sampleRate, () => this.interrupt(), frames => this.capture(frames))
+  private readonly detector: UtteranceDetector
   private readonly lifetime = new AbortController()
   private readonly task?: RealtimeTask
   private readonly reports = new RealtimeReports()
@@ -93,6 +95,8 @@ export class AgentVoiceCall {
   private previewing = false
 
   constructor(private readonly options: CallOptions) {
+    this.detector = new UtteranceDetector(this.context.sampleRate, () => this.interrupt(),
+      (frames, final) => this.capture(frames, final), options.transport.startRecognition ? 180 : undefined)
     this.onAudio = options.transport.subscribeAudio(data => {
       this.play(data)
     })
@@ -470,6 +474,7 @@ export class AgentVoiceCall {
     if (muted && this.pausedAudio) {
       this.generation++
       this.recognition?.abort()
+      this.cancelStreamingInputs()
       this.transcriptParts.length = 0
       this.resumeAudio()
     }
@@ -477,9 +482,6 @@ export class AgentVoiceCall {
 
   private interrupt(): void {
     this.recording = true
-    this.generation++
-    this.recognition?.abort()
-    this.transcriptParts.length = 0
     clearTimeout(this.greetingTimer)
     this.pauseAudio()
   }
@@ -534,10 +536,61 @@ export class AgentVoiceCall {
     void this.options.transport.request({ type: 'cancel', id }).catch(() => {})
   }
 
-  private capture(frames: Float32Array[]): void {
-    this.recording = false
-    if (this.queuedUtterances >= 2) {
-      this.options.error('transcribe')
+  private cancelStreamingInputs(): void {
+    this.streamingInput = undefined
+    for (const id of this.streamingIds) this.options.transport.cancelRecognition?.(id)
+    this.streamingIds.clear()
+  }
+
+  private streamInput(frames: Float32Array[], final: boolean): void {
+    const input = this.streamingInput ??= { id: crypto.randomUUID(), failed: false }
+    if (final) this.streamingInput = undefined
+    if (this.queuedUtterances >= 30) this.failStreamingInput(input)
+    if (input.failed) {
+      if (final) void this.submitTranscript(this.generation)
+      return
+    }
+    const generation = this.generation
+    this.queuedUtterances++
+    this.recognitionTail = this.recognitionTail.then(async () => {
+      try {
+        if (this.closed || generation !== this.generation || input.failed) return
+        if (!this.streamingIds.has(input.id)) {
+          this.streamingIds.add(input.id)
+          await this.options.transport.startRecognition!(input.id)
+        }
+        if (this.closed || generation !== this.generation || input.failed) return
+        const pcm = pcm16(frames, this.context.sampleRate)
+        const packetBytes = 6_400 // 200 ms of mono PCM16 at 16 kHz.
+        let offset = 0
+        for (; offset + packetBytes < pcm.length; offset += packetBytes) {
+          await this.options.transport.sendRecognition!(input.id, pcm.subarray(offset, offset + packetBytes), false)
+          if (this.closed || generation !== this.generation || input.failed) return
+        }
+        const reply = await this.options.transport.sendRecognition!(input.id, pcm.subarray(offset), final)
+        if (final && generation === this.generation && !input.failed && reply?.text.trim()) this.transcriptParts.push(reply.text.trim())
+      } catch {
+        if (!this.closed && generation === this.generation) this.failStreamingInput(input)
+      } finally {
+        if (final) this.streamingIds.delete(input.id)
+        this.queuedUtterances--
+        if (!this.queuedUtterances) void this.submitTranscript(this.generation)
+      }
+    })
+  }
+
+  private failStreamingInput(input: { id: string; failed: boolean }): void {
+    if (input.failed) return
+    input.failed = true
+    this.options.transport.cancelRecognition?.(input.id)
+    this.streamingIds.delete(input.id)
+    this.options.error('transcribe')
+  }
+
+  private capture(frames: Float32Array[], final: boolean): void {
+    this.recording = !final
+    if (this.options.transport.startRecognition) {
+      this.streamInput(frames, final)
       return
     }
     const generation = this.generation
@@ -723,6 +776,7 @@ export class AgentVoiceCall {
     this.closed = true
     this.lifetime.abort()
     this.recognition?.abort()
+    this.cancelStreamingInputs()
     this.ownedTurns.clear()
     this.inputs.clear()
     if (AgentVoiceCall.activeCall === this) AgentVoiceCall.activeCall = undefined
