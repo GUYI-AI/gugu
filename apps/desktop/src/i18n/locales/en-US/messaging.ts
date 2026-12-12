@@ -233,6 +233,13 @@ export default {
     "newMessages_one": "{{count}} new message ↓",
     "newMessages_other": "{{count}} new messages ↓",
     "unreadAbove": "↑ New messages",
+    "unreadMentionsAbove": "↑ {{count}} mentions of you",
+    "unreadMentionsAbove_one": "↑ {{count}} mention of you",
+    "unreadMentionsAbove_other": "↑ {{count}} mentions of you",
+    "unreadMentionsBelow": "↓ {{count}} mentions of you",
+    "unreadMentionsBelow_one": "↓ {{count}} mention of you",
+    "unreadMentionsBelow_other": "↓ {{count}} mentions of you",
+    "dismissUnread": "Dismiss new messages",
     "noMessages": "No messages yet. Send one to start chatting.",
     "mobileEmpty": { "title": "No messages yet", "hint": "Messages will appear here after they are sent" },
     "notificationLevel": {
