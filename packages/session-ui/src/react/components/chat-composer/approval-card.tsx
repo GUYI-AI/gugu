@@ -59,7 +59,7 @@ export interface ApprovalCardProps {
 }
 
 export function ApprovalCard({
-  request, queueCount = 1, mobile = false, agentName = 'agent', draftHeld = false, onResolve, onStop, className,
+  request, queueCount = 1, mobile = false, agentName, draftHeld = false, onResolve, onStop, className,
 }: ApprovalCardProps) {
   const { translate } = useMessages();
   const cardRef = React.useRef<HTMLDivElement>(null);
@@ -111,6 +111,9 @@ export function ApprovalCard({
     }
   };
 
+  const notePlaceholder = () => agentName
+    ? translate('composer.approvalNotePlaceholder', { agent: agentName })
+    : translate('composer.approvalNoteGeneric');
   const hint = (key: string) => !mobile && <kbd className={styles.hint} aria-hidden>{key}</kbd>;
   const answers = noting ? [
     !mobile && (
@@ -153,7 +156,7 @@ export function ApprovalCard({
       <div className={styles.footer}>
         {refusal && (
           <Textarea ref={noteRef} rows={1} size="sm" bare value={note} disabled={busy} className={styles.note}
-            placeholder={translate('composer.approvalNotePlaceholder', { agent: agentName })}
+            placeholder={notePlaceholder()}
             onChange={(event) => setNote(event.target.value)} onKeyDown={onNoteKeyDown} />
         )}
         <div className={styles.answers}>{answers}</div>

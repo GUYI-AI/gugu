@@ -13,7 +13,7 @@ export const card = style({
 
 export const icon = style({ flexShrink: 0, width: '0.875rem', height: '0.875rem', color: vars.foregroundMuted });
 
-export const title = style({ flex: 1, minWidth: 0, overflowWrap: 'anywhere', fontWeight: 500 });
+export const title = style({ color: vars.foreground, flex: 1, minWidth: 0, overflowWrap: 'anywhere', fontWeight: 500 });
 
 export const prose = style({ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' });
 

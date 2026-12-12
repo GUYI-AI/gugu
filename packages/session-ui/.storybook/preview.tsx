@@ -38,6 +38,7 @@ const STORY_MESSAGES: Record<string, string> = {
   'composer.allowAlways': 'Allow for this session',
   'composer.rejectOnce': 'Deny',
   'composer.approvalNotePlaceholder': 'Or tell {agent} what to do instead…',
+  'composer.approvalNoteGeneric': 'Or tell the agent what to do instead…',
   'composer.approvalDenyAndSend': 'Deny and send',
   'composer.cancelEdit': 'Cancel edit',
   'composer.contextUsage': 'Context usage',

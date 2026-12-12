@@ -1,8 +1,10 @@
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { ChatComposer, type PromptEditorRef } from '@gugu/session-ui/react/components'
+import { getLocaleSnapshot, setLocalePreference } from '@/i18n'
+import { Text } from '@gugu/session-ui/react/primitives'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { ComposerTray } from '@renderer/features/sessions/composer-tray'
 import { LOCAL_LIBRARY_HOST } from '@renderer/features/library/library-host'
@@ -185,14 +187,22 @@ describe('the session composer\'s box', () => {
     expect(drawn.boxShadow).toBe('none')
   })
 
-  it.each([375, 1100])('a pending request replaces input without answering; a note can only deny at %i', async width => {
+  it.each([
+    { width: 375, locale: 'zh-CN', agentName: undefined, placeholder: '或者告诉智能体该怎么做…', count: '1 / 2' },
+    { width: 375, locale: 'en-US', agentName: 'Claude', placeholder: 'Or tell Claude what to do instead…', count: '1 of 2' },
+    { width: 1100, locale: 'en-US', agentName: undefined, placeholder: 'Or tell the agent what to do instead…', count: '' },
+    { width: 1100, locale: 'zh-CN', agentName: 'Claude', placeholder: '或者告诉 Claude 该怎么做…', count: '' },
+  ] as const)('a pending request replaces input without answering; a note can only deny at $width, $locale', async ({ width, locale, agentName, placeholder, count }) => {
+    const previous = getLocaleSnapshot().preference
+    onTestFinished(() => { setLocalePreference(previous) })
+    setLocalePreference(locale)
     await page.viewport(width, 520)
     container!.style.width = 'min(760px, calc(100% - 24px))'
     container!.style.margin = '80px auto'
     const answers: string[] = []
     const request = {
       requestId: 'edit-1',
-      title: '允许修改文件？',
+      title: '允许修改文件?',
       description: 'README.md',
       options: [
         { kind: 'allow_once', optionId: 'yes', name: '允许一次' },
@@ -201,7 +211,9 @@ describe('the session composer\'s box', () => {
     }
     root!.render(
       <SessionLocalizationProvider>
+        <Text tone="default" data-testid="normal-text">README.md</Text>
         <ChatComposer
+          agentName={agentName}
           mobile={width === 375}
           permissionRequest={request}
           permissionQueueCount={2}
@@ -215,6 +227,12 @@ describe('the session composer\'s box', () => {
     expect(answers).toEqual([])
     expect(bar()!.getBoundingClientRect().height).toBe(0)
     const note = container!.querySelector<HTMLTextAreaElement>('[data-slot="composer-permission-request"] textarea')!
+    const card = container!.querySelector<HTMLElement>('[data-slot="composer-permission-request"]')!
+    const title = [...card.querySelectorAll('span')].find(item => item.innerText === request.title)!
+    expect(title.getBoundingClientRect().height).toBeGreaterThan(0)
+    expect.soft(getComputedStyle(title).color).toBe(getComputedStyle(container!.querySelector('[data-testid="normal-text"]')!).color)
+    expect.soft(note.placeholder).toBe(placeholder)
+    expect(title.parentElement!.textContent).toBe(request.title + count)
     await userEvent.click(note)
     await userEvent.keyboard('Not now')
     expect(container!.querySelector('[data-option-kind^="allow"]')).toBeNull()
