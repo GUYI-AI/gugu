@@ -1,4 +1,4 @@
-import { Fragment, useId, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronRight } from '@/lib/icons'
 import type { PickedSection, PickItem } from '@/lib/pick/pickSections'
@@ -6,9 +6,6 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { SectionLabel } from '../ui/SectionLabel'
-
-// The chat list's 「更多话题」 row (TopicSubRows), on the rail its topics stand on (`.gg-topic-subrows`).
-const MORE_STYLE: CSSProperties = { width: '100%', justifyContent: 'flex-start', color: 'var(--text-secondary)' }
 
 /** Selection and disclosure are siblings: opening topics never picks the chat, even in single-select sheets. */
 function TopicGroup({ id, row, children }: { id: string; row: ReactNode; children: ReactNode }) {
@@ -43,11 +40,11 @@ export function PickList<T extends PickItem>({ sections, row, onMore }: {
       {section.rows.map(({ item, topics, more }) => <Fragment key={item.id}>
         {topics.length ? <TopicGroup id={item.id} row={row(item, false)}>
           {topics.map((topic) => <Fragment key={topic.id}>{row(topic, true)}</Fragment>)}
-          {more > 0 && <Button variant="ghost" size="sm" data-pick-more-topics={item.id} aria-expanded={false} style={{ ...MORE_STYLE, paddingLeft: 40 }}
+          {more > 0 && <Button variant="ghost" size="sm" data-pick-more-topics={item.id} aria-expanded={false} className="w-full justify-start !pl-[40px]"
             onClick={() => onMore(item.id)}>{t('chatList.moreTopics', { count: more })}</Button>}
         </TopicGroup> : row(item, false)}
       </Fragment>)}
-      {section.more > 0 && <Button variant="ghost" size="sm" data-pick-more={section.id} aria-expanded={false} style={MORE_STYLE}
+      {section.more > 0 && <Button variant="ghost" size="sm" data-pick-more={section.id} aria-expanded={false} className="w-full justify-start"
         onClick={() => onMore(section.id)}>{translate('palette.more', { count: section.more })}</Button>}
     </div>
   ))
