@@ -140,7 +140,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'projectId' |
               ...(source?.kind === 'session' ? { source } : {}),
               authorName: target.sender?.() ?? latest.current.translate(message.role === 'user' ? 'globalSearch.you' : 'globalSearch.agent'),
             })) } : {}),
-          ...messageLinkActions(anchor, sessionFilePlace(current.projectId, current.sessionId), copy, usable),
+          ...messageLinkActions(anchor, () => sessionFilePlace(current.projectId, current.sessionId), copy, usable),
           ...(file && carried && !unavailable ? { onOpenFile: usable(() => openSentFile(file, carried, commands)) } : {}),
           ...(editable(message, acts) ? { onEditMessage: usable(() => acts.onEdit?.(itemId)) } : {}),
           ...(acts.onForkSession ? { onForkSession: usable(acts.onForkSession) } : {}),
