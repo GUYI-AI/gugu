@@ -12,6 +12,7 @@ import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { chatPreviewText } from '../lib/systemNoticeText'
 import { imSelectors, type AccountImRepository, type IdentityPublication } from '../lib/imRepository'
 import { prepareProjectedReadWatermark } from './chatRealtimeMutations'
+import { announceLiveCalls } from '../lib/messages/liveCalls'
 import { currentAuthSessionSignal } from '../lib/authSessionLoss'
 import { publishChatRemovalFacts } from '../lib/chatRemovalBridge'
 import {
@@ -154,6 +155,7 @@ export async function notifyForArrival(
 function acknowledgeOnScreenChatRows(
   rows: readonly ChatItem[],
   context: {
+    accountId: string
     current?: readonly ChatItem[]
     onScreen: (chatId: string) => boolean
     canAcknowledge?: (chatId: string) => boolean
@@ -177,6 +179,9 @@ function acknowledgeOnScreenChatRows(
     const seq = Math.min(Math.max(basis.last_read_seq, basis.next_message_seq - 1), visible)
     if (seq <= basis.last_read_seq) return basis
     const prepared = prepareProjectedReadWatermark(basis, seq)
+    if (basis.first_call && basis.calls > prepared.chat.calls) {
+      announceLiveCalls([], { accountId: context.accountId, chatId: basis.id, firstSeq: basis.first_call.seq, count: basis.calls })
+    }
     const persist = () => {
       // 决策到这里中间隔着 await(评审):读状态若已往前走,这条确认作废 —— 本地不写,RPC 也不发。
       const latest = context.liveRows?.().find((row) => row.id === chat.id)
@@ -273,7 +278,7 @@ export function useChatProjectionBinding(deps: {
       { preserveMissingActive: !revokeSelected })
     const pendingReads: Array<() => void> = []
     const acknowledged = acknowledgeOnScreenChatRows(merged, {
-      current, onScreen: isChatOnScreen, canAcknowledge, visibleSeqOf,
+      accountId, current, onScreen: isChatOnScreen, canAcknowledge, visibleSeqOf,
       deferPersist: (persist) => pendingReads.push(persist),
     })
     acceptRows(accountId, shareRows(current, acknowledged))

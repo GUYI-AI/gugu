@@ -29,13 +29,15 @@ export function liveCallsOf(rows: readonly ChannelMessage[], viewer: string): Li
   })
 }
 
-const listeners = new Set<(calls: readonly LiveCall[]) => void>()
+// A same-opening count is handed off before the list erases it. It is not a new live message.
+type OpeningCallCount = { accountId: string; chatId: string; firstSeq: number; count: number }
+const listeners = new Set<(calls: readonly LiveCall[], opening?: OpeningCallCount) => void>()
 
-export function watchLiveCalls(listener: (calls: readonly LiveCall[]) => void): () => void {
+export function watchLiveCalls(listener: (calls: readonly LiveCall[], opening?: OpeningCallCount) => void): () => void {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
 }
 
-export function announceLiveCalls(calls: readonly LiveCall[]): void {
-  if (calls.length) for (const listener of [...listeners]) listener(calls)
+export function announceLiveCalls(calls: readonly LiveCall[], opening?: OpeningCallCount): void {
+  if (calls.length || opening) for (const listener of [...listeners]) listener(calls, opening)
 }

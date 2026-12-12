@@ -64,13 +64,19 @@ export function useMentionJump(input: Input) {
   const listed = useChatStoreSelect(({ activeChat }) => activeChat && activeChat.id === cursor?.chatId
     && activeChat.first_call && activeChat.first_call.seq === cursor.seqs[0] ? activeChat.calls : 0)
   useEffect(() => {
-    if (listed) setCursor(now => now?.more && listed > now.calls ? { ...now, calls: listed } : now)
+    if (listed) setCursor(now => retainOpeningCount(now, listed))
   }, [listed, cursor?.opening])
-  useEffect(() => watchLiveCalls((calls) => {
+  useEffect(() => watchLiveCalls((calls, opening) => {
+    if (opening) {
+      if (presentedRef.current && opening.accountId === accountId) setCursor(current =>
+        current?.chatId === opening.chatId && current.seqs[0] === opening.firstSeq
+          ? retainOpeningCount(current, opening.count) : current)
+      return
+    }
     // A call landing at the bottom I am reading is seen as it lands.
     if (presentedRef.current && isAtBottomRef.current && isAppActive()) return
     setCursor(current => current && withLiveCalls(current, calls))
-  }), [isAtBottomRef])
+  }), [accountId, isAtBottomRef])
 
   const dismiss = useCallback(() => {
     setCursor(current => current && startCallStops(current.chatId, null))
@@ -136,6 +142,10 @@ export function useMentionJump(input: Input) {
   const count = remainingCallStops(cursor)
   const mentions: MentionPill | null = presented && count > 0 ? { count, below, busy, onJump: () => void jump(), onDismiss: dismiss } : null
   return { mentions, dismissUnread: dismiss, onAtBottomChange }
+}
+
+function retainOpeningCount(cursor: CallStopCursor | null, count: number): CallStopCursor | null {
+  return cursor?.more && count > cursor.calls ? { ...cursor, calls: count } : cursor
 }
 
 /** The message at a stop, from what is loaded or read from the server; null when it is gone or hidden from me. */
