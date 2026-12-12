@@ -19,6 +19,15 @@ export function browserKernelSize(bytes: number): string {
   return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(bytes / 1_000_000)} MB`;
 }
 
+const PROVIDER_PROMPTS = {
+  missing: 'browserSettings.kernelNeedsBrowserUse',
+  disabled: 'browserSettings.kernelBrowserUseOff',
+  outdated: 'browserSettings.kernelBrowserUseOutdated',
+} as const;
+
+const downloadPercent = (status: BrowserKernelStatus) =>
+  Math.min(100, Math.max(0, Math.floor(status.receivedBytes * 100 / Math.max(1, status.totalBytes))));
+
 /**
  * The initial choice asks beside the control; consent is the only action that starts a download. The Browser Use App
  * downloads it: without that App (or with it turned off or too old) the same question offers to open it instead.
@@ -30,8 +39,6 @@ export function BrowserKernelSettings({ status, action, openBrowserUse, onError 
   // A computer Chrome for Testing has no build for never shows the choice.
   if (status.provider === 'ready' && !status.supported && !status.installation) return null;
   const pending = status.phase !== 'idle';
-  const downloading = status.phase === 'downloading';
-  const percent = Math.min(100, Math.max(0, Math.floor(status.receivedBytes * 100 / Math.max(1, status.totalBytes))));
   const perform = (value: BrowserKernelAction) => {
     setConsent(false);
     setSaving(true);
@@ -40,12 +47,6 @@ export function BrowserKernelSettings({ status, action, openBrowserUse, onError 
   const standalone = <ToggleGroupItem value="standalone" disabled={saving || pending}>
     {translate('browserSettings.kernelStandalone')}
   </ToggleGroupItem>;
-  const description = downloading ? translate('browserSettings.kernelDownloading', { percent })
-    : status.phase === 'installing' ? translate('browserSettings.kernelInstalling')
-    : status.phase === 'cancelling' ? translate('browserSettings.kernelCancelling')
-    : status.installation ? translate('browserSettings.kernelInstalled', {
-      version: status.installation.version, size: browserKernelSize(status.installation.installedBytes),
-    }) : status.error ? translate(KERNEL_ERRORS[status.error]) : null;
 
   return <>
     <SettingsRow title={translate('browserSettings.kernel')} control={
@@ -64,41 +65,59 @@ export function BrowserKernelSettings({ status, action, openBrowserUse, onError 
           </ToggleGroupItem>
           {status.installation ? standalone : <PopoverTrigger render={standalone} />}
         </ToggleGroup>
-        <PopoverContent align="end" sideOffset={8} className="max-w-[calc(100vw-32px)] w-[340px] gap-2 p-4">
-          <PopoverTitle>{translate('browserSettings.kernelConfirmTitle')}</PopoverTitle>
-          {status.provider === 'ready' && status.asset ? <>
-            <PopoverParts.Description className="m-0 leading-5 text-foreground-muted">{translate('browserSettings.kernelConfirmDescription', {
-              size: browserKernelSize(status.asset.downloadBytes),
-            })}</PopoverParts.Description>
-            <div className="mt-1 flex justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={() => setConsent(false)}>{translate('browserSettings.kernelLater')}</Button>
-              <Button size="sm" disabled={saving} onClick={() => perform('download-and-switch')}>
-                {translate('browserSettings.kernelDownloadAndSwitch')}
-              </Button>
-            </div>
-          </> : <>
-            <PopoverParts.Description className="m-0 leading-5 text-foreground-muted">{translate(status.provider === 'missing' ? 'browserSettings.kernelNeedsBrowserUse'
-              : status.provider === 'disabled' ? 'browserSettings.kernelBrowserUseOff' : 'browserSettings.kernelBrowserUseOutdated')}</PopoverParts.Description>
-            <div className="mt-1 flex justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={() => setConsent(false)}>{translate('browserSettings.kernelLater')}</Button>
-              <Button size="sm" onClick={() => { setConsent(false); openBrowserUse(); }}>{translate('browserSettings.kernelOpenBrowserUse')}</Button>
-            </div>
-          </>}
-        </PopoverContent>
+        <KernelQuestion status={status} saving={saving} dismiss={() => setConsent(false)}
+          download={() => perform('download-and-switch')} openBrowserUse={() => { setConsent(false); openBrowserUse(); }} />
       </Popover>
     } />
-    {(pending || status.installation || status.error) && <SettingsRow title={translate('browserSettings.kernelStandaloneRow')}
-      description={description} control={<div className="flex items-center gap-2">
-        {pending ? <>
-          {downloading && <progress className="h-1 w-[120px] overflow-hidden rounded-sm accent-foreground"
-            aria-label={translate('browserSettings.kernelDownloading', { percent })} max={status.totalBytes} value={status.receivedBytes} />}
-          <Button variant="outline" size="sm" disabled={saving || status.phase === 'cancelling'} onClick={() => perform('cancel')}>
-            {translate('browserSettings.kernelCancel')}
-          </Button>
-        </> : status.installation ? <>
-          <Button variant="outline" size="sm" disabled={saving} onClick={() => perform('remove')}>{translate('browserSettings.delete')}</Button>
-        </> : null}
-      </div>} />}
+    {(pending || status.installation || status.error) && <StandaloneRow status={status} saving={saving} perform={perform} />}
     {status.error && status.installation && <SettingsNote tone="danger">{translate(KERNEL_ERRORS[status.error])}</SettingsNote>}
   </>;
+}
+
+function KernelQuestion({ status, saving, dismiss, download, openBrowserUse }: {
+  status: BrowserKernelStatus; saving: boolean; dismiss(): void; download(): void; openBrowserUse(): void;
+}) {
+  const { translate } = useSessionMessages();
+  const ready = status.provider === 'ready' && status.asset;
+  return <PopoverContent align="end" sideOffset={8} className="max-w-[calc(100vw-32px)] w-[340px] gap-2 p-4">
+    <PopoverTitle>{translate('browserSettings.kernelConfirmTitle')}</PopoverTitle>
+    <PopoverParts.Description className="m-0 leading-5 text-foreground-muted">
+      {status.provider === 'ready'
+        ? status.asset && translate('browserSettings.kernelConfirmDescription', { size: browserKernelSize(status.asset.downloadBytes) })
+        : translate(PROVIDER_PROMPTS[status.provider])}
+    </PopoverParts.Description>
+    <div className="mt-1 flex justify-end gap-2">
+      <Button variant="outline" size="sm" onClick={dismiss}>{translate('browserSettings.kernelLater')}</Button>
+      {ready
+        ? <Button size="sm" disabled={saving} onClick={download}>{translate('browserSettings.kernelDownloadAndSwitch')}</Button>
+        : <Button size="sm" onClick={openBrowserUse}>{translate('browserSettings.kernelOpenBrowserUse')}</Button>}
+    </div>
+  </PopoverContent>;
+}
+
+function kernelDescription(status: BrowserKernelStatus, translate: ReturnType<typeof useSessionMessages>['translate']) {
+  if (status.phase === 'downloading') return translate('browserSettings.kernelDownloading', { percent: downloadPercent(status) });
+  if (status.phase === 'installing') return translate('browserSettings.kernelInstalling');
+  if (status.phase === 'cancelling') return translate('browserSettings.kernelCancelling');
+  if (status.installation) {
+    return translate('browserSettings.kernelInstalled', { version: status.installation.version, size: browserKernelSize(status.installation.installedBytes) });
+  }
+  return status.error ? translate(KERNEL_ERRORS[status.error]) : null;
+}
+
+function StandaloneRow({ status, saving, perform }: { status: BrowserKernelStatus; saving: boolean; perform(value: BrowserKernelAction): void }) {
+  const { translate } = useSessionMessages();
+  const pending = status.phase !== 'idle';
+  return <SettingsRow title={translate('browserSettings.kernelStandaloneRow')} description={kernelDescription(status, translate)}
+    control={<div className="flex items-center gap-2">
+      {pending ? <>
+        {status.phase === 'downloading' && <progress className="h-1 w-[120px] overflow-hidden rounded-sm accent-foreground"
+          aria-label={translate('browserSettings.kernelDownloading', { percent: downloadPercent(status) })} max={status.totalBytes} value={status.receivedBytes} />}
+        <Button variant="outline" size="sm" disabled={saving || status.phase === 'cancelling'} onClick={() => perform('cancel')}>
+          {translate('browserSettings.kernelCancel')}
+        </Button>
+      </> : status.installation
+        ? <Button variant="outline" size="sm" disabled={saving} onClick={() => perform('remove')}>{translate('browserSettings.delete')}</Button>
+        : null}
+    </div>} />;
 }

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
 import { execFile, spawn, windowsSystemProgram } from '@gugu/core/local/childProcess';
+import { createJsonlReader } from '@gugu/core/local/jsonl.mjs';
 import type { BrowserKernelProvider } from '@shared/browser-kernel';
 import { installerEnvironment } from '../../../../foundation/egress/installer';
 import { log } from '@main/lib/logger';
@@ -64,9 +64,12 @@ async function run(program: string, args: string[], options: { signal?: AbortSig
     const child = spawn(process.execPath, [program, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let last: InstallerLine | null = null;
     let stderr = '';
-    createInterface({ input: child.stdout! }).on('line', (text) => {
-      last = JSON.parse(text) as InstallerLine;
-      options.line?.(last);
+    createJsonlReader({
+      input: child.stdout!,
+      onLine: (text: string) => {
+        last = JSON.parse(text) as InstallerLine;
+        options.line?.(last);
+      },
     });
     child.stderr!.on('data', (chunk) => { stderr = (stderr + String(chunk)).slice(-2000); });
     const stop = () => stopInstaller(child.pid);
