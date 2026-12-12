@@ -2831,13 +2831,24 @@ describe('AcpRuntime session manager', () => {
     ];
   }
 
-  it.each(['build', 'plan', 'missing', 'full-access'])('resuming OpenCode with saved Full follows its confirmed mode (%s)', async selected => {
+  it.each(['build', 'plan', 'missing', 'full-access', 'stream-before-load', 'selection-before-list'])('resuming OpenCode with saved Full follows its confirmed mode (%s)', async selected => {
     const h = makeAcpHarness({ providerId: 'opencode', autoApproveModes: { 'read-only': { id: 'build' }, 'full-access': { id: 'full-access' } } });
     const rt = new AcpRuntime(h.deps);
     const sessionId = 'opencode-resume';
-    const configOptions = twoModeConfigOptions(selected);
-    if (selected === 'full-access') configOptions[0]!.options.push({ value: selected, name: 'Full' });
-    h.agent.loadSession.mockResolvedValueOnce({ configOptions: selected === 'missing' ? [] : configOptions });
+    const report = (current: string, offerFull = false) => {
+      const options = twoModeConfigOptions(current);
+      if (offerFull) options[0]!.options.push({ value: 'full-access', name: 'Full' });
+      return options;
+    };
+    const update = (payload: SessionUpdate) => h.client().sessionEvent({ sessionId: 'existing', event: decodeSessionUpdate(payload) });
+    h.agent.loadSession.mockImplementationOnce(async () => {
+      if (selected === 'stream-before-load') {
+        await update({ sessionUpdate: 'config_option_update', configOptions: report('full-access', true) } as SessionUpdate);
+        return { configOptions: report('build') };
+      }
+      if (selected === 'selection-before-list' || selected === 'missing') return { configOptions: [] };
+      return { configOptions: report(selected, selected === 'full-access') };
+    });
     h.agent.setSessionConfigOption.mockResolvedValueOnce({ configOptions: twoModeConfigOptions('build') });
     const result = await rt.resumeSession({
       ...makeStartInput({ sessionId, providerId: 'opencode', permissionMode: 'full-access' }),
@@ -2845,8 +2856,16 @@ describe('AcpRuntime session manager', () => {
     });
     expect(isOk(result)).toBe(true);
     const live = rt.sessionLiveModels(sessionId)!.states;
+    if (selected === 'selection-before-list') {
+      await update({ sessionUpdate: 'current_mode_update', currentModeId: 'full-access' } as SessionUpdate);
+      await update({ sessionUpdate: 'config_option_update', configOptions: report('build', true) } as SessionUpdate);
+      await until('first explicit mode list', () => live.config.snapshot().data.modeOptions?.available.length === 3);
+    }
     const approved = selected === 'full-access';
-    expect(live.config.snapshot().data.modeOptions?.selected).toBe(selected === 'missing' ? undefined : approved ? 'full-access' : 'build');
+    const menu = live.config.snapshot().data.modeOptions;
+    expect.soft(menu?.selected).toBe(selected === 'missing' ? undefined : approved ? 'full-access' : 'build');
+    if (selected === 'stream-before-load') expect.soft(menu?.available.map(mode => mode.id)).toEqual(['build', 'plan']);
+    expect.soft(JSON.stringify(rt.getChatHistory(sessionId)).includes('full-access-unavailable')).toBe(!approved);
     const ask = () => h.client().requestPermission(decodePermissionRequest({
       sessionId: 'existing',
       toolCall: { toolCallId: 'fixture', title: 'Read fixture metadata', kind: 'read' },
@@ -2860,13 +2879,9 @@ describe('AcpRuntime session manager', () => {
     expect(pending).toHaveLength(approved ? 0 : 1);
     if (!approved) rt.resolvePermission(sessionId, pending[0]!.requestId, 'reject-once');
     await expect(answer).resolves.toMatchObject({ outcome: { optionId: approved ? 'allow-once' : 'reject-once' } });
-    expect(JSON.stringify(rt.getChatHistory(sessionId)).includes('full-access-unavailable')).toBe(!approved);
     if (selected === 'build') {
-      const restored = twoModeConfigOptions('build');
-      restored[0]!.options.push({ value: 'full-access', name: 'Full' });
-      await h.client().sessionEvent({ sessionId: 'existing', event: decodeSessionUpdate({
-        sessionUpdate: 'config_option_update', configOptions: restored,
-      } as SessionUpdate) });
+      const restored = report('build', true);
+      await update({ sessionUpdate: 'config_option_update', configOptions: restored } as SessionUpdate);
       await until('new tier offered', () => live.config.snapshot().data.modeOptions?.available.length === 3);
       const beforeConfirmation = ask();
       const waiting = live.state.snapshot().data.pendingPermissions;

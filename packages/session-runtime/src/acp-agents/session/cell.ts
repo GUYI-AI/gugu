@@ -679,19 +679,17 @@ export class SessionCell {
   }
 
   private pushTranscriptEvent(event: NormalizedEvent, submitted: boolean): void {
+    const mode = event.kind === 'modes_state' || event.kind === 'mode_selected';
+    if (mode && this.deps.sessionModes === 'none') return;
     if (this.replayingHistory && !this.foldingReplay) {
-      this.replayedEvents.push(event);
+      // Config is live state, not a replayed turn. Do not apply it again after the newer load response.
+      if (event.kind === 'config' || mode) this.transcript.pushEvent(event);
+      else this.replayedEvents.push(event);
       return;
     }
     const prepared = this.prepareTranscriptEvent(event, submitted);
     if (!prepared) return;
     event = prepared;
-    if (
-      this.deps.sessionModes === 'none'
-      && (event.kind === 'modes_state' || event.kind === 'mode_selected')
-    ) {
-      return;
-    }
 
     if (this.ignoreProviderFailureText(event)) return;
     this.updateTranscriptActivity(event);
