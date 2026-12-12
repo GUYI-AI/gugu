@@ -17,7 +17,7 @@ const { link } = await import('../../../../../apps/desktop/src/lib/connection/li
 const { imSelectors } = await import('../../../../../apps/desktop/src/lib/imRepository')
 const { subscribeChatRemovals } = await import('../../../../../apps/desktop/src/lib/chatRemovalBridge')
 const { announceRoomChange, lineShown } = await import('../../../../../apps/desktop/src/lib/roomChanges')
-const { listen } = await import('../../../../../apps/desktop/src/lib/connection')
+const { listen, listenAccount } = await import('../../../../../apps/desktop/src/lib/connection')
 
 type Account = Awaited<ReturnType<typeof startAccount>>
 let disk: Awaited<ReturnType<typeof openLocalSyncDb>>
@@ -44,6 +44,40 @@ describe('what a start, a break and a push read', () => {
     expect(counts()).toEqual({ my_list: 2 })
     expect(joins()).toEqual(['chat:g1:head', 'chat:g2:head', 'gugu:user:me:events', 'user:me'])
     expect(account.loads.at(-1)).toEqual({ read: true, state: 'idle' })
+  })
+
+  it('discards only the damaged row, restores it from my_list and opens the repaired copy offline', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const factory = new IDBFactory()
+    disk = await openLocalSyncDb(factory)
+    try {
+      backend.server.message('dm1', 'peer-of-dm1', true)
+      const first = await start()
+      await wait(1_000)
+      const original = first.row('dm1')
+      expect(original).toMatchObject({ last_message_preview: 'm0' })
+      await first.stop()
+      await disk.commit([{ type: 'put', store: 'chat', value: { accountId: 'me', id: 'dm1', value: null } }])
+      disk.close()
+      disk = await openLocalSyncDb(factory)
+      const commits = vi.spyOn(disk, 'commit')
+      counts()
+      const repaired = await start()
+      expect(repaired.names()).toEqual(['g1', 'g1/a', 'g2'])
+      expect(commits).toHaveBeenCalledWith([{ type: 'delete', store: 'chat', key: ['me', 'dm1'] }])
+      await wait(1_000)
+      expect(counts().my_list).toBeGreaterThan(0)
+      expect(repaired.row('dm1')).toEqual(original)
+      goOffline()
+      await repaired.stop()
+      disk.close()
+      disk = await openLocalSyncDb(factory)
+      const after = vi.spyOn(disk, 'commit')
+      const reopened = await start()
+      expect(reopened.names()).toEqual(first.names())
+      expect(reopened.row('dm1')).toEqual(original)
+      expect(after.mock.calls.flatMap(([ops]) => ops).filter(op => op.type === 'delete')).toEqual([])
+    } finally { disk.close(); vi.unstubAllGlobals() }
   })
 
   it('started again: what was stored is drawn before anything is answered', async () => {
@@ -242,6 +276,39 @@ describe('a phone told by a push', () => {
   })
 })
 
+it('a late listener catches up once on the same account channel, which leaves only after both are gone', async () => {
+  const topic = 'gugu:user:me:events'
+  const first = vi.fn(), late = vi.fn(), ready = vi.fn(), caughtUp = vi.fn()
+  const keep = listen('chat:g1', '*', () => undefined)
+  const stop = listenAccount('me', 'message_created', first, ready)
+  let remove: (() => void) | undefined
+  try {
+    await wait(1_000)
+    const socket = sockets.sockets.at(-1)!
+    const events = () => socket.frames.filter(frame => frame.topic === topic).map(frame => frame.event)
+    expect(ready).toHaveBeenCalledExactlyOnceWith(false)
+    remove = listenAccount('me', 'group_collab_changed', late, caughtUp)
+    await wait()
+    expect(ready).toHaveBeenCalledTimes(1)
+    expect(caughtUp).toHaveBeenCalledExactlyOnceWith(false)
+    socket.push(topic, 'message_created', { id: 'm' })
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(first.mock.calls[0]![0]).toEqual({ id: 'm' })
+    expect(late).not.toHaveBeenCalled()
+    stop()
+    await wait()
+    expect(events()).toEqual(['phx_join'])
+    socket.push(topic, 'message_created', { id: 'gone' })
+    socket.push(topic, 'group_collab_changed', { chat_id: 'g' })
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(late).toHaveBeenCalledTimes(1)
+    expect(late.mock.calls[0]![0]).toEqual({ chat_id: 'g' })
+    remove()
+    await wait()
+    expect(events()).toEqual(['phx_join', 'phx_leave'])
+  } finally { stop(); remove?.(); keep() }
+})
+
 describe('a last message that quotes another', () => {
   it('is drawn in the words of the quote, not as the link it was written with', async () => {
     const account = await start()
@@ -401,6 +468,37 @@ describe('what left my list', () => {
 })
 
 describe('my message as the server took it (冷审 12-12)', () => {
+  it('summarizes an inaccessible widget and a chat link in the receipt, preserving the sent text', async () => {
+    const account = await start()
+    await wait(1_000)
+    const content = 'gugu-widget://private\n\ngugu-chat://11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222'
+    const receipt = { id: 'reference-preview', chat_id: 'dm1', seq: 1, created_at: new Date().toISOString(),
+      sender_user_id: 'me', content, content_type: 'text' }
+    account.account.sent(receipt as never)
+    await wait()
+    expect(account.row('dm1')?.last_message_preview).toBe('[引用]\n\n[引用消息]')
+    expect(receipt.content).toBe(content)
+  })
+
+  it('reopens a stored sticker with its marker before receiving any new list', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const factory = new IDBFactory()
+    disk = await openLocalSyncDb(factory)
+    try {
+      const account = await start()
+      await wait(1_000)
+      account.account.sent({ id: 'mine-sticker', chat_id: 'dm1', seq: 1, created_at: new Date().toISOString(), sender_user_id: 'me',
+        content: 'sticker.webp', content_type: 'attachment', is_sticker: true } as never)
+      await wait()
+      goOffline()
+      await account.stop()
+      disk.close()
+      disk = await openLocalSyncDb(factory)
+      const reopened = await start()
+      expect(reopened.row('dm1')).toMatchObject({ last_message_preview: 'sticker.webp', last_message_is_sticker: true })
+    } finally { disk.close(); vi.unstubAllGlobals() }
+  })
+
   it('a sticker I sent is said as an image in the list before its push comes', async () => {
     const account = await start()
     await wait(1_000)
@@ -585,6 +683,43 @@ describe('a network that lets HTTP through and no socket (SPEC scenario 16)', ()
 
 describe('people', () => {
   const name = (id: string) => imSelectors.identitiesById(at!.repository.snapshot())[id]?.display_name
+
+  it.each([false, true])('keeps a delayed name and avatar through a remote pin (publication queued: %s)', async queued => {
+    const account = await start()
+    await wait(1_000)
+    const { readPeopleInto } = await import('../../../../../apps/desktop/src/lib/account/readPeopleInto')
+    const peer = 'peer-of-dm1'
+    const held = () => imSelectors.identitiesById(account.repository.snapshot())[peer]
+    expect(held()?.display_name).toBe('dm1')
+    counts()
+    const gate = Promise.withResolvers<void>()
+    backend.people.set(peer, 'hello')
+    backend.avatars.set(peer, '/new.png')
+    backend.peopleGate = gate.promise
+    const read = readPeopleInto(account.repository, [peer])
+    await wait()
+    expect(counts()).toEqual({ users: 1 })
+    expect(held()?.display_name).toBe('dm1')
+    const block = Promise.withResolvers<void>()
+    const pending = queued ? account.repository.transaction(() => block.promise) : undefined
+    gate.resolve()
+    if (!queued) await read
+    await wait()
+    try {
+      expect(held()?.display_name).toBe(queued ? 'dm1' : 'hello')
+      push(backend.server.settings('dm1', { pinned: true }))
+      await wait()
+      expect(account.row('dm1')?.is_pinned).toBe(true)
+    } finally { block.resolve() }
+    await Promise.all([read, pending])
+    await wait()
+    expect(held()).toMatchObject({ display_name: 'hello', avatar: '/new.png' })
+    expect(counts()).toEqual({})
+    await account.stop()
+    const reopened = await start()
+    expect(reopened.row('dm1')?.is_pinned).toBe(true)
+    expect(imSelectors.identitiesById(reopened.repository.snapshot())[peer]).toMatchObject({ display_name: 'hello', avatar: '/new.png' })
+  })
 
   it('somebody changed their name: they are read once and stored; a read that failed is tried on the clock', async () => {
     await start()

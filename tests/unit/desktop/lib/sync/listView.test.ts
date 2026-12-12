@@ -26,6 +26,24 @@ it('my own turn with my agent later than the last message: its time, and no word
   expect(row('d')).toMatchObject({ last_message_at: '2099-01-01T00:00:00.000Z', native_personal_activity_at: '2099-01-01T00:00:00.000Z', last_message_preview: null, last_message_notice: null })
 })
 
+it.each([
+  { later: false, preview: 'visible preview', size: 2 },
+  { later: true, preview: null, size: null },
+])('only strictly newer personal activity clears the words and group size (later: $later)', async ({ later, preview, size }) => {
+  const at = '2026-01-01T00:00:00.001Z'
+  const { row } = await drawn(each => {
+    own(at)(each)
+    each.preview = { ...each.preview!, created_at: later ? '2026-01-01T00:00:00.000Z' : at, preview: 'visible preview', send_group_size: 2 }
+  })
+  expect(row('d')).toMatchObject({ last_message_at: at, last_message_preview: preview, last_message_send_group_size: size })
+})
+
+it('personal activity supplies the time when there is no visible message', async () => {
+  const at = '2026-01-01T00:00:00.000Z'
+  const { row } = await drawn(each => { own(at)(each); each.preview = null; each.first_unread = null })
+  expect(row('d')).toMatchObject({ last_message_at: at, last_message_preview: null, last_message_send_group_size: null })
+})
+
 it('earlier than it, or none: the last message', async () => {
   for (const at of ['2001-01-01T00:00:00.000Z', null]) {
     const { row } = await drawn(own(at))

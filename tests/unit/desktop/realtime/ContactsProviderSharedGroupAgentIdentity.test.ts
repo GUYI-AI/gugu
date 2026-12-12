@@ -242,6 +242,17 @@ describe('confirmed Agent deletion has one identity receipt', () => {
       expect(notify).not.toHaveBeenCalled()
     } finally { harness.cleanup() }
   })
+  it('preserves a confirmed archive when refreshing contact groups fails', async () => {
+    const harness = await renderProvider()
+    try {
+      const groups = contactsServiceMock.getContactGroups
+      groups.mockClear().mockRejectedValue(new Error('refresh unavailable'))
+      await act(async () => { await expect(store!.removeOwnedAgent('agent-1')).resolves.toBeUndefined() })
+      expect(contactsServiceMock.removeOwnedAgent).toHaveBeenCalledExactlyOnceWith('agent-1', undefined)
+      expect(groups).toHaveBeenCalledWith(authUser.id)
+      expect(notify).not.toHaveBeenCalled()
+    } finally { harness.cleanup() }
+  })
   it('does not report a rejected archive as success or publish/refresh anything', async () => {
     contactsServiceMock.removeOwnedAgent.mockRejectedValue(new Error('identity denied'))
     const harness = await renderProvider()

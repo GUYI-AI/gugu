@@ -15,6 +15,13 @@ describe('an answer counts only when it is whole', () => {
     ['a group row without its head number', { ...answer, rows: answer.rows.map(row => ({ ...row, head_seq: undefined })) }],
     ['a list_v that lost its digits', { ...answer, rows: answer.rows.map(row => ({ ...row, list_v: 1 })) }],
   ])('my_list: %s is a failed read', (_name, data) => { expect(() => readMyList(data)).toThrow() })
+  it.each([
+    [{ calls: undefined }, /calls/],
+    [{ latest_seq: undefined }, /latest_seq/],
+    [{ first_unread: { message_id: 'm3', seq: null } }, /first_unread/],
+  ] as const)('refuses a malformed list row: %o', (bad, field) => {
+    expect(() => readMyList({ ...answer, rows: [{ ...answer.rows[0], ...bad }] })).toThrow(field)
+  })
   it('my_list: reads its rows', () => { expect(readMyList(answer).rows.map(row => row.id)).toEqual(['dm', 'g']) })
   it('somebody it names without their person, or with a malformed one: the answer counts, and says who', () => {
     expect(readMyList({ ...answer, people: [] })).toMatchObject({ rows: [{ id: 'dm' }, { id: 'g' }], people: [], unnamed: ['peer-of-dm'] })
@@ -38,6 +45,15 @@ describe('events', () => {
     expect(readUserEvent('list', joined!.payload, ME).changes[0]).toMatchObject({ kind: 'row', row: { id: 'dm' } })
     expect(readUserEvent('row', { chat_id: 'dm', list_v: '9', read: true }, ME).changes).toEqual([{ kind: 'sought', ids: ['dm'], list_v: '9' }])
     expect(readUserEvent('row', { chat_id: 'dm', list_v: '9' }, ME).changes).toEqual([{ kind: 'out', id: 'dm', list_v: '9', reason: 'unlisted' }])
+  })
+  it.each([
+    [{ preview: undefined }, /preview/],
+    [{ reason: undefined }, /reason/],
+    [{ reason: 'vibes' }, /unknown reason/],
+  ] as const)('refuses a malformed user call: %o', (bad, field) => {
+    const call = server.message('dm', 'other', true)[0]!.payload
+    expect(readUserEvent('call', call, ME).changes[0]).toMatchObject({ kind: 'message' })
+    expect(() => readUserEvent('call', { ...call, ...bad }, ME)).toThrow(field)
   })
   it('a whisper to me is unread but never the last message shown', () => {
     const [, whisper] = [server.message('g', 'other', false), server.message('g', 'other', true, true)[0]!]
