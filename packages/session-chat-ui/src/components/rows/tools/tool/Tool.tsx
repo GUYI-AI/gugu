@@ -37,7 +37,7 @@
  */
 
 import { runningText } from '@session-chat/styles/effects.css';
-import { IconError, IconShieldAlert } from '@session-chat/components/primitives/icons';
+import { IconError } from '@session-chat/components/primitives/icons';
 import { applySoftWraps } from '@session-chat/core/measure/soft-wrap';
 import { For, Show } from 'solid-js';
 import { useChatTranslator } from '@session-chat/localization';
@@ -54,7 +54,6 @@ import {
   toolPayloadRequest,
   toolPayloadResult,
   toolPayloadSection,
-  toolPermissionIcon,
   toolRow,
   toolRowCollapsible,
   toolSummary,
@@ -153,10 +152,7 @@ export function Tool(props: ToolProps) {
             tool-call，折进「过程」里时是 timeline 的一步 —— 只能取一个，取 timeline。
             一屏十几个一模一样的绿勾信息量是零，还把真正要找的那个红记号淹了。
             ⇒「做完了」由名字回到常态墨色表达（`toolName` 上的 runningText）。 */}
-        <Show
-          when={props.item.awaitingPermission}
-          fallback={
-            <Show when={props.item.status === 'error'}>
+        <Show when={props.item.status === 'error'}>
               {/* No `title`. The reason now has a measured section of its own,
                   and a native tooltip is the one thing on this row the theme
                   cannot touch — no token, no font, no radius — in a transcript
@@ -174,16 +170,6 @@ export function Tool(props: ToolProps) {
                 <IconError />
               </span>
             </Show>
-          }
-        >
-          <span
-            class={toolPermissionIcon}
-            title={translate('transcript.awaitingPermission')}
-            aria-label={translate('transcript.awaitingPermission')}
-          >
-            <IconShieldAlert />
-          </span>
-        </Show>
       </div>
       <Show when={props.payload}>
         {(payload) => <ToolPayloadPanel payload={payload()} codeLineH={props.codeLineH} />}

@@ -98,13 +98,6 @@ const toolStatusIcon = style({
   flexShrink: 0,
 });
 
-export const toolPermissionIcon = style([
-  toolStatusIcon,
-  {
-    color: vars.fgPermission,
-  },
-]);
-
 export const toolErrorIcon = style([
   toolStatusIcon,
   {

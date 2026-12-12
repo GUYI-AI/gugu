@@ -49,12 +49,6 @@ export const collapseStatusError = style({
   color: vars.fgError,
 });
 
-export const collapseStatusPermission = style({
-  marginLeft: 'auto',
-  display: 'flex',
-  color: vars.fgPermission,
-});
-
 /**
  * 表头那个标签,一行到底、挤不下就省略号收尾。
  *

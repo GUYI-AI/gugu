@@ -290,7 +290,7 @@ const OPENCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec & { subagent
     'external_directory', 'todowrite', 'question', 'webfetch', 'websearch',
     'lsp', 'doom_loop', 'skill',
   ],
-  approvalGatedKeys: ['bash', 'webfetch', 'websearch', 'external_directory', 'doom_loop'],
+  approvalGatedKeys: ['edit', 'bash', 'webfetch', 'websearch', 'external_directory', 'doom_loop'],
   subagentKey: 'task',
 };
 
@@ -320,15 +320,12 @@ function permissionConfig(
   surface: HarnessSessionSurface,
   harnessVersion: string | null | undefined,
 ): Record<string, unknown> {
-  let config = openCodeFamilyModePermissionConfig(OPENCODE_FAMILY_PERMISSION_SPEC, autonomy, surface);
+  const config = openCodeFamilyModePermissionConfig(OPENCODE_FAMILY_PERMISSION_SPEC, autonomy, surface);
   if (surface === 'acp' && autonomy && autonomy.permissionMode !== 'full-access' && !opencodeIs2x(harnessVersion)) {
-    config = { ...config, agent: { ...config.agent as Record<string, unknown>, ...OPENCODE_1X_SUBAGENTS } };
+    return { ...config, agent: { ...config.agent as Record<string, unknown>, ...OPENCODE_1X_SUBAGENTS } };
   }
-  // The chat leg selects the plan agent over ACP; the terminal leg starts on it here.
-  if (autonomy?.permissionMode === 'plan' && surface === 'tui') return { ...config, default_agent: 'plan' };
-  if (autonomy?.permissionMode !== 'read-only') return config;
-  // OpenCode has no read-only mode. `bash` stays on ask: it has no sandbox, and denying it would also deny `ls`.
-  return { ...config, permission: { ...config.permission as Record<string, string>, edit: 'deny' } };
+  // A terminal still carrying a pre-migration plan starts on its native plan agent.
+  return autonomy?.permissionMode === 'plan' && surface === 'tui' ? { ...config, default_agent: 'plan' } : config;
 }
 
 const OPENCODE_SESSION_BRAND: OpenCodeFamilySessionBrand = {

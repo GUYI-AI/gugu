@@ -112,6 +112,7 @@ const plugin = definePlugin(
     autoApprove: {
       kind: 'supported',
       modes: CODEBUDDY_PERMISSION_MODES,
+      modesExhaustive: true,
     },
     hooks: {
       kind: 'config',
@@ -178,8 +179,6 @@ export const provider = registerPluginBehavior(plugin, {
         // 每一档都显式给(理由同 Claude:不加 flag 时它自己挑启动档,可能比用户所选更松)。
         autoApproveFlag: '--permission-mode fullAccess',
         readOnlyFlag: '--permission-mode default',
-        editFlag: '--permission-mode acceptEdits',
-        planFlag: '--permission-mode plan',
         initialPromptFlag: '',
         resumeFlag: '--resume',
         cliSessionIdFlag: '--session-id',
