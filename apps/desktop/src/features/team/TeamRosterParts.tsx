@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components -- the roster's words and limits are shared by its desktop and phone rows. */
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/Button'
@@ -92,7 +92,10 @@ export function AgentStatusBar({ counts, legend = false }: { counts: AgentCounts
       })}
     </svg>
     {legend && <div className="gg-team-agent-legend">{STATES.map((state, index) => legend === 'counts'
-      ? <span key={state} title={label(state)}>{index > 0 && ' · '}{t(state)} {fmt.format(counts[state])}</span>
+      ? <Fragment key={state}>
+          {index > 0 && <span aria-hidden="true"> · </span>}
+          <span title={label(state)}>{t(state)} {fmt.format(counts[state])}</span>
+        </Fragment>
       : <span key={state}><i data-state={state} />{label(state)}</span>)}</div>}
   </div>
 }

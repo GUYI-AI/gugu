@@ -21,7 +21,7 @@ type GroupProps = { group: BirthGroup | null; openGroup: (group: BirthGroup) => 
 type DepartmentProps = { context: CurrentTeamContext; branch: SkyBranch; openPerson: (target: SeatTarget) => void; openDepartment: (key: string) => void; close: () => void }
 
 /** Each line ends at the actual row, including when a translated title wraps or a list scrolls. */
-function DetailFrame({ name, caption, seat, children }: { name: string; caption: ReactNode; seat?: ActiveSeat; children: ReactNode }) {
+function DetailFrame({ name, caption, seat, group, children }: { name: string; caption: ReactNode; seat?: ActiveSeat; group?: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null), panel = useRef<HTMLElement>(null)
   const [lines, setLines] = useState<string[]>([])
   useLayoutEffect(() => {
@@ -47,7 +47,7 @@ function DetailFrame({ name, caption, seat, children }: { name: string; caption:
       {seat ? <Avatar name={seat.name} avatarUrl={seat.avatar} seed={seat.identity_id} isAgent={false} size={42} /> : <i />}
       <strong title={name}>{name}</strong>{caption}
     </div>
-    <aside ref={panel} className="gg-team-sky-card" aria-label={name} onClick={event => event.stopPropagation()}>{children}</aside>
+    <aside ref={panel} className="gg-team-sky-card" data-group={group} aria-label={name} onClick={event => event.stopPropagation()}>{children}</aside>
   </div>
 }
 
@@ -168,7 +168,7 @@ function GroupAgents({ context, seat, group }: MemberProps & Pick<GroupProps, 'g
         <i /><span>{agent.name}</span><small>{t(agent.bucket)}</small></div>)}
       <Pages unit={list.search ? 'hits' : 'agents'} page={list.page} size={size} total={data.total_count} more={data.has_next} estimate={data.total_is_estimate} change={list.setPage} /></>}
   </>
-  return group ? <DetailFrame name={name} seat={seat} caption={counts && <span>{agents(counts)}</span>}>{content}</DetailFrame> : content
+  return group ? <DetailFrame group name={name} seat={seat} caption={counts && <span>{agents(counts)}</span>}>{content}</DetailFrame> : content
 }
 
 export function SkyPerson({ context, seat, group, openGroup }: MemberProps & GroupProps) {

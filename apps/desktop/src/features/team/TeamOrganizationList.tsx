@@ -5,7 +5,7 @@ import { IconButton } from '@/components/ui/IconButton'
 import { ChevronRight, MoreHorizontal, Users } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { Avatar } from '@/components/Avatar'
-import type { DisclosedAgents } from '../../session/shared/team/organization'
+import type { ActiveSeat, DisclosedAgents } from '../../session/shared/team/organization'
 import { isBranch, type BranchCard } from '../../session/shared/team/organizationTree'
 import type { OrganizationViewProps } from './TeamOrganizationCards'
 import { BranchName, BranchSize, PersonName, useBranchName, useBranchSize } from './TeamOrganizationCards'
@@ -30,7 +30,8 @@ export function TeamOrganizationList({ context, tree, organization, openPerson, 
         </Button>
         {canManageCard({ context, tree, card: item }) && <IconButton size="sm" aria-label={t('departmentManage', { name: item.name })} onClick={() => setCommand({ key: item.key })}><MoreHorizontal /></IconButton>}
       </> : item.kind === 'person' ? <Button variant="ghost" onClick={() => openPerson(seatTarget(item.seat))}>
-        <Avatar name={item.seat.name} avatarUrl={item.seat.avatar} seed={item.seat.identity_id} isAgent={false} size={30} /><PersonName seat={item.seat} phone /><PhonePersonAgents agents={item.agents} />
+        <Avatar name={item.seat.name} avatarUrl={item.seat.avatar} seed={item.seat.identity_id} isAgent={false} size={30} />
+        <PhonePerson seat={item.seat} agents={item.agents} />
       </Button> : item.kind === 'more' ? <Button variant="ghost" onClick={() => openMore(item.unitId)}>
         <span className="gg-team-mail-icon"><Users size={16} /></span><strong>{t('organizationMore', { count: item.count })}</strong><small>{size.agents(item.agents)}</small><ChevronRight size={16} />
       </Button> : <LoadingIndicator size="inline" ariaLabel={t('loading')} />}
@@ -45,14 +46,27 @@ export function TeamOrganizationList({ context, tree, organization, openPerson, 
 
 const DOTS = 8
 /** A dot for each agent while they can be counted at a glance; more than that, how many are at work, how many wait, and how many there are. */
-function PhonePersonAgents({ agents }: { agents: DisclosedAgents }) {
+function PhonePerson({ seat, agents }: { seat: ActiveSeat; agents: DisclosedAgents }) {
+  const name = <PersonName seat={seat} phone />
   const { t, i18n } = useTranslation('team'), words = usePhoneAgentWords()(agents), number = new Intl.NumberFormat(i18n.resolvedLanguage)
-  if (typeof agents === 'string') return <span className="gg-team-person-agents">{words}</span>
+  const total = <span className="gg-team-person-agents">{words}</span>
+  if (typeof agents === 'string') return <>{name}{total}</>
   const states = (['working', 'waiting', 'idle'] as const).filter(state => agents[state])
-  if (agents.agent_count <= DOTS) return <span className="gg-team-person-agents" role="img" aria-label={states.map(state => `${t(state)} ${agents[state]}`).join(t('listSeparator')) || words}>
-    {states.flatMap(state => Array.from({ length: agents[state] }, (_, index) => <i key={`${state}-${index}`} data-state={state} />))}</span>
+  if (agents.agent_count <= DOTS) return <>
+    {name}
+    <span className="gg-team-person-agents" role="img" aria-label={states.map(state => `${t(state)} ${agents[state]}`).join(t('listSeparator')) || words}>
+      {states.flatMap(state => Array.from({ length: agents[state] }, (_, index) => <i key={`${state}-${index}`} data-state={state} />))}
+    </span>
+  </>
   const busy = states.filter(state => state !== 'idle')
-  return <span className="gg-team-person-agents">
-    {busy.map(state => <span key={state} aria-label={`${t(state)} ${agents[state]}`}><i data-state={state} />{number.format(agents[state])}</span>)}
-    {!busy.length && <span>{t('agentsAllIdle')}</span>}<span>{words}</span></span>
+  return <>
+    <span className="gg-team-phone-identity">
+      {name}
+      <span className="gg-team-phone-breakdown">
+        {busy.map(state => <span key={state} aria-label={`${t(state)} ${agents[state]}`}><i data-state={state} />{number.format(agents[state])}</span>)}
+        {!busy.length && <span>{t('agentsAllIdle')}</span>}
+      </span>
+    </span>
+    {total}
+  </>
 }

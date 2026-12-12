@@ -83,7 +83,7 @@ function OrganizationContent({ context, tree, view, phone = false, onDrawerChang
   const openPerson = useCallback((next: SeatTarget) => setTarget(next), [])
   const openDepartment = (unitId: string) => { organization.reveal(unitId); organization.setSelected(unitId); setFocus(unitId); setTarget(null) }
   const more = (unitId: string | null) => openMembers(unitId ? { unit_ids: [unitId] } : { include_unassigned: true })
-  const search = <OrganizationSearch context={context} tree={tree} onPerson={openPerson} onDepartment={openDepartment} />
+  const search = <OrganizationSearch phone={phone} context={context} tree={tree} onPerson={openPerson} onDepartment={openDepartment} />
   const cards = { context, tree, organization, openPerson, openMore: more }
   const desktopSky = view === 'sky' && !phone
   return <>
@@ -113,8 +113,8 @@ function SeatDrawer({ context, tree, target, phone, close, onDrawerChange }: {
 
 const PEOPLE_FOUND = 4, AGENTS_FOUND = 6
 /** Several agents can share a name, so a search lists what it found and never jumps to the first. */
-function OrganizationSearch({ context, tree, onPerson, onDepartment }: {
-  context: CurrentTeamContext; tree: DepartmentTree; onPerson: (target: SeatTarget) => void; onDepartment: (unitId: string) => void
+function OrganizationSearch({ context, tree, phone, onPerson, onDepartment }: {
+  phone: boolean; context: CurrentTeamContext; tree: DepartmentTree; onPerson: (target: SeatTarget) => void; onDepartment: (unitId: string) => void
 }) {
   const { t } = useTranslation('team'), [query, setQuery] = useState(''), search = useDeferredValue(query.trim().normalize())
   const args = [context.team_id, context.membership_revision] as const
@@ -128,7 +128,7 @@ function OrganizationSearch({ context, tree, onPerson, onDepartment }: {
     if (event.key === 'Escape' && query) { event.stopPropagation(); setQuery('') }
     if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.currentTarget.querySelector<HTMLButtonElement>('[role=group] button')?.click()
   }}>
-    <SearchField value={query} maxLength={254} placeholder={t('searchOrganization')} onChange={event => setQuery(event.target.value)} />
+    <SearchField value={query} maxLength={254} placeholder={t(phone ? 'searchOrganizationPhone' : 'searchOrganization')} onChange={event => setQuery(event.target.value)} />
     {search && <div className="gg-team-organization-results gg-team-glass" role="group" aria-label={t('searchOrganization')}>
       {/* Each kind shows as it arrives: a slow agent search does not hold back a department. */}
       {found && matches && <small>{t('organizationFound', { people: found.total_count + departments.length, agents: matches.total_count })}</small>}

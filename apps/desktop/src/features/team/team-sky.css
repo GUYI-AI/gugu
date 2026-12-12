@@ -97,6 +97,7 @@ button.gg-team-sky-item { cursor: pointer; }
 .gg-team-sky-hub > strong, .gg-team-sky-card header strong { font-size: var(--font-title); font-weight: var(--font-weight-semibold); color: var(--fg); }
 .gg-team-sky-hub > *, .gg-team-sky-card :is(strong, span) { min-width: 0; max-width: 100%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .gg-team-sky-card { position: relative; width: 100%; max-width: 500px; max-height: calc(100% - 36px); overflow-y: auto; overscroll-behavior: contain; padding: 10px 16px 14px; border: 1px solid var(--border-strong); border-radius: 18px; background: color-mix(in srgb, var(--muted) 60%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--border-color) 45%, transparent); font-size: var(--font-body); }
+.gg-team-sky-card[data-group] { background: var(--card); }
 .gg-team-sky-card :is(header, footer, [data-port], .gg-team-sky-agent) { display: flex; align-items: center; width: 100%; min-height: 36px; gap: 8px; }
 .gg-team-sky-card :is(header, footer) { min-height: 40px; }
 .gg-team-sky-card :is(header strong, [data-port] strong, .gg-team-sky-agent span) { flex: 1; text-align: start; }

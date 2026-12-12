@@ -86,8 +86,12 @@ it('opens a person from the sky, and takes a searched department into view', asy
   // The cached group summary says two. The page currently reports one, including the status split.
   expect(group.getByText('全部 1 个', { exact: true }).elements()).toHaveLength(1)
   expect(group.element().querySelector('footer')?.textContent).toContain('共 1 个')
-  expect(group.element().querySelector('.gg-team-agent-legend')?.textContent).toBe('工作中 1 · 等人 0 · 空闲 0')
-  expect(group.element().querySelector('.gg-team-agent-legend span')?.getAttribute('title')).toContain('100%')
+  const legend = group.element().querySelector('.gg-team-agent-legend')!
+  expect(legend.textContent).toBe('工作中 1 · 等人 0 · 空闲 0')
+  expect(legend.querySelector('span')?.getAttribute('title')).toContain('100%')
+  const parts = [...legend.children].map(part => part.getBoundingClientRect())
+  expect(parts).toHaveLength(5)
+  for (const i of [1, 3]) expect(parts[i].left - parts[i - 1].right).toBeCloseTo(parts[i + 1].left - parts[i].right, 1)
   if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: '__screenshots__/5134-sky-group.png' })
   const path = page.getByRole('navigation', { name: '组织图' })
   const currentGroup = path.getByRole('button', { name: '测试群' })
@@ -118,6 +122,7 @@ it('distinguishes a group total from search results across pages', async () => {
   await userEvent.click(page.getByRole('button', { name: /测试群/ }))
   const panel = page.getByRole('complementary', { name: '测试群' })
   await expect.element(panel.getByText('全部 9 个')).toBeVisible()
+  expect(getComputedStyle(panel.element()).backgroundColor).toBe('rgb(255, 255, 255)')
   await userEvent.click(panel.getByRole('button', { name: '下一页' }))
   await expect.element(panel.getByText('Agent 8', { exact: true })).toBeVisible()
   expect(panel.element().querySelector('footer')?.textContent).toContain('8–9，共 9 个')
@@ -125,6 +130,7 @@ it('distinguishes a group total from search results across pages', async () => {
   await expect.element(panel.getByText('唯一匹配', { exact: true })).toBeVisible()
   expect(panel.element().querySelector('footer')?.textContent).toContain('命中 1 个')
   await expect.element(panel.getByText('全部 9 个')).toBeVisible()
+  expect(getComputedStyle(panel.element()).backgroundColor).toBe('rgb(255, 255, 255)')
   await userEvent.clear(panel.getByPlaceholder('搜索智能体'))
   await until('the unfiltered count returns', () => panel.element().querySelector('footer')?.textContent?.includes('共 9 个') === true)
 })
@@ -414,11 +420,24 @@ it('keeps long English department totals, a role and the agent summary on a narr
     await userEvent.click(page.getByRole('button', { name, exact: true }))
     const person = page.getByRole('button', { name: /^Alexandria Montgomery/ })
     await expect.element(person).toBeVisible()
+    const label = person.element().querySelector('strong')!, canvas = document.createElement('canvas').getContext('2d')!
+    canvas.font = getComputedStyle(label).font
+    expect(label.clientWidth).toBeGreaterThanOrEqual(canvas.measureText('Alex…').width)
+    const optional = person.element().querySelector('.gg-team-phone-breakdown')!
+    const leader = page.getByRole('button', { name, exact: true }).element().querySelector('.gg-team-branch-name small')!
+    for (const detail of [optional, leader]) {
+      expect(getComputedStyle(detail.parentElement!).overflow).toBe('clip')
+      expect(detail.getBoundingClientRect().top).toBeGreaterThanOrEqual(detail.parentElement!.getBoundingClientRect().bottom)
+    }
     const tag = person.element().querySelector('.gg-team-role')!.getBoundingClientRect()
-    const summary = person.element().querySelector('.gg-team-person-agents')!.getBoundingClientRect()
+    const summary = person.getByText('11 agents', { exact: true }).element().getBoundingClientRect()
     expect(tag.right).toBeLessThanOrEqual(summary.left)
     expect(summary.right).toBeLessThanOrEqual(person.element().getBoundingClientRect().right + 1)
     expect(Math.abs(tag.top + tag.height / 2 - summary.top - summary.height / 2)).toBeLessThan(5)
+    await page.viewport(430, 812)
+    expect(optional.getBoundingClientRect().bottom).toBeLessThanOrEqual(optional.parentElement!.getBoundingClientRect().bottom)
+    expect(label.clientWidth).toBeGreaterThanOrEqual(canvas.measureText('Alex…').width)
+    await page.viewport(375, 812)
     await userEvent.click(page.getByRole('button', { name: 'Other pages', exact: true }))
     await userEvent.click(page.getByRole('button', { name: 'Members', exact: true }))
     await expect.element(page.getByText(/…, 11 agents$/)).toBeVisible()
