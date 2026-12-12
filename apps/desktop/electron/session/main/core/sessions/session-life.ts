@@ -792,10 +792,10 @@ export class SessionLife {
     };
   }
 
-  /** The person stopped the running turn, from any surface: the messages waiting for the agent now wait for them
-   * (sent now, or deleted), the hold a stopped start keeps. Said before the turn is cancelled, so its idle sends none. */
+  /** Stop retires insert cancellation attempts before idle; the queued messages themselves still drain at idle. */
   stopTurn(sessionId: string): void {
-    if (this.entries.get(sessionId)?.life.kind === 'ready') this.send(sessionId, { k: 'turn-stop' });
+    const entry = this.entries.get(sessionId);
+    if (entry && retireInsertCancellations(entry)) this.publish(sessionId, entry);
   }
 
   /** Lifecycle facts only (status feed, session_get): no pending rows read. */
@@ -870,7 +870,7 @@ export class SessionLife {
       throw error;
     }
     entry.life = life;
-    const retiredRetries = retireInsertCancellations(entry, event);
+    const retiredRetries = (life.kind !== 'ready' || life.agent !== 'busy') && retireInsertCancellations(entry);
     this.logCommitted(sessionId, event, previous, life, committed);
     this.leaseRun(sessionId, entry, event, life, oldRun, effects);
     for (const effect of effects) if (effect.e === 'abort') oldRun?.abort.abort();
@@ -1120,9 +1120,9 @@ export function beginSessionLifeHostQuit(): void {
   installed?.beginHostQuit();
 }
 
-function retireInsertCancellations(entry: Entry, event: Event): boolean {
-  const { life, insertCancellations: attempts } = entry;
-  if (!attempts?.size || (event.k !== 'turn-stop' && life.kind === 'ready' && life.agent === 'busy')) return false;
+function retireInsertCancellations(entry: Entry): boolean {
+  const attempts = entry.insertCancellations;
+  if (!attempts?.size) return false;
   attempts.clear();
   return true;
 }
