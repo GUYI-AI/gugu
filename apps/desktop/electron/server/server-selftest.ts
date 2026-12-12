@@ -12,6 +12,7 @@
 import { execFileSync } from '@gugu/core/local/childProcess'
 import fs from 'node:fs'
 import path from 'node:path'
+import { WINDOWS_ACCOUNT_BOOT_TIMEOUT_MS } from './server-health'
 import { packageIdentity, prepareInstallation, SERVER_PACKAGE_IDENTITY } from './server-package-environment.mts'
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
@@ -66,9 +67,7 @@ export async function checkAccountBoot(binary: string): Promise<void> {
     owned.child.once('exit', code => ready.reject(new Error(`Account boot exited before serving (${code})`)))
     readiness = setInterval(checkReady, 200)
     checkReady()
-    // Cold Windows package startup exceeded 45s in a clean VM. Keep the same PID and
-    // timestamp checks through the longer first boot, including in the updater.
-    const bootMs = process.platform === 'win32' ? 120_000 : 45_000
+    const bootMs = process.platform === 'win32' ? WINDOWS_ACCOUNT_BOOT_TIMEOUT_MS : 45_000
     timeout = setTimeout(() => ready.reject(new Error(`Account boot did not become ready within ${bootMs}ms`)), bootMs)
     await ready.promise
   } finally {

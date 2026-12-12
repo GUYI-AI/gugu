@@ -8,6 +8,7 @@ import { windowsSystemProgram, execFileSync } from '@gugu/core/local/childProces
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { WINDOWS_ACCOUNT_BOOT_TIMEOUT_MS } from './server-health'
 import { isProcessAlive } from './process-alive'
 import { SUPERVISOR_HEALTH_FILE } from '@gugu/core/cloud/deviceHostInfo'
 import { readAccountRuntime } from './server-account-runtime'
@@ -630,7 +631,7 @@ export async function installService(out: Out): Promise<boolean> {
     }
     clearStopped(serverHome())
     windowsTask('Install')
-    const deadline = Date.now() + 90_000
+    const deadline = Date.now() + WINDOWS_ACCOUNT_BOOT_TIMEOUT_MS
     while (Date.now() < deadline) {
       const current = readRunningServer()
       if (target && current?.supervisedBy === 'windows-task' && current.version === target) {
