@@ -101,12 +101,19 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
         return []
       }
     }
+    // Clear while the editor still belongs to the submitting chat. The author lookup can outlive a chat switch.
+    const revision = draft.revisionOf(draftChatId)
+    draft.clear(typed)
+    draft.flush()
+    const clearedRevision = draft.revisionOf(draftChatId)
+    onQuoteConsumed?.()
+    scheduleComposerFocus('message-sent', { target: () => inputRef.current, mobileShell: mobile })
+
     const addressed = (delivery === plan && !fileLookupFailed ? recipients : null)
       ?? delivery.recipients(delivery.fileIds.length ? await readAuthors() : [])
     const sendOptions = { toUserIds: addressed.wire, replyToMessageId, ...(isWhisper ? { isWhisper: true } : {}) }
 
     const scope = JSON.stringify([currentUserId, chatId])
-    const revision = draft.revisionOf(draftChatId)
     const getSubmission = () => {
       const annotationRevision = annotated.length ? annotated : undefined
       const destination = JSON.stringify([!!sendOptions.isWhisper, replyToMessageId, [...sendOptions.toUserIds].sort()])
@@ -119,7 +126,6 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
     }
     const submission = getSubmission()
     const attempt = submission.failure.begin()
-    let clearedRevision = revision
     let filesOwned = false
 
     const afterSend = () => {
@@ -157,12 +163,6 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
 
     const send = async () => {
       try {
-        // Show text optimistically. The outbox awaits readiness and owns failed text retries.
-        draft.clear(typed)
-        draft.flush()
-        clearedRevision = draft.revisionOf(draftChatId)
-        onQuoteConsumed?.()
-        scheduleComposerFocus('message-sent', { target: () => inputRef.current, mobileShell: mobile })
         if (delivery.route === 'attachments' && onSendAttachments) {
           await beforeSend?.()
           // Resolves when file rows are on screen. Uploading continues after the composer is free.
