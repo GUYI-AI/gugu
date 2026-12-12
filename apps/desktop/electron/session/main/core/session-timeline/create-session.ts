@@ -141,17 +141,21 @@ function declaredPermissionModes(agent: AgentPayload): GuguPermissionMode[] {
  * 两处各算一次,手机和桌面迟早会对同一台机器给出不同答案。
  * 状态**原样带过去**(`available` / `missing` / `error`);不能用的也照报,❌ 不静默过滤。
  */
-async function harnessOptions(): Promise<SessionpageHarnessOption[]> {
+export async function harnessOptions(): Promise<SessionpageHarnessOption[]> {
   const payloads = await agentPayloads();
-  return payloads.map((agent) => ({
-    id: agent.id,
-    name: agent.name,
-    status: agent.status,
-    reading: agent.reading,
-    watchable: sessionRecordHarnessForProvider(agent.id) !== null,
-    sessionViews: offeredSessionViews(agent),
-    permissionModes: declaredPermissionModes(agent),
-  }));
+  return payloads.map((agent) => {
+    const sessionViews = offeredSessionViews(agent);
+    return {
+      id: agent.id,
+      name: agent.name,
+      status: agent.status,
+      reading: agent.reading,
+      // A chat session is read from gugu's own journal when the agent keeps no record gugu reads (`journalOnly`).
+      watchable: sessionRecordHarnessForProvider(agent.id) !== null || sessionViews.includes('general'),
+      sessionViews,
+      permissionModes: declaredPermissionModes(agent),
+    };
+  });
 }
 
 export async function createOptions(): Promise<CreateSessionResult<SessionpageSessionCreateOptions>> {

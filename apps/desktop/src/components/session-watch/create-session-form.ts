@@ -46,7 +46,7 @@ export function submittedCreationSelection(request: SessionpageSessionCreateRequ
 /**
  * 只有「装了能起」**且**「手机端读得了它的记录」的 harness 能拿来建会话。
  * `missing` 要去装、`error` 要去修;`watchable:false` 是第三种:建得出来,但建出来手机上打不开
- * (时间线读侧只认 claude / codex / opencode 的记录格式)—— 从手机建一条自己看不了的会话没有意义。
+ * (只有终端展示,而时间线读侧不认它的记录格式)—— 从手机建一条自己看不了的会话没有意义。
  */
 export function harnessUsable(option: Pick<SessionpageHarnessOption, 'status' | 'watchable' | 'chatAvailable'>): boolean {
   return option.status === 'available' && (option.watchable || option.chatAvailable === true)
