@@ -225,18 +225,18 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
           },
           cancel: async (id, turnId) => {
             const session = store.session
-            if (!session) return { message: '当前会话未连接，无法停止任务。' }
+            if (!session) return { message: translate('voice.call.task.offline') }
             const state = session.sessionState.current()
             if (turnId && state.activeTurnId === turnId) {
               const result = await session.cancelTurn(turnId)
-              return { message: result.success ? '已请求停止该任务，等待 Agent 确认。' : '停止请求失败。' }
+              return { message: result.success ? translate('voice.call.task.cancelRequested') : translate('voice.call.task.cancelFailed') }
             }
             const queued = state.queuedPrompts.find(prompt => prompt.clientMessageId === id)
             if (queued) {
               const result = await session.deleteQueuedPrompt(queued.id)
-              return { message: result.success ? '已取消排队任务。' : '取消排队任务失败。', removed: result.success }
+              return { message: result.success ? translate('voice.call.task.queueCancelled') : translate('voice.call.task.queueCancelFailed'), removed: result.success }
             }
-            return { message: '没有确认该任务正在执行或排队，尚未停止。' }
+            return { message: translate('voice.call.task.notFound') }
           },
         } : undefined,
         interruptAgent: signal => store ? interruptSessionAgent(store, signal) : Promise.resolve(),

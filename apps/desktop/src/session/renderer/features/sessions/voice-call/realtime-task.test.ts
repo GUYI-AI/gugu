@@ -1,3 +1,4 @@
+import { zhCNVoiceMessages } from '@renderer/localization/messages-voice'
 import { describe, expect, it, vi } from 'vitest'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { RealtimeTask } from './realtime-task'
@@ -18,7 +19,7 @@ function setup() {
   const cancel = vi.fn(async (_id: string, _turn?: string) => ({ message: '已请求停止。', removed: false }))
   const result = vi.fn()
   const onDelegated = vi.fn()
-  const task = new RealtimeTask({ submit, cancel, result, onDelegated, needsPermission: () => true })
+  const task = new RealtimeTask({ translate: key => zhCNVoiceMessages[key as keyof typeof zhCNVoiceMessages] ?? key, submit, cancel, result, onDelegated, needsPermission: () => true })
   return { task, submit, cancel, result, onDelegated }
 }
 

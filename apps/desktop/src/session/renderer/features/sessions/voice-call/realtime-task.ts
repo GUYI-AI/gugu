@@ -8,6 +8,7 @@ export class RealtimeTask {
   private readonly observedTurns = new Set<string>()
 
   constructor(private readonly options: {
+    translate: import('@renderer/localization/use-session-messages').SessionTranslate
     onDelegated: (task: string) => void
     submit: (text: string, id: string) => Promise<unknown>
     cancel: (id: string, turnId?: string) => Promise<{ message: string; removed?: boolean }>
@@ -20,28 +21,28 @@ export class RealtimeTask {
     this.handled.add(callId)
     const task = this.pending
     if (name === 'task_status') {
-      this.options.result(callId, !task ? '当前通话没有在途任务。' : task.turnId && this.options.needsPermission(task.turnId)
-        ? '正在等待用户在咕咕会话中审批或回答。' : task.turnId ? 'Agent 正在执行任务。' : '任务已提交，等待 Agent 接收。')
+      this.options.result(callId, !task ? this.options.translate('voice.call.task.idle') : task.turnId && this.options.needsPermission(task.turnId)
+        ? this.options.translate('voice.call.task.approval') : task.turnId ? this.options.translate('voice.call.task.working') : this.options.translate('voice.call.task.queued'))
       return
     }
     if (name === 'cancel_task') {
-      if (!task) { this.options.result(callId, '没有待停止的任务。'); return }
-      const result = await this.options.cancel(task.id, task.turnId).catch(() => ({ message: '停止请求失败。', removed: false }))
+      if (!task) { this.options.result(callId, this.options.translate('voice.call.task.nothingToCancel')); return }
+      const result = await this.options.cancel(task.id, task.turnId).catch(() => ({ message: this.options.translate('voice.call.task.cancelFailed'), removed: false }))
       if (result.removed && this.pending === task) {
         this.pending = undefined
-        this.options.result(task.callId, '已取消排队任务。', { id: task.id, task: task.text })
+        this.options.result(task.callId, this.options.translate('voice.call.task.queueCancelled'), { id: task.id, task: task.text })
       }
       this.options.result(callId, result.message)
       return
     }
-    if (name !== 'delegate_task') { this.options.result(callId, '不支持该操作。'); return }
-    if (task) { this.options.result(callId, '已有一个任务在途。请在当前任务结束后重试。'); return }
+    if (name !== 'delegate_task') { this.options.result(callId, this.options.translate('voice.call.task.unsupported')); return }
+    if (task) { this.options.result(callId, this.options.translate('voice.call.task.busy')); return }
     let value: unknown = args
     if (typeof args === 'string') {
       try { value = JSON.parse(args) } catch { value = undefined }
     }
     const text = value && typeof value === 'object' && 'task' in value && typeof value.task === 'string' ? value.task.trim() : ''
-    if (!text || text.length > 4_000) { this.options.result(callId, '没有收到有效的任务内容。'); return }
+    if (!text || text.length > 4_000) { this.options.result(callId, this.options.translate('voice.call.task.invalid')); return }
     const next = { id: crypto.randomUUID(), callId, text, submittedAt: Date.now(), previousTurns: new Set(this.observedTurns) }
     this.pending = next
     try {
@@ -52,7 +53,7 @@ export class RealtimeTask {
     catch {
       if (this.pending !== next) return
       this.pending = undefined
-      this.options.result(callId, '任务提交失败。', { id: next.id, task: next.text })
+      this.options.result(callId, this.options.translate('voice.call.task.submitFailed'), { id: next.id, task: next.text })
     }
   }
 
@@ -95,9 +96,9 @@ export class RealtimeTask {
     this.pending = undefined
     const text = turn.items.flatMap(item => item.kind === 'message' && item.role === 'assistant' && !item.ownerNotification ? [item.text] : []).join('\n')
     const status = turn.outcome.kind
-    const output = status === 'error' ? 'Agent 执行失败，详见咕咕会话。' : status === 'cancelled' ? 'Agent 任务已停止。' :
-      status === 'done' ? (text.length > 20_000 ? `${text.slice(0, 20_000)}\n其余结果见咕咕会话。` : text || 'Agent 已结束任务，未提供文字结果。') :
-        'Agent 回合已经结束，咕咕未确认任务结果。'
+    const output = status === 'error' ? this.options.translate('voice.call.task.failed') : status === 'cancelled' ? this.options.translate('voice.call.task.cancelled') :
+      status === 'done' ? (text.length > 20_000 ? `${text.slice(0, 20_000)}\n${this.options.translate('voice.call.task.remaining')}` : text || this.options.translate('voice.call.task.empty')) :
+        this.options.translate('voice.call.task.unknown')
     this.options.result(task.callId, output, { id: task.id, task: task.text })
   }
 }

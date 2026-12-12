@@ -1,3 +1,4 @@
+import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { rendererLogger } from '@/lib/log'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import type { CallSessionFailure } from './prepare-call-session'
@@ -95,7 +96,7 @@ export class AgentVoiceCall {
     })
     const realtime = options.realtime
     if (realtime) this.task = new RealtimeTask({
-      ...realtime, submit: options.send,
+      ...realtime, translate: translateSessionMessage, submit: options.send,
       onDelegated: task => {
         this.delegatedAtTurn = this.userTurn
         this.delegatedOnConnection = this.connectionGeneration
@@ -236,7 +237,7 @@ export class AgentVoiceCall {
         if (event.name === 'end_call') { this.close(); break }
         clearTimeout(this.greetingTimer)
         if (event.name === 'report_task') {
-          this.sendRealtimeResult(event.callId, { result: this.reports.read() ?? '暂无已完成的后台任务。' })
+          this.sendRealtimeResult(event.callId, { result: this.reports.read() ?? translateSessionMessage('voice.call.task.noReport') })
           if (this.reports.active && !this.reports.hasReportAudio) this.armReportDeadline()
         } else {
           void this.task?.call(event.callId, event.name, event.args)
