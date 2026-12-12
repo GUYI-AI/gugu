@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const apps = vi.hoisted(() => ({ installed: true, enabled: true, rootDir: '', manifestDigest: 'v1' }));
+const apps = vi.hoisted(() => ({ installed: true, enabled: true, rootDir: '', manifest: { version: '0.4.6' }, manifestDigest: 'v1' }));
 vi.mock('../apps/apps-root', () => ({
   appsService: () => ({ isInstalled: () => apps.installed, isEnabled: () => apps.enabled, get: () => apps }),
 }));
@@ -30,6 +30,7 @@ beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'standalone-installer-'));
   root = path.join(dir, 'BrowserKernels');
   Object.assign(apps, { installed: true, enabled: true, rootDir: path.join(dir, 'app') });
+  apps.manifest.version = '0.4.6';
 });
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
@@ -42,6 +43,16 @@ describe('the Browser Use installer', () => {
     expect(browserUseInstaller()).toEqual({ provider: 'disabled', program: null });
     apps.installed = false;
     expect(browserUseInstaller()).toEqual({ provider: 'missing', program: null });
+  });
+
+  it('requires a receipt-capable App before offering a download, even when the old script exists', async () => {
+    const program = await installer('');
+    apps.manifest.version = '0.4.5';
+    expect(browserUseInstaller()).toEqual({ provider: 'outdated', program: null });
+    for (const version of ['0.4.6', '0.4.10', '0.5.0']) {
+      apps.manifest.version = version;
+      expect(browserUseInstaller()).toEqual({ provider: 'ready', program, digest: 'v1' });
+    }
   });
 
   it('reads what would be downloaded, or that this computer has no build', async () => {

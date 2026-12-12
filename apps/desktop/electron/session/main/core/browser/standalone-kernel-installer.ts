@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { execFile, spawn, windowsSystemProgram } from '@gugu/core/local/childProcess';
 import { createJsonlReader } from '@gugu/core/local/jsonl.mjs';
 import type { BrowserKernelProvider } from '@shared/browser-kernel';
+import { compareExtensionVersions } from '@shared/extensions/manifest';
 import { installerEnvironment } from '../../../../foundation/egress/installer';
 import { log } from '@main/lib/logger';
 import { appsService } from '../apps/apps-root';
@@ -48,12 +49,14 @@ export function browserUseInstaller(): { provider: BrowserKernelProvider; progra
   const apps = appsService();
   if (!apps.isInstalled(BROWSER_USE_APP_ID)) return { provider: 'missing', program: null };
   if (!apps.isEnabled(BROWSER_USE_APP_ID)) return { provider: 'disabled', program: null };
-  const { rootDir, manifestDigest } = apps.get(BROWSER_USE_APP_ID);
+  const { rootDir, manifest, manifestDigest } = apps.get(BROWSER_USE_APP_ID);
+  // 0.4.5 ships the same script path but cannot produce the required installation receipt.
+  if (compareExtensionVersions(manifest.version, '0.4.6') < 0) return { provider: 'outdated', program: null };
   const program = path.join(rootDir, ...INSTALLER);
   return existsSync(program) ? { provider: 'ready', program, digest: manifestDigest } : { provider: 'outdated', program: null };
 }
 
-/** Browser Use 0.4.5 forks a download child. Newer installers can also spawn Windows utilities. */
+/** The installer may also spawn Windows utilities. */
 function stopInstaller(pid: number | undefined): void {
   if (pid === undefined) return;
   if (process.platform === 'win32') {
