@@ -113,6 +113,9 @@ export default {
     "close": "关闭对话框",
     "label": "对话框"
   },
+  "errors": {
+    "offline": "网络连接失败，请检查网络后重试"
+  },
   "link": {
     "down": "未连接",
     "waiting": "等待网络…",
