@@ -53,7 +53,9 @@ export type CellTable = ReturnType<typeof createCellTable>
 /** `onGap`: a group's head numbers skipped something, so what it said meanwhile is not known. */
 export function createCellTable(viewerId: string, onGap: (group: string) => void = () => undefined) {
   let clock = 0
+  /** When the last whole list taken was sent, and when it was taken (@@@two-orders). */
   let wholeAt = 0
+  let wholeTakenAt = 0
   const conversations = new Map<string, Conversation>()
   const facts = new Map<string, Fact>()
   /** Channels standing now, and since when. */
@@ -100,10 +102,11 @@ export function createCellTable(viewerId: string, onGap: (group: string) => void
       // A whole list sent before one already written says nothing that one did not: dropped whole, not a row of it.
       if (!asked && sent < wholeAt) return
       const answered = new Set(rows.map(row => row.id))
-      for (const row of rows) update(row.id, c => withRow(c, row, sent, clock, viewerId))
-      for (const id of asked ?? [...conversations.keys()]) if (!answered.has(id)) update(id, c => withoutRow(c, sent))
+      for (const row of rows) update(row.id, c => withRow(c, row, sent, clock, viewerId, wholeTakenAt))
+      for (const id of asked ?? [...conversations.keys()]) if (!answered.has(id)) update(id, c => withoutRow(c, sent, clock))
       if (asked) return
       wholeAt = sent
+      wholeTakenAt = clock
       startRuns(rows)
     },
     row({ row }) { update(row.id, c => withRow(c, row, null, clock, viewerId)) },

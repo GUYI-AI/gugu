@@ -59,7 +59,7 @@ type Base = Unread & {
 
 export type Conversation = {
   id: string
-  /** In my list (`out` null) or why not. `at`: the table clock of what said so. */
+  /** In my list (`out` null) or why not. `at`: the table clock at which this was taken as so (@@@two-orders). */
   listed: { v: string; out: OutReason | null; at: number } | null
   chat: At<string, ChatFacts> | null
   peer_user_id: string | null
@@ -241,15 +241,32 @@ function named({ preview, preview_mine, first_call, latest_call }: Base, read: n
   ]
 }
 
+/**
+ * @@@two-orders - which of two words on whether it is in my list is the later, told only two ways: two that carry its
+ * list number, by the number; and a read sent after a word was taken, whose answer was read later than that word. The
+ * clocks at which two reads were sent say nothing of each other: one sent first may be answered from a later moment. A
+ * read that is neither is no word on it: it is read again, by id, once.
+ */
+type ListWord = 'taken' | 'kept' | 'unsure'
+/** Whether a row lists it. `sent`: when its read went out, null for one that was pushed. `notListedAt`: when a whole list
+ * last was taken, for one I never listed (that list lacked it). */
+function listWord(c: Conversation, v: string, sent: number | null, notListedAt: number): ListWord {
+  const held = c.listed
+  const order = held ? compareVersion(v, held.v) : 1
+  if (order < 0) return 'kept'
+  // Pushed: by the number. A read that lacked it gave no number of its own, so at the same number a push lists it.
+  if (sent === null) return order > 0 || held!.out === 'unlisted' ? 'taken' : 'kept'
+  // Not in my list by a read (no number): only a read sent after that was taken outweighs it.
+  if (!held) return sent > notListedAt ? 'taken' : 'unsure'
+  if (held.out === 'unlisted') return sent > held.at ? 'taken' : 'unsure'
+  // Listed, or out by the server's word with its number: by the number. The same one says nothing new.
+  return order > 0 ? 'taken' : 'kept'
+}
+
 /** A whole row: `sent` is the clock at which its read went out, null for one that was pushed. */
-export function withRow(c: Conversation, row: ListRow, sent: number | null, now: number, viewerId: string): Conversation {
+export function withRow(c: Conversation, row: ListRow, sent: number | null, now: number, viewerId: string, notListedAt = 0): Conversation {
   const { list_v: v, seat } = row
-  const order = c.listed ? compareVersion(v, c.listed.v) : 1
-  // A read that lacked it gave no number of its own, so at the same number an event that lists it, or a later read, wins.
-  // A read sent before the one that lacked it does not list it again, whatever its number (anything said since stands).
-  const outSince = sent !== null && c.listed?.out === 'unlisted' && c.listed.at > sent
-  const says = !outSince && (order > 0 || (order === 0 && (c.listed!.out === null
-    || (c.listed!.out === 'unlisted' && (sent === null || sent > c.listed!.at)))))
+  const word = listWord(c, v, sent, notListedAt)
   const base: Base = c.base && isOlder(row, c.base) ? c.base : readSince(c, {
     head_seq: row.head_seq ?? 0, latest_seq: row.latest_seq, list_v: v, preview: row.preview,
     preview_mine: row.preview?.sender_user_id === viewerId, at: now,
@@ -257,7 +274,8 @@ export function withRow(c: Conversation, row: ListRow, sent: number | null, now:
   }, seat.read.seq)
   return settled({
     ...c,
-    listed: says ? { v, out: null, at: sent ?? now } : c.listed,
+    listed: word === 'taken' ? { v, out: null, at: now } : c.listed,
+    ...(word === 'unsure' ? { doubtAt: now, soughtAt: now } : {}),
     chat: raise(c.chat, chatOrder(row.chat, v, row.head_seq), row.chat),
     peer_user_id: row.peer_user_id ?? c.peer_user_id,
     settings_v: Math.max(c.settings_v, row.settings_v ?? 0),
@@ -314,9 +332,12 @@ export const withRead = (c: Conversation, seq: number): Conversation => seq > re
 export const withOut = (c: Conversation, v: string | null, out: OutReason, now: number): Conversation =>
   v !== null && c.listed && compareVersion(c.listed.v, v) >= 0 ? c : { ...c, listed: { v: v ?? c.listed?.v ?? '0', out, at: now } }
 
-/** A read sent at `sent` that answers for this conversation did not list it. Anything said since stands. */
-export function withoutRow(c: Conversation, sent: number): Conversation {
+/** A read sent at `sent` that answers for this conversation did not list it. Anything taken since stands; one taken
+ * before is out as of now, and out again is out as of now (@@@two-orders). */
+export function withoutRow(c: Conversation, sent: number, now: number): Conversation {
   const next = { ...c, readAt: Math.max(c.readAt, sent) }
-  return !c.listed || c.listed.at > sent ? next
-    : { ...next, listed: c.listed.out === null ? { v: c.listed.v, out: 'unlisted', at: sent } : c.listed }
+  if (!c.listed || c.listed.at > sent) return next
+  // Out again: whether I may still read it, if asked since it went out, is still the answer.
+  const readable = c.listed.out !== null && c.readable && c.readable.at >= c.listed.at ? { ...c.readable, at: now } : c.readable
+  return { ...next, listed: { ...c.listed, out: c.listed.out ?? 'unlisted', at: now }, readable }
 }
