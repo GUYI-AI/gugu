@@ -159,7 +159,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     if (kind === 'image') {
       const picture = <img data-testid="message-file-preview-image" src={content} alt={file.fileName} onError={() => setUndrawable(content)} className="max-h-full max-w-full object-contain" />
       return <div className="flex h-full w-full items-center justify-center p-4">
-        {onOpenImage ? <ButtonPrimitive type="button" className="flex h-full w-full cursor-zoom-in items-center justify-center border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--primary)]" onClick={onOpenImage}>{picture}</ButtonPrimitive> : picture}
+        {onOpenImage ? <ButtonPrimitive type="button" className="flex h-full w-full cursor-zoom-in items-center justify-center border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]" onClick={onOpenImage}>{picture}</ButtonPrimitive> : picture}
       </div>
     }
     if (!isTextKind(kind)) return null

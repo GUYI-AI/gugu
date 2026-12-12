@@ -120,7 +120,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
         role="option"
         aria-selected={checked}
         tabIndex={0}
-        className="focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)]"
+        className="focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget || event.nativeEvent.isComposing ||
               (event.key !== 'Enter' && event.key !== ' ')) return
