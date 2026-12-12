@@ -2026,6 +2026,15 @@ export function ChatRoot(props: ChatRootProps) {
       return true;
     };
 
+    const pinDisclosureRow = (target: HTMLElement, itemId: string, index: number) => {
+      if (index < 0 || !scrollEl) return;
+      // Opening or closing live steps preserves an existing tail. Readers in history keep the clicked row.
+      if (anchor().kind === 'tail' && props.stickToBottom !== false
+        && target.matches('[data-conversation-process][data-live="true"]')) return;
+      const offset = scrollEl.scrollTop - (virt.top(index) + padTop());
+      setAnchor({ kind: 'anchor', itemId, edge: 'top', offset });
+    };
+
     const onClick = (e: Event) => {
       const target = e.target as HTMLElement;
       if (handleUserCardClick(target)) return;
@@ -2054,13 +2063,7 @@ export function ChatRoot(props: ChatRootProps) {
           viewState().toggleCollapsed(id);
           return;
         }
-        // Keep following a running process through both toggles. A reader in history still pins the clicked row.
-        const followLive = anchor().kind === 'tail' && props.stickToBottom !== false
-          && collapseTarget.matches('[data-conversation-process][data-live="true"]');
-        if (!followLive && idx >= 0 && scrollEl) {
-          const offset = scrollEl.scrollTop - (virt.top(idx) + padTop());
-          setAnchor({ kind: 'anchor', itemId: anchorId, edge: 'top', offset });
-        }
+        pinDisclosureRow(collapseTarget, anchorId, idx);
         viewState().toggleCollapsed(id);
         return;
       }
