@@ -102,9 +102,9 @@ export function attachStripHeight(attachments: readonly ChatAttachment[] | undef
   return fileRowsHeight(attachments.map(attachmentRowItem), available) + vars.attachGap;
 }
 
-/** 缺席 = 图片(历史生产者只送图,见 `ChatAttachment.kind`);评论画成一条文件行。 */
+/** 缺席 = 图片(历史生产者只送图,见 `ChatAttachment.kind`)。 */
 function attachmentRowItem(attachment: ChatAttachment): FileRowItem {
-  return attachment.kind === 'file' || attachment.kind === 'annotation' ? { kind: 'file' } : { kind: 'image', size: attachment.imageDimensions };
+  return attachment.kind === 'file' ? { kind: 'file' } : { kind: 'image', size: attachment.imageDimensions };
 }
 
 /** The room a bubble keeps for its reply mark (an 18px mark and its gap), at the end of its last line or as a line. */

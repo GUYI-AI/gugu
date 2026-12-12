@@ -143,6 +143,7 @@ export async function sessionActions() {
     get revealAppTabInSession() { return actions.revealAppTabInSession; },
     get openSessionBrowserPane() { return actions.openSessionBrowserPane; },
     get closeSessionBrowserPane() { return actions.closeSessionBrowserPane; },
+    get desktopSessionTabs() { return actions.desktopSessionTabs; },
     get showSessionAppPageOnDesktop() { return actions.showSessionAppPageOnDesktop; },
   };
 }

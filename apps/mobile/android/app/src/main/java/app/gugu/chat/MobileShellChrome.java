@@ -135,10 +135,11 @@ public class MobileShellChrome extends Plugin {
     static void applyTo(Window window, boolean dark) {
         int color = ContextCompat.getColor(window.getContext(),
                 dark ? R.color.gugu_mobile_shell_bar_dark : R.color.gugu_mobile_shell_bar_light);
+        // On edge-to-edge Android the exposed system-bar margins show this background, and Android takes the color of
+        // the three navigation buttons from it. Setting it clears the decor's padding, where SystemBars keeps those
+        // margins, so ask for the insets again: the WebView asks only when its size changes.
         window.setBackgroundDrawable(new ColorDrawable(color));
-        // SystemBars paints the decor separately from the Window on configuration changes.
-        // On edge-to-edge Android the exposed system-bar margins show this background.
-        window.getDecorView().setBackgroundColor(color);
+        window.getDecorView().requestApplyInsets();
         // Android 14 and earlier still draw opaque bars; their default scrim does not follow the page.
         if (Build.VERSION.SDK_INT < 35) {
             window.setStatusBarColor(color);

@@ -13,8 +13,9 @@ import { Monitor, Sparkles, Hash, Users } from '@/lib/icons'
 import { CreateTarget } from '@/components/session-watch/CreateTarget'
 import type { CreateMachine } from '@/components/session-watch/create-target'
 import type { CreateSelection } from '@/components/session-watch/create-session-form'
-import type { SessionpageSessionCreateOptions } from '@gugu/session-core/session-record/contract'
+import type { SessionpageSessionCreateModels, SessionpageSessionCreateOptions } from '@gugu/session-core/session-record/contract'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { installTextScale } from '@/mobile/textScale'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
@@ -25,13 +26,20 @@ const options: SessionpageSessionCreateOptions = { projects: [], lastUsed: null,
 let root: Root | null = null, host: HTMLDivElement | null = null
 // `create`: a new Agent's row (its place, which names the computer, then its agent); `session`: an existing session's,
 // where skills are configured.
-type Mode = { kind: 'create'; place?: string } | { kind: 'session'; harness?: string }
+type Mode = { kind: 'create'; place?: string; modelName?: string; harnessName?: string } | { kind: 'session'; harness?: string }
 function Harness({ mode }: { mode: Mode }) {
-  const [selection, setSelection] = useState<CreateSelection>({ harness: mode.kind === 'session' ? mode.harness ?? 'codex' : 'codex', model: null, effort: null, permissionMode: null })
+  const modelName = mode.kind === 'create' ? mode.modelName : undefined
+  const [selection, setSelection] = useState<CreateSelection>({ harness: mode.kind === 'session' ? mode.harness ?? 'codex' : modelName ? 'claude' : 'codex',
+    model: modelName ? 'long-model' : null, effort: null, permissionMode: null })
+  const models: SessionpageSessionCreateModels | null = modelName ? { harness: 'claude', transport: 'acp',
+    models: [{ id: 'long-model', name: modelName, source: 'harness' }], selected: 'long-model', efforts: [],
+    selectedEffort: null, harnessState: 'ready', harnessReason: null, guguReason: null } : null
+  const createOptions = mode.kind === 'create' && mode.harnessName
+    ? { ...options, harnesses: options.harnesses.map(harness => harness.id === 'claude' ? { ...harness, name: mode.harnessName! } : harness) } : options
   return <><CreateTarget machine={machines[0]} machineLabel={(d) => d.label} busy={false}
     place={mode.kind === 'create' ? { label: mode.place ?? 'Mac · build', open: false, onFolder: () => undefined } : undefined}
     existingSession={mode.kind === 'session' ? { agentName: 'Codex' } : undefined}
-    configuration={{ options, selection, onChange: setSelection, models: null, modelsState: 'ready' }} />
+    configuration={{ options: createOptions, selection, onChange: setSelection, models, modelsState: 'ready' }} />
     <div style={{ flex: '0 0 auto' }}><ChatComposer mobile editorOptions={{ inputTestId: 'chat-composer' }} onSubmit={vi.fn()} /></div>
   </>
 }
@@ -71,27 +79,137 @@ it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'li
   for (const button of buttons) {
     const box = button.getBoundingClientRect(), label = button.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
     expect(box.right).toBeLessThanOrEqual(390)
-    expect(box.width).toBeCloseTo(buttons[0]!.getBoundingClientRect().width)
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+    for (const y of [box.top + 2, box.bottom - 2]) {
+      expect(button.contains(document.elementFromPoint(box.left + box.width / 2, y))).toBe(true)
+    }
     expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
   }
 })
 
-it('a long place is cut short inside the row; the agent control opens the agent and model, no list of machines', async () => {
-  await mount('dark', 'en-US', { kind: 'create', place: 'MacBook Pro of the design team (studio) · build' })
+it('keeps both compact choices above a draft, with their full field names and keyboard focus', async () => {
+  const editor = await mount('light', 'en-US')
+  const folder = page.getByRole('button', { name: 'Work location Mac · build', exact: true })
+  const agent = page.getByRole('button', { name: 'Agent Codex', exact: true })
+  await page.getByTestId('chat-composer').fill('unsent task')
+  const place = folder.element().getBoundingClientRect(), work = agent.element().getBoundingClientRect()
+  expect(place.top).toBe(work.top)
+  expect(place.right).toBeLessThan(work.left)
+  expect(work.bottom).toBeLessThanOrEqual(editor.getBoundingClientRect().top)
+  expect(folder.element().textContent).toBe('Mac · build')
+  expect(agent.element().textContent).toBe('Codex')
+  agent.element().focus()
+  expect(document.activeElement).toBe(agent.element())
+  await expect.element(agent).toHaveAttribute('aria-expanded', 'false')
+  await agent.click()
+  expect(host!.querySelector('[data-testid="agent-watch-create-model-device"]')!.getAttribute('aria-expanded')).toBe('true')
+  expect(editor.textContent).toBe('unsent task')
+})
+
+it.each([[360, 'en-US'], [390, 'en-US'], [360, 'zh-CN'], [390, 'zh-CN']] as const)(
+  '%ipx %s: a long place wraps and an overlong model is ellipsized as one line', async (width, locale) => {
+  const place = locale === 'en-US' ? 'MacBook Pro · a very long project folder name for the design team and all their files'
+    : 'MacBook Pro · 一个用于验证工作位置在手机上能完整显示的很长很长的项目文件夹名称'
+  const model = locale === 'en-US' ? 'Claude Opus with a deliberately extended native model display name'
+    : 'Claude Opus 这是一个用于验证手机模型名称能够完整换行显示的超长模型'
+  await mount('dark', locale, { kind: 'create', place, modelName: model })
+  await page.viewport(width, 844)
   const row = host!.querySelector<HTMLElement>('[data-phone-composer-controls]')!
-  const label = host!.querySelector<HTMLElement>('[data-testid="agent-watch-create-folder"] .gg-phone-composer-control-label')!
-  expect(label.textContent).toBe('MacBook Pro of the design team (studio) · build')
-  expect(label.scrollWidth).toBeGreaterThan(label.clientWidth)
-  expect(getComputedStyle(label).textOverflow).toBe('ellipsis')
+  const work = host!.querySelector('[data-testid="agent-watch-create-model-device"]')!
+  expect(work.getAttribute('aria-label')).toBe(`${locale === 'en-US' ? 'Agent' : '智能体'} Claude Code · ${model}`)
+  const labels = [...row.querySelectorAll<HTMLElement>('.gg-phone-composer-control-label')]
+  expect(labels.map(label => label.textContent)).toEqual([place, `Claude Code · ${model}`])
+  const [placeLabel, agentLabel] = labels as [HTMLElement, HTMLElement]
+  const range = document.createRange()
+  range.selectNodeContents(placeLabel)
+  const lines = [...range.getClientRects()], button = placeLabel.closest('button')!.getBoundingClientRect()
+  expect(lines.length).toBeGreaterThan(1)
+  const second = work.getBoundingClientRect()
+  expect(second.top).toBeGreaterThan(button.bottom)
+  expect(second.left).toBe(button.left)
+  expect(lines.every(line => line.left >= button.left && line.right <= button.right
+    && line.top >= button.top && line.bottom <= button.bottom)).toBe(true)
+  expect(placeLabel.scrollWidth).toBeLessThanOrEqual(placeLabel.clientWidth)
+  const modelLabel = agentLabel.querySelector<HTMLElement>('.gg-phone-create-model-name')!
+  expect(renderedLines(modelLabel)).toEqual([model])
+  expect(modelLabel.scrollWidth).toBeGreaterThan(modelLabel.clientWidth)
+  expect(getComputedStyle(modelLabel).textOverflow).toBe('ellipsis')
+  expect(modelLabel.getBoundingClientRect().right).toBeLessThanOrEqual(agentLabel.getBoundingClientRect().right)
+  expect(agentLabel.title).toBe(`Claude Code · ${model}`)
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
   await page.getByTestId('agent-watch-create-model-device').click()
-  await expect.element(page.getByRole('heading', { name: 'Agent and model', exact: true })).toBeVisible()
+  await expect.element(page.getByRole('heading', { name: locale === 'en-US' ? 'Agent and model' : '智能体和模型', exact: true })).toBeVisible()
   // The folder decides the computer (owner 12-06): the agent's sheet lists no machines.
   const sheet = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-controls-sheet"]')!
   expect(sheet.querySelector('[data-dimension="machine"]')).toBeNull()
 })
 
-it('keeps both stacked English controls fully visible at 320px and opens the second control', async () => {
+function renderedLines(element: HTMLElement) {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  const range = document.createRange(), lines = new Map<number, string>()
+  while (walker.nextNode()) {
+    const node = walker.currentNode
+    for (let i = 0; i < node.textContent!.length; i++) {
+      range.setStart(node, i); range.setEnd(node, i + 1)
+      const box = range.getBoundingClientRect()
+      if (box.width) lines.set(box.top, (lines.get(box.top) ?? '') + node.textContent![i])
+    }
+  }
+  return [...lines.entries()].sort(([a], [b]) => a - b).map(([, line]) => line.trim())
+}
+
+it.each(['model', 'path'] as const)('wraps a phone creation %s at its separator at 375px with 1.25× text size', async (kind) => {
+  const modelName = 'Gugu GLM-5.3', place = 'MacBook Pro · /work/mobile/release/assets'
+  const previous = window.__guguFontScale, style = document.documentElement.getAttribute('style')
+  try {
+    window.__guguFontScale = 1.25
+    installTextScale()
+    await mount('light', 'en-US', { kind: 'create', place, modelName, harnessName: 'Phone Agent' })
+    await page.viewport(375, 690)
+    await document.fonts.ready
+    const id = kind === 'model' ? 'agent-watch-create-model-device' : 'agent-watch-create-folder'
+    const value = host!.querySelector<HTMLElement>(`[data-testid="${id}"] .gg-phone-composer-control-label`)!
+    const original = kind === 'model' ? `Phone Agent · ${modelName}` : place
+    expect(value.textContent).toBe(original)
+    expect(value.title).toBe(original)
+    await expect.element(page.getByRole('button', { name: `${kind === 'model' ? 'Agent' : 'Work location'} ${original}`, exact: true })).toBeVisible()
+    if (kind === 'model') {
+      const model = value.querySelector<HTMLElement>('.gg-phone-create-model-name')!
+      // At 375px some system fonts fit both names. Force the wrap without pinning their pixel widths.
+      const engine = document.createRange()
+      engine.selectNodeContents(value.firstChild!)
+      value.style.maxInlineSize = `${Math.ceil(Math.max(engine.getBoundingClientRect().width, model.offsetWidth)) + 1}px`
+      expect(renderedLines(value)).toEqual(['Phone Agent ·', modelName])
+    } else {
+      const lines = renderedLines(value)
+      expect(lines.length).toBeGreaterThan(1)
+      expect(lines).not.toContain('/')
+      expect(lines.slice(0, -1).every(line => /[·/]$/.test(line))).toBe(true)
+      expect(lines.join('').replace(/\s/g, '')).toBe(original.replace(/\s/g, ''))
+    }
+  } finally {
+    window.__guguFontScale = previous
+    if (style === null) document.documentElement.removeAttribute('style')
+    else document.documentElement.setAttribute('style', style)
+  }
+})
+
+it('keeps the original path while wrapping a directory wider than the row', async () => {
+  const directory = 'W'.repeat(44), place = `Mac · /work/${directory}/final`
+  await mount('light', 'en-US', { kind: 'create', place })
+  await page.viewport(375, 690)
+  const value = host!.querySelector<HTMLElement>('[data-testid="agent-watch-create-folder"] .gg-phone-composer-control-label')!
+  expect(value.textContent).toBe(place)
+  expect(value.title).toBe(place)
+  expect(value.querySelectorAll('wbr')).toHaveLength(2)
+  const lines = renderedLines(value)
+  expect(lines[0]).toBe('Mac · /work/')
+  expect(lines.slice(1).length).toBeGreaterThan(1)
+  expect(lines.slice(1).join('')).toBe(`${directory}/final`)
+  expect(value.scrollWidth).toBeLessThanOrEqual(value.clientWidth)
+})
+
+it('keeps both English controls fully visible at 320px and opens the second control', async () => {
   await mount('dark', 'en-US')
   await page.viewport(320, 640)
   const row = host!.querySelector<HTMLElement>('[data-phone-composer-controls]')!
@@ -101,7 +219,7 @@ it('keeps both stacked English controls fully visible at 320px and opens the sec
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
   for (const button of buttons) {
     expect(button.querySelector('svg:last-child')?.getBoundingClientRect().right).toBeLessThan(320)
-    expect(button.getBoundingClientRect().width).toBeCloseTo(buttons[0]!.getBoundingClientRect().width)
+    expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(44)
     const label = button.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
     expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
   }
@@ -119,7 +237,7 @@ it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'li
   expect(buttons.map(button => button.querySelector('.gg-phone-composer-control-label')?.textContent)).toEqual(['Mac · build', 'Codex'])
   expect(host!.querySelector('[data-testid="agent-watch-create-agent"]')).toBeNull()
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
-  expect(buttons[0]!.getBoundingClientRect().bottom).toBeLessThanOrEqual(buttons[1]!.getBoundingClientRect().top)
+  expect(buttons[0]!.getBoundingClientRect().right).toBeLessThan(buttons[1]!.getBoundingClientRect().left)
   await page.getByTestId('agent-watch-create-model-device').click()
   const harness = () => document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="harness"]')
   await until('agent choice in Work', () => !!harness())

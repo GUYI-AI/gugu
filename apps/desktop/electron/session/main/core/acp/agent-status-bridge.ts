@@ -37,6 +37,7 @@ class AcpAgentStatusBridge {
   private processExitUnsubscribe: Unsubscribe | null = null;
   private replica: ReplicaState<SessionSummaryList> | null = null;
   private attaching = false;
+  private executionDisconnectedAt = 0;
   /** 接的过程中又起来了一个运行时:这一次接完,它若不是接上的那个,再接一次。 */
   private queuedRuntime: object | null = null;
   private spawnedUnsubscribe: Unsubscribe | null = null;
@@ -100,6 +101,12 @@ class AcpAgentStatusBridge {
     return this.summaries;
   }
 
+  /** Only the already-followed runtime, not the retained UI summaries across worker restart. */
+  currentLive(sessionId: string): SessionSummary | undefined {
+    const summary = this.replica?.current()[sessionId];
+    return summary && summary.updatedAt > this.executionDisconnectedAt ? summary : undefined;
+  }
+
   private async attach(): Promise<void> {
     if (this.attaching) return;
     this.attaching = true;
@@ -107,6 +114,7 @@ class AcpAgentStatusBridge {
       this.detach();
       const handle = await initializeAcpRuntimeProcess();
       this.processExitUnsubscribe = handle.process.onExit((exit) => {
+        this.executionDisconnectedAt = Date.now();
         if (exit.willRestart) return;
         void this.resetAll().catch((error: unknown) => {
           log.warn('ACP agent status bridge failed to reset statuses on disconnect', {

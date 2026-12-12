@@ -37,7 +37,7 @@ export const promptInputSchema = z.object({
   /** When the person sent it: the one clock origin of the turn it opens, whatever it waited for before. */
   sentAt: z.number().optional(),
   /** Runtime admission intent retained while waiting; absent entries keep next-turn semantics. */
-  queueTiming: z.literal('next-tool-call').optional(),
+  queueTiming: z.enum(['next-tool-call', 'held']).optional(),
 });
 export type PromptInput = z.infer<typeof promptInputSchema>;
 

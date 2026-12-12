@@ -78,7 +78,7 @@ async function expectDesktopActions(phone: boolean, agent: boolean, name: string
 }
 
 function expectMeasuredLayout(m: LayoutMeasurement, phone: boolean, agent: boolean) {
-  expect.soft(m.icon.width).toBe(phone && agent ? 16 : 18)
+  expect.soft(m.icon.width).toBe(18)
   expect.soft(m.icon.width).toBe(m.attachIcon.width)
   expect.soft(m.micColor).toBe(m.attachmentColor)
   expect.soft(m.stroke).toBe('1.5')
@@ -101,13 +101,13 @@ function expectMeasuredLayout(m: LayoutMeasurement, phone: boolean, agent: boole
   }
 }
 
-// Actual room and agent-private-chat hosts, not a redrawn composer. Data/model names are test fixtures.
+// Actual room and agent-private-chat hosts, not a redrawn composer. Data/model names are test fixtures. A phone agent
+// session has the group chat's input, measured with it in phone-chat-action-slot.
 it.each([
   { name: 'desktop-group', phone: false, agent: false, group: true },
   { name: 'desktop-person-dm', phone: false, agent: false },
   { name: 'desktop-agent', phone: false, agent: true },
   { name: 'phone-chat', phone: true, agent: false },
-  { name: 'phone-agent', phone: true, agent: true },
 ])('$name: keeps the microphone in the attachment family and aligned with Send', async ({ name, phone, agent, group }) => {
   // Non-composer consumers (for example Settings permissions) retain their Solar microphone.
   expect(ICON_BODIES.Mic).toContain('M7 8a5 5 0 0 1 10 0v3a5 5 0 0 1-10 0z')

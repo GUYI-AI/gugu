@@ -644,7 +644,7 @@ export const AGENT_SESSION_ACTIONS = [
   'get', 'get_many', 'stop', 'archive', 'set_parent', 'schedule_list', 'schedule_cancel', 'app_install', 'app_manage', 'app_call',
 ] as const;
 
-/** An explicit session_spawn chat_id that leaves the child outside any chat. */
+/** An App spawn's `chat` that leaves the agent outside any chat (session_spawn has no such value: spawnTreeHome). */
 export const NOT_IN_ANY_CHAT = 'not_in_any_chat';
 
 export type AgentSessionActionName = (typeof AGENT_SESSION_ACTIONS)[number];

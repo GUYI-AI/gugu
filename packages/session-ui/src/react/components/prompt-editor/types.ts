@@ -139,7 +139,7 @@ export type CommandQuery = (query: string, requery?: boolean) => Promise<Command
 
 export interface PromptEditorRef {
   /** One recording: provisional tail, append-only final words, and exact pre-recording document restoration. */
-  beginDictation(): { partial(text: string): void; append(text: string): void; restore(): void } | null;
+  beginDictation(placement?: 'end' | 'caret'): { partial(text: string): void; append(text: string): void; restore(): void } | null;
   /** Focus the editor, optionally moving the caret to a document boundary. */
   focus(position?: 'start' | 'end'): void;
   /** Clear all content. */
@@ -176,6 +176,8 @@ export interface InlineImageItem {
 }
 
 export interface PromptEditorProps {
+  /** Chat in which the sent message would resolve a short message reference. */
+  messageChat?: string;
   inputTestId?: string;
   inputRef?: (element: HTMLElement | null) => void;
   enterBehavior?: 'submit' | 'newline';
@@ -187,8 +189,6 @@ export interface PromptEditorProps {
   disabled?: boolean;
   /** Called with the serialized plain-text value on every change. */
   onChange?: (text: string) => void;
-  /** Explicitly clearing the document can end composition without a DOM compositionend. */
-  onDocumentClear?: () => void;
   /**
    * 粘贴纯文本时先问一句宿主要不要它。返回 `true` = 宿主收走了，编辑器**不**插入。
    *

@@ -96,6 +96,17 @@ describe('forward helpers', () => {
     expect(sendableConversations(chats, { ...q, query: 'never' }).chats.map((c) => c.id)).toEqual(['empty'])
     expect(sendableConversations(chats, { ...q, query: '', drafts: { empty: 'half' } }).chats.map((c) => c.id)).toContain('empty')
   })
+  it('offers an empty known human DM, not an empty agent DM or an unresolved peer', () => {
+    const peer = { type: 'human' as const, avatar: null, display_name: 'Friend' }
+    const chats = [
+      chat({ id: 'human', peer_user_id: 'friend' }),
+      chat({ id: 'agent', peer_user_id: 'bot' }),
+      chat({ id: 'unknown', peer_user_id: 'unknown' }),
+    ]
+    const q = { ownerId: 'me', query: '', displayName: (item: ChatItem) => item.id,
+      identitiesById: { friend: peer, bot: { ...peer, type: 'agent' as const } } }
+    expect(sendableConversations(chats, q).chats.map((item) => item.id)).toEqual(['human'])
+  })
   it('nests topics under their group; a search for a topic brings its group; a topic of the source stands alone, its group named', () => {
     const chats = [
       chat({ id: 'src', kind: 'group', name: 'Source' }),

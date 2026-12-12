@@ -24,6 +24,7 @@ import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion
 import {
   forwardRef,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useImperativeHandle,
@@ -46,9 +47,11 @@ import { buildSlashCommandExtension } from './extensions/slash-command';
 import { buildSubmitKeymap } from './extensions/submit-keymap';
 import { buildPromptHistoryKeymap } from './extensions/prompt-history-keymap';
 import { Dictation, beginDictation } from './extensions/dictation';
+import { buildDraftLinkPills, isDraftLinkDisplayEdit, readDraftLinks } from './extensions/link-pills';
+import { PromptLinkResolverContext } from './link-resolver';
 import { InlineImage, INLINE_IMAGE_NODE } from './extensions/inline-image';
 import { compactMentionPath } from './mention-pill-helpers';
-import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, serializeDoc, serializeNode, type InlineImageAttrs, type MentionAttrs } from './serialize';
+import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, retainDraftLinkNames, serializeDoc, serializeNode, type InlineImageAttrs, type MentionAttrs } from './serialize';
 import type {
   CommandItem,
   MentionItem,
@@ -263,11 +266,11 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     placeholder = 'Message…',
     emptyHint,
     inputTestId = 'prompt-editor',
+    messageChat,
     inputRef,
     enterBehavior = 'submit',
     disabled = false,
     onChange,
-    onDocumentClear,
     onPasteText,
     hostDropTypes,
     onSubmit,
@@ -294,8 +297,6 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   onSubmitRef.current = onSubmit;
   const clearOnSubmitRef = useRef(clearOnSubmit);
   clearOnSubmitRef.current = clearOnSubmit;
-  const onDocumentClearRef = useRef(onDocumentClear);
-  onDocumentClearRef.current = onDocumentClear;
   const onPasteTextRef = useRef(onPasteText);
   onPasteTextRef.current = onPasteText;
   const hostDropTypesRef = useRef(hostDropTypes);
@@ -311,6 +312,11 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   const inlineImage = useMemo(() => InlineImage.configure({ onView: (id: string, cell: HTMLElement) => onViewInlineImageRef.current?.(id, cell) }), []);
   const mentionProviderRef = useRef(mentionProvider);
   mentionProviderRef.current = mentionProvider;
+  const resolveLink = useContext(PromptLinkResolverContext);
+  const linkLookup = useMemo(() => resolveLink ? { resolve: resolveLink, messageChat } : null, [resolveLink, messageChat]);
+  const linkLookupRef = useRef(linkLookup);
+  linkLookupRef.current = linkLookup;
+  const draftLinkPills = useMemo(() => buildDraftLinkPills(() => linkLookupRef.current), []);
   const openMention = useRef<OpenSuggestion>({ props: null, apply: null });
   // 提供方说「结果变了」:弹层还开着就按当前查询再查一次,原地换掉列表(查询期间没换过才写回)。
   useEffect(() => {
@@ -368,13 +374,9 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
 
   // We capture the editor in a stable ref so the submit handler can read the doc.
   const editorRef = useRef<ReturnType<typeof useEditor> | null>(null);
-  const notifyDocumentClear = useCallback((ed: Editor) => {
-    if (isEmptyPromptDocument(ed.state.doc)) onDocumentClearRef.current?.();
-  }, []);
   const clearDocument = useCallback((ed: Editor) => {
     ed.chain().setMeta(HOST_EDIT, true).clearContent(true).run();
-    notifyDocumentClear(ed);
-  }, [notifyDocumentClear]);
+  }, []);
 
   // Stable submit callback that reads the doc from the current editor.
   const handleSubmitFromKeymap = useCallback((chord: SubmitChord = 'enter') => {
@@ -472,6 +474,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
         link: false,
       }),
       Dictation,
+      draftLinkPills,
       mentionExtension,
       slashExtension,
       submitKeymap,
@@ -482,7 +485,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       // third-party default that could change under us.
       historyKeymap,
       inlineImage,
-    ], [mentionExtension, slashExtension, submitKeymap, historyKeymap, inlineImage]);
+    ], [draftLinkPills, mentionExtension, slashExtension, submitKeymap, historyKeymap, inlineImage]);
   const editorProps = useMemo<EditorProps>(() => ({
       // Leave composition keys to the IME's native default action and skip submit keymaps.
       handleDOMEvents: { keydown: (_view, event) => event.isComposing || event.keyCode === 229 },
@@ -505,7 +508,9 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
         if (onPasteTextRef.current?.(text) === true) return true;
         const doc = plainTextDoc(text, mentionProviderRef.current?.resolve);
         const slice = Slice.maxOpen(view.state.schema.nodeFromJSON(doc).content);
-        view.dispatch(view.state.tr.replaceSelection(slice).setMeta('paste', true).setMeta('uiEvent', 'paste'));
+        const { from, to } = view.state.selection;
+        const tr = view.state.tr.replaceSelection(slice).scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste');
+        view.dispatch(readDraftLinks(tr, { from: tr.mapping.map(from, -1), to: tr.mapping.map(to, 1) }));
         return true;
       },
       // 宿主认领的拖放(见 `hostDropTypes`)在这里止步:返回 true = ProseMirror 不再插入任何东西。
@@ -532,6 +537,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     onCreate({ editor: e }) { setEditorDom(e.view.dom); },
     onUnmount: onEditorUnmount,
     onUpdate({ editor: e, transaction }) {
+      if (isDraftLinkDisplayEdit(transaction)) return;
       setIsEmpty(isEmptyPromptDocument(e.state.doc));
       // The person took a picture out of the words (Backspace, cut, select-all + type): the host lets go of it too.
       // The host's own edits (clear after send, restoring a draft, dropping a picture it no longer holds) are not that.
@@ -557,7 +563,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     if (!editorDom || typeof IntersectionObserver === 'undefined') return;
     // Not a ResizeObserver: a retained page is hidden with content-visibility:hidden, whose skipped subtree gets no
     // resize delivery, while an IntersectionObserver reports it as not intersecting (as it does for display:none).
-    const observer = new IntersectionObserver(([entry]) => setMenusHidden(!entry!.isIntersecting));
+    // A busy page delivers several at once, oldest first: the last one is how it is now.
+    const observer = new IntersectionObserver((entries) => setMenusHidden(!entries.at(-1)!.isIntersecting));
     observer.observe(editorDom);
     return () => observer.disconnect();
   }, [editorDom]);
@@ -577,8 +584,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   }, [editor, editorDom]);
 
   useImperativeHandle(ref, () => ({
-    beginDictation() {
-      return editor ? beginDictation(editor) : null;
+    beginDictation(placement) {
+      return editor ? beginDictation(editor, placement) : null;
     },
     focus(position) {
       editor?.commands.focus(position);
@@ -594,8 +601,15 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     setText(text) {
       if (!editor) return;
       const next = editor.schema.nodeFromJSON(plainTextDoc(text, mentionProviderRef.current?.resolve));
-      if (!editor.state.doc.eq(next)) editor.chain().setMeta(HOST_EDIT, true).setContent(next, { emitUpdate: true }).run();
-      if (text === '') notifyDocumentClear(editor);
+      // Some hosts echo the retained draft after unrelated state changes. An unchanged source must keep its resolved atoms.
+      const current = editor.state.doc;
+      const echoed = text === serializeDoc(current) && retainDraftLinkNames(current, next);
+      if (!current.eq(next) && !echoed) {
+        editor.chain().setMeta(HOST_EDIT, true).setContent(next, { emitUpdate: true }).command(({ tr }) => {
+          readDraftLinks(tr, { from: 0, to: tr.doc.content.size });
+          return true;
+        }).run();
+      }
     },
     insertText(text, position) {
       if (!editor) return;
@@ -670,7 +684,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       });
       if (changed) editor.view.dispatch(tr);
     },
-  }), [editor, clearDocument, notifyDocumentClear]);
+  }), [editor, clearDocument]);
 
   // Convert suggestion items to ComboboxPopupItem shape.
   const mentionPopupItems = mentionSuggestion.items.map((item) => mentionToPopupItem(item, renderMentionIcon));

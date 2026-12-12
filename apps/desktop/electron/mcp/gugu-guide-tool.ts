@@ -3,7 +3,7 @@
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import type { AppPicture } from '../../src/session/shared/extensions/extension-check'
+import type { AppPicture } from '../../src/session/shared/extensions/app-picture'
 import { EXPERT_GUIDE } from './expert-guide'
 import { assertMcpToolDescriptionWithinBudget, TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
 

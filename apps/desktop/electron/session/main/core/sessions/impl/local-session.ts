@@ -496,6 +496,7 @@ export class LocalSessionProvider implements SessionProvider {
       sourceSessionId: session.forkedFrom?.sessionId,
       cwd: this.sessionPath,
       role: 'tui',
+      startRuntime: { signal: attempt.spawnToken.signal },
       shellProfile: this.shellProfile,
     });
     // 解析器对这一家可执行文件的诊断(没装 / 正在更新):harness 那一侧的事,原话给人看(#7103)。

@@ -311,6 +311,39 @@ describe('agent-centered conversation bubbles', () => {
     } finally { view.dispose(); }
   });
 
+  it('keeps both delivery rows and the open quote when the second reply changes', async () => {
+    const first = '<gugu_delivery route="chat" from="A" from_id="user:a" msg="msg:first"><![CDATA[first body]]></gugu_delivery>';
+    const second = '<gugu_delivery route="chat" from="B" from_id="user:b" msg="msg:second"><reply_to msg="msg:older" from="Other" from_id="user:other"><![CDATA[old preview]]></reply_to><![CDATA[second body]]></gugu_delivery>';
+    const message = { kind: 'message', id: 'batch', role: 'user', text: first + '\n' + second } as const;
+    const reveal = vi.fn();
+    const view = await mount(message, 320, { onConversationReply: reveal });
+    try {
+      const rows = () => view.host.querySelectorAll('[data-agent-conversation-message]');
+      const [a, b] = rows();
+      const arrow = b!.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!;
+      arrow.focus();
+      const preview = () => document.querySelector('[data-slot="conversation-quote-preview"]')?.textContent;
+      expect(preview()).toContain('old preview');
+      const next = { ...message, text: message.text.replace('old preview', 'new preview').replace('second body', 'updated body') };
+      view.update(next);
+      expect(rows()[0]).toBe(a);
+      expect(rows()[1]).toBe(b);
+      expect(b!.textContent).toContain('updated body');
+      expect(document.activeElement).toBe(arrow);
+      expect(preview()).toContain('new preview');
+      expect(Math.abs(view.host.offsetHeight - messageUnitDef.measure(normalizeMessage(next), view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
+      view.update({ ...message, text: next.text.replace('from="B" from_id="user:b"', 'from="C" from_id="user:c"').replace('msg:older', 'msg:other') });
+      expect(rows()[1]!.querySelector('span[title]')?.textContent).toBe('C');
+      rows()[1]!.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!.click();
+      expect(reveal).toHaveBeenCalledExactlyOnceWith('other');
+      view.update({ ...message, text: first });
+      expect(rows()).toHaveLength(1);
+      expect(rows()[0]!.textContent).toContain('first body');
+      expect(view.host.querySelector('[data-slot="conversation-quote"]')).toBeNull();
+      expect(preview()).toBeUndefined();
+    } finally { view.dispose(); }
+  });
+
   it('keeps each batched message reference attached to its own explicit reply', async () => {
     const reveal = vi.fn();
     const raw = '<gugu_delivery route="chat" from="Peer" from_id="user:peer" msg="msg:first"><![CDATA[first message]]></gugu_delivery>\n'

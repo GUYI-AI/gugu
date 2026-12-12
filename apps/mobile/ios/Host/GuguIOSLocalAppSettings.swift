@@ -7,8 +7,13 @@ final class GuguIOSLocalAppSettings {
     private let store: GuguIOSBackendStore
     init(store: GuguIOSBackendStore) { self.store = store }
     func get() throws -> [String: Any] {
-        guard let values = try store.snapshot()["appSettings"] as? [String: Any], let notifications = values["notifications"] as? [String: Any] else {
+        let raw = try store.snapshot()["appSettings"]
+        let values = raw as? [String: Any]
+        if raw == nil || (values != nil && values?["notifications"] == nil) {
             throw GuguHostFailure(code: "settings_unavailable", message: "Local phone notification preference has not been persisted")
+        }
+        guard let notifications = values?["notifications"] as? [String: Any] else {
+            throw GuguHostFailure(code: "invalid_args", message: "Malformed local notification settings")
         }
         try validate(notifications); return notifications
     }
