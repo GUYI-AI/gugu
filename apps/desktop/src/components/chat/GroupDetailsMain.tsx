@@ -9,7 +9,8 @@ import { groupAnnouncements } from '../../lib/groupAnnouncements'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { ChatManagementActions } from './ChatManagementActions'
 import { GroupHeader } from './GroupHeader'
-import { GroupAliasRow, GroupMembersBlock, firstLine } from './GroupInfoRows'
+import { GroupAliasRow, GroupMembersBlock } from './GroupInfoRows'
+import { firstLine } from './useGroupChatSettings'
 
 interface GroupDetailsMainProps {
   chat: ChatItem

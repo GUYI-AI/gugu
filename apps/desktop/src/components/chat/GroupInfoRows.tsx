@@ -108,12 +108,6 @@ export function GroupMembersBlock({ chatId, settings, memberIds, total, people, 
   )
 }
 
-/** The first non-empty line of a rules or description text: the value at the end of its row. */
-export function firstLine(text: string | null | undefined): string | null {
-  const line = text?.split('\n').find((part) => part.trim())
-  return line?.trim() || null
-}
-
 /** My private alias for a group: the same field a person's or an agent's card has, as a row of the group's details. */
 export function GroupAliasRow({ chat, mobile = false }: { chat: ChatItem; mobile?: boolean }) {
   const { t } = useTranslation('contacts')
