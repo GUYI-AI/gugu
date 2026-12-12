@@ -98,11 +98,9 @@ export default defineConfig({
   // Stamped onto the HTML report so every run records the build under test.
   metadata: { appVersion: APP_VERSION, tier: TIER, commit: COMMIT },
   timeout: 90_000,
-  // Remote self-hosted Supabase auth can be slow on cold start; give observable
-  // assertions room and allow one retry to absorb network/cold-start flake.
   expect: { timeout: 30_000 },
   fullyParallel: true,
-  retries: 1,
+  retries: process.env.CI ? 1 : 0,
   reporter: [
     ['./scripts/test-infra/playwright-deadline-reporter.mts'],
     ['./scripts/test-infra/playwright-collection-guard.mts'],
@@ -113,8 +111,6 @@ export default defineConfig({
     baseURL: BASE_URL,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
-    // Always record video so multi-actor flows can be reviewed.
-    video: 'on',
     launchOptions: { args: ['--no-sandbox'] }
   },
   // Auto-start the web renderer (against the local auth fixture) so the run is self-contained;
