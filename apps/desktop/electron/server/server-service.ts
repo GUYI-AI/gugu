@@ -1,13 +1,15 @@
 /**
- * Keep the server running across SSH disconnects and reboots without root. Services use current,
+ * Keep the server running across disconnects and reboots. Windows registers a limited startup task.
+ * POSIX services use current,
  * and their termination policy leaves tmux sessions intact. Installation reports success only
  * after the target supervisor and account packages are running.
  */
-import { execFileSync } from '@gugu/core/local/childProcess'
+import { windowsSystemProgram, execFileSync } from '@gugu/core/local/childProcess'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { isProcessAlive } from './process-alive'
+import { SUPERVISOR_HEALTH_FILE } from '@gugu/core/cloud/deviceHostInfo'
 import { readAccountRuntime } from './server-account-runtime'
 import { clearStopped, liveKeeperPid, recordLoginShell, startKeeper } from './server-keeper'
 import { activityProof, readServerAccount } from './server-layout'
@@ -184,12 +186,26 @@ function startSystemdService(): { ok: boolean; out: string } {
     : { ok: false, out: 'The systemd user session is unavailable' }
 }
 
+function windowsTask(action: 'Install' | 'Start' | 'Status' | 'Uninstall'): string {
+  const script = path.join(serverHome(), 'bin', 'windows-task.ps1')
+  if (!fs.existsSync(script) && action === 'Status') return 'Not installed'
+  const shell = windowsSystemProgram('WindowsPowerShell/v1.0/powershell.exe')
+  const result = execFileSync(shell, ['-NoProfile', '-ExecutionPolicy', 'RemoteSigned', '-File', script, action],
+    { encoding: 'utf8', stdio: action === 'Status' ? 'pipe' : 'inherit' })
+  return result?.trim() ?? ''
+}
+
 /** A renewed login wakes the existing manager; a live server discovers it in its login wait. */
 export function restartServerAfterLogin(out: Out): void {
   if (!process.env.GUGU_SERVER_HOME) return
   const home = serverHome()
   clearStopped(home)
   const running = readRunningServer()
+  if (process.platform === 'win32') {
+    if (!running) windowsTask('Start')
+    out(running ? 'Server is running and will pick up the account.' : 'Server start requested.')
+    return
+  }
   if (running) { out(`An active process already holds the server lock (pid ${running.pid}). Run gugu-server status for details.`); return }
   let result: { ok: boolean; out: string }
   if (process.platform === 'linux' && fs.existsSync(unitPath())) {
@@ -417,6 +433,11 @@ function readText(file: string): string | null {
 export function readRunningServer(): RunningServer | null {
   const pid = homeLockHolder(serverHome())
   if (pid === null) return null
+  if (process.platform === 'win32') {
+    const raw = readText(path.join(serverHome(), 'data', SUPERVISOR_HEALTH_FILE))
+    const health = raw ? JSON.parse(raw) as { pid?: number; version?: string } : null
+    return { pid, supervisedBy: 'unknown', version: health?.pid === pid ? health.version ?? null : null }
+  }
   if (process.platform === 'linux') {
     return describeProcess(pid, readText(`/proc/${pid}/environ`), readText(`/proc/${pid}/cmdline`)?.replace(/\0/g, ' ') ?? null)
   }
@@ -600,6 +621,25 @@ function registerServiceForMode(
 }
 
 export async function installService(out: Out): Promise<boolean> {
+  if (process.platform === 'win32') {
+    const target = process.env.GUGU_TASK_HOST_VERSION
+    const before = readRunningServer()
+    if (before && before.version !== target) throw new Error('Stop the previous version before installing the Windows task')
+    clearStopped(serverHome())
+    windowsTask('Install')
+    const deadline = Date.now() + 90_000
+    while (Date.now() < deadline) {
+      if (target && readRunningServer()?.version === target) {
+        const account = readServerAccount()
+        if (!account?.signedIn || readAccountRuntime(account.dataDir).version === target) {
+          out(`Windows startup task is running version ${target}.`)
+          return true
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 1000))
+    }
+    throw new Error(`Windows startup task did not start version ${target}. Check ${logFile()}`)
+  }
   const executable = serviceExecutable()
   const home = serverHome()
   // #6264 记下这个终端里的登录 shell:之后不管由谁在后台拉起,都用它去采用户的环境(server-keeper.ts)。
@@ -662,7 +702,8 @@ export function guardReplacement(home: string, before: RunningServer, target: st
 }
 
 export async function uninstallService(out: Out): Promise<void> {
-  if (process.platform === 'darwin') {
+  if (process.platform === 'win32') windowsTask('Uninstall')
+  else if (process.platform === 'darwin') {
     await unloadLaunchd((args) => tryRun('launchctl', args))
     fs.rmSync(plistPath(), { force: true })
   } else {
@@ -678,6 +719,7 @@ export async function uninstallService(out: Out): Promise<void> {
 
 /** 一句话说清服务状态,给 `gugu-server status` 用。 */
 export function describeService(): string {
+  if (process.platform === 'win32') return windowsTask('Status')
   if (process.platform === 'darwin') {
     return fs.existsSync(plistPath()) ? `launchd 用户代理(${plistPath()})` : '未注册常驻服务'
   }

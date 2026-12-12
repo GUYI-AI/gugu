@@ -57,7 +57,8 @@ export function installServerNodeDependencies(directory, args = [], { run = runN
   // Pin the committed-lock version at the app root; npm can nest 7 under node-pty.
   manifest.dependencies['node-addon-api'] = reviewedLock.packages['node_modules/node-addon-api'].version
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
-  run(directory, ['install', ...args, '--ignore-scripts'])
+  // Windows tar cannot restore npm's directory link. Materialize the locked package before verifying it.
+  run(directory, ['install', ...args, '--ignore-scripts', ...(process.platform === 'win32' ? ['--install-links'] : [])])
   const entry = assertSqlitePayload(directory, expected, expectedEntry)
   verifySqliteNodeDependency(directory, entry)
   // SQLite has no lifecycle (including npm's implicit binding.gyp hook). Other packages still need

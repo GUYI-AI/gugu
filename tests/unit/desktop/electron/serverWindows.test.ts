@@ -1,0 +1,60 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, expect, it } from 'vitest'
+import { currentDirectory, pointCurrent } from '../../../../apps/desktop/electron/server/server-boot.cjs'
+import { packageCommand } from '../../../../apps/desktop/electron/server/server-account-versions'
+import { platformKey } from '../../../../apps/desktop/electron/server/server-updater'
+import { ptyAttachSocketPath } from '../../../../apps/desktop/electron/foundation/server/attach-protocol'
+import { windowsLauncher } from '../../../../scripts/gugu-server/launcher.mjs'
+
+const homes: string[] = []
+function home() {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'server with spaces-')))
+  homes.push(root)
+  return root
+}
+afterEach(() => {
+  for (const root of homes.splice(0)) fs.rmSync(root, { recursive: true, force: true })
+})
+
+it('uses Windows distribution names only for supported native packages', () => {
+  expect(platformKey('win32', 'x64')).toBe('windows-x64')
+  expect(() => platformKey('win32', 'arm64')).toThrow('Unsupported')
+  expect(platformKey('linux', 'arm64')).toBe('linux-arm64')
+  expect(platformKey('darwin', 'x64')).toBe('darwin-x64')
+})
+
+it('switches and rolls back a Windows installation without replacing a junction', () => {
+  const root = home()
+  const versions = ['1.0.0', '1.1.0'].map(v => path.join(root, 'versions', v))
+  for (const dir of versions) fs.mkdirSync(dir, { recursive: true })
+  for (const dir of [versions[0], versions[1], versions[0]]) {
+    pointCurrent(root, dir, 'win32')
+    expect(fs.lstatSync(path.join(root, 'current')).isFile()).toBe(true)
+    expect(currentDirectory(root, 'win32')).toBe(dir)
+  }
+  expect(() => pointCurrent(root, root, 'win32')).toThrow('outside')
+  fs.writeFileSync(path.join(root, 'current'), '../outside')
+  expect(() => currentDirectory(root, 'win32')).toThrow('Invalid')
+})
+
+it('starts the staged Node process directly for PID-bound account readiness', () => {
+  const root = home()
+  fs.writeFileSync(path.join(root, 'version'), '0.3.4\n')
+  const binary = path.join(root, 'bin', 'gugu-server.cmd')
+  const probe = packageCommand(binary, ['run-account', 'user'], { GUGU_TASK_HOST_VERSION: 'old' }, 'win32')
+  expect(probe.executable).toBe(path.join(root, 'node', 'node.exe'))
+  expect(probe.args).toEqual([path.join(root, 'app', 'dist-electron', 'server.js'), 'run-account', 'user'])
+  expect(probe.env.GUGU_TASK_HOST_VERSION).toBe('0.3.4')
+  expect(probe.env.GUGU_TASK_HOST_APP_PATH).toBe(path.join(root, 'app'))
+  expect(windowsLauncher('0.3.4', 'beta')).toContain('server-boot.cjs"')
+  expect(() => windowsLauncher('1&exit', 'stable')).toThrow()
+})
+
+it('maps each Windows account to its own case-insensitive attach pipe', () => {
+  const pipe = (dir: string) => ptyAttachSocketPath(dir, 'win32')
+  expect(pipe('C:\\Users\\User A')).toMatch(/^\\\\\.\\pipe\\gugu-pty-[a-f0-9]{64}$/)
+  expect(pipe('C:\\Users\\User A')).toBe(pipe('c:/users/user a'))
+  expect(pipe('C:\\Users\\User A')).not.toBe(pipe('C:\\Users\\User B'))
+})

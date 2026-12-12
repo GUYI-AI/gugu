@@ -4,6 +4,7 @@ import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
 import fs from 'node:fs'
 import Module from 'node:module'
 import path from 'node:path'
+import { packageBinary } from './server/server-account-versions'
 import { isProcessAlive } from './server/process-alive'
 import { accountLockDataDirs, accountLockHolder } from './server/server-account-lock'
 import { ensureCaBundleForChildren } from './server/server-ca-bundle'
@@ -144,6 +145,12 @@ async function stopAccountProcesses(): Promise<number[]> {
 }
 
 async function stopServerProcess(pid: number, graceMs: number): Promise<void> {
+  if (process.platform === 'win32') {
+    const { markStopped } = await import('./server/server-keeper')
+    markStopped(serverHome)
+    if (!(await waitForPidExit(pid, graceMs))) throw new Error(`Windows server ${pid} did not acknowledge stop`)
+    return
+  }
   const { readRunningServer, stopSystemdService } = await import('./server/server-service')
   if (readRunningServer()?.supervisedBy === 'systemd') {
     stopSystemdService()
@@ -224,7 +231,7 @@ async function prepareServerInstall(args: string[]): Promise<void> {
   if (channel !== identity.channel) throw new Error('Requested update channel does not match the compiled server package')
   const migrateFrom = argument('--migrate-from')
   const installation = prepareInstallation(serverHome, identity, { updateOwner: owner, migrateFrom })
-  if (owner === 'controller' && directory) {
+  if ((owner === 'controller' || process.platform === 'win32') && directory) {
     if (args.includes('--activate')) {
       const { activateServerPackage, ServerPackageDeferredError } = await import('./server/server-version-lifecycle')
       try {
@@ -235,7 +242,7 @@ async function prepareServerInstall(args: string[]): Promise<void> {
       }
     } else {
       const { checkAccountBoot } = await import('./server/server-selftest')
-      await checkAccountBoot(path.join(directory, 'bin', 'gugu-server'))
+      await checkAccountBoot(packageBinary(directory))
     }
   }
   return printAndExit(JSON.stringify(installation))
@@ -277,7 +284,8 @@ async function logoutServerAccount(args: string[]): Promise<void> {
   fs.rmSync(path.join(target.dataDir, 'server-session.enc'), { force: true })
   writeSignedOutMark(target.dataDir, 'logout')
   const pid = lockHolder(target.dataDir)
-  if (pid) {
+  if (pid && process.platform === 'win32') await stopServerProcess(pid, 45_000)
+  else if (pid) {
     try { process.kill(pid, 'SIGTERM') }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error }
     if (!(await waitForPidExit(pid, 45_000))) throw new Error(`server 进程 ${pid} 尚未退出，退出登录未完成。`)
@@ -341,11 +349,11 @@ async function stopServerCommand(): Promise<void> {
   // #6264 先告诉看门人「是有人要停」,再停守护进程;最后把漏网的账号进程(孤儿)一并收掉。
   const { liveKeeperPid, markStopped } = await import('./server/server-keeper')
   markStopped(serverHome)
-  const keeper = liveKeeperPid(serverHome)
+  const keeper = process.platform === 'win32' ? null : liveKeeperPid(serverHome)
   if (keeper !== null) signalIfPresent(keeper, 'SIGTERM')
   const pid = lockHolder(supervisorDataDir())
   if (pid) await stopServerProcess(pid, 45_000)
-  const strays = await stopAccountProcesses()
+  const strays = process.platform === 'win32' ? [] : await stopAccountProcesses()
   if (!pid && strays.length === 0) return printAndExit('server 没在运行。')
   out('已停止。')
   return printAndExit('再次启动请执行 gugu-server start;移除开机自启请执行 gugu-server service uninstall。')
@@ -378,6 +386,7 @@ async function unregisterServerAccount(args: string[]): Promise<void> {
 }
 
 async function keepServerRunning(): Promise<void> {
+  if (process.platform === 'win32') return startServerService()
   // 开机自启(crontab @reboot)起的是看门人,由它拉起守护进程、之后崩了再拉起(server-keeper.ts)。
   const { liveKeeperPid, startKeeper } = await import('./server/server-keeper')
   if (liveKeeperPid(serverHome) !== null || lockHolder(supervisorDataDir())) return process.exit(0)

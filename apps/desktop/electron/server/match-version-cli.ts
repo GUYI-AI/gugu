@@ -1,4 +1,5 @@
 /** Compatibility for released desktops. Selection belongs to the installation updater. */
+import { currentDirectory } from './server-boot.cjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { isServerVersion } from '@gugu/core/cloud/serverDesktopVersions'
@@ -54,7 +55,7 @@ function matchVersions(home: string) {
   const versions = path.join(home, 'versions')
   let current: string | null = null
   try {
-    const directory = fs.realpathSync(path.join(home, 'current'))
+    const directory = currentDirectory(home)
     const version = path.basename(directory)
     if (path.dirname(directory) === fs.realpathSync(versions) && isServerVersion(version)) current = version
   } catch { /* An unresolved current is not an installed version. */ }
