@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { afterEach, beforeAll, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, expect, it, onTestFinished, vi } from 'vitest'
 import { startShellChromeTone } from '../../../../apps/desktop/src/platform/capacitorShellChrome'
-import { hydrateHostTheme, readThemePreference, toggleHostTheme, writeThemePreference } from '../../../../apps/desktop/src/session/renderer/lib/theme/host-theme'
+import { hydrateHostTheme, readThemePreference, startHostThemeSystemSync, toggleHostTheme, writeThemePreference } from '../../../../apps/desktop/src/session/renderer/lib/theme/host-theme'
 
 const syncTone = vi.hoisted(() => vi.fn<(pair: { tone: string; preference: string }) => Promise<void>>().mockResolvedValue(undefined))
 vi.mock('@capacitor/core', () => ({
@@ -33,7 +33,7 @@ it.each(['dark', 'system'] as const)('a refused change from %s never publishes l
   expect(localStorage.getItem('app-theme')).toBe(preference)
   expect(readThemePreference()).toBe(preference)
   expect.soft(document.documentElement.dataset).toMatchObject({ theme: 'dark', themePreference: preference })
-  for (const [pair] of syncTone.mock.calls) expect.soft(pair).toEqual({ tone: 'dark', preference })
+  expect(syncTone.mock.calls).toEqual([[{ tone: 'dark', preference }]])
   expect.soft(result).toBe('dark')
   expect(toggleHostTheme()).toBe('emdark')
 })
@@ -51,4 +51,39 @@ it('publishes the applied pair even when only the preference changes', async () 
     { tone: 'dark', preference: 'dark' },
     { tone: 'dark', preference: 'system' },
   ])
+})
+
+it.each([
+  ['dark', 'dark', 'light'],
+  ['light', 'light', 'dark'],
+  ['system', 'dark', 'light'],
+  ['system', 'light', 'dark'],
+] as const)('keeps %s (%s) when the next write to %s fails in the same turn', async (preference, tone, opposite) => {
+  const media = Object.assign(new window.EventTarget(), { matches: tone === 'dark' })
+  vi.stubGlobal('matchMedia', () => media)
+  onTestFinished(startHostThemeSystemSync())
+  localStorage.setItem('app-theme', opposite)
+  hydrateHostTheme()
+  await Promise.resolve()
+  syncTone.mockClear()
+
+  const write = vi.spyOn(window.localStorage, 'setItem')
+  writeThemePreference(preference)
+  write.mockImplementationOnce(() => { throw new DOMException('full', 'QuotaExceededError') })
+  writeThemePreference(opposite)
+  await Promise.resolve() // both writes share one MutationObserver delivery
+  expect(write.mock.calls).toEqual([['app-theme', preference], ['app-theme', opposite]])
+  expect(localStorage.getItem('app-theme')).toBe(preference)
+  expect(document.documentElement.dataset).toMatchObject({ theme: tone, themePreference: preference })
+  expect(syncTone.mock.calls).toEqual([[{ tone, preference }]])
+
+  media.matches = !media.matches
+  media.dispatchEvent(new window.Event('change'))
+  await Promise.resolve()
+  const followsSystem = preference === 'system'
+  const theme = followsSystem ? opposite : tone
+  expect(localStorage.getItem('app-theme')).toBe(preference)
+  expect(document.documentElement.dataset).toMatchObject({ theme, themePreference: preference })
+  expect(syncTone).toHaveBeenCalledTimes(followsSystem ? 2 : 1)
+  expect(syncTone).toHaveBeenLastCalledWith({ tone: theme, preference })
 })
