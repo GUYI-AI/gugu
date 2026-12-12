@@ -136,6 +136,8 @@ function viewerOptions(request: ImageViewerRequest, view: ViewerWindow, mobile: 
     loop: false,
     escKey: false,
     wheelToZoom: true,
+    // Over the app a click beside the picture closes it; in its own window that click is still inside the window.
+    bgClickAction: ownWindow ? false : 'close',
     tapAction: 'close',
     // 桌面单击图不做事,双击见 wireViewer(PhotoSwipe 默认单击就缩放,双击会放大又缩回)
     imageClickAction: false,
@@ -320,9 +322,13 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, mobile: boolean, dialo
     slide.panTo(slide.pan.x - wheel.deltaX, slide.pan.y - wheel.deltaY)
   })
 
-  // An image without pixels counts as the backdrop, so clicking it closes the viewer.
+  // Touch and pen share one action for the entire slide. Until the image has pixels it is backdrop, too.
+  const hasPixels = (target: EventTarget | null) => target instanceof view.HTMLImageElement && target.naturalWidth > 0
+  pswp.on('tapAction', event => {
+    if (pswp.options.bgClickAction === false && !hasPixels(event.originalEvent.target)) event.preventDefault()
+  })
   pswp.on('imageClickAction', ({ originalEvent: { target } }) => {
-    if (!(target instanceof view.HTMLImageElement && target.naturalWidth)) pswp.close()
+    if (pswp.options.bgClickAction === 'close' && !hasPixels(target)) pswp.close()
   })
 
   // Native mouse double-click and the toolbar share the centred original-size/fit switch.
@@ -604,7 +610,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
           const { t: translate, mobile: isMobile } = latest.current
           const pswp = new PhotoSwipeCtor(viewerOptions(request, view, isMobile, translate('shell.imagePreview.loadFailed'), handle !== null))
           if (handle) {
-            // @@@aux-window-closing: hide the window before taking down the viewer (Esc, × or backdrop).
+            // @@@aux-window-closing: hide the window before taking down the viewer (Esc or ×).
             const closeViewer = pswp.close.bind(pswp)
             pswp.close = () => {
               if (windowed !== handle) return closeViewer()
@@ -651,7 +657,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
             request.items.forEach(item => item.release?.())
             active = null
             holding = false
-            // Closed in its window (Esc, ×, a click on the backdrop): the window goes too; replaced: the window stays.
+            // Closed in its window (Esc or ×): the window goes too; replaced: the window stays.
             if (handle && windowed === handle) {
               windowed = null
               void handle.close()

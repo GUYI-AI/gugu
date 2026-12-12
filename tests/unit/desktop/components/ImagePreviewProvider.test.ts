@@ -531,6 +531,46 @@ describe('ImagePreviewProvider', () => {
     frame.remove()
   })
 
+  // shuxue 12-12: a click on the blank band under the picture closed the image window, though it was inside the window.
+  const taps = [false, true].flatMap(ownWindow => ['mouse', 'touch', 'pen'].flatMap(pointerType =>
+    ['backdrop', 'unloaded', 'loaded'].map(surface => ({ ownWindow, pointerType, surface }))))
+  it.each(taps)('$pointerType on $surface (own window: $ownWindow)', async ({ ownWindow, pointerType, surface }) => {
+    const instances = await capturePhotoSwipe()
+    const frame = document.createElement('iframe')
+    document.body.append(frame)
+    const view = frame.contentWindow as Window & typeof globalThis
+    Object.assign(view, { matchMedia: window.matchMedia })
+    const close = vi.fn(async () => {})
+    if (ownWindow) vi.stubGlobal('__GUGU_SESSIONPAGE_VIEW_REQUESTS__', { openChat: vi.fn(), openImageWindow: async () => ({ win: view, drawn() {}, close }) })
+    const thumb = view.document.createElement('img')
+    view.document.body.append(thumb)
+    try {
+      await renderWithAppProviders(harness, createNode(ImagePreviewProvider, null))
+      await act(async () => openImageViewer([{ ...IMAGES[0], thumb }], 0))
+      const backdrop = () => view.document.querySelector<HTMLElement>('.pswp__item')
+      await waitForCondition(() => backdrop() !== null, 'viewer did not open')
+      const image = view.document.querySelector<HTMLImageElement>('img.pswp__img:not(.pswp__img--placeholder)')!
+      const target = surface === 'backdrop' ? backdrop()! : image
+      if (surface === 'loaded') Object.defineProperty(image, 'naturalWidth', { value: 400 })
+      const handled = vi.fn()
+      const mouse = pointerType === 'mouse'
+      instances[0].on(mouse ? surface === 'backdrop' ? 'bgClickAction' : 'imageClickAction' : 'tapAction', handled)
+      await act(async () => {
+        for (const type of ['pointerdown', 'pointerup']) {
+          target.dispatchEvent(new view.PointerEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 40, clientY: 40, pointerId: 1, pointerType, isPrimary: true }))
+        }
+        // Wait for PhotoSwipe to resolve the single tap after its double-tap window.
+        await waitForCondition(() => handled.mock.calls.length === 1, 'PhotoSwipe did not handle the gesture')
+      })
+      const dismiss = surface === 'loaded' ? !mouse : !ownWindow
+      if (dismiss) await waitForCondition(() => backdrop() === null, 'the viewer did not close')
+      else expect(backdrop()).not.toBeNull()
+      expect(close).toHaveBeenCalledTimes(ownWindow && dismiss ? 1 : 0)
+    } finally {
+      frame.remove()
+    }
+  })
+
   it('gives the thumbnail strip room in its own window and restores the previous width on close', async () => {
     const frame = document.createElement('iframe')
     document.body.append(frame)
