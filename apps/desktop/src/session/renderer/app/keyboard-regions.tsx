@@ -1,5 +1,6 @@
 import { observable, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
+import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { isImeComposing } from '@/lib/ime';
 import { clippedElementBox, elementBox, isElementVisible } from '@/lib/platform/elementVisibility';
@@ -16,15 +17,16 @@ import { focusScreenBlock } from './screen-layout-actions';
 
 /**
  * @@@keyboard-regions - moving about without the mouse. A region is a list or a page on the screen, left to right: the
- * topics, the agents, then each pane's page. The F6 pair moves real focus between them; on a row (a topic, an agent, a
+ * conversation list, topics, agents, then each pane's page. The F6 pair moves real focus between them; on a row (a topic, an agent, a
  * message, a listed file) j/k walk, J/K walk five, digits first count, Enter opens. The regions are read from the DOM
  * at the keypress, so a folded column, a split screen and a popped-out window need no case of their own.
  */
-const SECTION = '[data-inner-sidebar-section]';
+const SECTION = '[data-region="left-sidebar"], [data-inner-sidebar-section]';
 const PANE = '[data-pane-content]';
 const SIDEBAR_ROW = '[data-topic-row], [role="treeitem"]';
 const MESSAGE_ROW = '[data-msg-id], [data-agent-conversation] [data-row-kind][data-item-id]';
-const ROW = `${SIDEBAR_ROW}, ${MESSAGE_ROW}, [data-region-row]`;
+const CHAT_ROW = '[data-region="left-sidebar"] [data-chat-row]';
+const ROW = `${CHAT_ROW}, ${SIDEBAR_ROW}, ${MESSAGE_ROW}, [data-region-row]`;
 const MESSAGE_BOX = '[data-testid="prompt-editor"], [data-testid="chat-composer"]';
 const COMPOSER = `${MESSAGE_BOX}, [data-region="session-terminal"] .xterm-helper-textarea`;
 /** What takes typing itself once focus is in it. */
@@ -145,7 +147,7 @@ function enter(frame: HTMLElement): void {
   const rows = rowsIn(frame);
   if (rows.length > 0) {
     const last = lastRow.get(frame);
-    const open = rows.find((row) => row.matches('[aria-current="page"], [data-active]'));
+    const open = rows.find((row) => row.matches('[aria-current="page"], [data-active], [data-chat-row][aria-selected="true"]'));
     const newest = rows[0].matches(MESSAGE_ROW) ? rows.at(-1)! : rows[0];
     focusRow(frame, open ?? (last && rows.includes(last) ? last : newest));
     return;
@@ -247,7 +249,7 @@ function openRow(row: HTMLElement): boolean {
     if (unused) row.querySelector<HTMLElement>('[aria-expanded]')?.click();
     return true;
   }
-  if (!row.matches(SIDEBAR_ROW)) return false;
+  if (!row.matches(`${CHAT_ROW}, ${SIDEBAR_ROW}`)) return false;
   // The row opens itself on Enter; the chat it opens then takes the keyboard. One already open has nothing to open.
   sessionNavigationFocus.setFocusLayer('composer');
   return row.matches('[aria-current="page"], [data-active]') && focusComposer(row.ownerDocument);
@@ -308,6 +310,7 @@ export function regionKey(event: KeyboardEvent): boolean {
 
 /** The line round the region the keyboard went to: it runs once and stays, quieter (tokens.css @@@edge-trace). */
 export const KeyboardRegionEdge = observer(function KeyboardRegionEdge() {
+  useEffect(() => () => light(null), []);
   const now = lit.get();
   return now ? createPortal(
     <span aria-hidden className="gg-region-edge"><EdgeTrace /></span>,

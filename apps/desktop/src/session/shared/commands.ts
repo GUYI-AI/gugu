@@ -15,7 +15,7 @@ export interface CommandDef {
   description: string;
   iconKey?: string;
   category: CommandCategory;
-  defaultHotkey?: string | ((platform: ShortcutPlatform) => string);
+  defaultHotkey?: string | ((platform: ShortcutPlatform) => string | undefined);
   /** Aliases stay bound when the primary key changes. Clearing the command disables its aliases too. */
   aliases?: readonly CommandAlias[];
   hideFromSettings?: boolean;
@@ -47,12 +47,12 @@ function defineCommands<const T extends Record<string, Omit<CommandDef, 'id'>>>(
 
 export const COMMANDS = defineCommands({
   'app.focusNextPane': {
-    label: 'Focus Next Pane', description: 'Move focus forward between the sidebar, conversation and composer',
-    category: 'View', defaultHotkey: 'Control+]', aliases: ['F6'], hideFromPalette: true, ignoreInputs: false,
+    label: 'Focus Next Pane', description: 'Move forward through messages, topics, agents and open panes',
+    category: 'View', defaultHotkey: 'Mod+]', aliases: ['F6'], hideFromPalette: true, ignoreInputs: false,
   },
   'app.focusPreviousPane': {
-    label: 'Focus Previous Pane', description: 'Move focus backward between the sidebar, conversation and composer',
-    category: 'View', defaultHotkey: 'Control+[', aliases: ['Shift+F6'], hideFromPalette: true, ignoreInputs: false,
+    label: 'Focus Previous Pane', description: 'Move backward through messages, topics, agents and open panes',
+    category: 'View', defaultHotkey: 'Mod+[', aliases: ['Shift+F6'], hideFromPalette: true, ignoreInputs: false,
   },
   'app.settings': {
     whenSessionPageHidden: 'run',
@@ -150,7 +150,7 @@ export const COMMANDS = defineCommands({
     label: 'Go Back',
     description: 'Navigate to the previous location',
     iconKey: 'arrow-left',
-    defaultHotkey: (platform) => platform === 'mac' ? 'Mod+[' : 'Alt+ArrowLeft',
+    defaultHotkey: (platform) => platform === 'mac' ? undefined : 'Alt+ArrowLeft',
     category: 'Navigation',
   },
   'app.navigateForward': {
@@ -158,7 +158,7 @@ export const COMMANDS = defineCommands({
     label: 'Go Forward',
     description: 'Navigate to the next location',
     iconKey: 'arrow-right',
-    defaultHotkey: (platform) => platform === 'mac' ? 'Mod+]' : 'Alt+ArrowRight',
+    defaultHotkey: (platform) => platform === 'mac' ? undefined : 'Alt+ArrowRight',
     category: 'Navigation',
   },
   'app.showKeyboardShortcuts': {

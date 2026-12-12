@@ -344,7 +344,7 @@ export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
             </IconButton>
           </Hint>
           <Hint label={historyLabel} side="top">
-            {/* The button toggles back through the same navigation as the shell's back button and Mod+[. */}
+            {/* The button toggles back through the same navigation as the shell's back button. */}
             <IconButton
               size="md"
               tone="strong"

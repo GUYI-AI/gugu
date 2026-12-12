@@ -19,7 +19,7 @@ vi.mock('@renderer/lib/commands/use-command-provider', () => ({ useCommandProvid
 vi.mock('@renderer/lib/commands/registry', () => ({ commandRegistry: { dispatch: vi.fn() } }));
 vi.mock('@renderer/lib/hooks/useKeyboardShortcuts', async () => ({
   ...(await import('@shared/effective-hotkey')),
-  useShortcutOverrides: () => ({}),
+  useShortcutOverrides: () => ({ vimNavigation: true }),
 }));
 vi.mock('@renderer/lib/commands/keyboard-dispatcher', () => ({
   registerKeyLayer: (layer: (event: KeyboardEvent) => void) => {

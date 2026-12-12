@@ -439,6 +439,7 @@ describe('BrowserWebContentsRegistry', () => {
   it('shares configured native shortcut forwarding with an App guest without consuming its other keys', () => {
     const registry = withPlatform('darwin', () => new BrowserWebContentsRegistry());
     const contents = fakeWebContents();
+    withPlatform('darwin', () => registry.setKeyboardSettings({ vimNavigation: true, 'app.navigateBack': 'Mod+[' }));
     const ownTab = vi.fn((id: string) => id === 'app.navigateBack' || id === 'app.navigateForward');
     registry.bindAppShortcuts(contents as never, ownTab);
     const back = { preventDefault: vi.fn() };
@@ -453,6 +454,20 @@ describe('BrowserWebContentsRegistry', () => {
     contents.emitEvent('before-input-event', ordinary, { type: 'keyDown', key: 'a' });
     expect(ordinary.preventDefault).not.toHaveBeenCalled();
   });
+
+  it('only routes Mac brackets out of a guest when Vim navigation is on', () => withPlatform('darwin', () => {
+    const registry = new BrowserWebContentsRegistry();
+    const contents = fakeWebContents();
+    const command = vi.fn(() => true);
+    registry.bindAppShortcuts(contents as never, command);
+    const press = (key: string) => contents.emitEvent('before-input-event', { preventDefault: vi.fn() }, { type: 'keyDown', key, meta: true });
+    press('[');
+    expect(command).not.toHaveBeenCalled();
+    registry.setKeyboardSettings({ vimNavigation: true });
+    press('[');
+    press(']');
+    expect(command.mock.calls).toEqual([['app.focusPreviousPane'], ['app.focusNextPane']]);
+  }));
 
   it('emits app shortcuts from focused browser webContents', () => {
     for (const { platform, mod } of MOD_PLATFORMS) {

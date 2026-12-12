@@ -108,7 +108,7 @@ const keyboardSettingsSchema = z.preprocess(withMergedKeys, z
       Object.fromEntries(
         Object.keys(COMMANDS).map((k) => [k, z.string().nullable().optional()])
       ) as Record<keyof typeof COMMANDS, z.ZodOptional<z.ZodNullable<z.ZodString>>>
-    )
+    ).extend({ vimNavigation: z.boolean().optional() })
   )
   .default({}));
 

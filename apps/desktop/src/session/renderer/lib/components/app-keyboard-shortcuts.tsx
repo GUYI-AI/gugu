@@ -27,6 +27,7 @@ export function AppKeyboardShortcuts() {
   const showCommandPalette = useShowModal('commandPaletteModal');
   const { settings } = useAppSettingsKey('keyboard');
   const settingsRead = settings.state === 'value' && !settings.stale;
+  const vim = settings.state === 'value' && settings.value.value.vimNavigation === true;
   const account = replicaAccount().id;
   const { translate } = useSessionMessages();
   useEffect(() => {
@@ -62,11 +63,11 @@ export function AppKeyboardShortcuts() {
   useCommandProvider({
     scopeId: 'app',
     surface: 'shell',
-    getCommands: () => [
+    getCommands: () => !vim ? [] : [
       { id: 'app.focusNextPane', execute: () => moveRegion(1) },
       { id: 'app.focusPreviousPane', execute: () => moveRegion(-1) },
       { id: 'session.focusComposer', execute: () => focusComposer() },
     ],
   });
-  return <KeyboardRegionEdge />;
+  return vim ? <KeyboardRegionEdge /> : null;
 }

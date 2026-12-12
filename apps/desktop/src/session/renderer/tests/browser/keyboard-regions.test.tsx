@@ -5,12 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppKeyboardShortcuts } from '@renderer/lib/components/app-keyboard-shortcuts';
 import { dispatchKey, KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
 import { SessionKeyboardNavListener } from '@renderer/features/sidebar/session-keyboard-nav-listener';
+import { isMacHost } from '@shared/host-os';
 import { bridgeHotkeys } from '@renderer/lib/aux-document';
 import { createChatView, createChatContext, createChatState, type TranscriptTurn } from '@gugu/session-chat-ui';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@/styles/tokens.css';
 
-const saved = vi.hoisted(() => ({ keyboard: {} as Record<string, string | null> }));
+const saved = vi.hoisted(() => ({ keyboard: { vimNavigation: true } as import('@shared/effective-hotkey').ShortcutOverrides }));
+const mod = isMacHost() ? 'Meta' : 'Control';
+const prev = `{${mod}>}[[{/${mod}}`, next = `{${mod}>}]{/${mod}}`;
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => {
   const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble');
   return { useAppSettingsKey: () => fakeAppSettings(saved.keyboard) };
@@ -65,18 +68,57 @@ beforeEach(async () => {
   await act(async () => root.render(<><KeyboardDispatcher /><AppKeyboardShortcuts /><SessionKeyboardNavListener /></>));
 });
 afterEach(async () => {
-  saved.keyboard = {};
+  saved.keyboard = { vimNavigation: true };
   await act(async () => root.unmount());
   app.remove();
   screen.remove();
 });
 
 describe('from region to region', () => {
-  it('Ctrl+] goes right, Ctrl+[ left, F6 the same, around the ends; each lands on what it shows', async () => {
+  it('leaves the composer alone by default and drops the ring when switched off', async () => {
+    composer().focus();
+    await press('{Escape}');
+    expect(at()).toBe('m8');
+    saved.keyboard = {};
+    await act(async () => root.render(<><KeyboardDispatcher /><AppKeyboardShortcuts /><SessionKeyboardNavListener /></>));
+    expect(screen.querySelector('[data-keyboard-row]')).toBeNull();
+    composer().focus();
+    await press('{Escape}', '{F6}', next, 'jk');
+    expect(at()).toBe('prompt-editor');
+    expect(composer().textContent).toContain('jk');
+    expect(screen.querySelector('.gg-region-edge')).toBeNull();
+  });
+
+  it('visits the outer conversation list, starts on its selected chat and skips a hidden list', async () => {
+    const left = document.createElement('aside');
+    left.dataset.region = 'left-sidebar';
+    left.style.cssText = 'width:120px;height:300px;position:relative';
+    left.innerHTML = '<div role="listbox"><button data-chat-row="a">Alpha</button><button data-chat-row="b" aria-selected="true">Beta</button></div>';
+    screen.firstElementChild!.prepend(left);
+    const opened = vi.fn();
+    left.querySelector('button')!.addEventListener('click', opened);
+    await press(next);
+    expect(document.activeElement?.textContent).toBe('Beta');
+    await press('k');
+    expect(document.activeElement?.textContent).toBe('Alpha');
+    expect(opened).not.toHaveBeenCalled();
+    await press('{Enter}');
+    expect(opened).toHaveBeenCalledOnce();
+    await press(next);
+    expect(at()).toBe('t1');
+    await press(prev);
+    expect(document.activeElement?.textContent).toBe('Beta');
+    left.hidden = true;
+    composer().focus();
+    await press(next, next);
+    expect(at()).toBe('t1');
+  });
+
+  it('Mod+] goes right, Mod+[ left, F6 the same, around the ends; each lands on what it shows', async () => {
     const seen: string[] = [];
-    for (const key of ['{Control>}]{/Control}', '{F6}', '{F6}', '{F6}', '{Control>}]{/Control}']) { await press(key); seen.push(at() || document.activeElement!.textContent!); }
+    for (const key of [next, '{F6}', '{F6}', '{F6}', next]) { await press(key); seen.push(at() || document.activeElement!.textContent!); }
     expect(seen).toEqual(['t1', 'a0', 'm8', 'File 0', 't1']);
-    await press('{Control>}[[{/Control}');
+    await press(prev);
     expect(document.activeElement!.textContent).toBe('File 0');
     await press('{Shift>}{F6}{/Shift}');
     expect(at()).toBe('m8');
@@ -370,9 +412,9 @@ describe('back to the message box', () => {
 
 describe('keys the user changed', () => {
   it('a key of their own walks; a cleared one is off, F6 with it', async () => {
-    saved.keyboard = { 'app.focusNextPane': 'Alt+J', 'app.focusPreviousPane': null };
+    saved.keyboard = { vimNavigation: true, 'app.focusNextPane': 'Alt+J', 'app.focusPreviousPane': null };
     await act(async () => root.render(<><KeyboardDispatcher key="own" /><AppKeyboardShortcuts /><SessionKeyboardNavListener /></>));
-    await press('{Shift>}{F6}{/Shift}', '{Control>}]{/Control}');
+    await press('{Shift>}{F6}{/Shift}', next);
     expect(document.activeElement).toBe(document.body);
     await press('{Alt>}j{/Alt}');
     expect(at()).toBe('t1');

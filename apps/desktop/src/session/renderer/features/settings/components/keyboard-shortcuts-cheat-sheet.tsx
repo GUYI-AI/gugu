@@ -115,7 +115,7 @@ export const KeyboardShortcutsCheatSheet: React.FC<BaseModalProps> = ({ onClose 
         </button>
       </div>
       <div className="grid min-h-0 flex-1 items-start gap-6 overflow-y-auto p-4 sm:grid-cols-2">
-        <div className="flex flex-col gap-5">{column(LEFT)}</div>
+        <div className="flex flex-col gap-5">{column(keyboard?.vimNavigation ? LEFT : LEFT.slice(1))}</div>
         <div className="flex flex-col gap-5">{column(RIGHT)}{section(translate('keyboard.help.own'), own)}</div>
       </div>
       <div className="border-t border-foreground/10 px-4 py-2 text-tiny text-foreground-muted">{translate('keyboard.customizeHint')}</div>
