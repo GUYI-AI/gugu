@@ -27,6 +27,7 @@ it.each([false, true])('keeps the market controls above scrolling results (detai
     container.scrollTop = 400
     expect(rect('.mk-browse-page').top).toBe(content - 400)
     expect(rect('input').top).toBe(start)
+    expect(rect('.mk-shell-bar').top).toBe(rect('.mk-market-header').bottom)
     if (detail) {
       const filter = container.querySelector<HTMLButtonElement>('.mk-rail-button')!
       expect(rect('.mk-rail-button').top).toBe(filterStart)

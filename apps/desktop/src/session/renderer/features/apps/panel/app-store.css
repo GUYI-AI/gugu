@@ -611,17 +611,17 @@
   padding-block: 12px;
   background: var(--background);
 }
-.mk-shell > .mk-market-header { margin-bottom: 0; }
+.mk-shell > .mk-market-header {
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--border);
+}
 
 /* @@@market-shell — one skeleton for the five sections (market-rail.tsx). The rail beside the content, and above the
    content a bar whose places have fixed widths: a section without one leaves its place empty, so the search box, the
    list's tools and the Add button never move between sections or between Market and Installed. */
 .mk { min-height: 100%; }
 .mk-shell { display: flex; min-height: 100%; flex: 1; flex-direction: column; container: market-shell / inline-size; }
-.mk-shell-body {
-  margin-inline: calc(var(--spacing-2xl) * -1);
-  border-top: 1px solid var(--border);
-}
+.mk-shell-body { margin-inline: calc(var(--spacing-2xl) * -1); }
 /* The rail and the toolbar share the measured bottom edge of the tabs, including in a resized modal. */
 .mk-shell-columns {
   display: grid;
