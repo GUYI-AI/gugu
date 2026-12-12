@@ -1,3 +1,4 @@
+import { realFixturePath } from '../../../support/realFixturePath'
 import { testAttachmentUploads } from '../../../support/attachmentUploadHost'
 import { parseMarkdown } from '@gugu/session-shared/markdown/dialect'
 import { verifiedFileHandle } from '../../../support/verifiedFileHandle'
@@ -2782,7 +2783,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     writeFileSync(picture, bytes)
     await callTool('file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: picture }, h.deps)
     const sha = createHash('sha256').update(bytes).digest('hex')
-    expect(JSON.parse(readFileSync(join(fixtureRoot, 'file-origins', sha), 'utf8'))).toEqual({ path: picture })
+    expect(JSON.parse(readFileSync(join(fixtureRoot, 'file-origins', sha), 'utf8'))).toEqual({ path: realFixturePath(picture) })
   })
 
   // A topic has no folder of its own: its files are its source chat's. An agent only holds the topic's id, so a replacement

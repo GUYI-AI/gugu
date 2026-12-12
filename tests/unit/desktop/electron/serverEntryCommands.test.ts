@@ -1,3 +1,4 @@
+import { realFixturePath } from '../../../support/realFixturePath'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -115,7 +116,7 @@ it('prepares an installation before the service command and propagates a failed 
   const result = await invoke('service', 'install')
   expect(result.stderr).toBe('')
   expect(result.code).toBe(1)
-  expect(mocks.prepareInstallation).toHaveBeenCalledExactlyOnceWith(home, mocks.identity, { updateOwner: undefined })
+  expect(mocks.prepareInstallation).toHaveBeenCalledExactlyOnceWith(realFixturePath(home), mocks.identity, { updateOwner: undefined })
   expect(mocks.installService).toHaveBeenCalledTimes(1)
   expect(mocks.prepareInstallation.mock.invocationCallOrder[0]).toBeLessThan(mocks.installService.mock.invocationCallOrder[0])
 })
@@ -127,5 +128,5 @@ it('reports the prepared installation for the controller without launching a can
   const result = await invoke('prepare-install', '--update-owner', 'controller')
 
   expect(result).toEqual({ code: 0, stdout: `${JSON.stringify(installation)}\n`, stderr: '' })
-  expect(mocks.prepareInstallation).toHaveBeenCalledExactlyOnceWith(home, mocks.identity, { updateOwner: 'controller', migrateFrom: undefined })
+  expect(mocks.prepareInstallation).toHaveBeenCalledExactlyOnceWith(realFixturePath(home), mocks.identity, { updateOwner: 'controller', migrateFrom: undefined })
 })

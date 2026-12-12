@@ -1,6 +1,7 @@
 // #6387 owner 2026-09-24 选 B:扩展开发时写清它带哪些 MCP 程序和 skill,装上之后每条新会话都注入。
 // 这里判三件事:声明怎么变成咕咕要起的程序(#6615 起经扩展网关交给会话);skill 在能挂插件目录的家(claude)原生挂进去;
 // 挂不了的家从平台说明里拿到同一份目录 —— 两条路互斥,同一个 agent 不会看到两遍。
+import { realFixturePath } from '../../../support/realFixturePath'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -59,7 +60,7 @@ describe('extension MCP programs become the programs gugu runs (#6387, #6615)', 
 
     // F119: a tools module is named after its App.
     expect(programs.map(({ server, command, args, onGuguNode }) => ({ server, command, args, onGuguNode }))).toEqual([
-      { server: 'board', command: host.nodeExecutable, args: [host.toolsRuntime, join(rootDir, 'tools.js')], onGuguNode: true },
+      { server: 'board', command: host.nodeExecutable, args: [host.toolsRuntime, realFixturePath(rootDir, 'tools.js')], onGuguNode: true },
     ])
     expect(programs[0]!.env.ELECTRON_RUN_AS_NODE).toBe('1')
     expect(onProblem).toHaveBeenCalledWith('extension gone: program gone left out of the session: lib/gone.js is not a file of its bundle')
@@ -93,7 +94,7 @@ describe('extension MCP programs become the programs gugu runs (#6387, #6615)', 
     expect(programs.map(({ extensionId: appId, server, digest, cwd }) => ({ extensionId: appId, server, digest, cwd }))).toEqual(
       ['agent-notes', 'index', 'py'].map((server) => ({ extensionId: 'agent-notes', server, digest: 'd1', cwd: rootDir })),
     )
-    expect([node!.command, ...node!.args]).toEqual([host.nodeExecutable, join(rootDir, 'mcp', 'server.mjs'), escape])
+    expect([node!.command, ...node!.args]).toEqual([host.nodeExecutable, realFixturePath(rootDir, 'mcp', 'server.mjs'), escape])
     expect([bundled!.command, ...bundled!.args]).toEqual([join(rootDir, 'bin/index')])
     expect([onPath!.command, ...onPath!.args]).toEqual(['uvx', 'notes-mcp'])
     expect(node!.env).toEqual({

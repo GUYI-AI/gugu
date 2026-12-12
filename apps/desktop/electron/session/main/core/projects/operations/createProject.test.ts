@@ -5,6 +5,7 @@ import { GitRuntime } from '@gugu/session-core/git';
 import { ok, type Result } from '@gugu/session-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
+import { realFixturePath } from '../../../../../../../../tests/support/realFixturePath';
 import { createLocalProject, getLocalProjectPathStatus } from './create-local-project';
 import { recordProjectRegistration } from './project-registration-origin';
 
@@ -163,7 +164,7 @@ describe('createLocalProject', () => {
     const restored = expectOk(await createLocalProject({ path: projectPath, name: 'New name', exactPath: true }));
     expect(restored).toMatchObject({ id: 'original-project', name: 'Original', repositoryWorkspaceId: 'original-root' });
     expect(restored.rootFolderDetached).toBeUndefined();
-    expect(mocks.attachFolderMock).toHaveBeenCalledWith('original-project', projectPath);
+    expect(mocks.attachFolderMock).toHaveBeenCalledWith('original-project', realFixturePath(projectPath));
     expect(mocks.insertMock).not.toHaveBeenCalled();
   });
 
@@ -218,7 +219,7 @@ describe('createLocalProject', () => {
       })
     );
 
-    expect(mocks.ensureRepositoryMock).toHaveBeenCalledWith(projectPath, {
+    expect(mocks.ensureRepositoryMock).toHaveBeenCalledWith(realFixturePath(projectPath), {
       initIfMissing: true,
     });
     expect(mocks.openRepositoryMock).toHaveBeenCalledWith(projectPath);
@@ -257,7 +258,7 @@ describe('createLocalProject', () => {
     expect(fs.existsSync(path.join(projectPath, '.git'))).toBe(false);
     expect(fs.readFileSync(path.join(parent, '.git', 'config'), 'utf8')).toBe('preserve parent metadata');
     expect(mocks.acquireRuntimeMock).not.toHaveBeenCalled();
-    expect(mocks.valuesMock).toHaveBeenCalledWith(expect.objectContaining({ baseRef: null, path: projectPath }));
+    expect(mocks.valuesMock).toHaveBeenCalledWith(expect.objectContaining({ baseRef: null, path: realFixturePath(projectPath) }));
   });
 
   // #7341 一个文件夹只属于一个项目:已经挂在项目 A 下的文件夹,「使用现有文件夹」/ agent 指过来 ⇒ 就是 A,❌ 再插一个项目。
@@ -268,7 +269,7 @@ describe('createLocalProject', () => {
     try {
       const result = await createLocalProject({ name: 'wt', path: dir, exactPath: true });
       expect(expectOk(result)).toBe(owner);
-      expect(mocks.attachedOwnerMock).toHaveBeenCalledWith(dir);
+      expect(mocks.attachedOwnerMock).toHaveBeenCalledWith(realFixturePath(dir));
       expect(mocks.insertMock).not.toHaveBeenCalled();
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -284,7 +285,7 @@ describe('createLocalProject', () => {
 
     expectOk(await createLocalProject({ name: 'P', path: `${projectPath}${path.sep}`, allowNonGit: true, exactPath: true }));
 
-    expect(mocks.valuesMock).toHaveBeenCalledWith(expect.objectContaining({ path: projectPath }));
+    expect(mocks.valuesMock).toHaveBeenCalledWith(expect.objectContaining({ path: realFixturePath(projectPath) }));
   });
 
   it('still rejects a missing selected folder when directory creation was not requested', async () => {
@@ -364,7 +365,7 @@ describe('createLocalProject', () => {
       },
     });
 
-    expect(mocks.ensureRepositoryMock).toHaveBeenCalledWith(projectPath, {
+    expect(mocks.ensureRepositoryMock).toHaveBeenCalledWith(realFixturePath(projectPath), {
       initIfMissing: false,
     });
   });
