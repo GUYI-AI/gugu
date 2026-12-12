@@ -1,9 +1,9 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
-import { sessionWindowVisibility, windowPauser } from './session-window-pause';
+import { sessionWindowVisibility, windowPauser, WindowPauser } from './session-window-pause';
 
 function fixture() {
-  const connection = Object.assign(new EventEmitter(), { send: vi.fn(async (..._args: unknown[]) => undefined) });
+  const connection = Object.assign(new EventEmitter(), { send: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => undefined) });
   const warn = vi.fn();
   const paused = vi.fn();
   const pauser = windowPauser(connection, { warn });
@@ -28,7 +28,7 @@ describe('window holds use the owner target identity', () => {
 
   it('resumes and detaches unrelated valid page targets', async () => {
     const f = fixture();
-    f.attach('other');
+    f.attach();
     await vi.waitFor(() => expect(f.connection.send).toHaveBeenCalledWith(
       'Target.detachFromTarget', { sessionId: 'held' }, undefined, expect.objectContaining({ timeoutMs: 2_000 }),
     ));
@@ -40,12 +40,15 @@ describe('window holds use the owner target identity', () => {
     vi.useFakeTimers();
     try {
       const f = fixture();
-      f.connection.send.mockImplementation(() => new Promise(() => {}));
+      f.connection.send.mockImplementation((method) => {
+        if (method === 'Target.getTargetInfo') return Promise.reject(new Error('No target with given id found'));
+        return new Promise(() => {});
+      });
       f.attach('owner');
-      const keep = f.pauser.keep('popup', true).catch(error => error);
+      const keep = f.pauser.keep('popup', true);
       const duplicate = f.pauser.close('popup');
       await vi.advanceTimersByTimeAsync(2_000);
-      await expect(keep).resolves.toMatchObject({ message: expect.stringContaining('two seconds') });
+      await expect(keep).resolves.toBe('timed-out');
       await duplicate;
       await f.pauser.keep('popup', true);
       const methods = f.connection.send.mock.calls.map(call => call[0]);
@@ -63,6 +66,38 @@ describe('window holds use the owner target identity', () => {
       await f.pauser.close('popup');
       await vi.advanceTimersByTimeAsync(2_000);
       expect(f.connection.send).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('coalesces concurrent registration and retries a rejected enable', async () => {
+    const f = fixture();
+    f.connection.send.mockClear();
+    const pauser = new WindowPauser(f.connection, { warn: vi.fn() });
+    f.connection.send.mockRejectedValueOnce(new Error('temporary attach failure'));
+    const owner = { targetId: 'one', windowPaused: vi.fn() };
+    const another = { targetId: 'two', windowPaused: vi.fn() };
+    await Promise.allSettled([pauser.register(owner), pauser.register(another)]);
+    expect(f.connection.send).toHaveBeenCalledTimes(1);
+    await expect(pauser.register(another)).resolves.toBeUndefined();
+    expect(f.connection.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('queries, retries and confirms shutdown of a denied target whose close did not answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture();
+      f.attach('owner');
+      const closeReply = new Promise<never>(() => {});
+      f.connection.send.mockImplementationOnce(() => closeReply)
+        .mockResolvedValueOnce({ targetInfo: { targetId: 'popup' } })
+        .mockResolvedValueOnce({ success: true })
+        .mockRejectedValueOnce(new Error('No target with given id found'));
+      const closing = f.pauser.close('popup').catch(error => error);
+      await vi.advanceTimersByTimeAsync(2_100);
+      await expect(closing).resolves.toBeUndefined();
+      expect(f.connection.send.mock.calls.slice(1).map(call => call[0])).toEqual([
+        'Target.closeTarget', 'Target.getTargetInfo', 'Target.closeTarget', 'Target.getTargetInfo',
+      ]);
     } finally { vi.useRealTimers(); }
   });
 

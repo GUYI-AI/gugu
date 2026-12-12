@@ -5,13 +5,13 @@ import { showStandaloneBrowserContextMenu } from './standalone-context-menu';
 
 const mocks = vi.hoisted(() => ({
   writeText: vi.fn<(text: string) => Promise<void>>(), show: vi.fn<(items: ContentMenuEntry[], position: unknown, close: () => void) => void>(),
-  emit: vi.fn(), external: vi.fn(), window: { isDestroyed: () => false, webContents: {} },
+  readText: vi.fn<() => Promise<string>>(), emit: vi.fn(), external: vi.fn(), window: { isDestroyed: () => false, webContents: {} },
 }));
 
 vi.mock('electron', () => ({
   BrowserWindow: { fromWebContents: () => mocks.window },
   webContents: { fromId: () => mocks.window.webContents },
-  clipboard: { writeText: mocks.writeText }, shell: { openExternal: mocks.external },
+  clipboard: { writeText: mocks.writeText, readText: mocks.readText }, shell: { openExternal: mocks.external },
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), error: vi.fn() } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: mocks.emit } }));
@@ -23,6 +23,7 @@ vi.mock('@main/core/host-copy', () => ({ sessionHostCopy: () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.writeText.mockResolvedValue(undefined);
+  mocks.readText.mockResolvedValue('XYZ');
 });
 
 const address = 'https://outer.test/';
@@ -108,6 +109,13 @@ describe('standalone editing uses the hit document and an atomic clipboard-first
     expect(mocks.writeText.mock.invocationCallOrder[0]).toBeLessThan(f.edit.mock.invocationCallOrder[0]!);
   });
 
+  it.each(['a'.repeat(73_000), 'a' + '🙂'.repeat(34_000)])('copies a complete selection (%#)', async selection => {
+    const f = frameFixture(selection, false);
+    expect(await f.open()).toBe(true);
+    await action(mocks.show.mock.calls[0]![0], 'copy')?.();
+    expect(mocks.writeText).toHaveBeenCalledExactlyOnceWith(selection);
+  });
+
   it('does not edit when writing the clipboard fails', async () => {
     const f = frameFixture('text must survive', false);
     mocks.writeText.mockRejectedValueOnce(new Error('clipboard denied'));
@@ -126,5 +134,96 @@ describe('standalone editing uses the hit document and an atomic clipboard-first
     expect(f.root).not.toHaveBeenCalledWith('Runtime.callFunctionOn', expect.anything());
     mocks.show.mock.calls[0]![2]();
     await vi.waitFor(() => expect(f.close).toHaveBeenCalledOnce());
+  });
+});
+
+
+type RemoteParams = { functionDeclaration?: string; objectId?: string; arguments?: { value: unknown }[] };
+function liveTarget(input: { type: string; readOnly?: boolean; link?: string }) {
+  const boundedSelection = !['email', 'number'].includes(input.type);
+  const field = {
+    nodeType: 1, localName: 'input', type: input.type, value: 'original', disabled: false,
+    selectionStart: boundedSelection ? 0 : null, selectionEnd: boundedSelection ? 8 : null, selectionDirection: 'none',
+    readOnly: input.readOnly === true, isConnected: true, focus: vi.fn(),
+    closest: (selector: string): unknown => {
+      if (input.link) return selector.startsWith('a[') ? { href: input.link } : null;
+      return selector.startsWith('input') ? field : null;
+    },
+    setSelectionRange: vi.fn(),
+  };
+  const exec = vi.fn((command: string, _ui: boolean, value?: string) => {
+    if (command === 'insertText') field.value = value!;
+    return true;
+  });
+  const doc = { getSelection: () => null, queryCommandEnabled: () => true, execCommand: exec, activeElement: field };
+  const node = Object.assign(field, { ownerDocument: doc });
+  let snapshot: unknown;
+  const hostCommand = async (method: string, params: RemoteParams) => {
+    switch (method) {
+      case 'Page.getFrameTree': return frameReply('inner');
+      case 'Page.getLayoutMetrics': return viewportReply(200);
+      case 'DOM.getNodeForLocation': return { backendNodeId: 37, frameId: 'inner' };
+      case 'Page.createIsolatedWorld': return { executionContextId: 9 };
+      case 'DOM.resolveNode': return { object: { objectId: 'node' } };
+      case 'Runtime.callFunctionOn': {
+        const run = new Function(`return (${params.functionDeclaration})`)();
+        if (params.objectId === 'node') {
+          snapshot = run.call(node);
+          return { result: { objectId: 'snapshot' } };
+        }
+        return { result: { value: run.apply(snapshot, params.arguments?.map(arg => arg.value)) } };
+      }
+      default: return {};
+    }
+  };
+  const control = vi.fn();
+  const open = () => showStandaloneBrowserContextMenu(1, point, { hostCommand },
+    { state: () => ({ url: address }), control }, 'test-browser', () => true);
+  return { field, exec, control, open };
+}
+
+describe('real isolated-world snapshot through the context menu bridge', () => {
+  it('copies and navigates to the complete 9,033-unit link', async () => {
+    const link = 'https://example.test/?q=' + 'a'.repeat(9_000) + '&tail=123';
+    expect(link).toHaveLength(9_033);
+    const f = liveTarget({ type: 'link', link });
+    expect(await f.open()).toBe(true);
+    const items = mocks.show.mock.calls[0]![0];
+    await action(items, 'copy-link')?.();
+    await action(items, 'open-link')?.();
+    expect(mocks.writeText).toHaveBeenCalledExactlyOnceWith(link);
+    expect(mocks.emit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ sourceBrowserId: 'test-browser', url: link }));
+  });
+
+  it.each(['email', 'number'])('pastes in a focused %s input without selection offsets', async type => {
+    const f = liveTarget({ type });
+    expect(await f.open()).toBe(true);
+    await action(mocks.show.mock.calls[0]![0], 'paste')?.();
+    expect(f.field.value).toBe('XYZ');
+    expect(f.field.setSelectionRange).not.toHaveBeenCalled();
+  });
+
+  it('does not offer paste for read-only inputs and does not expose passwords', async () => {
+    const locked = liveTarget({ type: 'email', readOnly: true });
+    expect(await locked.open()).toBe(true);
+    expect(mocks.show.mock.calls[0]![0]).toMatchObject([{ id: 'reload' }]);
+    const password = liveTarget({ type: 'password' });
+    expect(await password.open()).toBe(true);
+    expect(mocks.show.mock.calls[1]![0]).toContainEqual(expect.objectContaining({ id: 'copy', enabled: false }));
+    expect(mocks.show.mock.calls[1]![0]).toContainEqual(expect.objectContaining({ id: 'cut', enabled: false }));
+  });
+
+  it('won’t replace later input after awaiting the clipboard', async () => {
+    const f = liveTarget({ type: 'text' });
+    let finish!: (text: string) => void;
+    mocks.readText.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    expect(await f.open()).toBe(true);
+    const paste = action(mocks.show.mock.calls[0]![0], 'paste')?.();
+    await vi.waitFor(() => expect(mocks.readText).toHaveBeenCalledOnce());
+    f.field.value = 'new text';
+    finish('XYZ');
+    await paste;
+    expect(f.field.value).toBe('new text');
+    expect(f.exec).not.toHaveBeenCalled();
   });
 });

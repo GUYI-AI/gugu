@@ -22,6 +22,7 @@ export function copyTextThenNotify(text: string, onCopied?: () => void): void {
 }
 
 export function browserContextMenuItems(context: BrowserMenuContext, actions: {
+  copySelection?(): void | Promise<void>;
   open(url: string): void | Promise<void>;
   openTab(url: string): void | Promise<void>;
   openSystem(url: string): void | Promise<void>;
@@ -45,7 +46,7 @@ export function browserContextMenuItems(context: BrowserMenuContext, actions: {
       { id: 'open-tab', label: 'Open Image in New Tab', click: () => actions.openTab(target.url) },
     ] : [];
   return [
-    ...(selected ? [{ id: 'copy', label: 'Copy', click: () => copyTextThenNotify(selected) }] : []),
+    ...(selected ? [{ id: 'copy', label: 'Copy', click: actions.copySelection ?? (() => copyTextThenNotify(selected)) }] : []),
     ...(selected && targetItems.length ? [{ type: 'separator' as const }] : []),
     ...targetItems,
     ...(selected || targetItems.length ? [{ type: 'separator' as const }] : []),

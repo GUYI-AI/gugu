@@ -17,7 +17,7 @@ import { CHROME_ERROR_PAGE_URL, READ_CHROME_ERROR_SCRIPT, sessionAppPageLoadFail
 import { READ_FAVICONS_SCRIPT } from './session-page-favicons';
 import { standaloneBrowserLaunchFlags, type StandaloneBrowserLaunchPolicy } from './standalone-browser-launch-policy';
 import { PageWindows } from './standalone-browser-window-targets';
-import { windowPauser } from './session-window-pause';
+import { windowPauser, type WindowClaim } from './session-window-pause';
 import type { MenuFrame } from './standalone-context-menu-hit';
 
 /**
@@ -59,7 +59,7 @@ export interface SessionAppPageContents {
    * for it). The tab opened for it names the target by that id (`pageFor`), or is closed.
    */
   reportNewWindows?(): Promise<void>;
-  keepWindow?(popup: string, login: boolean): Promise<void>;
+  keepWindow?(popup: string, login: boolean): Promise<WindowClaim>;
   /** Close an announced target the host did not adopt. */
   closeWindow?(popup: string): Promise<void>;
   /** This page is a window another page opened, shown in a tab: it was adopted, not loaded by Gugu. */
@@ -546,7 +546,7 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
     if (this.standalone) await this.windows.enable();
   }
 
-  keepWindow(popup: string, login: boolean): Promise<void> { return this.windows.keep(popup, login); }
+  keepWindow(popup: string, login: boolean): Promise<WindowClaim> { return this.windows.keep(popup, login); }
 
   closeWindow(popup: string): Promise<void> { return this.windows.close(popup); }
 

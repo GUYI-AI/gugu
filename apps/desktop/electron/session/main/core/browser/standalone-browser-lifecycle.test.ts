@@ -280,7 +280,7 @@ function pausedWindow(openerId: string, popup: string, url: string, canAccessOpe
 
 function pageFeatureHost() {
   return {
-    openInNewTab: vi.fn(), closeTab: vi.fn(), report: vi.fn(), loadFailed: vi.fn(),
+    openInNewTab: vi.fn(), openLoginWindow: vi.fn(), closeTab: vi.fn(), report: vi.fn(), loadFailed: vi.fn(),
     faviconsUpdated: vi.fn(), chooseFiles: vi.fn(async () => null),
   } satisfies FeatureHost;
 }
@@ -294,7 +294,7 @@ describe('standalone Chrome pipe joined to the desktop policy', () => {
     await wireStandalonePageFeatures(opener, host);
     const oauth = 'https://github.com/login/oauth/authorize';
     chrome.deliver(windowRequest(opener.targetId, oauth, POPUP), pausedWindow(opener.targetId, 'login', 'about:blank'));
-    await vi.waitFor(() => expect(host.openInNewTab).toHaveBeenCalledExactlyOnceWith(oauth, 'login'));
+    await vi.waitFor(() => expect(host.openLoginWindow).toHaveBeenCalledExactlyOnceWith(oauth, 'login'));
     const page = await f.browser.pageFor('claimed', oauth, AbortSignal.timeout(1_000), 'login') as PageTarget;
     expect(page.targetId).toBe('login');
     expect(page.adoptedWindow).toBe(true);
@@ -343,6 +343,62 @@ describe('standalone Chrome pipe joined to the desktop policy', () => {
     await turn();
     expect(host.openInNewTab).not.toHaveBeenCalled();
     expect(host.report).toHaveBeenCalledTimes(failed ? 1 : 0);
+  });
+
+  it.each([false, true])('matches a popup pair 1.1 seconds apart in either direction (%s) and denies an unmatched target', async targetFirst => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture(() => false);
+      const page = await f.open('opener') as PageTarget;
+      const chrome = f.chromes[0]!;
+      const host = pageFeatureHost();
+      await wireStandalonePageFeatures(page, host);
+      const url = 'https://fixture.test/late';
+      const request = windowRequest(page.targetId, url, TAB);
+      const paused = pausedWindow(page.targetId, 'late', 'about:blank');
+      chrome.deliver(targetFirst ? paused : request);
+      await vi.advanceTimersByTimeAsync(1_100);
+      chrome.deliver(targetFirst ? request : paused);
+      await turn();
+      expect(host.openInNewTab).toHaveBeenCalledExactlyOnceWith(url, 'late');
+      chrome.deliver(pausedWindow(page.targetId, 'unmatched', 'about:blank'));
+      await vi.advanceTimersByTimeAsync(2_100);
+      expect(chrome.commands.some(command => command.method === 'Target.closeTarget' && command.params.targetId === 'unmatched')).toBe(true);
+      expect(chrome.commands.some(command => command.method === 'Runtime.runIfWaitingForDebugger' && command.sessionId === 'held-unmatched')).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('does not swap two concurrent blank targets between independent openers', async () => {
+    const f = fixture(() => false);
+    const a = await f.open('first') as PageTarget;
+    const b = await f.open('second') as PageTarget;
+    const chrome = f.chromes[0]!;
+    const hostA = pageFeatureHost();
+    const hostB = pageFeatureHost();
+    await wireStandalonePageFeatures(a, hostA);
+    await wireStandalonePageFeatures(b, hostB);
+    chrome.deliver(
+      windowRequest(a.targetId, 'https://first.test/', TAB),
+      pausedWindow(b.targetId, 'for-second', 'about:blank'),
+      pausedWindow(a.targetId, 'for-first', 'about:blank'),
+      windowRequest(b.targetId, 'https://second.test/', TAB),
+    );
+    await vi.waitFor(() => expect(hostA.openInNewTab).toHaveBeenCalledExactlyOnceWith('https://first.test/', 'for-first'));
+    await vi.waitFor(() => expect(hostB.openInNewTab).toHaveBeenCalledExactlyOnceWith('https://second.test/', 'for-second'));
+  });
+
+  it.each(['Runtime.runIfWaitingForDebugger', 'Target.detachFromTarget'])('does not offer a target that died during %s', async method => {
+    const f = fixture(command => command.method === method);
+    const page = await f.open('opener') as PageTarget;
+    const chrome = f.chromes[0]!;
+    const host = pageFeatureHost();
+    await wireStandalonePageFeatures(page, host);
+    const url = 'https://fixture.test/dead';
+    chrome.deliver(windowRequest(page.targetId, url, TAB), pausedWindow(page.targetId, 'dead', 'about:blank'));
+    await vi.waitFor(() => expect(chrome.commands.some(command => command.method === method)).toBe(true));
+    chrome.deliver({ method: 'Target.targetDestroyed', params: { targetId: 'dead' } });
+    await turn();
+    expect(host.openInNewTab).not.toHaveBeenCalled();
   });
 
   it('keeps a deferred alert after Chrome acknowledges the host answer and does not answer again when shown', async () => {

@@ -7,7 +7,7 @@
  * That is a browser-wide switch, so it is as narrow as it can be made: only page targets are attached (service workers, shared
  * workers and cross-process iframes never are), and a page that no tab of Gugu's opened a window for (Gugu's own tabs, a page
  * nobody listens to) is let go the moment it is held, with no judgment. A window held for a tab gets Gugu's decision, and
- * whatever goes wrong, or when no decision comes in time, it is let go as Chrome made it and the reason is logged.
+ * an unattended window is closed at the decision deadline, not allowed to load without a Gugu host.
  */
 
 type CdpEvent = { method?: string; params?: Record<string, unknown>; sessionId?: string };
@@ -31,15 +31,17 @@ export interface WindowOwner {
   windowGone?(popup: string): void;
 }
 
-/** How long a held window waits for Gugu's decision before it is let go as Chrome made it. */
+/** How long a held window waits for Gugu's decision before it must be closed. */
 export const WINDOW_DECISION_MS = 2_000;
 
 /** The target or session is already gone: not worth a log line, the window closed itself. */
-const GONE = /No target with given id|Session with given id not found|Target closed|Cannot find context|session closed/i;
-
 const DEADLINE = new Error('Browser window decision did not settle within two seconds');
 
-type Hold = { session: string; timer: ReturnType<typeof setTimeout>; done: AbortController; decided: boolean };
+export type WindowClaim = 'kept' | 'gone' | 'timed-out';
+type Hold = { session: string; timer?: ReturnType<typeof setTimeout>; deadline: number; done: AbortController; decided: boolean };
+const CLOSED = /^(No target with given id found|Target closed)\.?$/i;
+const isTargetClosed = (error: unknown) => error instanceof Error && CLOSED.test(error.message);
+
 
 export class WindowPauser {
   private readonly owners = new Map<string, WindowOwner>();
@@ -54,12 +56,20 @@ export class WindowPauser {
   /** From now on the windows this page opens are held for it. */
   register(owner: WindowOwner): Promise<void> {
     this.owners.set(owner.targetId, owner);
-    return this.enabling ??= this.connection.send('Target.setAutoAttach', {
-      autoAttach: true,
-      waitForDebuggerOnStart: true,
-      flatten: true,
+    this.enabling ??= this.enable();
+    const enabling = this.enabling;
+    return enabling.catch(error => {
+      if (this.enabling === enabling) this.enabling = undefined;
+      if (!this.enabling) this.unregister(owner);
+      throw error;
+    });
+  }
+
+  private async enable(): Promise<void> {
+    await this.connection.send('Target.setAutoAttach', {
+      autoAttach: true, waitForDebuggerOnStart: true, flatten: true,
       filter: [{ type: 'page', exclude: false }, { exclude: true }],
-    }).then(() => undefined);
+    });
   }
 
   unregister(owner: WindowOwner): void {
@@ -68,23 +78,73 @@ export class WindowPauser {
 
   takeLoginPopup(popup: string): boolean { return this.loginPopups.delete(popup); }
 
-  /** Resolve once, whether the deciding consumer or Chrome reaches the target first. */
-  async keep(popup: string, login: boolean): Promise<void> {
+  /** Claim the live target, not merely a previously sent command. */
+  async keep(popup: string, login: boolean): Promise<WindowClaim> {
     const hold = this.holds.get(popup);
-    if (!hold || hold.decided) return;
+    if (!hold || hold.decided) return 'gone';
     hold.decided = true;
+    try {
+      await this.resume(hold.session, hold.done.signal);
+      if (this.holds.get(popup) !== hold) return 'gone';
+    } catch (error) {
+      if (this.holds.get(popup) !== hold) return 'gone';
+      if (isTargetClosed(error)) { this.release(popup); return 'gone'; }
+      await this.recoverClose(popup, hold);
+      if (error === DEADLINE) return 'timed-out';
+      throw error;
+    }
     if (login) this.loginPopups.add(popup);
-    try { await this.resume(hold.session, hold.done.signal); }
-    finally { this.release(popup, false); }
+    this.release(popup, false);
+    return 'kept';
   }
 
   async close(popup: string): Promise<void> {
     const hold = this.holds.get(popup);
-    if (!hold || hold.decided) return; // The target closed itself after it was handed out.
+    if (!hold || hold.decided) return;
     hold.decided = true;
-    try { await this.untilSettled(this.send('Target.closeTarget', { targetId: popup }, undefined, hold.done.signal), hold.done.signal); }
-    catch (error) { if (!(error instanceof Error && /^No target with given id found\.?$|^Target closed\.?$/i.test(error.message))) throw error; }
-    finally { this.release(popup); }
+    try {
+      await this.untilSettled(this.send('Target.closeTarget', { targetId: popup }, undefined, hold.done.signal), hold.done.signal);
+      this.release(popup);
+    } catch (error) {
+      if (isTargetClosed(error)) { this.release(popup); return; }
+      if (error === DEADLINE) { await this.recoverClose(popup, hold); return; }
+      this.rememberCloseFailure(popup, hold, error);
+      throw error;
+    }
+  }
+
+  private async targetPresent(id: string, signal: AbortSignal): Promise<boolean> {
+    try { await this.boundedTargetCommand('Target.getTargetInfo', id, signal); return true; }
+    catch (error) { if (isTargetClosed(error)) return false; throw error; }
+  }
+
+  private boundedTargetCommand(method: string, id: string, signal: AbortSignal): Promise<unknown> {
+    return this.untilSettled(this.send(method, { targetId: id }, undefined, signal), signal);
+  }
+
+  private async recoverClose(id: string, hold: Hold): Promise<void> {
+    if (this.holds.get(id) !== hold) return;
+    const cleanup = new AbortController();
+    const timer = setTimeout(() => cleanup.abort(DEADLINE), 750);
+    timer.unref?.();
+    try {
+      if (await this.targetPresent(id, cleanup.signal)) {
+        try { await this.boundedTargetCommand('Target.closeTarget', id, cleanup.signal); }
+        catch (error) { if (!isTargetClosed(error)) throw error; }
+        if (await this.targetPresent(id, cleanup.signal)) throw new Error('Denied browser window is still present after retry');
+      }
+      this.release(id);
+    } catch (error) {
+      if (!this.holds.has(id)) return;
+      this.rememberCloseFailure(id, hold, error);
+      throw error;
+    } finally { clearTimeout(timer); }
+  }
+
+  private rememberCloseFailure(id: string, hold: Hold, error: unknown): void {
+    clearTimeout(hold.timer);
+    this.log.warn('Could not confirm a denied browser window closed', { targetId: id, error: String(error) });
+    // Keep this decided hold until Chrome reports destruction; never let it be claimed later.
   }
 
   private send(method: string, params: Record<string, unknown>, session: string | undefined, signal: AbortSignal): Promise<unknown> {
@@ -93,27 +153,17 @@ export class WindowPauser {
 
   private untilSettled(command: Promise<unknown>, signal: AbortSignal): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      const settle = () => signal.reason === DEADLINE ? reject(DEADLINE) : resolve(undefined);
+      const settle = () => (signal.reason === DEADLINE || signal.reason?.name === 'TimeoutError') ? reject(DEADLINE) : resolve(undefined);
       signal.addEventListener('abort', settle, { once: true });
       if (signal.aborted) settle();
       void command.then(resolve, reject).finally(() => signal.removeEventListener('abort', settle));
     });
   }
 
-  /** Lets a held page start, then drops the session that held it. */
-  async resume(session: string, signal = AbortSignal.timeout(WINDOW_DECISION_MS)): Promise<void> {
-    try {
-      await this.untilSettled(this.send('Runtime.runIfWaitingForDebugger', {}, session, signal), signal);
-    } catch (error) {
-      if (error === DEADLINE || signal.reason === DEADLINE) {
-        // Ask Chrome to drop the debugger hold even when it did not acknowledge the resume.
-        void this.send('Target.detachFromTarget', { sessionId: session }, undefined, AbortSignal.timeout(250)).catch(() => {});
-      }
-      if (!(error instanceof Error && GONE.test(error.message))) throw error;
-      return;
-    }
-    if (signal.aborted) return;
-    await this.untilSettled(this.send('Target.detachFromTarget', { sessionId: session }, undefined, signal), signal);
+  /** Lets the claimed page start, then drops the session that held it. */
+  private async resume(session: string, signal = AbortSignal.timeout(WINDOW_DECISION_MS)): Promise<void> {
+    await this.untilSettled(this.send('Runtime.runIfWaitingForDebugger', {}, session, signal), signal);
+    if (!signal.aborted) await this.untilSettled(this.send('Target.detachFromTarget', { sessionId: session }, undefined, signal), signal);
   }
 
   private release(id: string, targetGone = true, reason?: Error): void {
@@ -126,16 +176,30 @@ export class WindowPauser {
     for (const owner of this.owners.values()) owner.windowGone?.(id);
   }
 
-  private hold(id: string, session: string): Hold {
-    const done = new AbortController();
-    const timer = setTimeout(() => {
-      if (!hold.decided) void this.keep(id, false).catch(error => this.report(error));
-      this.release(id, false, DEADLINE);
-    }, WINDOW_DECISION_MS);
-    timer.unref?.();
-    const hold = { session, timer, done, decided: false };
-    this.holds.set(id, hold);
-    return hold;
+  private hold(id: string, session: string): void {
+    this.holds.set(id, { session, deadline: Date.now() + WINDOW_DECISION_MS, done: new AbortController(), decided: false });
+    this.limit(id, WINDOW_DECISION_MS);
+  }
+
+  limit(id: string, remaining: number): void {
+    const hold = this.holds.get(id);
+    if (!hold || hold.decided) return;
+    clearTimeout(hold.timer);
+    const now = Date.now();
+    hold.deadline = Math.min(hold.deadline, now + remaining);
+    hold.timer = setTimeout(() => this.expire(id, hold), Math.max(0, hold.deadline - now));
+    hold.timer.unref?.();
+  }
+
+  private expire(id: string, hold: Hold): void {
+    hold.done.abort(DEADLINE);
+    if (hold.decided) {
+      this.log.warn('A browser window command reached its deadline', { targetId: id });
+      return;
+    }
+    hold.decided = true;
+    this.log.warn('An unclaimed browser window reached its deadline and will be closed', { targetId: id });
+    void this.recoverClose(id, hold).catch(error => this.report(error));
   }
 
   private readonly onEvent = (message: CdpEvent) => {
@@ -148,9 +212,14 @@ export class WindowPauser {
     const session = message.params.sessionId;
     if (typeof session !== 'string') return;
     const owner = info?.type === 'page' && typeof info.openerId === 'string' ? this.owners.get(info.openerId) : undefined;
-    if (!owner || !info?.targetId) { void this.resume(session).catch(error => this.report(error)); return; }
+    if (!info?.targetId || !info.openerId) { void this.resume(session).catch(error => this.report(error)); return; }
     const id = info.targetId;
+    if (this.holds.has(id)) return;
     this.hold(id, session);
+    if (!owner) {
+      void this.close(id).catch(error => this.report(error));
+      return;
+    }
     owner.windowPaused(id, session, { url: info.url || 'about:blank', opener: info.canAccessOpener !== false });
   };
 

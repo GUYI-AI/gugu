@@ -23,9 +23,14 @@ type CapturedContext = BrowserMenuContext & {
 function snapshotContext(hit: Element | null) {
   if (!hit) return null;
   const doc = hit.ownerDocument;
-  const field = hit?.closest('input,textarea') as HTMLInputElement | HTMLTextAreaElement | null;
-  const password = field?.localName === 'input' && (field as HTMLInputElement).type === 'password';
-  const textField = field && (typeof field.selectionStart === 'number' || password) ? field : null;
+  function textInput(element: Element) {
+    const field = element.closest('input,textarea') as HTMLInputElement | HTMLTextAreaElement | null;
+    if (!field) return null;
+    return typeof field.selectionStart === 'number' || ['email', 'number', 'password'].includes(field.type) ? field : null;
+  }
+
+  const textField = textInput(hit);
+  const password = textField?.type === 'password';
   let editable = hit as HTMLElement | null;
   while (editable?.parentElement?.isContentEditable) editable = editable.parentElement;
   const editor = textField && !textField.disabled && !textField.readOnly ? textField
@@ -37,7 +42,23 @@ function snapshotContext(hit: Element | null) {
   const range = !textField && editor && selection?.rangeCount
     && editor.contains(selection.getRangeAt(0).commonAncestorContainer) ? selection.getRangeAt(0).cloneRange() : null;
   const originalSelection = takeSelection();
-  const selectionText = originalSelection.slice(0, 64 * 1024);
+  const originalEditorValue = textField?.value ?? editor?.innerHTML;
+  const selectionText = originalSelection ? 'selected' : '';
+
+  function selectionUnchanged(): boolean {
+    if (textField) {
+      if (textField.disabled || textField.readOnly || textField.value !== originalEditorValue) return false;
+      if (typeof start !== 'number' || typeof end !== 'number') return doc.activeElement === textField;
+      return textField.selectionStart === start && textField.selectionEnd === end && textField.selectionDirection === direction;
+    }
+    if (!editor?.isContentEditable || editor.innerHTML !== originalEditorValue) return false;
+    const current = doc.getSelection();
+    if (!range) return !current?.rangeCount;
+    if (!current?.rangeCount) return false;
+    const now = current.getRangeAt(0);
+    return now.startContainer === range.startContainer && now.startOffset === range.startOffset
+      && now.endContainer === range.endContainer && now.endOffset === range.endOffset;
+  }
   function takeSelection(): string {
     if (password) return '';
     if (textField) return typeof start === 'number' && typeof end === 'number' ? textField.value.slice(start, end) : '';
@@ -46,8 +67,8 @@ function snapshotContext(hit: Element | null) {
   const link = hit?.closest('a[href],area[href]') as HTMLAnchorElement | null;
   const image = hit?.closest('img') as HTMLImageElement | null;
   const info: CapturedContext = {
-    selectionText, linkURL: (link?.href ?? '').slice(0, 8192),
-    srcURL: (image?.currentSrc || image?.src || '').slice(0, 8192), mediaType: image ? 'image' : '',
+    selectionText, linkURL: link?.href ?? '',
+    srcURL: image?.currentSrc || image?.src || '', mediaType: image ? 'image' : '',
     editable: !!editor,
     enabled: { undo: doc.queryCommandEnabled('undo'), redo: doc.queryCommandEnabled('redo'),
       cut: !!selectionText, copy: !!selectionText, paste: !!editor, selectAll: !!editor },
@@ -57,7 +78,7 @@ function snapshotContext(hit: Element | null) {
     selectedText: () => originalSelection,
     edit(action: 'undo' | 'redo' | 'delete' | 'selectAll' | 'insertText', text?: string) {
       if (!editor?.isConnected || editor.ownerDocument !== doc) return false;
-      if (action === 'delete' && takeSelection() !== originalSelection) return false;
+      if ((action === 'delete' || action === 'insertText') && !selectionUnchanged()) return false;
       editor.focus({ preventScroll: true });
       if (textField && typeof start === 'number' && typeof end === 'number') {
         textField.setSelectionRange(start, end, direction ?? undefined);
@@ -118,20 +139,25 @@ export async function showStandaloneBrowserContextMenu(
     const info = await call<CapturedContext>('function () { return this.info; }');
     if (!info || !stillCurrent()) return false;
     if (!await hit.stillCurrent() || !stillCurrent()) return false;
+    const selectedText = () => call<string>('function () { return this.selectedText(); }');
+    const copyFullSelection = () => onCurrentPage(async () => {
+      const text = await selectedText();
+      if (text && stillCurrent()) await clipboard.writeText(text);
+    });
     const edits: TextEditAction[] = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'];
     const run = (action: TextEditAction) => onCurrentPage(async () => {
       const edit = (command: string, text?: string) => call<boolean>(
         'function (command, text) { return this.edit(command, text); }', [command, text ?? null]);
       if (action === 'copy') {
-        if (info.selectionText) await clipboard.writeText(info.selectionText);
+        await copyFullSelection();
       } else if (action === 'cut') {
-        const text = await call<string>('function () { return this.selectedText(); }');
+        const text = await selectedText();
         if (!text || !stillCurrent()) return;
         await clipboard.writeText(text);
         await onCurrentPage(() => edit('delete'));
       } else if (action === 'paste') {
         const text = await clipboard.readText();
-        if (text && stillCurrent()) await edit('insertText', text);
+        if (text) await onCurrentPage(() => edit('insertText', text));
       } else {
         await edit(action);
       }
@@ -140,6 +166,7 @@ export async function showStandaloneBrowserContextMenu(
     const items = info.editable
       ? textContextMenuItems({ selectionText: info.selectionText, enabled: info.enabled, actions })
       : browserContextMenuItems(info, {
+        copySelection: copyFullSelection,
         open: (url) => onCurrentPage(() => screen.control({ action: 'navigate', url })),
         openTab: (url) => onCurrentPage(() => events.emit(browserOpenInNewTabChannel, { sourceBrowserId: browserId, url })),
         openSystem: (url) => onCurrentPage(() => openBrowserLinkInSystem(url)),

@@ -5,7 +5,7 @@ import { wireStandalonePageFeatures, type FeatureHost } from './standalone-page-
 function fixture(options: { chosen?: string[] | null; interceptFails?: boolean; adoptedWindow?: boolean } = {}) {
   const page = Object.assign(new EventEmitter(), {
     reportNewWindows: vi.fn(async () => undefined),
-    keepWindow: vi.fn(async () => undefined),
+    keepWindow: vi.fn(async () => 'kept' as const),
     closeWindow: vi.fn(async () => undefined),
     adoptedWindow: options.adoptedWindow ?? false,
     announceFavicons: vi.fn(async () => undefined),
@@ -14,6 +14,7 @@ function fixture(options: { chosen?: string[] | null; interceptFails?: boolean; 
   });
   const host = {
     openInNewTab: vi.fn(),
+    openLoginWindow: vi.fn(),
     chooseFiles: vi.fn(async (_options: { multiple: boolean }) => options.chosen === undefined ? ['/chosen/a.txt'] : options.chosen),
     closeTab: vi.fn(),
     faviconsUpdated: vi.fn(),
@@ -47,10 +48,10 @@ describe('a standalone page in the Gugu window', () => {
     f.page.emit('window-open', { url: 'https://site.test/link', popup: 'P3', features: asTab });
     await f.settle();
     expect(f.host.openInNewTab.mock.calls).toEqual([
-      ['https://github.com/login/oauth/authorize', 'P1'],
       ['https://site.test/oauth/return', 'P2'],
       ['https://site.test/link', 'P3'],
     ]);
+    expect(f.host.openLoginWindow).toHaveBeenCalledExactlyOnceWith('https://github.com/login/oauth/authorize', 'P1');
     expect(f.page.keepWindow.mock.calls).toEqual([['P1', true], ['P2', false], ['P3', false]]);
     expect(f.page.closeWindow).not.toHaveBeenCalled();
   });
@@ -70,7 +71,8 @@ describe('a standalone page in the Gugu window', () => {
     f.page.emit('window-open', { url: 'https://site.test/', popup: 'P1', features: asTab, opener: true });
     f.page.emit('window-open', { url: 'https://github.com/login', popup: 'P2', features: asPopup, opener: true });
     await f.settle();
-    expect(f.host.openInNewTab.mock.calls).toEqual([['https://github.com/login', 'P2']]);
+    expect(f.host.openInNewTab).not.toHaveBeenCalled();
+    expect(f.host.openLoginWindow).toHaveBeenCalledExactlyOnceWith('https://github.com/login', 'P2');
     expect(f.page.closeWindow.mock.calls).toEqual([['P1']]);
   });
 
@@ -79,7 +81,8 @@ describe('a standalone page in the Gugu window', () => {
     await f.ready;
     f.page.emit('window-open', { url: 'https://ads.test/' });
     f.page.emit('window-open', { url: 'https://github.com/login', features: asPopup });
-    expect(f.host.openInNewTab.mock.calls).toEqual([['https://ads.test/', undefined], ['https://github.com/login', undefined]]);
+    expect(f.host.openInNewTab).toHaveBeenCalledExactlyOnceWith('https://ads.test/', undefined);
+    expect(f.host.openLoginWindow).toHaveBeenCalledExactlyOnceWith('https://github.com/login', undefined);
     expect(f.page.closeWindow).not.toHaveBeenCalled();
   });
 
