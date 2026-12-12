@@ -44,8 +44,8 @@ export type MarketRefreshed =
 
 export interface MarketSnapshotSource {
   /**
-   * 手上那份(内存里的,没有就读落下的那份);都没有才去取并等它。比 `MARKET_INDEX_MAX_AGE_MS` 旧就先带 ETag 问一次:
-   * 没变(304)照旧用它,变了用新的,没取到用它。
+   * 手上那份(内存里的,没有就读落下的那份);都没有才去取并等它。上一次问过(取到或没取到)已经过了 `MARKET_INDEX_MAX_AGE_MS`
+   * 就先带 ETag 问一次:没变(304)照旧用它,变了用新的,没取到用它。
    */
   current(): Promise<MarketSnapshot>;
   /**
@@ -119,6 +119,8 @@ export function marketSnapshotSource(options: MarketSnapshotOptions): MarketSnap
   let held: Held | null = null;
   let stored: Promise<Held | null> | null = null;
   let inFlight: Promise<Trip> | null = null;
+  /** 上一趟没取到的时刻(没有过是 0):读的时候和手上那份的 fetchedAt 一起算「多久没问过」。 */
+  let failedAt = 0;
 
   const iso = (at: number) => new Date(at).toISOString();
   // 落下的那份只读一次:之后手上那份就是它,或者比它新的。
@@ -136,6 +138,7 @@ export function marketSnapshotSource(options: MarketSnapshotOptions): MarketSnap
       else throw new Error('market index.json: 304 Not Modified with no index in hand');
     } catch (error) {
       options.onFailure?.(error);
+      failedAt = now();
       const kept = await inHand();
       return { error, refreshed: { outcome: 'failed', fetchedAt: kept ? iso(kept.snapshot.fetchedAt) : null } };
     }
@@ -173,7 +176,10 @@ export function marketSnapshotSource(options: MarketSnapshotOptions): MarketSnap
         held ??= kept;
       }
       if (!held) return fresh();
-      if (now() - held.snapshot.fetchedAt < MARKET_INDEX_MAX_AGE_MS) return held.snapshot;
+      // 上一次问过的时刻:取到的那一刻,或者没取到的那一刻 —— 没取到也算问过,max-age 之内不再问(连不上时连着读不会连着发)。
+      // 钟往回拨了(age 为负)当作旧了。
+      const age = now() - Math.max(held.snapshot.fetchedAt, failedAt);
+      if (age >= 0 && age < MARKET_INDEX_MAX_AGE_MS) return held.snapshot;
       // 旧过 max-age:先问一次再答。没取到(原话已进 onFailure 的日志、也报给了 onRefreshed)就答手上那份 —— 连不上的时候
       // 已有的目录照旧能看,和打开 App 页没取到一样。
       const result = await trip();

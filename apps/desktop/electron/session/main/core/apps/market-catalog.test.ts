@@ -408,9 +408,9 @@ describe('CloudExtensionMarket 手上那份目录', () => {
     clock += 60_000;
     const failed = await market.refresh();
     expect(failed).toMatchObject({ outcome: 'failed', fetchedAt: new Date(clock - 60_000).toISOString() });
-    // The list is older than max-age by now, so it asks again too — and, still down, answers with the one in hand.
+    // The failed trip counts as asked: the list right after it answers with the one in hand without asking again.
     expect((await market.list()).extensions.map((entry) => entry.manifest.id)).toEqual(['one']);
-    expect(heard.map((refreshed) => refreshed.outcome)).toEqual(['changed', 'unchanged', 'failed', 'failed']);
+    expect(heard.map((refreshed) => refreshed.outcome)).toEqual(['changed', 'unchanged', 'failed']);
   });
 
   it('同一时刻只有一趟:打开页面那一趟、第一次清单、更新检查一起来,只取一次', async () => {
@@ -539,6 +539,39 @@ describe('CloudExtensionMarket 手上那份目录', () => {
     clock += MARKET_INDEX_MAX_AGE_MS;
     expect(() => market.freshen()).not.toThrow();
     await vi.waitFor(() => expect(heard.map((refreshed) => refreshed.outcome)).toEqual(['changed', 'failed']));
+  });
+
+  it('刚没取到:max-age 之内连着读一次都不再问,过了才问;打开 App 页(refresh)照样去取', async () => {
+    const bytes = await zipOf({ 'manifest.json': '{}' });
+    const site = siteOf([appOf('one', [versionFor(bytes, 'one')])]);
+    const market = marketOf(site);
+    await market.entries();
+    site.down = true;
+    clock += MARKET_INDEX_MAX_AGE_MS;
+    await market.entries();
+    expect(site.indexReads).toBe(2);
+    for (let read = 0; read < 8; read += 1) {
+      clock += 1_000;
+      await market.entries();
+      market.freshen();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(site.indexReads).toBe(2);
+    clock += MARKET_INDEX_MAX_AGE_MS - 8_000;
+    await market.entries();
+    expect(site.indexReads).toBe(3);
+    expect((await market.refresh()).outcome).toBe('failed');
+    expect(site.indexReads).toBe(4);
+  });
+
+  it('钟往回拨了:手上那份当作旧了,再问一次', async () => {
+    const bytes = await zipOf({ 'manifest.json': '{}' });
+    const site = siteOf([appOf('one', [versionFor(bytes, 'one')])]);
+    const market = marketOf(site);
+    await market.entries();
+    clock -= 1;
+    await market.entries();
+    expect(site.indexReads).toBe(2);
   });
 
   // 10-14:咕咕开着时上架的 App,app_install 说市场上没有 —— 它读的是市场页上次取的那份。
