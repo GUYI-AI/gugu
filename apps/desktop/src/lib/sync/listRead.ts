@@ -71,11 +71,17 @@ export function createListRead(at: ListReadPorts) {
   let whole: { since: number | null; run: Promise<void> } | null = null
   /** Reads by id on their way that settle what is owed (the list's own, a caller's confirmation): each id to its read. */
   const reading = new Map<string, Promise<void>>()
-  /** A whole read has been answered since this started. */
+  /** Nothing was listed when this started: a first sign-in, or nothing kept here. */
+  let startedEmpty = false
+  /** A whole read has answered since this started. */
   let wholeTaken = false
-  /** The first whole read that listed anything has brought channels nobody had joined (@@@first-whole): one more whole
-   * read once they are answered, not a read by id for each as it stands. */
-  let firstChannels = false
+  /**
+   * @@@first-whole - the group channels the first whole read brought, until each has had a first answer (stood, refused,
+   * unanswered, fell), on the connection they were joined on. Meanwhile nothing is read by id for their standing; once
+   * the last has answered, the list is read once more (`reading`), and that read answers for them. Retries after that,
+   * and other channels, are no matter of it.
+   */
+  let firstHeads: { breaks: number; brought: ReadonlySet<string>; left: Set<string>; reading?: Promise<void> } | null = null
   const keys = new Set<string>()
   const heads = new Map<string, () => void>()
   /** Groups whose channel refused me since it last stood: asked about once. */
@@ -97,11 +103,14 @@ export function createListRead(at: ListReadPorts) {
     // Without their names the rows are still right, so a store that refuses them does not hold up the list.
     await at.people(people, sentPeople).catch((error: unknown) => log.error({ error: String(error), people: people.length }, 'the people of my list could not be stored'))
     if (stopped) return
-    const nothingListed = table.listed().length === 0
+    const first = !asked && startedEmpty && !wholeTaken, before = first ? new Set(heads.keys()) : null
     table.write([{ kind: 'read', asked, rows, sent },
       ...aliases.map((alias): Change => ({ kind: 'fact', key: aliasKey(alias), value: alias.alias, sent }))])
     at.unnamed(unnamed)
-    if (!asked && nothingListed && table.listed().length > 0) firstChannels = true
+    if (before) {
+      const brought = [...heads.keys()].filter(group => !before.has(group))
+      if (brought.length) firstHeads = { breaks: at.link.breaks(), brought: new Set(brought), left: new Set(brought) }
+    }
     if (!asked) wholeTaken = true
     if (!asked) at.whole({ revision })
   }
@@ -190,21 +199,24 @@ export function createListRead(at: ListReadPorts) {
   }
   function payNow(): void {
     if (stopped) return
-    if (firstChannels) {
-      // The channels the first list brought are joining: nothing by id meanwhile; once they are answered, the list again.
-      if (whole || clock.waiting(WHOLE) || !at.connection.settled()) return
-      firstChannels = false
-      tryWhole()
+    if (firstHeads && firstHeads.breaks !== at.link.breaks()) firstHeads = null // a new connection: the ordinary return
+    if (firstHeads) {
+      // What a read must answer goes now (a lack to read back, a sought one), but for the groups (and their topics) the first
+      // whole read brought: what their channels said, standing or refused, is the coming whole read's.
+      const { brought } = firstHeads
+      const theirs = (id: string): boolean => { const chat = table.get(id)?.chat?.value; return brought.has(chat?.kind === 'topic' ? chat.source_chat_id ?? id : id) }
+      const sought = table.unsettled(table.all().map(c => c.id)).filter(id => !theirs(id) && !reading.has(id) && !clock.waiting(`${WHOLE}:${id}`))
+      for (let i = 0; i < sought.length; i += BATCH) readIds(sought.slice(i, i + BATCH))
       return
     }
     const owed = table.owed()
     if (owed === 'all') {
       // Not before the joins are answered: the channels that stand later would owe it again. One sent before that does not
       // hold it up: it may have gone out on a connection that died without a word, and ends only at its deadline.
-      // @@@first-whole - except while nothing is listed and no whole read has been answered yet (a first sign-in, or
-      // nothing kept here): that read is what tells which groups' channels to join; sent before it answers, this would be
-      // followed by a read by id for each of them as its channel stood. Its answer, and the joins it brought, come first.
-      if (!wholeTaken && table.listed().length === 0) return
+      // @@@first-whole - except on a start with nothing listed, before a whole read has answered: that read is what tells
+      // which groups' channels to join; sent before it answers, this would be followed by a read by id for each of them as
+      // its channel stood. Its answer, and the first answers of the channels it brought, come first.
+      if (startedEmpty && !wholeTaken) return
       if (whole?.since !== at.link.breaks() && !clock.waiting(WHOLE) && at.connection.settled()) tryWhole()
       return
     }
@@ -256,7 +268,19 @@ export function createListRead(at: ListReadPorts) {
         refused.add(group)
         table.write([{ kind: 'sought', ids: [group, ...topicsHeld(group)] }])
       }
+      // After what it said is written: the read it may start is sent after this channel stood.
+      firstAnswer(group)
     }))
+  }
+  /** One of the first whole read's channels had its first answer: the last of them reads the list once more. */
+  function firstAnswer(group: string): void {
+    if (!firstHeads?.left.has(group)) return
+    if (firstHeads.breaks !== at.link.breaks()) { firstHeads = null; return }
+    firstHeads.left.delete(group)
+    if (firstHeads.left.size || firstHeads.reading) return
+    if (whole || clock.waiting(WHOLE)) { firstHeads = null; return }
+    const ending = firstHeads
+    ending.reading = readWhole().catch(() => undefined).finally(() => { if (firstHeads === ending) firstHeads = null; pay() })
   }
   const topicsHeld = (group: string): string[] => table.listed().filter(c => c.chat?.value.source_chat_id === group).map(c => c.id)
 
@@ -328,6 +352,7 @@ export function createListRead(at: ListReadPorts) {
         if (state === 'stood') table.write([{ kind: 'stood', channel }])
         else if (state === 'fell') table.write([{ kind: 'dropped', channel }])
       }))
+      startedEmpty = table.listed().length === 0
       changed(table.all().map(c => c.id))
       keys.add(WHOLE)
       clock.when(WHOLE, tryWhole)
