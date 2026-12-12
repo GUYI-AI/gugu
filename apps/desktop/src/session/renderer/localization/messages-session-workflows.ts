@@ -499,6 +499,8 @@ export const enUSSessionWorkflowMessages = {
   // 是「极高」「最高」—— 英文壳里漏中文。文案归词表,插件那边只留 id。
   'sessionSettings.effortNone': 'Off',
   'sessionSettings.effortNoneHint': 'No extra reasoning for the reply.',
+  'sessionSettings.effortOn': 'On',
+  'sessionSettings.effortOnHint': 'Thinks before it replies.',
   'sessionSettings.effortMinimal': 'Minimal',
   'sessionSettings.effortMinimalHint': 'Almost no reasoning; the fastest setting.',
   'sessionSettings.effortLow': 'Low',
@@ -1120,6 +1122,8 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionSettings.permissionFullAccessHint': '改文件、跑命令都不问',
   'sessionSettings.effortNone': '关闭',
   'sessionSettings.effortNoneHint': '回复时不做额外推理。',
+  'sessionSettings.effortOn': '开启',
+  'sessionSettings.effortOnHint': '回复前先思考。',
   'sessionSettings.effortMinimal': '极低',
   'sessionSettings.effortMinimalHint': '几乎不推理，速度最快。',
   'sessionSettings.effortLow': '低',

@@ -13,6 +13,8 @@ export const EFFORT_LABEL_KEYS = {
   // Pi calls the zero-effort rung `off`; its meaning is the same as the product's `none` label.
   off: ['sessionSettings.effortNone', 'sessionSettings.effortNoneHint'],
   none: ['sessionSettings.effortNone', 'sessionSettings.effortNoneHint'],
+  // A harness that offers thinking only as a switch reports `off` / `on`: both are named, so a menu never reads 关闭 / Thinking On.
+  on: ['sessionSettings.effortOn', 'sessionSettings.effortOnHint'],
   minimal: ['sessionSettings.effortMinimal', 'sessionSettings.effortMinimalHint'],
   low: ['sessionSettings.effortLow', 'sessionSettings.effortLowHint'],
   medium: ['sessionSettings.effortMedium', 'sessionSettings.effortMediumHint'],

@@ -390,7 +390,7 @@ async function applyInitialEffort(
   if (deps.agentHost.get(input.providerId)?.capabilities.effort?.kind === 'model-catalog'
       && !levels.available.some(option => option.id === effort)) {
     deps.logger.warn('SessionManager: the current model does not offer the initial effort', { sessionId: input.sessionId, effort, selected: levels.selected });
-    return ok(levels.selected ? { ...effortUnavailable(effort, effort), effectiveValue: levels.selected } : null);
+    return ok(levels.selected ? { ...effortUnavailable(effort, `${effort} not in [${levels.available.map(option => option.id).join(', ')}]`), effectiveValue: levels.selected } : null);
   }
   let result: Result<LiveSettingApplyResult, AcpSetModelOptionError>;
   try {

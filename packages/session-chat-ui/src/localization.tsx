@@ -322,6 +322,7 @@ const fallbackMessages = {
   'transcript.sessionNotice.effortNotOffered': 'This model does not offer {effort}.',
   // 推理档的档名(id → key 的表在 session-core `models/effort-labels`);与宿主词表同一组 key。
   'sessionSettings.effortNone': 'Off',
+  'sessionSettings.effortOn': 'On',
   'sessionSettings.effortMinimal': 'Minimal',
   'sessionSettings.effortLow': 'Low',
   'sessionSettings.effortMedium': 'Medium',

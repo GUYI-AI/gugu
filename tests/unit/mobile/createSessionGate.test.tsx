@@ -38,7 +38,7 @@ vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesSto
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
   useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }),
 }))
-vi.mock('../../../apps/desktop/src/components/session-watch/CreateOptionsPill', async () => {
+vi.mock('../../../apps/desktop/src/components/session-watch/ModelChoices', async () => {
   const { createElement } = await import('react')
   return { ModelChoices: ({ onPick }: { onPick: (model: string | null) => void }) => createElement('button', {
     'data-testid': 'pick-own-default', onClick: () => onPick(null),
