@@ -148,27 +148,32 @@ async function sessionsElsewhere(
   }
 }
 
-/**
- * The chat the root of `sessionId`'s tree was created in (null = none), for spawnTreeHome: up the parent edges across
- * this account's machines, archived sessions included (a tree keeps its home when its root is archived). Another machine
- * is asked only when the walk leaves this one. A walk that breaks on a machine not reached cannot say, and fails naming it.
- */
-export async function sessionTreeRootChat(sessionId: string): Promise<string | null> {
+function parentAddress(node: Linked): NonNullable<SessionParent> {
+  return node.deviceId === null ? { localSessionId: node.id } : { deviceId: node.deviceId, sessionId: node.id };
+}
+
+/** Resolve the parent edge and its root's group together. A recently moved remote parent
+ * can belong to another group even when its directory listing is only seconds old. */
+export async function resolveSpawnParent(sessionId: string | null): Promise<{ parent: SessionParent; rootChatId: string | null }> {
+  if (sessionId === null) return { parent: null, rootChatId: null };
   const walk = (nodes: Linked[]) => {
     const byId = new Map(nodes.map((node) => [node.id, node]));
     const seen = new Set<string>();
-    let at = byId.get(sessionId);
+    const direct = byId.get(sessionId);
+    let at = direct;
     while (at?.parentId && !seen.has(at.id)) {
       seen.add(at.id);
       const parent = byId.get(at.parentId);
       if (!parent) return { root: null, brokenAt: at.parentId };
       at = parent;
     }
-    return at ? { root: at, brokenAt: null } : { root: null, brokenAt: sessionId };
+    return direct && at ? { root: at, direct, brokenAt: null } : { root: null, brokenAt: sessionId };
   };
-  const { nodes, unreached } = await sessionGraph({ includeArchived: true, since: null, askOthers: (local) => walk(local).brokenAt !== null });
-  const { root, brokenAt } = walk(nodes);
-  if (root) return root.bornInChatId;
+  const { nodes, unreached } = await sessionGraph({
+    includeArchived: true, since: null, fresh: true, askOthers: (local) => walk(local).brokenAt !== null,
+  });
+  const { root, direct, brokenAt } = walk(nodes);
+  if (root) return { parent: parentAddress(direct), rootChatId: root.bornInChatId };
   const missed = unreached.map((machine) => machine.label ?? machine.detail);
   const notReached = missed.length ? ` (not reached: ${missed.join(', ')})` : '';
   // The same words as resolveSessionParent for a parent that is not there at all.
@@ -221,7 +226,7 @@ export async function resolveSessionParent(
       if (!parentOf.has(at)) not_reached = notReached();
       seen.add(at);
     }
-    parent = node.deviceId === null ? { localSessionId: node.id } : { deviceId: node.deviceId, sessionId: node.id };
+    parent = parentAddress(node);
   }
   return { parent, not_reached };
 }
