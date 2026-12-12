@@ -1,6 +1,6 @@
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { metadataSeparator } from '@/i18n/format'
-import { ChevronLeft, ExternalLink, X, MoreHorizontal } from '@/lib/icons'
+import { ChevronLeft, ExternalLink, X, MoreHorizontal, MessageSquare, Reply, SquareArrowRight } from '@/lib/icons'
 import { FileMark } from '@gugu/session-ui/file-mark'
 import { formatAttachmentSize, type AttachmentMeta } from '@gugu/core/shared/ui/attachmentModels'
 import { Button } from '../ui/Button'
@@ -8,18 +8,28 @@ import { IconButton } from '../ui/IconButton'
 import { PaneHeader } from '../ui/Pane'
 import { useTranslation } from 'react-i18next'
 import { useReleaseMediaOnUnmount } from '@/hooks/useReleaseMediaOnUnmount'
-import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
+import { dismissCommentLine, openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
 import { FILE_VIEWER_MENU_EVENT, type FileViewerMenuRequest } from '@/session/shared/preview/file-viewer-menu'
 import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { htmlSelectionRect } from '../preview/html-preview-selection'
 import { fileTextRange } from '../preview/file-text-range'
-import { linesPlace } from '../preview/quote-preview-file'
+import { linesPlace, selectionCite } from '../preview/quote-preview-file'
+import { useLocale } from '@/i18n'
+import { dispatchKey, registerKeyLayer } from '@renderer/lib/commands/keyboard-dispatcher'
+import { selectionKey } from '@shared/extensions/selection-menu-dom'
+import { selectionMenu } from '@shared/extensions/file-selection'
+import { ForwardMessageDialog } from './ForwardMessageDialog'
+import { useAuth } from '@/store/auth'
+import { useChatStoreReader, useChatStoreSelect, useChatsWhile } from '@/store/chatContext'
+import { isOwnedAgent, isArchivedOwnedAgent } from '@/lib/agents/ownedAgentConversation'
+import { retiredAssistant } from '@/lib/retiredAssistant'
+import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { MobileFileContextMenu } from '../preview/MobileFileContextMenu'
 import { FileTextContent, type FileTextSelection } from '../preview/FileTextContent'
 import type { HtmlPreviewAnnotationContext } from '../preview/use-html-preview-annotations'
 import type { DocumentPreviewKind } from './documentPreview'
 import type { MessageActionItem } from './messageActionItems'
-import { lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
+import { lazy, Suspense, useLayoutEffect, useContext, useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { PaneContext } from '@renderer/features/tabs/pane-context'
 import { FileToolbar } from '@renderer/features/tabs/file-toolbar'
 import { Button as ToolbarButton } from '@renderer/lib/ui/button'
@@ -89,7 +99,8 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const failure = error ?? (undrawable !== null && undrawable === content ? t('chatArea.filePreview.renderFailed') : undefined)
   const fullWidth = mobile || fill
   const textRef = useRef<HTMLDivElement>(null), selectionRoot = useRef<HTMLDivElement>(null)
-  useFilePreviewCommentSelection(selectionRoot, selectable, kind, content)
+  const dismiss = onBack ?? onClose
+  const selection = usePreviewSelection(selectionRoot, props, dismiss, translate('apps.manageForkAction'))
   const { zoom, setZoom } = useFileZoom(kind === 'markdown' ? 'markdown' : 'text-code', textRef, undefined, zoomView)
   usePinchZoom(textRef, delta => setZoom(value => pinchZoom(value, delta, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM)))
   const fileToolbar = (() => tabbed && !mobile && pane && tabId
@@ -114,13 +125,13 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
       // Mobile title metadata uses an extension and a known size. An unread size must not look like an empty file.
       const extension = /\.([A-Za-z0-9]{1,8})$/.exec(file.fileName)?.[1]?.toUpperCase()
       const meta = [extension, file.sizeBytes > 0 ? formatAttachmentSize(file.sizeBytes) : undefined].filter(Boolean).join(metadataSeparator())
-      return <PaneHeader mobile divider title={<span className="gg-pane-title-stack">
+      return <PaneHeader mobile divider title={selection.buttons || <span className="gg-pane-title-stack">
         <h2 className="gg-pane-title">{file.fileName}</h2>
         {(meta || connection) ? <span data-testid="message-file-preview-meta" className="gg-pane-meta">
           {meta && <span>{meta}</span>}{meta && connection ? ' ' : null}{connection}</span> : null}
       </span>}
-        leading={<IconButton size="lg" aria-label={t(onBack ? 'common.back' : 'common.close')} onClick={onBack ?? onClose}>{onBack ? <ChevronLeft /> : <X />}</IconButton>}
-        actions={<>{actions.map(item => <IconButton key={item.key} size="lg" aria-label={item.label} title={item.label} disabled={item.disabled} onClick={item.onSelect}><item.icon /></IconButton>)}
+        leading={<IconButton size="lg" aria-label={t(onBack ? 'common.back' : 'common.close')} onClick={dismiss}>{onBack ? <ChevronLeft /> : <X />}</IconButton>}
+        actions={<>{!selection.buttons && actions.map(item => <IconButton key={item.key} size="lg" aria-label={item.label} title={item.label} disabled={item.disabled} onClick={item.onSelect}><item.icon /></IconButton>)}
           {viewerRef && <MobileFileContextMenu label={translate('tabs.more')} />}</>} />
     }
     return <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '16px 18px 12px', borderBottom: '1px solid var(--border-subtle)', flexShrink: 0 }}>
@@ -163,13 +174,14 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
       </div>
     }
     if (!isTextKind(kind)) return null
-    return kind === 'text' && /\.csv$/i.test(file.fileName) ? <CsvTable content={content} /> : <FileTextContent key={content} content={content} kind={kind} selectable={selectable} style={{ padding: fileToolbar ? '4px 18px 16px' : '16px 18px', zoom }} />
+    return kind === 'text' && /\.csv$/i.test(file.fileName) ? <CsvTable content={content} /> : <FileTextContent titleSelection={mobile} onSelection={selection.onSelection} agent={selection.agent} key={content} content={content} kind={kind} selectable={selectable} style={{ padding: fileToolbar ? '4px 18px 16px' : '16px 18px', zoom }} />
   }
   return <FileZoomViewContext.Provider value={zoomView}>
     <aside ref={viewerRef} data-testid="message-file-preview-panel" data-preview-kind={kind} style={{ width: fullWidth ? '100%' : 'clamp(380px, 38vw, 520px)', height: '100%', flexShrink: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderLeft: fullWidth ? undefined : '1px solid var(--border-subtle)', background: 'var(--bg)' }}>
       {renderHeader()}
+      {selection.dialog}
       {renderActions()}
-      <div ref={element => { selectionRoot.current = element; textRef.current = isTextKind(kind) ? element : null }} data-file-selection style={{ flex: 1, minHeight: 0, overflow: 'auto', color: 'var(--fg)' }}>
+      <div key={selection.key} ref={element => { selectionRoot.current = element; textRef.current = isTextKind(kind) ? element : null }} data-file-selection style={{ flex: 1, minHeight: 0, overflow: 'auto', color: 'var(--fg)' }}>
         {renderContent()}
         {lazyKinds.has(kind) && !failure && <Suspense fallback={loading ? null : quietPreview}>
           <DocumentPreviewContent kind={kind} content={loading ? null : content} title={file.fileName} onOpenExternally={onOpenExternal} registerHtml={registerHtml} at={at} htmlAnnotation={htmlAnnotation && { ...htmlAnnotation, toolbar: annotationToolbar }} />
@@ -184,47 +196,103 @@ const statusStyle: React.CSSProperties = { padding: '20px 18px', color: 'var(--t
 const quietPreview = <div style={statusStyle} data-testid="message-file-preview-loading" data-quiet="" />
 const isTextKind = (kind: DocumentPreviewKind) => kind === 'text' || kind === 'markdown'
 
-function useFilePreviewCommentSelection(selectionRoot: RefObject<HTMLDivElement | null>, selectable: FileTextSelection | undefined, kind: DocumentPreviewKind, content: string | ArrayBuffer | null) {
+function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { selectable, kind, content, mobile }: MessageFilePreviewPanelProps, dismiss: () => void, label: string) {
   const commentContainer = useUiPortalContainer()
-  const { conversation, file: commentFile, sends } = selectable ?? {}
+  const { conversation, file, sends } = selectable ?? {}
+  const { resolvedLocale } = useLocale()
+  const [visible, setVisible] = useState(false)
+  const owner = useAuth().user?.id, read = useChatStoreReader()
+  const [words, setWords] = useState('')
+  const chats = useChatsWhile(!!owner && (visible || !!words))
+  const names = useChatStoreSelect(value => chats.length ? value.identitiesById : null)
+  const { t } = useTranslation('messaging')
+  const allowed = (chat: ChatItem, names = read().identitiesById) => {
+    const peer = names[chat.peer_user_id ?? ''], retired = retiredAssistant.peek()
+    return chat.kind === 'dm' && chat.status === 'active' && isOwnedAgent(peer, owner) && !isArchivedOwnedAgent(peer, owner)
+      && !(retired.state === 'value' && retired.value.agentId === chat.peer_user_id)
+  }
+  const agents = names ? chats.filter(chat => allowed(chat, names)) : []
+  const dialog = words && <ForwardMessageDialog singleTitle={label} preview={words} topRow={false} sourceChatId="" chats={agents}
+    onClose={() => setWords('')} onForward={async ([id], note) => {
+      const latest = read().chats.find(chat => chat.id === id && chat.peer_user_id === agents.find(agent => agent.id === id)?.peer_user_id)
+      if (!latest || !allowed(latest)) throw new Error(t('forward.failed'))
+      await read().sendMessageToChat(latest.id, [words, note.text].filter(Boolean).join('\n'))
+    }} />
+  const key = JSON.stringify([conversation, file?.target, owner])
+  useLayoutEffect(() => () => { setWords(''); setVisible(false) }, [key, kind, content, mobile])
+  const active = mobile && !!conversation && !!file
+  useLayoutEffect(() => {
+    const body = selectionRoot.current
+    if (!active || !body) return
+    const listeners = new AbortController()
+    const update = () => setVisible(!!commentTarget(kind, body, content))
+    body.ownerDocument.addEventListener('selectionchange', update, listeners)
+    const removeKeys = registerKeyLayer(event => selectionKey(body.closest('aside')?.querySelector<HTMLElement>('.gg-preview-selection') ?? null, event))
+    body.addEventListener('scroll', update, { signal: listeners.signal, capture: true })
+    return () => { removeKeys(); listeners.abort(); dismissCommentLine(body) }
+  }, [active, selectionRoot, key, kind, content])
   useEffect(() => {
     const body = selectionRoot.current, viewer = body?.closest('aside')
-    if (!body || !viewer || !conversation || !commentFile || !sends) return
-    let pending: { id: string; open: () => void } | undefined
+    if (!body || !viewer || !conversation || !file || !sends) return
+    let pending: { id: string; pick: ReturnType<typeof commentTarget> } | undefined
     const receive = (event: Event) => {
       const request = (event as CustomEvent<FileViewerMenuRequest>).detail
-      if (request.action === 'comment-selection') {
-        if (pending?.id === request.requestId) pending.open()
+      if (request.action === 'snapshot') {
+        pending = { id: request.requestId, pick: commentTarget(kind, body, content, request) }
+        if (pending.pick) request.commentable = true
+      } else if (request.action === 'comment-selection') {
+        const pick = pending?.id === request.requestId && pending.pick
         pending = undefined
-        return
+        if (!pick) return
+        openCommentLine(conversation, pick.at, body, { kind: 'file', file, text: pick.text, places: pick.places }, commentContainer ?? null)
+        if ('startContainer' in pick.at) body.ownerDocument.getSelection()?.removeAllRanges()
       }
-      if (request.action !== 'snapshot') return
-      pending = undefined
-      const target = commentTarget(kind, request, body, content)
-      if (!target) return
-      const { at, text, places } = target
-      request.commentable = true
-      pending = { id: request.requestId, open: () => {
-        openCommentLine(conversation, at, body, { kind: 'file', file: commentFile, text, places }, commentContainer ?? null)
-        if ('startContainer' in at) body.ownerDocument.getSelection()?.removeAllRanges()
-      } }
     }
     viewer.addEventListener(FILE_VIEWER_MENU_EVENT, receive)
     return () => viewer.removeEventListener(FILE_VIEWER_MENU_EVENT, receive)
-  }, [commentContainer, commentFile, content, conversation, kind, selectionRoot, sends])
+  }, [commentContainer, file, content, conversation, kind, selectionRoot, sends])
+  if (!mobile) return { dialog, key, onSelection: setVisible, agent: agents.length && conversation && file ? { label, press: setWords } : undefined }
+  if (!visible || !conversation || !file || !selectable) return { dialog, key }
+  const press = async (id: string) => {
+    const body = selectionRoot.current!
+    const pick = commentTarget(kind, body, content)
+    if (!pick) return
+    const native = body.ownerDocument.getSelection()!
+    if (id === 'send') openCommentLine(conversation, pick.at, body, { kind: 'file', file, text: pick.text, places: pick.places }, commentContainer ?? null, 'bottom')
+    if (id === 'agent') setWords(kind === 'markdown' ? pick.text : native.toString())
+    native.removeAllRanges()
+    setVisible(false)
+    if (id === 'cite') { await selectable.cite(selectionCite(conversation, file, pick)); dismiss() }
+  }
+  const items = selectionMenu(conversation, true, selectable.sends, resolvedLocale, true).filter(item => item.id !== 'copy')
+  const actions = agents.length ? [...items, { id: 'agent', label }] : items
+  return { dialog, key, buttons: <div className="gg-preview-selection" role="toolbar" onKeyDown={event => {
+    // The sheet stops navigation keys before document bubble. Give commands first refusal here, too.
+    if (!event.defaultPrevented && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)
+      && !dispatchKey(event.nativeEvent, 'bubble')) selectionKey(event.currentTarget, event.nativeEvent)
+  }}>
+    {actions.map(({ id, label }, i) => <Button key={id} tabIndex={i ? -1 : 0} variant="ghost" aria-label={label} data-file-selection-action={id}
+      onPointerDown={event => event.preventDefault()} onClick={() => void press(id)}>
+      {id === 'cite' ? <Reply /> : id === 'send' ? <MessageSquare /> : <SquareArrowRight />}<span>{label}</span>
+    </Button>)}
+  </div> }
 }
 
 /** Where a selection in the preview is, what it says and which places it names: what a comment on it is about. */
-function commentTarget(kind: DocumentPreviewKind, request: FileViewerMenuRequest, body: HTMLElement, content: string | ArrayBuffer | null): { at: Range | DOMRect; text: string; places: ReturnType<typeof linesPlace>[] } | null {
-  const { text } = request.selection
-  if (kind === 'html') return request.htmlSelectionPoint && text.trim() ? htmlCommentTarget(request.htmlSelectionPoint, text, body) : null
+function commentTarget(kind: DocumentPreviewKind, body: HTMLElement, content: string | ArrayBuffer | null, request?: FileViewerMenuRequest) {
   const selected = body.ownerDocument.getSelection()
+  const text = request?.selection.text ?? selected?.toString() ?? ''
+  if (kind === 'html') return request?.htmlSelectionPoint && text.trim() ? htmlCommentTarget(request.htmlSelectionPoint, text, body) : null
   const range = selected?.rangeCount ? selected.getRangeAt(0) : null
-  if (!range || !body.contains(range.commonAncestorContainer)) return null
+  if (!range || range.collapsed || !body.contains(range.commonAncestorContainer)) return null
+  if (!request) {
+    const box = range.getBoundingClientRect(), panel = body.getBoundingClientRect()
+    if (box.bottom <= panel.top || box.top >= panel.bottom) return null
+  }
   if (isTextKind(kind) && typeof content === 'string') {
     const cite = body.querySelector<HTMLElement>('[data-file-cite]')
     const pick = cite && fileTextRange(cite, range, content, kind)
-    return pick?.text.trim() ? { at: range.cloneRange(), text: pick.text, places: [linesPlace(pick.startLine, pick.endLine)] } : null
+    return pick?.text.trim() ? { at: range.cloneRange(), text: pick.text, code: kind === 'text', places: [linesPlace(pick.startLine, pick.endLine)] } : null
   }
   // A document drawn in this page (docx, pdf, pptx, xlsx) has no lines to name: its words are the place, as in html.
   return lazyKinds.has(kind) && text.trim() ? { at: range.cloneRange(), text, places: [] } : null

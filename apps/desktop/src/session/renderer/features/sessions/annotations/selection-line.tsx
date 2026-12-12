@@ -1,5 +1,7 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { useBackLayer } from '@/components/ui/sheetStack';
+import { PhoneViewportContext } from '@/mobile/usePhoneViewport';
 import type { AnnotationConversation } from '@shared/browser-annotation';
 import { AnnotationEditor } from './annotation-editor';
 import { sessionAnnotations, type FileAnnotationSelection, type MessageAnnotationSelection } from './session-annotations';
@@ -11,7 +13,7 @@ import { sessionAnnotations, type FileAnnotationSelection, type MessageAnnotatio
  * is open the words it is about stay marked (`marked`): its input takes the page's own selection away, and the person would
  * no longer see what they are writing about.
  */
-type Line = { id: string; at: DOMRect; box: DOMRect; within: HTMLElement; container: HTMLElement | null; marked?: Range; number: number; save: (text: string) => void };
+type Line = { placement: 'selection' | 'bottom'; id: string; at: DOMRect; box: DOMRect; within: HTMLElement; container: HTMLElement | null; marked?: Range; number: number; save: (text: string) => void };
 let lines: readonly Line[] = [];
 const listeners = new Set<() => void>();
 const changed = (next: readonly Line[]) => { lines = next; for (const listener of listeners) listener(); };
@@ -21,10 +23,11 @@ const changed = (next: readonly Line[]) => { lines = next; for (const listener o
  * the box is open), or only a place (this window's px) when the selection is the system's or another frame's.
  */
 export function openCommentLine(conversation: AnnotationConversation, at: Range | DOMRect, within: HTMLElement,
-  selection: Omit<MessageAnnotationSelection, 'annotation'> | Omit<FileAnnotationSelection, 'annotation'>, container: HTMLElement | null = null): void {
+  selection: Omit<MessageAnnotationSelection, 'annotation'> | Omit<FileAnnotationSelection, 'annotation'>, container: HTMLElement | null = null,
+  placement: Line['placement'] = 'selection'): void {
   const draft = sessionAnnotations.forConversation(conversation);
   const marked = 'startContainer' in at ? at : undefined;
-  changed([...lines.filter((current) => current.within !== within), { id: crypto.randomUUID(),
+  changed([...lines.filter((current) => current.within !== within), { id: crypto.randomUUID(), placement,
     at: marked ? marked.getBoundingClientRect() : at as DOMRect, box: within.getBoundingClientRect(), marked, within, container, number: draft.nextAnnotationNumber,
     save: (text) => { if (text) draft.add({ ...selection, annotation: text }); } }]);
 }
@@ -39,6 +42,11 @@ function mark(range: Range): () => void {
   return () => { marks.delete(range); if (!marks.size) view.CSS.highlights.delete(MARK); };
 }
 
+/** A preview can change files or close without a pointer event. Drop just its editor, without refocusing a removed node. */
+export function dismissCommentLine(within: HTMLElement): void {
+  if (lines.some(line => line.within === within)) changed(lines.filter(line => line.within !== within));
+}
+
 function close(line: Line): void {
   changed(lines.filter((current) => current !== line));
   line.within.focus();
@@ -51,6 +59,9 @@ export function SelectionLineLayer() {
 }
 
 function SelectionLine({ line }: { line: Line }) {
+  const viewport = useContext(PhoneViewportContext);
+  const inset = viewport?.viewportHeight ? Math.max(0, window.innerHeight - viewport.viewportOffsetTop - viewport.viewportHeight) : 0;
+  useBackLayer(() => close(line), line.placement === 'bottom');
   useEffect(() => line.marked && mark(line.marked), [line]);
   useEffect(() => {
     const doc = line.within.ownerDocument;
@@ -62,8 +73,10 @@ function SelectionLine({ line }: { line: Line }) {
   const { box } = line, width = Math.min(320, Math.max(0, box.width - 16));
   return <div data-occludes-browser-page data-selection-line className="gugu-skin fixed" style={{
     zIndex: 'var(--z-popover)', width,
-    left: Math.max(box.left + 8, Math.min(line.at.left, box.right - width - 8)),
-    top: Math.max(box.top + 8, Math.min(line.at.top - 48, box.bottom - 48)),
+    ...(line.placement === 'bottom' ? { left: (window.innerWidth - width) / 2, bottom: `calc(${inset}px + max(8px, env(safe-area-inset-bottom)))` } : {
+      left: Math.max(box.left + 8, Math.min(line.at.left, box.right - width - 8)),
+      top: Math.max(box.top + 8, Math.min(line.at.top - 48, box.bottom - 48)),
+    }),
   }}>
     <AnnotationEditor number={line.number} onCancel={() => close(line)} onSave={(text) => { line.save(text); close(line); }} />
   </div>;

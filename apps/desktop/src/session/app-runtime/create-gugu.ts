@@ -58,7 +58,7 @@ export function createGugu(
     };
   }
   Object.assign(api, navigationPart(raw));
-  Object.assign(api, viewsPart(host, raw));
+  Object.assign(api, viewsPart(host, raw, selectionMenu.keydown));
   Object.assign(api, dispatchPart(raw));
   /**
    * Collaborative text in a JSON file (摩擦单 F8): `{ $text: initial }`, the form the file service builds a Y.Text from

@@ -63,7 +63,7 @@ import { fileSync } from '@main/core/apps/file-sync';
 import { endCallsIn } from '@main/core/apps/app-program-surface';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
-import { chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, sessionIdOf, sessionWorkspace, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type WorkspacePlace, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
+import { WORKSPACE_APP_ID, chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, sessionIdOf, sessionWorkspace, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type WorkspacePlace, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
 import { placeFor, placeLink, type FileOpenerCandidate, type OpenerChoice } from '@shared/extensions/file-openers';
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
 import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/app-files-core';
@@ -1476,7 +1476,7 @@ async function selectionMenuOf(page: SurfaceBinding, ref: AppFileRef) {
     const { localRootOf } = await import('./app-workspace-location');
     named = await localRootOf({ workspace: ref.workspace }).then(() => true, () => false);
   }
-  return selectionMenu(conversation, named, true, requireHost().presentation().locale);
+  return selectionMenu(conversation, named, true, requireHost().presentation().locale, page.extensionId === WORKSPACE_APP_ID);
 }
 
 /**

@@ -12,7 +12,7 @@ function fileFixture(appFiles: Partial<FilesHost>, raw: Record<string, unknown> 
   const onFilesChanged = vi.fn<GuguHost['onFilesChanged']>().mockReturnValue(() => undefined);
   const host = { appFiles, reportError, onFilesChanged, ...raw } as unknown as GuguHost & Record<string, unknown>;
   const loadFiles = vi.fn<Parameters<typeof filesApi>[2]>();
-  const selection = { hold: () => () => undefined, remember: vi.fn(), show: vi.fn() };
+  const selection = { keydown: vi.fn(), hold: () => () => undefined, remember: vi.fn(), show: vi.fn() };
   return { api: filesApi(host, host, loadFiles, selection), host, reportError, onFilesChanged, loadFiles };
 }
 

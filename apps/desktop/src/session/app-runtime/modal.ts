@@ -1,7 +1,7 @@
 import { coded, type GuguHost } from './host';
 
 /** Keyboard events stay in a guest document. The runtime hands only its unconsumed edges to the host. */
-export function createModalApi(host: GuguHost) {
+export function createModalApi(host: GuguHost, selectionKey: (event: KeyboardEvent) => void) {
   const modal = host.modal!;
   let content = false;
   const focusable = () => [...document.querySelectorAll<HTMLElement>('a[href],button,input,select,textarea,[contenteditable]:not([contenteditable=false]),[tabindex]')]
@@ -21,6 +21,8 @@ export function createModalApi(host: GuguHost) {
     else focus();
   });
   window.addEventListener('keydown', (event) => {
+    // The host dispatcher cannot see this iframe/webview's keys. An open selection also works outside a modal.
+    selectionKey(event);
     if (!content || event.defaultPrevented || event.isComposing) return;
     if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
       event.preventDefault();

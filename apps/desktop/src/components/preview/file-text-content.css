@@ -4,3 +4,10 @@
 .gg-file-line-number { flex: none; width: 40px; height: auto; min-height: 0; padding: 0 8px 0 0; border: 0; border-radius: 0; font: inherit; line-height: inherit; color: var(--faint-fg); justify-content: flex-end; }
 .gg-file-line-number::before { content: attr(data-line); }
 @media (max-width: 719px) { .gg-file-line-number { display: none; } }
+
+.gg-preview-selection { display: flex; flex: 1; min-width: 0; justify-content: center; font-size: var(--font-caption); container-type: inline-size; }
+.gg-preview-selection > button { position: relative; flex-direction: column; gap: 2px; min-width: var(--control-h-touch); padding-inline: 6px; font: inherit; line-height: 1.2; color: var(--fg); }
+.gg-preview-selection > button svg { height: var(--icon-md); width: var(--icon-md); }
+.gg-preview-selection > button[data-file-selection-action="agent"] { margin-inline-start: 6px; }
+.gg-preview-selection > button[data-file-selection-action="agent"]::before { content: ''; position: absolute; inset-inline-start: -4px; height: 50%; border-left: 1px solid var(--border); }
+@container (width < 19em) { .gg-preview-selection > button span { display: none; } }
