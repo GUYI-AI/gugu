@@ -98,6 +98,9 @@ export default defineConfig({
   // Stamped onto the HTML report so every run records the build under test.
   metadata: { appVersion: APP_VERSION, tier: TIER, commit: COMMIT },
   timeout: 90_000,
+  // Remote self-hosted Supabase auth can be slow on cold start; give observable
+  // assertions room. CI keeps one retry to absorb network/cold-start flake; local runs
+  // fail on the first attempt so a flaky test is seen.
   expect: { timeout: 30_000 },
   fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
