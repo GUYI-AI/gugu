@@ -18,6 +18,25 @@ export function notifyGroupTourDone(userId: string, notice: Notice): void {
   else publish()
 }
 
+/** Leave the import watch dormant while the Star card is in the deck (closed, deferred or absent all release it). */
+export function afterGithubStar(offer: Promise<void>, start: () => void): () => void {
+  let active = true
+  let stop: (() => void) | undefined
+  const check = () => {
+    if (!active || persistentNotices.read().some(notice => notice.key === STAR_NOTICE && !notice.deferred)) return
+    active = false
+    stop?.()
+    start()
+  }
+  const wait = () => {
+    if (!active) return
+    stop = persistentNotices.subscribe(check)
+    check()
+  }
+  void offer.then(wait, wait)
+  return () => { active = false; stop?.() }
+}
+
 /**
  * The 「在 GitHub 上点 Star」 card, in the top-right deck with the other cards that wait for an answer: Star opens the
  * repository in the browser and closes it; 稍后 / ✕ put it in the bell. Once per account (`shouldOfferStar`).

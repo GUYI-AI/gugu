@@ -1,7 +1,7 @@
 import type { PromptRequest, PromptResponse } from '@agentclientprotocol/sdk';
 import type { AcpAgentApi, AcpClient } from '../../agents/plugins/capabilities/acp';
 import type { NormalizedEvent } from '../reducer/normalized-event';
-import { toSerializedError } from '@gugu/session-shared';
+import { toSerializedError, type SerializedError } from '@gugu/session-shared';
 import { providerRejectedMissingSession } from './missing-session';
 
 export type RequestActivityAgent = Omit<AcpAgentApi, 'prompt'> & {
@@ -26,7 +26,10 @@ function admit(session: ActivitySession | undefined) {
 }
 
 // ACP v1 receipts follow the first provider event or RPC result, without proving native acceptance or foreground work.
-export function createRequestActivity(agent: RequestActivityAgent, emit: AcpClient['sessionEvent']) {
+export function createRequestActivity(
+  agent: RequestActivityAgent, emit: AcpClient['sessionEvent'],
+  normalizePromptError?: (cause: SerializedError) => SerializedError,
+) {
   const sessions = new Map<string, ActivitySession>();
   const observe = (sessionId: string) => admit(sessions.get(sessionId));
   const prompt = (params: PromptRequest, dispatch?: Parameters<AcpAgentApi['prompt']>[1]) => {
@@ -70,7 +73,8 @@ export function createRequestActivity(agent: RequestActivityAgent, emit: AcpClie
         return;
       }
       admit(sessions.get(sessionId));
-      const cause = toSerializedError(error);
+      const raw = toSerializedError(error);
+      const cause = normalizePromptError?.(raw) ?? raw;
       send({ kind: 'prompt_result', requestId, error: cause });
       finish({ kind: 'agent_state', source: 'request', state: 'idle', stopReason: 'error', error: cause });
     });

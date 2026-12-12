@@ -27,7 +27,7 @@ change it, then `app_install`:
 1. `app_create` with `fork_of` and `name` (small letters, digits, `-`; up to 63) checks out the source the installed version was built from, as a git repository, and answers its folder. Its `upstream` is the original. With a GitHub account connected, `origin` is a real fork.
 2. Read its code, and the pages here it needs. Change it in that folder. Keep the manifest's `id` and `version`, and the format of its data. Ask for no more permissions unless it needs them. Commit.
 3. `app_install` with that folder: the fork is installed and switched on. New permissions are the person's to agree to; if they do not, it is not installed.
-4. `app_check` on the new feature, by the App's own page or tools, and look that their data is still there. Fix, install, check. Then say which version is on and what changed.
+4. Try the new feature, on the App's own page (`apps/publish/check`) or by its tools, and look that their data is still there. Fix, install, check. Then say which version is on and what changed.
 
 It is the same App: one of its versions runs at a time, and the data, the chats and the permissions are shared. Never clear, replace or convert the data so that your code works.
 

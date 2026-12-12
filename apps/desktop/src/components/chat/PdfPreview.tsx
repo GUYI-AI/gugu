@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ListTree, Maximize2, Minimize2, Search, X } from '@/lib/icons'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
@@ -90,7 +91,7 @@ export function PdfPreview({ data, at }: { data: ArrayBuffer; at?: FilePlace }) 
       const items = await document.getOutline()
       if (active) setOutline((items ?? []) as OutlineItem[])
     })().catch((cause: unknown) => {
-      if (active) setError(cause instanceof Error ? cause.message : String(cause))
+      if (active) setError(messageForUser(cause, { fallback: t('chatArea.filePreview.renderFailed'), scope: 'file-preview/pdf' }))
     })
     return () => {
       active = false
@@ -99,7 +100,7 @@ export function PdfPreview({ data, at }: { data: ArrayBuffer; at?: FilePlace }) 
       shown?.linkService.setDocument(null)
       void loadingSession?.destroy()
     }
-  }, [data])
+  }, [data, t])
 
   // The reading zoom multiplies the fit scale. Only page-fit depends on the container's height.
   useEffect(() => {
@@ -225,7 +226,7 @@ export function PdfPreview({ data, at }: { data: ArrayBuffer; at?: FilePlace }) 
           <div ref={containerRef} className="document-preview-pdf-scroller">
             <div ref={pagesRef} className="pdfViewer" data-file-selection />
           </div>
-          {error ? <div className="document-preview-status document-preview-status-error"><span>{t('chatArea.filePreview.renderFailed')}</span><span className="document-preview-status-detail">{error}</span></div> : !loaded ? <div className="document-preview-status"><LoadingIndicator size="inline" />{t('chatArea.filePreview.rendering')}</div> : null}
+          {error ? <div className="document-preview-status document-preview-status-error"><span>{error}</span></div> : !loaded ? <div className="document-preview-status"><LoadingIndicator size="inline" />{t('chatArea.filePreview.rendering')}</div> : null}
         </div>
       </div>
     </div>

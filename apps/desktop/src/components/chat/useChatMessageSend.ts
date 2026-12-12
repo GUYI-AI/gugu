@@ -82,7 +82,7 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
     }
     if (!delivery.canSubmit) return
 
-    const { annotations } = annotatedSend(words, annotated, resolvedLocale)
+    const { annotations } = annotatedSend(words, annotated, resolvedLocale, { chatId: draftChatId, senderUserId: currentUserId, whisperId: whisperTarget?.userId })
     const annotationFields = annotations ? { annotations } : {}
     const content = contentWithQuote(words, quoteContent)
     sendingRef.current = true

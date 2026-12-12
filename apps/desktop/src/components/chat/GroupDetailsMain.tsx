@@ -57,7 +57,7 @@ export function GroupDetailsMain(props: GroupDetailsMainProps) {
       <GroupHeader chat={chat} name={name} settings={settings} agents={props.agents} memberIds={memberIds}
         setAvatarUrl={props.setAvatarUrl} onAvatarError={props.onAvatarError} onRename={props.onRename} />
       <GroupMembersBlock chatId={chat.id} settings={settings} memberIds={memberIds} total={total} people={props.people} agents={props.agents} onOpen={() => props.onOpenPage('members')} />
-      <ChatDetailsQuickActions chatId={chat.id} isGroup />
+      <ChatDetailsQuickActions chatId={chat.id} kind={chat.kind} />
       <DetailsList>
         <DetailsRow icon={<FileText />} label={t('header.announcement')} testId="group-settings-announcement" chevron onClick={() => props.onOpenPage('announcement')}
           end={latestAnnouncement ?? undefined} />

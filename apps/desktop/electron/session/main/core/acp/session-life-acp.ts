@@ -278,9 +278,9 @@ function createAcpStages(attempt: AcpAttempt): AcpStages {
       return lease<Platform>({ command: platform.command, injected: platform.injected,
         ...(platform.autoReview ? { autoReview: platform.autoReview } : {}) }) as PlatformTicket;
     },
-    async cli(have): Promise<ResolvedCli> {
+    async cli(have, signal): Promise<ResolvedCli> {
       const platform = read<Platform>(have.platform);
-      const resolved = await withHostResolvedCli(platform.command, platform.autoReview);
+      const resolved = await withHostResolvedCli(platform.command, platform.autoReview, signal);
       const history = await resumeHistoryFacts(resolved.input, {});
       return lease<Cli>({ command: { ...resolved, input: { ...resolved.input, ...history } } }) as ResolvedCli;
     },

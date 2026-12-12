@@ -1,4 +1,4 @@
-import type { FirstRunHarness } from '@gugu/core/shared/firstRun'
+import type { AgentProviderId } from '@gugu/session-plugins/agents'
 import { rpc } from '@renderer/lib/ipc'
 import { agentInstallationStatus } from '@renderer/lib/stores/agent-replicas'
 import type { AgentInstallationStatus } from '@shared/core/agents/agent-payload'
@@ -27,7 +27,7 @@ export function localCopyOf(status: AgentInstallationStatus | undefined): LocalC
 }
 
 /** Continue acts on this computer as it is now: probe the harness again, then read the shared status again. */
-export async function readLocalCopy(id: FirstRunHarness): Promise<LocalCopy> {
+export async function readLocalCopy(id: AgentProviderId): Promise<LocalCopy> {
   await rpc.agents.probe(id)
   const statuses = await agentInstallationStatus.reread(null)
   return localCopyOf(statuses.find((status) => status.id === id))

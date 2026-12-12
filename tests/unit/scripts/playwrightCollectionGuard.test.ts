@@ -17,6 +17,16 @@ function runPlaywright(...args: string[]) {
   })
 }
 
+test.each([[undefined, 0], ['1', 1]] as const)('ci-local retries with CI=%s', (CI, retries) => {
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import config from './playwright.config.mts'
+    import { strictEqual } from 'node:assert'
+    const project = config.projects.find(({ name }) => name === 'ci-local')
+    strictEqual(project.retries ?? config.retries, ${retries})
+  `], { cwd: repoRoot, encoding: 'utf8', env: { ...process.env, CI } })
+  expect(run.status, run.stderr).toBe(0)
+})
+
 describe('Playwright collection guard', () => {
   beforeAll(() => {
     fixtureRoot = mkdtempSync(join(repoRoot, '.playwright-collection-guard-'))

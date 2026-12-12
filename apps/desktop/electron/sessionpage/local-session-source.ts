@@ -1,7 +1,7 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createLocalSessionIndex, engineIdForAgentType, readLocalTranscript, TRANSCRIPT_SOURCE_IDS } from '@gugu/core'
-import type { LocalSessionIndex, TranscriptScanOptions, TranscriptSource } from '@gugu/core'
+import type { LocalSessionIndex, ManagedSessions, TranscriptScanOptions, TranscriptSource } from '@gugu/core'
 import { nativeHomeRoots, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers'
 import { pluginRegistry, requireNativeHome } from '@gugu/session-plugins/agents'
 import type { AppSessionRead, AppSessionReadOptions } from '../../src/session/shared/extensions/app-sessions'
@@ -31,8 +31,8 @@ type ListParams = {
   hydrateBudgetMs?: number
 }
 
-/** App 读会话时交出的：咕咕自己的任务的引擎会话 id（见 core `LocalSessionQuery.managed`）。 */
-type GuguSessions = { managed?: ReadonlySet<string> }
+/** App 读会话时交出的：咕咕自己的任务（见 core `LocalSessionQuery.managed`）。 */
+type GuguSessions = { managed?: ManagedSessions }
 
 /** 与会话页后端侧 `LocalSessionSource` 结构一致；类型在模块边界上按结构对接，不跨包 import。 */
 export type HostLocalSessionSource = {
@@ -158,7 +158,9 @@ export function createHostLocalSessionSource(userDataPath: string, scanOptions: 
       return run(async () => {
         const indexed = await getIndex().readCachedPage({ source: params.source, filePath: params.filePath, managed: params.managed, limit: 1 })
         if (indexed.rows.length !== 1) throw Object.assign(new Error('Read a filePath returned by sessions.index first'), { code: 'not-found' })
-        const options = { ...scanOptions, signal: controller.signal }
+        const recorded = params.managed?.get(indexed.rows[0].providerSessionId)
+        const recordedFile = recorded?.source === params.source ? recorded.path : undefined
+        const options = { ...scanOptions, recordedFile, signal: controller.signal }
         if (params.view === 'context') return readLocalTranscript(params.filePath, params.source, { ...options, view: 'context' })
         const transcript = await readLocalTranscript(params.filePath, params.source, options)
         const offset = sessionPageNumber(params.offset, 'offset', 0)

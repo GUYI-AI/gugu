@@ -13,6 +13,13 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* The signed chat uses the CJK fallbacks before the generic system face. Keep other phone pages and desktop unchanged. */
+[data-phone-chat-surface] [data-chat-area-header] .gg-icon-btn:not(:disabled):not([data-on]):not([data-popup-open]) { color: var(--muted-fg); }
+[data-phone-chat-surface] {
+  --font-sans: -apple-system, "PingFang SC", "Noto Sans CJK SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-family: var(--font-sans);
+}
+
 [data-phone-shell] .gg-pane[data-mobile] {
   border: 0;
   background: transparent;
@@ -35,12 +42,28 @@
   min-height: 0;
   border-bottom: 0.5px solid var(--border-strong);
 }
+/* Signed 12-11 chat page: 48px App header, not the native system status bar. Other phone headers stay unchanged. */
+[data-phone-shell] .gg-pane-header[data-mobile][data-centered][data-chat-area-header] {
+  --font-title: 18px;
+  --lh-title: normal;
+  --font-weight-semibold: 700;
+  --session-header-side-width: 92px;
+  --icon-md: 24px;
+  --icon-lg: 24px;
+  height: 48px;
+  gap: 0;
+  border-bottom: 1px solid var(--border);
+  -webkit-font-smoothing: auto;
+}
+[data-phone-shell] [data-chat-area-header] .gg-pane-actions { gap: 4px; }
 [data-phone-shell] .gg-scroll-top-fade { mask-image: none; animation: none; }
 [data-phone-shell] .gg-pane-header[data-mobile][data-centered] .gg-phone-conversation-heading {
   display: flex;
   border-width: 0;
   line-height: var(--lh-title);
 }
+/* An ellipsis box ends on the text's advance and cut the last glyph's edge; give the ink 1px on each side. */
+[data-phone-shell] .gg-phone-conversation-heading > .truncate { padding-inline: 1px; margin-inline: -1px; }
 [data-phone-shell] .gg-pane-header[data-mobile][data-centered] .gg-pane-heading-subtitle {
   font-size: 12px;
   line-height: 18px;
