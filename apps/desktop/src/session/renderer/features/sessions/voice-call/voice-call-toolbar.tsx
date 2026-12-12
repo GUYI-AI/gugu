@@ -56,7 +56,7 @@ export function VoiceCallToolbar({ connecting, muted, level, preferences, onMute
       {settingsOpen && <div id={settingsId} className="w-64 max-w-full space-y-1 border-t border-[var(--border)] px-3 py-2">
         {mode && <div className="flex items-center justify-between gap-2 text-xs" role="group" aria-label={translate('voice.call.nextMode')}>
           <span>{translate('voice.call.nextMode')}</span>
-          <div className="flex shrink-0 items-center gap-0.5 rounded-[var(--radius-control)] bg-[var(--muted)] p-0.5">
+          <div className="flex shrink-0 items-center gap-1 rounded-[var(--radius-control)] bg-[var(--muted)] p-1">
             {(['dual', 'single'] as const).map(value => <Button key={value} type="button" size="sm"
               variant={mode === value ? 'secondary' : 'ghost'} className="px-2" aria-pressed={mode === value} onClick={() => onMode(value)}>
               {translate(`voice.call.mode.${value}`)}
@@ -65,7 +65,7 @@ export function VoiceCallToolbar({ connecting, muted, level, preferences, onMute
         </div>}
         <div className="flex min-h-9 items-center justify-between gap-2 text-xs">
           <span>{translate('voice.call.speaker')}</span>
-          <div className="flex min-w-0 items-center gap-0.5">
+          <div className="flex min-w-0 items-center gap-1">
             <DropdownMenu.Root modal={false}>
               <DropdownMenu.Trigger render={<Button type="button" size="sm" variant="ghost" className="min-w-0 px-2"
                 aria-label={`${translate('voice.call.speaker')} ${voiceName}`}>
