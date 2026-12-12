@@ -276,6 +276,8 @@ export const acpRuntimeApiContract = defineContract({
        * 同一轮里后来签出来了递 null 撤掉。见 SessionCell.noteCredentialRefusal。
        */
       credentialRefusal: z.string().min(1).nullable().optional(),
+      voiceCallActive: z.boolean().optional(),
+      voiceCallPrompt: z.string().trim().min(1).max(4_000).optional(),
     }),
     output: z.object({ delivered: z.boolean() }),
   }),

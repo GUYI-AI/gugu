@@ -28,6 +28,7 @@ import { sendThroughCustody } from '../acp/queue-native-input'
 import { AgentVoiceCall } from './voice-call'
 import { createWaitPhrasePicker } from './wait-phrases'
 import { pickCallGreeting } from './call-greeting'
+import { readCallSettings } from './call-settings'
 import { desktopVoiceCallTransport, deviceVoiceCallTransport } from './voice-call-transport'
 import { platform } from '@/platform'
 
@@ -194,6 +195,7 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
     setLevel(0)
     setPhase('connecting')
     const dual = canUseRealtime && preferredMode === 'dual'
+    const callSettings = readCallSettings()
     setActiveDual(dual)
     let lease: (() => void) | undefined
     let observe: (() => void) | undefined
@@ -204,6 +206,9 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
         sessionId,
         transport,
         greeting: () => pickCallGreeting(translate, callerName),
+        greetOnConnect: callSettings.greetOnConnect,
+        realtimeInstructions: dual ? callSettings.prompt : undefined,
+        singleVoicePrompt: dual ? undefined : callSettings.singlePrompt,
         prepare: signal => {
           if (deviceId) {
             const sessions = machineRpc(deviceId).sessions

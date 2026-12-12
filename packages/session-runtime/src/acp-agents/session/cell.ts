@@ -623,9 +623,11 @@ export class SessionCell {
   }
 
   private voiceCallUntil = 0;
+  private voiceCallPrompt?: string;
   private lastPromptWasInVoiceCall = false;
 
-  setVoiceCallActive(active: boolean): void {
+  setVoiceCallActive(active: boolean, prompt?: string): void {
+    this.voiceCallPrompt = active ? prompt : undefined;
     this.voiceCallUntil = active ? Date.now() + 15_000 : 0;
   }
 
@@ -633,6 +635,7 @@ export class SessionCell {
     const active = Date.now() < this.voiceCallUntil;
     const wasActive = this.lastPromptWasInVoiceCall;
     this.lastPromptWasInVoiceCall = active;
+    if (active && this.voiceCallPrompt) return `[Current interaction mode: voice call.]\n${this.voiceCallPrompt}`;
     if (active) return '[Current interaction mode: voice call. Use natural spoken language. Lead with one or two short sentences with the result or current progress. Put detailed code, logs and instructions in separately formatted text. Continue tool work and follow existing approval rules.]';
     return wasActive ? '[Current interaction mode: text chat. Voice call guidance no longer applies.]' : null;
   }

@@ -14,6 +14,9 @@ interface CallOptions {
   prepare: (signal: AbortSignal) => Promise<{ kind: CallSessionFailure; detail?: string } | null>
   transport: VoiceCallTransport
   greeting: () => string
+  greetOnConnect?: boolean
+  realtimeInstructions?: string
+  singleVoicePrompt?: string
   send: (text: string, id: string) => Promise<unknown>
   error: (message: 'mic' | 'connect' | 'transcribe' | 'playback' | 'send' | CallSessionFailure, detail?: string) => void
   closed: () => void
@@ -165,10 +168,12 @@ export class AgentVoiceCall {
       this.worklet.connect(this.context.destination)
       for (const track of this.mic.getTracks()) track.onended = () => this.connectionLost()
       // Start listening first so speech at pickup can suppress the greeting.
-      this.greetingTimer = setTimeout(() => {
-        if (this.closed || this.synthesis || this.playing.size) return
-        this.synthesize(this.options.greeting(), this.preferences, true)
-      }, 400)
+      if (this.options.greetOnConnect !== false) {
+        this.greetingTimer = setTimeout(() => {
+          if (this.closed || this.synthesis || this.playing.size) return
+          this.synthesize(this.options.greeting(), this.preferences, true)
+        }, 400)
+      }
     } catch { this.connectionLost() }
   }
 
@@ -289,7 +294,10 @@ export class AgentVoiceCall {
   }
 
   private setActive(active: boolean): Promise<boolean> {
-    return this.options.transport.request({ type: 'state', id: this.id, sessionId: this.options.sessionId, active })
+    return this.options.transport.request({
+      type: 'state', id: this.id, sessionId: this.options.sessionId, active,
+      ...(active && this.options.singleVoicePrompt ? { prompt: this.options.singleVoicePrompt } : {}),
+    })
   }
 
   private connectionLost(stage = 'startup-or-capture'): void {
@@ -321,7 +329,11 @@ export class AgentVoiceCall {
   private async connectRealtime(): Promise<void> {
     this.connectingRealtime = true
     try {
-      await window.electronAPI!.invoke(realtimeVoiceChannel, { type: 'start', id: this.id, preferences: this.preferences })
+      await window.electronAPI!.invoke(realtimeVoiceChannel, {
+        type: 'start', id: this.id, preferences: this.preferences,
+        ...(this.options.realtimeInstructions !== undefined && { instructions: this.options.realtimeInstructions }),
+        ...(this.options.greetOnConnect !== undefined && { greetOnConnect: this.options.greetOnConnect }),
+      } satisfies RealtimeVoiceCommand)
       if (this.closed) return
       this.realtimeStarted = true
       if (this.reconnectContext) this.sendReportContext(this.reconnectContext)
@@ -488,6 +500,7 @@ export class AgentVoiceCall {
   private capture(frames: Float32Array[]): void {
     this.speaking = false
     this.recording = false
+    this.pump()
     if (this.queuedUtterances >= 2) {
       this.options.error('transcribe')
       return
@@ -540,13 +553,19 @@ export class AgentVoiceCall {
 
   observe(turn: TranscriptTurn | undefined, ended: boolean): void {
     if (!turn || !turn.startedAt || this.closed) return
-    const firstUser = turn.items.find(item => item.kind === 'message' && item.role === 'user')
-    const inputId = firstUser?.kind === 'message' ? String(firstUser._meta?.guguClientMessageId ?? firstUser.id) : ''
+    // The committed timeline also contains optimistic input rows with no outcome.
+    // Leave the input ID available until the real turn appears.
+    if (ended && !turn.outcome && !turn.endedAt) return
     const turnId = turn.referenceId ?? turn.id
-    if (this.inputs.delete(inputId)) this.ownedTurns.add(turnId)
+    for (const item of turn.items) {
+      if (item.kind !== 'message' || item.role !== 'user') continue
+      const clientId = item._meta?.guguClientMessageId
+      const matchesClientId = typeof clientId === 'string' && this.inputs.delete(clientId)
+      const matchesItemId = this.inputs.delete(item.id)
+      if (matchesClientId || matchesItemId) this.ownedTurns.add(turnId)
+    }
     if (!this.ownedTurns.has(turnId)) return
     this.currentTurn = turnId
-    if (this.speaking) this.suppressed.add(turnId)
     if (this.suppressed.has(turnId)) {
       if (ended) {
         this.ownedTurns.delete(turnId)
@@ -584,7 +603,7 @@ export class AgentVoiceCall {
   }
 
   private pump(): void {
-    if (this.closed || this.synthesis || this.playing.size || !this.queue.length) return
+    if (this.closed || this.speaking || this.synthesis || this.playing.size || !this.queue.length) return
     this.synthesize(this.queue.shift()!, this.preferences)
   }
 

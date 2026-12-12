@@ -176,6 +176,7 @@ export type AcpAnnounceSessionInput = {
   /** #6387 扩展的「附带」,见 SessionManager.announce。 */
   turnContext?: { key: string; text: string };
   voiceCallActive?: boolean;
+  voiceCallPrompt?: string;
   /** #7103 这一轮取票被咕咕拒的原因码 / null 撤掉,见 SessionCell.noteCredentialRefusal。 */
   credentialRefusal?: string | null;
 };
@@ -913,7 +914,7 @@ function runtimeWireValidationPolicy() {
   return import.meta.env.DEV ? 'full' : 'inputs';
 }
 
-export async function announceAgentVoiceCall(sessionId: string, active: boolean): Promise<boolean> {
+export async function announceAgentVoiceCall(sessionId: string, active: boolean, prompt?: string): Promise<boolean> {
   const client = await getAcpRuntimeClient();
-  return (await client.announceSession({ sessionId, voiceCallActive: active })).delivered;
+  return (await client.announceSession({ sessionId, voiceCallActive: active, ...(prompt ? { voiceCallPrompt: prompt } : {}) })).delivered;
 }

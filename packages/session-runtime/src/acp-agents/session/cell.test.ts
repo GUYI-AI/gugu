@@ -67,12 +67,14 @@ describe('SessionCell prompts', () => {
     const { cell, agent } = makeCell();
     const requestText = () => vi.mocked(agent.prompt).mock.lastCall?.[0].prompt.map((block: { type: string; text?: string }) => block.type === 'text' ? block.text : '').join(' ');
     try {
-      cell.setVoiceCallActive(true);
+      cell.setVoiceCallActive(true, '先用一句话说结论。');
       expect((await cell.prompt({ text: 'status' })).success).toBe(true);
       expect(requestText()).toContain('Current interaction mode: voice call');
+      expect(requestText()).toContain('先用一句话说结论。');
       cell.setVoiceCallActive(false);
       expect((await cell.prompt({ text: 'follow-up' })).success).toBe(true);
       expect(requestText()).toContain('Current interaction mode: text chat');
+      expect(requestText()).not.toContain('先用一句话说结论。');
       expect((await cell.prompt({ text: 'later' })).success).toBe(true);
       expect(requestText()).not.toContain('Current interaction mode');
       expect(cell.history().committed.flatMap(turn => turn.items).flatMap(item => item.kind === 'message' && item.role === 'user' ? [item.text] : [])).toEqual(['status', 'follow-up', 'later']);

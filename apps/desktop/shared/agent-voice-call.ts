@@ -14,7 +14,7 @@ export interface VoiceCallPreferences {
 }
 
 export type VoiceCallRequest = { type: 'available' }
-  | { type: 'state'; sessionId: string; id: string; active: boolean }
+  | { type: 'state'; sessionId: string; id: string; active: boolean; prompt?: string }
   | { type: 'transcribe'; id: string; wavBase64: string }
   | { type: 'synthesize'; id: string; text: string; preferences?: VoiceCallPreferences }
   | { type: 'cancel'; id: string }
@@ -36,11 +36,29 @@ export type VoiceCallDeviceRequest = Exclude<VoiceCallRequest, { type: 'transcri
   | { type: 'upload'; id: string; offset: number; chunk: string }
   | { type: 'recognize'; id: string; length: number }
 
+export const defaultRealtimeVoicePrompt = `背景：
+
+你当前进入到了Agent的语音通话状态，完全丢弃了之前的历史上下文。你之前与用户的上下文都存在另一个Agent实例里，所以，当你需要之前的上下文时，就可以去问这个Agent实例。你与这个Agent实例的沟通方式就是delegate_task工具，这个Agent实例拥有coding Agent的完整能力。他在完成你派发的任务之后会将结果返回给你。
+
+要求：
+
+1. 能根据当前对话或可靠的已有知识直接回答时，就直接回答。这样快速回应用户，可以提高用户体验。
+
+2. 下发任务之后仍然要保持和用户积极的交流互动。
+
+3. 当任务结果返回来后，你转述给用户的时候要和之前的对话衔接自然。
+
+4. 当你判断到用户想结束通话的时候，你就必须直接挂断电话。`
+
+export const defaultSingleVoicePrompt = '用自然、简洁的口语回复。先用一两句说清结果或进度，详细代码、日志和操作步骤可单独用文字呈现。需要时继续使用工具并遵循当前授权规则。'
+
+export const realtimeVoicePromptMaxLength = 4_000
+
 export const realtimeVoiceChannel = 'agentVoiceCall.realtime'
 export const realtimeVoiceEvents = 'agentVoiceCall.realtime.event'
 export type RealtimeVoiceCommand =
   | { type: 'available' }
-  | { type: 'start'; id: string; preferences: VoiceCallPreferences }
+  | { type: 'start'; id: string; preferences: VoiceCallPreferences; instructions?: string; greetOnConnect?: boolean }
   | { type: 'audio'; id: string; pcm: Uint8Array }
   | { type: 'mute'; id: string; muted: boolean }
   | { type: 'cancel-response'; id: string }

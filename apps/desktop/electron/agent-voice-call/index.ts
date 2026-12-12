@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import { voiceCallAudioChannel, voiceCallChannel, voiceCallSpeakers, voiceCallDeviceRpc, voiceCallDeviceFrame,
-  realtimeVoiceChannel, realtimeVoiceEvents, voiceCallChunkSize, voiceCallMaxWavChars, voiceCallPcmFrameBytes, voiceCallMaxPcmBytes } from '../../shared/agent-voice-call'
+  realtimeVoiceChannel, realtimeVoiceEvents, realtimeVoicePromptMaxLength, voiceCallChunkSize, voiceCallMaxWavChars, voiceCallPcmFrameBytes, voiceCallMaxPcmBytes } from '../../shared/agent-voice-call'
 import { openRealtimeVoice } from './realtime'
 import { streamRealtimeReport } from './realtime-report'
 import { recognize, recordingPcm, synthesizePcm } from './doubao-protocol'
@@ -13,7 +13,7 @@ import { recognize, recordingPcm, synthesizePcm } from './doubao-protocol'
 const id = z.uuid()
 const requestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('available') }),
-  z.object({ type: z.literal('state'), sessionId: z.string().min(1).max(200), id, active: z.boolean() }),
+  z.object({ type: z.literal('state'), sessionId: z.string().min(1).max(200), id, active: z.boolean(), prompt: z.string().trim().min(1).max(realtimeVoicePromptMaxLength).optional() }),
   z.object({ type: z.literal('transcribe'), id, wavBase64: z.string().max(voiceCallMaxWavChars) }),
   z.object({ type: z.literal('synthesize'), id, text: z.string().trim().min(1).max(500), preferences: z.object({
     speaker: z.enum(['default', 'xiaohe', 'vivi', 'yunzhou', 'xiaotian']), rate: z.number().int().min(-25).max(50),
@@ -47,7 +47,7 @@ const uploadSchema = z.discriminatedUnion('type', [
 ])
 
 export function registerAgentVoiceCall(getWindow: () => WebContents | undefined, accountId: () => string | null | undefined,
-  announceVoiceCall: (sessionId: string, active: boolean) => Promise<boolean>,
+  announceVoiceCall: (sessionId: string, active: boolean, prompt?: string) => Promise<boolean>,
 ): DeviceRpcHandlers {
   const settings = localSpeechSettings()
   const available = credentials(settings, 'asr') !== null
@@ -61,7 +61,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
       const sameCall = call?.id === request.id && call.owner === owner && call.sessionId === request.sessionId
       if (!request.active && !sameCall) return true
       if (request.active && call && !sameCall && call.expires > Date.now()) return false
-      const delivered = await announceVoiceCall(request.sessionId, request.active)
+      const delivered = await announceVoiceCall(request.sessionId, request.active, request.active ? request.prompt : undefined)
       call = request.active && delivered ? { id: request.id, sessionId: request.sessionId, owner, expires: Date.now() + 15_000 } : undefined
       return delivered
     })
@@ -139,7 +139,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
     z.object({ type: z.literal('available') }),
     z.object({ type: z.literal('start'), id, preferences: z.object({
       speaker: z.enum(['default', 'xiaohe', 'vivi', 'yunzhou', 'xiaotian']), rate: z.number().int().min(-25).max(50),
-    }) }),
+    }), instructions: z.string().trim().min(1).max(realtimeVoicePromptMaxLength).optional(), greetOnConnect: z.boolean().optional() }),
     z.object({ type: z.literal('audio'), id, pcm: z.instanceof(Uint8Array).refine(pcm => pcm.length > 0 && pcm.length <= 3840 && pcm.length % 640 === 0) }),
     z.object({ type: z.literal('mute'), id, muted: z.boolean() }),
     z.object({ type: z.literal('cancel-response'), id }),
@@ -174,7 +174,7 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
           sender.removeListener('did-start-navigation', onNavigate)
         }
         if (!sender.isDestroyed()) sender.send(realtimeVoiceEvents, { id: command.id, event })
-      })
+      }, { instructions: command.instructions, greetOnConnect: command.greetOnConnect })
       const close = () => connection.close()
       const onNavigate = (_event: unknown, _url: string, sameDocument: boolean, mainFrame: boolean) => {
         if (mainFrame && !sameDocument) close()
