@@ -45,6 +45,7 @@ import {
   platformProtocolForEngine,
   needsSettingsDocument,
   settingsDocumentGoesOnVisibleClientArgv,
+  terminalSettingsOnly,
   type InjectionSurface,
 } from '../engine-injection-contract'
 import {
@@ -928,7 +929,7 @@ export async function assertUserModelAllowed(
  * 留到自然过期。❌ 不按时间粗暴清扫:同机可能有另一个咕咕实例正在用它自己的文件。判据是写文件的
  * 那个 pid 还在不在。
  */
-export async function sweepStalePlatformSettingsFiles(): Promise<void> {
+export async function sweepStalePlatformSettingsFiles(scope?: 'terminal'): Promise<void> {
   const keep = persistedRelayFiles()
   let entries: string[]
   try {
@@ -943,6 +944,8 @@ export async function sweepStalePlatformSettingsFiles(): Promise<void> {
     const isCredential = name.startsWith(CREDENTIAL_FILE_PREFIX)
       && ['.curlrc', '.sh', '.cmd', '.token'].some((suffix) => name.endsWith(suffix))
     if (!isSettings && !isCredential) continue
+    // The headless host has no desktop tmux ledger; it may only reap file-only terminals.
+    if (scope && !(isSettings && name.endsWith(`-${scope}.json`))) continue
     // #6264 写它的宿主已经不在,但那条会话还在 tmux 里用它、下一个宿主要认回来:不收。
     if (keep.has(join(tmpdir(), name))) continue
     const prefix = isSettings ? SETTINGS_FILE_PREFIX : CREDENTIAL_FILE_PREFIX
@@ -1174,7 +1177,7 @@ export interface SessionpagePlatformModel {
   accessSessionId: string | null
   /** Server wall-clock expiry for this generation; null when the session is not on platform quota. */
   expiresAt: string | null
-  /** Provider env for this session; empty when the session is not on platform quota. */
+  /** Relay environment; empty for non-platform sessions and file-only injection. */
   env: Record<string, string>
   /**
    * The model this session's quota designates, or null when not on platform quota.
@@ -1702,7 +1705,11 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   // 而不是等到已经开始花额度之后。
   //
   // 方言真值原由已退役的引擎表提供；现随插件代码编译。
-  const modelGoesToConfigFile = providerDeliversModelViaConfigFile(
+  // A file-only terminal has no separate credential channel. Materialize once here, where
+  // the lease owns its lifetime, not later inside the desktop-only bundle.
+  const contract = findInjectionContract(input.providerId, input.surface)
+  const documentOnly = terminalSettingsOnly(contract)
+  const modelGoesToConfigFile = !documentOnly && providerDeliversModelViaConfigFile(
     input.providerId,
     input.surface === 'tui' ? 'tui' : 'acp',
   )
@@ -1799,8 +1806,8 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   //    模型走的是 `modelCapability` → bundle → 配置文件那条路。这时还照旧抛,等于禁掉那条路。
   if (
     !modelGoesToConfigFile
-    && !materialized.extraArgs?.length
-    && !Object.keys(materialized.spawnEnv ?? {}).length
+    && ((!materialized.extraArgs?.length && !Object.keys(materialized.spawnEnv ?? {}).length)
+      || (documentOnly && !materialized.settingsOverride))
   ) {
     throw platformRefusal(
       'not-routable',
@@ -1815,7 +1822,6 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   // 写不写这份 0600 settings 文档、写了之后挂哪儿,都由这一格的注入契约说了算。两个界面都要这份
   // 文档(理由同一个:用户 settings 的 env 块压得住进程环境),但**去处不同** —— 终端会话挂上可见
   // 进程自己的 argv,Chat UI 把路径放进 `_meta` 交给适配器(`--settings` 对 ACP 适配器是个不认识的参数)。
-  const contract = findInjectionContract(input.providerId, input.surface)
   // 表上没有这个引擎(插件引擎)→ 沿用改动前那条按方言判的老规矩,行为不变。
   const legacyVisibleClientArgv = input.surface === 'tui'
     && dialectModelArgsTargetVisibleClient(dialect)
@@ -1837,13 +1843,13 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
             : materialized.settingsOverride,
           credentialFiles.helperCommand,
         )
-      : input.surface === 'tui'
+      : input.surface === 'tui' && !documentOnly
         ? { ...CLAUDE_TUI_BASE_SETTINGS, ...materialized.settingsOverride }
         : materialized.settingsOverride
     : undefined
   let settingsPath: string | undefined
   try {
-    settingsPath = settingsDocument ? await writeSessionSettingsFile(settingsDocument) : undefined
+    settingsPath = settingsDocument ? await writeSessionSettingsFile(settingsDocument, documentOnly ? 'terminal' : undefined) : undefined
   } catch (error) {
     if (credentialFiles) {
       await Promise.all([
@@ -1866,7 +1872,8 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   const result: SessionpagePlatformModel = {
     accessSessionId: launch.access.accessSessionId,
     expiresAt: launch.access.expiresAt,
-    env: dynamicClaude
+    // Do not pass the protocol environment into either the provider bundle or the final PTY.
+    env: documentOnly ? {} : dynamicClaude
       ? stripClaudeStaticCredentials(launch.env as Record<string, string>)
       : usesCredentialProxy
         ? credentialProxyEnv(launch.env as Record<string, string>, launch.access, platformProvider)
