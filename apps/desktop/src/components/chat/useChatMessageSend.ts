@@ -149,7 +149,6 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
       try {
         // Show text optimistically. The outbox awaits readiness and owns failed text retries.
         draft.clear(typed)
-        draft.flush()
         clearedRevision = draft.revisionOf(draftChatId)
         onQuoteConsumed?.()
         scheduleComposerFocus('message-sent', { target: () => inputRef.current, mobileShell: mobile })

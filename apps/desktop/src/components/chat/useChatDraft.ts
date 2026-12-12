@@ -195,12 +195,22 @@ export function useChatDraftState(chatId: string | null | undefined): ChatDraftS
     if (targetKey) flushTo(targetKey)
   }, [cancelFlush, flushTo])
 
-  const clear = useCallback((sent?: string) => {
-    const current = live.read().trim()
-    writeDraft(keyRef.current, sent && current.startsWith(sent) ? current.slice(sent.length).trim() : '')
-    setMentionTargets([])
-    setAttachments([])
-  }, [live, writeDraft, setMentionTargets, setAttachments])
+  const clear = useCallback((sent = '') => {
+    // The caller has waited for file authors. This key and these picks belong to the submitted draft.
+    writeDraft(key, { clearIf: sent, preserveSuffix: true })
+    const unsentMention = (m: DraftMention) => !mentionTargets.includes(m)
+    const unsentFile = (file: DraftAttachment) => !attachments.some(submitted => submitted.id === file.id)
+    if (keyRef.current === key) {
+      if (mentionTargets.length) setMentionTargets(current => current.filter(unsentMention))
+      if (attachments.length) setAttachments(current => current.filter(unsentFile))
+      flush()
+    } else if (key) {
+      edited(key)
+      const stored = storedRef.current
+      if (mentionTargets.length) setDraftMentions(key, (stored.draftMentions[key] ?? []).filter(unsentMention))
+      if (attachments.length) setDraftAttachments(key, (stored.draftAttachments[key] ?? []).filter(unsentFile))
+    }
+  }, [key, writeDraft, mentionTargets, attachments, setMentionTargets, setAttachments, flush, edited, setDraftMentions, setDraftAttachments])
 
   // Switch the persistence mirror before the new editor hydrates. External text writes use writeDraft.
   useLayoutEffect(() => {
