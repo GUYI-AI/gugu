@@ -9,7 +9,9 @@ import Foundation
         var sends = 0, auths = 0, checked = 0, denyAuthority = false, staleReceipt = false
         var access = "synthetic-access"
         var last: URLRequest?, digest: String?, status = 200, responseBody = "true", alternateURL = false
-        let transport = try GuguIOSPushTransport(configuration: config, topic: "app.gugu.chat", authorize: { function, hash, actual in
+        let counter = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: counter) }
+        let transport = try GuguIOSPushTransport(configuration: config, topic: "app.gugu.chat", sequenceFile: counter, authorize: { function, hash, actual in
             auths += 1
             guard !denyAuthority, actual == native else { throw GuguHostFailure(code: "stale_context", message: "synthetic") }
             guard ["mobile_push_register", "mobile_push_revoke", "mobile_push_close_installation"].contains(function), hash.count == 64 else { throw GuguHostFailure(code: "invalid_args", message: "synthetic") }
@@ -67,16 +69,40 @@ import Foundation
         check(await rejects("mobile_push_close_installation", wrongClose) && sends == beforeClose, "another Auth session cannot be closed with the old credential")
         access = "synthetic-invalid"
         check(await rejects("mobile_push_close_installation", close) && sends == beforeClose, "missing JWT session scope issues zero close requests")
-        access = "synthetic-access"
+        access = "synthetic." + payload + ".signature"
         responseBody = "{\"registration_id\":\"55555555-5555-4555-8555-555555555555\",\"generation\":\"66666666-6666-4666-8666-666666666666\"}"
         let provider = GuguPushRPCProvider(transport: transport, environment: .production, topic: "app.gugu.chat")
         let preferences = GuguPushPreferences(chatEnabled: true, taskEnabled: true, chatSoundEnabled: false, taskSoundEnabled: true)
         let ack = try await provider.register(.init(ticket: .init(binding: binding, generation: UUID()), preferences: preferences,
-                                                    deviceToken: Data([0, 171])))
+                                                    deviceToken: Data([0, 171]), originalSessionId: session))
         check(ack.preferences == preferences && ack.registrationId == "55555555-5555-4555-8555-555555555555", "actual C provider and A transport accept the same frozen nine-parameter registration")
         let sent = try JSONSerialization.jsonObject(with: last!.httpBody!) as! [String: Any]
         check(sent.count == 9 && sent["p_sound_enabled"] == nil && sent["p_chat_sound_enabled"] as? Bool == false && sent["p_task_sound_enabled"] as? Bool == true,
               "chat silence and task sound remain independent on the actual request body")
+        let header = "X-Gugu-Push-Sequence"
+        check(last?.value(forHTTPHeaderField: header) == "1", "ordered registration keeps the original RPC body")
+        let originalSends = sends
+        do {
+            _ = try await transport.call("mobile_push_register", parameters: sent, binding: binding, registrationSession: owner)
+            check(false, "wrong session must fail")
+        } catch { check(sends == originalSends, "another session cannot write or consume a sequence") }
+        responseBody = #"{"code":"stale_sequence","last_sequence":"10"}"#
+        do {
+            _ = try await provider.register(.init(ticket: .init(binding: binding, generation: UUID()), preferences: preferences,
+                                                  deviceToken: Data([0, 171]), originalSessionId: session))
+            check(false, "stale response must fail")
+        } catch let failure as GuguPushFailure {
+            check(failure == .staleSequence && last?.value(forHTTPHeaderField: header) == "2", "typed rejection advances the counter")
+        }
+        let restarted = try GuguIOSPushTransport(configuration: config, topic: "app.gugu.chat", sequenceFile: counter,
+            authorize: { _, _, _ in
+                .init(credentials: .init(binding: native, accessToken: access, expiresAt: Date().addingTimeInterval(3600)), validateReceipt: {})
+            }, send: { request in
+                last = request
+                return (Data("true".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            })
+        _ = try await restarted.call("mobile_push_register", parameters: sent, binding: binding, registrationSession: session)
+        check(last?.value(forHTTPHeaderField: header) == "11", "the next fresh write survives restart and exceeds the server sequence")
         let afterRegister = sends
         var wrongTopic = sent; wrongTopic["p_topic"] = "app.gugu.chat.beta"
         check(await rejects("mobile_push_register", wrongTopic) && sends == afterRegister,

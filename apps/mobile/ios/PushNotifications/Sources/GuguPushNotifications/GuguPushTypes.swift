@@ -5,6 +5,7 @@ struct GuguPushFailure: Error, Equatable {
     let message: String
     static let stale = Self(code: "stale_context", message: "Notification owner or registration changed")
     static let unavailable = Self(code: "backend_unavailable", message: "Notification registration service is unavailable")
+    static let staleSequence = Self(code: "stale_sequence", message: "A newer notification registration already exists")
     static let permission = Self(code: "os_permission", message: "Allow visible notifications in system settings")
     static let busy = Self(code: "registration_pending", message: "An APNs registration callback is still pending")
 }
@@ -64,8 +65,10 @@ enum GuguPushKind: String { case chatMessage = "chat_message", taskAttention = "
 final class GuguPushRegistrationRequest: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     let ticket: GuguPushTicket
     let preferences: GuguPushPreferences
+    let originalSessionId: String
     private let deviceToken: Data
-    init(ticket: GuguPushTicket, preferences: GuguPushPreferences, deviceToken: Data) {
+    init(ticket: GuguPushTicket, preferences: GuguPushPreferences, deviceToken: Data, originalSessionId: String) {
+        self.originalSessionId = originalSessionId
         self.ticket = ticket; self.preferences = preferences; self.deviceToken = deviceToken
     }
     func withDeviceToken<T>(_ use: (Data) throws -> T) rethrows -> T { try use(deviceToken) }

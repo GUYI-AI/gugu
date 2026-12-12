@@ -25,7 +25,20 @@ Neither proof means “never registered.” Missing/false/malformed/mismatched e
 
 Without a close proof, known registration/server-generation pairs can still be precisely revoked. A false/non-boolean/unknown revoke is not success; true receipts survive cancellation checks. That yields disposition `exactRegistrationsRevoked`, **serverCleanupVerified=false**, which may complete ordinary UI revoke but must not release a credential-write barrier. Empty first/cold process memory yields `serverCleanupUnverified` and local phase `retiredUnverified`; it never implies server absence. The integrator can obtain a close proof even with no memory-only receipt or token, so first/cold sign-out does not require a fabricated “never registered” flag. Only a report with `serverCleanupVerified=true` plus the matching scope-bound cleanupEvidence may release the native credential-write barrier.
 
-`resolveUncertainRegistration(expectedBinding:retirementBinding:)` is an optional explicit native recovery entry when a prior idempotent registration request remains in memory. It retries exactly that request, saves cleanup metadata and never publishes registration authority. It rechecks the same restricted original session after the response. It is not automatic and does not replace the durable close needed for credential retirement. Unknown request/token bookkeeping is memory-only; cold cleanup uses the original-session close instead of guessing from an empty map.
+A lost receipt retains the uncertain write for cleanup. The next ordinary
+registration can supersede it only for the same owner, device, installation
+and original login session. It fetches the current token and sends the
+latest preferences. A validated acknowledgment settles the older uncertainty.
+Explicit recovery during retirement also requires the original session and
+unchanged preferences. A durable close still covers unknown outcomes.
+
+The native transport atomically advances a non-secret installation counter
+before each registration and sends `X-Gugu-Push-Sequence`. There is no clock
+dependency. The server compares sequences within the original login on that
+installation and topic. A `stale_sequence` rejection advances the local floor
+and leaves earlier uncertainty intact. An older server accepts the unchanged
+RPC body but cannot prevent out-of-order writes. Deploy server support before
+relying on ordering. The counter file contains only the integer.
 
 A owns the retirement credential lease and publication/write-latch sequence. Calling the normal OwnerSession credentials getter after sealing general publication is not a solution. This module does not read Keychain or create another authentication/refresh path. A failed/unverified barrier must propagate to the credential-write caller. Keep the plugin/registration lifecycle disabled until this composition is actually validated.
 
