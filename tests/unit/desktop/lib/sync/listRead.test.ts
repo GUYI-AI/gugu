@@ -508,3 +508,46 @@ describe('what the list reads on its own waits for the link (冷审 12-12)', () 
     expect(at.asked).toEqual([['g1']])
   })
 })
+
+describe('a read by id answered after a later read said it is not in my list (冷审 12-12)', () => {
+  it('read by id when it was pinned, then closed and a whole read without it: the older answer does not list it again', async () => {
+    await standing()
+    at.server.settings('dm1', { pinned: true })
+    at.holding(true)
+    at.table.write([{ kind: 'sought', ids: ['dm1'] }]); at.list.pay()
+    await at.wait(20)
+    at.fall(); at.link.os(false); at.server.close('dm1')
+    at.holding(false); at.link.os(true); await at.wait(); await at.stand()
+    expect(at.names()).not.toContain('dm1')
+    for (const answer of at.held.splice(0)) answer()
+    await at.wait(60_000)
+    expect(at.names()).not.toContain('dm1')
+  })
+
+  it('read by id because its row came without a value, then closed and a whole read without it: not listed again', async () => {
+    await standing()
+    at.push(at.server.message('dm1', 'bo', false)); await at.wait(10)
+    const [row] = at.server.remove('dm1', 0)
+    delete (row!.payload as { row?: unknown }).row
+    ;(row!.payload as { read?: boolean }).read = true
+    at.holding(true); at.push([row!]); await at.wait(20)
+    expect(at.asked).toEqual([['dm1']])
+    at.fall(); at.link.os(false); at.server.close('dm1')
+    at.holding(false); at.link.os(true); await at.wait(); await at.stand()
+    expect(at.names()).not.toContain('dm1')
+    for (const answer of at.held.splice(0)) answer()
+    await at.wait(60_000)
+    expect(at.names()).not.toContain('dm1')
+  })
+
+  it('out by a whole read, then a pushed row that lists it again: it is listed (a push is later than any read)', async () => {
+    await standing()
+    const row = readMyList(at.server.myList(['dm1'])).rows[0]!
+    at.fall(); at.link.os(false); at.server.close('dm1')
+    at.link.os(true); await at.wait(); await at.stand()
+    expect(at.names()).not.toContain('dm1')
+    at.table.write([{ kind: 'row', row }]) // as the user channel's row event writes it
+    await at.wait(1_000)
+    expect(at.names()).toContain('dm1')
+  })
+})

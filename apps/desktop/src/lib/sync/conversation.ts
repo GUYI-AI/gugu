@@ -246,8 +246,10 @@ export function withRow(c: Conversation, row: ListRow, sent: number | null, now:
   const { list_v: v, seat } = row
   const order = c.listed ? compareVersion(v, c.listed.v) : 1
   // A read that lacked it gave no number of its own, so at the same number an event that lists it, or a later read, wins.
-  const says = order > 0 || (order === 0 && (c.listed!.out === null
-    || (c.listed!.out === 'unlisted' && (sent === null || sent > c.listed!.at))))
+  // A read sent before the one that lacked it does not list it again, whatever its number (anything said since stands).
+  const outSince = sent !== null && c.listed?.out === 'unlisted' && c.listed.at > sent
+  const says = !outSince && (order > 0 || (order === 0 && (c.listed!.out === null
+    || (c.listed!.out === 'unlisted' && (sent === null || sent > c.listed!.at)))))
   const base: Base = c.base && isOlder(row, c.base) ? c.base : readSince(c, {
     head_seq: row.head_seq ?? 0, latest_seq: row.latest_seq, list_v: v, preview: row.preview,
     preview_mine: row.preview?.sender_user_id === viewerId, at: now,
