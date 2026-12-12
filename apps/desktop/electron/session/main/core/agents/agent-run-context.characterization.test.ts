@@ -169,6 +169,35 @@ it('can start ACP offline on lone 0.145, then both use the managed winner after 
   expect(io.install).toHaveBeenCalledTimes(1);
 });
 
+it.each([1, 127])('replaces a broken automatic Codex whose version probe exits %i without a version', async (code) => {
+  const { SessionRuntimeCompatibilityError } = await import('./session-runtime-compatibility');
+  io.selection.mockResolvedValue(null);
+  io.compatibility.mockRejectedValueOnce(new SessionRuntimeCompatibilityError({
+    code: 'runtime-version-probe-failed', providerId: 'codex', surface: 'acp', installedVersion: null,
+    probe: { executable: '/fixture/codex', args: ['--version'], errno: null, pathEnv: null, failure: 'failed', output: 'missing runtime' },
+    cause: Object.assign(new Error('missing runtime'), { code, stderr: 'missing runtime', stdout: '' }),
+  }));
+  io.install.mockImplementation(async () => {
+    io.resolveCli.mockResolvedValue(managedCodex);
+    return { success: true };
+  });
+  const result = await resolveLocalAgentRunContext('codex', { role: 'acp', startRuntime: { preflightOnly: true } });
+  expect(result.cli).toEqual({ kind: 'resolved', path: managedCodex });
+  expect(io.install).toHaveBeenCalledExactlyOnceWith('codex', 'mise', undefined, { keepSelection: true, signal: undefined });
+  expect(io.compatibility).toHaveBeenLastCalledWith(expect.objectContaining({ executable: managedCodex }));
+});
+
+it.each(['EACCES', 'EPERM'])('does not change Codex on a permission failure (%s)', async (errno) => {
+  const { SessionRuntimeCompatibilityError } = await import('./session-runtime-compatibility');
+  const failure = new SessionRuntimeCompatibilityError({
+    code: 'runtime-version-probe-failed', providerId: 'codex', surface: 'acp', installedVersion: null,
+    probe: { executable: '/fixture/codex', args: ['--version'], errno, pathEnv: null, failure: 'denied', output: null },
+  });
+  io.compatibility.mockRejectedValueOnce(failure);
+  await expect(resolveLocalAgentRunContext('codex', { role: 'acp', startRuntime: {} })).rejects.toBe(failure);
+  expect(io.install).not.toHaveBeenCalled();
+});
+
 it.each(['acp', 'tui'] as const)('keeps explicit managed and explicit custom choices during %s start', async (role) => {
   for (const selection of [{ kind: 'method', method: 'mise' }, { kind: 'pinned', realpath: '/fixture/custom/codex' }]) {
     const path = selection.kind === 'method' ? managedCodex : selection.realpath;

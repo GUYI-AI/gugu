@@ -2128,11 +2128,23 @@ export class SessionCell {
     const confirmPreparation = () => void prepared?.accepted().catch(() => {
       this.deps.logger.warn('Native prompt preparation checkpoint will retry', { sessionId: this.sessionId });
     });
+    // A host-owned insert is still in the durable queue. Until we call steer, even an
+    // attachment failure after Stop is definite non-delivery, never a lost receipt.
+    let steeringStarted = false;
+    const stoppedBeforeSteer = () => nativeSteer && opts?.noQueue && !steeringStarted
+      && personStopGeneration !== this.nativePersonStopGeneration;
+    const returnToHost = async () => {
+      this.requests.delete(requestId);
+      await releasePreparation();
+      return acpErr.sessionBusy('The stopped turn did not take the message');
+    };
     try {
       try {
         const preparing = prepareNativePrompt(this.sessionId);
         prepared = preparing ? await preparing : null;
+        if (stoppedBeforeSteer()) return returnToHost();
       } catch (error) {
+        if (stoppedBeforeSteer()) return returnToHost();
         if ((error as { deliveryRejectedBeforeAdmission?: unknown } | null)?.deliveryRejectedBeforeAdmission !== true) throw error;
         refuse(error);
         if (opts?.fromQueue) this.retryPreparedQueue(prompt);
@@ -2146,13 +2158,18 @@ export class SessionCell {
       const resolvedAttachments = await Promise.all(
         (prompt.attachments ?? []).map((attachment) => this.deps.resolveAttachment(attachment))
       );
+      if (stoppedBeforeSteer()) return returnToHost();
       this.updateSubmittedPromptAttachments(attempt, resolvedAttachments);
       const { promptRequest, sessionContext } = this.buildProviderPrompt(prompt, resolvedAttachments, prepared, turnContext);
       this.projectProviderPrompt(attempt, promptRequest, sessionContext);
       const preparation = { releasePreparation, confirmPreparation };
-      if (nativeSteer) return await this.sendNativeSteer(attempt, promptRequest, personStopGeneration, preparation);
+      if (nativeSteer) {
+        steeringStarted = true;
+        return await this.sendNativeSteer(attempt, promptRequest, personStopGeneration, preparation);
+      }
       return this.dispatchProviderPrompt(attempt, promptRequest, preparation);
     } catch (error) {
+      if (stoppedBeforeSteer()) return returnToHost();
       this.promptEchoes.settle(request);
       logReceipt({ state: 'unknown', cause: toSerializedError(error) });
       await releasePreparation();

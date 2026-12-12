@@ -100,6 +100,15 @@ export async function resolveLocalAgentRunContext(
   };
 }
 
+// A wrapper can start successfully but fail to launch Codex (e.g. exit 127 for a missing runtime).
+// The process-group executor puts exit codes in cause.code and spawn failures in probe.errno.
+function brokenCodexProbe(error: import('./session-runtime-compatibility').SessionRuntimeCompatibilityError): boolean {
+  if (error.code !== 'runtime-version-probe-failed') return false;
+  if (error.probe?.errno) return ['ENOENT', 'ENOEXEC'].includes(error.probe.errno);
+  const exit = (error.cause as { code?: unknown } | undefined)?.code;
+  return typeof exit === 'number' && exit > 0 && exit !== 126;
+}
+
 async function prepareCodexExecutable(cli: AgentRunContext['cli'], role: AgentRunRole, env: Record<string, string>, start: { signal?: AbortSignal }): Promise<AgentRunContext['cli']> {
   const { signal } = start;
   const { hostDependencyStore } = await import('../dependencies/host-dependency-store');
@@ -117,8 +126,8 @@ async function prepareCodexExecutable(cli: AgentRunContext['cli'], role: AgentRu
         descriptor, executable: path, versionLine, executionContext: localLaunchProbeContext, env, fileStamp: diskFileStamp, signal });
       return true;
     } catch (error) {
-      if (!(error instanceof SessionRuntimeCompatibilityError) || !(error.code === 'runtime-version-unsupported'
-        || (error.code === 'runtime-version-probe-failed' && ['ENOENT', 'ENOEXEC'].includes(error.probe?.errno ?? '')))) throw error;
+      if (!(error instanceof SessionRuntimeCompatibilityError)
+        || (error.code !== 'runtime-version-unsupported' && !brokenCodexProbe(error))) throw error;
       return false;
     }
   };
