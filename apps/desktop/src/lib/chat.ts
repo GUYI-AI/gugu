@@ -795,14 +795,14 @@ export const chatService = {
   // @@@group-announcements (#986) — 群公告 CRUD. Pinned announcements sorted first, then newest first.
   // @@@announcement-likes (#1115) — 嵌入点赞行（chat.group_announcement_likes，FK announcement_id），
   //   likeCount = 行数，likedByMe = 当前用户是否在其中。
-  async getAnnouncements(chatId: string): Promise<GroupAnnouncement[]> {
+  async getAnnouncements(chatId: string, signal: AbortSignal): Promise<GroupAnnouncement[]> {
     const myId = await getCurrentAuthUserId()
     const { data, error } = await chatDb
       .from('group_announcements')
       .select('id, chat_id, author_id, content, pinned, created_at, group_announcement_likes(user_id)')
       .eq('chat_id', chatId)
       .order('pinned', { ascending: false })
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: false }).abortSignal(signal)
     if (error) throw new Error(error.message)
     // TODO: resolve author profile (display_name + avatar) via a join or lookup
     return (

@@ -7,6 +7,7 @@
  * Kept free of renderer imports (like conversation-row-menu.ts) so the chat list, the task page and the phone share it.
  */
 
+import type { CommandId } from '@shared/commands'
 import { entryItems, type MenuExcludes, type MenuLabel, type MenuTableItem } from '@shared/menu-table'
 
 export type SessionMenuAction =
@@ -151,7 +152,14 @@ function allItems(state: SessionMenuState): SessionMenuItem[] {
   return items
 }
 
+/** The keys act on the focused agent row, else the open agent: only those two entries show them. */
+const SESSION_MENU_KEYS: Partial<Record<SessionMenuAction, CommandId>> = {
+  pin: 'session.pinHighlighted', rename: 'session.rename', archive: 'session.archiveHighlighted',
+}
+
 /** The menu one entry shows: the table minus that entry's documented exclusions (menu-table.ts `entryItems`). */
 export function sessionMenu(entry: SessionMenuEntry, state: SessionMenuState, handled: ReadonlySet<SessionMenuAction>): SessionMenuItem[] {
-  return entryItems('Session', entry, allItems(state), SESSION_MENU_EXCLUDES, handled)
+  const items = entryItems('Session', entry, allItems(state), SESSION_MENU_EXCLUDES, handled)
+  if (entry !== 'tab' && entry !== 'sidebar-row') return items
+  return items.map(item => SESSION_MENU_KEYS[item.id] ? { ...item, command: SESSION_MENU_KEYS[item.id] } : item)
 }

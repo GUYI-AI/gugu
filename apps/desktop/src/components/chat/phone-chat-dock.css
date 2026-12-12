@@ -56,3 +56,40 @@
 
 /* Split the existing 12px inset around the count: this pill has no leading avatar. */
 [data-signed-phone-group] .gg-phone-chat-dock .rtb-more .rtb-pill { padding-inline: 6px; }
+
+/* The room or agent toolbar stays in the same moving card as the draft, above either the keyboard or its picker. */
+:is([data-signed-phone-group], [data-agent-conversation]) [data-slot='composer'][data-phone-capsule][data-phone-chat-draft]:not([data-phone-expanded]) {
+  --gg-phone-draft-inline-end: 16px;
+  --phone-key-width: 44px;
+  --phone-key-height: 44px;
+  --phone-send-inset: 6px;
+}
+:is([data-signed-phone-group], [data-agent-conversation]) [data-phone-capsule][data-phone-chat-draft][data-slot='composer']:not([data-phone-expanded]) [data-slot='composer-input'] { margin-inline-end: 0; padding-inline-end: 16px; }
+:is([data-signed-phone-group], [data-agent-conversation]) [data-slot='composer'][data-phone-capsule][data-phone-chat-draft]:not([data-phone-expanded]) [data-slot='composer-bar'] {
+  isolation: isolate; background: transparent; border-bottom-left-radius: 0; border-bottom-right-radius: 0;
+}
+:is([data-signed-phone-group], [data-agent-conversation]) [data-phone-chat-draft]:not([data-phone-expanded]) [data-slot='composer-bar']::before {
+  content: ''; position: absolute; inset: 0 0 52px; border-radius: var(--phone-draft-radius, 24px); background: var(--muted); z-index: -1;
+}
+:is([data-signed-phone-group], [data-agent-conversation]) [data-slot='composer'][data-phone-chat-draft]:not([data-phone-expanded]) [data-slot='composer-phone-chat-tools'] {
+  position: static; grid-column: 1 / -1; grid-row: 4; justify-content: flex-end; margin-top: 8px;
+}
+[data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) { background: var(--bg); }
+/* Keep the trigger above the full-width tool row, reserving the fourth key through Send's exit. */
+[data-agent-conversation] [data-phone-chat-draft]:is([data-phone-draft-send], :has([data-phone-send-leaving])) { --phone-tool-count: 4; }
+[data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) [data-slot='composer-actions-start'] > button.gg-composer-permission-trigger {
+  grid-row: 4; grid-column: 1 / -1; z-index: 3; max-width: calc(100% - var(--phone-tool-count, 3) * var(--phone-key-width)); height: var(--phone-key-height);
+}
+[data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) [data-slot='composer-permission-mode'] { flex-shrink: 0; }
+[data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) [data-icon-only] > svg { display: inline-flex; position: absolute; }
+[data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) [data-icon-only] > :last-child { visibility: hidden; }
+[data-signed-phone-group] [data-phone-expanded] .gg-phone-room-controls { display: none; }
+[data-signed-phone-group] .gg-phone-room-controls { margin-inline-end: auto; }
+[data-signed-phone-group] .gg-phone-room-controls [data-phone-composer-controls] { margin-bottom: 0; }
+[data-signed-phone-group] .gg-phone-room-controls .gg-phone-composer-control { width: 52px; padding: 0; gap: 2px; }
+[data-signed-phone-group] .gg-phone-room-controls .gg-phone-composer-control::before { inset-block: 6px; }
+[data-signed-phone-group] .gg-phone-room-controls .gg-phone-composer-control[aria-expanded='true']::before { background: var(--hover); }
+[data-signed-phone-group] .gg-phone-room-controls .gg-phone-composer-control > svg { width: 13px; height: 13px; }
+[data-signed-phone-group] .gg-phone-room-controls .gg-phone-composer-control-label { display: inline-flex; overflow: visible; }
+[data-signed-phone-group] .gg-phone-room-controls .gg-phone-composer-control-label svg { width: 20px; height: 20px; }
+[data-signed-phone-group] .gg-phone-room-controls .gg-phone-composer-control-dot { position: absolute; top: 5px; right: 3px; box-shadow: 0 0 0 2px var(--bg); }

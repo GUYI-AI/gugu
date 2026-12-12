@@ -48,7 +48,7 @@ function isEcho(insert: TimelineInsert, item: TranscriptItem): item is Message {
   return item.kind === 'message' && item.role === 'user' && matchesDeliveryIdentity(insert, { id: item.id, text: item.text, clientMessageId: clientMessageIdOf(item) });
 }
 
-function clientMessageIdOf(item: Message): string | null {
+export function clientMessageIdOf(item: Message): string | null {
   return typeof item._meta?.guguClientMessageId === 'string' ? item._meta.guguClientMessageId : null;
 }
 
@@ -126,7 +126,7 @@ export function withInserts(turn: TranscriptTurn, placed: readonly PlacedInsert[
  * Each of `drawn` that has an echo among `items` (`echoOf`), with it, in the order of `drawn`: looked up from the
  * messages of `items`, so a turn costs its own messages, not every insert the session was ever sent (@@@identity-index).
  */
-function echoesIn(items: readonly TranscriptItem[], drawn: readonly TimelineInsert[]): Map<string, Message> {
+export function echoesIn(items: readonly TranscriptItem[], drawn: readonly TimelineInsert[]): Map<string, Message> {
   let index = inputIndexes.get(drawn);
   if (!index) inputIndexes.set(drawn, index = deliveryInputIndex(drawn));
   const found = new Map<number, Message>();
@@ -172,11 +172,14 @@ export class InsertPlaces {
         changed = true;
         continue;
       }
-      if (entry.held === !!now && (!now || now.undelivered === entry.insert.undelivered)) continue;
+      if (entry.held === !!now && (!now || (now.undelivered === entry.insert.undelivered && now.text === entry.insert.text))) continue;
       changed = true;
       // Let go of undelivered: it was discarded. Let go of otherwise: the agent took it, and it stays where it stands.
       if (!now && entry.insert.undelivered) this.forget(id);
-      else this.keep(id, { ...entry, held: !!now, insert: now ?? entry.insert });
+      else {
+        const insert = now ?? entry.insert;
+        this.keep(id, { insert, held: !!now, place: entry.place && { ...entry.place, insert } });
+      }
     }
     for (const insert of inserts) {
       if (this.known.has(insert.id)) continue;

@@ -173,7 +173,7 @@ describe('#1342 replacement download and installation state', () => {
     await harness.render(createElement(UpdateBanner, { placement: 'rail' }))
     await act(async () => { button()!.click() })
     expect(installUpdate).toHaveBeenCalledOnce()
-    expect(button()?.getAttribute('aria-label')).toBe('检查中...')
+    expect(button()?.getAttribute('aria-label')).toBe('检查中…')
     await fire(UI_EVENTS.updateStatus, { status: 'installing' })
     expect(button()?.getAttribute('aria-label')).toBe('正在重启…')
   })

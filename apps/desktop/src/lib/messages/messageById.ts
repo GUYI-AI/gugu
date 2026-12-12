@@ -8,7 +8,7 @@ export const messageById = replica({
   name: 'messageById',
   scope: 'account',
   keep: 5 * 60_000,
-  read: (accountId: string, messageId: string): Promise<MessageItem | null> => chatService.getMessageById(messageId, accountId),
+  networkRead: ({ signal }, accountId: string, messageId: string): Promise<MessageItem | null> => chatService.getMessageById(messageId, accountId, signal),
 })
 
 subscribeMessageGone((_chatId, _seq, local) => {

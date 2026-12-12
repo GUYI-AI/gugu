@@ -18,7 +18,7 @@ import { agentSettingsPaneClass, asClass, profileInputClass } from './agentSetti
 const agentScheduledTasks = replica({
   name: 'agentScheduledTasks',
   scope: 'account',
-  read: (_owner: string, agentId: string) => agentScheduledTaskService.list(agentId),
+  networkRead: ({ signal }, _owner: string, agentId: string) => agentScheduledTaskService.list(agentId, signal),
 })
 
 const INTERVAL_PRESETS: { labelKey: string; seconds: number }[] = [

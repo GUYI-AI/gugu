@@ -12,6 +12,7 @@ import { ArrowDownIcon } from '@/lib/icons'
 import { Hint, Tooltip } from '@/components/ui/Tooltip';
 import type { FC } from 'react';
 import { Button } from '@renderer/lib/ui/button';
+import { BoundShortcut } from '@renderer/lib/ui/shortcut';
 import { cn } from '@renderer/utils/utils';
 import { composerBandClearance } from './thread-scroll-to-bottom.css';
 
@@ -40,7 +41,7 @@ export const ThreadScrollToBottom: FC<ThreadScrollToBottomProps> = ({
     )}
   >
     <Tooltip.Provider delay={0}>
-      <Hint label={label} side="top" sideOffset={4}>
+      <Hint label={<>{label} <BoundShortcut commandId="chat.scrollToBottom" /></>} side="top" sideOffset={4}>
         <Button variant="outline" size="icon-md" disabled={atBottom} onClick={onScrollToBottom}
           className="aui-button-icon active:scale-90 aui-thread-scroll-to-bottom pointer-events-auto shadow-lift disabled:invisible">
           <ArrowDownIcon />

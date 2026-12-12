@@ -61,7 +61,7 @@ it('group creation still selects a searched member with Enter and creates the se
   await typeInto(input, 'Alice'); await enter(input)
   expect(document.activeElement).toBe(document.body)
   expect(document.querySelector('[data-contact-option=alice]')?.getAttribute('aria-selected')).toBe('true')
-  await clickElement([...document.querySelectorAll('button')].find(b => b.textContent?.includes('创建群聊'))!)
+  await clickElement([...document.querySelectorAll('button')].find(b => b.textContent?.includes('新建群聊'))!)
   expect(create).toHaveBeenCalledExactlyOnceWith('Trip', ['alice'], null, expect.any(String))
   expect(created).toHaveBeenCalledExactlyOnceWith('new-group')
 })

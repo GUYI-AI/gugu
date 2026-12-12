@@ -47,6 +47,7 @@ export interface ChatMessageComposerProps {
   mobileDismissRef?: Ref<() => void>
   /** Only the ordinary phone group uses the signed fixed keyboard-slot picker. */
   signedPhoneGroup?: boolean
+  roomControls?: ReactNode
   /** Lay out the phone transcript above the dock while an inline picker is open. */
   onPhonePanelOpenChange?: (open: boolean) => void
 }

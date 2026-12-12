@@ -1,6 +1,7 @@
 // The session reload (`reloadEmdashSession`): stop a live session and start it again with a changed
 // session-level injection, keeping its history. Split out of embedded-boot.ts so that session modules can reach
 // it without importing the composition root.
+import { legacySubscriptionModelId } from '@gugu/core/shared/agentModelSelection'
 import type { SessionContextChoice } from '@shared/core/sessions/session-config'
 import { db } from '@main/db/client'
 import { sessions } from '@main/db/schema'
@@ -147,6 +148,13 @@ async function reloadEmdashSessionNow(input: {
   }
   const session = (await getSessions()).find((candidate) => candidate.id === sessionId)
   if (!session) throw new Error(`session ${sessionId} was not found`)
+  if (session.providerId === 'codex') {
+    const model = input.modelSource === 'own' && input.model && legacySubscriptionModelId(input.model.trim())
+    if (model) input = { ...input, model }
+    const context = input.contextChoice
+    const contextModel = context && legacySubscriptionModelId(context.model)
+    if (context && contextModel) input = { ...input, contextChoice: { ...context, model: contextModel } }
+  }
   const providerSessionId = session.providerSessionId?.trim()
   // 只收模型 / 档位:MCP 开关仍按原样拒 —— 那一维有正在起的会话要跟上,只落记录会变成「记了没生效」。
   const carriesModelChoice = (typeof input.model === 'string' && !!input.model.trim())

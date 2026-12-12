@@ -128,7 +128,7 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
   const route = standalone && initialChatId ? steps.filter((at) => !GROUP_BUILD_STEPS.includes(at as never)) : steps
   useEffect(() => { if (initialChatId) followLink(conversationLink(initialChatId)) }, [initialChatId])
   const creation = useProductTourCreation(firstAgent && step === 'task' ? chatId : undefined)
-  const { target, rect, measured } = useElementTarget(tourTargetKey(step, chatId, targetLaunch, result, creation), () =>
+  const { target, rect, measured, reachRect } = useElementTarget(tourTargetKey(step, chatId, targetLaunch, result, creation), () =>
     readTourTarget(step, build, afterSend, chatId, targetLaunch, result, creation?.sending))
 
 
@@ -253,19 +253,17 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
       setStep('interfaceChats')
     }
   }
-  return <TourStepCard step={step} target={target} rect={rect} route={route} firstAgent={firstAgent}
+  return <TourStepCard step={step} target={target} rect={rect} reachRect={reachRect} route={route} firstAgent={firstAgent}
     afterSend={afterSend} replay={replay} result={result} error={error} creation={creation} next={next} skip={() => exit('skipped')} />
 }
 
-function TourStepCard({ step, target, rect, route, firstAgent, afterSend, replay, result, error, creation, next, skip }: {
-  step: TourStepId; target: NonNullable<ReturnType<typeof readTourTarget>>; rect: DOMRect; route: readonly TourStepId[]
+function TourStepCard({ step, target, rect, reachRect, route, firstAgent, afterSend, replay, result, error, creation, next, skip }: {
+  step: TourStepId; target: NonNullable<ReturnType<typeof readTourTarget>>; rect: DOMRect; reachRect?: DOMRect; route: readonly TourStepId[]
   firstAgent: boolean; afterSend: boolean; replay: boolean; result?: TourResult; error: string | null
   creation?: TourCreation; next: () => void; skip: () => void
 }) {
   const { t } = useTranslation('productTour')
   const interfaceStep = interfaceTourStep(step)
-  const reach = target.reach
-  const reachRect = reach?.getBoundingClientRect()
   const spotlightRect = step === 'name' || step === 'interfaceChats' ? reachRect ?? rect : rect
   const copy = creationCopy(t, creation) ?? (interfaceStep ? { title: t(`interface.${step}.title`), body: t(`interface.${step}.body`, {
     name: result?.agentName || target.element.querySelector('[data-sidebar-session-title]')?.textContent || '',

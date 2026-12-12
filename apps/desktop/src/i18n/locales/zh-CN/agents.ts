@@ -30,7 +30,7 @@ export default {
       "itemCount": "{{count}} 项",
       "itemCount_one": "{{count}} 项",
       "itemCount_other": "{{count}} 项",
-      "loading": "加载中...",
+      "loading": "加载中…",
       "pathInput": "输入路径",
       "pathPlaceholder": "输入路径，如 ~/code",
       "refresh": "刷新",

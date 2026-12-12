@@ -153,6 +153,16 @@ describe('@@@5856 名册读不到', () => {
 })
 
 describe('MemberListPanel archived members', () => {
+  it('finds people by pinyin and agents by engine without mixing their sections', async () => {
+    await renderPanel(collab([agentItem('a1', { client: 'claude-code' })], [humanItem('小陈')]))
+    const search = harness.container.querySelector<HTMLInputElement>('[data-testid="member-list-search"]')!
+    const ids = () => Array.from(harness.container.querySelectorAll<HTMLElement>('[data-member-row]'), row => row.dataset.memberRow)
+    await typeInto(search, 'xiaochen')
+    expect(ids()).toEqual(['小陈'])
+    await typeInto(search, 'Claude')
+    expect(ids()).toEqual(['a1'])
+  })
+
   it('filters a naming placeholder by the real identity name', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime('2026-11-02T08:00:00.000Z')

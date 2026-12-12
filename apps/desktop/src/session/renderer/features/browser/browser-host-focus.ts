@@ -24,6 +24,15 @@ function pageHoldsFocusIn(windowName: string): boolean {
   return false;
 }
 
+/** The slot of the page that has that window's focus; null = the interface has it. */
+export function heldPageElement(root: ParentNode, windowName: string): HTMLElement | null {
+  for (const [browserId, name] of focusedPages) {
+    const slot = name === windowName ? root.querySelector<HTMLElement>(`[data-browser-page="${CSS.escape(browserId)}"]`) : null;
+    if (slot) return slot;
+  }
+  return null;
+}
+
 const guarded = new WeakSet<Window>();
 
 /** 给这扇窗的界面装上(幂等):主窗、挪去单独成窗的那几扇,各装一次。 */

@@ -155,11 +155,24 @@ it('a permission change that needs a restart still asks first', async () => {
   vi.spyOn(current, 'setMode').mockResolvedValue({ kind: 'restart-required', requestedValue: 'acceptEdits' } as never);
   await until('native qualification read', () => active.read.mock.calls.length > 0);
   await page.getByText('完全访问', { exact: true }).click();
-  await until('permission menu appears', () => visibleRows().some(row => row.textContent === '编辑'));
-  visibleRows().find(row => row.textContent === '编辑')!.click();
+  await until('permission menu appears', () => visibleRows().some(row => row.textContent === '自动接受编辑'));
+  visibleRows().find(row => row.textContent === '自动接受编辑')!.click();
   await until('the restart confirm opens', () => confirmDialog() !== null);
-  expect(document.body.textContent).toContain('将权限切换为「编辑」');
+  expect(document.body.textContent).toContain('将权限切换为「自动接受编辑」');
   expect(active.reload).not.toHaveBeenCalled();
+});
+
+it('/plan is Gugu\'s own command: picked, it enters plan mode and sends nothing to the agent', async () => {
+  const current = await mountRunningSession('plan-command');
+  const setMode = vi.spyOn(current, 'setMode').mockResolvedValue(null);
+  const submit = vi.spyOn(current, 'submitPrompt');
+  await page.getByTestId('prompt-editor').click();
+  await userEvent.keyboard('/plan');
+  await until('the /plan command is offered', () => visibleRows().some(row => /\/plan/.test(row.textContent ?? '')));
+  await userEvent.click(visibleRows().find(row => /\/plan/.test(row.textContent ?? ''))!);
+  await until('plan mode is asked for', () => setMode.mock.calls.length > 0);
+  expect(setMode).toHaveBeenCalledWith('plan');
+  expect(submit).not.toHaveBeenCalled();
 });
 
 it('an MCP toggle still asks before restarting', async () => {

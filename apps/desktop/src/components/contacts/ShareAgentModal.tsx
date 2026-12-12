@@ -11,6 +11,7 @@ import { displayName } from '../../lib/contactsListSort'
 import { useAuth } from '../../store/auth'
 import { ChatPickSheet } from '../chat/ChatPickSheet'
 import { personPickRow } from '../chat/forwardMessageUtils'
+import { pickSections } from '@/lib/pick/pickSections'
 import { useToast } from '../toastContext'
 
 export function ShareAgentModal({
@@ -31,11 +32,10 @@ export function ShareAgentModal({
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const needle = query.trim().toLowerCase()
-  const rows = useMemo(() => contacts
-    .filter((contact) => !needle || [displayName(contact), contact.display_name, contact.alias ?? '', contact.email ?? ''].join(' ').toLowerCase().includes(needle))
-    .map((contact) => personPickRow({ id: contact.id, name: displayName(contact), avatar: contact.avatar, hint: contact.email || undefined })),
-  [contacts, needle])
+  const rows = useMemo(() => contacts.map((contact) => ({
+    ...personPickRow({ id: contact.id, name: displayName(contact), avatar: contact.avatar, hint: contact.email || undefined }),
+    also: [contact.display_name, contact.alias, contact.email],
+  })), [contacts])
 
   const toggle = (id: string) => setSelected((prev) => {
     const next = new Set(prev)
@@ -88,7 +88,7 @@ export function ShareAgentModal({
       title={t('inviteAgent.title', { name: agent.display_name })}
       testId="share-agent-picker"
       onClose={() => { if (!busy) onClose() }}
-      rows={rows}
+      sections={pickSections([{ id: 'contacts', items: rows }], query)}
       selected={selected}
       onToggle={toggle}
       query={query}
