@@ -412,7 +412,7 @@ it.each([347, 390])('keeps one bottom gap when the safe area closes for the keyb
   }
 })
 
-// Both surfaces keep one row of keys; only the room puts it below the draft.
+// Both surfaces put the keys in one row below the draft.
 it.each((['im', 'agent'] as const).flatMap(surface => ['首页这版按你说的改', '首页这版按你说的改<br>其余的我自己定', '第一行<br>第二行<br>第三行'].map(draft => ({ surface, draft }))))('$surface: keeps every key of the signed chat in one row for $draft', async ({ surface, draft }) => {
   const { root } = await mount(surface, 'light', true)
   await page.viewport(347, 704)
@@ -422,33 +422,32 @@ it.each((['im', 'agent'] as const).flatMap(surface => ['首页这版按你说的
   const bar = u.get('[data-slot="composer-bar"]')
   await waitForEntranceSettled(bar, { subtree: true })
   const bottom = bar.getBoundingClientRect().bottom
-  for (const key of [u.mic, u.expression(), u.attach(), u.send()!]) expect(bottom - key.getBoundingClientRect().bottom).toBe(surface === 'im' ? 0 : 4)
+  for (const key of [u.mic, u.expression(), u.attach(), u.send()!]) expect(bottom - key.getBoundingClientRect().bottom).toBe(0)
 })
 
-it.each(['im', 'agent'] as const)('%s: reserves inline space for keys only when they sit beside the field', async surface => {
+it.each(['im', 'agent'] as const)('%s: gives single-line and multiline drafts the full width', async surface => {
   const { root } = await mount(surface, 'light', true)
   await page.viewport(347, 704)
   const u = view(root)
   await setText(u.editor, '好的')
   await until('the draft has its keys', () => !!u.send())
   await waitForEntranceSettled(u.get('[data-slot="composer-bar"]'), { subtree: true })
-  expect(u.input.getBoundingClientRect().right).toBe(surface === 'im' ? u.get('[data-slot="composer-bar"]').getBoundingClientRect().right : u.mic.getBoundingClientRect().left)
+  expect(u.input.getBoundingClientRect().right).toBe(u.get('[data-slot="composer-bar"]').getBoundingClientRect().right)
   await setText(u.editor, '第一行<br>第二行')
   expect(u.input.getBoundingClientRect().right).toBe(u.get('[data-slot="composer-bar"]').getBoundingClientRect().right)
 })
 
 // The agent conversation hangs its edge fade on the bar's ::after; the one-line decision must not read that box.
-it.each(['im', 'agent'] as const)('%s: stacks a medium draft only if the keys take its space', async surface => {
+it.each(['im', 'agent'] as const)('%s: keeps a medium draft on one line above the keys', async surface => {
   const { root } = await mount(surface, 'light', true)
   await page.viewport(347, 704)
   const u = view(root)
   const composer = u.get('[data-slot="composer"]')
   await setText(u.editor, '好的，就按这个方向往下做吧')
   await until('the draft has its keys', () => !!u.send())
-  if (surface === 'agent') await until('two rows', () => composer.hasAttribute('data-phone-multiline'))
   for (let frame = 0; frame < 20; frame++) {
     await new Promise(requestAnimationFrame)
-    expect(composer.hasAttribute('data-phone-multiline')).toBe(surface === 'agent')
+    expect(composer.hasAttribute('data-phone-multiline')).toBe(false)
   }
   expect(u.editor.firstElementChild!.getBoundingClientRect().height).toBeLessThan(2 * Number.parseFloat(getComputedStyle(u.editor).lineHeight))
   expect(u.input.scrollHeight).toBeLessThanOrEqual(u.input.clientHeight + 1)
@@ -729,11 +728,13 @@ it.each(['light', 'dark'] as const)('keeps the signed image removal contrast and
   await until('only the selected attachment is removed', () => !root.querySelector('[data-slot="composer-attachment"]'))
   expect(root.querySelector('[data-slot="composer-input"] [contenteditable]')).not.toBeNull()
 })
-it.each([320, 375])('keeps the room’s five keys below a full-width draft and above the keyboard at %i px', async width => {
-  const { root } = await mount('im', 'light', true)
+const phones = (['im', 'agent'] as const).flatMap(surface => [320, 375].map(width => ({ surface, width })))
+it.each(phones)('$surface: keeps actions below a full-width draft and above the keyboard at $width px', async ({ surface, width }) => {
+  const { root } = await mount(surface, 'light', true)
   const u = view(root)
   const topics = u.get('[data-testid="phone-room-topics"]')
   const agents = u.get('[data-testid="phone-room-agents"]')
+  const roomKeys = surface === 'im' ? [topics, agents] : []
   const keyboard = (visible: boolean) => window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible }))
   try {
     for (const raised of [false, true]) {
@@ -743,12 +744,15 @@ it.each([320, 375])('keeps the room’s five keys below a full-width draft and a
       }
       const height = raised ? 444 : 720
       await page.viewport(width, height)
+      await until('phone shell tracks the keyboard', () => u.get('[data-phone-shell]').getBoundingClientRect().height === height)
       await waitForEntranceSettled(u.get('[data-slot="composer"]'), { subtree: true })
       const input = u.input.getBoundingClientRect()
-      expect(input.width).toBe(width - 24)
+      expect(input.width).toBe(width - (surface === 'im' ? 24 : 32))
       expect(u.editor.getBoundingClientRect().width).toBe(input.width - 32)
       let edge = input.left
-      for (const button of [topics, agents, u.mic, u.expression(), u.attach(), ...(raised ? [u.send()!] : [])]) {
+      const keys = [u.mic, u.expression(), u.attach(), ...(raised ? [u.send()] : [])]
+      expect([...u.get('[data-slot="composer-phone-chat-tools"]').querySelectorAll(':scope > button')]).toEqual(keys)
+      for (const button of [...roomKeys, ...keys]) {
         const box = button.getBoundingClientRect()
         expect(box.width).toBeGreaterThanOrEqual(44)
         expect(box.height).toBe(44)
@@ -758,6 +762,11 @@ it.each([320, 375])('keeps the room’s five keys below a full-width draft and a
         edge = box.right
       }
       expect(edge).toBe(input.right)
+    }
+    if (surface === 'agent') {
+      expect(topics).toBeNull()
+      expect(agents).toBeNull()
+      return
     }
     expect(topics.getAttribute('aria-label')).toBe('话题')
     expect(agents.getAttribute('aria-label')).toBe('智能体')
