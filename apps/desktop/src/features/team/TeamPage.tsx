@@ -1,3 +1,4 @@
+import { TeamActivityDisclosure } from './TeamActivityDisclosure'
 import { TeamTopupDialog } from './TeamTopupDialog'
 import { useDeferredValue, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -92,6 +93,7 @@ export function TeamPage() {
       </div>
       {recent && recent.orders.length > 0 && <div className="gg-team-lines"><TopupRows orders={recent.orders} /></div>}
     </SettingsGroup>
+    <TeamActivityDisclosure key={context.member_id} memberId={context.member_id} />
     {/* The member card scrolls independently and reads the next page near its end. */}
     <SettingsGroup className="gg-team-members" onScrollCapture={event => {
       const card = event.target as HTMLElement

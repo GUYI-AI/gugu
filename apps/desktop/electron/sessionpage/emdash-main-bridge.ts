@@ -23,6 +23,7 @@ bindHostPasswordVault(passwordVaultForHost)
 export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
 export { serverSessionPrivateLogin } from '../session/main/core/apps/session-app-page-host'
+export { startTeamActivityUpload, resumeTeamActivityUpload } from '../session/main/core/activity/collector'
 export { archiveSession } from '../session/main/core/sessions/archiveSession'
 // #3938 The bound session's model for the agent's card (presence `model_name`), and when to ask again.
 export { sessionModelName } from '../session/main/core/sessions/session-model-name'

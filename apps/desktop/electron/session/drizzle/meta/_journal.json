@@ -477,6 +477,13 @@
       "when": 1796745600000,
       "tag": "0068_plan_mode_out_of_tiers",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "6",
+      "when": 1796745700000,
+      "tag": "0069_team_activity_upload",
+      "breakpoints": true
     }
   ]
 }
