@@ -79,7 +79,7 @@ import {
   type ClaudeReviewRunContext,
 } from '../session/main/core/agents/claude-reviewer'
 import { assertTeamTaskSession, readTeamModelContext, teamModelStopReason, TeamFundingError, type TeamTaskIdentity } from '../team-model-funding'
-import { requireRuntimeAuth } from '@gugu/core'
+import { requireRuntimeAuth, RUNTIME_AUTH_REFRESH_TIMEOUT_MS } from '@gugu/core'
 
 export { classifyCredentialIssueFailure, clearPlatformIssueBackoff, credentialIssueBackoffMs, resetPlatformIssueBackoffsForTest } from './platform-issue-backoff'
 
@@ -90,6 +90,7 @@ const activeAccessSessions = new Map<string, {
   teamTask?: TeamTaskIdentity
   accessSessionId: string
   authProvider: RuntimeAuthProvider
+  desktopAuthKnown?: Promise<void>
   /** 在途保活定时器(只在中转上有请求没回完时存在,见 holdLeaseWhileInFlight);会话一结束就必须清掉。 */
   keepAliveTimer?: ReturnType<typeof setTimeout>
   /** Relay requests whose response has not ended yet. */
@@ -238,6 +239,7 @@ type RelayRestoreInput = {
   bootTasks?: SessionBootTasks
   authProvider: RuntimeAuthProvider
   liveSessions: () => Promise<ReadonlySet<string>>
+  desktopAuthKnown?: Promise<void>
 }
 
 let relayRestore: Promise<RelayRestoreResult> | null = null
@@ -306,6 +308,7 @@ async function restoreRelaySessions(input: RelayRestoreInput): Promise<RelayRest
       ...(record.teamTask ? { teamTask: record.teamTask } : {}),
       accessSessionId: record.accessSessionId,
       authProvider: input.authProvider,
+      desktopAuthKnown: input.desktopAuthKnown,
       // 令牌没落盘:置空并标「续期失败」,第一次有人来要票时 credentialForRuntimeRequest 以同一条会话重签。
       token: '',
       relayUrl: '',
@@ -404,6 +407,13 @@ async function proxyPlatformRequest(
   if (!held?.credentialRoute) throw new Error('platform credential proxy session is not active')
   const credential = async () => {
     try {
+      // Restoring an old route is local and may precede the renderer's first real auth result.
+      // Wait here, not in boot or rotation, so a timed-out/disconnected caller cannot mint later.
+      if (held.desktopAuthKnown) {
+        await withinCredentialDeadline(held.desktopAuthKnown, RUNTIME_AUTH_REFRESH_TIMEOUT_MS)
+        held.desktopAuthKnown = undefined
+        if (response.destroyed || activeAccessSessions.get(sessionId) !== held) throw new Error('Platform relay request ended while waiting for login')
+      }
       return await withinCredentialDeadline(credentialForRuntimeRequest(sessionId))
     } catch (error) {
       if (error instanceof PlatformCredentialUnavailableError) throw error
@@ -503,6 +513,7 @@ async function ensureCredentialEndpoint(): Promise<{ baseUrl: string; secret: st
     }
     if (relay) {
       void proxyPlatformRequest(request, response, sessionId, relay[2], url.search).catch(async (error) => {
+        if (response.destroyed) return
         log.error({ sessionId, err: error }, '平台 credential relay 转发失败')
         const unavailable = credentialUnavailableMessage(error)
         // 签不出票 = 4xx(harness 不重试,当场把原因显示出来);❌ 5xx:codex / opencode 会对 5xx 自己退避重试一整轮。

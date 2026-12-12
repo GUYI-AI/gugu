@@ -107,6 +107,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   refreshPlatformCredentials: () => void
   watchSessionLifeBoot: (boot: Promise<void>) => void
   liveTmuxSessionIds: Parameters<typeof restorePlatformRelaySessions>[0]['liveSessions']
+  rendererAccountKnown: Promise<void>
   startSessionpageAgentRehydration: (rehydration: Promise<void>) => void
   fatalSessionpageBoot: (error: unknown) => void
   reportMissingProject: Parameters<typeof createDesktopSessionTuiHostContext>[0]['reportMissingProject']
@@ -126,7 +127,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     notifyAgentRenamed, revokeAgentCards, getLocalDeviceSelfSnapshot, envelopeSenderIdentities, handleShellChannel,
     integrationMcp, currentAppGatewayHost, appActionsFor, runLocalSessionAction, sessionSocialBridge,
     loadEmdashBridge, autonomyDebugLogger, createDeviceSessionpageBridge, desktopClosureReady, resumeAccountClosureV2,
-    watchPlatformCredentialsBoot, refreshPlatformCredentials, watchSessionLifeBoot, liveTmuxSessionIds,
+    watchPlatformCredentialsBoot, refreshPlatformCredentials, watchSessionLifeBoot, liveTmuxSessionIds, rendererAccountKnown,
     startSessionpageAgentRehydration, fatalSessionpageBoot, reportMissingProject, bootRosterLog, reportBootFailure, continuation,
   } = deps
 
@@ -356,7 +357,10 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // (task-to-session 改 tmux 名、session-naming 改账本键)—— 先读就把旧名下活着的会话判死、删掉它的取票文件。
     // 所以与下面的开机重注册一样排在 boot 之后。只读本机、不等登录;boot 失败也照样跑,终端腿与启动结清都在等它落定。
     void emdashBoot.catch(() => undefined)
-      .then(() => restorePlatformRelaySessions({ authProvider: desktopAuthProvider(), liveSessions: liveTmuxSessionIds, bootTasks: emdash.sessionBootTasks }))
+      .then(() => restorePlatformRelaySessions({
+        authProvider: desktopAuthProvider(), liveSessions: liveTmuxSessionIds, bootTasks: emdash.sessionBootTasks,
+        desktopAuthKnown: SERVER_MODE ? undefined : rendererAccountKnown,
+      }))
       .catch((error: unknown) => createLogger('stable-endpoint').error({ err: error }, '认回重启前的平台会话失败'))
     startSessionBootRoster({
       emdash,

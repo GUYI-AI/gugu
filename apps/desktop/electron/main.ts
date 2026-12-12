@@ -1171,6 +1171,7 @@ const startDesktop = createDesktopReadyStages({
 
 const sessionpageReady = createSessionpageReadyStages({
   SERVER_MODE, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId,
+  rendererAccountKnown: rendererAccountKnown.promise,
   getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
   deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
   settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,

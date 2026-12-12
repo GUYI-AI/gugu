@@ -485,6 +485,69 @@ describe('#2503 session-page sessions carry the designated model', () => {
     }
   })
 
+  it.each([true, false])('waits on a restored relay for the first desktop auth result (signed in: %s)', async (signedIn) => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'gugu-relay-auth-boot-'))
+    const initialAuth = Promise.withResolvers<void>()
+    const first = Promise.withResolvers<'waiting' | 'issued'>()
+    const then = initialAuth.promise.then.bind(initialAuth.promise)
+    vi.spyOn(initialAuth.promise, 'then').mockImplementation((...args) => {
+      first.resolve('waiting')
+      return then(...args)
+    })
+    let authenticated = false
+    const restoringAuth = { getAuth: async () => authenticated ? { accessToken: 'test', userId: 'owner-1' } : null }
+    let forwarded = 0
+    const upstream = createServer((_req, res) => { forwarded++; res.end('{}') })
+    await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
+    const relayUrl = 'http://127.0.0.1:' + (upstream.address() as { port: number }).port
+    const refuse = vi.fn(async () => undefined)
+    let send: Promise<Response> | undefined
+    try {
+      resetPlatformRelayPersistenceForTest()
+      configurePlatformRelayPersistence({ dataDir, log: createLogger('test') })
+      const liveSessions = async () => new Set([SESSION])
+      await restorePlatformRelaySessions({ authProvider, liveSessions })
+      agentOnThisSession()
+      platformLaunch('glm-5.2-codex', 900_000, 1_000_000, [], 'first', relayUrl)
+      const { platformProvider: local } = await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
+      resetPlatformRelayPersistenceForTest()
+      configurePlatformRelayPersistence({ dataDir, log: createLogger('test') })
+      configurePlatformCredentialRefusalSink(refuse)
+      const boot = { authProvider: restoringAuth, liveSessions, desktopAuthKnown: initialAuth.promise }
+      expect((await restorePlatformRelaySessions(boot)).restored).toEqual([SESSION])
+      issuePlatformModelAccess.mockClear().mockImplementation(async () => {
+        first.resolve('issued')
+        if (!await restoringAuth.getAuth()) throw new RuntimeAuthError('not signed in')
+        return replacementFor(relayUrl)
+      })
+      send = fetch(local!.baseUrl + '/responses', {
+        method: 'POST', headers: { authorization: 'Bearer ' + local!.apiKey, connection: 'close' }, body: '{}',
+      })
+      expect(await first.promise).toBe('waiting')
+      expect(issuePlatformModelAccess).not.toHaveBeenCalled()
+      expect(refuse).not.toHaveBeenCalled()
+      expect(forwarded).toBe(0)
+      authenticated = signedIn
+      initialAuth.resolve()
+      const response = await send
+      await response.text()
+      expect(issuePlatformModelAccess).toHaveBeenCalledOnce()
+      expect(response.status).toBe(signedIn ? 200 : 403)
+      expect(forwarded).toBe(signedIn ? 1 : 0)
+      if (signedIn) expect(refuse).not.toHaveBeenCalled()
+      else expect(refuse).toHaveBeenCalledWith(SESSION, 'gugu-models:signed-out')
+    } finally {
+      initialAuth.resolve()
+      await send?.then(response => response.body?.cancel()).catch(() => undefined)
+      configurePlatformCredentialRefusalSink(null)
+      await releasePlatformModelForSession(SESSION)
+      resetPlatformRelayPersistenceForTest()
+      await rm(dataDir, { recursive: true, force: true })
+      upstream.closeAllConnections()
+      upstream.close()
+    }
+  })
+
   it('does not replay a broken stream; a removed route and a stopped listener fail differently', async () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'gugu-relay-outage-'))
     const boot = async () => {
