@@ -1690,7 +1690,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'apps.credentialWhich': '用哪一份凭据',
   'apps.credentialNone': '不用',
   'apps.credentialEmpty': '密码库里还没有 {site} 的凭据：先在连接器里连接 GitHub，或在「设置 › 密码」里存一份。',
-  'apps.credentialUnavailable': '这台电脑现在读不了密码库：到「设置 › 密码」看看原因。',
+  'apps.credentialUnavailable': '暂时无法读取本机密码库，请前往「设置 → 密码」查看原因。',
   'apps.credentialChooseTitle': '{app} 需要一份 {site} 的凭据',
   'apps.credentialHelp': '去创建',
   'apps.credentialUse': '用这份',
