@@ -107,7 +107,7 @@ async function mount(mobile = false, hidden = false) {
   state.mobile = mobile
   if (!mobile) await workspace.render(<><ShellSidebarToggle /><LeftSidebar /></>)
   await renderWithAppProviders(shell, <>{mobile && <ChatListPanel mobile hidden={hidden} />}<NeedsYouHost /></>, {
-    shellTab: 'chats', chat: { chats: [chat({ id: 'group-a', kind: 'group', member_user_ids: ['user-1', 'agent-a'] }), chat({ id: 'group-b', kind: 'group', member_user_ids: ['user-1', 'agent-b'] })] },
+    shellTab: 'chats', chat: { chats: [chat({ id: 'group-a', kind: 'group' }), chat({ id: 'group-b', kind: 'group' })] },
   })
 }
 const toggle = () => document.querySelector<HTMLButtonElement>('[data-testid="notification-toggle"]')

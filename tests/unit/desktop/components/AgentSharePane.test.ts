@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { ExtPanel } from '../../../../apps/desktop/src/components/agentsettings/AgentSharePane'
 import { i18n } from '../../../../apps/desktop/src/i18n'
-import { clickElement, contact, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
+import { clickElement, contactWithProfile, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
 vi.mock('qrcode', () => ({ toDataURL: async () => 'data:image/png;base64,cG5n', default: { toDataURL: async () => 'data:image/png;base64,cG5n' } }))
 
@@ -16,7 +16,7 @@ afterEach(() => { harness?.cleanup(); harness = undefined })
 
 async function expectFailure(locale: string, isPublic: boolean, error: Error, message: string) {
   await i18n.changeLanguage(locale)
-  const agent = contact({ id: 'share-fixture', type: 'agent', agent_public: isPublic, gugu_number: 5551234 })
+  const agent = contactWithProfile({ id: 'share-fixture', type: 'agent', agent_public: isPublic, gugu_number: 5551234 })
   const setAgentPublic = vi.fn().mockRejectedValue(error)
   harness = createReactHarness()
   await renderWithAppProviders(harness, createNode(ExtPanel, { agent }), { contacts: { contacts: [agent], setAgentPublic } })

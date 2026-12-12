@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { vi } from 'vitest'
 import type { Editor } from '../../packages/session-ui/node_modules/@tiptap/core'
 import type { ChatItem, Device, MessageItem, NotificationLevel } from '@gugu/core/shared/types/chat'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import { hasProfile, type ContactUser, type ContactWithProfile } from '@gugu/core/shared/types/contacts'
 import { ToastContext, type ToastContextValue } from '../../apps/desktop/src/components/toastContext'
 import { AuthContext, type AuthUser } from '../../apps/desktop/src/store/auth'
 import { followRendererSession, queryClient } from '../../apps/desktop/src/lib/replica'
@@ -72,6 +72,22 @@ function TestChatStore({ value, children }: { value: ChatContextValue; children?
   return createElement(ChatStoreProvider, { value: { ...value, ...quotes } }, children)
 }
 
+/**
+ * Contacts given are contacts read: the cells and lists the app would hold (lib/contactsReplicas), so no surface asks the
+ * server. Written by key: a test that draws no contacts does not load what reads them.
+ */
+export function holdContacts(owner: string, contacts: readonly ContactUser[]): Pick<ChatContextValue, 'identitiesById' | 'profilesById'> {
+  const idsOf = (type: 'human' | 'agent') => contacts.filter((contact) => (contact.type ?? 'human') === type).map((contact) => contact.id)
+  queryClient.setQueryData(['friendIds', owner], idsOf('human'))
+  queryClient.setQueryData(['friends', owner], idsOf('human'))
+  queryClient.setQueryData(['ownedAgents', owner], idsOf('agent'))
+  queryClient.setQueryData(['contactAliases', owner], Object.fromEntries(contacts.map((contact) => [contact.id, contact.alias ?? null])))
+  return {
+    identitiesById: Object.fromEntries(contacts.map((contact) => [contact.id, { type: 'human', ...contact }])) as ChatContextValue['identitiesById'],
+    profilesById: Object.fromEntries(contacts.filter(hasProfile).map((contact) => [contact.id, contact])) as unknown as ChatContextValue['profilesById'],
+  }
+}
+
 export async function renderWithAppProviders(
   harness: ReturnType<typeof createReactHarness>,
   node: ReactNode,
@@ -86,9 +102,10 @@ export async function renderWithAppProviders(
 ) {
   // The replica follows the published session as the product does: the same signed-in user as AuthContext below.
   followRendererSession(options.auth === null ? 'SIGNED_OUT' : 'SIGNED_IN', options.auth === null ? null : authUser(options.auth).id)
+  const held = options.auth !== null && options.contacts?.contacts ? holdContacts(authUser(options.auth).id, options.contacts.contacts) : undefined
   let tree = node
   tree = createElement(ShellTabContext.Provider, { value: createShellTabStore(options.shellTab ?? 'chats') }, tree)
-  tree = createElement(TestChatStore, { value: chatStore({ ...chatWindowStub(options.auth?.id), ...options.chat }) }, tree)
+  tree = createElement(TestChatStore, { value: chatStore({ ...chatWindowStub(options.auth?.id), ...held, ...options.chat }) }, tree)
   if (options.contacts) {
     tree = createElement(ContactsContext.Provider, { value: contactsStore(options.contacts) }, tree)
   }
@@ -246,6 +263,7 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     getImRepository: async () => { throw new Error('test repository not configured') },
     subscribeAccountRevision: () => () => undefined,
     identitiesById: {},
+    profilesById: {},
     chats: [],
     activeChatId: null,
     activeChat: null,
@@ -302,7 +320,8 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     deleteChat: vi.fn(async () => {}),
     leaveGroup: vi.fn(async () => {}),
     setChatNotificationLevel: vi.fn(),
-    patchChat: vi.fn(),
+    setAlias: vi.fn(),
+    markRead: vi.fn(async () => {}),
     setDraft: vi.fn(),
     keepDraft: vi.fn(),
     holdDraft: vi.fn(() => () => {}),
@@ -332,16 +351,19 @@ export function contact(overrides: Partial<ContactUser>): ContactUser {
     display_name: 'Contact One',
     avatar: 'https://db.example/storage/v1/object/public/avatars/fixture-owner.fixture-agent.png',
     email: 'contact@example.com',
-    bio: null,
     type: 'human',
     ...overrides,
   }
 }
 
+/** A contact whose profile was read too (@@@contact-profile). */
+export function contactWithProfile(overrides: Partial<ContactWithProfile>): ContactWithProfile {
+  return { bio: null, agent_public: null, desired_status: null, device_id: null, ...contact(overrides), ...overrides } as ContactWithProfile
+}
+
 export function contactsStore(overrides: Partial<ContactsContextValue> = {}): ContactsContextValue {
   return {
     contacts: [],
-    sharedGroupAgents: [],
     groups: [],
     groupChats: [],
     friendRequests: [],

@@ -3,7 +3,7 @@ import { events } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import type { AppAgentStatus } from '@shared/extensions/agent-status';
 import type { AppSettings } from '@shared/extensions/app-settings';
-import type { EnablePlace } from '@shared/extensions/host-actions';
+import type { AppGiven } from '@shared/extensions/host-actions';
 import type { MarketListItem, MarketVersionHistoryEntry } from '@shared/extensions/market';
 import type { MarketListing } from '@shared/extensions/market-entries';
 import { appsInventoryChangedChannel } from '@shared/extensions/marketEvents';
@@ -163,12 +163,12 @@ export const appSettings = replica({
     unwrap(await appsApiOf(hostKey).settings({ extensionId: appId }), 'App settings'),
 });
 
-/** Which agents and groups an App is given to (D-30): account scope, so an account switch never shows the last one's. */
-export const appPlaces = replica({
-  name: 'appPlaces',
+/** Who an App is given to (D-30): account scope, so an account switch never shows the last one's. */
+export const appGiven = replica({
+  name: 'appGiven',
   scope: 'account',
   networkMode: 'always',
-  read: async (_owner: string, hostKey: string, appId: string): Promise<EnablePlace[]> => unwrap(await appsApiOf(hostKey).appPlaces({ extensionId: appId }), 'App places'),
+  read: async (_owner: string, hostKey: string, appId: string): Promise<AppGiven> => unwrap(await appsApiOf(hostKey).appGiven({ extensionId: appId }), 'App given'),
 });
 
 export const appAgentTools = replica({

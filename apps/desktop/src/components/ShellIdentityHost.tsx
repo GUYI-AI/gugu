@@ -2,17 +2,15 @@ import { useEffect } from 'react'
 import { installShellIdentityBridge, publishShellIdentity } from '../lib/shellIdentity'
 import { retiredAssistantState, useRetiredAssistantContact, useRetiredAssistantDm } from '../lib/retiredAssistant'
 import { useAuth } from '../store/auth'
-import { useContactsStore } from '../store/contactsContext'
 
 installShellIdentityBridge()
 
 /** Publishes who is signed in (and their retired assistant, lib/retiredAssistant.ts) for the session page (lib/shellIdentity.ts). */
 export function ShellIdentityHost() {
   const { user } = useAuth()
-  const { contacts, contactsStatus } = useContactsStore()
-  const { reading, contact } = useRetiredAssistantContact(contacts)
+  const { reading, contact, contactReading } = useRetiredAssistantContact()
   const dm = useRetiredAssistantDm(contact?.id ?? null)
-  const state = retiredAssistantState(contact !== null, reading, contactsStatus)
+  const state = retiredAssistantState(contact !== null, reading, contactReading)
   useEffect(() => {
     publishShellIdentity({
       ownerId: user?.id ?? null,

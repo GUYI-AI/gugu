@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { requestUnreadMessageReveal, type UnreadLocator } from '@/lib/chatUnreadLocator'
 import { getUnreadLocatorWindow } from '@/lib/chatUnreadLocatorMessages'
 import { useChatUnreadStreamNavigation } from '@/lib/chatUnreadStreamNavigation'
-import { writeRead } from '@/lib/readWriter'
 import { chat, createReactHarness, message } from '../../../support/testHarness'
 
 vi.mock('@/lib/chatUnreadLocator', async (original) => ({
@@ -12,14 +11,9 @@ vi.mock('@/lib/chatUnreadLocator', async (original) => ({
   requestUnreadMessageReveal: vi.fn(),
 }))
 vi.mock('@/lib/chatUnreadLocatorMessages', () => ({ getUnreadLocatorWindow: vi.fn() }))
-vi.mock('@/lib/readWriter', async (original) => ({
-  ...await original<typeof import('@/lib/readWriter')>(),
-  writeRead: vi.fn(async () => {}),
-}))
 
 const loadWindow = vi.mocked(getUnreadLocatorWindow)
 const reveal = vi.mocked(requestUnreadMessageReveal)
-const commitRead = vi.mocked(writeRead)
 const main = { message_id: 'unread', message_seq: 20, first_call: null } satisfies UnreadLocator
 type Navigation = ReturnType<typeof useChatUnreadStreamNavigation>
 type Dependencies = Parameters<typeof useChatUnreadStreamNavigation>[0]
@@ -39,7 +33,7 @@ async function mount(locator: UnreadLocator = main) {
     isChatOpen: () => true,
     getMessageSnapshotEpoch: () => epoch,
     setActiveChatId: vi.fn((id: string) => { activeChatIdRef.current = id }),
-    loadChats: vi.fn(async () => {}),
+    saw: vi.fn(),
   }
 
   function Host() {
@@ -63,7 +57,6 @@ describe('unread stream navigation', () => {
   beforeEach(() => {
     loadWindow.mockReset().mockResolvedValue({ anchorRows: [], forwardRows: [], reachedTail: true, tailSeq: 42 })
     reveal.mockReset().mockResolvedValue(undefined)
-    commitRead.mockClear()
   })
   afterEach(() => {
     harness?.cleanup()
@@ -81,35 +74,34 @@ describe('unread stream navigation', () => {
       expect(surface).toBe(viewport)
       expect(isCurrent?.()).toBe(true)
       expect(commit).toEqual({ rows: [loaded], readSeq: 42, reachedTail: true })
-      expect(commitRead).not.toHaveBeenCalled()
+      expect(deps.saw).not.toHaveBeenCalled()
     })
     await act(() => getNavigation().openStreamAtLocator('chat-1', undefined, viewport))
 
     expect(deps.setActiveChatId).not.toHaveBeenCalled()
-    expect(commitRead).toHaveBeenCalledExactlyOnceWith({ kind: 'main', chatId: 'chat-1', seq: 42 })
-    expect(deps.loadChats).toHaveBeenCalledExactlyOnceWith({ acceptEmpty: true })
+    expect(deps.saw).toHaveBeenCalledExactlyOnceWith('chat-1', 42)
   })
 
   it('opens the next visible row when this device has hidden the server anchor', async () => {
     const next = message({ id: 'next', seq: 21 })
-    const { getNavigation } = await mount()
+    const { getNavigation, deps } = await mount()
     loadWindow.mockResolvedValue({ anchorHidden: true, anchorRows: [], forwardRows: [next], reachedTail: true, tailSeq: 42 })
     await act(() => getNavigation().openStreamAtLocator('chat-1'))
 
     expect(reveal.mock.calls[0]?.[0].locator).toMatchObject({ message_id: next.id, message_seq: next.seq })
-    expect(commitRead).toHaveBeenCalledExactlyOnceWith({ kind: 'main', chatId: 'chat-1', seq: 42 })
+    expect(deps.saw).toHaveBeenCalledExactlyOnceWith('chat-1', 42)
   })
 
   it('keeps ordinary read behavior when the entire locator window is hidden', async () => {
-    const { getNavigation } = await mount()
+    const { getNavigation, deps } = await mount()
     loadWindow.mockResolvedValue({ anchorHidden: true, anchorRows: [], forwardRows: [], reachedTail: true, tailSeq: 42 })
     await act(() => getNavigation().openStreamAtLocator('chat-1'))
 
     expect(reveal).not.toHaveBeenCalled()
-    expect(commitRead).toHaveBeenCalledExactlyOnceWith({ kind: 'main', chatId: 'chat-1', seq: 42 })
+    expect(deps.saw).toHaveBeenCalledExactlyOnceWith('chat-1', 42)
   })
 
-  it('finishes a superseded reveal without advancing the cursor or refreshing chats', async () => {
+  it('finishes a superseded reveal without advancing the cursor', async () => {
     const { getNavigation, deps, bumpEpoch } = await mount()
     reveal.mockImplementation(async (_target, isCurrent) => {
       expect(isCurrent?.()).toBe(true)
@@ -121,8 +113,7 @@ describe('unread stream navigation', () => {
 
     expect(deps.setActiveChatId).toHaveBeenCalledWith('chat-1')
     expect(reveal).toHaveBeenCalledTimes(1)
-    expect(commitRead).not.toHaveBeenCalled()
-    expect(deps.loadChats).not.toHaveBeenCalled()
+    expect(deps.saw).not.toHaveBeenCalled()
     expect(getNavigation().ownsChat('chat-1')).toBe(false)
   })
 
@@ -136,7 +127,6 @@ describe('unread stream navigation', () => {
 
     expect(reveal).toHaveBeenCalledTimes(1)
     expect(getNavigation().entryFor('chat-1')).toBeNull()
-    expect(commitRead).not.toHaveBeenCalled()
-    expect(deps.loadChats).toHaveBeenCalledExactlyOnceWith({ acceptEmpty: true })
+    expect(deps.saw).not.toHaveBeenCalled()
   })
 })

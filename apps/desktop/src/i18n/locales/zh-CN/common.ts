@@ -116,6 +116,11 @@ export default {
   "errors": {
     "offline": "网络连接失败，请检查网络后重试"
   },
+  "link": {
+    "down": "未连接",
+    "waiting": "等待网络…",
+    "waitingHint": "连上后自动读取"
+  },
   "relativeTime": {
     "daysAgo": "{{count}} 天前",
     "daysAgo_one": "{{count}} 天前",
