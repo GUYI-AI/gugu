@@ -392,6 +392,7 @@ export async function createModels(
           name: m.name,
           ...(m.description ? { description: m.description } : {}),
           source: m.source,
+          ...(m.subscription ? { subscription: true } : {}),
           ...(m.credit_multiplier !== undefined ? { credit_multiplier: m.credit_multiplier } : {}),
           ...(m.requires_membership ? { requires_membership: true } : {}),
           ...(m.hidden ? { hidden: true } : {}),
@@ -471,8 +472,7 @@ export async function createSession(
   return result;
 }
 
-async function rejectUndeclaredFast(request: SessionpageSessionCreateRequest, sessionView: SessionpageSessionView) {
-  const { harness, model } = request;
+async function rejectUndeclaredFast({ harness, sessionView, model }: SessionpageSessionCreateModelsRequest) {
   const modelId = model?.trim();
   if (!modelId) return fail('fast_rejected', 'Fast requires an explicit model');
   const fastCustom = customModelRefFromOption(modelId);
@@ -588,12 +588,13 @@ async function createSessionSteps(
         return failStart('model_rejected', (error as Error)?.message ?? String(error), provider, requestedPlatform);
       }
     }
-    const resolvedEffort = await resolveCreateEffort({ ...request, sessionView });
+    const selected = { ...request, sessionView, model: model ?? request.model };
+    const resolvedEffort = await resolveCreateEffort(selected);
     if (!resolvedEffort.ok) return resolvedEffort;
     const effort = resolvedEffort.value;
     if (request.fastMode !== undefined && typeof request.fastMode !== 'boolean') return fail('fast_rejected', 'Fast mode must be a boolean');
     if (request.fastMode) {
-      const fastError = await rejectUndeclaredFast(request, sessionView);
+      const fastError = await rejectUndeclaredFast(selected);
       if (fastError) return fastError;
     }
 

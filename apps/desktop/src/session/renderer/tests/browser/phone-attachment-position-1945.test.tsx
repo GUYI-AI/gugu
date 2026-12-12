@@ -148,6 +148,6 @@ it.each(cases)('$surface/$theme/$count/$width: pending files align above the edi
   const permission = harness.container.querySelector<HTMLElement>('[data-slot="composer-permission-mode"]')?.closest('button')
   if (surface === 'agent') {
     expect(permission).not.toBeNull()
-    expect(permission!.getBoundingClientRect().bottom).toBeLessThanOrEqual(row.getBoundingClientRect().top + 1)
+    expect(permission!.getBoundingClientRect().top).toBe(input.getBoundingClientRect().bottom + 8)
   }
 })

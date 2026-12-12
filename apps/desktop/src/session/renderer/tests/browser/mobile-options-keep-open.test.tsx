@@ -15,7 +15,6 @@ import { CreateOptionsPill, ModelChoices } from '@/components/session-watch/Crea
 import { setLocalePreference } from '@/i18n';
 import { installTextScale } from '@/mobile/textScale';
 import type { CreateSelection } from '@/components/session-watch/create-session-form';
-import { subscriptionModelOptionId } from '@gugu/session-core/models/custom-model';
 import '@/i18n';
 import '@/styles/tokens.css';
 import '@/components/session-watch/agent-watch.css';
@@ -45,13 +44,13 @@ const OPTIONS = {
   ],
   lastUsed: null,
 } as unknown as Parameters<typeof CreateOptionsPill>[0]['options'];
-// #4561: Codex offers its directory only through the subscription in effect (rows carry its plan), never as bare native rows.
-const m2 = subscriptionModelOptionId('personal', 'm2');
+// #4561: Codex offers its directory only through the subscription in effect (rows carry its plan), not through the unscoped native directory.
+const m2 = 'm2';
 const MODELS = {
   harness: 'codex', transport: 'acp', selected: null, selectedEffort: null, harnessState: 'ready', harnessReason: null, guguReason: null,
   models: [
-    { id: subscriptionModelOptionId('personal', 'm1'), name: 'Model 1', description: 'ChatGPT Plus', source: 'harness' },
-    { id: m2, name: 'Model 2', description: 'ChatGPT Plus', source: 'harness' },
+    { id: 'm1', name: 'Model 1', description: 'ChatGPT Plus', subscription: true, source: 'harness' },
+    { id: m2, name: 'Model 2', description: 'ChatGPT Plus', subscription: true, source: 'harness' },
   ],
   efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }],
 } as unknown as Parameters<typeof CreateOptionsPill>[0]['models'];
@@ -183,7 +182,7 @@ it('uses the shared model order, one footer divider, and a single text inset', a
 })
 
 it('shows source tags at the end of phone model rows, but never on a Gugu model', async () => {
-  const own = subscriptionModelOptionId('personal', 'sol')
+  const own = 'sol'
   mount(<ModelChoices models={null} state="ready" harnessName="Codex"
     sessionOptions={{
       'platform:sol': { name: 'GPT-5.6 Sol', creditRate: '0.50x', tag: 'Do not display' },

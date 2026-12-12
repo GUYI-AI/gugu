@@ -4,12 +4,12 @@ import { resolveSessionPermissionMode } from '@gugu/session-core/acp';
 import { applyMigrations, bundledMigrations } from '../../initialize';
 
 /**
- * 0067: plan is no longer a tier. A session recorded at `plan` becomes Ask (`read-only`); a Claude chat-panel session
+ * 0068: plan is no longer a tier. A session recorded at `plan` becomes Ask (`read-only`); a Claude chat-panel session
  * keeps planning through `planMode`, so it still starts in plan, and leaving plan lands on Ask, never on more.
  */
-const MIGRATION = bundledMigrations().find((migration) => migration.tag === '0067_plan_mode_out_of_tiers');
+const MIGRATION = bundledMigrations().find((migration) => migration.tag === '0068_plan_mode_out_of_tiers');
 
-describe('0067 plan mode out of the tiers', () => {
+describe('0068 plan mode out of the tiers', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
 
   afterEach(() => {
@@ -17,7 +17,7 @@ describe('0067 plan mode out of the tiers', () => {
   });
 
   it('moves plan to Ask, keeps a Claude chat session planning, leaves every other row alone, and is idempotent', async () => {
-    fixture = await openFixture('empty', { through: '0066_terminal_outbox_into_life' });
+    fixture = await openFixture('empty', { through: '0067_codex_subscription_model_ids' });
     const sql = fixture.sqlite;
     sql.exec(`
       INSERT INTO projects (id, name, path) VALUES ('p1', 'P', '/repo');
