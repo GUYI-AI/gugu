@@ -96,11 +96,19 @@ it('keeps the longer desktop department list on the map and pages and searches w
   const roster = vi.fn<TeamApi['roster']>(async input => {
     const data = await base.roster(input)
     if (input.filter.unit_ids?.[0] !== 'unit-design' || input.filter.query) return data
-    const people = Array.from({ length: 14 }, (_, i) => ({ ...data.rows[0], id: `seat-${i}`, name: `设计师 ${i}` }))
+    const [seat] = (await base.roster({ ...input, page: 1 })).rows
+    const people = Array.from({ length: 14 }, (_, i) => ({ ...seat, id: `seat-${i}`, name: `设计师 ${i}` }))
     return { ...data, rows: people.slice((input.page - 1) * input.pageSize, input.page * input.pageSize),
       total_count: people.length, has_next: input.page * input.pageSize < people.length, direct_agent_count: 42 }
   })
-  await mount({ ...base, roster })
+  const departments = async () => {
+    const tree = await base.departments()
+    const design = tree.nodes.find(node => node.id === 'unit-design')!
+    design.member_count = design.direct_member_count = 14
+    design.agents = { agent_count: 42, working: 14, idle: 14, waiting: 14 }
+    return tree
+  }
+  await mount({ ...base, departments, roster })
   await userEvent.click(word('设计组'))
   await settled()
   await userEvent.click(page.getByRole('button', { name: /还有 8 人/ }))

@@ -137,7 +137,7 @@
 /* The whole top of the sheet is the handle; only its bar is drawn. */
 .gg-team-phone-sheet > [data-slot=icon-button].gg-phone-sheet-drag-handle { display: flex; align-items: flex-start; width: 100%; height: 55px; min-height: 55px; margin-bottom: -55px; padding-top: 8px; background: transparent; }
 .gg-team-phone-sheet > .gg-phone-sheet-drag-handle > span { width: 36px; height: 5px; background: var(--border-strong); }
-.gg-team-phone-sheet > h3 { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; padding: 33px 16px 4px; text-align: center; font-size: var(--phone-text); font-weight: var(--font-weight-semibold); line-height: 22px; pointer-events: none; }
+.gg-team-phone-sheet > h3 { flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; margin: 33px 16px 4px; padding: 0; text-align: center; font-size: var(--phone-text); font-weight: var(--font-weight-semibold); line-height: 22px; pointer-events: none; }
 .gg-team-phone-sheet:not([data-kind=actions]) > h3 { font-weight: var(--font-weight-regular); }
 .gg-team-phone-sheet:is([data-kind=actions], [data-kind=move]) > div:not([data-slot]) { flex: none; margin-top: 8px; border-radius: 14px; background: var(--card); overflow: hidden; }
 .gg-team-phone-sheet > div:not([data-slot]) > button { display: flex; width: 100%; height: auto; min-height: 52px; justify-content: center; border-radius: 0; font-size: var(--font-title); font-weight: var(--font-weight-regular); }

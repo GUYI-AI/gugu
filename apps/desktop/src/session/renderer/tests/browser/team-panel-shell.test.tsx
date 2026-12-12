@@ -522,7 +522,7 @@ it('ranks credits by member, preserving hidden agent counts and the selected dep
   expect(rows()[0].textContent).toContain('几十个')
   expect(rows()[0].textContent).toContain('林晓')
   await userEvent.click(page.getByRole('button', { name: '部门筛选' }))
-  await userEvent.click(page.getByRole('button', { name: '设计组', exact: true }))
+  await userEvent.click(page.getByRole('checkbox', { name: '设计组', exact: true }))
   await until('usage ranks only the chosen department', () => rows().length === 1 && rows()[0].textContent?.includes('许澄') === true)
   expect(usageMemberPage.mock.calls.at(-1)?.[0].unit_ids).toEqual(['unit-design'])
 })
