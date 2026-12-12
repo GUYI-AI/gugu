@@ -1,5 +1,5 @@
 import { metadataSeparator } from '@/i18n/format'
-import { ChevronLeft, ExternalLink, X, MoreHorizontal } from '@/lib/icons'
+import { ChevronLeft, ExternalLink, X, MoreHorizontal, MessageSquare, Reply, SquareArrowRight } from '@/lib/icons'
 import { FileMark } from '@gugu/session-ui/file-mark'
 import { formatAttachmentSize, type AttachmentMeta } from '@gugu/core/shared/ui/attachmentModels'
 import { Button } from '../ui/Button'
@@ -12,14 +12,21 @@ import { FILE_VIEWER_MENU_EVENT, type FileViewerMenuRequest } from '@/session/sh
 import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { htmlSelectionRect } from '../preview/html-preview-selection'
 import { fileTextRange } from '../preview/file-text-range'
-import { linesPlace } from '../preview/quote-preview-file'
-import { usePhoneFileSelection } from '../preview/usePhoneFileSelection'
+import { linesPlace, selectionCite } from '../preview/quote-preview-file'
+import { useLocale } from '@/i18n'
+import { selectionMenu } from '@shared/extensions/file-selection'
+import { ForwardMessageDialog } from './ForwardMessageDialog'
+import { useAuth } from '@/store/auth'
+import { useChatStoreReader, useChatStoreSelect, useChatsWhile } from '@/store/chatContext'
+import { isOwnedAgent, isArchivedOwnedAgent } from '@/lib/agents/ownedAgentConversation'
+import { retiredAssistant } from '@/lib/retiredAssistant'
+import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { MobileFileContextMenu } from '../preview/MobileFileContextMenu'
 import { FileTextContent, type FileTextSelection } from '../preview/FileTextContent'
 import type { HtmlPreviewAnnotationContext } from '../preview/use-html-preview-annotations'
 import type { DocumentPreviewKind } from './documentPreview'
 import type { MessageActionItem } from './messageActionItems'
-import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
+import { lazy, Suspense, useLayoutEffect, useContext, useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { PaneContext } from '@renderer/features/tabs/pane-context'
 import { FileToolbar } from '@renderer/features/tabs/file-toolbar'
 import { Button as ToolbarButton } from '@renderer/lib/ui/button'
@@ -89,10 +96,8 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const failure = error ?? (undrawable !== null && undrawable === content ? t('chatArea.filePreview.renderFailed') : undefined)
   const fullWidth = mobile || fill
   const textRef = useRef<HTMLDivElement>(null), selectionRoot = useRef<HTMLDivElement>(null)
-  useFilePreviewCommentSelection(selectionRoot, selectable, kind, content)
-  const readPick = useCallback((body: HTMLElement, text: string) => localSelection(kind, text, body, content), [kind, content])
   const dismiss = onBack ?? onClose
-  const selection = usePhoneFileSelection(selectionRoot, mobile ? selectable : undefined, readPick, dismiss)
+  const selection = usePreviewSelection(selectionRoot, props, dismiss, translate('apps.manageForkAction'))
   const { zoom, setZoom } = useFileZoom(kind === 'markdown' ? 'markdown' : 'text-code', textRef, undefined, zoomView)
   usePinchZoom(textRef, delta => setZoom(value => pinchZoom(value, delta, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM)))
   const fileToolbar = (() => tabbed && !mobile && pane && tabId
@@ -168,7 +173,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
       {renderHeader()}
       {selection.dialog}
       {renderActions()}
-      <div ref={element => { selectionRoot.current = element; textRef.current = isTextKind(kind) ? element : null }} data-file-selection style={{ flex: 1, minHeight: 0, overflow: 'auto', color: 'var(--fg)' }}>
+      <div key={selection.key} ref={element => { selectionRoot.current = element; textRef.current = isTextKind(kind) ? element : null }} data-file-selection style={{ flex: 1, minHeight: 0, overflow: 'auto', color: 'var(--fg)' }}>
         {renderContent()}
         {lazyKinds.has(kind) && !failure && <Suspense fallback={loading ? null : quietPreview}>
           <DocumentPreviewContent kind={kind} content={loading ? null : content} title={file.fileName} onOpenExternally={onOpenExternal} registerHtml={registerHtml} at={at} htmlAnnotation={htmlAnnotation && { ...htmlAnnotation, toolbar: annotationToolbar }} />
@@ -183,47 +188,89 @@ const statusStyle: React.CSSProperties = { padding: '20px 18px', color: 'var(--t
 const quietPreview = <div style={statusStyle} data-testid="message-file-preview-loading" data-quiet="" />
 const isTextKind = (kind: DocumentPreviewKind) => kind === 'text' || kind === 'markdown'
 
-function useFilePreviewCommentSelection(selectionRoot: RefObject<HTMLDivElement | null>, selectable: FileTextSelection | undefined, kind: DocumentPreviewKind, content: string | ArrayBuffer | null) {
+function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { selectable, kind, content, mobile }: MessageFilePreviewPanelProps, dismiss: () => void, label: string) {
   const commentContainer = useUiPortalContainer()
-  const { conversation, file: commentFile, sends } = selectable ?? {}
+  const { conversation, file, sends } = selectable ?? {}
+  const { resolvedLocale } = useLocale()
+  const [visible, setVisible] = useState(false)
+  const owner = useAuth().user?.id, read = useChatStoreReader()
+  const [words, setWords] = useState('')
+  const chats = useChatsWhile(!!owner && (visible || !!words))
+  const names = useChatStoreSelect(value => chats.length ? value.identitiesById : null)
+  const { t } = useTranslation('messaging')
+  const allowed = (chat: ChatItem, names = read().identitiesById) => {
+    const peer = names[chat.peer_user_id ?? ''], retired = retiredAssistant.peek()
+    return chat.kind === 'dm' && chat.status === 'active' && isOwnedAgent(peer, owner) && !isArchivedOwnedAgent(peer, owner)
+      && !(retired.state === 'value' && retired.value.agentId === chat.peer_user_id)
+  }
+  const agents = names ? chats.filter(chat => allowed(chat, names)) : []
+  const dialog = words && <ForwardMessageDialog singleTitle={label} preview={words} topRow={false} sourceChatId="" chats={agents}
+    onClose={() => setWords('')} onForward={async ([id], note) => {
+      const latest = read().chats.find(chat => chat.id === id && chat.peer_user_id === agents.find(agent => agent.id === id)?.peer_user_id)
+      if (!latest || !allowed(latest)) throw new Error(t('forward.failed'))
+      await read().sendMessageToChat(latest.id, [words, note.text].filter(Boolean).join('\n'))
+    }} />
+  const active = mobile && !!conversation && !!file
+  useLayoutEffect(() => {
+    const body = selectionRoot.current
+    if (!active || !body) return
+    const listeners = new AbortController()
+    const update = () => setVisible(!!commentTarget(kind, body, content))
+    body.ownerDocument.addEventListener('selectionchange', update, listeners)
+    body.addEventListener('scroll', update, { signal: listeners.signal, capture: true })
+    return () => { listeners.abort(); setWords(''); setVisible(false) }
+  }, [active, selectionRoot, file?.target, owner, kind, content])
   useEffect(() => {
     const body = selectionRoot.current, viewer = body?.closest('aside')
-    if (!body || !viewer || !conversation || !commentFile || !sends) return
-    let pending: { id: string; open: () => void } | undefined
+    if (!body || !viewer || !conversation || !file || !sends) return
+    let pending: { id: string; pick: ReturnType<typeof commentTarget> } | undefined
     const receive = (event: Event) => {
       const request = (event as CustomEvent<FileViewerMenuRequest>).detail
-      if (request.action === 'comment-selection') {
-        if (pending?.id === request.requestId) pending.open()
+      if (request.action === 'snapshot') {
+        pending = { id: request.requestId, pick: commentTarget(kind, body, content, request) }
+        if (pending.pick) request.commentable = true
+      } else if (request.action === 'comment-selection') {
+        const pick = pending?.id === request.requestId && pending.pick
         pending = undefined
-        return
+        if (!pick) return
+        openCommentLine(conversation, pick.at, body, { kind: 'file', file, text: pick.text, places: pick.places }, commentContainer ?? null)
+        if ('startContainer' in pick.at) body.ownerDocument.getSelection()?.removeAllRanges()
       }
-      if (request.action !== 'snapshot') return
-      pending = undefined
-      const target = commentTarget(kind, request, body, content)
-      if (!target) return
-      const { at, text, places } = target
-      request.commentable = true
-      pending = { id: request.requestId, open: () => {
-        openCommentLine(conversation, at, body, { kind: 'file', file: commentFile, text, places }, commentContainer ?? null)
-        if ('startContainer' in at) body.ownerDocument.getSelection()?.removeAllRanges()
-      } }
     }
     viewer.addEventListener(FILE_VIEWER_MENU_EVENT, receive)
     return () => viewer.removeEventListener(FILE_VIEWER_MENU_EVENT, receive)
-  }, [commentContainer, commentFile, content, conversation, kind, selectionRoot, sends])
+  }, [commentContainer, file, content, conversation, kind, selectionRoot, sends])
+  if (!visible || !conversation || !file || !selectable) return { dialog, key: mobile ? file?.target : undefined }
+  const press = async (id: string) => {
+    const body = selectionRoot.current!
+    const pick = commentTarget(kind, body, content)
+    if (!pick) return
+    const native = body.ownerDocument.getSelection()!
+    if (id === 'send') openCommentLine(conversation, pick.at, body, { kind: 'file', file, text: pick.text, places: pick.places }, commentContainer ?? null, 'bottom')
+    if (id === 'agent') setWords(native.toString())
+    native.removeAllRanges()
+    setVisible(false)
+    if (id === 'cite') { await selectable.cite(selectionCite(conversation, file, pick)); dismiss() }
+  }
+  const items = selectionMenu(conversation, true, selectable.sends, resolvedLocale, true).filter(item => item.id !== 'copy')
+  const actions = agents.length ? [...items, { id: 'agent', label }] : items
+  return { dialog, key: file.target, buttons: <div className="flex min-w-0 flex-1 items-center justify-center gap-3">
+    {actions.map(({ id, label }) => <IconButton key={id} size="lg" aria-label={label} data-file-selection-action={id}
+      onPointerDown={event => event.preventDefault()} onClick={() => void press(id)}>{id === 'cite' ? <Reply /> : id === 'send' ? <MessageSquare /> : <SquareArrowRight />}</IconButton>)}
+  </div> }
 }
 
 /** Where a selection in the preview is, what it says and which places it names: what a comment on it is about. */
-function commentTarget(kind: DocumentPreviewKind, request: FileViewerMenuRequest, body: HTMLElement, content: string | ArrayBuffer | null): { at: Range | DOMRect; text: string; places: ReturnType<typeof linesPlace>[] } | null {
-  const { text } = request.selection
-  if (kind === 'html') return request.htmlSelectionPoint && text.trim() ? htmlCommentTarget(request.htmlSelectionPoint, text, body) : null
-  return localSelection(kind, text, body, content)
-}
-
-function localSelection(kind: DocumentPreviewKind, text: string, body: HTMLElement, content: string | ArrayBuffer | null) {
+function commentTarget(kind: DocumentPreviewKind, body: HTMLElement, content: string | ArrayBuffer | null, request?: FileViewerMenuRequest) {
   const selected = body.ownerDocument.getSelection()
+  const text = request?.selection.text ?? selected?.toString() ?? ''
+  if (kind === 'html') return request?.htmlSelectionPoint && text.trim() ? htmlCommentTarget(request.htmlSelectionPoint, text, body) : null
   const range = selected?.rangeCount ? selected.getRangeAt(0) : null
   if (!range || range.collapsed || !body.contains(range.commonAncestorContainer)) return null
+  if (!request) {
+    const box = range.getBoundingClientRect(), panel = body.getBoundingClientRect()
+    if (box.bottom <= panel.top || box.top >= panel.bottom) return null
+  }
   if (isTextKind(kind) && typeof content === 'string') {
     const cite = body.querySelector<HTMLElement>('[data-file-cite]')
     const pick = cite && fileTextRange(cite, range, content, kind)

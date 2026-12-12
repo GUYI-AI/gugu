@@ -16,7 +16,7 @@ import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 
-it.each(['cite', 'send', 'agent', 'cancel', 'archived'])('a phone file selection stays native until %s in the title bar', async (action) => {
+it.each(['cite', 'send', 'agent', 'cancel', 'archived', 'switch', 'scroll', 'switch-confirm'])('a phone file selection stays native until %s in the title bar', async (action) => {
   await page.viewport(375, 700)
   const host = document.body.appendChild(document.createElement('div'))
   host.className = 'gugu-skin'
@@ -28,14 +28,14 @@ it.each(['cite', 'send', 'agent', 'cancel', 'archived'])('a phone file selection
   const user = { id: 'me', nickname: 'Me', email: 'fixture@example.invalid' }
   const agent = displayIdentity('agent', { type: 'agent', owner_user_id: 'me', display_name: 'Atlas' })
   const draft = sessionAnnotations.forConversation(conversation)
-  const render = (archive = false) => act(async () => root.render(
+  const render = (archive = false, selectedFile = file) => act(async () => root.render(
     <AuthContext.Provider value={{ user, loading: false, logout: vi.fn(), updateUser: vi.fn(), status: 'authenticated' }}>
       <ChatStoreProvider value={chatStore({ sendMessageToChat,
         identitiesById: { agent: archive ? { ...agent, session_archived_at: '2026-04-01' } : agent, friend: displayIdentity('friend') },
         chats: [chat({ id: 'private', peer_user_id: 'agent' }), chat({ id: 'other', peer_user_id: 'friend' }), chat({ kind: 'group', id: 'group' })] })}>
         <MessageFilePreviewPanel mobile fill kind="markdown" content={'# Meeting notes\n\nDiscuss next Friday at 10.'}
           file={{ fileName: file.name, mimeType: 'text/markdown', sizeBytes: 44 }} loading={false} onClose={close}
-          selectable={{ conversation, file, sends: true, cite }} />
+          selectable={{ conversation, file: selectedFile, sends: true, cite }} />
         <SelectionLineLayer />
       </ChatStoreProvider>
     </AuthContext.Provider>))
@@ -58,6 +58,27 @@ it.each(['cite', 'send', 'agent', 'cancel', 'archived'])('a phone file selection
     expect(document.querySelector('.gugu-selection-menu')).toBeNull()
     expect(body.getBoundingClientRect().top).toBe(top)
     await select(19)
+    const other = { name: 'other.md', target: 'gugu-file://' + crypto.randomUUID() }
+    if (action === 'switch') {
+      await render(false, other)
+      await act(async () => { document.dispatchEvent(new Event('selectionchange')) })
+      expect(button('cite')).toBeNull()
+      expect(cite).not.toHaveBeenCalled()
+      return
+    }
+    if (action === 'scroll') {
+      const root = body as HTMLElement
+      root.style.flex = '0 0 200px'
+      const spacer = root.appendChild(document.createElement('div'))
+      spacer.style.height = '600px'
+      root.scrollTop = 300
+      await act(async () => { root.dispatchEvent(new Event('scroll')) })
+      expect(button('agent')).toBeNull()
+      root.scrollTop = 0
+      await act(async () => { root.dispatchEvent(new Event('scroll')) })
+      expect(button('agent')).not.toBeNull()
+      return
+    }
     await act(async () => userEvent.click(button(action === 'cite' || action === 'send' ? action : 'agent')!))
     if (action === 'cite') {
       expect(cite).toHaveBeenCalledWith(expect.objectContaining({ quote: '', refs: [expect.objectContaining({ label: expect.stringContaining('notes.md') })] }))
@@ -70,12 +91,17 @@ it.each(['cite', 'send', 'agent', 'cancel', 'archived'])('a phone file selection
       expect(draft.items[0]).toMatchObject({ file, places: [{ at: { lines: '3' } }], text: 'next Friday', annotation: 'Check this' })
     } else {
       await until('private target', () => !!document.querySelector('[data-pick-row="private"]'))
+      expect(document.querySelector('[data-testid="forward-several"]')).toBeNull()
       expect(document.querySelectorAll('[data-pick-row]')).toHaveLength(1)
       await act(async () => userEvent.click(document.querySelector('[data-pick-row="private"]')!))
       await until('confirmation', () => !!document.querySelector('[data-testid="forward-send"]'))
       expect(document.querySelector('[data-testid="forward-preview"]')?.textContent).toContain('next Friday')
       expect(sendMessageToChat).not.toHaveBeenCalled()
-      if (action === 'archived') {
+      if (action === 'switch-confirm') {
+        await render(false, other)
+        expect(document.querySelector('[data-testid="forward-send"]')).toBeNull()
+        expect(document.querySelector('[data-pick-row="private"]')).toBeNull()
+      } else if (action === 'archived') {
         await render(true)
         expect(document.querySelector('[data-testid="forward-send"]')).toBeNull()
       } else {

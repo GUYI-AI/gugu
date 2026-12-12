@@ -3598,10 +3598,7 @@ function placeSelection() {
   const bar = $('sel-bar')
   bar.hidden = !shown || picksInPreview || !state.current?.view || state.current.view.state.readOnly
   if (bar.hidden) return
-  if (touchPane?.matches) {
-    bar.style.top = bar.style.left = ''
-    return
-  }
+  if (touchPane?.matches) return bar.removeAttribute('style')
   // Above the selection: the host's menu opens under it.
   const gap = 6
   const above = at.top - gap - bar.offsetHeight >= gap

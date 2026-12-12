@@ -31,6 +31,7 @@ interface ForwardMessageDialogProps {
   /** Forwarding something other than messages (words from a task, files, an App package): what goes, as plain text, one
    * line per piece in reading order; the page shows the last line and 「详情」 shows all. */
   preview?: string
+  singleTitle?: string
   topRow?: ReactNode
   chats: readonly ChatItem[]
   /** Friends and own agents: those with no conversation in the list are offered under 「联系人」. */
@@ -47,7 +48,7 @@ interface ForwardMessageDialogProps {
 }
 
 /** Pick recipients, then confirm the content and note. The note enables mentions for a single chat. */
-export function ForwardMessageDialog({ messages = [], preview: subject, topRow, chats, contacts = [], ownerId, sourceChatId, onForward, onClose }: ForwardMessageDialogProps) {
+export function ForwardMessageDialog({ messages = [], preview: subject, topRow, singleTitle, chats, contacts = [], ownerId, sourceChatId, onForward, onClose }: ForwardMessageDialogProps) {
   const { t } = useTranslation('messaging')
   const store = useChatStore('identitiesById')
   const identitiesById: Parameters<typeof chatPickRow>[2] = store.identitiesById
@@ -118,11 +119,11 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
   }
 
   return <>
-    <ChatPickSheet
-      title={t('forward.title')}
+    {!(singleTitle && confirming && targets.length) && <ChatPickSheet
+      title={singleTitle ?? t('forward.title')}
       onClose={onClose}
       testId="forward-message-dialog"
-      rows={rows}
+      rows={singleTitle ? chats.filter(chat => forwardTargetName(chat).toLowerCase().includes(query.toLowerCase())).map(chat => chatPickRow(chat, forwardTargetName(chat), identitiesById)) : rows}
       sections={[{ id: 'people', title: t('forward.people'), rows: people.map((person) => person.row) }]}
       onMoreTopics={(id) => setExpanded((open) => new Set([...open, id]))}
       single={!several}
@@ -133,7 +134,7 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
       placeholder={t('forward.searchChats')}
       empty={chats.length + contacts.length <= 1 ? t('forward.noTargets') : t('forward.noResults')}
       top={topRow ?? <ShareToAppsRow messages={messages} onClose={onClose} />}
-      headerAction={
+      headerAction={!singleTitle &&
         <Button variant={several ? 'primary' : 'secondary'} size="sm" aria-pressed={several} data-testid="forward-several"
           onClick={() => { setSeveral((on) => !on); setSelected(new Set()) }}>
           {t('forward.several')}
@@ -143,16 +144,16 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
       actionLabel={t('forward.next')}
       onAction={() => setConfirming(true)}
       actionDisabled={selected.size === 0}
-    />
+    />}
     {confirming && targets.length > 0 && (
-      <ForwardConfirm targets={targets} name={forwardTargetName} line={content.line} detail={content.detail}
+      <ForwardConfirm showAll={!!singleTitle} targets={targets} name={forwardTargetName} line={content.line} detail={content.detail}
         onBack={back} onSend={send} onDone={onClose} />
     )}
   </>
 }
 
 /** The second step: to whom, what, the note; 取消 goes back to the pick, 发送 forwards. */
-export function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, showAll = false }: {
+function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, showAll = false }: {
   showAll?: boolean
   targets: ChatItem[]
   name: (chat: ChatItem) => string
