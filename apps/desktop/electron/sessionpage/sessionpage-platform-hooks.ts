@@ -439,7 +439,7 @@ async function resolvePtyPlatform(context: PlatformHooksContext, info: EmdashPty
   // lease to the app-server, while Claude TUI binds it to the visible process.
   // Restore tmux credentials before checking the engine contract's process-lifetime rule.
   await platformRelaySessionsRestored()
-  const held = heldPlatformModelForSession(info.sessionId)
+  const held = heldPlatformModelForSession(info.sessionId, info.start === 'reattach' ? info.providerId : undefined)
   const inferenceProcessLive = deps.inferenceProcessLive?.(info.sessionId) ?? false
   const reuse = shouldReuseHeldPlatformToken(findInjectionContract(info.providerId, 'tui'), {
     inferenceProcessLive,

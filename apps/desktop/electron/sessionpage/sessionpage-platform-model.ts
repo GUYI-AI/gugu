@@ -49,6 +49,7 @@ import {
   type InjectionSurface,
 } from '../engine-injection-contract'
 import {
+  adoptedPlatformAccessForSession,
   checkpointPlatformModelAccess,
   claimPlatformAccessForThisProcess,
   issuePlatformModelAccess,
@@ -1944,8 +1945,12 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
  * token. The held launch therefore remains reusable while the route resolves each real request
  * against the current lease generation.
  */
-export function heldPlatformModelForSession(sessionId: string): SessionpagePlatformModel | null {
-  return activeAccessSessions.get(sessionId)?.launch ?? null
+export function heldPlatformModelForSession(sessionId: string, reattachingProvider?: string): SessionpagePlatformModel | null {
+  const launch = activeAccessSessions.get(sessionId)?.launch
+  if (launch || !reattachingProvider || !terminalSettingsOnly(findInjectionContract(reattachingProvider, 'tui'))) return launch ?? null
+  // A running document-only client already read its settings. Reuse the adopted generation, not a new launch file.
+  const adopted = adoptedPlatformAccessForSession(sessionId)
+  return adopted ? { ...NOT_ON_PLATFORM, ...adopted } : null
 }
 
 /** Host-only metadata for the Claude search tool; credentials stay in the runtime lease. */
@@ -2102,29 +2107,24 @@ export async function releasePlatformModelsForSurface(surface: InjectionSurface)
 /**
  * 宿主退出:结清本进程手里的令牌,只留下「会话还在 tmux 里跑、且凭据不经宿主供给」的那几张。
  *
- * tmux detach 的意义就是让进程活得比宿主久。凭据写进进程环境的会话(没有 credentialRoute)退出后照样能用它的票,
+ * tmux detach 的意义就是让进程活得比宿主久。凭据在启动时交给进程的会话(环境或一次性文档)退出后照样能用它的票,
  * 这时撤掉就是让它正在跑的那一轮当场失败 ⇒ 不撤,账本行标 detached,由下次启动的宿主接回续期或结清。
  * 不撤的代价有界:宿主是唯一续期者,没人接回的票至多一个续期周期后自然失效,而账本里有它。
- * 凭据由宿主供给的会话(credentialRoute:取票 helper 或回环代理)在宿主退出那一刻就断了粮,留着票也没人能用 ⇒ 照撤。
+ * 依赖宿主供票的会话(取票 helper 或回环代理)只有路由已落盘、下个宿主能接回时才保留。
  * 退出窗口里没撤完的,账本行仍在,下次启动结清。
  */
-/**
- * 这条会话的票能不能留给下一个宿主:凭据写进进程环境的一直能;宿主供给的(取票脚本 / 回环代理 / 宿主写的文件)
- * 只有配了落盘(#6264)、且它那一行确实写进了盘时才能 —— 否则下一个宿主认不回来,留着就是断粮。
- */
-function canOutliveHost(sessionId: string, held: { credentialRoute?: string; settingsPath?: string; credentialConfigPath?: string; helperPath?: string }): boolean {
-  const hostSupplied = Boolean(held.credentialRoute || held.settingsPath || held.credentialConfigPath || held.helperPath)
-  if (!hostSupplied) return true
-  return Boolean(held.credentialRoute)
-    && (relayPersistence?.sessions.list().some((record) => record.key === sessionId) ?? false)
+function canOutliveHost(sessionId: string, held: ActiveRuntimeAccess): boolean {
+  if (held.credentialRoute) return relayPersistence?.sessions.list().some((record) => record.key === sessionId) ?? false
+  if (held.credentialConfigPath || held.helperPath) return false
+  // A document-only terminal reads its settings once. File ownership is for cleanup, not ongoing delivery.
+  return !held.settingsPath || terminalSettingsOnly(findInjectionContract(held.providerId, 'tui'))
 }
 
 export async function releasePlatformModelsAtExit(liveDetachedSessions: ReadonlySet<string> | null): Promise<void> {
   // The local custom-model forwarders and conversion routers go with the host (a second call finds nothing to stop).
   releaseCustomModelForwarders()
   releaseConversionRouters()
-  // 只有终端会话能活在 tmux 里;凭据或文件由宿主供给(取票 route / 回环代理 / 宿主写的 0600 文件)的会话,
-  // 宿主一走就断粮,而那些文件下次启动会被收尸 ⇒ 不保留。
+  // 只有终端会话能活在 tmux 里。
   // `liveDetachedSessions` 为 null = 读不出 tmux:候选全部保留、标 detached,交给下次启动判定 ——
   // 错留一张至多占一个续期周期,错撤一张会让那一轮当场失败。
   const kept = [...activeAccessSessions.entries()].filter(([sessionId, held]) =>
