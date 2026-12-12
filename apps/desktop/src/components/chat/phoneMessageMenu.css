@@ -64,7 +64,8 @@
 .gg-phone-menu-reactions [role='group'] > :nth-child(5) { animation-delay: 88ms; }
 .gg-phone-menu-reactions [role='group'] > :nth-child(6) { animation-delay: 110ms; }
 .gg-phone-menu-reactions [role='group'] > :nth-child(7) { animation-delay: 132ms; }
-.gg-phone-menu-list { width: 212px; padding: 4px; border-radius: var(--radius-surface); animation-delay: 40ms; }
+/* Its width is the shared phone menu's (phoneMenuListWidth, Menu.tsx): a fixed one cut longer labels at a large font. */
+.gg-phone-menu-list { padding: 4px; border-radius: var(--radius-surface); animation-delay: 40ms; }
 .gg-phone-menu[data-ending-style] :is(.gg-phone-menu-reactions, .gg-phone-menu-list) { animation: gg-phone-menu-leave 150ms ease-in both; }
 
 @keyframes gg-phone-menu-fade { from { opacity: 0; } }

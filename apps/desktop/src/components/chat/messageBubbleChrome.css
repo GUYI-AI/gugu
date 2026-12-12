@@ -54,9 +54,10 @@
 [data-message-bubbleless] > .msg-time { color: var(--muted-fg); }
 .gg-message-single-emoji { font-size: 3em; line-height: 1.15; }
 .msg-time[data-inline] { position: absolute; right: 12px; bottom: 5px; }
-/* A time on a line of its own spans its bubble (a block): mine ends at the right, as an inline time does. */
-.msg-time:not([data-inline]) { display: flex; margin-top: 2px; }
-.msg-time[data-mine]:not([data-inline]) { justify-content: flex-end; }
+.msg-time:not([data-inline]) { display: flex; align-self: flex-end; margin-top: 2px; }
+[data-message-bubbleless] > .msg-time[data-mine]:not([data-inline]) { justify-content: flex-end; }
+/* On a phone a time on a line of its own spans its bubble (a block): mine ends at the right, as an inline time does. */
+:where(:root[data-phone-root]) .msg-time[data-mine]:not([data-inline]) { justify-content: flex-end; }
 :where(:root[data-phone-root]) .msg-time[data-inline] { bottom: 1px; }
 :where(:root[data-phone-root]) .msg-time:not([data-inline]) { margin-top: 0; }
 /* 时间(和回复标记)在正文末行的位子:共用的 @@@tail-room(session-shared markdown.css);这里只定它的宽。 */

@@ -104,3 +104,20 @@ it('on a phone a menu takes its rows\' width: no label is cut, and it stays on t
   expect(box.left).toBeGreaterThanOrEqual(0);
   expect(box.right).toBeLessThanOrEqual(376);
 });
+
+it('a desktop menu keeps its fixed 240 px', async () => {
+  await page.viewport(1100, 760);
+  await i18n.changeLanguage('en-US');
+  const view = harness = createReactHarness();
+  view.container.className = 'emlight gugu-skin';
+  const long = 'Group info and every room setting';
+  // No phone mark on <html>: a desktop never sets it (MainLayout sets it only when mobile).
+  await renderWithAppProviders(view, <div className="flex justify-end" style={{ width: 1100 }}>
+    <ChatHeaderMenu chatId={groupId} isGroupChat isRoomChat open onOpenChange={() => {}} onSearch={() => {}} onOpenFolder={() => {}} onOpenInfo={() => {}}>
+      <MenuItem onClick={() => {}}>{long}</MenuItem>
+    </ChatHeaderMenu>
+  </div>, { chat: { activeChatId: groupId, chats: [chat({ id: groupId, kind: 'group', name: '周末去杭州' })] } });
+  await expect.element(page.getByRole('menuitem', { name: long })).toBeVisible();
+  const menu = document.querySelector<HTMLElement>(`[data-testid="${AUTOMATION_TEST_IDS.groupHeaderMenu}"]`)!;
+  expect(menu.getBoundingClientRect().width).toBe(240);
+});

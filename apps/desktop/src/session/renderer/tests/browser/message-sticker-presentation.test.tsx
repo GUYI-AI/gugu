@@ -27,7 +27,7 @@ const staticImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAA
 // Two 8×8 lossless red/blue frames at 140ms each, generated for the test; no real sticker art.
 const motion = 'data:image/webp;base64,UklGRoQAAABXRUJQVlA4WAoAAAACAAAABwAABwAAQU5JTQYAAAD/////AABBTk1GKAAAAAAAAAAAAAcAAAcAAIwAAAJWUDhMDwAAAC8HwAEABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAcAAAcAAIwAAABWUDhMDwAAAC8HwAEABxDR//4HIqL/AQA='
 let harness: ReturnType<typeof createReactHarness>
-afterEach(() => { harness?.cleanup(); files.clear(); starred.clear() })
+afterEach(() => { harness?.cleanup(); files.clear(); starred.clear(); document.documentElement.removeAttribute('data-phone-root') })
 
 function picture(id: string, is_sticker?: boolean, animated = false) {
   return messageItemFromRow({
@@ -230,8 +230,11 @@ it('keeps the star visible while the read receipt stays in the dev row slot', as
   expect(ringSlot()).toEqual(['100%', '0px', 'absolute'])
 })
 
-it.each([1100, 390])('ends the time of my own photo at its bubble\'s right, as on my text, and keeps a received one at the left at %ipx', async width => {
+// Item 26 is the phone's: a desktop keeps a bubble's own time on a line of its own where it was, at the left.
+it.each([[390, true], [1100, false]])('at %ipx (phone: %s) my own photo\'s time ends at its bubble\'s right on a phone only; a received one stays at the left', async (width, phone) => {
   await page.viewport(width, 800)
+  // As in the app, <html> says phone (@@@phone-root); a desktop never sets it.
+  document.documentElement.toggleAttribute('data-phone-root', phone)
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
   harness.container.style.width = `${width}px`
@@ -260,7 +263,9 @@ it.each([1100, 390])('ends the time of my own photo at its bubble\'s right, as o
   }
   const sent = geometry('sent-photo')
   expect(sent.row.width, 'the time row spans the bubble').toBeGreaterThan(sent.text.width + sent.slot.width + 40)
-  expect(Math.abs(sent.slot.right - sent.row.right), 'my time ends at the right').toBeLessThan(1)
+  // A phone hides an empty star slot (no room kept for a star): the time itself ends the row there.
+  if (phone) expect(Math.abs((sent.slot.width ? sent.slot.right : sent.text.right) - sent.row.right), 'my time ends at the right').toBeLessThan(1)
+  else expect(Math.abs(sent.text.left - sent.row.left), 'a desktop keeps my time at the left').toBeLessThan(1)
   const got = geometry('received-photo')
   expect(Math.abs(got.text.left - got.row.left), 'a received time stays at the left').toBeLessThan(1)
 })
