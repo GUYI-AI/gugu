@@ -5,6 +5,9 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   showModal: vi.fn(),
   register: vi.fn(),
+  keyEventWindow: vi.fn(),
+  aModalIsOpen: vi.fn(),
+  dismissOpenModal: vi.fn(),
   navigation: {
     currentViewId: 'home',
     viewParamsStore: {} as Record<string, unknown>,
@@ -30,6 +33,8 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
 // Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
 vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ showModal: mocks.showModal }));
+vi.mock('@renderer/lib/modal/modal-open', () => ({ aModalIsOpen: mocks.aModalIsOpen, dismissOpenModal: mocks.dismissOpenModal }));
+vi.mock('./keyboard-dispatcher', () => ({ keyEventWindow: mocks.keyEventWindow }));
 vi.mock('./registry', () => ({ commandRegistry: { register: mocks.register } }));
 vi.mock('@renderer/lib/components/nav-buttons', () => ({ applyHistoryEntry: vi.fn() }));
 vi.mock('@renderer/lib/open-shell-settings', () => ({ openShellSettings: vi.fn() }));
@@ -71,4 +76,28 @@ describe('app.newTask (⌘N / command palette "New Task")', () => {
     appCommands().find((command) => command.id === 'app.newSession')!.execute();
     expect(mocks.navigate).toHaveBeenCalledWith('new-session');
   });
+});
+
+it('closes a pop-out even if the main window has an open sheet', () => {
+  const main = {};
+  const popOut = { close: vi.fn() };
+  vi.stubGlobal('window', main);
+  mocks.keyEventWindow.mockReturnValue(popOut);
+  mocks.aModalIsOpen.mockReturnValue(true);
+  try {
+    const closeWindow = appCommands().find((command) => command.id === 'app.closeWindow')!;
+    closeWindow.execute();
+    expect(popOut.close).toHaveBeenCalledOnce();
+    expect(mocks.dismissOpenModal).not.toHaveBeenCalled();
+
+    mocks.keyEventWindow.mockReturnValue(main);
+    closeWindow.execute();
+    expect(mocks.dismissOpenModal).toHaveBeenCalledOnce();
+    expect(popOut.close).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+    mocks.keyEventWindow.mockReset();
+    mocks.aModalIsOpen.mockReset();
+    mocks.dismissOpenModal.mockReset();
+  }
 });

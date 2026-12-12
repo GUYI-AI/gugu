@@ -2,6 +2,7 @@ import { CloudComputerError } from '@gugu/core/cloud/cloudComputer';
 import { serverNow } from '@gugu/core/shared/serverClock';
 import {
   isPlatformServiceMissing,
+  pollPlatformOAuthStatus,
   PlatformCredentialRejectedError,
   type PlatformIntegrationProvider,
   type PlatformIntegrationsClient,
@@ -712,24 +713,12 @@ export class PlatformCredentialService {
     try {
       signal.throwIfAborted();
       await openExternal(attempt.authorizationUrl);
-      while (serverNow() < attempt.expiresAt) {
-        signal.throwIfAborted();
-        const result = await client.oauthStatus(integrationId, attempt.attemptId, signal);
-        if (result.state === 'connected') {
-          const confirmed = await this.confirmOAuth(integrationId);
-          if (!confirmed.success) throw new Error(confirmed.error);
-          return;
-        }
-        if (result.state === 'failed') throw new Error(result.error ?? 'Authorization failed.');
-        await new Promise<void>((resolve, reject) => {
-          const done = () => { signal.removeEventListener('abort', cancel); resolve(); };
-          const timer = setTimeout(done, 1000);
-          const cancel = () => { clearTimeout(timer); signal.removeEventListener('abort', cancel); reject(signal.reason); };
-          signal.addEventListener('abort', cancel, { once: true });
-          if (signal.aborted) cancel();
-        });
-      }
-      throw new Error('Authorization timed out. Try again.');
+      const result = await pollPlatformOAuthStatus(attempt.expiresAt, signal, () =>
+        client.oauthStatus!(integrationId, attempt.attemptId, signal));
+      if (!result) throw new Error('Authorization timed out. Try again.');
+      if (result.state !== 'connected') throw new Error(result.error ?? 'Authorization failed.');
+      const confirmed = await this.confirmOAuth(integrationId);
+      if (!confirmed.success) throw new Error(confirmed.error);
     } finally {
       await client.cancelOAuth(integrationId, attempt.attemptId).catch((error: unknown) =>
         this.deps.log.warn('Could not discard the finished OAuth attempt', { code: failureOf(error).code }));

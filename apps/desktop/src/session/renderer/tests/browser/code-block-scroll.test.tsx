@@ -1,7 +1,7 @@
 /**
  * A code block taller than its cap scrolls inside one element both ways, so its horizontal scrollbar sits at the
- * bottom of the visible box rather than at the end of the code: through the real Markdown and CSS, the body is the
- * scroller on both axes and the `pre` inside it never scrolls on its own. A short block does not scroll at all.
+ * bottom of the visible box rather than at the end of the code: through the real Markdown and CSS, the `pre` is the
+ * scroller on both axes and the block around it never scrolls. A short block does not scroll at all.
  */
 import { Markdown } from '@/components/markdown/Markdown';
 import { createRoot } from 'react-dom/client';
@@ -26,30 +26,34 @@ function bubble(content: string) {
   return host;
 }
 
-const drawn = (host: HTMLElement, lines: number) => () =>
-  host.querySelectorAll('[data-streamdown="code-block-body"] pre code > span').length === lines;
+const drawn = (host: HTMLElement, lines: number) => () => {
+  const code = host.querySelector('.gg-md-code pre code');
+  return !!code && code.textContent.replace(/\n$/, '').split('\n').length === lines;
+};
 
 it('scrolls a tall, wide block sideways from its first line', async () => {
   const wide = 'x'.repeat(320);
   const code = Array.from({ length: 80 }, (_, i) => (i % 10 === 3 ? `${i} ${wide}` : `line ${i}`)).join('\n');
   const host = bubble('```text\n' + code + '\n```');
   await until('the long code block is drawn', drawn(host, 80));
-  const body = host.querySelector<HTMLElement>('[data-streamdown="code-block-body"]')!;
-  const pre = body.querySelector('pre')!;
+  const block = host.querySelector<HTMLElement>('.gg-md-code')!;
+  const pre = block.querySelector('pre')!;
 
-  expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
-  expect(body.scrollWidth).toBeGreaterThan(body.clientWidth);
+  // The `pre` is the block's one scroller, both ways: nothing around it scrolls, and the bubble is no wider for it.
+  expect(pre.scrollHeight).toBeGreaterThan(pre.clientHeight);
+  expect(pre.scrollWidth).toBeGreaterThan(pre.clientWidth);
+  expect(block.scrollWidth).toBe(block.clientWidth);
+  expect(block.scrollHeight).toBe(block.clientHeight);
+  expect(host.getBoundingClientRect().width).toBeLessThanOrEqual(480);
+  expect(pre.scrollTop).toBe(0);
   pre.scrollLeft = 200;
-  expect(pre.scrollLeft).toBe(0);
-  expect(body.scrollTop).toBe(0);
-  body.scrollLeft = 200;
-  expect(body.scrollLeft).toBe(200);
+  expect(pre.scrollLeft).toBe(200);
 });
 
 it('leaves a short block unscrolled', async () => {
   const host = bubble('```bash\nls -la\n```');
   await until('the short code block is drawn', drawn(host, 1));
-  const body = host.querySelector<HTMLElement>('[data-streamdown="code-block-body"]')!;
-  expect(body.scrollHeight).toBe(body.clientHeight);
-  expect(body.scrollWidth).toBe(body.clientWidth);
+  const pre = host.querySelector<HTMLElement>('.gg-md-code pre')!;
+  expect(pre.scrollHeight).toBe(pre.clientHeight);
+  expect(pre.scrollWidth).toBe(pre.clientWidth);
 });

@@ -22,20 +22,17 @@ import { PageContent, PageLayout } from '@renderer/lib/components/page-layout';
 import { PageModalClose, ShellTitlebar } from '@renderer/lib/components/titlebar/shell-titlebar';
 import { MODAL_HEADER_H, MODAL_TITLE } from '@/components/ui/modalGeometry';
 import { useParams } from '@renderer/lib/layout/navigation-provider';
-import { appState } from '@renderer/lib/stores/app-state';
-import { navigateBack } from '@renderer/lib/components/nav-buttons';
 import { agentDetailHost } from './panel/market-detail-agent-devices';
 import { createAppOperations, AppOperationsContext } from '@renderer/features/apps/panel/app-pending';
 import { InstalledManager } from '@renderer/features/apps/installed/InstalledManager';
-import { appsLocation, currentAppsLocation, moveAppsLocation, previousAppsLocation, type AppsLocation } from './apps-location';
+import { appsLocation, closeAppsDetail, currentAppsLocation, moveAppsLocation, type AppsLocation } from './apps-location';
 import { AgentAppDetailDialog } from './agent-app-detail-dialog';
-import { restoreAgentDetailComposer } from './agent-app-detail-navigation';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
   const { params, setParams } = useParams('apps');
-  const { agentDetail, agentDetailFrom } = params;
+  const { agentDetail } = params;
   const location = appsLocation(params);
   const marketHost = location.deviceId ? agentDetailHost(location.deviceId) : LOCAL_LIBRARY_HOST;
   const installed = location.installed;
@@ -45,15 +42,6 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
     : location.tab === 'experts' ? undefined
     : installed && { place: installed, key: 'installed' as const, section: location.tab === 'market' ? 'apps' as const : location.tab };
   const [operations] = useState(createAppOperations);
-
-  const closeAgentDetail = () => {
-    if (agentDetailFrom !== 'apps' && appState.history.canGoBack) {
-      navigateBack(true);
-    } else {
-      setParams({ agentDetail: undefined, agentDetailFrom: undefined });
-    }
-    if (agentDetailFrom === 'embedded-composer') restoreAgentDetailComposer();
-  };
 
   return (
     <>
@@ -65,7 +53,6 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
                 <AppsLibraryPage
                   onOpenAgentDetail={(agentId) => setParams({
                     agentDetail: { kind: 'agent-app-detail', agentId, ...(marketHost.remote && { deviceId: marketHost.remote.deviceId }) },
-                    agentDetailFrom: 'apps',
                   })}
                   installedPage={listing && <InstalledManager place={listing.place}
                     section={listing.section}
@@ -83,7 +70,7 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
           <AgentAppDetailDialog
             agentId={agentDetail.agentId}
             restoreInstalledFocus={!!installed}
-            onClose={closeAgentDetail}
+            onClose={() => setParams({ agentDetail: undefined })}
           />
         </AgentDetailHost>
       )}
@@ -102,24 +89,19 @@ const AgentDetailHost = observer(function AgentDetailHost({ target, children }: 
 type AppsViewParams = {
   location?: AppsLocation;
   agentDetail?: AgentAppDetailLink;
-  agentDetailFrom?: 'apps' | 'embedded-composer';
 };
 function AppsViewWrapper({ children }: { children: ReactNode } & AppsViewParams) { return <>{children}</>; }
 
 export const appsView = {
   WrapView: AppsViewWrapper,
   placeParams: ['location'],
-  transientParams: ['agentDetail', 'agentDetailFrom'],
+  transientParams: ['agentDetail'],
   TitlebarSlot: ShellTitlebar,
   MainPanel: AppsMainPanel,
   modal: true,
-  onModalEscape: () => {
+  onModalClose: () => {
     const location = currentAppsLocation();
-    if (!location.detail) return false;
-    if (previousAppsLocation()) navigateBack(true);
-    else if (location.installed || location.tab === 'skills') moveAppsLocation((here) => ({ ...here, detail: undefined }));
-    else return false;
-    return true;
+    return !!location.detail && closeAppsDetail(location.installed || location.tab === 'skills' ? { ...location, detail: undefined } : undefined);
   },
 } satisfies ViewDefinition<AppsViewParams>;
 

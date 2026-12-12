@@ -98,7 +98,7 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
     atBottomRef.current = atBottom
     const view = scroller.getBoundingClientRect().top
     let row = atBottom ? contentRef.current?.lastElementChild : null
-    while (row?.previousElementSibling && row.getBoundingClientRect().top > view) row = row.previousElementSibling
+    while (row?.previousElementSibling && (row.hasAttribute('data-parked-message') || row.getBoundingClientRect().top > view)) row = row.previousElementSibling
     const overscroll = Math.min(0, gap)
     lastFrameRef.current = { key: range.key, gap: Math.max(0, gap), top: scroller.scrollTop + overscroll, at: row ? { row, top: row.getBoundingClientRect().top - view - overscroll } : undefined }
     if (reportedRef.current !== atBottom) {
@@ -109,10 +109,11 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
   // 底部离读者变远了(新消息、最后一条长高、视口变矮)且不是读者自己走的,才贴底。离底没比上一帧变大 = 什么都没变的重渲染,或上方变高、补挂被锚定
   // 吸收了(代码块空闲时才高亮,被 content-visibility 跳过的行滚到附近才排出来:「底部有一个范围会被不断吸」)。变大了,谁动的由视口顶上那一行回答:
   // 它往下挪了是读者往上走;scrollTop 只用来排除没有锚定时(WebKit)上方变高把它推下去 —— 那时 scrollTop 没变,照旧贴。那一行被裁掉了也贴。
+  // 半像素只放过小数 scrollTop 的取整;整 1 px 要算:输入框 180 ms 长高的尾段每帧只有 1 px,放过它基准就跟着走,最后差好几像素。
   const followsTail = useCallback((scroller: HTMLElement) => {
     if (!followRef.current || !atBottomRef.current) return false
     const last = lastFrameRef.current, at = last.at?.row.isConnected ? last.at : null
-    return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop > last.gap + 1 && !(at && at.row.getBoundingClientRect().top - scroller.getBoundingClientRect().top > at.top + 1 && Math.abs(scroller.scrollTop - last.top) > 1)
+    return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop > last.gap + 0.5 && !(at && at.row.getBoundingClientRect().top - scroller.getBoundingClientRect().top > at.top + 0.5 && Math.abs(scroller.scrollTop - last.top) > 0.5)
   }, [])
 
   // 落点按挂载读一次 —— 调用方的落点在恢复落定后会变。

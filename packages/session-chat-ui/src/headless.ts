@@ -12,4 +12,3 @@ export { connectSession, createChatState } from './state/chat-state';
 export { pinTopMode } from './state/scroll-mode';
 export { collectBackgroundCommandRoster, runningBackgroundTaskIds } from './lib/background-command-roster';
 export { collectSubagentRoster } from './lib/subagent-roster';
-export { turnDiscardedId } from './state/flatten';

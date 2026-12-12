@@ -40,6 +40,7 @@ function continuesConversationSegment(item: ChatItem): boolean {
 
 /** A turn joined onto the one before it; `resumedAfterIdle` holds the idle stretch (maybe 0) keyed by the first joined item. */
 type ContinuedTurn = TranscriptTurn & { resumedAfterIdle?: ReadonlyMap<string, number> };
+export type ContinuedTurnCache = WeakMap<TranscriptTurn, WeakMap<TranscriptTurn, ContinuedTurn>>;
 
 /**
  * A turn the agent opened by itself because one of its tasks finished (or its context was compacted) carries on the
@@ -99,12 +100,18 @@ export function withContinuedActiveTurn<T extends { committed: readonly Transcri
 }
 
 /** Folds every continued turn into the turn it continues (see `continuesPreviousTurn`). */
-export function joinContinuedTurns(turns: readonly TranscriptTurn[]): ContinuedTurn[] {
+export function joinContinuedTurns(turns: readonly TranscriptTurn[], cache?: ContinuedTurnCache): ContinuedTurn[] {
   const out: ContinuedTurn[] = [];
   for (const turn of turns) {
     const previous = out.at(-1);
-    if (previous !== undefined && canBeContinued(previous) && continuesPreviousTurn(turn, previous)) out[out.length - 1] = joinContinuedTurn(previous, turn);
-    else out.push(turn);
+    if (previous !== undefined && canBeContinued(previous) && continuesPreviousTurn(turn, previous)) {
+      // Both immutable inputs own the projected segment; unrelated history edits keep its identity.
+      let joins = cache?.get(previous);
+      if (!joins && cache) cache.set(previous, joins = new WeakMap());
+      let joined = joins?.get(turn);
+      if (!joined) { joined = joinContinuedTurn(previous, turn); joins?.set(turn, joined); }
+      out[out.length - 1] = joined;
+    } else out.push(turn);
   }
   return out;
 }

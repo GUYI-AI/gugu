@@ -1,5 +1,6 @@
 /** @jsxImportSource solid-js */
-import { appendActivityUnits, preserveActivityIds, trailingActivity } from './state/agent-activity';
+import type { CommittedGroups } from './state/committed-groups';
+import { retainedActivityRows, trailingActivity } from './state/agent-activity';
 import { activityLanes, joinedActivityLanes, type ActivityLane } from './state/activity-lanes';
 import { latestViewerInput, resetActivityOnInput } from './state/activity-boundary';
 /**
@@ -46,6 +47,7 @@ import {
   untrack,
   useContext,
 } from 'solid-js';
+import { HTML_RENDER_RETAIN_ROW } from '@session-chat/core/markdown/figures';
 import { useViewShown } from './view-visibility';
 import type { ChatContext } from './chat-context';
 import { conversationBackgroundOwner } from './state/conversation-background';
@@ -61,7 +63,7 @@ import type { ChatCommands, ScrollToItemOptions } from './commands';
 import { CachesContext } from './components/contexts/CachesContext';
 import { CommandsContext } from './components/contexts/CommandsContext';
 import { DebugContext } from './components/contexts/debug-context';
-import { ThemeContext } from './components/contexts/ThemeContext';
+import { chatThemeStyle, ThemeContext } from './components/contexts/ThemeContext';
 import { TurnStateContext } from './components/contexts/TurnStateContext';
 import { createFrameScheduler } from './components/engine/frame-scheduler';
 import { createTweenRegistry } from './components/engine/tween-registry';
@@ -71,23 +73,22 @@ import { CONVERSATION_PREVIEW_MAX_H } from './components/engine/row-metrics';
 import { UnitRow } from './components/engine/UnitRow';
 import { conversationBubbleKey, latestConversationBubbleId } from './components/rows/message/conversation-body';
 import type { ChatCaches } from './core/caches';
-import type { ThemeVarKey } from './core/config';
 import type { MeasureCtx } from './core/define';
 import { itemBlockInView, keepMounted, overscanRange, sizedRows } from './chat-root/chat-root-geometry';
 import type { FrameState } from './chat-root/frame-state';
 import { createHeightCoalescer } from './chat-root/height-coalesce';
 import { genericEstimate } from './core/layout/generic-estimate';
 import { SCROLL_END_EPSILON_PX } from './core/stick-to-bottom';
-import { keepUnchangedUnits, unitContainsItem, unitItemIds, unitReservedHeight, type SegmentCtx } from './core/units';
+import { keepUnchangedUnits, unitContainsItem, unitItemIds, unitReservedHeight } from './core/units';
 import { Virtualizer } from './core/virtualizer';
 import { collectViewportProtection, sameViewportProtection, type ViewportProtection } from './core/viewport-protection';
 import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
 import { activeTurnWithInputs, endedDelivery, latestVisibleTurnId, pendingPromptLanded, projectPendingMessages, type PendingMessageProjectionCache } from './state/pending-prompt';
-import { isEmptyAgentTurn, joinsFoldRunAt } from './state/turn-fold';
-import { canBeContinued, continuesPreviousTurn, withContinuedActiveTurn } from './state/conversation-segments';
+import { isEmptyAgentTurn } from './state/turn-fold';
+import { withContinuedActiveTurn } from './state/conversation-segments';
 import {
-  flattenTier, lastConversationMessage,
+  createGroupPlanCache, displayTurnGroups, flattenTier, lastConversationMessage, projectTier,
   isDeliveredFromAgent,
   makeUnitsView,
   announcedDayKey,
@@ -119,7 +120,6 @@ import {
   olderPageLoading, olderPageLoadingDot,
 } from './chat-root.css';
 import './chat-fonts.css';
-import { vars } from './styles/theme.css';
 
 // Centered content column. The scroll container stays full width (so the
 // scrollbar sits at the viewport edge) while rows are measured and laid out
@@ -371,7 +371,7 @@ export function ChatRoot(props: ChatRootProps) {
     { equals: (a, b) => a.length === b.length && a.every((turn, index) => turn === b[index]) });
 
   // Assemble the full ChatCaches bundle from context (shared) + state (parse).
-  // Leaf components (Code.tsx, Diff.tsx) consume this via useCaches().
+  // Leaf components (the html block, Diff.tsx) consume this via useCaches().
   // Memo so it recomputes when the model swaps (new parseCaches).
   const caches = createMemo<ChatCaches>(() => ({
     ...props.context.sharedCaches,
@@ -380,20 +380,11 @@ export function ChatRoot(props: ChatRootProps) {
 
   // CSS vars — set once at creation time (color changes are CSS-variable themed).
   // The theme is read reactively: `ChatContext.setLayout` swaps it and bumps measureEpoch (#4874).
-  const scrollElStyle = (() => {
-    const tv = props.context.theme.themeVars;
-    const style: Record<string, string> = {};
-    for (const k of Object.keys(tv) as ThemeVarKey[]) {
-      const ref = String(vars[k as keyof typeof vars]);
-      style[ref.startsWith('var(') ? ref.slice(4, -1) : ref] = tv[k];
-    }
-    return style;
-  })();
+  const scrollElStyle = chatThemeStyle(props.context.theme);
   const theme = () => props.context.theme;
   const contentClass = () => props.contentClass ?? DEFAULT_CONTENT_CLASS;
   const commands = () => ({
     ...props.commands?.(),
-    isLatestTurn: (turnId: string) => latestTurnId() === turnId,
   });
   const editingMessage = () => commands().editingMessage;
   const [composerPlacement, setComposerPlacementSignal] = createSignal<ComposerPlacement>(
@@ -595,8 +586,7 @@ export function ChatRoot(props: ChatRootProps) {
     lastLayout: null,
   };
   onCleanup(() => { itemScrollGeneration++; });
-  // An incremental append only reads the new tail's fold keys. Keep the full
-  // fold snapshot reactive so older headers still rebuild their hidden rows.
+  // Each group records which entries in this immutable snapshot selected its rows.
   const committedFolds = createMemo(() => viewState().snapshot());
 
   /**
@@ -613,24 +603,22 @@ export function ChatRoot(props: ChatRootProps) {
    */
   type CommittedBuild = {
     state: ChatState;
-    source: readonly TranscriptTurn[];
-    folds: Record<string, boolean>;
-    publicationFailures?: ReadonlySet<string>;
+    groups: CommittedGroups;
     units: ReturnType<typeof flattenTier>;
     indexById: ReadonlyMap<string, number>;
     dayKey: string | undefined;
     reseed: boolean;
   };
 
-  function canAppendCommitted(previous: CommittedBuild, next: readonly TranscriptTurn[], ctx: SegmentCtx, folds: CommittedBuild['folds']): boolean {
-    const old = previous.source;
-    if (ctx.nativePublicationFailures !== previous.publicationFailures || folds !== previous.folds || next.length <= old.length) return false;
-    const last = old.at(-1);
-    // A new turn can move the acknowledgement or join the preceding turn's fold.
-    if (last && (next[old.length - 1] !== last || isEmptyAgentTurn(last))) return false;
-    return !joinsFoldRunAt(next, old.length, ctx.foldTurnProcess === true)
-      && !(ctx.agentConversation && last && canBeContinued(last) && continuesPreviousTurn(next[old.length], last));
-  }
+  const planCache = createMemo(() => {
+    state();
+    props.context.theme.layout;
+    return createGroupPlanCache();
+  });
+  const committedGroups = createMemo(() => displayTurnGroups(projectedCommitted(), {
+    active: false, settled: true, latestTurnId: committedLatestTurnId(),
+    agentConversation: props.context.theme.layout?.agentConversation,
+  }, planCache()));
 
   function indexCommittedUnits(units: CommittedBuild['units'], index: Map<string, number>, base = 0): void {
     units.forEach((unit, offset) => {
@@ -642,33 +630,16 @@ export function ChatRoot(props: ChatRootProps) {
   // The computation below owns all writes to the virtualizer and heightmap.
   const committedBuild = createMemo<CommittedBuild | undefined>((previous) => {
     const s = state();
-    const next = projectedCommitted();
     const ctx = { ...segmentCtx(false), settled: true };
-    const folds = committedFolds();
-    // A model swap (view.setModel) starts from an empty incremental cache.
-    const prev = previous && previous.state === s ? previous : undefined;
-    const prevSource = prev?.source ?? [];
+    const prev = previous?.state === s ? previous : undefined;
+    const groups: CommittedGroups = new Map();
     const prevUnits = prev?.units ?? [];
-
-    if (prev && canAppendCommitted(prev, next, ctx, folds)) {
-      // Incremental append: only process the new tail.
-      const tail = next.slice(prevSource.length);
-      const prevKind = prevUnits.at(-1)?.kind;
-      const newUnits = flattenTier(tail, ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, prev.dayKey, lastConversationMessage(prevUnits), trailingActivity(prevUnits), prevUnits.at(-1));
-      const indexById = new Map(prev.indexById);
-      indexCommittedUnits(newUnits, indexById, prevUnits.length);
-      return {
-        state: s, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units: appendActivityUnits(prevUnits, newUnits), indexById,
-        dayKey: announcedDayKey(newUnits, prev.dayKey), reseed: false,
-      };
-    }
-
-    // Full rebuild (seed, model swap, prepend, non-append structural change, or an append that joins the previous fold run).
-    const units = preserveActivityIds(prevUnits, flattenTier(next, ctx, SEGMENTERS, UNIT_REGISTRY));
+    const units = retainedActivityRows(prevUnits, projectTier(committedGroups(), ctx, SEGMENTERS, UNIT_REGISTRY, {}, undefined,
+      { previous: prev?.groups ?? new Map(), next: groups, folds: committedFolds() }));
     const indexById = new Map<string, number>();
     indexCommittedUnits(units, indexById);
     return {
-      state: s, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units, indexById,
+      state: s, groups, units, indexById,
       dayKey: announcedDayKey(units),
       // Folding, prepending and tail replacement can all move units between numeric slots.
       reseed: prevUnits.some((unit, index) => units[index]?.id !== unit.id),
@@ -955,10 +926,27 @@ export function ChatRoot(props: ChatRootProps) {
     return -1;
   }
   let rowIdsWrite = -1;
+  const interactedRows = new Set<string>();
+  let retentionOwner: ChatState | undefined;
+  const retainPageRow = (event: Event) => {
+    const row = (event.target as Element).closest<HTMLElement>('[data-chat-rows] > [data-index]');
+    if (row?.closest('[data-chat-root]') !== outerEl) return;
+    const unit = units().at(Number(row?.dataset.index));
+    if (unit) interactedRows.add(unit.id);
+  };
   const visibleRowIds = createMemo<string[]>((previous) => {
     const write = visibleWrites();
     const us = units();
     const at = new Map<string, number>();
+    const owner = state();
+    const shown = viewShown();
+    if (retentionOwner !== owner || !shown) interactedRows.clear();
+    retentionOwner = owner;
+    for (const id of interactedRows) {
+      const i = unitIndexById(id);
+      if (i >= 0) at.set(id, i);
+      else interactedRows.delete(id);
+    }
     for (const i of visible()) {
       const id = us.at(i)?.id;
       if (id !== undefined) at.set(id, i);
@@ -973,6 +961,20 @@ export function ChatRoot(props: ChatRootProps) {
     rowIdsWrite = write;
     return [...at].sort((a, b) => a[1] - b[1]).map(([id]) => id);
   }, [], { equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]) });
+
+  /**
+   * Places the rows on screen where the virtualizer has their units. A row mounts as soon as its unit appears, before
+   * the virtualizer is sized for it (a committed rebuild empties it first), so placement waits for whoever sizes it:
+   * the count sync for new units, commit() for a new visible range.
+   */
+  const placeRows = () => {
+    const pt = padTop();
+    for (const id of untrack(visibleRowIds)) {
+      const el = rowEls.get(id);
+      const idx = untrack(() => unitIndexById(id));
+      if (el && idx >= 0) placeRow(el, virt.top(idx) + pt);
+    }
+  };
 
   // lastVisibleStart/End: mirrors of the last derived visible range, used by
   // the idle prefetch slice (which runs outside the reactive scheduler).
@@ -1012,6 +1014,19 @@ export function ChatRoot(props: ChatRootProps) {
   // The ids the active-tier slots were last sized for, and where that tier started (@@@sizes-follow-units).
   let sizedCommittedLength = 0;
   let sizedActiveIds: (string | undefined)[] = [];
+  // The row deltas already cover changes at each numeric slot. Compare the two
+  // slot boundaries without those deltas to account only for the reader moving.
+  const uncompensatedTop = (index: number) => frame.pendingSizeDeltas.reduce(
+    (top, [slot, delta]) => slot < index ? top - delta : top, virt.top(index));
+  const movingReader = (committed: number) => {
+    const m = anchor();
+    if (!virt.count || m.kind !== 'anchor') return;
+    const index = unitIndexOf(m.itemId, m.edge);
+    if (index < committed) return;
+    const prior = sizedActiveIds.indexOf(units().at(index)!.id);
+    if (prior < 0 || prior + sizedCommittedLength === index) return;
+    return { index, top: uncompensatedTop(prior + sizedCommittedLength) };
+  };
   createEffect(() => {
     const us = units();
     theme();
@@ -1047,11 +1062,14 @@ export function ChatRoot(props: ChatRootProps) {
       // itself. Committed-tier moves already reseed the whole virtualizer (committed-tier computation); only
       // the slots from the shorter committed prefix on can change hands without that, so only those are compared.
       const committedLength = committedUnits().length;
+      const reader = movingReader(committedLength);
       for (let i = Math.min(sizedCommittedLength, committedLength); i < Math.min(virt.count, us.length); i++) {
         const before = i >= sizedCommittedLength ? sizedActiveIds[i - sizedCommittedLength] : undefined;
-        if (us.at(i)?.id !== before) virt.setSize(i, seed(i));
+        if (us.at(i)?.id !== before) onHeightChanged(i, virt.setSize(i, seed(i)));
       }
       virt.setCount(us.length, seed);
+      if (reader) onHeightChanged(reader.index - 1, uncompensatedTop(reader.index) - reader.top);
+      placeRows();
       sizedCommittedLength = committedLength;
       sizedActiveIds = [];
       for (let i = committedLength; i < us.length; i++) sizedActiveIds.push(us.at(i)?.id);
@@ -1509,12 +1527,7 @@ export function ChatRoot(props: ChatRootProps) {
     writeVisible(nextVisible);
 
     // Row positions — only write what actually changed.
-    const pt = padTop();
-    for (const id of untrack(visibleRowIds)) {
-      const el = rowEls.get(id);
-      const idx = untrack(() => unitIndexById(id));
-      if (el && idx >= 0) placeRow(el, virt.top(idx) + pt);
-    }
+    placeRows();
 
     frame.lastLayout = next;
   }
@@ -1588,7 +1601,8 @@ export function ChatRoot(props: ChatRootProps) {
     commit(next, nextVisible);
     emitViewportProtection(nextVisible);
 
-    emitAtBottom(anchor().kind === 'tail' && maxScrollTop() - frame.shadowScrollTop <= SCROLL_END_EPSILON_PX);
+    // With nothing below the fold there is no bottom to go to, wherever the reader's anchor sits.
+    emitAtBottom((anchor().kind === 'tail' || maxScrollTop() <= SCROLL_END_EPSILON_PX) && maxScrollTop() - frame.shadowScrollTop <= SCROLL_END_EPSILON_PX);
     frame.lastTopUnitIndex = virt.findIndex(Math.max(0, frame.shadowScrollTop - pt));
 
     // Emit active-user-message visibility change when the state flips.
@@ -2140,8 +2154,6 @@ export function ChatRoot(props: ChatRootProps) {
         class={unitRowWrapper}
         ref={(el) => {
           rowEls.set(rowId, el);
-          // Seed the placement; commit() reconciles on each frame.
-          placeRow(el, virt.top(untrack(unitIndex)) + padTop());
           onCleanup(() => { if (rowEls.get(rowId) === el) rowEls.delete(rowId); });
         }}
         data-index={String(unitIndex())}
@@ -2188,6 +2200,8 @@ export function ChatRoot(props: ChatRootProps) {
               <div
                 ref={(el) => {
                   outerEl = el;
+                  el.addEventListener(HTML_RENDER_RETAIN_ROW, retainPageRow);
+                  onCleanup(() => el.removeEventListener(HTML_RENDER_RETAIN_ROW, retainPageRow));
                 }}
                 data-chat-root
                 data-chat-layout={theme().layout.preset}

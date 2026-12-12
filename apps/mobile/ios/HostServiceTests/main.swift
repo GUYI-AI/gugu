@@ -131,6 +131,15 @@ private final class Executor: GuguNativeToolExecutor {
         let newStore = try GuguIOSBackendStore(root: root.appendingPathComponent("other-install"), binding: current)
         do { _ = try GuguIOSLocalAppSettings(store: newStore).get(); throw GuguHostFailure(code: "service_test_failed", message: "Preference crossed installations") }
         catch let error as GuguHostFailure { try require(error.code == "settings_unavailable", "New installation did not remain unknown") }
+        for malformed in ["invalid" as Any, ["notifications": "invalid"] as Any] {
+            try newStore.transaction { $0["appSettings"] = malformed }
+            do {
+                _ = try GuguIOSLocalAppSettings(store: newStore).getWithMeta()
+                throw GuguHostFailure(code: "service_test_failed", message: "Malformed preference was accepted")
+            } catch let error as GuguHostFailure {
+                try require(error.code == "invalid_args", "Malformed preference was treated as absent")
+            }
+        }
         current = old
         cases.append("captured_binding_and_local_settings_do_not_cross_installations")
         publicationAvailable = false

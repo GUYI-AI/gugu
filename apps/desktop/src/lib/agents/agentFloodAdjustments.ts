@@ -16,13 +16,13 @@ const floodNoticeLog = rendererLogger('chat/agent-flood-notice')
 export const agentFloodNotice = replica({
   name: 'agentFloodNotice',
   scope: 'account',
-  read: async (_owner: string, chatId: string): Promise<string | null> => {
-    const { data, error } = await chatDb
+  networkRead: async ({ postgrest }, _owner: string, chatId: string): Promise<string | null> => {
+    const { data, error } = await postgrest(chatDb
       .from('agent_flood_adjustments')
       .select('message_id')
       .eq('chat_id', chatId)
       .order('created_at', { ascending: false })
-      .limit(1)
+      .limit(1))
     if (error) {
       floodNoticeLog.error({ error, chatId }, 'agent flood ledger lookup failed')
       throw new Error(error.message)

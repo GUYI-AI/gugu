@@ -1,43 +1,30 @@
 import { egress } from '@gugu/core/shared/egress'
-import { PLATFORM_STANDALONE_SEARCH_ROUTE, platformStandaloneSearchGranted } from '@gugu/session-core/agents/plugins'
-import { platformModelIdFromNativeOption } from '@gugu/session-core/acp/platform-model-address'
-import type { SessionWebSearch } from '../mcp/gugu-web-search-tool'
-import { getSessions } from '../session/main/core/sessions/getSessions'
-import { claudePlatformSearchSession, credentialForRuntimeRequest } from './sessionpage-platform-model'
-import { withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
+import { PLATFORM_STANDALONE_SEARCH_ROUTE } from '@gugu/session-core/agents/plugins'
+import type { SessionWebSearchSource } from '../mcp/gugu-web-search-tool'
 import { anySignal } from '@gugu/core/shared/anySignal'
+import { accountToolsAvailable, accountToolsTicket } from './account-tools-ticket'
 import { platformToolFailure } from './platform-tool-failure'
 
-/** No retries: a search request is metered separately from inference. */
-export function platformWebSearchForSession(sessionId: string): SessionWebSearch {
+/**
+ * web_search on the account tools ticket (gugu-dev#2548): one rule for every session on any harness, the account's
+ * search model (the service names it on the ticket). No retries: a search request is metered separately from inference.
+ */
+export function platformWebSearchForSession(sessionId: string): SessionWebSearchSource {
   return {
-    available: () => {
-      const held = claudePlatformSearchSession(sessionId)
-      return platformStandaloneSearchGranted(held?.callableRoutes, held?.model)
-    },
-    run: async (query, requestSignal) => {
+    available: accountToolsAvailable,
+    run: async (query, authenticate, requestSignal) => {
       const signal = anySignal([requestSignal, AbortSignal.timeout(60_000)])
-      const selected = (await getSessions()).find(session => session.id === sessionId)?.model?.trim()
-      let held = claudePlatformSearchSession(sessionId)
-      const option = selected || held?.model
-      const model = option ? platformModelIdFromNativeOption(option) ?? option : null
-      if (!held || !platformStandaloneSearchGranted(held.callableRoutes, model)) {
-        throw new Error('Web search is unavailable for the current platform model')
+      const ticket = await accountToolsTicket(await authenticate(signal), signal)
+      const search = ticket.search
+      if (!search || !ticket.callableRoutes[PLATFORM_STANDALONE_SEARCH_ROUTE]?.includes(search.model)) {
+        throw platformToolFailure('This account has no web search model.', 'not-charged', 'Web search is not available on this plan.')
       }
-      let token: string
-      try {
-        token = await withinCredentialDeadline(credentialForRuntimeRequest(sessionId))
-      } catch {
-        throw new Error('Web search could not obtain a valid platform credential; retry after restoring platform access')
-      }
-      // Renewal may replace the gateway or end the session while the credential is being obtained.
-      held = claudePlatformSearchSession(sessionId)
-      if (!held || !platformStandaloneSearchGranted(held.callableRoutes, model)) {
-        throw new Error('Web search platform access is no longer available')
-      }
+      if (ticket.spendBlocked) throw new Error(ticket.spendBlocked)
+      const { token, relayUrl } = ticket
+      const model = search.model
       let response: Response
       try {
-        response = await egress.fetch(`${held.relayUrl.replace(/\/$/, '')}${PLATFORM_STANDALONE_SEARCH_ROUTE}`, {
+        response = await egress.fetch(`${relayUrl.replace(/\/$/, '')}${PLATFORM_STANDALONE_SEARCH_ROUTE}`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: sessionId, model, commands: { search_query: [{ q: query }] } }),
@@ -66,7 +53,7 @@ export function platformWebSearchForSession(sessionId: string): SessionWebSearch
       if (!result || typeof result !== 'object' || !('output' in result) || typeof result.output !== 'string') {
         throw platformToolFailure('The web search service answered without any results text.', 'may-be-charged', 'Try again.')
       }
-      return result.output
+      return JSON.stringify({ model, price_cny: search.price_cny, results: result.output })
     },
   }
 }

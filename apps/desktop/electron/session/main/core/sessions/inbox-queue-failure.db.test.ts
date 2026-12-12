@@ -42,7 +42,7 @@ it('persists one rejected item, discloses a terminal failure, and admits the fol
       return 'enqueued';
     },
     recordFailure: async (input, cause) => life.rejectInbox({ sessionId: 's', text: input.text, kind: 'inbox-batch', sources: input.sources!.map(source => ({ ...source, agentUserId: AGENT })) }, cause),
-    markRead: async input => { read.add(input.messageId); }, postDisclosure,
+    markRead: async input => { read.add(input.messageId); }, postDisclosure, failureAutoReply: async () => true,
   };
   await expect(pullAgentInbox(AGENT, deps)).rejects.toThrow('invalid payload');
   const pending = lifeStore.unaccepted('s');

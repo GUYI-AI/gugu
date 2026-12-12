@@ -77,7 +77,7 @@ export function drawnSvgImage(svg: string, element: Element): { src: string; wid
     const value = style.getPropertyValue(name).trim();
     if (value) svgStyle.setProperty(name, value);
   }
-  svgStyle.setProperty('background', 'var(--pele-bg)');
+  svgStyle.setProperty('background', style.getPropertyValue('--pele-bg').trim() || 'Canvas');
   const markup = new XMLSerializer().serializeToString(root);
   return { src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`, width, height };
 }

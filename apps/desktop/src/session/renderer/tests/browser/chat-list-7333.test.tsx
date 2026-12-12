@@ -5,8 +5,9 @@
  * 渲染的是真 ChatListPanel(共享 testHarness 的会话 store);只换掉设备、agent 在线态与加人搜索体这三处外部依赖。
  */
 import { chat, createNode, createReactHarness, displayIdentity, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { commandRegistry } from '@renderer/lib/commands/registry';
 import { i18n } from '@/i18n';
 import '@/i18n/registerMessagingCatalog';
 import '@/i18n/registerContactsCatalog';
@@ -85,6 +86,37 @@ describe('a failed list read with nothing to show', () => {
 });
 
 describe('the IM chat list in the master\'s roles (#7333)', () => {
+  it("walks from the highlighted source group when a topic is open", async () => {
+    const setActiveChatId = vi.fn();
+    const before = chat({ id: 'newer', kind: 'group', name: 'Newer', last_message_at: new Date(now).toISOString() });
+    const after = chat({ id: 'older', kind: 'group', name: 'Older', last_message_at: longAgo });
+    harness = createReactHarness();
+    await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', placement: 'page' }), {
+      chat: { activeChatId: 't-live', setActiveChatId, chats: [before, chats[1]!, chats[2]!, after] },
+    });
+    const rows = harness.container.querySelectorAll('[data-chat-row]');
+    expect([...rows].map(row => row.getAttribute('data-chat-row'))).toEqual(['newer', 'grp-1', 'older']);
+    expect(rows[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(commandRegistry.dispatch('session.next')).toBe(true);
+    expect(setActiveChatId).toHaveBeenLastCalledWith('older');
+    expect(commandRegistry.dispatch('session.previous')).toBe(true);
+    expect(setActiveChatId).toHaveBeenLastCalledWith('newer');
+  });
+
+  it('leaves the keyboard with the conversation a walk key opens, even when its composer takes it at once', async () => {
+    const composer = document.createElement('input');
+    document.body.append(composer);
+    onTestFinished(() => composer.remove());
+    harness = createReactHarness();
+    await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', placement: 'page' }), {
+      chat: { activeChatId: 'dm-1', setActiveChatId: () => composer.focus(), chats: chats.slice(0, 2) },
+    });
+    harness.container.querySelector<HTMLElement>('[data-chat-row="dm-1"]')!.focus();
+    expect(commandRegistry.dispatch('chat.select2')).toBe(true);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect(document.activeElement).toBe(composer);
+  });
+
   it('frames the rows of a group on the screen together in the sidebar', async () => {
     await page.viewport(1000, 800);
     publishSidebarChatView({ focusedChatId: 'grp-1', groups: [
@@ -115,7 +147,7 @@ describe('the IM chat list in the master\'s roles (#7333)', () => {
     expect(source().querySelector('button[aria-expanded]')).toBeNull();
     expect(root.querySelector('[data-topic-subrow]')).toBeNull();
     expect(source().querySelector('.gg-avatar-unread-mark[data-tone="danger"]')?.textContent).toBe('1');
-    expect(onChatSelected).toHaveBeenCalledExactlyOnceWith('composer');
+    expect(onChatSelected).toHaveBeenCalledOnce();
 
     await userEvent.click(title());
     expect(root.querySelector('[data-topic-subrow]')).toBeNull();

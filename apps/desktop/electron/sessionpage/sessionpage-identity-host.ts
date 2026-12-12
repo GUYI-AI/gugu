@@ -86,6 +86,8 @@ interface SessionpageSessionStartFacts {
   projectId: string
   displayName?: string
   lifecycle?: 'fresh' | 'fork' | 'resume'
+  /** A creation in a chat, before its row exists (SessionpageSessionInfo `birthGroup`). */
+  birthGroup?: BirthGroup
 }
 
 interface SessionpageIdentityHost extends SessionIdentityHost {
@@ -381,6 +383,7 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
         // spec agent-provisioning:显式命名过的会话用那个名字开户;缺席才落到「<引擎 label> <序号>」。
         displayName: facts.displayName,
         lifecycle: facts.lifecycle,
+        ...(facts.birthGroup ? { birthGroup: facts.birthGroup } : {}),
       }
       return provisionSessionpageAgentForSession(info, provisionDeps)
     },

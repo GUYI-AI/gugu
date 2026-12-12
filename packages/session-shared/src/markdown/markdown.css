@@ -5,14 +5,13 @@
  * #7333 视觉规范:正文行高 1.5(16px 正文即 24),标题按字阶 1.5em / 1.25em / 1em(16 正文下 = 24 / 20 / 16,
  * 行高 32 / 28 / 24,h3 与正文同号靠字重),行内代码与提及 0.875em(16 正文下 = 14),代码块等宽 13。
  *
- * Unlayered on purpose: Streamdown bakes Tailwind utilities (@layer utilities) into its elements, and an
- * unlayered declaration beats every layer regardless of specificity. Every selector is scoped under
- * `.gg-md`, so nothing reaches outside a markdown body.
+ * Unlayered on purpose: an unlayered declaration beats every layer (the host's reset and Tailwind utilities)
+ * regardless of specificity. Selectors stay within `.gg-md` except the shared reference styling in the prompt editor; a page opened large enters the browser’s top layer (`.gg-md-page-*`).
  *
  * Text uses the host's muted colours: older Android WebViews resolve color-mix(currentColor, transparent)
  * to transparent when it supplies color itself. Rules and fills can still mix currentColor safely. */
 
-.gg-md {
+:is(.gg-md, .prompt-editor-content) {
   --md-muted: var(--foreground-muted, var(--muted-fg, var(--em-foreground-muted, currentColor)));
   --md-faint: var(--foreground-passive, var(--faint-fg, var(--em-foreground-passive, currentColor)));
   --md-rule: color-mix(in oklab, currentColor 16%, transparent);
@@ -20,10 +19,15 @@
   --md-fill: color-mix(in oklab, currentColor 5%, transparent);
   --md-fill-strong: color-mix(in oklab, currentColor 9%, transparent);
   --md-link: var(--text-link);
+}
+
+.gg-md {
   min-width: 0;
   max-width: 100%;
   color: inherit;
   overflow-wrap: break-word;
+  /* Its markup is HTML with line breaks between blocks: a host that keeps typed newlines (a chat bubble) must not draw them. */
+  white-space: normal;
 }
 
 .gg-md--compact {
@@ -41,6 +45,10 @@
   --md-cell-pad: 0.3em 0.75em 0.3em 0;
   line-height: 1.5;
 }
+:where(:root[data-phone-root]) [data-message-bubble] .gg-md--compact { line-height: var(--lh-prose-phone); }
+
+/* A file name or path in a phone bubble: it moves to the next line whole, and breaks inside only when longer than a line. */
+.gg-md-nb { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 
 .gg-md--comfortable {
   --md-gap: 0.9em;
@@ -185,13 +193,11 @@
 .gg-md th { border-bottom-color: var(--md-rule); color: var(--md-muted); font-weight: 500; }
 .gg-md :is(thead, tbody, tr) { border: 0; background: transparent; }
 .gg-md tbody tr:last-child > td { border-bottom: 0; }
-.gg-md [data-streamdown='table-wrapper'] { gap: 2px; padding: 0; border: 0; border-radius: 0; background: transparent; }
-.gg-md [data-streamdown='table-wrapper'] > div { border: 0; border-radius: 0; background: transparent; }
 .gg-md .gg-md-table-scroll { overflow-x: auto; }
-/* 宽表格右边还有内容时,右缘一道渐隐;滑到最右就消失(owner 2026-10-02)。转录(gg-md-table-scroll)与
-   聊天/手机(Streamdown 的表格滚动层)同一条规则。滚动驱动动画,不写脚本:表格不溢出时滚动时间线无效、不画;
+/* 宽表格右边还有内容时,右缘一道渐隐;滑到最右就消失(owner 2026-10-02)。各面同一个滚动盒(gg-md-table-scroll)。
+   滚动驱动动画,不写脚本:表格不溢出时滚动时间线无效、不画;
    不认 animation-timeline 的旧内核(WebView < 115)不画,与此前一样。 */
-.gg-md :is(.gg-md-table-scroll, [data-streamdown='table-wrapper'] > div) {
+.gg-md .gg-md-table-scroll {
   animation: gg-md-table-more linear both;
   animation-timeline: scroll(self inline);
 }
@@ -212,55 +218,9 @@
   line-height: var(--md-code-leading);
   white-space: pre;
 }
+/* The block's face, not the browser's own `code { font-family: monospace }`. */
+.gg-md pre code { font-family: inherit; }
 .gg-md > pre { padding: var(--md-code-pad); border-radius: 8px; background: var(--md-fill); }
-.gg-md [data-streamdown='code-block'] {
-  gap: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: 8px;
-  background: var(--md-fill);
-}
-/* The copy button sits in the header row beside the language, never over the code: a chat bubble is as wide as its
-   longest line, so a button floating over the body covered that line's end. The row keeps the button's height (28)
-   and, on the right, its width, so even a one-word block leaves the language readable. */
-.gg-md [data-streamdown='code-block-header'] {
-  height: auto;
-  min-height: 32px;
-  padding: 0 36px 0 12px;
-  border: 0;
-  background: transparent;
-  color: var(--md-faint);
-  /* 代码头(语言标签):代码头专用档 12/16(#7333),❌ 当通用标注 12/18 用。 */
-  font-size: calc(12px * var(--text-scale, 1));
-  line-height: calc(16px * var(--text-scale, 1));
-}
-.gg-md [data-streamdown='code-block-header'] + :not([data-streamdown='code-block-body']) { top: 2px; right: 4px; }
-.gg-md [data-streamdown='code-block-actions'] {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  backdrop-filter: none;
-}
-.gg-md [data-streamdown='code-block-body'] {
-  padding: var(--md-code-pad);
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-.gg-md [data-streamdown='code-block-body'] :is(pre, code) { background: transparent; }
-/* The body is the block's one scroller: Streamdown caps it (`codeBlockMaxHeight`, 400px) and scrolls it both ways.
-   A `pre` that scrolled sideways by itself put its scrollbar at the end of the code, reachable only after scrolling
-   the body to the bottom. */
-.gg-md [data-streamdown='code-block-body'] pre { overflow: visible; }
-/* Streamdown 2.5 gives a code line its `block` class only when line numbers are on. Its lines only: code painted by
-   `paintHighlight` (the transcript's runs, App pages) is one span per token with the line breaks between them. */
-.gg-md [data-streamdown='code-block-body'] pre > code > span { display: block; }
-/* Streamdown's `dark:` token colour never resolves under Gugu's theme attribute: read the dual-theme var. */
-[data-theme='dark'] .gg-md [data-streamdown='code-block-body'] span[style*='--shiki-dark'] {
-  color: var(--shiki-dark);
-}
-
 /* ── math ────────────────────────────────────────────────────────────────── */
 /* KaTeX ships `.katex-display{display:block}` unlayered; (0,2,0) wins it. Auto margins centre the formula and
    resolve to 0 when it is wider than the body, so its beginning stays in the scroll range instead of being cut.
@@ -313,21 +273,86 @@
   letter-spacing: normal;
 }
 .gg-md .gg-md-plain { white-space: pre-wrap; }
-/* A ```svg figure (session-chat-ui `svgFigure`): its viewBox is its natural size, never wider than the column. */
-.gg-md .gg-md-svg { display: block; max-width: 100%; height: auto; margin: var(--md-gap) 0; }
-.gg-md .gg-md-svg-failed { margin-top: var(--md-gap); font-size: 0.86em; color: var(--text-secondary); }
-/* A ```html-render page (HtmlRenderFrame): the frame is as tall as its page, on the message's own background. The expand
-   button shows while the page is hovered or focused, always on touch. */
-.gg-md .gg-md-html-render { position: relative; margin: var(--md-gap) 0; }
-/* The box keeps the page's height (data-height, px) while its frame is unmounted off screen, so nothing moves. */
-.gg-md .gg-md-html-render[data-height] { min-height: attr(data-height px); }
+/* ── figures: the fences that are drawn (session-chat-ui core/markdown/figures.ts) ──
+   Each is a box holding its source; the source shows only when the figure cannot be drawn. */
+.gg-md .gg-md-figure { position: relative; margin: var(--md-gap) 0; }
+/* At the body's edge a figure has no margin, as any block (the rule above outweighs `.gg-md > :first-child`). */
+.gg-md > .gg-md-figure:first-child { margin-top: 0; }
+.gg-md > .gg-md-figure:last-child { margin-bottom: 0; }
+.gg-md .gg-md-figure > pre { display: none; margin: 0; }
+.gg-md .gg-md-figure[data-failed] > pre { display: block; }
+.gg-md .gg-md-figure-note { font-size: 0.86em; color: var(--md-faint); user-select: none; }
+.gg-md .gg-md-figure[data-failed] > .gg-md-figure-note { display: block; margin-bottom: 4px; color: var(--text-error, var(--md-muted)); }
+/* A ```mermaid diagram: wide ones scroll; one that opens large (a host with a viewer) is a framed button. */
+.gg-md .gg-md-mermaid { box-sizing: border-box; overflow-x: auto; }
+.gg-md .gg-md-mermaid svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.gg-md .gg-md-mermaid[role='button'] { padding: 6px; border: 1px solid var(--md-rule); border-radius: 6px; }
+/* In the transcript its box is known before it is drawn: 21:9 of the row, the diagram fitted inside. */
+.gg-md.gg-md--transcript .gg-md-mermaid {
+  display: flex; align-items: center; justify-content: center;
+  aspect-ratio: 21 / 9; padding: 0; overflow: hidden; cursor: pointer;
+}
+/* A diagram's frame in the transcript: one closed outline in the chat theme's border, no fill, no shadow. */
+.gg-md.gg-md--transcript .gg-md-mermaid {
+  border: 1px solid var(--chat-border); border-radius: var(--chat-radius-md); background: transparent;
+}
+.gg-md.gg-md--transcript .gg-md-mermaid:hover { border-color: var(--chat-fg-muted); }
+.gg-md.gg-md--transcript .gg-md-mermaid > pre { display: none; }
+/* The two sentences in its frame (waiting to be drawn / cannot be drawn) are chrome text, the chat theme's 14/20 (#7333). */
+.gg-md--transcript .gg-md-mermaid > .gg-md-figure-note {
+  margin: 0; pointer-events: none;
+  font-family: var(--chat-font-sans); font-size: var(--chat-type-chrome-font-size); line-height: 20px;
+  color: var(--chat-fg-passive);
+}
+.gg-md--transcript .gg-md-mermaid[data-failed] > .gg-md-figure-note { color: var(--chat-fg-error); }
+.gg-md--transcript .gg-md-mermaid-canvas { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.gg-md--transcript .gg-md-mermaid-canvas svg { width: 100%; height: 100%; }
+/* A ```svg figure (`svgFigure`): its viewBox is its natural size, never wider than the column. */
+.gg-md .gg-md-svg { display: block; max-width: 100%; height: auto; }
+.gg-md .gg-md-svg-failed { margin-bottom: 4px; font-size: 0.86em; color: var(--text-secondary); }
+/* A ```html-render page: the frame is as tall as its page, on the message's own background; the box keeps that height
+   (its min-height) while the frame is unmounted off screen. The figure fills the markdown column. The light frame
+   keeps the canvas transparent with the page's light scheme (core/html-render/page.ts). */
+.gg-md-page { display: block; width: 100%; border: 0; background: transparent; color-scheme: light; }
+/* The expand button shows while the page is hovered or focused, always on touch. */
 .gg-md .gg-md-html-render__expand {
   position: absolute; top: 6px; right: 6px;
-  background: var(--bg, Canvas);
+  display: flex; padding: 4px; border: 0; border-radius: 6px; cursor: pointer;
+  color: var(--md-muted); background: var(--bg, Canvas);
   opacity: 0; transition: opacity 150ms;
 }
 .gg-md .gg-md-html-render:is(:hover, :focus-within) .gg-md-html-render__expand { opacity: 1; }
-@media (pointer: coarse) { .gg-md .gg-md-html-render__expand { opacity: 1; } }
+/* One live frame; only its unchanged parent enters the browser's top layer. */
+.gg-md-page-dialog:popover-open {
+  position: fixed; inset: 0; margin: auto; padding: 0; box-sizing: border-box;
+  width: min(92vw, 1100px); height: fit-content; max-width: none; max-height: 90vh; overflow-y: auto;
+  overscroll-behavior: contain; color: inherit; visibility: visible;
+  /* Over the page's colour: a bubble may set a see-through --muted. */
+  background: linear-gradient(var(--muted, transparent) 0 0) var(--bg, Canvas); border: 1px solid color-mix(in oklab, currentColor 16%, transparent); border-radius: 12px;
+}
+.gg-md-page-dialog:popover-open::backdrop { background: var(--bg-overlay-modal, rgba(0, 0, 0, 0.5)); }
+.gg-md-page-dialog:popover-open + .gg-md-html-render__expand,
+.gg-md-page-close { display: none; }
+.gg-md-page-dialog:popover-open > .gg-md-page-close {
+  position: absolute; top: 6px; right: 6px; z-index: 1;
+  display: flex; padding: 2px; border: 0; border-radius: 4px; background: none; cursor: pointer;
+  color: inherit; opacity: 0.6;
+}
+.gg-md-page-close:hover { opacity: 1; }
+@media (pointer: coarse) {
+  .gg-md .gg-md-html-render__expand {
+    position: relative; inset: auto; width: max-content; margin-block-start: 4px; margin-inline-start: auto; opacity: 1;
+  }
+  /* 44 x 44 to touch, taking no room: it reaches over the page's own 8px edge and the gap before the next block. */
+  .gg-md .gg-md-html-render__expand::after { content: ''; position: absolute; inset: -12px 0 -10px -22px; }
+  .gg-md-page-dialog:not([popover]) { min-height: inherit; }
+  .gg-md-page-dialog:popover-open > .gg-md-page-close {
+    position: static; width: 44px; height: 44px; margin-inline-start: auto;
+    align-items: center; justify-content: center; opacity: 1;
+  }
+  .gg-md-page-close > svg { width: 20px; height: 20px; }
+}
+.gg-md .gg-md-figure[role="button"]:not([data-failed]) { cursor: zoom-in; }
 /* A web link led by its site's icon (link-icons.ts); the icon never wraps away from the first letters. One that cannot
    load, or a host with no public name, is the globe, drawn in the link's colour; so is GitHub's mark (Octicons, MIT). */
 .gg-md .gg-md-link-lead { white-space: nowrap; }
@@ -344,7 +369,7 @@
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-.gg-md .gg-md-mention {
+:is(.gg-md, .prompt-editor-content) .gg-md-mention {
   display: inline-flex;
   max-width: 100%;
   align-items: center;
@@ -356,27 +381,18 @@
   color: var(--chat-mention-chip-fg, inherit);
   font-size: 0.875em; /* 16 正文下 = 14,与 chat 配置的 mention 角色同号(#7333) */
   line-height: 1.3;
+  text-decoration: none;
   cursor: pointer;
 }
+.prompt-editor-content .gg-md-mention { cursor: default; font-weight: inherit; }
 /* One line, cut at the end: a long file name or a cited place never wraps the pill across the bubble. The name gives way;
    the place after it (` (Lines 3–4)`) stays whole, up to 60% of the pill, so the name always keeps the rest. No gap
    between them: the place's own leading space parts them, right after the name's ellipsis (an ellipsis leaves slack of
    up to a glyph inside the name's box, which a gap would add to). */
 /* The label supplies the inline flex baseline even when a file icon comes first. */
-.gg-md .gg-md-mention-label, .gg-md .gg-md-mention-place { align-self: baseline; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-.gg-md .gg-md-mention-place { flex-shrink: 0; max-width: 60%; }
-.gg-md .gg-md-mention[data-mention-tone='command'] {
-  /* A slash command is words of the message, not a pill: bubble text, set apart by weight only (owner 11-30, option B). */
-  padding: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-  color: inherit;
-  font-size: inherit;
-  font-weight: 600;
-  line-height: inherit;
-}
-.gg-md .gg-md-mention-icon {
+:is(.gg-md, .prompt-editor-content) .gg-md-mention-label, :is(.gg-md, .prompt-editor-content) .gg-md-mention-place { align-self: baseline; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+:is(.gg-md, .prompt-editor-content) .gg-md-mention-place { flex-shrink: 0; max-width: 60%; }
+:is(.gg-md, .prompt-editor-content) .gg-md-mention-icon {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
@@ -386,7 +402,7 @@
   margin-right: 4px;
   overflow: hidden;
 }
-.gg-md .gg-md-mention-icon > img { width: 100%; height: 100%; object-fit: contain; }
+:is(.gg-md, .prompt-editor-content) .gg-md-mention-icon > img { width: 100%; height: 100%; object-fit: contain; }
 /* 图片在转录里不加载、画成一枚 chip(高度要在绘制前定、渲染时什么都不取,见 to-html 的 imageChip):
    与提及同一副样子,前面一枚图片字形(Solar gallery-linear),点开是原图地址 —— ❌ 画成一条裸链接,看着像坏图。 */
 .gg-md a.gg-md-image {
@@ -413,8 +429,11 @@
 }
 /* A chat bubble's reference to a group file, topic or message (the `@` file pill and LinkPill): drawn in the line of text
    the way Zulip draws a mention — body-sized text in the body colour on a tight link-tinted fill, deeper on hover — not as
-   a boxed chip. A long label is cut with an ellipsis rather than pushing the bubble wider (a phone's width). */
-.gg-md a.gg-file-pill {
+   a boxed chip. A long label is cut with an ellipsis rather than pushing the bubble wider (a phone's width). The chat
+   composer draws a reference about to be sent (a pasted link's name, an `@` file) the way the bubble will; only a sent one
+   deepens on hover, since only it opens. An agent session's composer keeps the neutral chip of its transcript. */
+.gg-md a.gg-file-pill,
+[data-chat-composer-host] .prompt-editor-content .gg-md-mention {
   display: inline-flex;
   box-sizing: border-box;
   max-width: 100%;
@@ -430,20 +449,28 @@
   white-space: nowrap;
   text-decoration: none;
 }
+.gg-md .gg-md-pill-tail:has(a.gg-file-pill) { display: inline-flex; align-items: baseline; max-width: 100%; }
+.gg-md .gg-md-pill-tail > [data-gg-slot] { display: contents; }
 .gg-md a.gg-file-pill:hover { background: color-mix(in srgb, var(--md-link) 30%, transparent); }
-[data-theme='dark'] .gg-md a.gg-file-pill { background: color-mix(in srgb, var(--md-link) 25%, transparent); }
+[data-theme='dark'] .gg-md a.gg-file-pill,
+[data-theme='dark'] [data-chat-composer-host] .prompt-editor-content .gg-md-mention { background: color-mix(in srgb, var(--md-link) 25%, transparent); }
 [data-theme='dark'] .gg-md a.gg-file-pill:hover { background: color-mix(in srgb, var(--md-link) 45%, transparent); }
-.gg-md a.gg-file-pill .gg-md-mention-icon { display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.2em; vertical-align: -0.08em; }
-.gg-md a.gg-file-pill .gg-md-mention-icon svg { width: 100%; height: 100%; }
+.gg-md a.gg-file-pill .gg-md-mention-icon,
+[data-chat-composer-host] .prompt-editor-content .gg-md-mention .gg-md-mention-icon { display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.2em; vertical-align: -0.08em; }
+.gg-md a.gg-file-pill .gg-md-mention-icon svg,
+[data-chat-composer-host] .prompt-editor-content .gg-md-mention .gg-md-mention-icon svg { width: 100%; height: 100%; }
 /* A reference the reader cannot open (LinkPill): the link tint goes, leaving muted text on the neutral fill; the reason
    is its title. */
 .gg-md a.gg-file-pill[data-unavailable='true'],
+[data-chat-composer-host] .prompt-editor-content .gg-md-mention[data-unavailable='true'],
 .gg-md a.gg-file-pill[data-unavailable='true']:hover,
-.gg-md .gg-md-mention[data-mention-kind='file'][data-unavailable='true'] { background: var(--md-fill-strong); color: var(--text-secondary, var(--md-muted)); }
+:is(.gg-md, .prompt-editor-content) .gg-md-mention[data-unavailable='true'] { background: var(--md-fill-strong); color: var(--text-secondary, var(--md-muted)); }
 /* Code coloured by `paintHighlight` (the transcript's runs, App pages through gugu.markdown()): every token carries the
    dual-theme vars. A host page says dark with `data-theme`, an App page with `data-gugu-theme`. */
 .gg-md pre code span[style*='--shiki-light'] { color: var(--shiki-light); }
 :is([data-theme='dark'], [data-gugu-theme='dark']) .gg-md pre code span[style*='--shiki-light'] { color: var(--shiki-dark); }
+/* The transcript follows its own colour scheme (a bubble may invert the page's). */
+[data-chat-root] .gg-md--transcript pre code span[style*='--shiki-light'] { color: light-dark(var(--shiki-light), var(--shiki-dark)); }
 /* Streaming: text appended since the last paint fades in letter by letter, each at the delay its paint stamped
    (ArcMD's answer stream: 180 ms, cubic-bezier(0.33, 0, 0.67, 1)). Opacity only — the run was measured without it. */
 .gg-md .gg-md-fresh {
@@ -452,30 +479,14 @@
 @keyframes gg-md-fresh {
   from { opacity: 0; }
 }
-/* A live reply in a chat bubble (Markdown's stream animation, Streamdown's `animated`): each letter fades in at the delay
-   the plugin stamps on it. Streamdown's own sheet, keyframes renamed under our scope; list markers fade by colour. */
-.gg-md [data-sd-animate] {
-  animation: var(--sd-animation, sd-fadeIn) var(--sd-duration, 180ms) var(--sd-easing, ease) var(--sd-delay, 0ms) both;
-}
-@keyframes sd-fadeIn {
-  from { opacity: 0; }
-}
-.gg-md [data-sd-animate-marker]::marker {
-  animation: sd-markerIn var(--sd-marker-duration, 180ms) var(--sd-marker-easing, ease) var(--sd-marker-delay, 0ms) both;
-}
-@keyframes sd-markerIn {
-  from { color: transparent; }
-}
 @media (prefers-reduced-motion: reduce) {
-  .gg-md :is(.gg-md-fresh, [data-sd-animate]),
-  .gg-md [data-sd-animate-marker]::marker { animation: none; }
+  .gg-md .gg-md-fresh { animation: none; }
 }
 
-/* ── documents (comfortable only: chat, transcript and cards keep the compact look) ──
+/* ── documents (comfortable only: chat, transcript and cards keep the compact rhythm) ──
    Notion/Craft-style reading (owner 10-30, folder-docs mock in gugu-base design/app-borrow-1030/folder-docs): sections
-   breathe, quotes read at full contrast, done tasks step back, tables sit in one quiet frame with a filled head row, a
-   code block says its language and copies (its head is documentToHtml's), front matter is a property list. The #7333
-   type scale is unchanged. */
+   breathe, quotes read at full contrast, done tasks step back, front matter is a property list. The #7333 type scale
+   is unchanged. */
 .gg-md--comfortable { --md-gap: 0.75em; --md-h-top: 1.75em; --md-h-bottom: 0.4em; }
 .gg-md--comfortable h3 { --md-h-top: 1.25em; }
 .gg-md--comfortable blockquote { padding-left: 1em; border-left-width: 3px; color: inherit; }
@@ -484,13 +495,20 @@
   text-decoration: line-through;
   text-decoration-color: var(--md-rule);
 }
-.gg-md--comfortable .gg-md-table-scroll { overflow-y: hidden; border: 1px solid var(--md-rule-soft); border-radius: 6px; }
-.gg-md--comfortable .gg-md-table-scroll > table { margin: 0; }
-.gg-md--comfortable .gg-md-table-scroll :is(th, td) { padding: 0.5em 0.85em; }
-.gg-md--comfortable .gg-md-table-scroll :is(th, td):not(:first-child) { border-left: 1px solid var(--md-rule-soft); }
-.gg-md--comfortable .gg-md-table-scroll th { border-bottom-color: var(--md-rule-soft); background: var(--md-fill); color: inherit; font-weight: 600; }
+/* ── tables and code blocks: one look on every surface (a document, a chat bubble, the transcript, an App page) ──
+   A table sits in one quiet frame with grid lines and a filled head row, and scrolls sideways when it is wide. A code
+   block is a filled box that says its language and copies (its head is the pipeline's). */
+.gg-md .gg-md-table-scroll { overflow-y: hidden; border: 1px solid var(--md-rule-soft); border-radius: 6px; }
+.gg-md .gg-md-table-scroll > table { margin: 0; }
+.gg-md .gg-md-table-scroll :is(th, td) { padding: 0.5em 0.85em; }
+.gg-md .gg-md-table-scroll :is(th, td):not(:first-child) { border-left: 1px solid var(--md-rule-soft); }
+.gg-md .gg-md-table-scroll th { border-bottom-color: var(--md-rule-soft); background: var(--md-fill); color: inherit; font-weight: 600; }
 .gg-md .gg-md-code { margin: 0 0 var(--md-gap); overflow: hidden; border-radius: 8px; background: var(--md-fill); }
 .gg-md .gg-md-code > pre { margin: 0; padding: 4px 14px 12px; border: 0; border-radius: 0; background: transparent; }
+/* In a chat bubble or a card a tall block is capped and scrolls both ways inside its `pre`, so its sideways scrollbar
+   sits at the bottom of the visible box, not at the end of the code. A document, the transcript's rows and an App page
+   show the whole block; a long line scrolls sideways everywhere. */
+.gg-md--compact:not(.gg-md--transcript):not([data-gugu-markdown]) .gg-md-code > pre { max-height: 400px; overflow: auto; }
 .gg-md .gg-md-code-head {
   display: flex;
   align-items: center;
@@ -541,6 +559,7 @@
    text (a code block, a table) gets a line of --gg-md-tail-line instead. On the markdown body itself or on a wrapper around
    it (`.gg-md-tail-room`), or on a run of plain text (`.gg-md-tail-room-inline`). */
 .gg-md-tail-room-inline::after,
+.gg-md-tail-room [data-annotation-only] [data-message-annotation]:last-child > :not([data-citation-frame])::after,
 :is(.gg-md-tail-room .gg-md, .gg-md.gg-md-tail-room) > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
 :is(.gg-md-tail-room .gg-md, .gg-md.gg-md-tail-room) > :is(ul, ol):last-child > li:last-child::after,
 :is(.gg-md-tail-room .gg-md, .gg-md.gg-md-tail-room) > :is(ul, ol):last-child > li:last-child > p:last-child::after,
@@ -554,5 +573,6 @@
   white-space: nowrap;
 }
 :is(.gg-md-tail-room .gg-md, .gg-md.gg-md-tail-room) > :is(ul, ol):last-child > li:last-child:has(> p:last-child)::after { content: none; }
+.gg-md-tail-room [data-annotation-only]:has([data-message-annotation]:last-child > [data-citation-frame]:only-child),
 .gg-md-tail-room:has(.gg-md > :last-child:not(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote)),
 .gg-md.gg-md-tail-room:has(> :last-child:not(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote)) { padding-bottom: var(--gg-md-tail-line, var(--lh-caption)); }

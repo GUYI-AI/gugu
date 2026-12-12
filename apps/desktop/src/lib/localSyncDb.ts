@@ -88,8 +88,8 @@ async function openCurrentDatabase(factory: IDBFactory): Promise<IDBDatabase> {
   let source: StoreRows | null = null
   let current = await openFreshDatabase(factory, null)
   if (!current) {
-    source = await readLegacyRows(factory)
-    current = await openFreshDatabase(factory, source)
+    if (!await legacyDatabaseAbsent(factory)) source = await readLegacyRows(factory)
+    current = await openFreshDatabase(factory, source ?? 'empty')
     if (!current) throw new Error('Local IM database creation was aborted')
   }
   let state = await readMigrationState(current)
@@ -110,8 +110,19 @@ async function openCurrentDatabase(factory: IDBFactory): Promise<IDBDatabase> {
   return current
 }
 
-/** Opens the current database; creates it from `rows` (null: refuse to create, so the rows can be read first). */
-function openFreshDatabase(factory: IDBFactory, rows: StoreRows | null): Promise<IDBDatabase | null> {
+// Enumerating is only an optimization: if the result is unknown, keep the normal migration path.
+async function legacyDatabaseAbsent(factory: IDBFactory): Promise<boolean> {
+  try {
+    const databases = await factory.databases?.()
+    return databases?.every(db => typeof db.name === 'string' && db.name !== LEGACY_DB_NAME) ?? false
+  } catch (error) {
+    cacheLog.warn({ error }, 'Cannot list databases; checking the legacy cache directly')
+    return false
+  }
+}
+
+/** null probes without creating; 'empty' initializes a fresh profile without a legacy copy. */
+function openFreshDatabase(factory: IDBFactory, rows: StoreRows | 'empty' | null): Promise<IDBDatabase | null> {
   return new Promise((resolve, reject) => {
     const request = factory.open(DB_NAME, DB_VERSION)
     let refused = false
@@ -136,8 +147,10 @@ function openFreshDatabase(factory: IDBFactory, rows: StoreRows | null): Promise
       db.createObjectStore(RETIRED_ACCOUNTS, { keyPath: 'accountId' })
       db.createObjectStore(MIGRATION_STORE, { keyPath: 'key' })
       for (const name of IM_STORE_NAMES) db.createObjectStore(name, { keyPath: KEY_PATHS[name] })
-      for (const name of COPIED_STORES) for (const row of rows[name] ?? []) transaction.objectStore(name).put(row)
-      transaction.objectStore(MIGRATION_STORE).put({ key: 'legacy', state: 'copied' satisfies MigrationState })
+      if (rows !== 'empty') {
+        for (const name of COPIED_STORES) for (const row of rows[name] ?? []) transaction.objectStore(name).put(row)
+      }
+      transaction.objectStore(MIGRATION_STORE).put({ key: 'legacy', state: (rows === 'empty' ? 'done' : 'copied') satisfies MigrationState })
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = (event) => {

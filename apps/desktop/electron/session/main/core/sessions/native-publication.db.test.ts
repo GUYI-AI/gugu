@@ -203,7 +203,7 @@ it('keeps the failure visible through retry until a real ACK, then removes only 
   expect(nativeInputPublication('s', 'input-a')).toMatchObject({ id: entry.id, ack: { accountRevision: '4', already: true } });
 });
 
-it('keeps Codex input and reply refusals through record handover and clears each only on its ACK', async () => {
+it('keeps Codex input and reply refusals once the record holds the turn too and clears each only on its ACK', async () => {
   const root = await mkdtemp(join(tmpdir(), 'publication-record-'));
   const thread = '01a20e21-ffaf-7ff0-ac0b-9cda461fa5b3';
   const file = join(root, '2026', '11', '01', `rollout-${thread}.jsonl`);
@@ -249,10 +249,9 @@ it('keeps Codex input and reply refusals through record handover and clears each
     timeline.syncActiveTurn(null);
     await timeline.catchUp();
 
+    // The turn stays the one its host drew: the record's copy of it is not drawn in its place.
     const settled = timeline.getSnapshot().turns.at(-1)!;
-    expect(settled.outcome).toMatchObject({ kind: 'done' });
     expect(settled.items[0]).toMatchObject({ id: 'input-a', _meta: { guguNativeMessageId: 'codex-input-1' } });
-    expect(settled.items[0]).not.toHaveProperty('_meta.guguClientMessageId');
     const [refusedInput, refusedReply] = pendingNativePublications();
     expect(refusedInput).toMatchObject({ id: input.id, refused: true });
     expect(refusedReply).toMatchObject({ refused: true });

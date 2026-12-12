@@ -2,6 +2,7 @@ import { QueryClient, QueryObserver, focusManager, hashKey, keepPreviousData, re
 import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { observeRendererSession } from './sessionPublication'
 import { recordSnapshotRefusal } from './perfCounters'
+import { replicaNetwork } from './replicaNetwork'
 import { rendererLogger } from './log'
 import { freezeInDev } from './freeze-in-dev'
 
@@ -71,7 +72,6 @@ type Definition<A extends unknown[], V> = {
   name: string
   /** `account`: the reader gets the account id and the cache and snapshot leave with the account. `device`: this device's data. */
   scope: Scope
-  read: (owner: string, ...args: A) => Promise<V>
   /** How long a value is fresh (ms); past it, a mount or `refresh` reads again in the background. Default 0. */
   fresh?: number
   /**
@@ -122,7 +122,11 @@ type Definition<A extends unknown[], V> = {
   merge?: (shown: V, next: V) => V
   /** Groups this model belongs to: `refreshTag(tag, …args)` reads every model of the group again (❌ a hand-written fan-out). */
   tags?: readonly string[]
-}
+} & (
+  | { read: (owner: string, ...args: A) => Promise<V>; networkRead?: never }
+  /** Only for disposable network reads. IPC, local reads and work that must finish use read. */
+  | { networkRead: (net: ReturnType<typeof replicaNetwork>, owner: string, ...args: A) => Promise<V>; read?: never }
+)
 
 const definitions = new Map<string, Definition<unknown[], unknown>>()
 
@@ -139,19 +143,6 @@ const rereads = new Map<string, number>()
 /** Entries whose last read failed (its failure already logged). */
 const failing = new Set<string>()
 
-/** The read whose `read` function is running its first synchronous part now, and whether it asked for its signal. */
-let starting: { context: QueryFunctionContext; asked: boolean } | null = null
-
-/**
- * The abort signal of the read that is starting: aborted when no surface shows the entry any more (a search typed on).
- * For a `read` that can stop its request; call it before the first `await`. A read that never asks is never aborted.
- */
-export function readSignal(): AbortSignal {
-  if (!starting) throw new Error('readSignal() belongs to the synchronous start of a replica read')
-  starting.asked = true
-  return starting.context.signal
-}
-
 const readFromKey = async (context: QueryFunctionContext) => {
   const { queryKey } = context
   const [name, owner, ...args] = queryKey as [string, string, ...unknown[]]
@@ -160,17 +151,20 @@ const readFromKey = async (context: QueryFunctionContext) => {
   const hash = hashKey(queryKey)
   const before = writes.get(hash) ?? 0
   const overtaken = () => (writes.get(hash) ?? 0) !== before && queryClient.getQueryData(queryKey) !== undefined
-  const start = { context, asked: false }
-  starting = start
+  let signal: AbortSignal | undefined
   try {
-    let read: Promise<unknown>
-    try { read = definition.read(owner, ...args) } finally { starting = null }
-    const value = await read
+    let value: unknown
+    if (definition.networkRead) {
+      signal = context.signal
+      value = await definition.networkRead(replicaNetwork(signal), owner, ...args)
+    } else {
+      value = await definition.read(owner, ...args)
+    }
     failing.delete(hash)
     if (!overtaken()) return value
   } catch (error) {
     // A read stopped because nobody shows its entry any more did not fail.
-    if (start.asked && context.signal.aborted) throw error
+    if (signal?.aborted) throw error
     // Repeated poll failures log once until the entry reads successfully.
     if (!failing.has(hash)) replicaLog.warn({ model: name, args, error }, `${name}: read failed`)
     failing.add(hash)

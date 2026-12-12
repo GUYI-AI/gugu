@@ -26,3 +26,10 @@ it('a group\'s member candidates leave out the retired assistant', () => {
     devices: [], live: {}, recentChats: new Map(), now: Date.parse('2026-01-03T00:00:00Z') })
   expect(model.agents.map((entry) => entry.contact.id)).toEqual([AGENT])
 })
+
+it.each(['removed_at', 'session_archived_at'] as const)('a cached DM and contact do not make an owned agent with %s sendable', field => {
+  const archived = { ...mine(AGENT), [field]: '2026-01-03T00:00:00Z' }, live = mine('live')
+  const q = { ownerId: ME, query: '', displayName: (chat: ChatItem) => chat.id, identitiesById: { [AGENT]: archived, live } }
+  expect(sendableConversations([dm('old', AGENT), dm('active', live.id)], q).chats.map(chat => chat.id)).toEqual(['active'])
+  expect(sendablePeople([archived, live], [], q).map(contact => contact.id)).toEqual(['live'])
+})

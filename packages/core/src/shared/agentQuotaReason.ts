@@ -1,4 +1,5 @@
-type AgentQuotaReason = 'weekly' | 'monthly' | 'exhausted' | 'rate-limited'
+/** Which limit refused the turn: a 5-hour window, a weekly or monthly one, Gugu credits, an unnamed quota, or a request throttle. */
+type AgentQuotaReason = 'five-hour' | 'weekly' | 'monthly' | 'credits' | 'exhausted' | 'rate-limited'
 
 /**
  * Why an agent reply failed, as the host records it on the failure row (see `shared/ui/systemNotice.ts`) and on what an App
@@ -8,7 +9,7 @@ type AgentQuotaReason = 'weekly' | 'monthly' | 'exhausted' | 'rate-limited'
  * outcomeUnknown = Gugu handed it over but cannot know whether the agent took it, and does not resend it.
  */
 export const AGENT_FAILURE_REASONS = [
-  'weeklyQuota', 'monthlyQuota', 'quota', 'rateLimited', 'modelUnavailable', 'authentication', 'network', 'timeout', 'generic', 'notAdmitted', 'undelivered', 'appUnavailable', 'outcomeUnknown', 'deliveryRejected',
+  'fiveHourQuota', 'weeklyQuota', 'monthlyQuota', 'creditsQuota', 'quota', 'rateLimited', 'modelUnavailable', 'authentication', 'network', 'timeout', 'generic', 'notAdmitted', 'undelivered', 'appUnavailable', 'outcomeUnknown', 'deliveryRejected',
 ] as const
 export type AgentFailureReason = (typeof AGENT_FAILURE_REASONS)[number]
 
@@ -19,15 +20,19 @@ function agentModelUnavailable(raw: string | null | undefined): boolean {
 /** Provider diagnostics are classified here; only an unclassified (`generic`) failure shows the raw error. */
 export function agentQuotaReason(raw: string | null | undefined): AgentQuotaReason | null {
   const text = raw ?? ''
-  if (/"code"\s*:\s*"credits_exhausted"|\bnot enough quota to pre-consume for this request\b/i.test(text)) return 'exhausted'
+  // The Gugu gateway's refusals: the account's credits, not a provider window.
+  if (/"code"\s*:\s*"credits_exhausted"|\bnot enough quota to pre-consume for this request\b|用户额度不足/i.test(text)) return 'credits'
   const creditAmounts = /积分\s+(-?\d+(?:\.\d+)?)\s+remaining,\s*积分\s+(\d+(?:\.\d+)?)\s+required\b/i.exec(text)
-  if (creditAmounts && Number(creditAmounts[1]) < Number(creditAmounts[2])) return 'exhausted'
+  if (creditAmounts && Number(creditAmounts[1]) < Number(creditAmounts[2])) return 'credits'
   if (/weekly.{0,30}(?:limit|quota)|(?:limit|quota).{0,30}weekly|周限|每周.{0,8}(?:额度|上限)/i.test(text)) return 'weekly'
   if (/monthly.{0,30}(?:limit|quota)|(?:limit|quota).{0,30}monthly|月限|每月.{0,8}(?:额度|上限)/i.test(text)) return 'monthly'
   // Claude Code reports subscription windows as HTTP 429 too. An allowed usage snapshot is not a refusal.
   const quotaWindow = /\brateLimitType"?\s*[:=]\s*"?(five_hour|seven_day(?:_[a-z_]+)?|overage)\b/i.exec(text)?.[1]?.toLowerCase()
-  if (quotaWindow && !/\bstatus"?\s*[:=]\s*"?allowed(?:_warning)?\b/i.test(text)) return quotaWindow.startsWith('seven_day') ? 'weekly' : 'exhausted'
-  if (/\b(?:hit|reached) your (?:(?:5[- ]hour|session) limit\b|limit\s*[·•.:-]?\s*resets\b)/i.test(text)) return 'exhausted'
+  if (quotaWindow && !/\bstatus"?\s*[:=]\s*"?allowed(?:_warning)?\b/i.test(text)) {
+    return quotaWindow.startsWith('seven_day') ? 'weekly' : quotaWindow === 'five_hour' ? 'five-hour' : 'exhausted'
+  }
+  if (/\b(?:hit|reached) your (?:5[- ]hour|session) limit\b/i.test(text)) return 'five-hour'
+  if (/\b(?:hit|reached) your limit\s*[·•.:-]?\s*resets\b/i.test(text)) return 'exhausted'
   if (/\b(?:usage_limit_reached|quota_exhausted|quota_exceeded|insufficient_g1_credits_balance|exhausted your daily quota)\b/i.test(text)) return 'exhausted'
   // A per-minute or per-second quota is a request throttle, even when the API says "quota exceeded".
   if (/\bquota exceeded[^\n]*\bper[- ](?:second|minute)\b|"(?:quotaId|quota_limit)"\s*:\s*"[^"]*Per(?:Second|Minute)/i.test(text)) return 'rate-limited'
@@ -45,7 +50,9 @@ export function agentQuotaResetAt(reason: AgentFailureReason, raw: string): numb
   return Number.isFinite(timestamp) ? timestamp : undefined
 }
 
-const QUOTA_FAILURE = { weekly: 'weeklyQuota', monthly: 'monthlyQuota', exhausted: 'quota', 'rate-limited': 'rateLimited' } as const
+const QUOTA_FAILURE = {
+  'five-hour': 'fiveHourQuota', weekly: 'weeklyQuota', monthly: 'monthlyQuota', credits: 'creditsQuota', exhausted: 'quota', 'rate-limited': 'rateLimited',
+} as const
 
 /** The provider-side reason a raw error names; null when it names none. */
 export function agentFailureReason(raw: string | null | undefined): AgentFailureReason | null {
@@ -64,6 +71,7 @@ export function agentFailureNeedsModelChoice(reason: AgentFailureReason | null):
   return agentFailureIsQuota(reason) || reason === 'modelUnavailable'
 }
 
-function agentFailureIsQuota(reason: AgentFailureReason | null): boolean {
-  return reason === 'weeklyQuota' || reason === 'monthlyQuota' || reason === 'quota'
+/** A limit on the model account (or the Gugu credits) refused the turn: it says which, and when it resets if known. */
+export function agentFailureIsQuota(reason: AgentFailureReason | null): boolean {
+  return reason === 'fiveHourQuota' || reason === 'weeklyQuota' || reason === 'monthlyQuota' || reason === 'creditsQuota' || reason === 'quota'
 }

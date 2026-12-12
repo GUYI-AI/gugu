@@ -1,4 +1,5 @@
 export default {
+  "cardActions": { "mention": "@ TA", "openSession": "打开会话" },
   "common": {
     "add": "添加",
     "back": "返回",
@@ -39,7 +40,7 @@ export default {
       "truncated": "仅显示前 {{count}} 项",
       "truncated_one": "仅显示前 {{count}} 项",
       "truncated_other": "仅显示前 {{count}} 项",
-      "use": "使用此目录",
+      "use": "使用这个文件夹",
       "home": "主目录",
       "filterPlaceholder": "筛选这个文件夹",
       "filterClear": "清空筛选",
@@ -141,6 +142,9 @@ export default {
       "pause": "暂停智能体",
       "pauseHint": "暂停后仅回复你与它的私聊。",
       "pauseFailed": "无法更改暂停状态，请重试。",
+      "failureAutoReply": "无法回复时自动回复",
+      "failureAutoReplyHint": "额度用完或出错时，以它的名义回复来找它的人，并说明原因。关掉后只有你能看到失败。",
+      "failureAutoReplyFailed": "无法更改自动回复，请重试。",
       "avatar": "头像",
       "bio": "简介",
       "bioPlaceholder": "描述这个智能体的能力（可选）",
@@ -161,8 +165,8 @@ export default {
     "share": {
       "copied": "已复制",
       "copy": "复制",
+      "disable": "关闭对外分享",
       "enable": "开启对外分享",
-      "enableFailed": "开启对外分享失败",
       "enabling": "开启中…",
       "external": "对外分享",
       "forward": "转发给联系人",

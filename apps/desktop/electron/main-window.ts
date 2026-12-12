@@ -1,12 +1,12 @@
 // The main window, split out of main.ts: building the BrowserWindow from the remembered window state, its close-to-tray,
 // zoom, navigation, crash and maximize listeners, the aux-window policy, and the first load.
 import { app, BrowserWindow, screen, type Tray } from 'electron'
+import { SIDEBAR_TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { createLogger } from './lib/logger'
 import { join } from 'path'
 import { mainWindowSize } from './main-window-size'
 import { openMainWindowState } from './main-window-state'
 import { setMainWindow } from './ipc-bridge'
-import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { attachAuxWindows } from './aux-window'
 import { resourceMonitorWindow } from './resource-monitor-window'
 import { attachTabHistorySwipe } from './tab-history-swipe'
@@ -69,9 +69,9 @@ function createMainWindow(loadContents: boolean, deps: MainWindowDeps): void {
     ...mainWindowSize(display.workArea, winState),
     // @@@desktop-never-mobile (#3566): a small work area still uses the desktop shell.
     show: false,
-    // @@@822 frameless: macOS 保留原生交通灯并对齐 68px 导航栏，Windows/Linux 由 renderer 画窗口按钮。
+    // The renderer follows the sidebar’s fold progress after the main window loads.
     ...(isMac
-      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHT_POSITION }
+      ? { titleBarStyle: 'hidden' as const, trafficLightPosition: SIDEBAR_TRAFFIC_LIGHT_POSITION }
       : { frame: false }),
     // @@@window-tone — 见上面那段:默认浅色,渲染层落 data-theme 后同步改写。
     backgroundColor: windowBackground(),

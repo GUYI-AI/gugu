@@ -147,6 +147,8 @@ function makeSession(overrides: Partial<Session> = {}): Session {
   };
 }
 
+const preparedWorkspace = { path: '/workspace/project-1', workspaceId: 'workspace-1' };
+
 function makeSessionManager(pullRequestRepositoryUrl: string | null = null): ProjectSessionsStore {
   return new ProjectSessionsStore(
     'project-1',
@@ -168,13 +170,10 @@ describe('ProjectSessionsStore session lifecycle', () => {
     mocks.mountProject.mockResolvedValue(undefined);
     mocks.provisionWorkspace.mockResolvedValue({
       success: true,
-      data: {
-        path: '/tmp/workspace-1',
-        workspaceId: 'workspace-1',
-      },
+      data: preparedWorkspace,
     });
     mocks.createAndProvisionSession.mockResolvedValue({ stage: 'provision', result: {
-      success: true, data: { path: '/tmp/workspace-1', workspaceId: 'workspace-1' },
+      success: true, data: preparedWorkspace,
     } });
     mocks.viewStateRead.mockReturnValue(undefined);
   });
@@ -404,7 +403,7 @@ describe('ProjectSessionsStore session lifecycle', () => {
     const manager = makeSessionManager();
     const session = makeSession();
     const store = createUnprovisionedSession(session);
-    store.transitionToProvisioned('/tmp/workspace-1', 'workspace-1', {} as never);
+    store.transitionToProvisioned(preparedWorkspace.path, preparedWorkspace.workspaceId, {} as never);
     const viewModel = mocks.viewModels[0];
     manager.sessions.set(session.id, store);
     const subscriptions = vi.mocked(events.on).mock.calls as unknown as Array<
@@ -434,7 +433,7 @@ describe('ProjectSessionsStore session lifecycle', () => {
     const manager = makeSessionManager();
     const session = makeSession();
     const store = createUnprovisionedSession(session);
-    store.transitionToProvisioned('/tmp/workspace-1', 'workspace-1', {} as never);
+    store.transitionToProvisioned(preparedWorkspace.path, preparedWorkspace.workspaceId, {} as never);
     const viewModel = mocks.viewModels[0];
     manager.sessions.set(session.id, store);
     const subscriptions = vi.mocked(events.on).mock.calls as unknown as Array<
@@ -528,7 +527,15 @@ describe('ProjectSessionsStore session lifecycle', () => {
     expect(store.phase).toBe('provision-error');
     expect(store.failure).toEqual({ kind: 'raw', detail: '此刻连不上 Linux 2' });
 
-    // 「重试」= 再跑一次准备,这次答回来了。
+    // A successful mount broadcasts before the retry response that resumes the held start.
+    const provisioned = vi.mocked(events.on).mock.calls.find(([channel]) => channel === sessionProvisionedChannel)?.[1] as
+      (payload: { sessionId: string; projectId: string; path: string; workspaceId: string }) => void;
+    mocks.provisionWorkspace.mockImplementationOnce(async () => {
+      provisioned({ ...preparedWorkspace, sessionId: session.id, projectId: 'project-1' });
+      expect(store.state).toBe('unprovisioned');
+      expect(store.failure).toBeDefined();
+      return { success: true, data: preparedWorkspace };
+    });
     await manager.provisionSession(session.id);
     expect(store.state).toBe('provisioned');
     manager.dispose();
@@ -546,7 +553,7 @@ describe('ProjectSessionsStore session lifecycle', () => {
     // The host also broadcasts the provision it just answered.
     const provisioned = vi.mocked(events.on).mock.calls.find(([channel]) => channel === sessionProvisionedChannel)?.[1] as
       ((payload: { sessionId: string; projectId: string; path: string; workspaceId: string }) => void) | undefined;
-    provisioned?.({ sessionId: session.id, projectId: 'project-1', path: '/tmp/workspace-1', workspaceId: 'workspace-1' });
+    provisioned?.({ sessionId: session.id, projectId: 'project-1', ...preparedWorkspace });
     await vi.waitFor(() => expect(store.state).toBe('provisioned'));
 
     expect(provisioned).toBeDefined();
@@ -568,6 +575,38 @@ describe('ProjectSessionsStore session lifecycle', () => {
     manager.dispose();
   });
 
+  // gugu-dev#2565: a chat seen full is asked first; a refusal draws nothing at any moment, an admission draws the host's row.
+  it('draws nothing for a chat seen full until it admits the agent', async () => {
+    const manager = makeSessionManager();
+    const params = { projectId: 'project-1',
+      sessionConfig: { version: '1', name: 'New task', initialSession: { id: 'full-task', provider: 'claude', initialPrompt: 'Start this task' } },
+      workspaceConfig: { workspace: { kind: 'worktree', workspaceId: 'workspace-1' } },
+      birthGroup: { chatId: 'chat-group-1', asTask: true, seenFull: true },
+    } as never;
+    let refuse!: (value: unknown) => void;
+    mocks.createAndProvisionSession.mockReturnValueOnce(new Promise(resolve => { refuse = resolve; }));
+    const onOptimistic = vi.fn();
+    const refused = manager.createSession(params, { onOptimistic });
+    await vi.waitFor(() => expect(mocks.createAndProvisionSession).toHaveBeenCalledOnce());
+    expect(manager.sessions.has('full-task')).toBe(false);
+    refuse({ stage: 'create', result: { success: false, error: { type: 'provision-failed', message: 'provision_agent_in_chat failed (400): member_limit_reached' } } });
+    await expect(refused).rejects.toThrow(/provision-failed/);
+    expect(manager.sessions.has('full-task')).toBe(false);
+    expect(onOptimistic).not.toHaveBeenCalled();
+
+    let admit!: (value: unknown) => void;
+    mocks.createAndProvisionSession.mockReturnValueOnce(new Promise(resolve => { admit = resolve; }));
+    const admitted = manager.createSession(params, { onOptimistic });
+    await vi.waitFor(() => expect(mocks.createAndProvisionSession).toHaveBeenCalledTimes(2));
+    expect(manager.sessions.has('full-task')).toBe(false);
+    manager.acceptCreatedSession(makeSession({ id: 'full-task', projectId: 'project-1', title: 'Claude 1' }));
+    admit({ stage: 'provision', result: { success: true, data: { path: '/projects/workspace-1', workspaceId: 'workspace-1' } } });
+    await admitted;
+    expect(onOptimistic).toHaveBeenCalledOnce();
+    expect(manager.sessions.get('full-task')?.state).toBe('provisioned');
+    manager.dispose();
+  });
+
   it('publishes the optimistic row before the single RPC completes and shares its provision with an opened pane', async () => {
     const manager = makeSessionManager();
     let finish!: (value: unknown) => void;
@@ -579,7 +618,7 @@ describe('ProjectSessionsStore session lifecycle', () => {
     } as never, { onOptimistic });
     await vi.waitFor(() => expect(onOptimistic).toHaveBeenCalledOnce());
     const pane = manager.provisionSession('new-task');
-    finish({ stage: 'provision', result: { success: true, data: { path: '/tmp/workspace-1', workspaceId: 'workspace-1' } } });
+    finish({ stage: 'provision', result: { success: true, data: preparedWorkspace } });
     await Promise.all([creating, pane]);
     expect(mocks.createAndProvisionSession).toHaveBeenCalledOnce();
     expect(mocks.provisionWorkspace).not.toHaveBeenCalled();
@@ -652,5 +691,34 @@ describe('ProjectSessionsStore session lifecycle', () => {
     expect(manager.sessions.get('new-task')?.state).toBe('provisioned');
     expect(mocks.createAndProvisionSession).toHaveBeenCalledOnce();
     manager.dispose();
+  });
+
+  it.each(['creation event', 'reconnect read'])('registers the exact failed optimistic row via %s without resending', async (source) => {
+    const { registeredSessionData } = await import('./session-page-guards');
+    const manager = makeSessionManager();
+    try {
+      mocks.createAndProvisionSession.mockRejectedValueOnce(Object.assign(new Error('No reply'), { code: 'unreachable' }));
+      await expect(manager.createSession({ projectId: 'project-1',
+        sessionConfig: { version: '1', name: 'Pending', initialSession: { id: 'pending', provider: 'claude', initialPrompt: 'Start' } },
+        workspaceConfig: { workspace: { kind: 'worktree' } },
+      } as never)).rejects.toMatchObject({ code: 'unreachable' });
+      manager.acceptCreatedSession(makeSession({ id: 'pending', projectId: 'another-project' }));
+      manager.acceptCreatedSession(makeSession({ id: 'another-session' }));
+      expect(registeredSessionData(manager.sessions.get('pending')!)).toBeUndefined();
+      const row = makeSession({ id: 'pending', title: 'Host chose this' });
+      if (source === 'creation event') manager.acceptCreatedSession(row);
+      else {
+        mocks.getSessionsForProject.mockResolvedValueOnce([row]);
+        await manager.resync();
+      }
+      const confirmed = manager.sessions.get('pending')!;
+      expect(registeredSessionData(confirmed)?.title).toBe('Host chose this');
+      expect(confirmed.phase).toBe('idle');
+      manager.acceptCreatedSession(makeSession({ id: 'pending' }));
+      expect(manager.sessions.get('pending')).toBe(confirmed);
+      expect(mocks.createAndProvisionSession).toHaveBeenCalledOnce();
+    } finally {
+      manager.dispose();
+    }
   });
 });

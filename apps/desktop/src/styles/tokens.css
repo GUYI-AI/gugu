@@ -1,7 +1,7 @@
 /* 咕咕 Design Tokens — dark-first */
-/* #1077 Tailwind v4：@import 取代 @tailwind 三件套;@config 沿用 gugu 既有 JS 配置(自定义色板 + content,
-   其 content 已含 streamdown dist 扫描);@custom-variant 让 Streamdown 的 dark: 变体跟随 gugu 的
-   [data-theme=dark];@theme 把 Streamdown 的 shadcn 语义色映射到 gugu canonical 变量 → 随主题自动切换。 */
+/* #1077 Tailwind v4：@import 取代 @tailwind 三件套;@config 沿用 gugu 既有 JS 配置(content);
+   @custom-variant 让 dark: 变体跟随 gugu 的 [data-theme=dark];@theme 把 shadcn 语义色映射到 gugu canonical
+   变量 → 随主题自动切换。 */
 /* The task renderer shares Gugu's document after #2804, so its session-ui layers and Gugu's
    Tailwind layers now participate in one global cascade. Declare their combined order before
    either stack emits rules; otherwise session-ui's reset layer is discovered after utilities and
@@ -13,10 +13,7 @@
    位置必须紧跟 tailwindcss —— @import 排在其它语句之后会被 PostCSS 直接判错。 */
 @import '../../../../node_modules/tw-animate-css/dist/tw-animate.css';
 @config '../../../../tailwind.config.cjs';
-/* v4 默认不扫 node_modules,@config 的 content 也不驱动扫描 → 显式 @source 指向 Streamdown dist,
-   否则它输出的工具类(bg-muted / space-y-4 / dark:* 等)不生成 → 消息 markdown 裸样式。 */
-@source '../../node_modules/streamdown/dist';
-/* 从 assistant-ui 官方 registry 拷进来的那批组件也要显式登记:实测(2026-09-05,真机探针带阴阳对照)
+/* v4 的 @config content 不驱动扫描。从 assistant-ui 官方 registry 拷进来的那批组件要显式登记:实测(2026-09-05,真机探针带阴阳对照)
    只在这批文件里出现的类(mb-14 / pt-4 / mt-auto / text-base)一个都没生成,而别处也在用的类(flex /
    gap-4)照常 —— 也就是说这个目录压根没进扫描面。症状极具欺骗性:布局"半对",输入框钉不住底、
    字号回落到继承值、动效全无,看起来像"抄得不像",其实是整批工具类被静默丢掉。 */
@@ -36,24 +33,13 @@
  * Tailwind v4 对 @theme 里没有的 color key **静默丢掉整条 utility**，不报错、不警告，
  * 结果就是 `bg-card` 写了等于没写（#2319 实翻过一次）。
  *
- * 原来只桥了 7 个（为 Streamdown 加的），shadcn 标准 19 个里有 12 个是哑的。既然
- * 咕咕的目标栈是 base-ui + shadcn/ui + tailwind，这里补全，粘过来的 shadcn 组件才能直接用。
+ * 咕咕的目标栈是 base-ui + shadcn/ui + tailwind，这里桥全，粘过来的 shadcn 组件才能直接用。
  *
  * 两处映射不是字面对应，特此说明：
  *   accent  —— shadcn 语义是「高亮项底色」（Select/Menu/Command 的当前项），不是品牌色。
  *              gugu 的 --primary 是品牌色 #fff/#000，直接映过去会让每个高亮项变成白块。
  *              所以映到 --hover。要品牌色请用 primary。
  *   input   —— shadcn 里这是输入框**边框**色（border-input），不是背景，映到 --border-color。
- *   sidebar —— shadcn 的 sidebar 家族色，但这里**不是给导航侧栏用的**：Streamdown 2.5.0 拿它当
- *              「代码块 / 表格 / mermaid 的外框垫层」（dist 里 9 处：bg-sidebar ×3、border-sidebar ×2、
- *              bg-sidebar/80 ×2、bg-sidebar/70 ×2）。容器结构是外框 `bg-sidebar p-2` 包着内胆
- *              `bg-background p-4`，所以这个色是气泡与代码正文之间那一圈 8px 的垫子。
- *              选 --muted 而不是同名的 --sidebar：--sidebar（暗 #15171e）比气泡（#1c1e26/#1b2230）**暗**，
- *              垫层会陷进气泡里；--muted（暗 #1f2128）正好比气泡高一档，垫层浮起、内胆 --bg 下沉，
- *              读作「浮起的框 + 凹陷的代码井」。且 Streamdown 的行内代码与表头本来就用 bg-muted，
- *              映到 --muted 让行内代码与围栏代码落在同一表面家族。
- *              ⚠️ 只补 --color-sidebar 一个：shadcn 的 sidebar-foreground/-primary/-accent/-border/-ring
- *              目前无人消费，补了也无从验证；真有人用了会被 streamdownThemeKeys 那条守卫照出来。
  *
  * 必须是 inline：工具类直接写 var(--bg)，在用到它的元素上解析。不 inline 时 bg-background 读的是
  * :root 上算好的 --color-background，局部换主题的子树（浏览器网页区固定浅色）里底色、字色就还是外层主题的。
@@ -78,7 +64,6 @@
   --color-border: var(--border);
   --color-input: var(--border-color);
   --color-ring: var(--primary);
-  --color-sidebar: var(--muted);
   /* @@@live-accent (Refs #6104) — design.md 的唯一 accent(streaming / running / connected /
      currently selected)。会话页那张 @theme 早就登记了这两档,主 app 这张没有 ⇒ 主 app 里只能写
      `text-[var(--live)]` 这种任意值。登记之后两边都是 `text-live` / `bg-live-soft`,
@@ -144,21 +129,17 @@
 }
 
 /* @@@1238-titlebar-tokens — 无边框标题栏协调（#1238）。
-   macOS 原生交通灯需要比 60px rail 多一点横向呼吸；其他平台继续使用 60px rail。 */
+   折叠后的侧栏宽度与布局层 SIDEBAR_RAIL_PX 一致。 */
 :root {
   --titlebar-traffic-lights-width: 0px;
-  --sidebar-rail-width: 60px;
-  /* The sidebar's head band (sidebar-one-list-chrome): only where the window's controls sit at the sidebar's top. Windows'
-     and Linux's are in their own title bar row, so there it has nothing to hold. */
-  --sidebar-head-height: 0px;
+  --sidebar-rail-width: 68px;
+  --sidebar-head-height: calc(var(--block-toggle-top) + 28px);
 }
 :root[data-platform='mac'] {
-  --titlebar-traffic-lights-width: 60px;
-  --sidebar-rail-width: 68px;
-  /* Just the traffic lights: their top 14 (TRAFFIC_LIGHT_POSITION.y, window-chrome-native.ts) + 14 tall + 4 below, less the
-     5 the band starts down (--desktop-surface-inset). The fold row (search field open, the fold button on the rail) sits
-     right under them, ❌ under an empty strip (owner 11-24: the 40px band had nothing left in it). */
-  --sidebar-head-height: 27px;
+  /* The main window draws the native buttons with its right edge around 65pt. */
+  --titlebar-traffic-lights-width: 65px;
+  /* Expanded traffic lights end around 29pt. The 5px surface inset places the action row at 37px. */
+  --sidebar-head-height: 32px;
 }
 
 /* 最左侧列表头位于 rail 右边，仅为超出 rail 的交通灯宽度预留空间。 */
@@ -184,7 +165,9 @@
   --window-titlebar-height: 0px;
 }
 :root[data-window-titlebar='row'] {
-  /* rail 顶上原来那 32px 是给「窗口顶沿」留的呼吸;现在顶沿是标题栏,rail 从标题栏下沿起。 */
+  /* 侧栏顶上那一截是给窗口顶沿留的;这里顶沿是标题栏行,「创建智能体」和右边对话卡片的顶边对齐:
+     卡片离标题栏 8px(desktop-shell.css),侧栏自己已留 --desktop-surface-inset。 */
+  --sidebar-head-height: calc(8px - var(--desktop-surface-inset));
 }
 /* 选择器按结构写(壳根下的阶段容器),❌ 给 MainLayout 再加类名。 */
 :root[data-window-titlebar='row'] [data-gugu-shell-phase] {
@@ -216,21 +199,10 @@
    ❌ 让层铺满整窗、靠 z 压在标题栏下面:这些层都退订了拖拽(window-no-drag-region),而 Electron 的拖拽区
    按文档顺序做矩形相减 —— 盒子一铺过标题栏行,就把行的拖拽区减掉,模态开着时窗口拖不动。
    `:root` 抬一级权重:.pswp 自带 `top:0; height:100%`,两份 CSS 在产物里谁先谁后不固定(见 imagePreview.css)。 */
-:root :is(.gg-window-layer, .pswp, [data-streamdown='table-fullscreen']) {
+:root :is(.gg-window-layer, .pswp) {
   position: fixed;
   inset: var(--window-titlebar-height) 0 0 0;
   height: auto;
-}
-
-/* @@@streamdown-fullscreen (#6699) — Streamdown 表格「全屏」是唯一不经咕咕浮层原语的全窗口层:它自己
-   `createPortal` 到 body,写死 `fixed inset-0 z-50`,也不退订拖拽。于是 Windows 上它从窗口顶沿铺起、
-   又低于标题栏行(--z-chrome),顶上那排「复制 / 下载 / ×」整个钻到标题栏底下,× 正压在窗口关闭钮下面,
-   只剩 Esc 能退;Linux 上浮动的窗口按钮压着它;mac 上那一排落在会话页顶栏的拖拽带里,点击被拖窗口吞掉。
-   几何归上面 @@@window-layer 那条;这里用它自己的样式钩子补上咕咕其余的约定:进模态那一档、整块退订拖拽
-   (同 ui/Sheet)。不分层 ⇒ 压过它的 z-50(@layer utilities)。 */
-[data-streamdown='table-fullscreen'] {
-  z-index: var(--z-modal);
-  -webkit-app-region: no-drag;
 }
 
 /* A page modal's ✕ in its top-right corner (MainLayout's contacts modal sets it): pane headers at that edge leave it this
@@ -306,6 +278,7 @@
   --font-caption: var(--font-size-xs);     /* 12/18 — 时间、计数、辅助说明 */
   /* 消息与长段正文(IM 人聊 / IM agent 的气泡正文、文档预览):16/24。与 --font-title 同号不同角色。 */
   --font-prose: var(--font-size-md);
+  --font-prose-phone: calc(15px * var(--text-scale, 1)); /* 手机消息气泡正文:15/20 */
   --text-code: calc(13px * var(--text-scale, 1)); /* 等宽诊断与代码；与会话页代码角色13/20一致，冷启动时也可独立消费。 */
 
   /* Semantic spacing is intentionally outside @theme / theme.extend.spacing: Tailwind v4
@@ -432,6 +405,7 @@
   --transition-fast: var(--dur-fast) var(--ease);
   --transition-normal: var(--dur-med) var(--ease);
   --transition-slow: var(--dur-slow) var(--ease);
+  --transition-phone-keyboard: 250ms cubic-bezier(.4, 0, .2, 1); /* 跟安卓键盘同节奏 */
   --mobile-motion-duration: var(--dur-med);
   --mobile-motion-ease: var(--ease);
   --mobile-motion-distance: var(--spacing-xl);
@@ -442,6 +416,7 @@
   --z-raised: 1;           /* 内容浮起：sticky 段头、卡片压住装饰层 */
   --z-float: 10;           /* 面板内抽屉/角标/覆盖面（backdrop 与内容同层，DOM 序定上下） */
   --z-overlay-local: 50;   /* 面板内浮层：emoji picker、斜杠命令、@ 提及 */
+  --z-sidebar-resize: 60;  /* Keeps the resize target above the sidebar content. */
   /* Workspace surfaces share a stacking context; only the fullscreen guest rises above its opaque pane. */
   --z-pane-resident: 10;
   /* Host controls drawn over a resident App page's corner (#1925: the collapse control beside a conversation). */
@@ -1017,7 +992,7 @@
    它从前**不分层**:不分层的规则整体压过所有层,于是 Tailwind 工具类(`@layer utilities`)、
    本文件自己的 `@layer components`、以及任何同权重又排在它前面的普通规则,落在 `.gugu-skin`
    外面的元素上时 margin / padding 一律被抹成 0 —— 没有报错,样式照写,画出来是 0。挂到 body 上的浮层首当其冲:
-   Streamdown 表格「全屏」的「复制 / 下载 / ×」和看图的顶栏(`.gg-image-viewer__bar` 的 16px)都贴死窗口右上角,
+   看图的顶栏(`.gg-image-viewer__bar` 的 16px)贴死窗口右上角,
    压在 Windows / Linux 的窗口按钮上(#6699);聊天里的 markdown 表格没有单元格内边距、嵌套列表被拍平、
    菜单分隔线的 `my-1` 不生效。
    挪进层之前在真 Electron 上逐元素比过主应用约 20 个界面(登录、会话列表、群聊/私聊、成员面板、各菜单、
@@ -1125,6 +1100,8 @@ button, [role="button"] {
 @property --gg-scroll-top-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @keyframes gg-scroll-top-fade-in { from { --gg-scroll-top-fade: 0px; } to { --gg-scroll-top-fade: 16px; } }
 .gg-scroll-top-fade { mask-image: linear-gradient(to bottom, transparent, var(--color-white) var(--gg-scroll-top-fade)); animation: gg-scroll-top-fade-in linear both; animation-timeline: scroll(self); animation-range: 0 16px; }
+/* The message box floats over the foot of the same scroller: a row brought into view stops above it. */
+.gg-scroll-top-fade { scroll-padding-bottom: max(var(--chat-dock-h), var(--chat-composer-slot-h)); }
 
 textarea::placeholder,
 input::placeholder {
@@ -1191,8 +1168,26 @@ input {
   to { transform: rotate(360deg); }
 }
 .gg-ring-march { transform-origin: center; animation: gg-ring-march 1.4s linear infinite; }
+/* The host has it and the agent has not taken it in (a `receiving` receipt): three dots, not the ring (spec agent-dm-rendering §二). */
+@keyframes gg-receive-wave {
+  0%, 60%, 100% { transform: translateY(0); opacity: .45; }
+  30% { transform: translateY(-2px); opacity: 1; }
+}
+/* The ring unfolds into the dots: it turns on and fades while each dot leaves its place on the ring for its place in the row. */
+@keyframes gg-receive-unfold {
+  from { transform: translate(var(--gg-unfold-x), var(--gg-unfold-y)); opacity: 1; }
+  to { transform: translate(0, 0); opacity: .45; }
+}
+@keyframes gg-receive-ring-out {
+  from { transform: rotate(0); opacity: 1; }
+  to { transform: rotate(120deg); opacity: 0; }
+}
+.gg-receive-dot { animation: gg-receive-unfold .32s cubic-bezier(.2, .7, .2, 1) both, gg-receive-wave 1.05s ease-in-out infinite; }
+.gg-receive-ring { transform-origin: center; animation: gg-receive-ring-out .32s ease-out both; }
 @media (prefers-reduced-motion: reduce) {
   .gg-ring-march { animation: none; }
+  .gg-receive-dot { animation: none; }
+  .gg-receive-ring { animation: none; opacity: 0; }
 }
 
 @keyframes msgEnter {
@@ -1383,10 +1378,12 @@ body.barcode-scanner-active #root {
 
 
 /* @@@1708 「来源消息」跳转：主列表定位到被点消息后闪一下高亮，帮用户在长列表里对齐视线。
-   1.4s 由 product spec 拍板(旧值 1.8s),与 hooks/useSourceMessageReveal.ts 里清 flashMessageId 的定时器一致；用主题化 tint+ring token，明暗自适应。 */
+   1.4s 由 product spec 拍板(旧值 1.8s),与 hooks/useSourceMessageReveal.ts 里清 flashMessageId 的定时器一致。
+   底色用 --muted(亮 #f5f5f5 / 暗 #282828):--accent-tint-row 在暗色里只比行底亮一点,刚跳到时看不出(白石评审)。
+   packages/session-chat-ui/src/styles/source-message-flash.css.ts 有同名全局规则且在桌面端生效，两处一起改。 */
 @keyframes msg-src-flash {
   0%, 18% {
-    background: var(--accent-tint-row);
+    background: var(--muted);
     box-shadow: 0 0 0 2px var(--accent-glow-soft);
     --msg-src-flash-words: var(--text-selection);
   }
@@ -1421,16 +1418,28 @@ body.barcode-scanner-active #root {
    crept round the left — a black frame popping up), a light crosses its words meanwhile, then over --dur-slow the ink
    settles back into the grey edge and a faint halo fades (forwards: neither shows before its turn). --gg-arrival-elapsed is
    how long ago the card was first drawn when this one mounted: a remounted card goes on, ❌ again.
-   transform / opacity / stroke-dashoffset only (check-panel-motion). Reduced motion: none of it, the card is just there. */
-.gg-card-arrival { position: absolute; inset: -1px; pointer-events: none; border-radius: inherit; }
-.gg-card-arrival-trace { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.gg-card-arrival-trace rect {
+   transform / opacity / stroke-dashoffset only (check-panel-motion). Reduced motion: none of it, the card is just there.
+   @@@edge-trace - the line itself is shared (components/ui/EdgeTrace) with the region the keyboard went to
+   (keyboard-regions): --edge-settled is what is left of it once it has run, nothing on a card, 15% on a region. */
+.gg-edge-trace { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.gg-edge-trace rect {
   x: 0.75px; y: 0.75px; width: calc(100% - 1.5px); height: calc(100% - 1.5px); rx: 12px;
   fill: none; stroke: var(--fg); stroke-width: 1.5px; stroke-dasharray: 1; stroke-dashoffset: 1;
   animation:
-    gg-card-trace calc(2 * var(--dur-slow)) ease-in-out calc(0ms - var(--gg-arrival-elapsed, 0ms)) both,
-    gg-card-settle var(--dur-slow) var(--ease) calc(2 * var(--dur-slow) - var(--gg-arrival-elapsed, 0ms)) forwards;
+    gg-edge-trace calc(2 * var(--dur-slow)) ease-in-out calc(0ms - var(--gg-arrival-elapsed, 0ms)) both,
+    gg-edge-settle var(--dur-slow) var(--ease) calc(2 * var(--dur-slow) - var(--gg-arrival-elapsed, 0ms)) forwards;
 }
+.gg-region-edge { position: absolute; inset: 0; z-index: var(--z-overlay-local); pointer-events: none; --edge-settled: 0.15; }
+/* Leave the last topic or agent a gap inside the outline without moving the rows. */
+[data-inner-sidebar-section] > .gg-region-edge { bottom: -4px; }
+/* The row the keyboard stands on: the app's one focus ring (@@@focus-visible-7333), inside the row so no list clips it. Its
+   own attribute, ❌ :focus-visible: the key that brought the focus here is a chord, which that modality leaves out. */
+[data-keyboard-row] { outline: 2px solid var(--focus-ring) !important; outline-offset: -2px !important; }
+/* A message's line holds focus, its bubble the ring. */
+:focus:has([data-keyboard-row]) { outline: none !important; }
+[data-message-bubble][data-keyboard-row] { outline-offset: 2px !important; }
+[data-pane-content]:focus, [data-screen-block]:focus { outline: none; }
+.gg-card-arrival { position: absolute; inset: -1px; pointer-events: none; border-radius: inherit; }
 .gg-card-arrival-sheen { position: absolute; inset: 1px; overflow: hidden; border-radius: inherit; }
 .gg-card-arrival-sheen > i {
   position: absolute; inset-block: -20px; inset-inline-start: 0; width: 72px; opacity: 0;
@@ -1442,8 +1451,8 @@ body.barcode-scanner-active #root {
   box-shadow: 0 0 0 6px color-mix(in oklab, var(--fg) 8%, transparent);
   animation: gg-card-halo var(--dur-slow) var(--ease) calc(2 * var(--dur-slow) - var(--gg-arrival-elapsed, 0ms)) forwards;
 }
-@keyframes gg-card-trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes gg-card-settle { from { opacity: 1; } to { opacity: 0; } }
+@keyframes gg-edge-trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes gg-edge-settle { from { opacity: 1; } to { opacity: var(--edge-settled, 0); } }
 @keyframes gg-card-sheen { 0% { opacity: 1; transform: translateX(-110px) skewX(-18deg); } 99% { opacity: 1; } 100% { opacity: 0; transform: translateX(340px) skewX(-18deg); } }
 @keyframes gg-card-halo { from { opacity: 1; transform: scale(0.98); } to { opacity: 0; transform: scale(1.02); } }
 
@@ -1461,6 +1470,7 @@ body.barcode-scanner-active #root {
 @keyframes gg-fade-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .gg-card-arrival { display: none; }
+  .gg-region-edge .gg-edge-trace rect { animation: none; stroke-dashoffset: 0; opacity: var(--edge-settled); }
   [data-arriving][role='treeitem'] { animation: none; }
 }
 
@@ -1854,6 +1864,7 @@ body.barcode-scanner-active #root {
   --lh-heading: calc(28px * var(--title-scale, 1));
   --lh-page: calc(32px * var(--title-scale, 1));
   --lh-prose: calc(24px * var(--text-scale, 1)); /* --font-prose 的行高:16/24 */
+  --lh-prose-phone: calc(20px * var(--text-scale, 1)); /* --font-prose-phone 的行高:15/20 */
   /* @@@type-12 这里曾有过一个 12px 的「副标题」档 —— 字阶外偷偷长出来的第六档(主 renderer 174 处)。
      owner 2026-09-03 拍板消灭它:11、12、13 相邻各差 1px,人眼分辨不出,三档在干一档的事。
      分流规则(已执行完):要读的内容 → --font-body(13) 配次级色;只是标记(时间戳/计数/徽标/归属小字)

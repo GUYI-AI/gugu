@@ -12,6 +12,8 @@ export type SessionInput = {
   undelivered?: true
   /** Sent while the agent worked: until its host holds it, its copy is drawn in the queue above the composer. */
   queued?: boolean
+  /** Sent to go now while the agent works: into its running turn where it takes one, else that turn stops first (the host decides). */
+  steerIfBusy?: true
   baseline?: string[]
   afterTurnId?: string
   /**
@@ -34,14 +36,14 @@ export class SessionInputFailureError extends Error {
 /** A host session_pending row as its LifeView shows it. */
 export type HostPendingRow = LifeView['pending']['items'][number]
 /**
- * The host's first row still to go (an accepted row is the agent's already): stopped when it waits on the person's
- * stop, going when nothing holds it; body is what it says (a delivery's own words, never its envelope).
+ * The host's first row still to go (an accepted row is the agent's already): going when nothing holds it; body is what
+ * it says (a delivery's own words, never its envelope).
  */
-export function hostHeadRow(view: LifeView): (HostPendingRow & { stopped: boolean; going: boolean; body: string }) | undefined {
+export function hostHeadRow(view: LifeView): (HostPendingRow & { going: boolean; body: string }) | undefined {
   const row = [...view.pending.items].filter(item => item.state !== 'accepted').sort((a, b) => a.seq - b.seq)[0]
   if (!row) return undefined
   const waiting = row.state === 'queued' || row.state === 'dispatching'
-  return { ...row, stopped: waiting && view.hold === 'user-stop', going: waiting && view.hold !== 'user-stop' && !lifeHoldIsFailure(view.hold),
+  return { ...row, going: waiting && view.hold !== 'user-stop' && !lifeHoldIsFailure(view.hold),
     body: readDeliveryEnvelope(row.text)?.body ?? row.text }
 }
 /** How long a send-now or a phone task send waits for its host to answer; the outbox keeps its own deadline. */

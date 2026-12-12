@@ -78,8 +78,8 @@ export async function probeFeedOwnership(runtime: Runtime, page: BridgeCaller, c
     for (const stream of streams) stream.held.resolve();
     await pause(); await pause();
     for (const stream of streams) {
+      // The acknowledgement itself asks the source for its next picture: sequence 2, through the same lease.
       await stream.feed.lease.receive(JSON.stringify({ type: 'ack', generation: stream.generation(), frame: 1 }), new AbortController().signal);
-      assert.equal(await stream.publisher.publish(picture), 2);
     }
     await until(() => streams.every(stream => stream.buffers.length === 2));
     for (const stream of streams) assert.equal(stream.buffers[0], stream.buffers[1]);

@@ -18,6 +18,7 @@ import { WebhookSenderName } from './WebhookSenderCard'
 // 名字在气泡第一行、小一号、按这个人的颜色;时间在气泡右下角,和最后一行正文同一行。
 // #3934 Webhook 不是人:名字取一个固定色相(设计稿),旁边一直带「Webhook」标签。
 const WEBHOOK_NAME_HUE = 250
+const PHONE_CHAT_AGENT_NAME_HUE = 200
 
 // @@@owner-fit-batch: one pre-paint observer measures all rows before any write. Measuring each row immediately after
 // the previous row wrote forced per-message layout, ~0.5 s of a 2 s conversation switch in the owner's profile.
@@ -44,14 +45,14 @@ function ownerLabelOverflows(row: HTMLElement): boolean {
 
 /** 群聊组首显示身份名和悬停归属；移除状态直接进名字。桌面名字同头像打开名片，手机按原路径跳转。 */
 // #4028 Removed identities must say “（已移除）” in the name. The hover label cannot carry that state on its own.
-export function BubbleSender({ member, displayName, senderId, replyMark, profile, webhook }: { member: MemberProfileCardModel | null; displayName?: string; senderId: string | null; replyMark?: ReactNode; profile?: { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null; webhook?: { chatId: string; id: string } | null }) {
+export function BubbleSender({ member, displayName, senderId, replyMark, profile, webhook, phoneChat }: { member: MemberProfileCardModel | null; displayName?: string; senderId: string | null; replyMark?: ReactNode; profile?: { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null; webhook?: { chatId: string; id: string } | null; phoneChat?: boolean }) {
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
   const target = useMessageSenderTarget()
   const rowRef = useRef<HTMLDivElement>(null)
   const hasReply = Boolean(replyMark)
   const name = shownMemberName(displayName ?? member?.displayName ?? '', member?.removedAt)
-  const hue = webhook ? WEBHOOK_NAME_HUE : memberNameHue(senderId)
+  const hue = webhook ? WEBHOOK_NAME_HUE : phoneChat && member?.type === 'agent' && !member.removedAt ? PHONE_CHAT_AGENT_NAME_HUE : memberNameHue(senderId)
   const tag = (() => {
     return webhook || member?.removedAt || member?.type !== 'agent' ? null
       : member.ownerUserId && member.ownerUserId === user?.id ? t('message.myAgentTag')
@@ -83,24 +84,29 @@ export function BubbleSender({ member, displayName, senderId, replyMark, profile
 }
 
 /** 气泡右下角的时间。inline = 和最后一行正文同一行(正文末尾由 .gg-md-tail-room 留出位子);否则单独占气泡最后一行。 */
-export function BubbleTime({ iso, isMine, inline, replyMark, hideTime, star }: { iso: string; isMine: boolean; inline: boolean; replyMark?: ReactNode; hideTime?: boolean; star?: ReactNode }) {
-  return <span data-message-time="true" data-mine={isMine || undefined} data-inline={inline || undefined} className="msg-time">{replyMark}{!hideTime && fmtMsgTime(iso)}{star}</span>
+export function BubbleTime({ iso, isMine, inline, replyMark, hideTime, star, phoneTail }: { iso: string; isMine: boolean; inline: boolean; replyMark?: ReactNode; hideTime?: boolean; star?: ReactNode; phoneTail?: boolean }) {
+  return <>
+    {(!hideTime || star || replyMark) && <span data-message-time="true" data-mine={isMine || undefined} data-inline={inline || undefined} className="msg-time">{replyMark}{!hideTime && fmtMsgTime(iso)}{star}</span>}
+    {phoneTail && <svg className="phone-bubble-tail" viewBox="0 0 6 10" aria-hidden="true"><path d="M6 0C6 5 4.2 8.5 0 10h6Z" /></svg>}
+  </>
 }
 
 // @@@1345 已读进度圆环：环填充比例=read/total。空环=已发出无人读(#5649 起渲染)；部分=进度弧；满=实心 + 对比色勾。@@@live-accent (Refs #6105) 弧与满环从 --primary(#fff/#000)改到 --live:「已读完成」是 live 态,画的是真实读数不是装饰灯。
-export function ReadReceiptRing({ read, total }: { read: number; total: number }) {
+export function ReadReceiptRing({ read, total, phoneChat = false }: { read: number; total: number; phoneChat?: boolean }) {
   const frac = total > 0 ? Math.max(0, Math.min(1, read / total)) : 0
-  const r = 5.5
+  const size = phoneChat ? 16 : 15
+  const center = size / 2
+  const r = phoneChat ? 6.75 : 5.5
   const circ = 2 * Math.PI * r
   const full = frac >= 1
   return (
-    <svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true">
-      {/* @@@1483 QA round 1: the 12% divider token was nearly invisible on white. Use --faint-fg for a visible ring below the read accent. */}
-      <circle cx="7.5" cy="7.5" r={r} fill="none" stroke="var(--faint-fg)" strokeWidth="1.5" />
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} fill="none" aria-hidden="true">
+      {/* @@@1483 Keep the visible faint-fg track for unread/partial progress. A signed full phone mark is just disk + check. */}
+      {(!phoneChat || !full) && <circle cx={center} cy={center} r={r} fill="none" stroke="var(--faint-fg)" strokeWidth="1.5" />}
       {frac > 0 && !full && (
         <circle
-          cx="7.5"
-          cy="7.5"
+          cx={center}
+          cy={center}
           r={r}
           fill="none"
           stroke="var(--live)"
@@ -108,14 +114,14 @@ export function ReadReceiptRing({ read, total }: { read: number; total: number }
           strokeDasharray={circ}
           strokeDashoffset={circ * (1 - frac)}
           strokeLinecap="round"
-          transform="rotate(-90 7.5 7.5)"
+          transform={`rotate(-90 ${center} ${center})`}
         />
       )}
       {full && (
         <>
-          <circle cx="7.5" cy="7.5" r={r + 0.4} fill="var(--live)" />
+          <circle cx={center} cy={center} r={phoneChat ? 8 : r + 0.4} fill="var(--live)" />
           {/* 勾用 --primary-fg(=--primary-fg)：两侧主题各自落在背景那一端,画在 --live 上都够对比。❌ 别用恒 #fff 的 surface-white,深色侧白勾压亮蓝会糊 */}
-          <path d="M5 7.6l1.8 1.8 3.3-3.6" stroke="var(--primary-fg)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          <path d={phoneChat ? 'm4.6 8.2 2.2 2.2 4.6-4.6' : 'M5 7.6l1.8 1.8 3.3-3.6'} stroke="var(--primary-fg)" strokeWidth={phoneChat ? 2.4 : 1.5} strokeLinecap="round" strokeLinejoin="round" />
         </>
       )}
     </svg>

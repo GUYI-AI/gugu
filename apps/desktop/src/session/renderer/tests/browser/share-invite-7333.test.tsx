@@ -1,11 +1,10 @@
 import { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { contact, createNode, createReactHarness, deferred, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
+import { openTestImRepository } from '../../../../../../../tests/support/openTestImRepository';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { i18n } from '@/i18n';
-import { openImRepository } from '@/lib/imRepository';
-import { createMemoryLocalSyncDb } from '@/lib/localSyncDb';
 import '@/i18n/registerContactsCatalog';
 import '@/i18n/registerMessagingCatalog';
 import '@/styles/tokens.css';
@@ -120,8 +119,7 @@ describe('share and invite surfaces use the approved roles without changing acti
     vi.spyOn(chatService, 'getGroupCollab').mockResolvedValue({ snapshot: { humans: [], agents: [] }, identities: [] } as never);
     const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
     // The invite row reads the group's roster (for the poster) through the account's IM library.
-    const repository = await openImRepository('user-1', { adapter: createMemoryLocalSyncDb() });
-    onTestFinished(() => repository.close());
+    await openTestImRepository('user-1');
     await render(createNode(GroupInviteRow, { group: { id: group.id, kind: 'group', name: group.name, public_id: 7333, member_count: 3, avatar_url: null, is_muted: false } }));
     expect(harness.container.querySelector('[data-testid="group-invite-copy-link"]')).toBeNull();
     await act(async () => settings.resolve({

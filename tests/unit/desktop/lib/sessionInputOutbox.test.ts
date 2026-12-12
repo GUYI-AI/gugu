@@ -31,6 +31,30 @@ afterEach(() => { installed?.dispose(); installed = undefined; vi.useRealTimers(
 const rows = () => state().rows
 
 describe('native session input persistence', () => {
+  it('hands off the draft after persistence and before readers can see the pending input', async () => {
+    const storage = memoryOutboxStorage()
+    vi.spyOn(storage, 'write').mockRejectedValueOnce(new Error('Disk write failed'))
+    install({ storage, send: () => new Promise<void>(() => {}) })
+    const target = { deviceId: null, sessionId: 'agent', text: 'my draft', queued: true }
+    const accepted = vi.fn(() => ({ persisted: storage.rows.size, visible: rows().length }))
+    const handoffsAtPublication: number[] = []
+    const visible = () => { if (rows().length) handoffsAtPublication.push(accepted.mock.calls.length) }
+    state().listeners.add(visible)
+    try {
+      await expect(enqueueSessionInput(target, accepted)).rejects.toThrow('Disk write failed')
+      expect(accepted).not.toHaveBeenCalled()
+      expect(rows()).toEqual([])
+
+      await enqueueSessionInput(target, accepted)
+      expect(accepted).toHaveReturnedWith({ persisted: 1, visible: 0 })
+      expect(rows()).toMatchObject([{ text: target.text, queued: true }])
+      expect(handoffsAtPublication.length).toBeGreaterThan(0)
+      expect(handoffsAtPublication).not.toContain(0)
+    } finally {
+      state().listeners.delete(visible)
+    }
+  })
+
   it('honors an explicit custody acceptance even when a later operation reports an error', async () => {
     let attempts = 0
     install({ send: async () => { attempts++; throw new SessionInputAdmissionError('accepted, but notification failed', 'accepted', 'same-code') } })
@@ -317,13 +341,13 @@ describe('what a person sees of an input, and the host head', () => {
       .toEqual(['sending', 'sending', 'sending', 'delivered', 'failed', 'failed'])
   })
 
-  it('the host head is its first row still to go, stopped only under the person\'s stop', () => {
+  it('the host head is its first row still to go, going only when nothing holds it', () => {
     const view = (items: ReturnType<typeof host>[], hold: LifeView['hold']): LifeView => ({ sessionId: 's', version: 1, kind: 'dormant', stage: null,
       hold, failure: null, lastExit: null, nativeSession: null, pending: { count: items.length, items } })
     expect(hostHeadRow(view([host(1, 'm', 'accepted')], null))).toBeUndefined()
-    expect(hostHeadRow(view([host(2, 'd', 'dispatching'), host(1, 'm', 'accepted'), host(3, 'q', 'queued')], null))).toMatchObject({ messageId: 'd', stopped: false })
-    expect(hostHeadRow(view([host(1, 'q', 'queued')], 'user-stop'))).toMatchObject({ messageId: 'q', stopped: true })
-    expect(hostHeadRow(view([host(1, 'f', 'failed')], 'user-stop'))).toMatchObject({ messageId: 'f', stopped: false })
+    expect(hostHeadRow(view([host(2, 'd', 'dispatching'), host(1, 'm', 'accepted'), host(3, 'q', 'queued')], null))).toMatchObject({ messageId: 'd', going: true })
+    expect(hostHeadRow(view([host(1, 'q', 'queued')], 'user-stop'))).toMatchObject({ messageId: 'q', going: false })
+    expect(hostHeadRow(view([host(1, 'f', 'failed')], 'user-stop'))).toMatchObject({ messageId: 'f', going: false })
   })
 })
 

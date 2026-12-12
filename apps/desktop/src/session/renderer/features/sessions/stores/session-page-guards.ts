@@ -45,3 +45,8 @@ export function isProvisioned(
 export function registeredSessionData(store: SessionPageStore): Session | undefined {
   return isRegistered(store) ? store.data : undefined;
 }
+
+// A failed preparation keeps the page in its workspace gate until a retry mounts it.
+export function hasWorkspaceFailure(store: SessionPageStore | undefined): boolean {
+  return store?.state === 'unprovisioned' && store.failure !== undefined;
+}

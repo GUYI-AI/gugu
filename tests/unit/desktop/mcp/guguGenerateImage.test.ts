@@ -43,16 +43,6 @@ describe('generate_image', () => {
     expect(asked).toHaveLength(1)
   })
 
-  it('media_models lists picture models from the image service and video models from the video service', async () => {
-    const image = { available: () => true, run: async () => { throw new Error('not called') }, models: async () => ({ modality: 'image', default: 'i' }) }
-    const video = { available: () => true, run: async () => { throw new Error('not called') }, models: async () => ({ modality: 'video', default: 'v' }) }
-    const context = { ...contextWith(image), generateVideo: video }
-    expect(JSON.parse(String(await callTool(context, 'media_models', { modality: 'image' }, {})))).toEqual({ modality: 'image', default: 'i' })
-    expect(JSON.parse(String(await callTool(context, 'media_models', { modality: 'video' }, {})))).toEqual({ modality: 'video', default: 'v' })
-    await expect(callTool({ ...context, generateImage: { ...image, available: () => false } }, 'media_models', { modality: 'image' }, {}))
-      .rejects.toThrow('Image generation is unavailable')
-  })
-
   it('without a granted image route it refuses before anything runs', async () => {
     let ran = false
     const context = contextWith({ available: () => false, run: async () => { ran = true } })
@@ -60,10 +50,12 @@ describe('generate_image', () => {
     expect(ran).toBe(false)
   })
 
-  it('its schema takes a prompt and one of three sizes, and options that leave those alone', () => {
+  it('its schema takes a prompt and a 1K, 2K or 4K size, and options that leave those alone', () => {
     const tool = (TOOL_DEFS as Array<{ name: string; schema: { safeParse: (value: unknown) => { success: boolean } } }>)
       .find((one) => one.name === 'generate_image')!
     expect(tool.schema.safeParse({ prompt: 'p', size: '1536x1024' }).success).toBe(true)
+    expect(tool.schema.safeParse({ prompt: 'p', size: '2560x1440' }).success).toBe(true)
+    expect(tool.schema.safeParse({ prompt: 'p', size: '2160x3840' }).success).toBe(true)
     expect(tool.schema.safeParse({ prompt: 'p', size: '512x512' }).success).toBe(false)
     expect(tool.schema.safeParse({ prompt: '' }).success).toBe(false)
     // The price is estimated for the size and format the tool sets, so options cannot change them.

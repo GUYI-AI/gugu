@@ -1,4 +1,5 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { isStickerImage } from './messageStickerPresentation'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 
 // #2581 Files sent at once are one message: each file keeps its own row (upload, failure, resend stay per file) and the
@@ -13,6 +14,19 @@ function sendKey(message: MessageItem): string | null {
 /** Every drawn send by the id of the row that stands for it, its rows in the order they were sent. */
 export type MessageAlbums = ReadonlyMap<string, readonly MessageItem[]>
 const NO_ALBUMS: MessageAlbums = new Map()
+
+/** Exact members in the painted row; a jump cannot settle against another album or a missing tile. */
+export const albumMemberPosition = (id: string, seq: number) => encodeURIComponent(id) + '@' + seq
+
+/** The history anchor names the called file; its painted row may be the first tile of a loaded send. */
+export function messageRowElement(surface: HTMLElement, id: string, seq?: number) {
+  const direct = Array.from(surface.querySelectorAll<HTMLElement>('[data-msg-id]')).find(row => row.dataset.msgId === id)
+  if (direct) return direct
+  const token = encodeURIComponent(id) + '@'
+  return Array.from(surface.querySelectorAll<HTMLElement>('[data-mention-album-members]'))
+    .find(node => node.dataset.mentionAlbumMembers?.split(' ').some(value => seq === undefined ? value.startsWith(token) : value === token + seq))
+    ?.closest<HTMLElement>('[data-msg-id]')
+}
 
 /** The words a file was sent with (the rows of a send carry them on the last one, where MessageAlbumBubble draws them). */
 export function sendCaption(rows: readonly MessageItem[]): string | undefined {
@@ -41,10 +55,12 @@ function inSendOrder(a: MessageItem, b: MessageItem): number {
  */
 export function collapseSendGroups<Row extends { type: string; message: MessageItem }>(rows: readonly Row[]): { rows: readonly Row[]; albums: MessageAlbums } {
   const byKey = new Map<string, MessageItem[]>()
+  const stickerSends = new Set<string>()
   let grouped = false
   for (const row of rows) {
     const key = row.type === 'message' ? sendKey(row.message) : null
     if (!key) continue
+    if (isStickerImage(row.message)) stickerSends.add(key)
     const members = byKey.get(key)
     if (members) { members.push(row.message); grouped = true } else byKey.set(key, [row.message])
   }
@@ -53,7 +69,8 @@ export function collapseSendGroups<Row extends { type: string; message: MessageI
   const drawn: Row[] = []
   for (const row of rows) {
     const key = row.type === 'message' ? sendKey(row.message) : null
-    const members = key ? byKey.get(key)! : null
+    // Forwarding still writes one send. Draw a marked image and its neighbours as separate rows, not album tiles.
+    const members = key && !stickerSends.has(key) ? byKey.get(key)! : null
     if (!members || (members.length < 2 && !sendStillArriving(members))) { drawn.push(row); continue }
     if (members[0] !== row.message) continue
     const ordered = [...members].sort(inSendOrder)

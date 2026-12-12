@@ -1,5 +1,3 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -175,22 +173,6 @@ describe('MarkdownRenderer · Streamdown 接线', () => {
     expect(html).not.toContain('javascript:');
   });
 
-  it('代码块不画行号 —— Streamdown 的 lineNumbers 默认是 true', () => {
-    const html = renderToStaticMarkup(
-      React.createElement(MarkdownRenderer, {
-        content: '```ts\nconst a = 1;\nconst b = 2;\n```',
-        density: 'comfortable',
-      })
-    );
-    expect(html).toContain('data-streamdown="code-block"');
-    // ⚠️ 判据是**变异验证逼出来的**。第一版查的是 `data-line-number` / `line-numbers`,
-    // 那两个字符串在开与关两种输出里都不存在 —— 把 lineNumbers 改回 true 照样绿。
-    // Streamdown 画行号用的是 CSS 计数器:<code class="[counter-reset:line]"> 配
-    // <span class="before:content-[counter(line)]">。这才是开关真正的形状。
-    expect(html).not.toContain('counter-reset:line');
-    expect(html).not.toContain('content-[counter(line)]');
-  });
-
   it('文件头的 frontmatter 渲成 yaml 代码块 —— ❌ 不是一个比正文标题还大的 h2', () => {
     const html = renderToStaticMarkup(
       React.createElement(MarkdownRenderer, {
@@ -210,7 +192,8 @@ describe('MarkdownRenderer · Streamdown 接线', () => {
       })
     );
 
-    expect(html).toContain('data-streamdown="code-block"');
+    expect(html).toContain('class="gg-md-code"');
+    expect(html).toContain('language-yaml');
     expect(html).toContain('session-start-never-blocks-on-cloud');
     // ⚠️ 判据取的是 bug 的真实形状,不是「有没有代码块」:不接 remark-frontmatter 时,
     // CommonMark 把首行 `---` 读成分隔线、把收尾的 `---` 读成 setext 下划线,于是整段
@@ -221,18 +204,26 @@ describe('MarkdownRenderer · Streamdown 接线', () => {
     expect(html).toContain('会话启动不许等云端');
   });
 
-  it('frontmatter 与同内容的 ```yaml 围栏块渲染结果逐字节一致', () => {
+  it('有嵌套的 frontmatter 与同内容的 ```yaml 围栏块渲染结果逐字节一致', () => {
     const render = (content: string) =>
       renderToStaticMarkup(
         React.createElement(MarkdownRenderer, { content, density: 'comfortable', frontmatter: true })
       );
 
-    // 这条比「有没有 code-block」硬:它把 frontmatter 钉在**产品已有的那种代码块**上,
-    // 将来 Streamdown 换皮、换高亮、换控件,两边一起变,判据不会过期;
-    // 而任何让 frontmatter 走上另一条渲染路径的改动都会当场红。
-    expect(render(['---', 'name: abc', 'pinned: true', '---'].join('\n'))).toBe(
-      render(['```yaml', 'name: abc', 'pinned: true', '```'].join('\n'))
+    // 这条比「有没有代码块」硬:它把 frontmatter 钉在**产品已有的那种代码块**上,换皮、换高亮、换控件,
+    // 两边一起变,判据不会过期;而任何让 frontmatter 走上另一条渲染路径的改动都会当场红。
+    expect(render(['---', 'name: abc', 'metadata:', '  pinned: true', '---'].join('\n'))).toBe(
+      render(['```yaml', 'name: abc', 'metadata:', '  pinned: true', '```'].join('\n'))
     );
+  });
+
+  it('全是 `key: value` 的 frontmatter 读成属性表(各面共用管线的 dl.gg-md-props),不是代码块', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(MarkdownRenderer, { content: ['---', 'name: abc', 'pinned: true', '---', '', '正文'].join('\n'), density: 'comfortable', frontmatter: true })
+    );
+    expect(html).toContain('<dl class="gg-md-props"><dt>name</dt><dd>abc</dd><dt>pinned</dt><dd>true</dd></dl>');
+    expect(html).not.toContain('gg-md-code');
+    expect(html).not.toContain('<h2');
   });
 
   it('没开 frontmatter 的调用方(PR 评论)里,开头的 `---` 仍按 CommonMark 读成分隔线', () => {
@@ -245,72 +236,8 @@ describe('MarkdownRenderer · Streamdown 接线', () => {
       })
     );
 
-    expect(html).toContain('data-streamdown="horizontal-rule"');
-    expect(html).toContain('data-streamdown="strong"');
-    expect(html).toContain('重点');
-    expect(html).not.toContain('data-streamdown="code-block"');
-  });
-});
-
-const SESSION_INDEX_CSS = path.resolve(__dirname, '../index.css');
-
-/**
- * 从 index.css 里那行 @source **解析**出 Streamdown 产物目录,而不是在测试里另写一份路径。
- * 这样「@source 写了但相对深度错了」也会被照出来 —— 那种情况下样式同样整套消失,
- * 而只查「字符串在不在」的判据会照样绿。
- */
-function streamdownDistFromSource(): string {
-  const css = readFileSync(SESSION_INDEX_CSS, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  const m = /@source\s+['"]([^'"]*streamdown\/dist)['"]/.exec(css);
-  if (!m) throw new Error('index.css 里没有指向 streamdown/dist 的 @source');
-  return path.resolve(path.dirname(SESSION_INDEX_CSS), m[1]);
-}
-
-/** index.css 剥掉注释 —— 说明性注释里写着 @source 和色标名,不剥就是拿自己的文档喂判据。 */
-function sessionThemeCss(): string {
-  return readFileSync(path.resolve(__dirname, '../index.css'), 'utf8').replace(
-    /\/\*[\s\S]*?\*\//g,
-    ''
-  );
-}
-
-describe('任务页 Tailwind 必须扫到 Streamdown', () => {
-
-  /**
-   * Streamdown 吐什么色标,会话页的 @theme 就得登记什么 —— Tailwind v4 对没登记的
-   * color key **静默丢掉整条 utility**,不报错(#2374)。
-   *
-   * 真栽过:`sidebar`(代码块容器与操作条,dist 里 9 处)当时没登记 ⇒ 代码块既没有底色
-   * 也没有边框色,四门全绿。所以这条不写死某个 key 的清单,而是**从库的产物里抠**:
-   * 将来升级 Streamdown 引入新色标,这里会先红,而不是在界面上悄悄透明。
-   */
-  it('Streamdown 用到的 shadcn 语义色,任务页 @theme 都登记了', () => {
-    // 读整个 dist,别钉某个带哈希的 chunk 名(升版就变)。
-    const dir = streamdownDistFromSource();
-    const dist = readdirSync(dir)
-      .filter((f) => f.endsWith('.js'))
-      .map((f) => readFileSync(path.join(dir, f), 'utf8'))
-      .join('\n');
-
-    const used = new Set<string>();
-    const re =
-      /\b(?:bg|text|border|ring|divide|from|to|fill|stroke)-([a-z]+(?:-[a-z]+)*)(?:\/\d+)?\b/g;
-    for (const m of dist.matchAll(re)) used.add(m[1]);
-
-    // shadcn 的语义色词表 —— 用它把 `text-base` / `border-l` 这类非颜色词滤掉。
-    // ❌ 不拿主 app 的 @theme 当参照:实测它自己就缺 `sidebar`(Streamdown 的代码块
-    //   容器与操作条那 9 处 `bg-sidebar` / `border-sidebar` 在主 app 里同样被静默丢掉),
-    //   拿一个自己有洞的表当判据,洞会原样复制过来。
-    const SHADCN = /^(background|foreground|muted|border|primary|secondary|accent|card|popover|destructive|input|ring|sidebar)(-foreground)?$/;
-    const needed = [...used].filter((k) => SHADCN.test(k));
-    const sessionTheme = sessionThemeCss();
-    const missing = needed.filter((k) => !sessionTheme.includes(`--color-${k}:`));
-
-    // 阳性对照:抠取正则失效时 needed 会空 —— 那样 missing 恒为空,这条就成了空话。
-    expect(needed.length).toBeGreaterThan(3);
-    expect(
-      missing,
-      `任务页 @theme 缺这些色标 → 对应 utility 会静默消失(#2374): ${missing.join(', ')}`
-    ).toEqual([]);
+    expect(html).toContain('<hr');
+    expect(html).toContain('<strong>重点</strong>');
+    expect(html).not.toContain('gg-md-code');
   });
 });

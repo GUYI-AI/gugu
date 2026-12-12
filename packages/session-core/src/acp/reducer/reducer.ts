@@ -150,7 +150,9 @@ function openTurn(
   initiator: TranscriptTurnInitiator,
   startedAt: number | undefined,
   trigger?: TranscriptTurnTrigger,
-  turnKey?: string
+  turnKey?: string,
+  /** The wall clock here when the turn opened, where `startedAt` is another clock's (when its prompt was sent). */
+  openedAt?: number
 ): TranscriptSlice {
   // @@@turn-identity - a turn the runtime opens is named once, by its reference, and keeps that name everywhere: the
   // host's receipt of the prompt that opened it carries it to the record's copy (`host-prompts.ts`), so the copy that
@@ -167,6 +169,7 @@ function openTurn(
     initiator,
     ...(trigger ? { trigger } : {}),
     ...(startedAt !== undefined ? { startedAt } : {}),
+    ...(openedAt !== undefined && openedAt !== startedAt ? { openedAt } : {}),
     items: [],
   };
   return { ...t, active: turn };
@@ -186,7 +189,7 @@ function closeActive(
   if (!t.active) return t;
   const committed: TranscriptTurn = {
     ...t.active,
-    items: finalizeItems(t.active.items, at),
+    items: finalizeItems(t.active.items, at, outcome?.kind === 'cancelled'),
     ...(outcome !== undefined ? { outcome } : {}),
     ...(endedAt !== undefined ? { endedAt } : {}),
   };
@@ -1126,6 +1129,8 @@ function reduceConfigurationEvent(s: ParserState, event: NormalizedEvent): Parse
     }
     case 'mode_selected': {
       if (!s.config.modeOptions) return { ...s, pendingModeId: event.modeId };
+      // The permission option is another one than the agent's modes (`withDeclaredCategories`): this mode is no tier of it.
+      if (s.config.modeOptions.configId && !s.config.modeOptions.available.some((mode) => mode.id === event.modeId)) return s;
       const config: SessionConfigState = {
         ...s.config,
         modeOptions: { ...s.config.modeOptions, selected: event.modeId },
@@ -1158,7 +1163,7 @@ function reduceConfigurationEvent(s: ParserState, event: NormalizedEvent): Parse
         name, description, source: 'provider-command',
         ...(input?.hint ? { inputHint: input.hint } : {}),
       }));
-      return { ...s, config: { ...s.config, availableCommands } };
+      return { ...s, config: { ...s.config, availableCommands, commandsAdvertised: true } };
     }
     default:
       return undefined;
@@ -1230,7 +1235,7 @@ function reduceTranscriptEvent(s: ParserState, event: NormalizedEvent, input: Ev
   if (event.kind === 'message' && event.role === 'user' && event.steering !== true) {
     if (input.opens || isNewUserMessage(t.active, event, segment)) {
       t = closeActive(t, input.at, undefined, openedAt);
-      t = openTurn(t, deps, 'user', s.replaying ? undefined : event.sentAt ?? openedAt, event.trigger, input.turnKey);
+      t = openTurn(t, deps, 'user', s.replaying ? undefined : event.sentAt ?? openedAt, event.trigger, input.turnKey, openedAt);
       segment = initialSegment();
     }
   }

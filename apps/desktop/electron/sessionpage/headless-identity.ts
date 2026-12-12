@@ -28,7 +28,10 @@ import { createLocalDeviceIdResolver, detectDeviceCapabilities, type DeviceCapab
 import { makeIdentityClient } from '../supabase'
 import { setEmdashIdentityProvisioner, setEmdashMcpInjector } from '../session/main/core/acp/emdash-mcp-injector'
 import { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
-import { setCustomModelEffortResolver, setPlatformModelCatalogResolver, setPlatformModelGate } from '../session/main/core/agents/platform-model-catalog-hook'
+import {
+  setAccountToolModelsResolver, setCustomModelEffortResolver, setPlatformModelCatalogResolver, setPlatformModelGate,
+} from '../session/main/core/agents/platform-model-catalog-hook'
+import { listAccountToolModels } from './account-tools-ticket'
 import { listCustomModelEffortFacts } from '../model-access'
 import {
   setEmdashPlatformCheckpoint,
@@ -128,7 +131,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
 
   // 会话启动即开账号。两处都只落身份、不改启动参数:ACP 不注入 MCP(返回空表),PTY 不接管命令(返回 null)。
   // 供给失败按 fail-loud 抛出 —— 一条没有身份的会话在网页版就是一条坏会话(owner 定的产品预期:每个会话都是一个 agent)。
-  setEmdashIdentityProvisioner(request => identity.provisionSessionStart({ ...request, surface: 'acp' }))
+  setEmdashIdentityProvisioner(request => identity.provisionSessionStart({ surface: 'acp', ...request }))
   setEmdashMcpInjector(async () => ({ mcpServers: [] }))
   setEmdashPtySessionpageHook(async (info) => {
     await identity.provisionSessionStart({
@@ -162,6 +165,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
   // 通道调的同一份实现 —— 只接下拉不接这一口,会让「用户看得到、agent 查不到」在网页版变成常态。
   setPlatformModelCatalogResolver((query) => platform.listModels(query))
   setCustomModelEffortResolver((ids) => listCustomModelEffortFacts(headlessAuthProvider, ids))
+  setAccountToolModelsResolver((modalities) => listAccountToolModels(headlessAuthProvider, modalities))
   setPlatformModelGate((query) => sessionpagePlatformGate({ ...query, authProvider: headlessAuthProvider }))
 
   const broadcast = <T>(definition: EventDefinition<T>, data: T): void => {
@@ -224,6 +228,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       setEmdashPlatformCheckpoint(null)
       setPlatformModelCatalogResolver(null)
       setCustomModelEffortResolver(null)
+      setAccountToolModelsResolver(null)
       setPlatformModelGate(null)
     },
   }

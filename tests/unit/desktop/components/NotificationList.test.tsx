@@ -36,7 +36,7 @@ vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({ se
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { start: () => {} } }))
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({}) } })
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => ({ navigate: vi.fn() }), useWorkspaceSlots: () => ({ currentView: 'home' }), isCurrentView: (current: string, view: string) => current === view }))
-vi.mock('@renderer/lib/layout/layout-provider', () => ({ useWorkspaceLayoutContext: () => ({ isLeftOpen: true, toggleLeft: vi.fn() }), useLeftRailLayout: () => false, useSidebarProgressFollow: () => ({ current: null }), sidebarRailTextOpacity: () => 1 }))
+vi.mock('@renderer/lib/layout/layout-provider', async (importOriginal) => ({ ...await importOriginal<object>(), useWorkspaceLayoutContext: () => ({ isLeftOpen: true, toggleLeft: vi.fn() }), useLeftRailLayout: () => false, useSidebarProgressFollow: () => ({ current: null }), sidebarRailTextOpacity: () => 1 }))
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }))
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { projects: { projects: new Map(), ensureMounted: vi.fn() }, navigation: { currentViewId: 'home', viewParamsStore: {} } },
@@ -167,7 +167,7 @@ it.each([false, true])('opening the bell reads nothing; a read failure stays lis
   await mount(mobile); await open()
   await see('error-a'); await see('approval')
   expect(markSeen, 'looking at the list is not reading the task').not.toHaveBeenCalled()
-  expect(rows().map(line => line.querySelector('.gg-list-row-subtitle')?.textContent), 'the second line says why, not the name again').toEqual(['出错了', '等你批准'])
+  expect(rows().map(line => line.querySelector('.gg-list-row-subtitle')?.textContent), 'the second line says why, not the name again').toEqual(['出错了', '待批准'])
   // A wait needs you even when its task was already seen on the host: it is unread and counted until it is over.
   expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('2')
   expect(rows().map(line => line.dataset.emphasis)).toEqual(['true', 'true'])
@@ -291,7 +291,7 @@ it.each([false, true])('an answered App install stays below the waits, muted, un
   await mount(mobile); await open()
   expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
   expect(rows().map(row => row.dataset.sessionLine)).toEqual(['approval', 'installer', 'decliner'])
-  expect(rows().map(row => row.querySelector('.gg-list-row-subtitle')?.textContent)).toEqual(['等你批准', '已在手机端同意', '已在桌面端拒绝'])
+  expect(rows().map(row => row.querySelector('.gg-list-row-subtitle')?.textContent)).toEqual(['待批准', '已在手机端同意', '已在桌面端拒绝'])
   expect(rows().slice(1).every(row => !!row.querySelector('.gg-list-row-title .text-\\[var\\(--muted-fg\\)\\]') && !row.querySelector('.gg-list-row-trailing [data-shape="count"]'))).toBe(true)
 })
 
@@ -299,7 +299,7 @@ it('a wait whose answer is known only after its task moved on ends with the answ
   const waiting = sessionRow('approval')
   state.sessions = [waiting]
   await mount(); await open()
-  expect(row('approval')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('等你批准')
+  expect(row('approval')!.querySelector('.gg-list-row-subtitle')?.textContent).toBe('待批准')
   // The task runs on; its answer is not in the summary yet.
   const running = { ...waiting, agentStatus: 'working', status: { status: 'working', detail: 'running' }, unseen: false }
   state.sessions = [running]

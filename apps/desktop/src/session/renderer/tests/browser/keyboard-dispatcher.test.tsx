@@ -1,16 +1,26 @@
 import { act } from 'react';
+import { parseHotkey } from '@tanstack/hotkeys';
 import { isMacHost } from '@shared/host-os';
+import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
+import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { userEvent } from '@vitest/browser/context';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dispatchKey, KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import type { CommandProvider } from '@renderer/lib/commands/types';
+import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
+import { setAuxLayer } from '@renderer/app/aux-layers';
 import { setEmbedVisible } from '@renderer/lib/portal-container';
 import { useTabShortcuts } from '@renderer/features/tabs/hooks/useTabShortcuts';
+import { createTabProvider, createTabRegistry } from '@renderer/features/tabs/core/tab-provider-registry';
+import { PaneStore } from '@renderer/features/tabs/pane-store';
 import { dismissOpenModal } from '@renderer/lib/modal/modal-open';
+import { bridgeHotkeys } from '@renderer/lib/aux-document';
+import { getEffectiveHotkey } from '@shared/effective-hotkey';
+import type { CommandId } from '@shared/commands';
 
-const saved = vi.hoisted(() => ({ keyboard: {} as Record<string, string | null> }));
+const saved = vi.hoisted(() => ({ keyboard: {} as import('@shared/effective-hotkey').ShortcutOverrides }));
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings(saved.keyboard) } });
 
 // The task page runs inside an open shadow root in the gugu shell; these cases put the focused element there too.
@@ -43,24 +53,29 @@ const modKey = isMacHost() ? 'Meta' : 'Control';
 const pressMod = (key: string) => userEvent.keyboard(`{${modKey}>}${key}{/${modKey}}`);
 const focus = (id: string) => (shadow.getElementById(id) as HTMLElement).focus();
 
+function sendShortcut(target: Document, binding: NonNullable<ReturnType<typeof getEffectiveHotkey>>): KeyboardEvent {
+  const { key, alt, ctrl, meta, shift } = parseHotkey(binding, isMacHost() ? 'mac' : 'windows');
+  const event = new KeyboardEvent('keydown', {
+    key: key.length === 1 ? (shift ? key.toUpperCase() : key.toLowerCase()) : key,
+    view: target.defaultView, bubbles: true, cancelable: true,
+    altKey: alt, ctrlKey: ctrl, metaKey: meta, shiftKey: shift,
+  });
+  target.body.dispatchEvent(event);
+  return event;
+}
+
 describe('typing in the task page keeps its keys (shadow root)', () => {
   it('a bare / Alt chord does not fire while typing in a field inside the shadow root, and does on a non-field', async () => {
+    saved.keyboard = { 'session.sideSession': 'Alt+Y' };
+    await act(async () => root.render(<KeyboardDispatcher key="alt" />));
     const prev = vi.fn();
-    provide({ scopeId: 'session', getCommands: () => [{ id: 'session.timelinePrev', execute: prev }] });
+    provide({ scopeId: 'session', getCommands: () => [{ id: 'session.sideSession', execute: prev }] });
     focus('editor');
-    await userEvent.keyboard('{Alt>}[[{/Alt}');
+    await userEvent.keyboard('{Alt>}y{/Alt}');
     expect(prev).not.toHaveBeenCalled();
     focus('pane');
-    await userEvent.keyboard('{Alt>}[[{/Alt}');
+    await userEvent.keyboard('{Alt>}y{/Alt}');
     expect(prev).toHaveBeenCalledOnce();
-  });
-
-  it('Ctrl+Z in the composer is undo, not zen mode', async () => {
-    const zen = vi.fn();
-    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.zenMode', execute: zen }] });
-    focus('editor');
-    await userEvent.keyboard('{Control>}z{/Control}');
-    expect(zen).not.toHaveBeenCalled();
   });
 });
 
@@ -68,28 +83,28 @@ describe('a command with nothing to do lets the key through', () => {
   it.each([
     ['disabled', { enabled: false, execute: vi.fn() }],
     ['declined', { execute: () => false as const }],
-  ])('%s: the layer underneath still receives Mod+[', async (_, command) => {
-    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.navigateBack', ...command }] });
+  ])('%s: the layer underneath still receives Mod+K', async (_, command) => {
+    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.quickSwitcher', ...command }] });
     const below = vi.fn((event: KeyboardEvent) => event.defaultPrevented);
-    const onKey = (event: KeyboardEvent) => { if (event.key === '[') below(event); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'k') below(event); };
     window.addEventListener('keydown', onKey);
     focus('pane');
-    await pressMod('[[');
+    await pressMod('k');
     window.removeEventListener('keydown', onKey);
     expect(below).toHaveBeenCalledOnce();
     expect(below.mock.results[0]!.value).toBe(false);
   });
 
   it('a command that acts takes the key', async () => {
-    const back = vi.fn();
-    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.navigateBack', execute: back }] });
+    const open = vi.fn();
+    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.quickSwitcher', execute: open }] });
     const below = vi.fn();
-    const onKey = (event: KeyboardEvent) => { if (event.key === '[') below(); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'k') below(); };
     window.addEventListener('keydown', onKey);
     focus('pane');
-    await pressMod('[[');
+    await pressMod('k');
     window.removeEventListener('keydown', onKey);
-    expect(back).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledOnce();
     expect(below).not.toHaveBeenCalled();
   });
 });
@@ -151,21 +166,28 @@ describe('the registry', () => {
     expect(openMarket).toHaveBeenCalledTimes(isMacHost() ? 2 : 1);
   });
 
-  it('dispatches navigation arrows and character help from the hidden navigation holder', async () => {
-    const holder = shadow.appendChild(document.createElement('div'));
-    holder.dataset.region = 'session-nav-focus';
-    holder.tabIndex = -1;
-    holder.setAttribute('aria-hidden', 'true');
-    const next = vi.fn();
-    const help = vi.fn();
-    provide({ scopeId: 'session', getCommands: () => [
-      { id: 'session.next', execute: next }, { id: 'app.showKeyboardShortcuts', execute: help },
+  it('a terminal gives up F6 and Shift+Escape on every platform, and keeps Ctrl+[ and Ctrl+]', async () => {
+    saved.keyboard = { vimNavigation: true };
+    await act(async () => root.render(<KeyboardDispatcher key="vim" />));
+    const next = vi.fn(), previous = vi.fn(), composer = vi.fn();
+    provide({ scopeId: 'app', getCommands: () => [
+      { id: 'app.focusNextPane', execute: next }, { id: 'app.focusPreviousPane', execute: previous }, { id: 'session.focusComposer', execute: composer },
     ] });
-    holder.focus();
-    await userEvent.keyboard('{ArrowDown}');
-    expect(shadow.activeElement).toBe(holder);
-    await pressMod('{ArrowDown}');
-    expect(next).toHaveBeenCalledOnce();
+    const terminal = shadow.getElementById('editor')!;
+    terminal.addEventListener('keydown', event => { dispatchKey(event, 'terminal'); event.stopPropagation(); });
+    focus('editor');
+    await userEvent.keyboard('{Control>}]{/Control}{Control>}[[{/Control}');
+    expect([next.mock.calls.length, previous.mock.calls.length]).toEqual([0, 0]);
+    await userEvent.keyboard('{F6}{Shift>}{F6}{/Shift}{Shift>}{Escape}{/Shift}');
+    expect([next.mock.calls.length, previous.mock.calls.length, composer.mock.calls.length]).toEqual([1, 1, 1]);
+  });
+
+  it('a question mark on a sidebar row opens the shortcuts', async () => {
+    const help = vi.fn();
+    provide({ scopeId: 'session', getCommands: () => [{ id: 'app.showKeyboardShortcuts', execute: help }] });
+    const row = shadow.appendChild(document.createElement('section')).appendChild(document.createElement('button'));
+    row.parentElement!.dataset.innerSidebarSection = 'agents';
+    row.focus();
     await userEvent.keyboard('?');
     expect(help).toHaveBeenCalledOnce();
   });
@@ -190,7 +212,7 @@ describe('the registry', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it('Ctrl+Tab is an alias of next tab', async () => {
+  it('Ctrl+Tab is the next tab', async () => {
     const next = vi.fn();
     provide({ scopeId: 'session-sub', getCommands: () => [{ id: 'session.tabNext', execute: next }] });
     focus('editor');
@@ -201,7 +223,7 @@ describe('the registry', () => {
 
 describe('⌘W over a modal', () => {
   function Pane({ close }: { close: () => void }) {
-    useTabShortcuts({ setNextTabActive: vi.fn(), setPreviousTabActive: vi.fn(), setTabActiveIndex: vi.fn(), closeActiveTab: close });
+    useTabShortcuts({ setNextTabActive: vi.fn(), setPreviousTabActive: vi.fn(), closeActiveTab: close });
     return null;
   }
 
@@ -235,31 +257,153 @@ describe('⌘W over a modal', () => {
   });
 });
 
-describe('the mark-all-read shortcut belongs to the workspace', () => {
-  it('leaves fields and overlays alone and takes the key again on the conversation pane', async () => {
-    const mark = vi.fn();
-    provide({ scopeId: 'app', getCommands: () => [{ id: 'chat.markAllRead', execute: mark }] });
-    const press = () => userEvent.keyboard('{Shift>}{Escape}{/Shift}');
-    focus('editor');
-    await press();
-    expect(mark).not.toHaveBeenCalled();
-    for (const attribute of ['role', 'cmdk-root']) {
-      const overlay = document.createElement('div');
-      overlay.setAttribute(attribute, attribute === 'role' ? 'dialog' : '');
-      const button = overlay.appendChild(document.createElement('button'));
-      shadow.append(overlay);
-      button.focus();
-      await press();
-      expect(mark).not.toHaveBeenCalled();
-      overlay.remove();
+describe('the shared Close shortcut across windows', () => {
+  it('closes the focused pop-out while the main window still gives its tab priority', async () => {
+    const closeTab = vi.fn();
+    const closeWindow = vi.fn();
+    provide({ scopeId: 'session-sub', getCommands: () => [{ id: 'session.tabClose', execute: closeTab }] });
+    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.closeWindow', execute: closeWindow }] });
+
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const popOut = frame.contentWindow!;
+    const disconnect = bridgeHotkeys(popOut.document);
+    try {
+      popOut.document.body.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'w', bubbles: true, cancelable: true,
+        metaKey: modKey === 'Meta', ctrlKey: modKey === 'Control',
+      }));
+      expect(closeWindow).toHaveBeenCalledOnce();
+      expect(closeTab).not.toHaveBeenCalled();
+
+      focus('pane');
+      await pressMod('w');
+      expect(closeTab).toHaveBeenCalledOnce();
+      expect(closeWindow).toHaveBeenCalledOnce();
+    } finally {
+      disconnect();
+      frame.remove();
     }
-    const sheet = document.body.appendChild(document.createElement('div'));
-    sheet.setAttribute('aria-modal', 'true');
-    focus('pane');
-    await press();
-    expect(mark).not.toHaveBeenCalled();
-    sheet.remove();
-    await press();
-    expect(mark).toHaveBeenCalledOnce();
   });
+
+  it('lets a pop-out close over a fixed conversation after its own closable tab is gone', async () => {
+    const provider = (kind: string, onBeforeClose?: () => boolean) => createTabProvider({
+      kind,
+      resourceKey: () => kind,
+      initialize: () => ({ dispose() {} }),
+      dispose() {},
+      onBeforeClose,
+      TabBarItem: () => null,
+      TabBarItemDragPreview: () => null,
+      TabContent: () => null,
+    });
+    const pane = new PaneStore(createTabRegistry([provider('chat', () => false), provider('tool')]), { viewId: 'pop-out' });
+    pane.open('chat', {});
+    pane.open('tool', {}, { intent: 'newTab' });
+    function PopOutPane() {
+      useTabShortcuts(pane);
+      return null;
+    }
+    const closeWindow = vi.fn();
+    provide({ scopeId: 'app', getCommands: () => [{ id: 'app.closeWindow', execute: closeWindow }] });
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const popOut = frame.contentDocument!;
+    const stopLayer = setAuxLayer(popOut, popOut.body, popOut.body);
+    const disconnect = bridgeHotkeys(popOut);
+    try {
+      await act(async () => root.render(<>
+        <KeyboardDispatcher />
+        {createPortal(<UiPortalContainerProvider value={popOut.body}><PopOutPane /></UiPortalContainerProvider>, popOut.body)}
+      </>));
+      const binding = getEffectiveHotkey('session.tabClose', {})!;
+      sendShortcut(popOut, binding);
+      expect(pane.activeEntry?.kind).toBe('chat');
+      expect(closeWindow).not.toHaveBeenCalled();
+      sendShortcut(popOut, binding);
+      expect(closeWindow).toHaveBeenCalledOnce();
+      expect(pane.activeEntry?.kind).toBe('chat');
+      expect(pane.closeActiveTab()).toBe(true);
+    } finally {
+      await act(async () => root.render(<KeyboardDispatcher />));
+      pane.dispose();
+      disconnect();
+      stopLayer();
+      frame.remove();
+    }
+  });
+});
+
+it('keeps the main focused pane shortcuts out of a pop-out', async () => {
+  const pane = {
+    setNextTabActive: vi.fn(), setPreviousTabActive: vi.fn(), closeActiveTab: vi.fn(),
+    reopenClosedTab: vi.fn(),
+  };
+  function MainPane() {
+    useTabShortcuts(pane, { focused: true });
+    return null;
+  }
+  await act(async () => root.render(<><KeyboardDispatcher /><MainPane /></>));
+  // The other session-sub handlers registered by the full-width chat workspace and its focused tool pane.
+  const workspaceCommands = [
+    'session.fullscreenTab', 'session.splitPane', 'app.navigateBack', 'app.navigateForward',
+    'session.openAddMenu', 'session.openBrowser', 'session.sidebarFiles',
+  ] as const;
+  provide({ scopeId: 'session-sub', getCommands: () => workspaceCommands.map(id => ({ id, execute: vi.fn() })) });
+  const frame = document.body.appendChild(document.createElement('iframe'));
+  const popup = frame.contentDocument!;
+  const disconnect = bridgeHotkeys(popup);
+  try {
+    const bindings = commandRegistry.activeCommands.flatMap(({ id }) => id.startsWith('extension:') ? [] : [id as CommandId]);
+    expect(bindings).toHaveLength(11);
+    const intercepted = () => bindings.filter(id => {
+      const binding = getEffectiveHotkey(id, saved.keyboard);
+      return binding !== null && sendShortcut(popup, binding).defaultPrevented;
+    });
+    const defaults = intercepted();
+    saved.keyboard = { 'session.sidebarFiles': 'Mod+2', 'session.openBrowser': 'Mod+Shift+B' };
+    await act(async () => root.render(<><KeyboardDispatcher key="own" /><MainPane /></>));
+    expect({ defaults, withOwnBindings: intercepted() }).toEqual({ defaults: [], withOwnBindings: [] });
+  } finally {
+    disconnect();
+    frame.remove();
+  }
+});
+
+it('dispatches a tab shortcut to the pane mounted in the pop-out', async () => {
+  const mainNext = vi.fn();
+  const popOutNext = vi.fn();
+  function Tabs({ next }: { next: () => void }) {
+    useCommandProvider({
+      scopeId: 'session-sub',
+      isActive: element => element?.hasAttribute('data-test-tabs') === true,
+      getCommands: () => [{ id: 'session.tabNext', execute: next }],
+    });
+    return <button data-test-tabs="">Tabs</button>;
+  }
+  const frame = document.body.appendChild(document.createElement('iframe'));
+  const popOut = frame.contentDocument!;
+  const stopLayer = setAuxLayer(popOut, popOut.body, popOut.body);
+  const disconnect = bridgeHotkeys(popOut);
+  try {
+    await act(async () => root.render(<>
+      <KeyboardDispatcher />
+      <Tabs next={mainNext} />
+      {createPortal(<UiPortalContainerProvider value={popOut.body}>
+        <Tabs next={popOutNext} />
+      </UiPortalContainerProvider>, popOut.body)}
+    </>));
+    const binding = getEffectiveHotkey('session.tabNext', {})!;
+    container.querySelector('button')!.focus();
+    expect(sendShortcut(document, binding).defaultPrevented).toBe(true);
+    expect(mainNext).toHaveBeenCalledOnce();
+    await act(async () => setEmbedVisible(false));
+    popOut.querySelector('button')!.focus();
+    expect(sendShortcut(popOut, binding).defaultPrevented).toBe(true);
+    expect(popOutNext).toHaveBeenCalledOnce();
+    expect(mainNext).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.render(<KeyboardDispatcher />));
+    disconnect();
+    stopLayer();
+    frame.remove();
+  }
 });

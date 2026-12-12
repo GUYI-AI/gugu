@@ -7,7 +7,8 @@ import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { TabViewContext } from '../tabs/core/tab-provider';
 import { recentToolPanel, useRecentTools, type RecentTool } from './workspace-recent-tools';
-import { useShortcutTitle, type WorkspacePanelAction } from '../sessions/pane-empty-state';
+import { useShortcutTitle } from '@renderer/lib/ui/shortcut';
+import type { WorkspacePanelAction } from '../sessions/pane-empty-state';
 import { openAppsLocation } from '@renderer/features/apps/apps-location';
 
 type WorkspaceRecentItem = {
@@ -62,7 +63,7 @@ export function StartTile({ icon, label, title, disabled, onClick, corner }: {
   corner?: ReactNode;
 }) {
   return <div className="group/tile relative min-w-0 rounded-md hover:bg-row-hover kbd-focus-within:bg-row-hover">
-    <Button variant="ghost" className="h-22 w-full flex-col gap-2 px-2 text-foreground hover:bg-transparent"
+    <Button variant="ghost" data-region-row="" className="h-22 w-full flex-col gap-2 px-2 text-foreground hover:bg-transparent"
       title={title} disabled={disabled} onClick={onClick}>
       {/* Action icons arrive sized for a row (size-3.5); the tile draws every one at the Recent size. An svg with no
           size class is the Button's (size-4, the more specific rule): an icon drawn here says its size. */}

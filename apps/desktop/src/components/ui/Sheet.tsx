@@ -7,7 +7,7 @@ import { useMobileShell } from '../../hooks/useMobileShell'
 import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 import { Dialog } from './Dialog'
 import { sheetBackdropMotion, sheetContentMotion } from './sheetMotion'
-import { useBackLayer } from './sheetStack'
+import { SheetPopup, useBackLayer } from './sheetStack'
 import { useSheetKeyboardFollow } from './sheetKeyboardFollow'
 
 // 几何归 `.gg-window-layer`(tokens.css @@@window-layer):铺在 Windows 标题栏行下面,不盖住窗口外框。
@@ -104,6 +104,8 @@ interface SheetProps {
   titleId?: string
   /** Dismiss when the backdrop is clicked. Default true. */
   closeOnBackdrop?: boolean
+  /** Keep the scrim and outside dismissal, but let the underlying surface handle the same tap. */
+  backgroundInteractive?: boolean
   /** Add the standard scrim when this sheet opens inside another dialog. */
   dimNested?: boolean
   /**
@@ -114,6 +116,12 @@ interface SheetProps {
   zIndex?: number | string
 }
 
+function sheetInteraction(backgroundInteractive: boolean) {
+  return backgroundInteractive
+    ? { modal: false, ariaModal: undefined, backdropPointerEvents: 'none' } as const
+    : { modal: true, ariaModal: true, backdropPointerEvents: undefined } as const
+}
+
 export function Sheet({
   open = true, onClosed, onClose, onEscape, children,
   desktopWidth = 'min(420px, 100%)',
@@ -121,7 +129,7 @@ export function Sheet({
   desktopHeight,
   mobileHeight = '85dvh', fullScreenMobile = false, mobileFitContent = false,
   testId, ariaLabel, finalFocus, focusFrame = false, titleId,
-  closeOnBackdrop = true, dimNested = false, zIndex: zIndexProp,
+  closeOnBackdrop = true, backgroundInteractive = false, dimNested = false, zIndex: zIndexProp,
 }: SheetProps) {
   const { t } = useTranslation()
   const mobile = useMobileShell()
@@ -158,7 +166,9 @@ export function Sheet({
       height: viewport.viewportHeight,
     } : {}),
   }
-  const backdropStyle = { zIndex, ...(dimNested && { background: 'var(--bg-overlay-modal)' }) }
+  const interaction = sheetInteraction(backgroundInteractive)
+  const backdropStyle: CSSProperties = { zIndex, ...(dimNested && { background: 'var(--bg-overlay-modal)' }),
+    pointerEvents: interaction.backdropPointerEvents }
   const desktopStyle: CSSProperties = {
     width: desktopWidth, maxWidth: '100%',
     background: 'var(--card)',
@@ -176,6 +186,7 @@ export function Sheet({
   return (
     <Dialog.Root
       open={open}
+      modal={interaction.modal}
       onOpenChangeComplete={(next) => { if (!next) onClosed?.() }}
       disablePointerDismissal={!closeOnBackdrop}
       onOpenChange={(open, details) => {
@@ -191,8 +202,10 @@ export function Sheet({
       {open ? <Dialog.Portal>
         <Dialog.Backdrop
           forceRender
-          className={cn('gg-sheet-backdrop window-no-drag-region', sheetBackdropMotion)}
+          // A full-screen phone page has no surrounding surface to dim. Keep the input shield, not a scrim that flashes through its exit.
+          className={cn('gg-sheet-backdrop window-no-drag-region', sheetBackdropMotion, 'data-[sheet-mobile=true]:data-[sheet-fullscreen=true]:bg-transparent')}
           data-sheet-mobile={mobile ? 'true' : 'false'}
+          data-sheet-fullscreen={String(fullScreenMobile)}
           style={backdropStyle}
         />
         <Dialog.Viewport
@@ -203,7 +216,7 @@ export function Sheet({
           <Dialog.Popup
             ref={setPopup}
             className={cn('gg-sheet-content', sheetContentMotion)}
-            aria-modal="true"
+            aria-modal={interaction.ariaModal}
             initialFocus={focusFrame ? { current: popup } : undefined}
             finalFocus={finalFocus}
             {...(titleId ? { 'aria-labelledby': titleId } : {})}
@@ -213,7 +226,7 @@ export function Sheet({
             style={mobile ? sheetMobileStyle() : desktopStyle}
           >
             {!titleId && <Dialog.Title className={visuallyHidden}>{ariaLabel ?? t('dialog.label')}</Dialog.Title>}
-            <UiPortalContainerProvider zIndex={zIndex}>{children}</UiPortalContainerProvider>
+            <UiPortalContainerProvider zIndex={zIndex}><SheetPopup.Provider value={popup}>{children}</SheetPopup.Provider></UiPortalContainerProvider>
             <Dialog.Close
               className={visuallyHidden}
               aria-label={t('dialog.close')}

@@ -1,8 +1,8 @@
-import type { AgentFailureReason } from './agentQuotaReason'
+import { agentFailureIsQuota, type AgentFailureReason } from './agentQuotaReason'
 import { turnFailureReason } from './ui/systemNotice'
 
-/** The six approved model-service failures, rendered as the Agent's own reply. */
-export const REPLY_FAILURE_REASONS = ['weeklyQuota', 'monthlyQuota', 'quota', 'rateLimited', 'modelUnavailable', 'authentication', 'network', 'timeout'] as const
+/** The approved model-service failures, rendered as the Agent's own reply. */
+export const REPLY_FAILURE_REASONS = ['fiveHourQuota', 'weeklyQuota', 'monthlyQuota', 'creditsQuota', 'quota', 'rateLimited', 'modelUnavailable', 'authentication', 'network', 'timeout'] as const
 
 export function isReplyFailure(reason: AgentFailureReason | null): boolean {
   return REPLY_FAILURE_REASONS.some(candidate => candidate === reason)
@@ -13,10 +13,11 @@ export function replyFailureReason(message: Parameters<typeof turnFailureReason>
   return isReplyFailure(reason) ? reason : null
 }
 
+/** `cause` keys the reply's sentence; `quota` = it names a limit (and its reset time, when the provider gave one). */
 export function replyFailureCopy(reason: AgentFailureReason) {
-  const cause = reason === 'weeklyQuota' || reason === 'monthlyQuota' ? 'quota' : reason
-  const session = cause === 'quota' || cause === 'modelUnavailable' || cause === 'authentication'
-  return { cause, session }
+  const quota = agentFailureIsQuota(reason)
+  const session = quota || reason === 'modelUnavailable' || reason === 'authentication'
+  return { cause: reason, quota, session }
 }
 
 // Keep the existing notice marker and its database matching intact. The readable body carries only the UTC instant.

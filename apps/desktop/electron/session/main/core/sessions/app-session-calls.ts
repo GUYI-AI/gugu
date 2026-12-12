@@ -16,6 +16,11 @@ function createAppCallRegistry() {
         },
       };
     },
+    /** The calls registered now, aborted later by the returned function; calls registered after it are not in it. */
+    snapshot(id: string, reason: () => Error) {
+      const calls = [...active.get(id) ?? []];
+      return () => { for (const call of calls) call.abort(reason()); };
+    },
     abort(id: string, reason: () => Error) {
       const calls = active.get(id);
       active.delete(id);
@@ -30,6 +35,11 @@ const sessionCalls = createAppCallRegistry();
 /** Stopping a task does not revoke the App, terminate its shared process, or cancel a person's UI. */
 export function cancelAppSessionCalls(sessionId: string): void {
   sessionCalls.abort(sessionId, () => new DOMException('The calling task was stopped', 'AbortError'));
+}
+
+/** The session's calls now, stopped by the returned function once their turn is known to be the one stopped. */
+export function snapshotAppSessionCalls(sessionId: string): () => void {
+  return sessionCalls.snapshot(sessionId, () => new DOMException('The calling task was stopped', 'AbortError'));
 }
 
 /** App revocation and a task's current calls are independent authorization scopes. */

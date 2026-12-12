@@ -19,8 +19,13 @@ function textLayout(item: ChatMessage, ctx: MeasureCtx) {
   return { theme, layout };
 }
 
+export function conversationTextBodyHeight(item: ChatMessage, ctx: MeasureCtx, canExpand = narrationCanExpand(item.text, ctx)): number {
+  return canExpand && ctx.isCollapsed(conversationTextKey(item.id)) ? textLayout(item, ctx).layout.height + 6 : 0;
+}
+
 export function conversationNarrationHeight(item: ChatMessage, ctx: MeasureCtx, canExpand = narrationCanExpand(item.text, ctx)): number {
-  return CONVERSATION_NARRATION_H + (canExpand && ctx.isCollapsed(conversationTextKey(item.id)) ? textLayout(item, ctx).layout.height + 6 : 0);
+  const bodyHeight = conversationTextBodyHeight(item, ctx, canExpand);
+  return bodyHeight ? bodyHeight + 6 : CONVERSATION_NARRATION_H;
 }
 
 export function ConversationTextBody(props: { data: ChatMessage; ctx: RenderCtx; canExpand?: boolean }) {
@@ -46,10 +51,16 @@ export function ConversationNarration(props: { data: ChatMessage; ctx: RenderCtx
     data-agent-conversation-message={!canExpand() || expanded() ? props.data.id : undefined}
     data-conversation-terminal-reason={props.data.conversationTerminalReason || undefined}
     style={{ height: `${height()}px` }}>
-    <button type="button" class={styles.trigger} data-collapse-id={canExpand() ? conversationTextKey(props.data.id) : undefined}
-      data-collapse-anchor={props.data.id} aria-expanded={canExpand() ? expanded() : undefined} disabled={!canExpand()} title={props.data.text}>
-      {conversationNarrationText(props.data.text)}
+    <button type="button" class={styles.trigger} classList={{ [styles.expandedTrigger]: canExpand() && expanded() }} data-collapse-id={canExpand() ? conversationTextKey(props.data.id) : undefined}
+      data-collapse-anchor={props.data.id} aria-expanded={canExpand() ? expanded() : undefined} disabled={!canExpand()} title={expanded() ? undefined : props.data.text}
+      on:click={event => {
+        // A pointer release after selecting the full text is not a request to fold it. Keyboard activation still is.
+        const selection = window.getSelection();
+        if (expanded() && event.detail && selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) event.stopPropagation();
+      }}>
+      <Show when={canExpand() && expanded()} fallback={conversationNarrationText(props.data.text)}>
+        <ConversationTextBody {...props} canExpand />
+      </Show>
     </button>
-    <ConversationTextBody {...props} canExpand={canExpand()} />
   </div>;
 }

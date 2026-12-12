@@ -35,11 +35,17 @@ function visibleGlyphs(editor: HTMLElement, input: DOMRect) {
   return boxes
 }
 
+const controls = [
+  { key: 'editor-toggle', selector: '[data-phone-editor-toggle]', clearance: 12 },
+  { key: 'microphone', selector: '[data-voice-microphone] svg', clearance: 0 },
+  { key: 'expressions', selector: '[data-phone-expressions]', clearance: 12 },
+  { key: 'send', selector: '[data-phone-send]', clearance: 12 },
+]
 for (const width of [360, 390]) for (const theme of ['dark', 'light'] as const) {
   it.each([
     ['CJK', '测量文字与按钮之间的实际距离。'.repeat(12)],
     ['Latin', 'i'.repeat(400)],
-  ])(`${width}px ${theme}: rendered %s glyphs stay at least 12px clear of right-hand controls`, async (sample, text) => {
+  ])(`${width}px ${theme}: rendered %s glyphs stay clear of the new right-hand controls`, async (sample, text) => {
     await page.viewport(width, 844)
     writeThemePreference(theme); document.documentElement.setAttribute('data-phone-shell', '')
     harness = createReactHarness()
@@ -57,8 +63,8 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light'] as const) 
       textMatches: editor.textContent === text,
       viewport: { width: window.innerWidth, height: window.innerHeight },
       phoneCapsule: composer.hasAttribute('data-phone-capsule'),
-      controls: ['editor-toggle', 'attachment', 'send'].map(key => {
-        const button = composer.querySelector<HTMLElement>(`[data-phone-${key}]`)
+      controls: controls.map(({ key, selector }) => {
+        const button = composer.querySelector<HTMLElement>(selector)
         const box = button?.getBoundingClientRect()
         return { key, exists: !!button, width: box?.width ?? 0, height: box?.height ?? 0,
           display: button ? getComputedStyle(button).display : null }
@@ -92,16 +98,19 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light'] as const) 
     input.scrollTop = 0
     const glyphs = visibleGlyphs(editor, input.getBoundingClientRect())
     expect(glyphs.length).toBeGreaterThan(0)
-    for (const key of ['editor-toggle', 'attachment', 'send']) {
+    expect(composer.querySelector('[data-phone-attachment]')).toBeNull()
+    // Preserve the established Expand/Send gap; the new mic is closer, but its icon
+    // still cannot cross the text. The full 44px touch target is verified separately.
+    for (const { key, selector, clearance } of controls) {
       lastDom = readDom()
-      const button = composer.querySelector<HTMLElement>(`[data-phone-${key}]`)!
+      const button = composer.querySelector<HTMLElement>(selector)!
       expect(button).not.toBeNull()
       expect(getComputedStyle(button).display).not.toBe('none')
       const box = button.getBoundingClientRect()
       const sameRow = glyphs.filter(glyph => glyph.top < box.bottom && glyph.bottom > box.top)
       expect(sameRow.length, `${key} must be measured against actual text alongside it`).toBeGreaterThan(0)
       const textRight = Math.max(...sameRow.map(glyph => glyph.right))
-      expect(box.left - textRight, JSON.stringify({ width, theme, sample, key, textRight, controlLeft: box.left })).toBeGreaterThanOrEqual(12)
+      expect(box.left - textRight, JSON.stringify({ width, theme, sample, key, textRight, controlLeft: box.left })).toBeGreaterThanOrEqual(clearance)
     }
   })
 }

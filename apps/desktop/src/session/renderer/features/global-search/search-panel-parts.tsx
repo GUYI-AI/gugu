@@ -8,7 +8,6 @@ import { SessionAvatar } from '@/components/session-watch/StatusGlyph'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { useChatSummariesSelect } from '@/lib/chatSummariesBridge'
 import { MessageSquare, Search } from '@/lib/icons'
-import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList'
 import { matchRanges } from '@shared/core/search'
 import { sidebarStore } from '@renderer/lib/stores/app-state'
 import { Shortcut } from '@renderer/lib/ui/shortcut'
@@ -18,13 +17,8 @@ import { openConversation, openIdentity, type useNameMatches } from '../command-
 
 /**
  * @@@search-panel — the one panel both finders are: global search (Mod+Shift+F, ⌘F in a chat) and Go to (Mod+K / Mod+O).
- * The same frame, field row, rows and footer; what a row opens is one opener per kind (palette-chats openConversation /
- * openIdentity, a task's session link, a project's page). A row that opens a place (a name, a task, a project) wears the
- * face its sidebar row wears: the same component at the same size (ONE_LIST_AVATAR_PX), ❌ a smaller copy of its own.
- * A `from:` / `in:` candidate only names a filter: it is a member row (CANDIDATE_FACE_PX, the member list's and the member
- * picker's face), so the picker reads as a compact list, not as another page of hits.
+ * The same frame, field row, rows and footer. Results and filter candidates use the member-list avatar size.
  */
-export const CANDIDATE_FACE_PX = AVATAR_PX.sm
 export const PANEL_CLASS = 'flex max-h-[min(600px,80vh)] flex-col overflow-hidden max-sm:h-full max-sm:max-h-none'
 export const FIELD_INPUT_CLASS = 'h-full min-w-24 flex-1 bg-transparent text-[length:var(--font-title)] outline-none placeholder:text-foreground/35'
 
@@ -121,21 +115,21 @@ export function useRevealSelected(list: HTMLElement | null, selected: string | u
 }
 
 /** A conversation's face as its sidebar row draws it: a group's (initials or picture), a topic's mark, a 1:1's peer. */
-export const ChatFace = observer(function ChatFace({ chatId, name, topic, peerId, size = ONE_LIST_AVATAR_PX }: { chatId: string; name: string; topic?: boolean; peerId?: string | null; size?: number }) {
+export const ChatFace = observer(function ChatFace({ chatId, name, topic, peerId }: { chatId: string; name: string; topic?: boolean; peerId?: string | null }) {
   const picture = useChatSummariesSelect((summaries) => summaries.get(chatId)?.avatar ?? null)
-  if (topic) return <span className="grid shrink-0 place-items-center" style={{ width: size, height: size }}><MessageSquare size={13} className="text-foreground/45" /></span>
-  if (peerId) return <PersonFace userId={peerId} name={name} size={size} />
-  return <Avatar variant="group" name={name} seed={chatId} avatarUrl={picture} size={size} />
+  if (topic) return <span className="grid shrink-0 place-items-center" style={{ width: AVATAR_PX.sm, height: AVATAR_PX.sm }}><MessageSquare size={13} className="text-foreground/45" /></span>
+  if (peerId) return <PersonFace userId={peerId} name={name} />
+  return <Avatar variant="group" name={name} seed={chatId} avatarUrl={picture} size={AVATAR_PX.sm} />
 })
 
 /** A person's or an agent's face, as their row and their messages draw it. */
-export const PersonFace = observer(function PersonFace({ userId, name, size = ONE_LIST_AVATAR_PX }: { userId: string; name: string; size?: number }) {
+export const PersonFace = observer(function PersonFace({ userId, name }: { userId: string; name: string }) {
   const identity = useAvatarIdentity(userId)
-  return <Avatar name={identity?.display_name ?? name} avatarUrl={identity?.avatar} seed={userId} size={size} isAgent={identity?.type === 'agent'} />
+  return <Avatar name={identity?.display_name ?? name} avatarUrl={identity?.avatar} seed={userId} size={AVATAR_PX.sm} isAgent={identity?.type === 'agent'} />
 })
 
 /** A task's face, as its row in the one list draws it: its agent's, with its status. */
 export const SessionFace = observer(function SessionFace({ sessionId }: { sessionId: string }) {
   const entry = sidebarStore.placement.nodeById.get(sessionId)?.item
-  return <SessionAvatar agentId={sessionAgentBindings.bindingFor(sessionId)?.agentUserId} sessionId={sessionId} presentation={entry?.presentation ?? null} size={ONE_LIST_AVATAR_PX} />
+  return <SessionAvatar agentId={sessionAgentBindings.bindingFor(sessionId)?.agentUserId} sessionId={sessionId} presentation={entry?.presentation ?? null} size={AVATAR_PX.sm} />
 })

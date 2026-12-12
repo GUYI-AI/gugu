@@ -99,12 +99,12 @@ export function configureAutoUpdater(deps: { tier: string }) {
   }
 
   // @@@install-failure-log — 上一次安装/更新若在 Windows 事务安装器里失败,原因只在 NSIS「显示细节」里一闪而过;
-  // 安装器把它追加进 %ProgramData%\gugu\installer\<exe>.log,这里在启动时把还没报过的条目原样记进应用日志。
+  // 安装器把它追加进 %LOCALAPPDATA%\gugu\installer\<exe>.log,这里在启动时把还没报过的条目原样记进应用日志。
   function reportInstallerFailuresOnce(): void {
-    if (!app.isPackaged || process.platform !== 'win32' || !process.env.ProgramData) return
+    if (!app.isPackaged || process.platform !== 'win32' || !process.env.LOCALAPPDATA) return
     try {
       const count = reportInstallerFailures({
-        logPath: installerFailureLogPath(process.env.ProgramData, process.execPath),
+        logPath: installerFailureLogPath(process.env.LOCALAPPDATA, process.execPath),
         seenPath: join(app.getPath('userData'), 'installer-failures-reported'),
         report: (entry) => updaterLogger.error({ entry }, '[updater] 上一次 Windows 安装没有完成(安装器记录)'),
       })

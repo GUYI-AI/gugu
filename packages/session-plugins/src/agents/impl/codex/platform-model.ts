@@ -124,7 +124,8 @@ export const platformModel: IPlatformModelBehavior = {
     dialect: harnessPlatform.dialect,
     model: input.explicitModel ?? input.envOverride('GUGU_ACP_CODEX_MODEL'),
     reasoningEffort: input.envOverride('GUGU_ACP_CODEX_REASONING_EFFORT'),
-    serviceTier: input.envOverride('GUGU_ACP_CODEX_SERVICE_TIER'),
+    // The tier in the person's config is for their own account; platform usage stays standard.
+    serviceTier: input.envOverride('GUGU_ACP_CODEX_SERVICE_TIER') ?? (input.platformProvider ? 'default' : undefined),
     ...(input.platformProvider ? { platformProvider: input.platformProvider } : {}),
     ...(input.platformProvider && input.platformModels ? { platformModels: input.platformModels } : {}),
     ...(input.contextWindow !== undefined ? { contextWindow: input.contextWindow } : {}),

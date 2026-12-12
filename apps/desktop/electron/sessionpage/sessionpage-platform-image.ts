@@ -1,53 +1,44 @@
 import type { RuntimeAuth } from '@gugu/core'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { egress } from '@gugu/core/shared/egress'
-import { withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
 import { invokeMediaModelAccess } from '../model-access'
 import {
   IMAGE_EDIT_ROUTE, IMAGE_ROUTE, imageContentType, type GeneratedImage, type ImageResult, type SessionImageGeneration,
 } from '../mcp/gugu-image-generation'
-import { credentialForRuntimeRequest, heldPlatformModelForSession, platformSpendBlockedForSession, platformToolRelayForSession } from './sessionpage-platform-model'
+import { accountToolsAvailable, accountToolsTicket } from './account-tools-ticket'
 import { gatewayRefusal, platformToolFailure } from './platform-tool-failure'
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
-const CHOOSE = 'Call media_models with modality image to see the models and prices available, then choose one, or leave model out to use the default.'
+const CHOOSE = 'Call session_list_models with output_modalities image to see the models and prices available, then choose one, or leave model out to use the default.'
 
 /** media_models for pictures, as model-access answers it. */
 type ImageListing = { models?: { id: string; price_cny?: number | null }[]; default?: string | null; max_price_cny?: number | null }
 
 /**
- * generate_image on the session's platform lease. The model, its price and the default come from model-access's
- * media_models for this person (the service's rule: the first model by catalog order among those they can call), never
- * from the ticket's route list, whose order is alphabetical. The ticket only says which models this lease may reach.
- * The call goes to the gateway directly, so the per-call cap the service names is held here, before anything is sent.
+ * generate_image on the account tools ticket (gugu-dev#2548): every session on any harness draws with the login's ticket.
+ * The model, its price and the default come from model-access's per-call estimate for this person (the service's rule:
+ * the first model by catalog order among those they can call), never from the ticket's route list, whose order is
+ * alphabetical. The ticket only says which models it may reach. The call goes to the gateway directly, so the per-call
+ * cap the service names is held here, before anything is sent.
  */
-export function platformImageGenerationForSession(sessionId: string): SessionImageGeneration {
-  const granted = (route: string) => heldPlatformModelForSession(sessionId)?.modelCapability?.platformCallableRoutes?.[route] ?? []
-  const available = () => {
-    const models = granted(IMAGE_ROUTE)
-    return models.length > 0 && !!platformToolRelayForSession(sessionId, IMAGE_ROUTE, models)
-  }
-  /** The listing, priced for one call when it is named: the gateway may price an edit, or another size, differently. */
-  const models = async (authenticate: (signal: AbortSignal) => Promise<RuntimeAuth>, signal: AbortSignal,
-    call?: { size: string; edit: boolean }) => {
-    if (!available()) throw new Error('The current platform session does not grant image generation')
-    return invokeMediaModelAccess(await authenticate(signal), { action: 'media_models', modality: 'image', ...call }, signal)
-  }
+export function platformImageGeneration(): SessionImageGeneration {
+  /** The listing, priced for this call: the gateway may price an edit, or another size, differently. */
+  const models = async (auth: RuntimeAuth, signal: AbortSignal, call: { size: string; edit: boolean }) =>
+    invokeMediaModelAccess(auth, { action: 'media_models', modality: 'image', ...call }, signal)
   return {
-    available,
-    models: (authenticate, signal) => models(authenticate, signal),
+    available: accountToolsAvailable,
     run: async ({ prompt, size, model: requested, image, options }, authenticate, requestSignal) => {
-      const blocked = platformSpendBlockedForSession(sessionId)
-      if (blocked) throw new Error(blocked)
       const signal = anySignal([requestSignal, AbortSignal.timeout(180_000)])
-      const { model, price } = chooseModel(await models(authenticate, signal, { size, edit: !!image }) as ImageListing, requested)
+      const auth = await authenticate(signal)
+      const ticket = await accountToolsTicket(auth, signal)
+      if (ticket.spendBlocked) throw new Error(ticket.spendBlocked)
+      const { model, price } = chooseModel(await models(auth, signal, { size, edit: !!image }) as ImageListing, requested)
       const route = image ? IMAGE_EDIT_ROUTE : IMAGE_ROUTE
-      const baseUrl = platformToolRelayForSession(sessionId, route, [model])
-      if (!baseUrl) {
-        throw platformToolFailure(`This session cannot ${image ? 'change pictures' : 'draw pictures'} with ${model}.`, 'not-charged',
+      if (!ticket.callableRoutes[route]?.includes(model)) {
+        throw platformToolFailure(`This account cannot ${image ? 'change pictures' : 'draw pictures'} with ${model}.`, 'not-charged',
           image ? 'Leave image_path out to draw a new picture, or choose another model.' : CHOOSE)
       }
-      const token = await withinCredentialDeadline(credentialForRuntimeRequest(sessionId))
+      const { token, relayUrl: baseUrl } = ticket
       signal.throwIfAborted()
       const cancelled = () => platformToolFailure('The picture was cancelled or timed out.', 'may-be-charged', 'Try again.')
       let response: Response

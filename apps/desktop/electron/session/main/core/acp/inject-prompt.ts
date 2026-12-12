@@ -12,13 +12,14 @@ function promptOrigin(text: string, prepared: string, opts?: DetachedPromptOptio
   return opts?.origin ?? (isHumanDmDelivery(text) ? 'manual' : readDeliveryEnvelope(prepared) ? 'communication' : 'manual');
 }
 
-function buildDetachedPrompt(text: string, prepared: string, opts?: DetachedPromptOptions): PromptInput {
+function buildDetachedPrompt(text: string, prepared: string, opts?: DetachedPromptOptions, deferred?: string): PromptInput {
+  const hiddenContext = [deferred, opts?.hiddenContext].filter(Boolean).join('\n\n');
   return {
     text: prepared,
     ...(opts?.clientMessageId ? { clientMessageId: opts.clientMessageId } : {}),
     ...(opts?.annotations?.length ? { annotations: opts.annotations } : {}),
     ...(opts?.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
-    ...(opts?.hiddenContext ? { hiddenContext: opts.hiddenContext } : {}),
+    ...(hiddenContext ? { hiddenContext } : {}),
     ...(opts?.attachments?.length ? { attachments: opts.attachments } : {}),
     ...(opts?.pictureSizes ? { pictureSizes: opts.pictureSizes } : {}),
     origin: promptOrigin(text, prepared, opts),
@@ -34,13 +35,15 @@ export async function injectEmdashPromptDetached(
 ): Promise<{ outcome: 'started' | 'queued' | 'busy' | 'declined' | 'missing'; completion: Promise<Result<void, SerializedError>>; turnId?: string; reason?: string }> {
   const client = await getAcpRuntimeClient();
   // Plain user text keeps its manual queue policy; only actual envelopes may be merged as deliveries.
-  const result = await withDeferredMessagesBeforeAdmission(sessionId, text, prepared => client.promptDetached({
+  // Typed turns omit hidden context; complete envelopes keep their original delivery composition.
+  const separateContext = (!opts?.origin || opts.origin === 'manual') && !readDeliveryEnvelope(text);
+  const result = await withDeferredMessagesBeforeAdmission(sessionId, text, (prepared, deferred) => client.promptDetached({
     sessionId,
-    prompt: buildDetachedPrompt(text, prepared, opts),
+    prompt: buildDetachedPrompt(text, prepared, opts, deferred),
     ...(opts?.steerIfBusy ? { steerIfBusy: true } : {}),
     ...(opts?.noQueue ? { noQueue: true } : {}),
   // A replaceable queued prompt must not take ownership of unrelated App context.
-  }), Boolean(opts?.deferredDispatch || opts?.coalesceKey));
+  }), Boolean(opts?.deferredDispatch || opts?.coalesceKey), separateContext);
   if (result.declined) return { outcome: result.missing ? 'missing' : result.busy ? 'busy' : 'declined', ...(result.reason ? { reason: result.reason } : {}), completion: Promise.resolve(ok(undefined)) };
   return {
     outcome: result.queued ? 'queued' : 'started',

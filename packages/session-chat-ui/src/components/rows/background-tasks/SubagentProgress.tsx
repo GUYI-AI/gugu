@@ -22,16 +22,19 @@ function SubagentStep(props: { call: SubagentCall }) {
   const [clipped, setClipped] = createSignal(false);
   const [open, setOpen] = createSignal(false);
   let summary!: HTMLSpanElement;
-  const check = () => setClipped(/\r|\n/.test(props.call.detail) || summary.scrollWidth > summary.clientWidth);
+  let trigger!: HTMLButtonElement;
+  const check = () => {
+    if (!open()) setClipped(/\r|\n/.test(props.call.detail) || summary.scrollWidth > summary.clientWidth);
+  };
   onMount(() => {
     const observer = new ResizeObserver(check);
-    observer.observe(summary);
+    observer.observe(trigger);
     onCleanup(() => observer.disconnect());
     check();
   });
-  createEffect(() => { void props.call.detail; void label(); queueMicrotask(check); });
+  createEffect(() => { void props.call.detail; void label(); void open(); queueMicrotask(check); });
   return <div class={styles.subagentTimelineStep} data-slot="subagent-timeline-step" data-status={props.call.status}>
-    <button type="button" class={styles.subagentStepTrigger} disabled={!clipped()}
+    <button ref={trigger} type="button" class={styles.subagentStepTrigger} disabled={!clipped()}
       aria-expanded={clipped() ? open() : undefined} onClick={() => setOpen(value => !value)}>
       <span class={styles.subagentTimelineMarker} data-status={props.call.status}>
         <Switch fallback={<RunningGlyph />}>
@@ -40,7 +43,7 @@ function SubagentStep(props: { call: SubagentCall }) {
         </Switch>
       </span>
       <span class={styles.subagentStepAction} data-slot="subagent-step-action">{label()}</span>
-      <span ref={summary} class={styles.subagentTimelineTitle} data-slot="subagent-step-summary">{props.call.detail.replace(/\r\n|\r|\n/g, ' ')}</span>
+      <Show when={!open()}><span ref={summary} class={styles.subagentTimelineTitle} data-slot="subagent-step-summary">{props.call.detail.replace(/\r\n|\r|\n/g, ' ')}</span></Show>
       <span class={styles.subagentStepChevron} aria-hidden="true">{clipped() ? (open() ? '⌄' : '›') : ''}</span>
     </button>
     <Show when={clipped() && open()}><div class={styles.subagentStepDetail} data-slot="subagent-step-detail">{props.call.detail}</div></Show>

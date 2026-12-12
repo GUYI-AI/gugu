@@ -114,9 +114,10 @@ export class LoginOutputReader {
     };
   }
 
-  /** 最后几行原话(登录失败时摆给用户)。 */
+  /** 最后几行原话(登录失败时摆给用户、也写进日志);设备码能换来登录,不跟着出去。 */
   tail(): string {
-    return tailOf(this.text);
+    const tail = tailOf(this.text);
+    return this.code ? tail.replaceAll(this.code, '…') : tail;
   }
 
   /**

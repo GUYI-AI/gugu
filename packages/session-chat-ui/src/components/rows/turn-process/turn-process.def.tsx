@@ -118,7 +118,7 @@ export const turnProcessUnitDef = defineUnit<TurnProcessItem, { extraH: number }
             </div>
           </div>
         }>
-          <div class={conversationHeader} style={{ height: `${header().height}px`, 'column-gap': `${header().gap}px` }}>
+          <div class={conversationHeader} style={{ height: `${header().height}px`, 'column-gap': `${header().gap}px`, 'padding-bottom': `${header().gapBelow}px` }}>
             <Show when={header().name}>{name => <SenderName class={conversationName} name={name().text}
               style={{ width: `${header().nameWidth}px` }} target={conversationAgentTarget({ sessionId: commands().conversationAgentSession?.(), userId: commands().conversationAgentUserId?.() })} />}</Show>
             <Show when={header().wrap}><span class={conversationHeadBreak} aria-hidden="true" /></Show>

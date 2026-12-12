@@ -16,14 +16,14 @@ import { SERVER_SSH_MACHINES_CHANNELS, type ServerUninstallStartResponse, type S
 const retryMatch = vi.hoisted(() => vi.fn(async (_deviceId: string) => true))
 const restartNow = vi.hoisted(() => vi.fn(async (_deviceId: string, _version: string, _confirmedRpc: boolean) => ({ requested: true })))
 vi.mock('@/lib/serverVersionRetry', () => ({ retryServerVersionMatch: retryMatch, restartServerVersionNow: restartNow, readServerVersionSwitchBusyAgents: async () => undefined }))
-const archiveAgent = vi.hoisted(() => vi.fn())
+const archiveBoundAgent = vi.hoisted(() => vi.fn())
 const hostSessions = vi.hoisted(() => ({
   getSessions: vi.fn(),
   archiveSession: vi.fn(),
 }))
 vi.mock('@/lib/archiveOwnedAgent', async (original) => ({
   ...await original<typeof import('@/lib/archiveOwnedAgent')>(),
-  archiveOwnedAgent: archiveAgent,
+  archiveServerBoundAgent: archiveBoundAgent,
 }))
 vi.mock('@renderer/lib/ipc', async (original) => {
   const actual = await original<typeof import('@renderer/lib/ipc')>()
@@ -712,7 +712,7 @@ describe('DevicesSection interaction', () => {
     let failFirst = true
     const firstArchive = Promise.withResolvers<void>()
     const finishing = Promise.withResolvers<void>()
-    archiveAgent.mockReset().mockImplementation(async (id: string) => {
+    archiveBoundAgent.mockReset().mockImplementation(async (id: string) => {
       activeAgents += 1
       try {
         await (failFirst ? firstArchive.promise : finishing.promise)
@@ -758,7 +758,7 @@ describe('DevicesSection interaction', () => {
       expect(confirms()).toHaveLength(0)
       expect(bound.map(agent => agent.id)).toEqual(['agent-1'])
       await act(async () => { buttonByText(dialog, '卸载').click() })
-      expect(archiveAgent).toHaveBeenLastCalledWith('agent-1', { removeSocialIdentity: true })
+      expect(archiveBoundAgent).toHaveBeenLastCalledWith('agent-1')
       expect(hostSessions.archiveSession).toHaveBeenCalledTimes(6)
       expect(confirms()).toHaveLength(0)
       await act(async () => { finishSessions.resolve() })
