@@ -39,7 +39,9 @@ import { rendererLogger } from '../lib/log'
 import { nextChatId } from './chat-list-keyboard-nav'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { keyEventWindow } from '@renderer/lib/commands/keyboard-dispatcher'
-import { auxWindows } from '@renderer/app/aux-windows'
+import { auxWindows, type AuxWindowContent } from '@renderer/app/aux-windows'
+import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings'
+import { agentChatOf } from '@/lib/chatSummariesBridge'
 import { raiseWindow } from '@renderer/app/raise-aux-window'
 import { isDom } from '@shared/dom-realm'
 import { deepActiveElement } from '@renderer/features/sidebar/session-navigation-focus'
@@ -427,9 +429,16 @@ export function ChatListPanel({
     const own = rows.findIndex((row) => !row.chat && row.lit())
     return own >= 0 ? own : rows.findIndex((row) => row.lit())
   }
+  /** The row a pop-out holds: its conversation's, or its session's (the agent's conversation, else the session's own row). */
+  const poppedRowOf = (content: AuxWindowContent): string | null => {
+    if (content.kind === 'chat') return rowIdOf(content.chatId)
+    if (content.kind !== 'session') return null
+    const agentUserId = sessionAgentBindings.bindingFor(content.sessionId)?.agentUserId
+    return (agentUserId ? agentChatOf(agentUserId)?.chatId : undefined) ?? `task:${content.sessionId}`
+  }
   const walkTo = (pick: (rows: readonly WalkRow[], at: number) => WalkRow | undefined): boolean => {
     if (readSidebarNotificationsOpen()) return false
-    // ⌘↑/⌘↓ pressed in a pop-out walk on from the row that window holds: a conversation's window never lights its row here.
+    // ⌘↑/⌘↓ pressed in a pop-out walk on from the row that window holds: a pop-out never lights its row here.
     const view = keyEventWindow()
     const popOut = view && view !== window ? [...auxWindows.windows.values()].find((aux) => aux.handle === view) : undefined
     const focused = popOut ? popOut.handle?.document.activeElement : deepActiveElement()
@@ -442,8 +451,10 @@ export function ChatListPanel({
     const listbox = path?.closest('[role="listbox"]')
     if (listbox && listbox !== listboxRef.current) return false
     const rows = walkRows()
-    const poppedRow = popOut?.content.kind === 'chat' ? rowIdOf(popOut.content.chatId) : undefined
-    const from = poppedRow === undefined ? litAt(rows) : rows.findIndex((row) => row.id === poppedRow)
+    // A pop-out whose row is not in the list (a tab, an App, an agent of a group) walks from the lit row, as the main window.
+    const poppedRow = popOut ? poppedRowOf(popOut.content) : null
+    const popped = poppedRow === null ? -1 : rows.findIndex((row) => row.id === poppedRow)
+    const from = popped >= 0 ? popped : litAt(rows)
     const target = pick(rows, from)
     if (!target) return false
     if (popOut) {
