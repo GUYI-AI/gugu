@@ -10,7 +10,7 @@ import { isPendingDelivery, parseSystemNotice } from '@gugu/core/shared/ui/syste
 import { composerCardLine } from '../composerCardCopy'
 import { sendGroupPreview } from '../sendGroupPreview'
 import type { CellTable } from './cells'
-import { isListed, lineOf, readTo, settingsOf, type Conversation, type Preview } from './conversation'
+import { isListed, lineOf, readTo, settingsOf, toStore, type Conversation, type Preview } from './conversation'
 import { aliasKey } from './listAnswers'
 
 const word = (raw: Preview, field: string): string | null => typeof raw[field] === 'string' ? raw[field] as string : null
@@ -125,7 +125,7 @@ export function createListView(at: {
     let moved = previous.size > 0
     for (const id of changed) {
       const c = table.get(id)
-      cells.set(id, c && (isListed(c) || at.keeps(id)) ? { value: c, alias: alias(aliasKey({ chat_id: id, peer_user_id: c.peer_user_id })) } : null)
+      cells.set(id, c && (isListed(c) || at.keeps(id)) ? { value: toStore(c), alias: alias(aliasKey({ chat_id: id, peer_user_id: c.peer_user_id })) } : null)
       if (!c) continue
       noteName(c)
       const row = rowOf(c, alias, quotes)

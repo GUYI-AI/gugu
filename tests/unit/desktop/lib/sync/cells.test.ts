@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { cacheFate } from '../../../../../apps/desktop/src/lib/sync/access'
 import { createCellTable, type CellTable, type Change } from '../../../../../apps/desktop/src/lib/sync/cells'
-import { isListed, lineOf, readTo, type Conversation } from '../../../../../apps/desktop/src/lib/sync/conversation'
+import { isListed, lineOf, readTo, toStore, type Conversation } from '../../../../../apps/desktop/src/lib/sync/conversation'
 import { readMyList } from '../../../../../apps/desktop/src/lib/sync/listAnswers'
 import { doubtOf, readHeadEvent, readUserEvent } from '../../../../../apps/desktop/src/lib/sync/listEvents'
 import { createServer, ME, type Sent } from './server'
@@ -459,5 +459,48 @@ describe('what stays readable', () => {
       expect(fate(server, table, id), how).toBe(keep)
       expect(server.readable(id)).toBe(keep)
     }
+  })
+})
+
+describe('@@@opened: one I opened here before the server lists it (统筹 12-12; dev #5280)', () => {
+  /** A direct conversation just opened with somebody: the server lists none such until something is in it. */
+  function opened() {
+    const server = world(), table = createCellTable(ME)
+    const withIt = world()
+    withIt.add('new', 'dm')
+    const row = readMyList(withIt.myList(null)).rows.find(each => each.id === 'new')!
+    table.write([ask(server, table, null)(), { kind: 'opened', row }])
+    return { server, table, withIt }
+  }
+
+  it('a whole read that lacks it does not take it out', () => {
+    const { server, table } = opened()
+    table.write([ask(server, table, null)()])
+    expect(isListed(table.get('new'))).toBe(true)
+  })
+
+  it('the server saying it is out takes it out', () => {
+    const { table } = opened()
+    table.write([{ kind: 'out', id: 'new', list_v: '99', reason: 'left' }])
+    expect(table.get('new')!.listed).toMatchObject({ out: 'left' })
+  })
+
+  it('once the server listed it, a whole read that lacks it takes it out', () => {
+    const { server, table, withIt } = opened()
+    table.write([ask(withIt, table, null)()])
+    expect(isListed(table.get('new'))).toBe(true)
+    table.write([ask(server, table, null)()])
+    expect(table.get('new')!.listed).toMatchObject({ out: 'unlisted' })
+  })
+
+  it('it is not stored: started again, the first whole read that lacks it takes it out', () => {
+    const { server, table } = opened()
+    const stored = toStore(table.get('new')!)
+    expect(stored).not.toHaveProperty('opened')
+    const again = createCellTable(ME)
+    again.restore([stored])
+    expect(isListed(again.get('new'))).toBe(true)
+    again.write([ask(server, again, null)()])
+    expect(again.get('new')!.listed).toMatchObject({ out: 'unlisted' })
   })
 })

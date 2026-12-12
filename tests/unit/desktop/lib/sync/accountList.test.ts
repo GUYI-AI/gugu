@@ -397,7 +397,7 @@ describe('one I just opened', () => {
     expect(account.rows().filter(row => row.id === 'new')).toEqual([expect.objectContaining({ calls: 1, last_message_preview: expect.stringMatching(/^m/) })])
   })
 
-  it('opened, and the server has none such: gone with the next whole read', async () => {
+  it('opened, and the server lists none such (nothing in it yet): it stays through the next whole read, and not past this run (@@@opened)', async () => {
     const account = await start()
     await wait(1_000)
     account.account.opened({ ...opened, id: 'ghost' })
@@ -405,7 +405,11 @@ describe('one I just opened', () => {
     await wait(60_000)
     goOnline()
     await wait(12_000)
-    expect(account.names()).toEqual(['dm1', 'g1', 'g1/a', 'g2'])
+    expect(account.names()).toEqual(['dm1', 'g1', 'g1/a', 'g2', 'ghost'])
+    await at!.stop()
+    const again = await start()
+    await wait(1_000)
+    expect(again.names()).toEqual(['dm1', 'g1', 'g1/a', 'g2'])
   })
 })
 

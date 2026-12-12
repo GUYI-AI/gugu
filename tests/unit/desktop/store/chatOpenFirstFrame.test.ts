@@ -212,11 +212,6 @@ describe('打开会话的第一帧', () => {
     const { createOptimisticDmChat } = await import('@gugu/core/shared/ui/chatModels')
     const person = displayIdentity('friend-no-chat', { display_name: 'First chat with Pat', type: 'human' })
     await repository.putIdentities([person])
-    openImRepositoryMock.mockImplementationOnce(async (_account, options) => {
-      await Promise.resolve()
-      options.loaded(repository)
-      return repository
-    })
     const dm = 'unprojected-dm'
     const openDm = vi.fn(async () => dm)
     network.resolve()

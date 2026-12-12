@@ -111,7 +111,7 @@ export function createCellTable(viewerId: string, onGap: (group: string) => void
     message({ id, message }) { update(id, c => withMessage(c, message, clock)) },
     quiet({ id, message }) { update(id, c => withMessage(c, message, clock, false)) },
     opened({ row }) {
-      update(row.id, c => isListed(c) ? c : { ...withRow(c, row, null, clock, viewerId), listed: { v: c.listed?.v ?? row.list_v, out: null, at: clock } })
+      update(row.id, c => isListed(c) ? c : { ...withRow(c, row, null, clock, viewerId), listed: { v: c.listed?.v ?? row.list_v, out: null, at: clock }, opened: true })
     },
     seat({ id, list_v, seat }) { update(id, c => withSeat(c, list_v, seat)) },
     out({ id, list_v, reason }) { update(id, c => withOut(c, list_v, reason, clock)) },
