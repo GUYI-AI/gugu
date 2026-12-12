@@ -398,7 +398,7 @@ export class CloudAppMarket {
         JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as unknown
       );
       if (!parsed.ok) {
-        throw new Error(`Bundle manifest is invalid:\n- ${parsed.issues.join('\n- ')}`);
+        throw new Error(`Bundle manifest is invalid: ${parsed.issues.join('; ')}`);
       }
       if (parsed.manifest.id !== appId || parsed.manifest.version !== version) {
         // 包里的 manifest 与市场上那张卡片说的必须一致 —— 否则用户读的权限清单

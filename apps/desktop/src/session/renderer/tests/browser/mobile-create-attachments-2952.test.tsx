@@ -253,7 +253,7 @@ it.each(voiceSurfaces)('voice entry on the $name reports microphone denial in th
   expect(microphone).not.toBeNull()
   await page.elementLocator(microphone!).click()
   const notice = page.getByTestId('notice-deck').getByRole('alert')
-  await expect.element(notice).toHaveTextContent('麦克风没有开')
+  await expect.element(notice).toHaveTextContent('未获得麦克风权限')
   await until('the returned microphone reflects the denial', () => !!surface.querySelector('[data-voice-microphone][data-denied]'))
   expect(surface.querySelector('[role="alert"]')).toBeNull()
   expect(fixture.create).not.toHaveBeenCalled()

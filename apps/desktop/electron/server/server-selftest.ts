@@ -22,7 +22,8 @@ import { readAccountActivity } from './server-layout'
 
 /** Same cold-account smoke as ci-linux-packages.sh, through the target's actual entry. */
 export async function checkAccountBoot(binary: string): Promise<void> {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-boot-'))
+  // Keep the Unix attach socket under this disposable home: a long TMPDIR would move it outside our cleanup.
+  const home = fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'gugu-boot-'))
   const userId = randomUUID()
   const account = path.join(home, 'accounts', userId)
   const data = path.join(account, 'data')

@@ -8,7 +8,7 @@ interface EmptyStateProps {
   className?: string;
 }
 
-export function EmptyState({ label, description, action, className }: EmptyStateProps) {
+export function EmptyState({ label, description, icon, action, className }: EmptyStateProps) {
   return (
     <div
       className={cn(
@@ -17,6 +17,7 @@ export function EmptyState({ label, description, action, className }: EmptyState
       )}
     >
       <div className="flex max-w-xs flex-col items-center text-center">
+        {icon}
         <h2 className="font-sans text-sm font-medium text-foreground-muted">{label}</h2>
         {description && (
           <p className="mt-1.5 text-xs leading-relaxed font-normal tracking-tight text-foreground-passive">

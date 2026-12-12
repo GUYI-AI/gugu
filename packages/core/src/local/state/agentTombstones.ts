@@ -1,7 +1,7 @@
 // spec session-graph「删除的范围」/ session-addressing-identity:删掉之后任何路都到不了它——而「到不了」
 // 要能说出**为什么**。收回身份时在这里留一块墓碑(本机、有界),让此后指名投递的失败报
 // 「该 agent 已被删除」,而不是一句会被读成配置错误的「不是 mapped local session」。
-// 只记「云端身份确认删除 + 本机花名册已摘除」的那种永久不可达;身份仍在别的设备上的 not-homed 不算删除。
+// 只记「云端身份确认删除」的那种永久不可达;身份仍在别的设备上的 not-homed 不算删除。
 //
 // 墓碑同时按 **conversation id** 记账。会话页会话本身在删除后继续存在(用户的工作不该因为删掉一个联系人
 // 而消失),而 provisioning 的幂等键正是这个 conversation id ——没有这块碑,下一次 session start 找不到花名册

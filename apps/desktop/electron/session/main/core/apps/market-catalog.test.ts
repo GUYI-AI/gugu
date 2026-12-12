@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError';
 import apiIndex from '@shared/extensions/fixtures/app-api-index.json';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -605,6 +606,15 @@ describe('CloudExtensionMarket.materialize', () => {
     expect(fs.existsSync(path.join(dir, 'escaped.js'))).toBe(true);
     expect(fs.existsSync(path.join(staging, 'escaped.js'))).toBe(false);
     expect(fs.existsSync(path.join(root, 'escaped.js'))).toBe(false);
+  });
+
+  it('shows the missing fields in the one-line notice when the download has an invalid manifest', async () => {
+    const manifest = { ...manifestOf('broken'), name: undefined, version: undefined };
+    const bytes = await zipOf({ 'manifest.json': JSON.stringify(manifest) });
+    const version = versionFor(bytes, 'broken');
+    const market = marketOf(siteOf([appOf('broken', [version])], { [version.bundle]: bytes }));
+    const notice = await market.materialize('broken', '1.0.0').catch(messageForUser);
+    expect(notice).toMatch(/^Bundle manifest is invalid: name: .+; version: /);
   });
 
   it('包里的 manifest 与市场上那张卡片必须是同一版', async () => {

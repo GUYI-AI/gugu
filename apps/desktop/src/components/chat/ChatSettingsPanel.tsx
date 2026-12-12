@@ -49,7 +49,7 @@ export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: C
   // A topic is a main conversation of its own: its info page is its members (from its source line's roster).
   if (activeChat.kind === 'topic' && activeChat.source_chat_id) {
     const sourceChatId = activeChat.source_chat_id
-    const members = (back: () => void) => <TopicMembers key={activeChat.id} topic={activeChat} sourceChatId={sourceChatId} onClose={back} mobile={mobile} onWhisper={body.onWhisper} />
+    const members = (back: () => void) => <TopicMembers key={activeChat.id} topic={activeChat} sourceChatId={sourceChatId} onClose={back} mobile={mobile} onWhisper={body.onWhisper} onOpenUserChat={body.onOpenUserChat} />
     // 第 16 版:桌面上是话题的「详情」(成员页从它的成员块进);手机照旧直接是成员页。
     if (mobile) return members(onClose)
     return <TopicDetailsMain key={activeChat.id} chat={activeChat} currentUserId={body.currentUserId}
@@ -58,7 +58,7 @@ export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: C
   // 桌面上私聊的「详情」和群、话题是同一张页(DetailsPage 的边距和部件);手机照旧是带页头的整页。
   if (!mobile && activeChat.kind !== 'group') return (
     <DetailsPage testId="chat-settings-panel">
-      <ChatDetailsQuickActions chatId={activeChat.id} isGroup={false} />
+      <ChatDetailsQuickActions chatId={activeChat.id} kind={activeChat.kind} />
       <ChatRightPanelBody {...body} details />
       {webhookEntry}
     </DetailsPage>
@@ -72,14 +72,14 @@ export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: C
   )
 }
 
-function TopicMembers({ topic, sourceChatId, onClose, mobile, onWhisper }: { topic: ChatItem; sourceChatId: string; onClose: () => void; mobile: boolean; onWhisper?: ChatRightPanelBodyProps['onWhisper'] }) {
+function TopicMembers({ topic, sourceChatId, onClose, mobile, onWhisper, onOpenUserChat }: Pick<ChatRightPanelBodyProps, 'onWhisper' | 'onOpenUserChat'> & { topic: ChatItem; sourceChatId: string; onClose: () => void; mobile: boolean }) {
   const { t } = useTranslation('messaging')
   const closeTopic = useCloseTopic()
   const { snapshot, error, reload, authorityRevision } = useRoomCollab(topic.id, 'topic', sourceChatId)
   const settings = useGroupChatSettings(topic.id, snapshot ? groupRoleRevision(snapshot) : undefined, authorityRevision)
   return <div data-testid="chat-settings-panel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
     <MemberListPanel chatId={topic.id} chatKind="topic" topic={topic} chatName={topic.name ?? ''}
-      snapshot={snapshot} error={error} onReload={reload} settingsState={settings} onWhisper={onWhisper}
+      snapshot={snapshot} error={error} onReload={reload} settingsState={settings} onWhisper={onWhisper} onOpenUserChat={onOpenUserChat}
       head={(title, action) => <SettingsPageHead title={title} action={action} mobile={mobile} onClose={mobile ? onClose : undefined} />} />
     {settings.settings?.can_archive_topic ? <div className="px-3 pb-4"><div role="button" data-testid="topic-settings-delete" style={settingsDangerRowStyle} onClick={() => closeTopic(topic.id, topic.name ?? '', onClose)}>{t('chatList.deleteTopic')}</div></div> : null}
   </div>

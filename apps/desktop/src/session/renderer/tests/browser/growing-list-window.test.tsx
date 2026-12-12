@@ -173,6 +173,9 @@ it('an idle list grows to all its lines, each rendered once, and a scroll throug
   const { renders, scroller, mounted } = counted(400)
   expect(mounted()).toBeLessThan(40)
   await idle.growTo(400, mounted)
+  const rows = [...scroller.querySelectorAll('[data-index]')]
+  expect(rows).toHaveLength(400)
+  expect(rows.filter(row => getComputedStyle(row).willChange.includes('transform'))).toHaveLength(0)
   expect(Math.max(...renders.values())).toBe(1)
   for (let step = 1; step <= 5; step++) {
     renders.clear()
