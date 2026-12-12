@@ -94,15 +94,6 @@ describe('Gugu links in the real composer editor', () => {
     expect(submitted).toEqual(['先看 ' + file + '。'])
   })
 
-  it('draws a pasted link in a chat composer as the sent bubble draws it, tinted with no ring', async () => {
-    const { editable } = await mount(resolved, undefined, true)
-    paste(editable, '先看 ' + file + '。')
-    await until('existing mention atom renders', () => pills(editable).length === 1)
-    const style = getComputedStyle(pills(editable)[0]!)
-    expect(style).toMatchObject({ borderRadius: '3px', paddingLeft: '3px', paddingRight: '3px', boxShadow: 'none' })
-    expect(style.backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
-  })
-
   it('restores all four subjects and ordinary URL and email remain plain, including explicit Markdown around a Gugu link', async () => {
     const { editor, editable } = await mount(resolved)
     const original = file + '\n[原标签](' + group + ') ' + message + '\n' + session + ' https://example.com/page me@example.com'
@@ -118,7 +109,7 @@ describe('Gugu links in the real composer editor', () => {
   })
 
   it('uses the same surface and glyphs as a sent link for the chat variants', async () => {
-    const { editable } = await mount(resolved)
+    const { editable } = await mount(resolved, undefined, true)
     paste(editable, [topic, person, agent].join(' '))
     await until('typed chat marks', () => pills(editable).length === 3)
     expect(pills(editable).map(pill => pill.getAttribute('data-link-mark'))).toEqual(['topic', 'person', 'agent'])
