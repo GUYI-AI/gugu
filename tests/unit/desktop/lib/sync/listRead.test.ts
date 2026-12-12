@@ -407,3 +407,53 @@ describe('whether its messages stay, once it is out of my list', () => {
     expect(at.listeners.size).toBe(3)
   })
 })
+
+describe('a whole read answered after a later one (冷审 12-12)', () => {
+  /** Away; something happens on the server; back: the first whole read is held, the conversation is closed, and the read
+   * after the joins answers first. Then the held one comes. */
+  async function late(change: () => void) {
+    await standing()
+    at.fall(); at.link.os(false)
+    change()
+    at.holding(true); at.link.os(true); await at.wait()
+    at.server.close('dm1')
+    at.holding(false); await at.stand()
+    expect(at.names()).not.toContain('dm1')
+    for (const answer of at.held.splice(0)) answer()
+    await at.wait(60_000)
+  }
+
+  it('a known direct conversation pinned (its list number up) and then closed: the older answer brings nothing back', async () => {
+    await late(() => at.server.settings('dm1', { pinned: true }))
+    expect(at.names()).not.toContain('dm1')
+    expect(at.asked).toEqual([null, null])
+  })
+
+  it('only a message meanwhile (its list number the same): it stays out, as before', async () => {
+    await late(() => at.server.message('dm1', 'bo', false))
+    expect(at.names()).not.toContain('dm1')
+  })
+
+  it('one never seen before, closed the same way: out, as before', async () => {
+    await standing()
+    at.fall(); at.link.os(false)
+    at.server.add('ghost', 'dm')
+    at.holding(true); at.link.os(true); await at.wait()
+    at.server.close('ghost')
+    at.holding(false); await at.stand()
+    for (const answer of at.held.splice(0)) answer()
+    await at.wait(60_000)
+    expect(at.names()).not.toContain('ghost')
+  })
+
+  it('the older answer dropped: what the later one started holds, nothing is owed, and a group head still finds its gap', async () => {
+    await late(() => at.server.settings('dm1', { pinned: true }))
+    expect(at.table.owed()).toEqual([])
+    expect(at.table.isCurrent('g1')).toBe(true)
+    at.asked.length = 0
+    at.server.message('g1', 'bo', false) // its head event is lost
+    at.push(at.server.message('g1', 'bo', false))
+    await at.wait(60_000)
+    expect(at.asked).toEqual([['g1', 'g1/a', 'g1/b']]) // its group alone, as a lost head always reads it
+  })
+})
