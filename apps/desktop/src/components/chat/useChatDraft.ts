@@ -1,6 +1,7 @@
 // The editor owns live text; this hook stores each edit at once (keepDraft) and mirrors it into the chat store on a debounce.
 // Mentions and queued files also retain their existing store synchronization and runtime previews.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type SetStateAction } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject, type SetStateAction } from 'react'
+import type { PromptEditorRef } from '@gugu/session-ui/react/components'
 import { useChatStore, type DraftAttachment, type DraftMention } from '../../store/chatContext'
 import { acquireFilePreview } from '../../lib/imagePreview'
 import { inferAttachmentKind, type AttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
@@ -93,7 +94,7 @@ export function useChatDraft(chatId: string | null | undefined): ChatDraft {
   return { ...draft, text }
 }
 
-export function useChatDraftState(chatId: string | null | undefined): ChatDraftState {
+export function useChatDraftState(chatId: string | null | undefined, editor?: RefObject<PromptEditorRef | null>): ChatDraftState {
   const { drafts, draftMentions, draftAttachments, setDraft, keepDraft, writeDraft, setDraftMentions, setDraftAttachments } = useChatStore(
     'drafts', 'draftMentions', 'draftAttachments', 'setDraft', 'keepDraft', 'writeDraft', 'setDraftMentions', 'setDraftAttachments',
   )
@@ -197,7 +198,7 @@ export function useChatDraftState(chatId: string | null | undefined): ChatDraftS
 
   const clear = useCallback((sent = '') => {
     // The caller has waited for file authors. This key and these picks belong to the submitted draft.
-    writeDraft(key, { clearIf: sent, preserveSuffix: true })
+    writeDraft(key, { clearIf: sent, from: { editor: editor?.current, read: live.read } })
     const unsentMention = (m: DraftMention) => !mentionTargets.includes(m)
     const unsentFile = (file: DraftAttachment) => !attachments.some(submitted => submitted.id === file.id)
     if (keyRef.current === key) {
@@ -210,7 +211,7 @@ export function useChatDraftState(chatId: string | null | undefined): ChatDraftS
       if (mentionTargets.length) setDraftMentions(key, (stored.draftMentions[key] ?? []).filter(unsentMention))
       if (attachments.length) setDraftAttachments(key, (stored.draftAttachments[key] ?? []).filter(unsentFile))
     }
-  }, [key, writeDraft, mentionTargets, attachments, setMentionTargets, setAttachments, flush, edited, setDraftMentions, setDraftAttachments])
+  }, [key, writeDraft, editor, live, mentionTargets, attachments, setMentionTargets, setAttachments, flush, edited, setDraftMentions, setDraftAttachments])
 
   // Switch the persistence mirror before the new editor hydrates. External text writes use writeDraft.
   useLayoutEffect(() => {

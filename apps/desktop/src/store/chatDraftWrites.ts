@@ -1,6 +1,6 @@
 import type { PromptEditorRef } from '@gugu/session-ui/react/components'
 
-type DraftWrite = string | { at: 'start' | 'end'; text: string } | { clearIf: string; preserveSuffix?: true }
+type DraftWrite = string | { at: 'start' | 'end'; text: string } | { clearIf: string; from?: { editor?: PromptEditorRef | null; read: () => string } }
 type DraftEditor = () => PromptEditorRef | null
 type DraftStore = { drafts: Record<string, string>; setDraft: (chatId: string, update: (text: string) => string) => void }
 
@@ -25,20 +25,22 @@ export function createDraftWriter(store: () => DraftStore) {
       // A durable send settles the shared slot, including a composer opened while it was pending.
       // Read the current document of this slot, not the editor instance that began the send.
       if (typeof write !== 'string' && 'clearIf' in write) {
-        const consume = (text: string) => {
-          const trimmed = write.preserveSuffix ? text.trim() : text
+        const consume = (text: string, editor?: PromptEditorRef) => {
+          const trimmed = write.from ? text.trim() : text
           if (trimmed === write.clearIf) return ''
-          return write.preserveSuffix && write.clearIf && trimmed.startsWith(write.clearIf)
+          // A shared prefix in another panel is not typing after Send. When closed, compare the sender's last live text.
+          const own = editor ? editor === write.from?.editor : text === write.from?.read()
+          return own && write.clearIf && trimmed.startsWith(write.clearIf)
             ? trimmed.slice(write.clearIf.length).trim() : text
         }
         if (mounted.length) {
           const current = mounted.at(-1)!.getText()
           // Only session commits require the current document to match exactly.
           // An empty sibling must not veto clearing the group editor that sent.
-          if (!write.preserveSuffix && current !== write.clearIf) return
-          const next = consume(current)
+          if (!write.from && current !== write.clearIf) return
+          const next = consume(current, mounted.at(-1))
           for (const editor of mounted) {
-            const text = editor.getText(), remaining = consume(text)
+            const text = editor.getText(), remaining = consume(text, editor)
             if (text !== remaining) editor.setText(remaining)
           }
           if (chatId) store().setDraft(chatId, () => next)

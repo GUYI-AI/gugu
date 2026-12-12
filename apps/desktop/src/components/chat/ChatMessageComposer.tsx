@@ -87,7 +87,8 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const mobile = useMobileShell()
   const signedPhoneGroup = mobile && props.signedPhoneGroup === true
   const AttachmentIcon = signedPhoneGroup ? PhoneChatPaperclip : Paperclip
-  const draft = useChatDraftState(chatId)
+  const editorApiRef = useRef<PromptEditorRef | null>(null)
+  const draft = useChatDraftState(chatId, editorApiRef)
   const shape = useSyncExternalStore(draft.live.subscribe, draft.live.shape)
   const hasWords = useSyncExternalStore(draft.live.subscribe, () => draftHasWords(draft.live.read()))
   const annotationConversation = useMemo(() => chatId ? { kind: 'chat' as const, chatId } : undefined, [chatId])
@@ -95,7 +96,6 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const { setText, mentionTargets, setMentionTargets, attachments, setAttachments } = draft
   const fileSelection = useAttachmentFileSelection(attachments, chatId)
   const draftPreview = useDraftAttachmentPreview(chatId, mobile && !hidden, id => attachments.find(item => item.id === id)?.file, (id, file, caption) => replaceAttachment(id, file, caption))
-  const editorApiRef = useRef<PromptEditorRef | null>(null)
   const inputRef = useRef<HTMLElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const photoInputRef = useRef<HTMLInputElement>(null)
