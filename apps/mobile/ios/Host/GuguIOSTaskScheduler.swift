@@ -274,6 +274,7 @@ final class GuguIOSTaskScheduler {
                         guard let id = action["id"] as? String, ordered.contains(id) else { throw Self.failure("queue_update_failed", "Input is no longer queued") }
                         if kind == "edit" {
                             guard let text = action["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Self.failure("queue_update_failed", "Queued input cannot be empty") }
+                            if ["/compact", "/clear"].contains(String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix { !$0.isWhitespace })) { throw Self.failure("queue_update_failed", "手机智能体还不支持这个命令") }
                             rows[id]?["prompt"] = text
                             if let edit = action["queueEdit"] as? [String: Any] {
                                 guard edit["draftText"] is String, edit["originalDraftText"] is String else { throw Self.failure("queue_update_failed", "Invalid queued edit state") }; rows[id]?["queueEdit"] = edit

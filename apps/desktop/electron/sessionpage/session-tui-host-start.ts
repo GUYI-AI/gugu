@@ -43,6 +43,7 @@ import {
   withPlatformDeclaration,
   type SessionpagePlatformModel,
 } from './sessionpage-platform-model'
+import { notOnPlatform } from './connection-model-launch'
 import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage-platform-recovery'
 import { edgeEndsTurn, type TurnLifecycleEdge } from './turn-lifecycle-relay'
 import { claudeTuiSessionArgs, releaseClaudeTuiSettings } from './claude-tui-settings'
@@ -56,7 +57,7 @@ import { withLoopbackNoProxy } from '@gugu/session-core/agents/agent-env'
 // the module boundary; the host returns a command override to run `codex --remote … resume <tid>`).
 // @@@2503 platformModel:composer 记在这个会话上的模型来源({modelId} = 平台;null = harness 自家模型;
 // 字段缺失 = 本决定出现之前建的存量会话 → 回退 agent 级配置)。
-export type SessionTuiStartInfo = { sessionId: string; start: 'fresh' | 'reattach'; providerId: string; cwd: string; projectId: string; workspaceId: string; sourceSessionId?: string; initialPrompt?: string; forkFromProviderSessionId?: string; resumeProviderSessionId?: string; forkKeepsAgent?: boolean; isResuming?: boolean; onProviderSessionId?: (providerSessionId: string) => Promise<void>; onProviderSessionEndpoint?: (endpoint: string) => Promise<void>; onHarnessTitle?: (title: string) => void; onProviderModel?: (modelId: string, source: 'harness' | 'gugu') => void; baseCommand: string; baseArgs: string[]; model?: string; effort?: string; fastMode?: boolean; userSettingsProvided?: boolean; permissionMode?: GuguPermissionMode; platformModel?: { modelId: string } | null; agentDisplayName?: string; mcpDisabledServers?: readonly string[]; tmuxSessionName?: string }
+export type SessionTuiStartInfo = { sessionId: string; start: 'fresh' | 'reattach'; providerId: string; cwd: string; projectId: string; workspaceId: string; sourceSessionId?: string; initialPrompt?: string; forkFromProviderSessionId?: string; resumeProviderSessionId?: string; forkKeepsAgent?: boolean; isResuming?: boolean; onProviderSessionId?: (providerSessionId: string) => Promise<void>; onHarnessTitle?: (title: string) => void; onProviderModel?: (modelId: string, source: 'harness' | 'gugu') => void; baseCommand: string; baseArgs: string[]; model?: string; effort?: string; fastMode?: boolean; userSettingsProvided?: boolean; permissionMode?: GuguPermissionMode; platformModel?: { modelId: string } | null; agentDisplayName?: string; mcpDisabledServers?: readonly string[]; tmuxSessionName?: string }
 
 type SessionTuiHostOverride = CodexPtyOverride & { startupGate?: ReturnType<typeof guguMcpToolsListedGate> }
 
@@ -318,7 +319,7 @@ const startOpencodeServeAttach: HostStart = async (ctx, info, platformPromise, {
     bootstrap: {
       runtime,
       sessionKey: info.sessionId,
-      // The session's recorded tier crosses this boundary unchanged. OpenCode's provider materializer
+      // The session's recorded tier crosses this boundary unchanged. The harness's materializer
       // is the only place that interprets the exact tier into its permission rules.
       autonomy: { permissionMode: resolveSessionPermissionMode(info) },
       additionalEnv: { ...platform.env, ...platform.spawnEnv },
@@ -396,13 +397,11 @@ const startOpencodeServeAttach: HostStart = async (ctx, info, platformPromise, {
       onSessionTitle: info.onHarnessTitle,
     },
     info.resumeProviderSessionId ?? null,
-    info.forkFromProviderSessionId,
   )
   // serve 铸的原生 `ses_…` id 回填,续跑时 resumeProviderSessionId 才带得回同一会话。
   step('serve-ready')
   log()
   await info.onProviderSessionId?.(handle.providerSessionId)
-  await info.onProviderSessionEndpoint?.(handle.url)
   promoteSessionpageDeliveryOwner(
     provisioned.guguAgentUserId,
     () => opencodeServeAttachSessionDelivery.register({
@@ -466,15 +465,19 @@ const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise)
   const startupPolicy = resolveSessionTuiStartupPolicy(info.providerId)
   // 这条腿要把令牌写进 spawn env,还要按它推模型声明 ⇒ 在这里一次落地。
   const platformForBundle = await platformPromise
+  // 自己账号选的模型;平台与连接的模型已经在 `platform.spawnEnv` 的配置文档里,❌ 再给一份。
+  const ownModelInConfig = startupPolicy.configDialect && info.model && notOnPlatform(platformForBundle)
+    ? { dialect: startupPolicy.configDialect, model: info.model }
+    : null
   const bootstrap = {
     runtime,
     sessionKey: info.sessionId,
-    // session-TUI 腿:档不经会话包(同上)。
-    autonomy: null,
+    // 档位在 argv 上的家不经会话包;写在配置里的家(`tuiConfigDialect`)从这里下去。
+    autonomy: startupPolicy.configDialect ? { permissionMode: resolveSessionPermissionMode(info) } : null,
     additionalEnv: { ...platformForBundle.env, ...platformForBundle.spawnEnv },
     // 这条腿上模型走这一家自己的配置文件时,`platform.spawnEnv` 里一个模型键都没有
     // (宿主刻意不发),模型声明整份从这里下去 —— 判据与理由见 `sessionBundleModelFor`。
-    model: sessionBundleModelFor(info.providerId, 'tui', platformForBundle),
+    model: sessionBundleModelFor(info.providerId, 'tui', platformForBundle) ?? ownModelInConfig,
     promptBlocks: {
       platform: `${GUGU_TERMINAL_PLATFORM_BLOCK}${buildSessionpageChatContextBlock(provisioned?.chatContext)}`,
     },

@@ -166,9 +166,15 @@ export function htmlRenderRootCss(palette: Record<string, string>, fonts: { sans
 export const HTML_RENDER_HEIGHT_EXPRESSION = `(() => {
   const root = document.documentElement;
   const overflowHeight = root.scrollHeight > root.clientHeight ? root.scrollHeight : 0;
+  // A viewport-sized body can clip its contents without extending the root's scroll area.
+  // Measure only its overflow, not its viewport-sized box, to avoid feeding the frame height back into itself.
+  const body = document.body;
+  const bodyOverflow = body && body.scrollHeight > body.clientHeight
+    ? body.getBoundingClientRect().top + scrollY + body.clientTop + body.scrollHeight + parseFloat(getComputedStyle(root).paddingBottom)
+    : 0;
   // The root's scroll area excludes any horizontal scrollbar. Reserve that space as well as the content.
   const scrollbarHeight = Math.max(0, innerHeight - root.clientHeight);
-  return Math.ceil(Math.max(root.getBoundingClientRect().height, overflowHeight) + scrollbarHeight);
+  return Math.ceil(Math.max(root.getBoundingClientRect().height, overflowHeight, bodyOverflow) + scrollbarHeight);
 })()`
 
 // A focus inside an opaque iframe does not bubble to the host document. Report the reader entering or tapping the page;

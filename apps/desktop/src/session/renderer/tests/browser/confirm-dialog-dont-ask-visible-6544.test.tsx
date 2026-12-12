@@ -13,7 +13,7 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { until } from '../../../../../../../tests/support/awaitCondition';
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition';
 import { i18n } from '@/i18n';
 import { ConfirmActionDialog } from '@renderer/lib/components/confirm-action-dialog';
 import { Dialog, DialogContent } from '@renderer/lib/ui/dialog';
@@ -95,7 +95,7 @@ async function mountDialog(locale: 'en-US' | 'zh-CN', cell: Cell) {
   await until('dialog footer mounted', () => dialogContent()?.querySelector('[data-slot="dialog-footer"]') != null);
   const dialog = dialogContent();
   // 弹窗开场有 zoom-in 动画;等它放完再量(包含关系不受缩放影响,只是省得读到半途的帧)。
-  await Promise.all(dialog!.getAnimations({ subtree: true }).map((animation) => animation.finished));
+  await waitForEntranceSettled(dialog!, { subtree: true });
   const footer = dialog?.querySelector<HTMLElement>('[data-slot="dialog-footer"]');
   const dontAsk = [...(footer?.querySelectorAll<HTMLElement>('label') ?? [])].find((label) =>
     cell.dontAskAgainKey && label.textContent?.includes(translateSessionMessage(cell.dontAskAgainKey))

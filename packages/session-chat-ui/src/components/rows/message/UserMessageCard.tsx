@@ -4,7 +4,7 @@ import { StreamContext, createStreamAnimation } from '@session-chat/components/c
 import { useTurnState } from '@session-chat/components/contexts/TurnStateContext';
 import { BlockStackView } from '@session-chat/components/primitives/BlockStackView';
 import { clipTrackedHeight, isCardAnimating } from '@session-chat/components/primitives/card-clip';
-import { FileMark, IconComment, IconStop } from '@session-chat/components/primitives/icons';
+import { FileMark, IconStop } from '@session-chat/components/primitives/icons';
 import type { StackLayout } from '@session-chat/core/compose';
 import type { Measured, MeasureCtx, RenderCtx } from '@session-chat/core/define';
 import { layoutBlockStack } from '@session-chat/core/layout/block-stack';
@@ -36,6 +36,8 @@ import { UserMessageEditor } from './UserMessageEditor';
 import { SentMessageBodies, sentBodiesLayout } from './SentMessageBodies';
 import { InputSendStatus } from './InputSendStatus';
 import { rvAttributes, saidMarker } from '@session-chat/state/rv-marker';
+import { CITATION_GAP } from '@session-chat/lib/message-citation';
+import { annotationBodyLayout, MessageAnnotations } from './MessageAnnotations';
 import { messageEditorMetrics } from './message-editor-metrics';
 import {
   attachmentStrip,
@@ -146,6 +148,10 @@ function useUserMessageContent(
     const ctx = mCtx(), messages = props.data.sentMessages;
     return ctx && messages?.length ? sentBodiesLayout(messages, ctx, innerWidth()) : null;
   });
+  const annotations = createMemo(() => {
+    const ctx = mCtx();
+    return ctx && props.data.annotations?.length && !sent() ? annotationBodyLayout(props.data.annotations, ctx, innerWidth()) : null;
+  });
   /** The reply mark's room in the bubble: the same call the row's measure makes. */
   const markRoom = (ctx: MeasureCtx) => replyMarkRoom(parse(ctx), ctx.replyMarkInBubble);
   const stack = createMemo<Measured<StackLayout> | null>(() => {
@@ -170,23 +176,24 @@ function useUserMessageContent(
     if (bodies) return bodies.height + replyMarkRoom([], ctx.replyMarkInBubble).extra + 2 * v.userCardPadY + 2 * v.cardBorder;
     const { blocks, extra } = markRoom(ctx);
     // 还在流、一个字没到:先占一行的气泡;收口了还没正文(只有附件)就没有气泡。
-    if (blocks.length === 0) return props.data.streaming ? ctx.theme.fonts.body.lineHeight + extra + 2 * v.userCardPadY + 2 * v.cardBorder : 0;
+    const notes = annotations()?.height ?? 0;
+    if (blocks.length === 0 && !notes) return props.data.streaming ? ctx.theme.fonts.body.lineHeight + extra + 2 * v.userCardPadY + 2 * v.cardBorder : 0;
     const innerCtx = { ...ctx, width: innerW };
     const s = layoutBlockStack(blocks, innerCtx, { isCollapsed: ctx.isCollapsed });
-    return s.height + extra + 2 * v.userCardPadY + 2 * v.cardBorder;
+    return notes + (notes && s.height ? CITATION_GAP : 0) + s.height + extra + 2 * v.userCardPadY + 2 * v.cardBorder;
   });
   const plainText = () => {
     const ctx = mCtx();
     if (!ctx) return props.data.text;
     return parse(ctx).map(blockPlainText).join('\n\n');
   };
-  return { streamAnimation, sent, stack, fullContentH, plainText };
+  return { streamAnimation, sent, stack, annotations, fullContentH, plainText };
 }
 
 function useUserMessageDimensions(
   props: UserMessageCardProps,
   { mCtx, layout, vars, availableWidth, innerWidth }: ReturnType<typeof useUserMessageGeometry>,
-  { stack, sent, fullContentH }: ReturnType<typeof useUserMessageContent>,
+  { stack, sent, annotations, fullContentH }: ReturnType<typeof useUserMessageContent>,
   { edit }: ReturnType<typeof useUserMessageEditor>,
 ) {
   const destination = () => props.conversation && props.ctx.measureCtx ? conversationDestinationLayout(props.data, props.ctx.measureCtx(), innerWidth()) : null;
@@ -212,7 +219,8 @@ function useUserMessageDimensions(
     const available = availableWidth();
     if (!isDoubleColumnLayout(layout())) return available;
     const s = stack() ?? sent();
-    return userPillWidth(available, s ? Math.max(s.width, destination()?.width ?? 0) : null, vars(), layout());
+    const notes = annotations();
+    return userPillWidth(available, s || notes ? Math.max(s?.width ?? 0, notes?.width ?? 0, destination()?.width ?? 0) : null, vars(), layout());
   });
 
   const isExpanded = () => mCtx()?.expandedId === props.data.id;
@@ -240,7 +248,7 @@ function useUserMessageCard(props: UserMessageCardProps) {
   const geometry = useUserMessageGeometry(props);
   const content = useUserMessageContent(props, geometry);
   /** Whether the bubble is drawn, including while the row waits for its first measurement. */
-  const hasBubble = () => Boolean(!geometry.mCtx() || content.stack() || content.sent() || props.data.streaming);
+  const hasBubble = () => Boolean(!geometry.mCtx() || content.stack() || content.sent() || content.annotations() || props.data.streaming);
   const refs = useUserMessageTextMount(props, commands, hasBubble);
   const editor = useUserMessageEditor(props, commands, geometry);
   const dimensions = useUserMessageDimensions(props, geometry, content, editor);
@@ -297,7 +305,7 @@ function UserMessageAttachments(view: UserMessageViewProps) {
         }}
       >
         <For each={props.data.attachments}>
-          {(att) => att.kind === 'annotation' ? <AnnotationChip attachment={att} /> : <AttachmentChip attachment={att} itemId={props.data.id} available={availableWidth()} />}
+          {(att) => <AttachmentChip attachment={att} itemId={props.data.id} available={availableWidth()} />}
         </For>
       </div>
     </Show>
@@ -342,7 +350,7 @@ function UserMessageBubble(cardProps: UserMessageViewProps) {
   const props = cardProps.message;
   const {
     setMenuRoot, setTextRoot, isExpanded, isOverflowing, isGenerating, plainText, destination, cardH,
-    vars, streamAnimation, stack, sent, mCtx, innerWidth, showStop, commands, translate,
+    vars, streamAnimation, stack, sent, annotations, mCtx, innerWidth, showStop, commands, translate,
   } = cardProps.state;
   return (
     <div
@@ -357,6 +365,9 @@ function UserMessageBubble(cardProps: UserMessageViewProps) {
       <div class={srOnly} role="note" aria-label={plainText()} />
       <div ref={setTextRoot} data-conversation-text={props.conversation ? props.data.id : undefined}
         style={destination() ? { height: `${Math.max(0, cardH() - 2 * vars().userCardPadY - 2 * vars().cardBorder)}px`, overflow: 'hidden' } : undefined}>
+        <Show when={annotations()}>{notes => <div style={{ 'margin-bottom': stack() ? `${CITATION_GAP}px` : undefined }}>
+          <MessageAnnotations annotations={props.data.annotations!} layout={notes()} />
+        </div>}</Show>
         <StreamContext.Provider value={props.data.streaming ? streamAnimation : null}>
           <Show when={stack()}>{(s) => <BlockStackView node={s()} />}</Show>
         </StreamContext.Provider>
@@ -414,20 +425,6 @@ function UserMessageTail(view: UserMessageViewProps) {
           generating={isGenerating()} readOnly={Boolean(props.data.guguDelivery) || (props.conversation && props.data.role === 'assistant')} vars={props.vars} />
       </Show>
     </>
-  );
-}
-
-/** A comment sent with the words: a file row naming what it points at, the comment on its second line. Nothing to open. */
-function AnnotationChip(props: { attachment: ChatAttachment }) {
-  return (
-    <div data-attachment-chip data-kind="annotation" class="gg-file-row"
-      title={[props.attachment.title ?? props.attachment.name, props.attachment.detail].filter(Boolean).join('\n')}>
-      <span class="gg-file-row-icon"><IconComment /></span>
-      <span class="gg-file-row-text">
-        <span class="gg-file-row-name">{props.attachment.name}</span>
-        <Show when={props.attachment.detail}>{detail => <span class="gg-file-row-detail">{detail()}</span>}</Show>
-      </span>
-    </div>
   );
 }
 

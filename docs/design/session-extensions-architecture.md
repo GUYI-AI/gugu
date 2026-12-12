@@ -34,7 +34,7 @@ ExtensionsSettingsCard       会话级网络白名单 + CSP + attach 闸
 - **App 的样子随运行时走,不经注入**。`/_gugu/<ver>/ui.css`(整份在 `@layer gugu`)与 `ui.js`(`<gugu-icon|avatar|time|empty>`)
   由 gugu.js 写进每个 App 页面、排在 App 自己的样式之前(`app-runtime/ui/`)。`--em-*` 调色板与刻度在**构建时**由
   `ui/app-palette.mjs` 从 `tokens.css` 解出深浅两套写进 ui.css,页面按 `<html data-gugu-theme>` 选用,ui.js 跟着
-  `context.themeMode` 设它 —— 桌面会话页、群里、手机、`app_check` 同一份。从前读「框所在处」的计算值注进去
+  `context.themeMode` 设它 —— 桌面会话页、群里、手机、发卡片前的预览同一份。从前读「框所在处」的计算值注进去
   (`extension-theme-css.ts`,已删):桌面上是会话页的值;手机和网页上群 App 在 `GroupAppSlot` 的 iframe 里,只挂
   `.emlight/.emdark`、不在 `.gugu-skin` 下,拿到 session-ui 的原始色板(真 WebView 113 量到主色翡翠绿)。
 

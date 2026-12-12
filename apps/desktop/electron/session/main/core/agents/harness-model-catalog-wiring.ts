@@ -193,18 +193,19 @@ export async function resolveHarnessModelCatalogSpawn(
       hostInjections: [legConfigRootEnv(pluginId, leg)],
     }),
     ...catalogModelSignals(acp, pluginId, connectionId),
-    ...(plugin.capabilities.acp.liveSettings?.effort?.configId ? { effortConfigId: plugin.capabilities.acp.liveSettings.effort.configId } : {}),
+    liveSettings: plugin.capabilities.acp.liveSettings,
   };
 }
 
 function catalogModelSignals(acp: IAcpBehavior, pluginId: string, connectionId?: string): Pick<
   AcpSpawnSpec,
-  'sessionMeta' | 'modelsInConfigUpdate' | 'modelSource' | 'authenticateWhenAdvertised' | 'readSignIn'
+  'sessionMeta' | 'modelsInConfigUpdate' | 'modelSource' | 'withheldCommands' | 'authenticateWhenAdvertised' | 'readSignIn'
 > {
   return {
     ...(acp.catalogProbeSessionMeta ? { sessionMeta: acp.catalogProbeSessionMeta } : {}),
     ...(acp.catalogModelsInConfigUpdate ? { modelsInConfigUpdate: true } : {}),
     ...(acp.catalogModelSource ? { modelSource: acp.catalogModelSource } : {}),
+    ...(acp.withheldCommands ? { withheldCommands: acp.withheldCommands } : {}),
     ...(acp.authenticateWhenAdvertised ? { authenticateWhenAdvertised: acp.authenticateWhenAdvertised } : {}),
     ...(acp.catalogNeedsSignIn ? { readSignIn: () => readSignIn(pluginId, connectionId) } : {}),
   };

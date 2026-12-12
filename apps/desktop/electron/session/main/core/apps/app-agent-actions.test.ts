@@ -597,6 +597,25 @@ describe('app_create 写得出给 agent 的程序、skills 与后台页 (#6615 �
     expect(result.for_agents).toContain('From the next session on the person can have them listed natively instead.');
   });
 
+  it('says js for an App that js works, not the tools its manifest still names for older clients', async () => {
+    const manifest = {
+      id: 'computer-use', name: 'Computer Use', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en',
+      platforms: ['desktop'], entry: 'main.html', permissions: { capabilities: ['agents:tools'] },
+      contributes: { toolsListed: true, mcpServers: [{ name: 'computer-use', command: 'node', args: ['program/server.mjs'] }],
+        tabs: [{ name: 'main', title: 'Computer', entry: 'main.html' }], instructions: 'Use these tools for native desktop apps.' },
+    };
+    inspectDirectory.mockReturnValue({ manifest, manifestDigest: 'digest-cu' });
+    list.mockReturnValue({ extensions: [], invalid: [] });
+    revokedPermissions.mockReturnValue([]);
+    installFromDirectory.mockReturnValue({ manifest, rootDir: '/apps/cu' });
+    const result = (await runAppAgentAction({ action: 'install', source_dir: '/apps/cu-source' }, {
+      requestInstallConsent: vi.fn().mockResolvedValue({ outcome: 'confirmed' }),
+      notifyInstalledChanged: vi.fn().mockResolvedValue(undefined), afterInstall: vi.fn(),
+    })) as { for_agents: string };
+    expect(result.for_agents).toMatch(/^- Computer Use \(computer-use\): use js: await cua\.getState\(\)/);
+    expect(result.for_agents).not.toMatch(/these tools|catalog/);
+  });
+
   // D-28: an App that asked for its tools to be listed (toolsListed, at its first install) — the answer says what the
   // install left, read from the disclosure, not that the person still has to switch it on.
   it('装完时工具已是完全披露:回包说「下个会话起直接列出」,❌ 说「人可以去改成直接列出」', async () => {
@@ -784,7 +803,7 @@ describe('app_install says which skill no agent gets, in its reader\'s words', (
 // 161 10-15(缺口 2,改法 A):server 照样装 App —— 问人照旧是这个 agent 会话里的审批,装完当场说清 tab 在这里打不开、
 // 工具和技能给这台上的 agent。对照(这条之前):server 上 app_install 当场拒。
 describe('#6264 咕咕 server(没有窗口)', () => {
-  it('install 照装:问过人、装上,回答先说这台没有窗口,❌ 叫它 app_check', async () => {
+  it('install 照装:问过人、装上,回答先说这台没有窗口,❌ 叫它去开', async () => {
     const { HEADLESS_INSTALLED_NOTE } = await import('./app-agent-actions');
     const manifest = {
       id: 'notes', name: 'Notes', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', platforms: ['desktop'], entry: 'index.html',
@@ -796,13 +815,13 @@ describe('#6264 咕咕 server(没有窗口)', () => {
     const requestInstallConsent = vi.fn().mockResolvedValue({ outcome: 'confirmed' });
     const answer = (await runAppAgentAction(
       { action: 'install', source_dir: path.join(workDir, 'bundle') },
-      { headless: true, requestInstallConsent, notifyInstalledChanged: vi.fn().mockResolvedValue(undefined), afterInstall: vi.fn(), checkSurface: vi.fn() as never }
+      { headless: true, requestInstallConsent, notifyInstalledChanged: vi.fn().mockResolvedValue(undefined), afterInstall: vi.fn() }
     )) as { installed: boolean; next: string };
     expect(requestInstallConsent).toHaveBeenCalledTimes(1);
     expect(installFromDirectory).toHaveBeenCalledTimes(1);
     expect(answer.installed).toBe(true);
     expect(answer.next.startsWith(HEADLESS_INSTALLED_NOTE)).toBe(true);
-    expect(answer.next).not.toMatch(/app_check \{/);
+    expect(answer.next).not.toContain('session_open_in_tab');
   });
 
   it('人没点头:没装,也就没有那句', async () => {
@@ -962,287 +981,6 @@ describe('agent 给的相对文件夹按它自己的工作副本解析 (#6634 �
   });
 });
 
-// 摩擦单 F5(L5,09-29):agent 装完就说「做好了」,页面上其实是「这个标签页没有绑定投票文件」—— 它没法看一眼自己写的
-// App 跑没跑起来。app_check 让宿主按给定 context 开一张隐藏页、回读、关掉;这里判分派层:核装没装、开没开、
-// 有没有这个 tab,把 context 原样交给宿主,再把回读说成 agent 能照着做的一句话。宿主那半是假的。
-describe('app_check', () => {
-  const installed = {
-    manifest: {
-      id: 'dinner-vote',
-      name: 'Dinner vote',
-      version: '1.0.0',
-      contributes: { tabs: [{ name: 'main', title: 'Vote' }, { name: 'admin', title: 'Admin' }] },
-    },
-  };
-  const clean = { loaded: true, loadError: null, errors: [], console: [], snapshot: '- heading "周五吃什么"\n- text: "火锅 2 票"', pages: [], elapsedMs: 840 };
-  /** The agent that asks (owner 10-14): the page is its to work. */
-  const worker = { callerSessionId: 'session-1', callerAgent: async () => 'user:agent-1' };
-  const asked = { caller: 'session-1', operator: { kind: 'agent', id: 'user:agent-1' } };
-
-  it('passes the checked widget binding and returns native unavailable metadata instead of throwing installation advice', async () => {
-    list.mockReturnValue({ extensions: [], invalid: [] });
-    const widget = { id: 'm1', messageId: 'm1', senderId: 'sender-1', text: 'Dinner', data: { poll: 'p1' } };
-    const metadata = { id: 'm1', message_id: 'm1', chat_id: 'chat-1' };
-    const checkSurface = vi.fn(async () => ({ ...clean, rendered: false, reason: 'missing' as const, text: 'Dinner\nApp is not installed.', widget: metadata }));
-    const result = await runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', chat_id: 'chat-1', widget, phone: true, look: false }, { checkSurface, ...worker });
-    expect(checkSurface).toHaveBeenCalledWith({ extensionId: 'dinner-vote', tabName: 'main', chatId: 'chat-1', widget, phone: true, look: false, timeoutMs: 15_000, ...asked });
-    expect(result).toMatchObject({ rendered: false, reason: 'missing', widget: metadata, text: 'Dinner\nApp is not installed.' });
-    expect(result).not.toHaveProperty('page');
-  });
-
-  it('h1 preserves message height when parsing and forwarding a widget check', async () => {
-    list.mockReturnValue({ extensions: [], invalid: [] });
-    const widget = { id: 'm1', messageId: 'm1', senderId: 'sender-1', text: 'Dinner', data: { poll: 'p1' }, height: 360 };
-    const checkSurface = vi.fn(async () => ({ ...clean, rendered: false, reason: 'missing' as const, text: 'Dinner\nApp is not installed.', widget: { id: 'm1', message_id: 'm1', chat_id: 'chat-1' } }));
-    await runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', chat_id: 'chat-1', widget }, { checkSurface, ...worker });
-    expect(checkSurface).toHaveBeenCalledWith(expect.objectContaining({ widget: expect.objectContaining({ height: 360 }) }));
-  });
-
-  it('hands the host the tab and the context as asked, and says a clean run is ok', async () => {
-    list.mockReturnValue({ extensions: [installed], invalid: [] });
-    const checkSurface = vi.fn(async () => clean);
-    const result = (await runAppAgentAction(
-      { action: 'check', tab_kind: 'dinner-vote.main', chat_id: 'chat-1', item_id: 'item-1' },
-      { checkSurface, ...worker },
-    )) as { ok: boolean; snapshot: string; next: string };
-    expect(checkSurface).toHaveBeenCalledWith({ extensionId: 'dinner-vote', tabName: 'main', chatId: 'chat-1', itemId: 'item-1', timeoutMs: 15_000, ...asked });
-    expect(result.ok).toBe(true);
-    expect(result.snapshot).toContain('火锅 2 票');
-    expect(result).not.toHaveProperty('text');
-    expect(result.next).toMatch(/Read snapshot too/);
-  });
-
-  it('a page that threw, reported an error or logged one is not ok, and the agent is told not to announce it', async () => {
-    list.mockReturnValue({ extensions: [installed], invalid: [] });
-    for (const report of [
-      { ...clean, errors: [{ kind: 'uncaught' as const, level: 'error' as const, message: 'TypeError: votes is undefined' }] },
-      { ...clean, console: [{ level: 'error' as const, message: 'files.open: not-found' }] },
-      { ...clean, loaded: false, loadError: 'did-fail-load: main.js 404' },
-    ]) {
-      const result = (await runAppAgentAction(
-        { action: 'check', tab_kind: 'dinner-vote.admin' },
-        { checkSurface: async () => report, ...worker },
-      )) as { ok: boolean; next: string };
-      expect(result.ok).toBe(false);
-      expect(result.next).toMatch(/Do not tell the person it is done/);
-    }
-    // 对照:只有 warning 不算坏。
-    const warned = (await runAppAgentAction(
-      { action: 'check', tab_kind: 'dinner-vote.main' },
-      { checkSurface: async () => ({ ...clean, console: [{ level: 'warning' as const, message: 'slow' }] }), ...worker },
-    )) as { ok: boolean };
-    expect(warned.ok).toBe(true);
-    // 摩擦单 F62:一条 hint(文件每秒被写太多次)给作者看,不算坏 —— 仍在 errors 里、带着级别。
-    const hinted = (await runAppAgentAction(
-      { action: 'check', tab_kind: 'dinner-vote.main' },
-      {
-        checkSurface: async () => ({
-          ...clean,
-          errors: [{ kind: 'reportError' as const, level: 'hint' as const, message: 'gugu: clock.json: written 4.7 times a second with nobody typing' }],
-        }),
-        ...worker,
-      },
-    )) as { ok: boolean; errors: { level: string }[] };
-    expect(hinted.ok).toBe(true);
-    expect(hinted.errors).toEqual([expect.objectContaining({ level: 'hint' })]);
-  });
-
-  // 摩擦单 F5(统筹 04:48):check 太早返回 —— 读的时候 App 还在开文件,空壳也回了 ok。宿主等到稳定(加载、第一次 files.open
-  // 落定、空闲)才读,超时说卡在哪一步。页面显示什么不在这里猜(F103:「空白」这条猜测在负载下判错了晚出字的页面),文字原样回给 agent。
-  it('F5: out of time, it says which step it was still on; what the page shows is read back, not judged', async () => {
-    const { checkResult } = await import('./app-agent-actions');
-    const empty = checkResult({ ...clean, snapshot: '' });
-    expect(empty.ok).toBe(true);
-    expect(empty.snapshot).toBe('');
-    const stuck = checkResult({ ...clean, stuck: 'files.open', elapsedMs: 15_020 });
-    expect(stuck.ok).toBe(false);
-    expect(stuck.stuck).toBe('files.open');
-    expect(stuck.next).toMatch(/It did not settle: at 15 s it was still waiting for gugu\.files\.open\(…\) to resolve or reject\./);
-  });
-
-  // Owner 10-13: the page is kept for the session to go on with; a tab that claims no file runs as a tab of that session.
-  it('page: a tab of no file runs in the caller\'s session, the answer says how to go on, and page goes alone with its steps', async () => {
-    list.mockReturnValue({ extensions: [installed], invalid: [] });
-    const checkSurface = vi.fn(async () => ({ ...clean, page: 'p-1a2b3c' }));
-    const callerSessionId = 'session-1';
-    const callerAgent = async () => 'user:agent-1';
-    const operator = { kind: 'agent', id: 'user:agent-1' };
-    const first = (await runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, { checkSurface, callerSessionId, callerAgent })) as { page?: string; next: string };
-    expect(checkSurface).toHaveBeenLastCalledWith({ extensionId: 'dinner-vote', tabName: 'main', sessionId: 'session-1', timeoutMs: 15_000, caller: 'session-1', operator });
-    expect(first.page).toBe('p-1a2b3c');
-    expect(first.next).toContain('app_check again with page "p-1a2b3c" and more steps goes on from here (it closes 10 min after, or when you app_install again)');
-    const steps = [{ press: 'Enter' }];
-    await runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', page: 'p-1a2b3c', steps }, { checkSurface, callerSessionId, callerAgent });
-    expect(checkSurface).toHaveBeenLastCalledWith(expect.objectContaining({ steps, caller: 'session-1', page: 'p-1a2b3c' }));
-    // In a chat it is the chat's page, as asked.
-    await runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', chat_id: 'chat-1' }, { checkSurface, callerSessionId, callerAgent });
-    expect(checkSurface).toHaveBeenLastCalledWith({ extensionId: 'dinner-vote', tabName: 'main', chatId: 'chat-1', timeoutMs: 15_000, caller: 'session-1', operator });
-    for (const where of [{ chat_id: 'chat-1' }, { item_id: 'item-1' }, { file_path: 'a.md' }, { phone: true }]) {
-      await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', page: 'p-1a2b3c', steps, ...where }, { checkSurface, callerSessionId, callerAgent }))
-        .rejects.toThrow('app_check: a page goes on where it opened, at its size — give page with tab_kind and steps alone');
-    }
-    // A key press takes only its few keys: refused before anything runs, naming them.
-    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', steps: [{ click: { role: 'button' } }, { press: 'F5' }] }, { checkSurface, callerSessionId, callerAgent }))
-      .rejects.toMatchObject({ code: 'invalid', message: 'app_check: step 2 presses "F5" — press takes Enter, Escape, Tab, Backspace, ArrowUp, ArrowDown, ArrowLeft, ArrowRight' });
-    // Owner 10-14: the page is the asking agent's to work; a session with no agent, or no session, opens none — never the
-    // person's, whose screen it is not on.
-    for (const nobody of [{ callerSessionId, callerAgent: async () => null }, {}]) {
-      await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, { checkSurface, ...nobody }))
-        .rejects.toThrow('app_check: the page is worked by the agent that asks, and none asks here');
-    }
-    expect(checkSurface).toHaveBeenCalledTimes(3);
-  });
-
-  // Owner 10-12: steps go to the host as asked (phone only with them); the check is ok only if every step did what it said.
-  it('steps: handed to the host with the size; ok only when each step did what it said, and next says which failed', async () => {
-    list.mockReturnValue({ extensions: [installed], invalid: [] });
-    const checkSurface = vi.fn(async () => clean);
-    const steps = [{ click: { role: 'button', name: '新建投票' } }, { waitFor: { text: '周五吃什么' }, look: true }];
-    await runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', chat_id: 'chat-1', steps, phone: true }, { checkSurface, ...worker });
-    expect(checkSurface).toHaveBeenCalledWith({ extensionId: 'dinner-vote', tabName: 'main', chatId: 'chat-1', timeoutMs: 15_000, steps, phone: true, ...asked });
-    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', phone: true }, { checkSurface }))
-      .rejects.toThrow('app_check: phone is the size steps run at — give it with steps');
-    const { checkResult } = await import('./app-agent-actions');
-    const done = checkResult({ ...clean, steps: [{ step: 1, ok: true, did: 'clicked button "新建投票"' }, { step: 2, ok: true, did: 'saw the text "周五吃什么"' }] });
-    expect(done.ok).toBe(true);
-    expect(done.steps).toHaveLength(2);
-    expect(done.next).toContain('All 2 steps did what they said.');
-    const failed = checkResult({
-      ...clean,
-      steps: [
-        { step: 1, ok: false, error: '2 match button "删除"', candidates: ['button "删除" within {"role":"listitem","name":"周五吃什么"}'] },
-        { step: 2, ok: null, error: 'not run: step 1 failed' },
-      ],
-    });
-    expect(failed.ok).toBe(false);
-    expect(failed.next).toContain('Step 1 failed: 2 match button "删除". A step that names the wrong control is yours to fix');
-    expect(failed.next).toMatch(/Do not tell the person it is done/);
-    // A step not run (out of time) is not ok either; no steps asked, nothing said of them.
-    expect(checkResult({ ...clean, steps: [{ step: 1, ok: null, error: 'not run: the steps\' time was up (0 of 1 done)' }] }).ok).toBe(false);
-    expect(checkResult(clean)).not.toHaveProperty('steps');
-  });
-
-  // 摩擦单 F68(S16):真页开跑 9 s 就记下了 F62 的 hint,check 拿到的却是 errors: [],agent 就对人说「检查通过」。
-  it('F68: what real pages recorded is in errors too — each with its page and how long ago; a real page\'s error is a failure', async () => {
-    const { checkResult } = await import('./app-agent-actions');
-    const now = Date.parse('2026-09-30T06:30:00Z');
-    const page = { tabKind: 'dinner-vote.main', chatId: 'chat-1', itemId: 'item-1', sessionId: null };
-    const hinted = checkResult({
-      ...clean,
-      pages: [{ at: '2026-09-30T06:29:51Z', level: 'hint', message: 'gugu: board.json: `clock` written 25 times a second: …', page }],
-    }, now);
-    expect(hinted.ok, 'a hint is advice').toBe(true);
-    expect(hinted.errors).toEqual([
-      { kind: 'reportError', level: 'hint', message: 'gugu: board.json: `clock` written 25 times a second: …', page: 'dinner-vote.main on file item-1 of chat chat-1', ago: '9 s ago' },
-    ]);
-    expect(hinted.next).toMatch(/Hints \(advice to you, not failures\): 1 — read them\./);
-    const failed = checkResult({ ...clean, pages: [{ at: '2026-09-30T06:10:00Z', level: 'error', message: 'TypeError: x', page: { ...page, itemId: null, chatId: null, sessionId: 'task-9' } }] }, now);
-    expect(failed.ok).toBe(false);
-    expect(failed.errors[0]).toMatchObject({ page: 'dinner-vote.main in session task-9', ago: '20 min ago' });
-    // The check's own page says so too — a thrown error once, though the runtime's reportError carries a copy (Electron E2).
-    const own = checkResult({
-      ...clean,
-      errors: [
-        { kind: 'reportError', level: 'error', message: 'Uncaught TypeError: boom (app.js:3)' },
-        { kind: 'uncaught', level: 'error', message: 'Uncaught TypeError: boom', source: 'app.js:3', line: "$('board').getContext('2d')" },
-        { kind: 'reportError', level: 'error', message: 'Uncaught TypeError: boom (glue.js:9)' },
-      ],
-    });
-    expect(own.errors).toEqual([
-      { kind: 'uncaught', level: 'error', message: 'Uncaught TypeError: boom', source: 'app.js:3', line: "$('board').getContext('2d')", page: 'this check' },
-      { kind: 'reportError', level: 'error', message: 'Uncaught TypeError: boom (glue.js:9)', page: 'this check' },
-    ]);
-  });
-
-  // 摩擦单 F69:check 页做了什么照实说给 agent —— 写了几次、presence 几次,还有本来要在人的屏幕上做的事。
-  // The rate is a fact, not judged here: whether a file is written every frame is the runtime's F62 hint alone (审计 A3).
-  it('F69: what the check’s page did — writes, presence, what it handed back instead of the screen — as facts', async () => {
-    const { checkResult } = await import('./app-agent-actions');
-    const readings = { writes: 240, writesPerSecond: 60, presenceSets: 0, presencePerSecond: 0, opens: 1, opensSettled: 1, shown: [] };
-    const result = checkResult({ ...clean, readings });
-    expect(result).not.toHaveProperty('shown');
-    expect(result.next).toContain('During the check it wrote 240 times, at most 60 a second; set presence 0 times, at most 0 a second. ');
-    // L3 F69b: what would have reached the person's screen, handed back in order (owner 10-14).
-    const shown = [{ verb: 'clipboardWriteText', detail: '{"text":"hi"}' }, { verb: 'notify', detail: '{"title":"Full"}' }];
-    const acted = checkResult({ ...clean, readings: { ...readings, shown } });
-    expect(acted.shown).toEqual(shown);
-    expect(acted.next).toContain('; 2 that would have reached your owner\'s screen came back to you in shown.');
-  });
-
-  // The look: an agent had never seen what it made. The pictures go back (as images, by the registrar) and next says to look.
-  it('pictures: passed on, and next says to look at them before telling the person; none promised when there are none', async () => {
-    const { checkResult } = await import('./app-agent-actions');
-    const pictures = [{ label: '440 wide (a chat\'s side panel), light', mimeType: 'image/jpeg' as const, data: 'AAAA' }];
-    const result = checkResult({ ...clean, pictures });
-    expect(result.pictures).toEqual(pictures);
-    expect(result.next).toContain('Look at the 1 pictures after this text (440 wide (a chat\'s side panel), light): fix what looks wrong');
-    expect(result.next).toMatch(/Tell the person it is done only when it works and looks right\.$/);
-    // None (the host could not take them — its log says why): none promised.
-    const none = checkResult(clean);
-    expect(none).not.toHaveProperty('pictures');
-    expect(none.next).not.toContain('Look at the');
-  });
-
-  // 摩擦单 F94(S23):check 在任务里收 file_path —— 工作副本里的一个文件,页面像认领它的任务 tab 那样打开,走同一场彩排。
-  it('F94: in a session, a file of the working copy — the page runs as a tab of the caller\'s session opened for it; never with a chat\'s, never outside', async () => {
-    list.mockReturnValue({ extensions: [installed], invalid: [] });
-    const repo = path.join(workDir, 'repo');
-    mkdirSync(path.join(repo, 'docs'), { recursive: true });
-    writeFileSync(path.join(repo, 'docs', 'TODO.md'), '- [ ] ship\n');
-    const checkSurface = vi.fn(async () => clean);
-    const callerWorkspaceRoot = vi.fn().mockResolvedValue(repo);
-    const callerSessionId = 'session-1';
-    const callerAgent = async () => 'user:agent-1';
-    const result = (await runAppAgentAction(
-      { action: 'check', tab_kind: 'dinner-vote.main', file_path: 'docs/TODO.md' },
-      { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent },
-    )) as { ok: boolean };
-    expect(result.ok).toBe(true);
-    expect(checkSurface).toHaveBeenCalledWith({ extensionId: 'dinner-vote', tabName: 'main', sessionId: 'session-1', filePath: 'docs/TODO.md', timeoutMs: 15_000, caller: 'session-1', operator: { kind: 'agent', id: 'user:agent-1' } });
-    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: 'docs/TODO.md', item_id: 'item-1' }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
-      .rejects.toThrow('app_check: file_path is a file of your working copy, in a session — give it without chat_id and file');
-    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: '../secrets.txt' }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
-      .rejects.toThrow(/is not a file of your working copy/);
-    // L11 R19: the same file by its absolute path (an agent's usual way of naming it) is that file; one outside is not.
-    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: path.join(repo, 'docs', 'TODO.md') }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
-      .resolves.toMatchObject({ ok: true });
-    expect(checkSurface).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: 'session-1', filePath: 'docs/TODO.md' }));
-    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: path.join(workDir, 'elsewhere.md') }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
-      .rejects.toThrow(/is not a file of your working copy/);
-    // L11 R18: a link in the working copy that points outside it is outside it.
-    writeFileSync(path.join(workDir, 'outside.md'), 'not the working copy\n');
-    symlinkSync(path.join(workDir, 'outside.md'), path.join(repo, 'docs', 'LINK.md'));
-    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: 'docs/LINK.md' }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
-      .rejects.toThrow(/is not a file of your working copy/);
-    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: 'docs/NOPE.md' }, { checkSurface, callerWorkspaceRoot, callerSessionId, callerAgent }))
-      .rejects.toThrow('app_check: no file docs/NOPE.md in your working copy');
-    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main', file_path: 'docs/TODO.md' }, { checkSurface }))
-      .rejects.toThrow('app_check: file_path needs a session with a working copy');
-    expect(checkSurface).toHaveBeenCalledTimes(2);
-  });
-
-  it('says what is wrong before asking the host: not a tab_kind, not installed, switched off, no such tab, no host, a server', async () => {
-    const checkSurface = vi.fn(async () => clean);
-    // F14 (L7-b) An agent passing the bare id: told what a tab_kind is and where to get one.
-    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote' }, { checkSurface }))
-      .rejects.toThrow(/"dinner-vote" is not a tab_kind .* take it from app_install or app_search/);
-    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, { checkSurface }))
-      .rejects.toThrow(/not installed — app_install it first/);
-    list.mockReturnValue({ extensions: [installed], invalid: [] });
-    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.results' }, { checkSurface }))
-      .rejects.toThrow(/no tab "results"; its tab_kinds: dinner-vote.main, dinner-vote.admin/);
-    isEnabled.mockReturnValue(false);
-    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, { checkSurface }))
-      .rejects.toThrow(/switched off/);
-    isEnabled.mockReturnValue(true);
-    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, {}))
-      .rejects.toThrow(/not available in this build/);
-    await expect(runAppAgentAction({ action: 'check', tab_kind: 'dinner-vote.main' }, { checkSurface, headless: true }))
-      .rejects.toThrow(/Gugu server/);
-    expect(checkSurface).not.toHaveBeenCalled();
-  });
-});
-
 // 摩擦单 F11:群里多人用的 App 从模板起 —— 投票这种 App,agent 只写几十行。
 describe('app_create { template: "group-json" }', () => {
   it('refuses a retained app.js linked to private storage before returning its content', async () => {
@@ -1297,7 +1035,7 @@ describe('app_create { template: "group-json" }', () => {
     // F40 The rest is one call: install here + the group's data file + the check on it + the card; nothing to consent to.
     // data is what the tool takes ({file_path} or {file}), as the schema says: never a shape the call would refuse.
     expect(created.next).toContain(`app_install {"source_dir":${JSON.stringify(created.source_dir)},"chat_id":"<the chat>","data":{"file_path":"<a file you wrote, named with its file type>"}} (or "data":{"file":"<its gugu-file:// link>"}: one in the chat)`);
-    expect(created.next).not.toMatch(/Call app_install with this source_dir|workspace_create_document|app_check \{/);
+    expect(created.next).not.toMatch(/Call app_install with this source_dir|workspace_create_document|session_open_in_tab/);
     expect(created.next).toContain('Next time pass app.js in this same call, as files {"app.js": "…"}');
   });
 
@@ -1486,22 +1224,22 @@ describe('app_install: what comes next', () => {
     },
     manifestDigest: 'digest',
   });
-  const install = (tabs: unknown[], checkSurface?: () => Promise<never>, chatId?: string) => {
+  const install = (tabs: unknown[], { headless = false, chatId }: { headless?: boolean; chatId?: string } = {}) => {
     const inspected = inspectedOf(tabs);
     inspectDirectory.mockReturnValue(inspected);
     installFromDirectory.mockReturnValue({ manifest: inspected.manifest, rootDir: '/installed/dinner-vote' });
     return runAppAgentAction(
       { action: 'install', source_dir: path.join(workDir, 'vote'), ...(chatId ? { chat_id: chatId } : {}) },
-      { afterInstall: () => undefined, notifyInstalledChanged: async () => undefined, ...(checkSurface ? { checkSurface } : {}) },
+      { afterInstall: () => undefined, notifyInstalledChanged: async () => undefined, headless },
     ) as Promise<{ tabs: Array<{ name: string; tab_kind: string }>; next?: string }>;
   };
   const groupTab = { name: 'main', title: 'Vote', entry: 'main.html', opensFiles: { chat: ['.dinner-vote.json'] } };
   const sessionTab = { name: 'main', title: 'Vote', entry: 'main.html', opensFiles: { session: ['.vote'] } };
 
-  it("a group App: check it on a group file, and send it to the group — the owner's computer already has it", async () => {
-    const result = await install([groupTab], async () => { throw new Error('not called'); });
+  it("a group App: open it on a group file, and send it to the group — the owner's computer already has it", async () => {
+    const result = await install([groupTab]);
     expect(result.tabs).toEqual([{ name: 'main', tab_kind: 'dinner-vote.main', chat_files: ['.dinner-vote.json'] }]);
-    expect(result.next).toContain('app_check {"tab_kind":"dinner-vote.main","file":"<the gugu-file:// link of a chat file it opens>"}');
+    expect(result.next).toContain('session_open_in_tab {"url":"<the gugu-file:// link of a chat file it opens>"}. Then look at it and use it with js');
     expect(result.next).toMatch(/Your owner's computer — this one — has it installed now; nobody else in the chat has it yet/);
     expect(result.next).toContain(`app_install {"source_dir":${JSON.stringify(path.join(workDir, 'vote'))},"chat_id":"<the chat>"} again sends it into the chat`);
     // 集体记忆对账第 6 条:进群只有一条路。
@@ -1510,23 +1248,22 @@ describe('app_install: what comes next', () => {
 
   // S1 复跑:装和发是一步。带了 chat_id(宿主装完就打包发卡片),next 不再叫它去发。
   it('installed with chat_id: the next says it is in the group already, and asks for no second send', async () => {
-    const result = await install([groupTab], async () => { throw new Error('not called'); }, 'chat-1');
+    const result = await install([groupTab], { chatId: 'chat-1' });
     expect(result.next).toMatch(/has it installed, and it is in the chat as a card now/);
     expect(result.next).not.toMatch(/app_pack|nobody else/);
   });
 
-  // 摩擦单 F114① (S23): an App of task files is checked on one of them, as a group App is on a group file (F94); the parent
-  // said a bare app_check {"tab_kind"} — the page opened for no file, and the agent skipped the check.
-  it('an App of task files: checked on a file of the working copy, not sent anywhere; without a host that checks, no check', async () => {
-    const checked = await install([sessionTab], async () => { throw new Error('not called'); });
-    expect(checked.next).toContain('app_check {"tab_kind":"dinner-vote.main","file_path":"<a file of your working copy it opens>"}');
-    expect(checked.next).not.toMatch(/app_pack|the chat|chat_id/);
-    const unchecked = await install([sessionTab]);
-    expect(unchecked.next).toBeUndefined();
-    const groupUnchecked = await install([groupTab]);
-    expect(groupUnchecked.next).not.toMatch(/app_check/);
+  // 摩擦单 F114① (S23): an App of task files is opened on one of them, as a group App is on a group file.
+  it('an App of task files: opened on a file of the working copy, not sent anywhere; on a server, which has no window, not opened', async () => {
+    const opened = await install([sessionTab]);
+    expect(opened.next).toContain('session_open_in_tab {"path":"<a file of your working copy it opens>"}');
+    expect(opened.next).not.toMatch(/app_pack|the chat|chat_id/);
+    const server = await install([sessionTab], { headless: true });
+    expect(server.next).not.toContain('session_open_in_tab');
+    const groupServer = await install([groupTab], { headless: true });
+    expect(groupServer.next).not.toContain('session_open_in_tab');
     // 集体记忆对账第 6 条:进群只指 app_install 带 chat_id 这一条路。
-    expect(groupUnchecked.next).toMatch(/"chat_id":"<the chat>"\} again sends it into the chat/);
+    expect(groupServer.next).toMatch(/"chat_id":"<the chat>"\} again sends it into the chat/);
   });
 
   // 5-minute game rounds 2-3 (10-29): a group App made in another chat is installed here; app_install { app } sends it on.
@@ -1774,5 +1511,67 @@ describe('app_install { market }', () => {
     ) as { next?: string };
     expect(result.next).toContain('app_install {"market":"dinner-vote","chat_id":"<the chat>"} again sends it into the chat');
     expect(result.next).not.toMatch(/source_dir|market-staged/);
+  });
+});
+
+
+describe('app_install installed bundle diagnostics', () => {
+  it.each(['program', 'static', 'healthy'] as const)('reports the installed %s fixture without working a page', async (fixture) => {
+    const { appProgramRegistry } = await import('./app-programs');
+    const rootDir = path.join(workDir, 'installed', 'diagnostics');
+    mkdirSync(rootDir, { recursive: true });
+    const unsafeLookingLine = 'window.alert("fixture private source text");';
+    writeFileSync(path.join(rootDir, 'app.js'), fixture === 'static' ? unsafeLookingLine : 'export const sample = 1;');
+    const manifest = parseExtensionManifest({
+      id: 'diagnostics', name: 'Diagnostics', version: '1.0.0', apiVersion: EXTENSION_API_VERSION,
+      defaultLocale: 'en', platforms: ['desktop'], entry: 'main.html',
+      permissions: { capabilities: ['agents:tools'] },
+      contributes: { tabs: [{ name: 'main', title: 'Main' }], mcpServers: [{ tools: 'tools.js' }], instructions: 'A synthetic diagnostics fixture.' },
+    });
+    const installed = { manifest, rootDir };
+    inspectDirectory.mockReturnValue({ manifest, manifestDigest: 'fixture-manifest-digest' });
+    installFromDirectory.mockImplementation(() => {
+      list.mockReturnValue({ extensions: [installed], invalid: [] });
+      return installed;
+    });
+    const program = { extensionId: manifest.id, server: 'fixtures', digest: 'fixture', command: 'not executed',
+      args: [], env: {}, cwd: rootDir, dataDir: rootDir };
+    const registry = vi.spyOn(appProgramRegistry, 'installed').mockReturnValue([program]);
+    const approved = vi.spyOn(appProgramRegistry, 'agentToolsRefusal').mockReturnValue(null);
+    const tools = vi.spyOn(appProgramRegistry, 'tools');
+    if (fixture === 'program') tools.mockRejectedValue(new Error('raw child output must not be exported'));
+    else tools.mockResolvedValue([]);
+    const requestInstallConsent = vi.fn().mockResolvedValue({ outcome: 'confirmed' });
+    const dependencies = {
+      callerSessionId: 'owned-test-session', callerAgent: async () => 'owned-test-agent', callerHasApp: async () => true,
+      requestInstallConsent, afterInstall: vi.fn(), notifyInstalledChanged: async () => {},
+    };
+    const cmd = { action: 'install', source_dir: workDir };
+    try {
+      const answer = await runAppAgentAction(cmd, dependencies);
+      expect(answer).toMatchObject({ installed: true, outcome: 'confirmed', id: manifest.id });
+      expect(requestInstallConsent).toHaveBeenCalledOnce();
+      if (fixture === 'program') {
+        expect(answer).toMatchObject({ diagnostics: [{ kind: 'program', level: 'error', message: expect.stringContaining('fixtures') }] });
+        expect(JSON.stringify(answer)).not.toContain('raw child output');
+      } else if (fixture === 'static') {
+        expect(answer).toMatchObject({ diagnostics: [{ kind: 'static', level: 'hint', source: 'app.js:1' }] });
+        expect(JSON.stringify(answer)).not.toContain('fixture private source text');
+      } else {
+        expect(tools).toHaveBeenCalledExactlyOnceWith(program);
+        expect(answer).not.toHaveProperty('diagnostics');
+        tools.mockClear();
+        const denied = await runAppAgentAction(cmd, { ...dependencies, callerHasApp: async () => false });
+        expect(denied).toMatchObject({ installed: true });
+        expect(tools).not.toHaveBeenCalled();
+        const remote = await runAppAgentAction(cmd, { ...dependencies, callerSessionId: undefined, callerAgent: undefined, callerHasApp: undefined });
+        expect(remote).toMatchObject({ installed: true });
+        expect(tools).not.toHaveBeenCalled();
+      }
+    } finally {
+      tools.mockRestore();
+      approved.mockRestore();
+      registry.mockRestore();
+    }
   });
 });

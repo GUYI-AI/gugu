@@ -1,3 +1,4 @@
+import { waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
@@ -81,9 +82,8 @@ async function readPopup(from: Element, name: string) {
   const popup = from.closest<HTMLElement>('[role="menu"]')!
   await vi.waitFor(() => {
     expect(popup.getBoundingClientRect().width).toBeGreaterThan(0)
-    expect(popup.hasAttribute('data-starting-style')).toBe(false)
   })
-  await Promise.all(popup.getAnimations().map(animation => animation.finished))
+  await waitForEntranceSettled(popup)
   const width = popup.getBoundingClientRect().width
   if (capture) {
     await page.screenshot({ element: popup, path: `__screenshots__/menu-width-unify/${capture}/${name}.png` })

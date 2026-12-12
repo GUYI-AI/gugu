@@ -57,7 +57,7 @@ export function createDesktopSessionTuiHostContext(deps: DesktopSessionTuiContex
     emdash, provisionDeps, readAuthProvider, getMcpHost, sessionSocialBridge, runLocalSessionAction,
     getPlatformRecovery, loadEmdashBridge, reportMissingProject,
   } = deps
-  // Sidecar-backed session-TUI legs (codex app-server, opencode serve) deliver over their own socket and
+  // Sidecar-backed session-TUI legs (codex app-server, opencode-family serve) deliver over their own socket and
   // publish turn boundaries back through this one relay; the host never writes to the PTY for them.
   // 被打断的 stop 与等待边也走这一条;翻法只有 `relayTurnLifecycleEvent` 一处。
   const sessionpageProvisionDeps = {

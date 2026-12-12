@@ -57,29 +57,24 @@ export function invokesCommand(
   return commands.some((command) => commandToken(command.name) === head);
 }
 
+/** Whether this text runs a command in `IAcpBehavior.withheldCommands`. Agents ignore its case and what follows it. */
+export function isWithheldCommand(text: string, withheld: readonly string[] | undefined): boolean {
+  const name = /^\s*\/(\S+)/.exec(text)?.[1];
+  return name !== undefined && withheld?.includes(name.toLowerCase()) === true;
+}
+
 /**
  * The two commands about the conversation itself, as a message's first word. While the agent works the host keeps
  * `/compact` waiting for the turn to end and refuses `/clear`; any other command is sent like any message.
  */
 export const CONTEXT_COMMAND = /^\s*\/(compact|clear)(?!\S)/;
 
-/**
- * @@@gugu-client-commands —— 咕咕**自己的**斜杠命令,不是 agent 报上来的。
- *
- * 面板里今天每一条都来自 ACP 的 `available_commands_update`;这一族不同:
- * **咕咕注入进面板、并在选中时拦下来,一个字都不发给 agent。**
- * (`sessionCommandSchema` 上那个 `source: 'provider-command'` 字段本来就是为加这一类留的。)
- *
- * ⚠️ id 与 name 在**这里**定义一次,注入侧与拦截侧都从这里取 ——
- * 两处各写一份字面量的那天,症状是「面板里有这条命令,点了没反应」,而且不会有任何报错。
- * 仓里已经有同族实账:同一个名字在四处各写一遍,对不上时 codex 得到 `-32603`,
- * 表现是一条永远「运行中」的 turn(见 `mcp/gugu-mcp-name.mjs`)。
- */
-export const GUGU_CLIENT_COMMAND_MCP = 'gugu-client:mcp';
+/** Bare desktop composer commands that open Gugu controls, not model instructions. */
+export const CLIENT_SLASH_COMMANDS = ['model', 'mcp', 'effort', 'resume'] as const;
 
-/** 这条命令是咕咕自己的吗(⇒ 拦下来,❌ 不发给 agent)。 */
-export function isGuguClientCommand(id: string): boolean {
-  return id.startsWith('gugu-client:');
+export function clientSlashCommand(text: string) {
+  const word = text.trim();
+  return CLIENT_SLASH_COMMANDS.find(name => word === `/${name}`);
 }
 
 /**

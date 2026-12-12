@@ -20,7 +20,6 @@ export default {
   "cloudComputer": {
     "reason": {
       "plan_required": "Your Gugu requires Plus or above.",
-      "credits_exhausted": "You are out of credits.",
       "membership_expired": "Your membership has expired, so its cloud resources are paused. Renew, or migrate it to your own computer.",
       "timeout": "Could not connect within two minutes.",
       "network": "Could not reach the Gugu service. Check your network and try again.",
@@ -107,7 +106,8 @@ export default {
     "makePublic": "Make public",
     "makingPublic": "Making public…",
     "makePublicHint": "Make it public to get a Gugu ID and invite link.",
-    "makePublicFailed": "Could not make the agent public"
+    "makePublicFailed": "Could not make the agent public",
+    "makePrivateFailed": "Could not turn off public sharing"
   },
   "dialog": {
     "close": "Close dialog",

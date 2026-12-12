@@ -68,7 +68,7 @@ export function setSessionWake(wake: SessionWake | null): void {
  * 终端腿按这家 descriptor 声明的中断键写 pty(没声明就 fail loud,❌ 回落 Ctrl-C)。
  * 同样注入(成环理由同上)。没注入如实报 `cancel_unavailable`。
  */
-type SessionCancel = (sessionId: string) => Promise<boolean>;
+type SessionCancel = (sessionId: string, personStop?: true) => Promise<boolean>;
 let sessionCancel: SessionCancel | null = null;
 export function setSessionCancel(cancel: SessionCancel | null): void {
   sessionCancel = cancel;
@@ -80,7 +80,7 @@ export async function deliverSessionCancel(target: SessionWriteTarget): Promise<
   }
   // The person's Stop from another device: what waits for the agent then waits for them, as on this one.
   sessionLife().stopTurn(target.id);
-  return { cancelled: await sessionCancel(target.id) };
+  return { cancelled: await sessionCancel(target.id, true) };
 }
 
 /**

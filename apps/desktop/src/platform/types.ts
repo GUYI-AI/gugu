@@ -163,7 +163,7 @@ export interface AppPlatform {
   /** 问题反馈打开前在本机收好的附件(截图、会话记录、日志);只有桌面有,别的宿主表单里没有附件这一块。 */
   collectFeedback?: (context: FeedbackContext) => Promise<FeedbackAttachments>
   /** 本机设备的免费额度认领结果；没有桌面缓存的宿主不提供。 */
-  readDeviceFreeCreditsStatus?: () => Promise<DeviceFreeCreditsStatus>
+  readDeviceFreeCreditsStatus?: (expectedUserId?: string) => Promise<DeviceFreeCreditsStatus>
   /**
    * 用系统应用打开一个附件。字节怎么拿由宿主挑:桌面要字节(交给主进程落盘再打开),安卓要签名链接(原生自己下),
    * 网页开新标签页。两样都按需取,宿主只调它要的那一样。

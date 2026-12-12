@@ -6,7 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { registerGuguHtmlPreviewTool, type HtmlPreviewRequest, type HtmlPreviewResult } from '../../../../apps/desktop/electron/mcp/gugu-html-preview-tool'
+import { registerGuguHtmlPreviewTool, type CardPreviewRequest, type HtmlPreviewRequest, type HtmlPreviewResult } from '../../../../apps/desktop/electron/mcp/gugu-html-preview-tool'
 import { HTML_RENDER_PREVIEW_WIDTH } from '@gugu/session-chat-ui/html-render'
 
 vi.mock('electron', () => ({}))
@@ -15,7 +15,7 @@ const cleanups: (() => Promise<void>)[] = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup() })
 
 async function connect(contentHeight = 316) {
-  const requests: HtmlPreviewRequest[] = []
+  const requests: Array<CardPreviewRequest | HtmlPreviewRequest> = []
   const server = new McpServer({ name: 'test', version: '0' })
   registerGuguHtmlPreviewTool(server, async (request): Promise<HtmlPreviewResult> => {
     requests.push(request)
@@ -51,6 +51,17 @@ describe('html_preview', () => {
     const result = await client.callTool({ name: 'html_preview', arguments: { path: file, width: 390, appearance: 'dark' } })
     expect(requests).toEqual([{ html: '<p>from a file</p>', width: 390, appearance: 'dark' }])
     expect((result.content as Content)[1]!.text).toContain('The page is 2600 px; a chat frame is 80–2000 px.')
+  })
+
+  it('accepts a card alone and rejects card inputs that assert identity, mix sources, or exceed the payload budget', async () => {
+    const { client, requests } = await connect()
+    const card = { app: 'fixture', view: 'card', data: { title: 'Synthetic' } }
+    const result = await client.callTool({ name: 'html_preview', arguments: { card } })
+    expect((result.content as Content)[0]).toEqual({ type: 'image', data: 'AAAA', mimeType: 'image/jpeg' })
+    for (const args of [{ card, html: '<p>extra</p>' }, { card: { ...card, agentId: 'not-authority' } }, { card: { ...card, data: { text: 'x'.repeat(4096) } } }]) {
+      expect((await client.callTool({ name: 'html_preview', arguments: args })).isError).toBe(true)
+    }
+    expect(requests).toEqual([{ card, width: 420, appearance: 'light' }])
   })
 
   it('refuses both or neither of html and path, a relative or non-html path, and a page over 256 KB', async () => {

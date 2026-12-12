@@ -98,11 +98,6 @@ export type StandardCommandSpec = {
    */
   forkCommand?: string;
   /**
-   * The provider's host adapter performs the fork after command construction. This keeps the
-   * source id out of the visible CLI argv; callers must reject the spawn if no host override lands.
-   */
-  forkHandledByHost?: boolean;
-  /**
    * When true, sessionIdFlag is injected on both fresh AND resume sessions.
    * Use for providers like Antigravity that identify conversations by ID on every invocation.
    */
@@ -161,7 +156,6 @@ export function buildStandardCommand(ctx: CommandContext, spec: StandardCommandS
     args: finalArgs,
     env,
     ...(autoApproved && { autoApproved: true }),
-    ...(spec.forkHandledByHost && ctx.forkFromProviderSessionId ? { forkHandledByHost: true } : {}),
   };
 
   return initial && spec.initialPromptViaStdinPipe ? wrapWithStdinPipe(command, initial) : command;
@@ -199,7 +193,6 @@ function validateForkRequest(ctx: CommandContext, spec: StandardCommandSpec): vo
   }
   if (
     ctx.forkFromProviderSessionId &&
-    !spec.forkHandledByHost &&
     !spec.forkCommand &&
     (!spec.resumeFlag || !spec.forkFlag)
   ) {
@@ -218,7 +211,7 @@ function appendSessionFlags(args: string[], ctx: CommandContext, spec: StandardC
 
   if (ctx.isResuming) {
     appendResumeFlags(args, ctx, spec, validCliSessionId);
-  } else if (ctx.forkFromProviderSessionId && !spec.forkHandledByHost) {
+  } else if (ctx.forkFromProviderSessionId) {
     appendForkFlags(args, ctx, spec);
   } else {
     // Fresh session

@@ -76,7 +76,7 @@ export function createPhoneSessionTools({ agent, job, cloud, store, deviceId, re
         const args = definition.schema.parse(rawArgs)
         let run
         // Reuse the real registrar's typed ID, list-window and per-item preview logic without an MCP transport.
-        // The same chat_id boundary as desktop (a spawn's NOT_IN_ANY_CHAT becomes no chat); the phone's provisioner resolves a named chat itself.
+        // The same chat_id boundary as desktop (a spawn's NOT_IN_ANY_CHAT is refused there); the phone's provisioner resolves a named chat itself.
         registerSessionpageTools({ registerTool: (_name, _options, handler) => { run = handler } }, [definition], withResolvedChatId((action, innerSignal) => dispatch(action, callId, innerSignal), { chat: async (chatId) => chatId, ownerGroup: async (chatId) => chatId }), () => 'The phone session host is not ready yet', async (work) => work)
         const answer = await run(args, { signal })
         if (answer.isError) throw new Error(answer.content?.[0]?.text ?? 'The session tool failed')

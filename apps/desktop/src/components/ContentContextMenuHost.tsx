@@ -7,7 +7,6 @@ import { CONTENT_CONTEXT_MENU_OPEN, type ContentContextMenu } from '@/session/sh
 import { useToast } from './toastContext'
 import { ContentMenu } from './ContentMenu'
 import { MsgMoreMenu } from './chat/MsgMoreMenu'
-import { MobileFileContextMenu } from './preview/MobileFileContextMenu'
 import { useHostLayer } from './HostLayer'
 
 /** Only presentation crosses into the renderer; the host retains the captured action closures. */
@@ -71,7 +70,6 @@ export function ContentContextMenuHost() {
       <ContentMenu key={menu.requestId} menu={menu} onClose={() => finish(menu.requestId)} onAction={actionId => finish(menu.requestId, actionId)} />
     </UiPortalContainerProvider>}
     {messageMenu && <MessageMenu key={messageMenu.requestId} menu={messageMenu} onClose={() => setMessageMenu(menu => menu?.lift ? { ...menu, open: false } : null)} />}
-    <MobileFileContextMenu />
   </>
 }
 

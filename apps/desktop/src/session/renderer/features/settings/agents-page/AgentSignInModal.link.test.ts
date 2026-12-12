@@ -5,6 +5,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthStatusModelState } from '@gugu/session-core/workspace-server/agent-config';
 import { LoginRefusedError } from '@renderer/lib/acp/login-refused-error';
+import { authLoginOutcomeSchema, agentConfigAuthErrorSchema } from '@gugu/session-core/workspace-server/agent-config';
+import { enUSCapabilityMessages, zhCNCapabilityMessages } from '@renderer/localization/messages-capabilities';
+import { loginFailureText } from './login-success';
 
 const mocks = vi.hoisted(() => ({
   binding: null as null | {
@@ -48,7 +51,6 @@ vi.mock('@renderer/lib/open-web-link', () => ({
   },
   copyExternalLink: async () => true,
 }));
-vi.mock('./AcpAuthenticateSignIn', () => ({ AcpAuthenticateSignIn: () => null }));
 vi.mock('@renderer/lib/stores/use-agents', () => ({ useAgent: () => ({ state: 'value', value: null, stale: false, error: null }) }));
 vi.mock('@/components/settings/addServer/CommandBlock', () => ({ CommandBlock: () => null }));
 vi.mock('@/i18n/registerSettingsCatalog', () => ({}));
@@ -94,14 +96,14 @@ describe('终端登录不摆终端:链接 + 等待 + 填码(#2507)', () => {
   const set = async (next: AuthStatusModelState) => {
     await act(async () => runInAction(() => state.set(next)));
   };
-  const render = async (onSuccess = vi.fn(), connectionId?: string) => {
+  const render = async (onSuccess = vi.fn(), connectionId?: string, transport: 'terminal' | 'acp-authenticate' = 'terminal') => {
     await act(async () => {
       root.render(
         React.createElement(AgentSignInModal, {
           providerId: connectionId ? 'codex' : 'claude',
           connectionId,
           providerName: 'Claude Code',
-          step: { methodId: 'login', transport: 'terminal' },
+          step: { methodId: 'login', transport },
           onSuccess,
           onClose: vi.fn(),
         })
@@ -243,6 +245,31 @@ describe('终端登录不摆终端:链接 + 等待 + 填码(#2507)', () => {
     expect(q('agent-sign-in-failed')?.textContent).toContain('现有 CLI 配置不支持在这里重新登录');
   });
 
+  it('localizes the structured refusal and does not display its raw diagnostic', async () => {
+    mocks.startFailure = new LoginRefusedError('raw diagnostic /home/private', 'native-login-refused');
+    await render();
+    expect(q('agent-sign-in-failed')?.textContent).toContain('agentsPage.loginFailureNative');
+    expect(q('agent-sign-in-failed')?.textContent).not.toContain('/home/private');
+  });
+
+  it('localizes the structured timeout received from the login replica', async () => {
+    await render();
+    await set({ status: { kind: 'unauthenticated' }, login: login({
+      outcome: { kind: 'failed', reason: 'browser-timeout', message: 'raw diagnostic /home/private' },
+    }) });
+    expect(q('agent-sign-in-failed')?.textContent).toContain('agentsPage.loginFailureTimeout');
+    expect(q('agent-sign-in-failed')?.textContent).not.toContain('/home/private');
+  });
+
+  it('uses the same presentation in the dedicated protocol dialog', async () => {
+    await render(vi.fn(), undefined, 'acp-authenticate');
+    await set({ status: { kind: 'unauthenticated' }, login: login({
+      transport: 'acp-authenticate', outcome: { kind: 'failed', reason: 'spawn-failed', message: 'raw diagnostic /home/private' },
+    }) });
+    expect(q('agent-sign-in-failed')?.textContent).toContain('agentsPage.loginFailureSpawn');
+    expect(q('agent-sign-in-failed')?.textContent).not.toContain('/home/private');
+  });
+
   it('does not show Codex login success before the host confirms the draft', async () => {
     const confirmation = Promise.withResolvers<void>();
     const onSuccess = await render(vi.fn(), 'login-draft');
@@ -273,4 +300,21 @@ describe('终端登录不摆终端:链接 + 等待 + 填码(#2507)', () => {
     expect(onSuccess).toHaveBeenCalledTimes(1);
     expect(mocks.binding?.dispose).toHaveBeenCalledWith(true);
   });
+});
+
+it.each([
+  ['spawn-failed', 'Could not start the sign-in process.', '无法启动登录进程。'],
+  ['exited-before-completion', 'The sign-in process closed before finishing.', '登录进程在完成前退出。'],
+  ['browser-timeout', 'Browser authorization did not finish in time.', '未能在规定时间内完成浏览器授权。'],
+  ['native-login-refused', 'Add a separate account connection to sign in. Your existing CLI sign-in will stay unchanged.', '请添加独立账号连接来登录，原有的 CLI 登录不会改变。'],
+  ['already-signed-in', 'This connection is already signed in. Add a separate account connection to use another account.', '这个连接已经登录。如需使用其他账号，请添加独立账号连接。'],
+] as const)('keeps %s through the wire parser and renders both real language catalogs', (reason, english, chinese) => {
+  const message = 'private raw diagnostic';
+  const refusal = agentConfigAuthErrorSchema.safeParse({ type: 'invalid-state', loginReason: reason, message });
+  const failure = refusal.success && refusal.data.type === 'invalid-state'
+    ? { message: refusal.data.message, reason: refusal.data.loginReason }
+    : authLoginOutcomeSchema.parse({ kind: 'failed', reason, message });
+  if (!('message' in failure)) throw new Error('Expected sign-in failure');
+  expect(loginFailureText(failure, (key) => (enUSCapabilityMessages as Record<string, string>)[key])).toBe(english);
+  expect(loginFailureText(failure, (key) => (zhCNCapabilityMessages as Record<string, string>)[key])).toBe(chinese);
 });

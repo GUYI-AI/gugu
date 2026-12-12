@@ -16,7 +16,7 @@ import {
 import { applyAuthExpiry, AuthExpiryMarks } from './auth-expiry';
 import type { AgentInstallManager } from './install';
 import type { AgentConfigRuntimeDeps } from './types';
-import { AUTH_LOGIN_TIMEOUT_MESSAGE, AUTH_LOGIN_TIMEOUT_MS, runAcpAuthenticate, type AcpAuthenticateOptions } from './acp-authenticate';
+import { AUTH_LOGIN_TIMED_OUT, AUTH_LOGIN_TIMEOUT_MS, runAcpAuthenticate, type AcpAuthenticateOptions } from './acp-authenticate';
 import { LoginOutputReader } from './login-prompt';
 
 /**
@@ -459,7 +459,7 @@ export class AgentAuthManager {
       }
     );
     const timeout = setTimeout(() => {
-      void this.handleLoginOutcome(context, { kind: 'failed', message: AUTH_LOGIN_TIMEOUT_MESSAGE });
+      void this.handleLoginOutcome(context, AUTH_LOGIN_TIMED_OUT);
     }, AUTH_LOGIN_TIMEOUT_MS).unref();
     scope.add(() => {
       clearTimeout(timeout);

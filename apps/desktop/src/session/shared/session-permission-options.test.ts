@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildSessionPermissionOptions } from './session-permission-options';
-import { catalogAllowsAutoReview, type ProviderPermissionModeMap } from '@gugu/session-core/acp/client';
+import { pluginRegistry } from '@gugu/session-plugins/agents';
+import { DEFAULT_SESSION_AUTO_APPROVE } from './core/sessions/default-session-autonomy';
+import { catalogAllowsAutoReview, permissionModeFromAutoApprove, type ProviderPermissionModeMap } from '@gugu/session-core/acp/client';
 
 const map: ProviderPermissionModeMap = {
   plan: { id: 'plan' }, 'read-only': { id: 'default' }, edit: { id: 'acceptEdits' },
@@ -46,4 +48,16 @@ describe('one permission menu source', () => {
     const group = buildSessionPermissionOptions({ modeMap: agy, native: ['default', 'accept-edits', 'plan'].map(id => ({ id, name: id })) });
     expect(group?.available.find(choice => choice.id === 'skip')).toEqual({ id: 'skip', name: 'skip' });
   });
+});
+
+
+it('offers MiMo’s three actual permission levels and keeps the factory full-access default', () => {
+  const support = pluginRegistry.get('mimocode')!.capabilities.autoApprove;
+  expect(support.kind).toBe('supported');
+  if (support.kind !== 'supported') throw new Error('MiMo has no permission menu');
+  const menu = buildSessionPermissionOptions({ modeMap: support.modes });
+  expect(menu?.available.map(choice => choice.id)).toEqual(['plan', 'build', 'full-access']);
+  const factory = permissionModeFromAutoApprove(DEFAULT_SESSION_AUTO_APPROVE);
+  expect(factory).toBe('full-access');
+  expect(support.modes?.[factory]?.id).toBe('full-access');
 });

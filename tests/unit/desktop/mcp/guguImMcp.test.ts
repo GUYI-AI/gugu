@@ -9,8 +9,10 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { afterAll, describe, expect, test, vi } from 'vitest'
+import { getOwnerTimeZoneContext, setOwnerTimeZoneContext } from '../../../../apps/desktop/src/session/shared/core/automations/timezone'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { GUGU_LISTED_TOOLS, registerGuguCatalogTools } from '../../../../apps/desktop/electron/mcp/gugu-catalog-tools'
 import { registerGuguAppTools } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { registerGuguSessionTools, SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
 vi.mock('node:fs/promises', async importOriginal => {
@@ -75,7 +77,10 @@ const passThrough = <T,>(work: Promise<T>): Promise<T> => work
 function createGuguImServer(deps: Record<string, unknown> = {}) {
   const value = splitTestDeps(deps)
   const server = createGuguImServerImpl(() => value.context, { trackRequest: passThrough, ...value.injected })
-  serveToolsList(server, () => value.context)
+  if (deps.stickerCatalogTest) {
+    registerGuguCatalogTools(server, () => [])
+    serveToolsList(server, () => value.context, (name: string) => GUGU_LISTED_TOOLS.has(name))
+  } else serveToolsList(server, () => value.context)
   return server
 }
 function restRpc(name: string, body: Record<string, unknown>, profile?: string) {
@@ -226,6 +231,7 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
       id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, to_user_ids: args.to_user_ids, thread_root_id: args.thread_root_id ?? null,
       content: `[附件] ${item.name} (${item.type})\n[Size] ${item.size}\n[Kind] ${item.type.startsWith('image/') ? 'image' : 'file'}`,
       content_type: 'attachment', file_item_id: args.item_id, file_blob_id: null,
+      ...(args.is_sticker === true ? { is_sticker: true } : {}),
     }
     calls.inserts.push(['messages', row])
     return new Response(JSON.stringify({ message: row }))
@@ -849,7 +855,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(tools.map((t) => t.name).sort()).toEqual([
       'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
       'message_rules', 'message_search', 'message_send', 'message_send_as_owner',
-      'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers', 'sticker_catalog',
+      'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers', 'sticker_catalog', 'sticker_manage', 'sticker_save',
       'topic_delete', 'topic_invite', 'topic_list', 'topic_members', 'topic_open', 'transcribe_audio',
     ])
     for (const tool of tools) {
@@ -2647,7 +2653,15 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       throw new Error(`unexpected restGet path: ${path}`)
     })
 
-    const rows = JSON.parse(await callTool('owner_friends_list', {}, { restGet })).items
+    const previousZone = getOwnerTimeZoneContext()
+    let rows: Array<Record<string, unknown>>
+    try {
+      setOwnerTimeZoneContext({ time_zone: 'Asia/Kathmandu', source_device_id: 'fixture', source_last_seen_at: null,
+        read_at: '2026-11-08T00:09:10Z', status: 'device' })
+      rows = JSON.parse(await callTool('owner_friends_list', {}, { restGet })).items
+    } finally {
+      setOwnerTimeZoneContext(previousZone)
+    }
 
     expect(restGet).toHaveBeenNthCalledWith(
       1,
@@ -2673,7 +2687,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         avatar: null,
         bio: 'A',
         pinned: false,
-        friends_since: '2026-11-01T12:34:56.123456+00:00',
+        friends_since: '2026-11-01T18:19:56.123456+05:45',
       },
       {
         user_id: `user:${zoeId}`,
@@ -2683,7 +2697,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         avatar: 'zoe.png',
         bio: null,
         pinned: true,
-        friends_since: '2026-11-08T08:09:10+08:00',
+        friends_since: '2026-11-08T05:54:10+05:45',
       },
     ])
     expect(restGet.mock.calls.filter(([path]) => path.startsWith('active_friendships?'))).toHaveLength(1)
@@ -3108,16 +3122,85 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     } finally { await client.close() }
   })
 
+  test('sticker write tools keep guarded saves and edits but cannot delete', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII=', 'base64')
+    let request = { id: 'request', chat_id, sender_user_id: 'owner-1', seq: 3, is_whisper: false, content_type: 'text', created_at: '2026-12-01T00:01:00Z', content: '收藏上面那张' }
+    const source = { id: 'image', chat_id, sender_user_id: 'peer-1', seq: 2, is_whisper: false, content_type: 'attachment', created_at: '2026-12-01T00:00:00Z', file_item_id: W_FILE, content: '[附件] sticker.png (image/png)\n[Size] 68\n[Kind] image' }
+    const writes: { op: string; args: Record<string, unknown> }[] = []
+    let reads = 0
+    let panelInput: { id: string; at: number } | null = null
+    const original = h.deps.restRpc
+    const client = await connect({ ...h.deps, stickerCatalogTest: true,
+      stickerTestContext: { expectedOwnerUserId: 'owner-1', ownerReads: 'session', canReadOwnedStickerLibrary: async () => true },
+      callSessionHost: async (action: Record<string, unknown>) => { expect(action).toEqual({ action: 'current-owner-panel-input' }); return panelInput },
+
+      resolveFile: async () => { reads++; return { status: 'ready', revision: { item_id: W_FILE, chat_id, sha256: 'fixture-sha', size_bytes: png.length, content_type: 'image/png' }, async *stream() { yield png }, dispose: async () => {} } },
+      scaleImage: async () => ({ bytes: png, type: 'image/png' }),
+      restRpc: async (op: string, args: Record<string, unknown>, schema?: string) => {
+        if (op === 'messages_by_id_as') return args.p_id === 'request' ? [request] : args.p_id === 'image' ? [source] : []
+        if (schema !== 'identity') return original(op, args, schema)
+        writes.push({ op, args })
+        if (op === 'import_my_sticker_batch') return (args.p_items as { id: string }[]).map(row => ({ id: row.id, status: 'imported' }))
+        if (op === 'patch_my_sticker') return 'ok'
+        throw new Error('unexpected sticker write')
+      },
+    })
+    try {
+      const { tools } = await client.listTools()
+      expect(tools.map(tool => tool.name)).not.toContain('sticker_save')
+      expect(tools.map(tool => tool.name)).not.toContain('sticker_manage')
+      expect(tools.find(tool => tool.name === 'sticker_catalog')?.description).toContain('catalog_list')
+      for (const name of ['sticker_save', 'sticker_manage']) {
+        const definition = await client.callTool({ name: 'catalog_list', arguments: { name } })
+        expect(JSON.parse(text(definition))).toMatchObject({ name })
+      }
+      const call = (tool: string, args: Record<string, unknown>) => client.callTool({ name: 'catalog_call', arguments: { tool, args } })
+      const imageArgs = { chat_id, source_message_id: 'msg:image', metadata: { description: 'A waving cat' } }
+      const args = { ...imageArgs, owner_request_message_id: 'msg:request' }
+      for (const content of ['收藏上面那张', '给我留着以后用呗', '这张能放我库里吗？', 'Can you keep the one above?']) {
+        request = { ...request, content }
+        const saved = await call('sticker_save', args)
+        expect(saved.isError, text(saved)).not.toBe(true)
+      }
+      expect(reads).toBe(8) // original capability + fresh version check per save, never an arbitrary URL.
+      expect(writes.map(write => write.op)).toEqual(Array(4).fill('import_my_sticker_batch'))
+      const id = (writes[0]!.args.p_items as { id: string }[])[0]!.id
+      request = { ...request, content: '把那张改个名字' }
+      const manageArgs = { chat_id, owner_request_message_id: 'msg:request' }
+      const update = { id, revision: 1, action: 'update', patch: { name: 'New sticker name' } }
+      const edited = await call('sticker_manage', { ...manageArgs, operations: [update] })
+      expect(JSON.parse(text(edited))).toEqual({ results: [{ id, action: 'update', status: 'ok' }] })
+      expect(writes.at(-1)).toEqual({ op: 'patch_my_sticker', args: { p_id: id, p_revision: 1, p_patch: { name: 'New sticker name' } } })
+      const deleted = await call('sticker_manage', { ...manageArgs, operations: [{ id, revision: 1, action: 'delete' }] })
+      expect(deleted.isError).toBe(true)
+      expect((await call('sticker_manage', { ...manageArgs, deleted: true })).isError).toBe(true)
+      expect((await call('sticker_manage', { ...manageArgs, operations: [{ id, revision: 1, action: 'restore' }] })).isError).toBe(true)
+      request = { ...request, sender_user_id: 'peer-1', content: '请保存这张表情' }
+      expect((await call('sticker_save', args)).isError).toBe(true)
+      request = { ...request, sender_user_id: 'owner-1', content_type: 'attachment', content: '收藏我' }
+      expect((await call('sticker_save', args)).isError).toBe(true)
+      expect((await call('sticker_save', imageArgs)).isError).toBe(true)
+      expect(reads).toBe(8); expect(writes).toHaveLength(5)
+      panelInput = { id: 'live-input', at: Date.parse('2026-12-01T00:00:01Z') }
+      const direct = await call('sticker_save', imageArgs)
+      expect(direct.isError, text(direct)).not.toBe(true)
+      expect(reads).toBe(10); expect(writes).toHaveLength(6)
+      expect(h.shareBodies).toHaveLength(0)
+    } finally { await client.close() }
+  })
+
   test('saved sticker tools authorize the bound owner and place an ordinary group image without private handles', async () => {
     const h = harness(['agent-1', 'peer-1'])
     const chat_id = '00000000-0000-4000-8000-000000000001'
     const id = '22456789-abcd-4567-8765-123456789abc'
-    const otherId = '33456789-abcd-4567-8765-123456789abc'
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII='
+    const otherId = '33456789-abcd-4567-8765-123456789abc'
     const privateUrl = 'https://private-gallery.invalid/image'
     let profile: Record<string, unknown> | undefined = { id: 'agent-1', type: 'agent', owner_user_id: 'owner-1' }
     let account = 'owner-1'
-    const gallery = [{ id, name: 'Cat', private_url: privateUrl, thumbnail_b64: png }]
+    const gallery = [{ id, name: 'Cat', revision: 1, private_url: privateUrl, thumbnail_b64: png }]
     const origin = h.deps.restRpc
     const requests: string[] = []
     const deps = { ...h.deps, stickerTestContext: { expectedOwnerUserId: 'owner-1',
@@ -3139,13 +3222,14 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const client = await connect(deps)
     const run = (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args })
     try {
-      expect(JSON.parse(text(await run('sticker_catalog')))).toEqual({ names: ['Cat'], more: false })
+      expect(JSON.parse(text(await run('sticker_catalog')))).toEqual({ names: ['Cat'], candidates: [{ id, name: 'Cat', usage_scenarios: [], revision: 1 }], more: false })
       const sent = text(await run('message_send', { chat_id, sticker_name: 'Cat', text: 'Look', to_user_ids: [] }))
-      expect(JSON.parse(sent)).toMatchObject({ status: 'sent', file: `gugu-file://${W_NEW}` })
+      expect(JSON.parse(sent)).toMatchObject({ status: 'sent', file: `gugu-file://${W_NEW}`, is_sticker: true,
+        file_name: 'sticker.png', mime_type: 'image/png', size_bytes: expect.any(Number) })
       for (const value of [id, png, privateUrl]) expect(sent).not.toContain(value)
       expect(h.placeBodies).toMatchObject([{ file_name: 'sticker.png', folder: '附件', as_user_id: 'agent-1', chat_id }])
-      expect(h.shareBodies).toMatchObject([{ item_id: W_NEW, sender_user_id: 'agent-1', chat_id, caption: 'Look' }])
-      gallery.push({ id: otherId, name: 'Cat', private_url: privateUrl, thumbnail_b64: png })
+      expect(h.shareBodies).toMatchObject([{ item_id: W_NEW, sender_user_id: 'agent-1', chat_id, caption: 'Look', is_sticker: true }])
+      gallery.push({ id: otherId, name: 'Cat', revision: 1, private_url: privateUrl, thumbnail_b64: png })
       expect(text(await run('message_send', { chat_id, sticker_name: 'Cat', to_user_ids: [] }))).toContain('Multiple stickers')
       const before = requests.length
       expect((await run('sticker_catalog', { owner_id: 'owner-2' })).isError).toBe(true)
@@ -3176,13 +3260,15 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       if (name !== 'sticker_reshare_as') return invoke(name, body, profile)
       if (!allowed) throw new Error('The destination audience cannot be proven to share the source visibility')
       submissions.push(body)
-      return [{ id: body.p_message_id, chat_id, sender_user_id: 'agent-1', file_item_id: W_FILE }]
+      return [{ id: body.p_message_id, chat_id, sender_user_id: 'agent-1', file_item_id: W_FILE, content_type: 'attachment', is_sticker: true,
+        content: '[附件] test.png (image/png)\n[Size] 32\n[Kind] image' }]
     }
     const client = await connect(h.deps)
     const send = (args: Record<string, unknown>) => client.callTool({ name: 'message_send', arguments: { chat_id, reuse_sticker_from: `msg:${source}`, ...args } })
     try {
       const granted = JSON.parse(text(await send({ text: 'Reuse this', to_user_ids: [] })))
-      expect(granted).toMatchObject({ status: 'sent', file: `gugu-file://${W_FILE}` })
+      expect(granted).toMatchObject({ status: 'sent', file: `gugu-file://${W_FILE}`, is_sticker: true,
+        file_name: 'test.png', mime_type: 'image/png', size_bytes: 32 })
       expect(submissions[0]).toMatchObject({ p_chat_id: chat_id, p_source_message_id: source, p_sender_user_id: 'agent-1', p_caption: 'Reuse this' })
       expect(text(await send({ whisper: true }))).toMatch(/main-timeline reply/)
       allowed = false
@@ -4460,7 +4546,7 @@ describe('write tools refuse unknown keys (#6840)', () => {
     // folder's file by path (owner 11-26); renaming and moving live in the folder App.
     // One registered writer covers the webhook lifecycle; expert_save and expert_use write an account's experts;
     // generate_image spends the account's credits, as generate_video does.
-    expect(writers).toHaveLength(26)
+    expect(writers).toHaveLength(28)
     for (const name of writers) {
       expect(tools.find((tool) => tool.name === name)?.inputSchema, name).toMatchObject({ additionalProperties: false })
     }

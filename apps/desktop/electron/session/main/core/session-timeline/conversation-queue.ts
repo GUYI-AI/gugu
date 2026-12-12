@@ -1,6 +1,7 @@
 import { getAcpRuntimeClient } from '@main/core/acp/runtime-process/host';
 import { readAcpSessionState } from '@main/core/acp/session-summary-reader';
 import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract';
+import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
 import { editedConversationQueueText } from '@shared/core/sessions/conversation-queue-text';
 import { sessionLife } from '@main/core/sessions/session-life';
@@ -58,8 +59,16 @@ async function changedHostRows(sessionId: string, action: SessionpageQueueAction
   if (!ids.every(id => hosted.has(id))) throw new Error('The queue changed; reload it before reordering');
   // The turn running before the row moves: the only one send now may stop (the row may open the next one itself).
   const turnId = action.kind === 'send-now' ? await runningTurn(sessionId) : null;
+  // A second window can still hold the old queue snapshot after the first insert was accepted.
+  if (action.kind === 'send-now' && sessionLife().read(sessionId).pending.items.some(item =>
+    item.messageId === action.id && waitingMessage(item) && item.inserted)) {
+    if (view.pending.items.some(item => item.messageId === action.id && item.insertCancellationRetry)) {
+      await cancelForQueuedInsert(sessionId, action.id, turnId, true);
+    }
+    return true;
+  }
   if (!await changeHostQueue(sessionId, action, hosted)) throw new Error('The queued message already went');
-  if (action.kind === 'send-now') await makeRoomForInsert(sessionId, action.id, turnId);
+  if (action.kind === 'send-now') await cancelForQueuedInsert(sessionId, action.id, turnId, false);
   return true;
 }
 
@@ -72,6 +81,28 @@ export async function makeRoomForInsert(sessionId: string, messageId: string, tu
   const turn = turnId === undefined ? await runningTurn(sessionId) : turnId;
   if (!sessionLife().insertWaitsBehindTurn(sessionId, messageId)) return;
   await cancelTurn(sessionId, turn);
+}
+
+async function cancelForQueuedInsert(sessionId: string, messageId: string, turnId: string | null, retry: boolean): Promise<void> {
+  if (turnId === null || !sessionLife().insertWaitsBehindTurn(sessionId, messageId)) return;
+  const client = await getAcpRuntimeClient();
+  if (retry && await runningTurn(sessionId) !== turnId) return;
+  const finish = sessionLife().beginInsertCancellation(sessionId, messageId, turnId, retry);
+  if (!finish) return;
+  let refused = false;
+  try {
+    const result = await client.cancelTurn({ sessionId, turnId });
+    if (result.success) return;
+    const failure = result.error;
+    // Only protocol-level refusals of the request itself are definitive. Internal/provider errors,
+    // timeouts and lost replies may arrive after cancellation already took effect.
+    const refusedRequest = failure.type === 'invalid_state' || (failure.type === 'cancel_failed'
+      && [-32600, -32601, -32602].some(code => code === failure.cause?.code));
+    refused = refusedRequest && await runningTurn(sessionId) === turnId;
+    throw new Error(JSON.stringify(failure));
+  } finally {
+    finish(refused);
+  }
 }
 
 async function runningTurn(sessionId: string): Promise<string | null> {
@@ -90,4 +121,6 @@ function assertQueueAction(action: SessionpageQueueAction | null | undefined): v
   if (!action || !['edit', 'delete', 'reorder', 'send-now'].includes(action.kind)) throw new Error('Unsupported queue action');
   if (action.kind === 'reorder' ? !Array.isArray(action.ids) || action.ids.some(id => typeof id !== 'string') : typeof action.id !== 'string') throw new Error('Invalid queue action');
   if (action.kind === 'edit' && (typeof action.text !== 'string' || action.queueEdit && (typeof action.queueEdit.draftText !== 'string' || typeof action.queueEdit.originalDraftText !== 'string'))) throw new Error('Invalid queue edit');
+  // A waiting `/compact` is sent or deleted, and no message becomes one by an edit: what was sent after it is already in line.
+  if (action.kind === 'edit' && CONTEXT_COMMAND.test(action.text)) throw new Error('queued_message_not_a_command');
 }
