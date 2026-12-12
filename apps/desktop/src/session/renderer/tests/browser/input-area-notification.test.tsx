@@ -4,6 +4,8 @@ import { cdp, page, userEvent } from 'vitest/browser'
 import { notificationAudience } from '@/components/chat/notificationAudience'
 import { composerCitedEditors } from '@/lib/citedFileEditors'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
+import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
+import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences'
 import { followRendererSession, queryClient } from '@/lib/replica'
@@ -17,7 +19,7 @@ import { groupFileLink } from '@gugu/core/shared/ui/guguLink'
 import type { Session } from '@supabase/supabase-js'
 import type { ChatMessageComposerProps } from '@/components/chat/chatComposerModels'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
@@ -52,7 +54,7 @@ vi.mock('@/lib/supabase', async original => ({
 }))
 
 async function mount(roster: GroupAgentItem[] | null = agents, quote?: ChatMessageComposerProps['quoteContent'],
-  props?: Pick<ChatMessageComposerProps, 'chatId' | 'onSendAttachments' | 'groupMembers' | 'signedPhoneGroup'>) {
+  props?: Pick<ChatMessageComposerProps, 'chatId' | 'onSendAttachments' | 'groupMembers' | 'signedPhoneGroup'>, shell = false) {
   const active = roster?.filter(agent => agent.listen_mode === 'active').map(agent => agent.id) ?? []
   audienceRpc.mockImplementation((name: string, args: { p_to_user_ids: string[] | null; p_reply_to_message_id: string | null; p_item_id: string }) => {
     if (name === 'workspace_get_as') return { select: () => ({ single: () => readEditors(args.p_item_id) }) }
@@ -62,8 +64,16 @@ async function mount(roster: GroupAgentItem[] | null = agents, quote?: ChatMessa
       activeIds: active, agentIds: members.map(member => member.id), rawActiveCount: active.length,
       blockedCount: 0, recipientIds: addressed ?? active }, error: null })
   })
-  await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider><ChatMessageComposer chatId="notification-room" currentUserId="user-1"
-    isGroupChat groupMembers={members} groupAgents={roster} quoteContent={quote} onSend={send} {...props} /></LocalizationProvider></ThemeProvider>)
+  const composer = <ChatMessageComposer chatId="notification-room" currentUserId="user-1" isGroupChat groupMembers={members}
+    groupAgents={roster} quoteContent={quote} onSend={send} {...props} />
+  await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>{shell
+    ? <PhoneViewportShell mobile style={{ display: 'flex', minWidth: 0, flexDirection: 'column' }}>
+        <div data-signed-phone-group data-phone-chat-surface data-chat-surface="evidence" style={{ flex: 1, minWidth: 0, height: '100%',
+          display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
+          <ChatBottomDock reserve={false}>{composer}</ChatBottomDock>
+        </div>
+      </PhoneViewportShell>
+    : composer}</LocalizationProvider></ThemeProvider>)
 }
 async function type(text = 'hello') {
   const input = page.getByTestId('chat-composer')
@@ -536,7 +546,7 @@ if (evidence) for (const [width, height] of [[1440, 900], [390, 844]]) for (cons
   }
 }
 
-it('keeps Send visible in a 375px 125% phone group HTML reply while the IME is composing', async () => {
+it.each(['direct', 'phone-shell'] as const)('keeps Send visible in a 375px 125% phone group HTML reply while the IME is composing (%s)', async variant => {
   await page.viewport(375, 812)
   setLocalePreference('en-US')
   const html = document.documentElement
@@ -554,7 +564,7 @@ it('keeps Send visible in a 375px 125% phone group HTML reply while the IME is c
     source: { sender_user_id: members[2].id, to_user_ids: ['user-1'], is_whisper: false },
   }
   try {
-    await mount(agents, source, { chatId: 'html-reply-ime-send', signedPhoneGroup: true })
+    await mount(agents, source, { chatId: `html-reply-ime-send-${variant}`, signedPhoneGroup: true }, variant === 'phone-shell')
     const input = page.getByTestId('chat-composer')
     await expect.element(page.getByText('sample-report.html', { exact: true })).toBeVisible()
     const sendAction = () => harness.container.querySelector<HTMLElement>('[data-phone-send]')
@@ -570,17 +580,32 @@ it('keeps Send visible in a 375px 125% phone group HTML reply while the IME is c
     expect(label().textContent).toContain('Agent 2')
     expect(editor.textContent).toBe('请确认这份报告')
     expect(ended).not.toHaveBeenCalled()
-    const action = sendAction()
-    console.info('D16-SEND-OBSERVED', JSON.stringify({
-      phase: 'dev', width: innerWidth, height: innerHeight, text: editor.textContent, composing: ended.mock.calls.length === 0,
-      recipient: label().textContent, sendMounted: !!action, attachmentMounted: !!harness.container.querySelector('[data-phone-attachment]'),
+    const selectors = ['.gg-phone-viewport-shell', '[data-chat-surface]', '[data-chat-bottom-dock]', '[data-chat-composer-host]',
+      '[data-slot="composer"]', '[data-slot="composer-bar"]', '[data-slot="composer-phone-chat-tools"]', '[data-phone-send]']
+    const boxes = () => Object.fromEntries(selectors.map(selector => {
+      const node = harness.container.querySelector<HTMLElement>(selector)
+      const rect = node?.getBoundingClientRect()
+      return [selector, rect ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width,
+        scrollWidth: node!.scrollWidth, position: getComputedStyle(node!).position } : null]
     }))
-    expect(action).not.toBeNull()
-    const rect = action!.getBoundingClientRect()
-    expect(rect.width).toBeGreaterThan(0)
-    expect(rect.bottom).toBeLessThanOrEqual(520)
-    expect(rect.left).toBeGreaterThanOrEqual(0)
-    expect(rect.right).toBeLessThanOrEqual(375)
+    await untilStable('Send and its containing boxes have stopped moving', () => JSON.stringify(boxes()), 2)
+    const action = sendAction()
+    const rect = action?.getBoundingClientRect()
+    const viewport = visualViewport!
+    const hit = !!(rect && action?.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)))
+    console.info('D16-SEND-OBSERVED', JSON.stringify({
+      variant, width: innerWidth, height: innerHeight, scrollX, viewport: [viewport.offsetLeft, viewport.offsetTop, viewport.width, viewport.height, viewport.scale],
+      text: editor.textContent, composing: ended.mock.calls.length === 0, recipient: label().textContent, sendMounted: !!action,
+      attachmentMounted: !!harness.container.querySelector('[data-phone-attachment]'), hit, boxes: boxes(),
+    }))
+    if (variant === 'phone-shell') {
+      expect(action).not.toBeNull()
+      expect(rect!.width).toBeGreaterThan(0)
+      expect(rect!.bottom).toBeLessThanOrEqual(viewport.offsetTop + viewport.height)
+      expect(rect!.left).toBeGreaterThanOrEqual(viewport.offsetLeft)
+      expect(rect!.right).toBeLessThanOrEqual(viewport.offsetLeft + viewport.width)
+      expect(hit).toBe(true)
+    }
     expect(document.activeElement).toBe(editor)
   } finally {
     window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false }))

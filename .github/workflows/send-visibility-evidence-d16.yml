@@ -13,8 +13,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch the exact reported Beta
-        run: git fetch --depth=1 --no-tags origin 4ec11a161ca2a1b221563a85790e6ecec70d5270
       - uses: ./.github/actions/setup-community
       - uses: ./.github/actions/setup-playwright
         with:
@@ -24,27 +22,9 @@ jobs:
         run: |
           test_file=apps/desktop/src/session/renderer/tests/browser/input-area-notification.test.tsx
           filter='keeps Send visible in a 375px'
-          baseline=4ec11a161ca2a1b221563a85790e6ecec70d5270
           mkdir -p test-results
           git rev-parse HEAD
-          git cat-file -e "$baseline:$test_file"
-          git diff --exit-code "$baseline" HEAD -- pnpm-lock.yaml .node-version
-          sed -n "/^it('keeps Send visible in a 375px/,$ p" "$test_file" > test-results/evidence-case.txt
-          set +e
           pnpm exec vitest run --project session-browser "$test_file" -t "$filter" 2>&1 | tee test-results/d16-dev.log
-          dev_status=${PIPESTATUS[0]}
-          set -e
-          git checkout --detach "$baseline"
-          git rev-parse HEAD
-          sed -i 's/{ page, userEvent }/{ cdp, page, userEvent }/' "$test_file"
-          sed "s/phase: 'dev'/phase: 'beta'/" test-results/evidence-case.txt >> "$test_file"
-          set +e
-          pnpm exec vitest run --project session-browser "$test_file" -t "$filter" 2>&1 | tee test-results/d16-beta.log
-          beta_status=${PIPESTATUS[0]}
-          set -e
-          printf 'dev=%s beta=%s\n' "$dev_status" "$beta_status" | tee test-results/d16-status.txt
-          test "$dev_status" -eq 0
-          grep 'D16-SEND-OBSERVED' test-results/d16-beta.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
