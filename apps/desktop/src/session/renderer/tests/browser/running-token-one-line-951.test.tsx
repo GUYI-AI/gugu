@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { RunningBarSlot, RunningTokenBar, type RunningToken } from '@/components/RunningTokenBar'
 import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { i18n } from '@/i18n'
 import '@/i18n/registerAgentsCatalog'
 import '@/styles/tokens.css'
@@ -130,7 +130,7 @@ describe('running strip: one row, +N opens a grouped, capped, scrolling panel', 
       await until('the panel opens above the strip', () => (panel()?.getBoundingClientRect().height ?? 0) > 0
         && panel()!.closest('[data-slot="popover-positioner"]')?.getAttribute('data-side') === 'top')
       const popup = panel()!
-      await Promise.all(popup.getAnimations().map(animation => animation.finished)) // the entry scale settles
+      await waitForEntranceSettled(popup) // the entry scale settles
       const box = popup.getBoundingClientRect()
       expect(Math.abs(box.width - bar.width)).toBeLessThanOrEqual(1)
       inComposer(popup)

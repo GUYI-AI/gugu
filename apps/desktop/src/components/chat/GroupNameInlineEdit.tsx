@@ -71,7 +71,7 @@ export function GroupNameInlineEdit({
   const editor = canEdit && editing && !sheet ? (
     <InlineNameInput name={name} onCommit={onCommit} onClose={closeEditor}
       placeholder={labels?.placeholder ?? t('group.namePlaceholder')}
-      className={hero || card ? `col-start-1 row-start-1 min-w-0 justify-self-stretch leading-[22px] ${card ? 'text-left' : 'text-center'}` : undefined} />
+      className={hero || card ? `col-start-1 row-start-1 min-w-0 justify-self-stretch leading-[var(--lh-heading)] ${card ? 'text-left' : 'text-center'}` : undefined} />
   ) : null
   const startEditing = () => setEditing(true)
   const canStartEditing = canEdit && !editing
@@ -80,7 +80,7 @@ export function GroupNameInlineEdit({
       <div data-testid={editor ? undefined : 'group-name-display'} role={canStartEditing ? 'button' : undefined} tabIndex={canStartEditing ? 0 : undefined}
         onClick={canStartEditing ? startEditing : undefined}
         onKeyDown={canStartEditing ? (event) => { if (event.key === 'Enter') startEditing() } : undefined}
-        className={`flex min-w-0 items-center [overflow-wrap:anywhere] gap-[6px] rounded-[var(--radius-document)] px-1 ${card ? 'text-left' : 'text-center'} text-[length:var(--font-heading)] leading-[22px] font-semibold ${canStartEditing ? 'cursor-text hover:bg-row-hover' : ''}`}>
+        className={`flex min-w-0 items-center [overflow-wrap:anywhere] gap-[6px] rounded-[var(--radius-document)] px-1 ${card ? 'text-left' : 'text-center'} text-[length:var(--font-heading)] leading-[var(--lh-heading)] font-semibold ${canStartEditing ? 'cursor-text hover:bg-row-hover' : ''}`}>
         <div className={`grid min-w-0 ${card ? 'flex-1' : ''}`}>
           {/* Keep the wrapped name and pencil in the layout so the editor shares the same text center. */}
           <span className={`col-start-1 row-start-1 min-w-0 ${card ? 'truncate' : ''} ${editor ? 'invisible' : ''}`} title={card ? name : undefined}>{resolveOrLoud(name, 'group details title')}</span>

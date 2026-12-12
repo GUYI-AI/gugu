@@ -9,7 +9,7 @@ import { encodeTypedId } from '@gugu/core/shared/typedId.mjs';
 import { platformOptionId } from '@shared/platform-model-id';
 import { getPlugin } from '../../agents/plugin-registry';
 import { resolveWorkspace } from '@main/core/projects/utils';
-import { otherMachines, sessionTreeRootChat } from '../session-family';
+import { otherMachines, resolveSpawnParent } from '../session-family';
 import { sessionPlatformModel } from '../platform-model-selection';
 import { mapSessionRowToSession } from '../utils';
 import type { DeliveryEnvelope, SessionAction, SessionCallerContext, SessionMessageRoute, SessionRow, SessionSnapshot } from './types';
@@ -59,14 +59,10 @@ function spawnMessageRoute(childId: string, chatId: string): SessionMessageRoute
   return { tool: 'message_send', chat_id: chatId, to_user_ids: [encodeTypedId('session', childId)] };
 }
 
-/**
- * The chat a session_spawn child is born in (spawnTreeHome): its parent's tree's group. The parent is the one the
- * action names, else the caller (`spawnedBy`'s default).
- */
-async function spawnHomeChat(action: SpawnAction, callerSessionId: string): Promise<string> {
+async function spawnPlacement(action: SpawnAction, callerSessionId: string) {
   const parentSessionId = action.parent_session_id === undefined ? callerSessionId : action.parent_session_id;
-  const rootChatId = parentSessionId === null ? null : await sessionTreeRootChat(parentSessionId);
-  return spawnTreeHome({ parentSessionId, rootChatId, chatId: action.chat_id });
+  const { parent, rootChatId } = await resolveSpawnParent(parentSessionId);
+  return { parent, chatId: spawnTreeHome({ parentSessionId, rootChatId, chatId: action.chat_id }) };
 }
 
 /** Whether `path` is `folder` or lies under it, however either is spelled. */
@@ -105,7 +101,7 @@ export async function spawnSession(
     throw new Error('current session workspace is not ready');
   }
 
-  const chatId = await spawnHomeChat(action, context.sessionId);
+  const { chatId, parent } = await spawnPlacement(action, context.sessionId);
   // #5665 The child works in the caller's folder when it is one of its group's here, else the cwd named in one of them
   // (groupFolderOf); a folder other than the caller's is its root workspace, the same step as a new session on the session page.
   const callerFolder = (await resolveWorkspace(context.projectId, caller.workspaceId))?.path;
@@ -119,7 +115,7 @@ export async function spawnSession(
   ledger.mark('model-selection-resolved', { source: selectionKind });
   signal?.throwIfAborted();
 
-  const { relations, not_reached } = await spawnedBy({ localSessionId: context.sessionId }, action.parent_session_id);
+  const relations = spawnedBy({ localSessionId: context.sessionId }, parent);
   const row = await createChildSession({
     ledger, projectId, workspaceId, provider, transport, prompt,
     title: action.title, thinking: action.thinking, sourceLink: action.source_link,
@@ -131,7 +127,6 @@ export async function spawnSession(
   });
   return {
     ...snapshot(row, {}, await sessionModel(row)),
-    ...(not_reached.length ? { not_reached } : {}),
     message_route: spawnMessageRoute(row.id, chatId),
   };
 }
@@ -191,7 +186,7 @@ export async function spawnSessionForApp(input: AppSessionSpawnInput): Promise<S
     awaitStart: true,
     bindIdentityFirst: true,
     relations: {
-      ...(input.bySession ? (await spawnedBy({ localSessionId: input.bySession })).relations : { parentSessionId: null }),
+      ...(input.bySession ? spawnedBy({ localSessionId: input.bySession }) : { parentSessionId: null }),
       spawnedByExtensionId: input.extensionId,
     },
   });
@@ -239,7 +234,7 @@ export async function spawnForRemoteCaller(
   const ledger = spawnLedger('remote session spawn action', { callerSessionId: caller.sessionId, callerDeviceId: caller.deviceId });
   const prompt = action.prompt.trim();
   if (!prompt) throw new Error('prompt is required');
-  const chatId = await spawnHomeChat(action, caller.sessionId);
+  const { chatId, parent } = await spawnPlacement(action, caller.sessionId);
   // The working directory: one of the child's group's folders here (groupFolderOf).
   const { projectId, workspaceId } = await directoryPlacement(await groupFolderOf(chatId, action.cwd));
   signal?.throwIfAborted();
@@ -247,11 +242,11 @@ export async function spawnForRemoteCaller(
   const model = await modelForRemoteSpawn(caller, action, transport);
   signal?.throwIfAborted();
 
-  const { relations, not_reached } = await spawnedBy({
+  const relations = spawnedBy({
     deviceId: caller.deviceId, sessionId: caller.sessionId,
     ...(caller.agentUserId ? { agentUserId: caller.agentUserId } : {}),
     ...(caller.name ? { name: caller.name } : {}),
-  }, action.parent_session_id);
+  }, parent);
   const row = await createChildSession({
     ledger, projectId, workspaceId, transport, prompt,
     title: action.title, thinking: action.thinking, sourceLink: action.source_link,
@@ -261,7 +256,6 @@ export async function spawnForRemoteCaller(
   });
   return {
     ...snapshot(row, {}, await sessionModel(row)),
-    ...(not_reached.length ? { not_reached } : {}),
     message_route: spawnMessageRoute(row.id, chatId),
   };
 }

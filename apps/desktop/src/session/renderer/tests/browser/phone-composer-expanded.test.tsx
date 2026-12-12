@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider } from '@/i18n'
-import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
+import { until, untilStable, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
@@ -101,7 +101,7 @@ it.each(['dark', 'light'] as const)('%s: expand/collapse preserves editor identi
   expect(blur).not.toHaveBeenCalled()
   expect(compositionEnd).not.toHaveBeenCalled()
   const panel = host!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
-  await Promise.all(panel.getAnimations().map(animation => animation.finished))
+  await waitForEntranceSettled(panel)
   const expanded = panel.getBoundingClientRect()
   expect(expanded.left).toBe(0)
   expect(expanded.right).toBe(390)
@@ -134,7 +134,7 @@ it('grows and shrinks over 250 ms while the bottom keys stay put, from the first
   await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行')
   await until('expand control appears', () => !!host?.querySelector('[data-phone-editor-toggle]'))
   const bar = host!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
-  await Promise.all(bar.getAnimations().map(motion => motion.finished))
+  await waitForEntranceSettled(bar)
   const key = (name: string) => host!.querySelector(`[data-phone-${name}]`)!.getBoundingClientRect().bottom
   const compact = bar.getBoundingClientRect().height
   for (const step of ['expand', 'collapse'] as const) {

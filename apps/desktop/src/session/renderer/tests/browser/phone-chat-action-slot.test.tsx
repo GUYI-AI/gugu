@@ -14,7 +14,7 @@ import { publishRendererSession } from '@/lib/sessionPublication'
 import { writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
 import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -184,7 +184,7 @@ async function putPhoto(root: HTMLElement) {
   })
   await until('accepted, completed attachment tile', () => !!root.querySelector('[data-slot="composer-attachment"][data-state="done"]'))
   const tile = root.querySelector('[data-slot="composer-attachment"]')!
-  await Promise.all(tile.getAnimations().map(pop => pop.finished))
+  await waitForEntranceSettled(tile)
   await settle()
 }
 
@@ -420,7 +420,7 @@ it.each((['im', 'agent'] as const).flatMap(surface => ['首页这版按你说的
   await setText(u.editor, draft)
   await until('the draft has its keys', () => !!u.send())
   const bar = u.get('[data-slot="composer-bar"]')
-  await Promise.all(bar.getAnimations({ subtree: true }).map(motion => motion.finished))
+  await waitForEntranceSettled(bar, { subtree: true })
   const bottom = bar.getBoundingClientRect().bottom
   for (const key of [u.mic, u.expression(), u.attach(), u.send()!]) expect(bottom - key.getBoundingClientRect().bottom).toBe(4)
 })
@@ -431,7 +431,7 @@ it.each(['im', 'agent'] as const)('%s: ends the one-line field where its keys be
   const u = view(root)
   await setText(u.editor, '好的')
   await until('the draft has its keys', () => !!u.send())
-  await Promise.all(u.get('[data-slot="composer-bar"]').getAnimations({ subtree: true }).map(motion => motion.finished))
+  await waitForEntranceSettled(u.get('[data-slot="composer-bar"]'), { subtree: true })
   expect(u.input.getBoundingClientRect().right).toBe(u.mic.getBoundingClientRect().left)
   await setText(u.editor, '第一行<br>第二行')
   expect(u.input.getBoundingClientRect().right).toBe(u.get('[data-slot="composer-bar"]').getBoundingClientRect().right)
@@ -489,7 +489,7 @@ it('turns the card round where it is when a row leaves while the card is still g
   await until('the draft has its keys', () => !!u.send())
   const bar = u.get('[data-slot="composer-bar"]')
   const height = () => bar.getBoundingClientRect().height
-  await Promise.all(bar.getAnimations({ subtree: true }).map(motion => motion.finished))
+  await waitForEntranceSettled(bar, { subtree: true })
   await settle()
   expect(height()).toBe(48)
   // Both motions are held near standstill, so how fast this machine draws says nothing here.
@@ -618,7 +618,7 @@ it.each([
   const u = view(root)
   await page.elementLocator(u.expression()).click()
   await until('in-flow expression footer', () => !!root.querySelector('[data-phone-flow-expression-tabs] [data-expression-footer]'))
-  await Promise.all(u.get('.gg-phone-composer-panel').getAnimations().map(rise => rise.finished))
+  await waitForEntranceSettled(u.get('.gg-phone-composer-panel'))
   const footer = u.get('[data-phone-flow-expression-tabs] [data-expression-footer]')
   const panelBackground = () => getComputedStyle(u.get('[data-testid="chat-composer-phone-panel"]')).backgroundColor
   expect(getComputedStyle(footer).backgroundColor).toBe(panelBackground())
@@ -640,7 +640,7 @@ it.each([
   expect(document.activeElement).toBe(u.editor)
   await page.elementLocator(u.attach()).click()
   await until('in-flow attachment action row', () => !!root.querySelector('.gg-phone-attach-bar'))
-  await Promise.all(u.get('.gg-phone-composer-panel').getAnimations().map(rise => rise.finished))
+  await waitForEntranceSettled(u.get('.gg-phone-composer-panel'))
   const attachBar = u.get('.gg-phone-attach-bar')
   expect(getComputedStyle(attachBar).backgroundColor).toBe(panelBackground())
   expect(attachBar.getBoundingClientRect().width).toBe(width)
@@ -650,11 +650,16 @@ it.each([
   expect(photos.contains(document.elementFromPoint(x + hitWidth / 2, y + hitHeight / 2))).toBe(true)
 })
 
-it.each([347, 390])('keeps the actual chat input fixed when the keyboard slot becomes either picker at %i px', async width => {
+it.each([
+  { width: 347, ime: 'first' }, { width: 390, ime: 'first' },
+  { width: 375, ime: 'late' }, { width: 375, ime: 'absent' },
+])('keeps the actual chat input fixed when the keyboard slot becomes either picker at $width px (IME $ime)', async ({ width, ime }) => {
   const { root } = await mount('im', 'light', true)
   const native = cdp()
   const safeArea = (bottom: number) => native.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom, left: 0, right: 0 } })
-  const keyboard = async (visible: boolean) => act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible })) })
+  const keyboard = async (visible: boolean) => {
+    if (ime !== 'absent') await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible })) })
+  }
   try {
     await page.viewport(width, 808)
     await safeArea(24)
@@ -682,9 +687,12 @@ it.each([347, 390])('keeps the actual chat input fixed when the keyboard slot be
     expect(top()).toBe(keyboardTop)
     await page.elementLocator(u.attach()).click()
     await until('original editor regains focus', () => document.activeElement === u.editor)
-    await keyboard(true)
+    if (ime === 'first') await keyboard(true)
     await page.viewport(width, 488)
     await safeArea(0)
+    await until('the shell already lost the keyboard height', () => root.querySelector('.gg-phone-viewport-shell')!.getBoundingClientRect().height === 488)
+    expect(top(), 'the tray must not reserve the same 320px again before the IME event').toBe(keyboardTop)
+    if (ime === 'late') await keyboard(true)
     await until('keyboard owns the slot again', () => !panel())
     expect(top()).toBe(keyboardTop)
     expect(root.querySelector('[contenteditable]')).toBe(u.editor)
@@ -692,6 +700,19 @@ it.each([347, 390])('keeps the actual chat input fixed when the keyboard slot be
     await safeArea(0)
     await keyboard(false)
   }
+})
+
+it('returns focus and releases the attachment tray even without a resize', async () => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(375, 808)
+  const u = view(root)
+  const panel = () => root.querySelector('[data-testid="chat-composer-phone-panel"]')
+  await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false })) })
+  await page.elementLocator(u.attach()).click()
+  await until('attachment tray is up', () => panel()?.getBoundingClientRect().height === 296)
+  await page.elementLocator(u.attach()).click()
+  await until('hardware keyboard releases the tray', () => !panel())
+  expect(document.activeElement).toBe(u.editor)
 })
 
 
