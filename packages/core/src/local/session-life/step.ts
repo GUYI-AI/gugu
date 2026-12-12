@@ -192,10 +192,10 @@ function tighten(current: Destination, event: InterruptEvent, q: PendingView): D
 
 type Ready = Extract<LifeShape, { kind: 'ready' }>
 
-/** Goes in while the agent works: an inserted row, or a delivery after the backlog, where the harness takes one mid-reply. */
+/** Goes in while the agent works: an inserted row, or a delivery, where the harness takes one mid-reply. That includes a
+ * delivery queued while the session started: held back, later ones would overtake it and it would wait out the turn. */
 function goesWhileBusy(state: Ready, q: PendingView, seq: Seq): boolean {
-  return state.have.channel.timing === 'next-tool-call' && !q.editing?.includes(seq) && !q.betweenTurns?.includes(seq) && (!!q.inserted?.includes(seq)
-    || (!!q.eager?.includes(seq) && (state.backlog === null || seq > state.backlog)))
+  return state.have.channel.timing === 'next-tool-call' && !q.editing?.includes(seq) && !q.betweenTurns?.includes(seq) && (!!q.inserted?.includes(seq) || !!q.eager?.includes(seq))
 }
 
 /** A waiting row goes out when the agent is idle; an inserted row goes first, and in mid-reply where the harness takes it.
@@ -253,7 +253,7 @@ function advance(state: Extract<Life, { kind: 'starting' }>, out: StageResult, q
     case 'channel':
       if (out.at !== 'channel' || !sameGen(out.value.gen, state.gen)) throw new LifeProtocolError(state.kind, 'stage-ok')
       return pump({ kind: 'ready', gen: state.gen, have: { ...p.have, channel: out.value }, admission: { kind: 'free' },
-        agent: 'idle', backlog: maxSeq(q), hold: state.held }, q)
+        agent: 'idle', hold: state.held }, q)
     default: return assertNever(p)
   }
 }
