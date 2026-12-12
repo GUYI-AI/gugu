@@ -20,6 +20,7 @@ export type ComposerQueuedPrompt = {
   locked?: boolean;
   /** The host accepted the insert request, but the engine has not yet acknowledged the message. */
   awaitingReceipt?: boolean;
+  insertCancellationRetry?: boolean;
 };
 
 type QueuedRowLabels = { queued: string; reorder: string; drag: string; edit: string; imageOnly: string; sendNowLabel: string;
@@ -200,7 +201,7 @@ export function QueuedPromptsBand({
                 </button>
               )}
 
-              {canAct && (
+              {(canAct || prompt.insertCancellationRetry) && (
                 <div className={styles.actions}>
                   <Button
                     type="button"
@@ -217,36 +218,38 @@ export function QueuedPromptsBand({
                     <ArrowRight className={styles.actionIcon} />
                     {label.sendNow}
                   </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    icon
-                    aria-label={label.remove}
-                    title={label.remove}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onDelete(prompt.id);
-                    }}
-                  >
-                    <X className={styles.actionIcon} />
-                  </Button>
-                  <DropdownMenu.Root>
-                    <DropdownMenu.Trigger
-                      render={<Button type="button" variant="ghost" size="sm" icon />}
-                      aria-label={label.actions}
-                      title={label.actions}
-                      disabled={!!editingId}
+                  {canAct && <>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      icon
+                      aria-label={label.remove}
+                      title={label.remove}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onDelete(prompt.id);
+                      }}
                     >
-                      <Ellipsis className={styles.actionIcon} />
-                    </DropdownMenu.Trigger>
-                    <DropdownMenu.Content align="end" side="top" width="content">
-                      <DropdownMenu.Item onClick={() => onEdit(prompt.id, prompt.text)}>
-                        <span className={menu.menuRowIcon}><Pencil /></span>
-                        <span className={menu.menuRowLabel}>{label.edit}</span>
-                      </DropdownMenu.Item>
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Root>
+                      <X className={styles.actionIcon} />
+                    </Button>
+                    <DropdownMenu.Root>
+                      <DropdownMenu.Trigger
+                        render={<Button type="button" variant="ghost" size="sm" icon />}
+                        aria-label={label.actions}
+                        title={label.actions}
+                        disabled={!!editingId}
+                      >
+                        <Ellipsis className={styles.actionIcon} />
+                      </DropdownMenu.Trigger>
+                      <DropdownMenu.Content align="end" side="top" width="content">
+                        <DropdownMenu.Item onClick={() => onEdit(prompt.id, prompt.text)}>
+                          <span className={menu.menuRowIcon}><Pencil /></span>
+                          <span className={menu.menuRowLabel}>{label.edit}</span>
+                        </DropdownMenu.Item>
+                      </DropdownMenu.Content>
+                    </DropdownMenu.Root>
+                  </>}
                 </div>
               )}
             </div>

@@ -29,6 +29,7 @@ export function queuedPrompts(store: QueueHost): ComposerQueuedPrompt[] {
   });
   return [...stored, ...queuedPromptModels(store).filter((prompt): boolean => isVisibleQueuedPrompt(prompt)).map(prompt => ({
     id: prompt.id, text: conversationQueueText(prompt.text), origin: prompt.origin,
+    ...(prompt.insertCancellationRetry ? { insertCancellationRetry: true, locked: true } : {}),
     ...(prompt.awaitingReceipt ? { awaitingReceipt: true, locked: true } : {}),
     ...(sending(store).some(input => input.id === prompt.id) ? { locked: true } : {}),
   }))];
@@ -45,14 +46,15 @@ export function queuedPromptEdit(store: QueueHost): AcpChatStore['queuedPromptEd
   };
 }
 
-type DisplayQueuedPrompt = QueuedPrompt & { awaitingReceipt?: true };
+type DisplayQueuedPrompt = QueuedPrompt & { awaitingReceipt?: true; insertCancellationRetry?: true };
 
 /** The host's waiting rows, in the order they go. */
 function hostedPrompts(store: QueueHost): DisplayQueuedPrompt[] {
   const view = sessionLifeView(store.runtimeSessionId);
   return (view?.pending.items ?? []).filter(row => waitingInQueue(row)).map(row => ({
     id: row.messageId, text: row.text, origin: 'manual' as const, createdAt: row.sentAt ?? 0, updatedAt: row.sentAt ?? 0,
-    ...(row.inserted ? { awaitingReceipt: true as const } : {}),
+    ...(row.insertCancellationRetry ? { insertCancellationRetry: true as const }
+      : row.inserted ? { awaitingReceipt: true as const } : {}),
     ...(row.annotations?.length ? { annotations: [...row.annotations] } : {}),
     ...(row.queueEdit ? { queueEdit: row.queueEdit } : {}),
   }));

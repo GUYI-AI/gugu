@@ -194,6 +194,9 @@ it.each([
   await expect.element(page.getByText(waiting, { exact: true })).toBeVisible();
   expect(h.row('q1').querySelector('button')).toBeNull();
   expect(h.row('q2').querySelector('button')).not.toBeNull();
+  h.replace([{ ...PROMPTS[0], insertCancellationRetry: true, locked: true }, PROMPTS[1]]);
+  await expect.element(page.getByRole('button', { name: send, exact: true })).toBeVisible();
+  expect(h.row('q1').querySelectorAll('button')).toHaveLength(1);
   h.replace(PROMPTS);
   await expect.element(page.getByRole('button', { name: send, exact: true })).toBeVisible();
 });
