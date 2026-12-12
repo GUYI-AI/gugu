@@ -1,4 +1,4 @@
-import { productTourTaskCancelled, productTourTaskCreated, useProductTourTask } from '@/lib/productTourTask';
+import { productTourTaskCancelled, productTourTaskCreated, readProductTourTask, useProductTourTask } from '@/lib/productTourTask';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
 import { readComposerVerbChat, setComposerVerb, takeComposerCarry, useComposerVerb, useComposerVerbRequest } from '@/lib/composerVerbBridge';
@@ -84,7 +84,7 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
       }}
       onCreated={({ cardId, sessionId }) => {
         setComposerVerb(chatId, null);
-        if (tourTask) productTourTaskCreated(chatId, cardId ? { cardId, sessionId } : undefined);
+        if (tourTask && readProductTourTask(chatId) === tourTask) productTourTaskCreated(chatId, cardId ? { cardId, sessionId } : undefined);
       }}
     />
   );

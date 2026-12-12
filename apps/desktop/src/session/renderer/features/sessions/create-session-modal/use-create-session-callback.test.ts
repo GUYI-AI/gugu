@@ -13,7 +13,7 @@ import type { InitialSessionState } from '@renderer/features/sessions/session-co
 import type { NavigateFnTyped } from '@renderer/lib/layout/navigation-provider';
 import type { CreateSessionState } from './use-create-session-state';
 import { machineRegistry } from '@renderer/lib/machine-routing';
-import { ComposerDraft } from '../composer-drafts';
+import { ComposerDraft, composerDrafts } from '../composer-drafts';
 
 const mocks = vi.hoisted(() => ({
   createSession: vi.fn(),
@@ -412,10 +412,64 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     await act(async () => latest!.handleCreateSession());
     const input = mocks.createSession.mock.calls[0]![0].sessionConfig.initialSession;
     expect(input.initialMessageId).toBeTruthy();
-    expect(onHostLost).toHaveBeenCalledExactlyOnceWith({ projectId: 'project-1', sessionId: input.id, cardId: input.initialMessageId });
+    expect(onHostLost).toHaveBeenCalledExactlyOnceWith({ projectId: 'project-1', sessionId: input.id, cardId: input.initialMessageId }, expect.any(Function));
     expect(onConfirmedCreationFailure).not.toHaveBeenCalled();
     expect(mocks.onCreated).not.toHaveBeenCalled();
     expect(mocks.createSession).toHaveBeenCalledOnce();
+  });
+
+  it.each(['unchanged', 'added', 'replaced'])('cleans only the recovered submission after a lost create reply (%s)', async change => {
+    const key = 'lost-reply';
+    const draft = composerDrafts.forKey(key);
+    const submitted = { chip: { id: 'old', name: 'old.png', kind: 'image' as const, previewUrl: 'blob:old' }, file: new File(['old'], 'old.png') };
+    const later = { chip: { id: 'new', name: 'new.png', kind: 'image' as const, previewUrl: 'blob:new' }, file: new File(['new'], 'new.png') };
+    draft.setPrompt('first task');
+    draft.setPending([submitted]);
+    draft.setSessionView('code');
+    draft.cardFilesIn('group').set(submitted.file, folderFile);
+    const clearChoice = vi.fn();
+    initialSession.draft = draft;
+    initialSession.takeDraft = draft.take;
+    initialSession.clearSubmittedContextChoice = clearChoice;
+    initialSession.prompt = draft.prompt;
+    initialSession.attachments = draft.attachments;
+    initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
+    const onHostLost = vi.fn();
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    const reply = Promise.withResolvers<void>();
+    mocks.createSession.mockReturnValueOnce(reply.promise);
+    try {
+      await act(async () => root.render(React.createElement(Probe, { birthChatId: 'group', agentCardChatId: 'group', onHostLost })));
+      await act(async () => latest!.handleCreateSession());
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      if (change === 'added') { draft.setPrompt('another task'); draft.setPending([later]); }
+      await act(async () => reply.reject(new SessionHostReplyLost('reply lost')));
+      expect(draft.prompt).toContain('first task');
+      expect(draft.pending[0]?.file).toBe(submitted.file);
+      expect(draft.deliveryError).not.toBeNull();
+      if (change === 'added') draft.setPending(draft.pending.map(entry => ({ ...entry })));
+      if (change === 'replaced') { draft.setPrompt('first task rewritten'); draft.setPending([later]); }
+      const [attempt, confirm] = onHostLost.mock.calls[0]!;
+      expect(attempt.sessionId).toBe(mocks.createSession.mock.calls[0]![0].sessionConfig.initialSession.id);
+      await act(async () => confirm());
+      expect(draft.prompt).toBe(change === 'unchanged' ? '' : change === 'added' ? 'another task' : 'first task rewritten');
+      expect(draft.pending).toEqual(change === 'unchanged' ? [] : [later]);
+      expect(draft.deliveryError).toBeNull();
+      expect(draft.failedCreationInput).toBeNull();
+      expect(draft.cardFilesIn('group').size).toBe(0);
+      expect(draft.sessionView).toBeNull();
+      expect(clearChoice).toHaveBeenCalledOnce();
+      expect(revoke).not.toHaveBeenCalledWith('blob:new');
+      if (change !== 'replaced') expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:old');
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      expect(mocks.localSendMessage).not.toHaveBeenCalled();
+    } finally {
+      revoke.mockRestore();
+      initialSession.draft = undefined;
+      initialSession.takeDraft = undefined;
+      initialSession.clearSubmittedContextChoice = undefined;
+      composerDrafts.discard(key);
+    }
   });
 
   it('only offers the existing retry when losing the connection before creating on an uninstalled host', async () => {

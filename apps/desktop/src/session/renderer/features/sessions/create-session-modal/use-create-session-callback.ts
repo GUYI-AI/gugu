@@ -76,7 +76,7 @@ interface UseCreateSessionCallbackParams {
   agentCardChatId?: string;
   /** #6264 建任务之前先做的一步(别的机器上还没装所选的家:先在那台机器上装好)。失败 = 不建,原因说出来。 */
   beforeCreate?: () => Promise<void>;
-  onHostLost?: (attempt: (CreatedSession & { cardId: string }) | false) => void;
+  onHostLost?: (attempt: (CreatedSession & { cardId: string }) | false, confirm?: () => void) => void;
   onConfirmedCreationFailure?: (retry: () => void) => void;
   /**
    * The expert the new agent carries, or the team it leads: a team's members are created beside it, in its group, each
@@ -216,7 +216,6 @@ export function useCreateSessionCallback({
    * 一旦持有,它就要求调用方套 MessageProvider,而它的 21 条既有用例都是裸渲染的。
    */
   deliveryError: SessionFailure | null;
-  clearDeliveryError: () => void;
 } {
   const creatingRef = useRef(false);
   const failedCreationRef = useRef<string | null>(null);
@@ -509,7 +508,16 @@ export function useCreateSessionCallback({
       if (openedOptimistically && !submission?.created) navigate('new-session');
       const disconnected = onHostLost && remoteErrorCode(error) === 'unreachable';
       const unsentInstall = disconnected && !requested;
-      if (disconnected && card && !submission?.created) onHostLost(requested ? { ...destination, cardId: card.id } : false);
+      if (disconnected && card && !submission?.created) {
+        if (!requested) onHostLost(false);
+        else onHostLost({ ...destination, cardId: card.id }, () => {
+          // Only the original host registration confirms this card. Do not send it again.
+          if (draft && submission) draft.confirmRestored(submission.draft);
+          else input.setPrompt(current => retainNewerInput(submittedPrompt, current));
+          input.clearSubmittedContextChoice?.();
+          setDeliveryError(null);
+        });
+      }
       reportFailure(error);
       if (onConfirmedCreationFailure && !submission?.created && (!requested || unsentInstall || error instanceof SessionCreationFailedError)) {
         let used = false;
@@ -584,6 +592,5 @@ export function useCreateSessionCallback({
     });
   }, [canCreate, creating, refused, createSessionNow, draft, initialSession, firstTurnTransport, agentCardChatId, pendingMessage, setIsCreating, setDeliveryError, finishSubmission, cardFilesIn]);
 
-  const clearDeliveryError = useCallback(() => setDeliveryError(null), [setDeliveryError]);
-  return { handleCreateSession, canCreate, deliveryError, clearDeliveryError };
+  return { handleCreateSession, canCreate, deliveryError };
 }

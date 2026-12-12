@@ -1,4 +1,4 @@
-import { createContext, useRef, useSyncExternalStore } from 'react'
+import { createContext, useSyncExternalStore } from 'react'
 import type { GroupCollabSnapshot, MessageItem } from '@gugu/core/shared/types/chat'
 import { parseComposerCard, type AgentCard } from '@gugu/core/shared/ui/agentCardModels'
 /** The shell and session page share this one-shot handoff through their existing window. */
@@ -14,7 +14,7 @@ export type ProductTourTask = {
   /** Registered by the real creation composer only while it owns the inserted text. */
   clearPrefill?: () => void
   creation?: TourCreation
-  waitingForHost?: { id: string; label: string; attempt: (TourLaunch & { projectId: string }) | false; retry?: () => void }
+  waitingForHost?: { id: string; label: string; attempt: (TourLaunch & { projectId: string }) | false; retry?: () => void; confirm?: () => void }
   run?: { launch: TourLaunch; result?: TourResult }
 }
 export type TourCreation = { installing?: string; device?: string; waiting?: 'retry' | 'confirm'; sending?: true; failed?: true; noticeTitle?: string; retry?: () => void }
@@ -56,6 +56,8 @@ export function prepareProductTourTask(task: ProductTourTask): () => void {
   window.dispatchEvent(new Event(CHANGED))
   return () => {
     task.clearPrefill?.()
+    delete task.waitingForHost
+    delete task.creation
     if (holder()[KEY] === task) { delete holder()[KEY]; window.dispatchEvent(new Event(CHANGED)) }
   }
 }
@@ -92,10 +94,10 @@ function subscribe(listener: () => void) {
 
 /** A real box already open when Help replays the guide receives the same empty-draft rule. */
 export function useProductTourTask(chatId: string): ProductTourTask | undefined {
-  const pending = useSyncExternalStore(subscribe, () => holder()[KEY] as ProductTourTask | undefined, () => undefined)
-  const taken = useRef<ProductTourTask | undefined>(undefined)
-  if (!taken.current && !pending?.run && pending?.chatId === chatId) taken.current = readProductTourTask(chatId)
-  return taken.current
+  return useSyncExternalStore(subscribe, () => {
+    const task = readProductTourTask(chatId)
+    return task?.run ? undefined : task
+  }, () => undefined)
 }
 
 export function useProductTourRun(chatId: string | null | undefined) {
