@@ -2,8 +2,20 @@ import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { log } from '@main/lib/logger';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { getSessions } from '@main/core/sessions/getSessions';
+import { peekAcpWorkerClient } from '@main/core/acp/runtime-process/host';
+import type { AcpMcpStatus } from '@gugu/session-core/acp';
 import { GUGU_MCP_SERVER_NAME } from '../../../../foundation/gugu-mcp-name.mjs';
 import { mcpService } from './services/McpService';
+
+async function readLiveSessionMcp(sessionId: string, providerId: string): Promise<AcpMcpStatus> {
+  if (providerId !== 'codex') return { kind: 'unsupported' };
+  try {
+    const worker = await peekAcpWorkerClient();
+    return worker ? await worker.readSessionMcpStatus({ sessionId }) : { kind: 'not-running' };
+  } catch {
+    return { kind: 'unavailable' };
+  }
+}
 
 export const createMcpController = (appLabel: (id: string) => { id: string; name: string }) => createRPCController({
   /**
@@ -98,6 +110,23 @@ export const createMcpController = (appLabel: (id: string) => { id: string; name
     } catch (error) {
       log.error('Failed to build the MCP session panel:', error);
       return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  },
+
+  /** Fetch live provider status separately, once the existing panel opens. */
+  sessionMcpStatus: async (sessionId: string): Promise<AcpMcpStatus> => {
+    try {
+      const session = (await getSessions()).find((item) => item.id === sessionId);
+      if (!session?.providerId) return { kind: 'unavailable' };
+      return await readLiveSessionMcp(sessionId, session.providerId);
+    } catch (error) {
+      const rawName = error instanceof Error ? error.name : '';
+      const rawCode = error instanceof Error && 'code' in error ? error.code : undefined;
+      const name = /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(rawName) ? rawName : 'Error';
+      const code = typeof rawCode === 'number' && Number.isSafeInteger(rawCode) ? rawCode
+        : typeof rawCode === 'string' && /^[A-Z0-9_]{1,32}$/.test(rawCode) ? rawCode : undefined;
+      log.warn('Failed to read live MCP session status', { name, code });
+      return { kind: 'unavailable' };
     }
   },
 

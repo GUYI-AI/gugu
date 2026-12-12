@@ -174,6 +174,10 @@ export class AcpRuntime {
     return this.manager.revertSession(sessionId, anchor, restoreFiles);
   }
 
+  readSessionMcpStatus(sessionId: string) {
+    return this.manager.readSessionMcpStatus(sessionId);
+  }
+
   stopBackgroundTask(
     sessionId: string,
     taskId: string

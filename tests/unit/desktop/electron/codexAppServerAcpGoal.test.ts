@@ -28,6 +28,15 @@ rl.on('line', (line) => {
   fs.appendFileSync(process.env.WIRE_LOG, JSON.stringify({ method: m.method, params: m.params, bearerMatched }) + '\\n')
   if (m.method === 'thread/start') return out({ id: m.id, result: { thread: { id: thread,
     ...(process.env.FIXTURE_PAGINATED ? { historyMode: 'paginated' } : {}) }, model: 'm' } })
+  if (m.method === 'mcpServerStatus/list') {
+    if (process.env.FIXTURE_MCP_STATUS === 'timeout') return
+    if (process.env.FIXTURE_MCP_STATUS === 'unsupported') return out({ id: m.id, error: { code: -32601, message: 'fixture unavailable' } })
+    return out({ id: m.id, result: { data: [
+      { name: 'docs', runtimeStatus: 'connected', authStatus: 'unsupported', tools: { privateFixture: true } },
+      { name: 'offline', runtimeStatus: 'failed', authStatus: 'oAuth', httpUrl: 'fixture-hidden' },
+      { name: 'legacy', authStatus: 'notLoggedIn' },
+    ] } })
+  }
   if (m.method === 'thread/list') return out({ id: m.id, result: { data: [
     { id: thread, cwd: '/fixture/home', name: 'Named thread', preview: 'ignored', updatedAt: 60 },
     { id: 'preview-only', cwd: '/fixture/other', preview: 'First request' },
@@ -152,6 +161,33 @@ async function openSession(rig: ReturnType<typeof start>) {
 }
 
 const prompt = (text: string) => [{ type: 'text', text }, { type: 'text', text: 'host context that is not the goal' }]
+
+describe('Codex ACP read-only MCP status', () => {
+  it('reads the ready chat thread once; idle and mismatched requests never reach the native server', async () => {
+    const rig = start()
+    const read = (sessionId: string) => rig.reply(rig.send('_session/mcp_status', { sessionId }), 'MCP status')
+    expect(await read('fixture-idle')).toEqual({ kind: 'not-running' })
+    expect(rig.requests()).toEqual([])
+    const sessionId = await openSession(rig)
+    expect(await read('different-thread')).toEqual({ kind: 'not-running' })
+    expect(await read(sessionId)).toEqual({ kind: 'ready', truncated: false, servers: [
+      { name: 'docs', runtimeStatus: 'connected', authStatus: 'unsupported' },
+      { name: 'offline', runtimeStatus: 'failed', authStatus: 'oAuth' },
+      { name: 'legacy', runtimeStatus: null, authStatus: 'notLoggedIn' },
+    ] })
+    expect(rig.requests().filter(x => x.method === 'mcpServerStatus/list')).toEqual([
+      { method: 'mcpServerStatus/list', params: { threadId: sessionId, detail: 'toolsAndAuthOnly', limit: 128 } },
+    ])
+    expect(rig.requests().some(x => x.method === 'config/mcpServer/reload')).toBe(false)
+  })
+
+  it.each(['timeout', 'unsupported'])('reports %s, not disconnected', async (kind) => {
+    const rig = start({ FIXTURE_MCP_STATUS: kind })
+    const sessionId = await openSession(rig)
+    expect(await rig.reply(rig.send('_session/mcp_status', { sessionId }), 'MCP status')).toEqual({ kind })
+    expect(rig.requests().filter(x => x.method === 'mcpServerStatus/list')).toHaveLength(1)
+  })
+})
 
 describe('Codex ACP session requests', () => {
   it('lists native threads with their cursor and closes only the thread it owns', async () => {
