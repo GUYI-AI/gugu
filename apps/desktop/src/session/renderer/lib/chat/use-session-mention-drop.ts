@@ -2,7 +2,6 @@ import { useCallback } from 'react';
 import type { MentionItem, PromptEditorRef } from '@gugu/session-ui/react/components';
 import { stringifyMention } from '@gugu/session-shared/markdown';
 import { getDraggedScreenContent, SCREEN_CONTENT_DRAG_TYPE } from '@renderer/lib/drag-screen-content';
-import { MAX_ATTACHMENT_BYTES } from '@gugu/session-core/session-record/contract';
 import { basenameFromAnyPath } from '@shared/path-name';
 import { fileOnDisk } from '@/lib/fileOnDisk';
 import { getDraggedWorkspaceFile, WORKSPACE_FILE_DRAG_TYPE, type DraggedWorkspaceFile } from '@renderer/lib/drag-files';
@@ -34,10 +33,11 @@ export function terminalSessionMentionInput(
 
 /**
  * A computer file is read where it is (`readChunk`) and keeps its path, so the attachment it becomes references it in place.
- * Over the attachment limit: said before anything is held.
+ * Its size is the server's to refuse, as for any file the composer sends. The whole file passes through this window's
+ * memory while it is read (about 3.5 times its size at the peak, released after), so the server's upload size bounds that.
  */
 async function readWorkspaceFile({ projectId, workspaceId, targetPath }: DraggedWorkspaceFile & { projectId: string }): Promise<File> {
-  const parts = await readWorkspaceBytes(projectId, workspaceId, targetPath, MAX_ATTACHMENT_BYTES);
+  const parts = await readWorkspaceBytes(projectId, workspaceId, targetPath);
   return fileOnDisk(new File(parts, basenameFromAnyPath(targetPath)), targetPath);
 }
 
@@ -85,9 +85,8 @@ export function useSessionMentionDrop({
           return;
         }
         const { projectId } = workspaceFile;
-        const failed = (error: { code?: string }) => toast({ variant: 'destructive',
-          title: translate(error.code === 'too-large' ? 'composer.attachmentTooLarge' : 'composer.attachmentUploadFailed') });
-        if (!attachFiles || !projectId) return failed({});
+        const failed = () => toast({ variant: 'destructive', title: translate('composer.attachmentUploadFailed') });
+        if (!attachFiles || !projectId) return failed();
         void readWorkspaceFile({ ...workspaceFile, projectId }).then((file) => attachFiles([file]), failed);
         return;
       }

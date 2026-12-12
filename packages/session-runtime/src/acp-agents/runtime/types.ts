@@ -75,4 +75,6 @@ export interface SendPromptInput {
    * `next-tool-call` 的调用方才允许带它。
    */
   steerIfBusy?: boolean;
+  /** The caller keeps the prompt until the agent takes it: refused (`session_busy`) where it would otherwise queue. */
+  noQueue?: boolean;
 }

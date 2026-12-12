@@ -21,7 +21,7 @@ import { desktopIpc } from '../../../platform/desktopIpc'
 
 const text = 'text-[length:var(--font-body)] leading-[1.5]'
 const caption = 'text-[length:var(--font-caption)] leading-[1.5]'
-const faint = 'text-[var(--faint-fg)]'
+const muted = 'text-[var(--muted-fg)]'
 
 /** What the one-line install command needs from this desktop (its address, the package to fetch). */
 const sshInstallInfo = replica({
@@ -85,7 +85,7 @@ export function OneLineInstall({
     <div ref={rootRef} className="flex flex-col gap-3" data-testid="add-server-one-line">
       <div className={cn(text, 'text-[var(--fg)]')}>{t('devices.addServer.oneLine.runThis')}</div>
       {command && <CommandBlock command={command} testId="add-server-install-command" copyButtonRef={copyRef} />}
-      <div className={cn(caption, faint)}>{t('devices.addServer.oneLine.next')}</div>
+      <div className={cn(caption, muted)}>{t('devices.addServer.oneLine.next')}</div>
       {info?.installCommandWget && (
         <Button size="sm" variant="ghost" className={cn('-ml-2 self-start', caption)} onClick={() => setUseWget((v) => !v)}>
           {useWget ? t('devices.addServer.oneLine.curlToggle') : t('devices.addServer.oneLine.wgetToggle')}
@@ -105,8 +105,8 @@ export function OneLineInstall({
             <>
               {/* 在等那台机器连上来 = live(connecting)。 */}
               <LoadingIndicator size="inline" className="text-live" />
-              <span className={faint}>{t('devices.addServer.oneLine.waiting')}</span>
-              {checkFailed && <span className={cn(caption, faint)} data-testid="add-server-limit-check-failed">{t('devices.addServer.oneLine.limitCheckFailed')}</span>}
+              <span className={muted}>{t('devices.addServer.oneLine.waiting')}</span>
+              {checkFailed && <span className={cn(caption, muted)} data-testid="add-server-limit-check-failed">{t('devices.addServer.oneLine.limitCheckFailed')}</span>}
             </>
           )}
         </div>

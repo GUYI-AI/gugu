@@ -4,6 +4,7 @@ import { mirrorDocument } from '@renderer/lib/aux-document';
 import { appState } from '@renderer/lib/stores/app-state';
 import { RESOURCE_MONITOR_WINDOW_NAME } from '@shared/resource-monitor';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
+import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { toast } from '@renderer/lib/hooks/use-toast';
 const ResourceTimeline = lazy(() => import('./resource-timeline').then((m) => ({ default: m.ResourceTimeline })));
 
@@ -13,16 +14,20 @@ export function openResourcePopup(): void { showPopup?.(); }
 /** One host in the shell: leaving Settings does not unmount a floating monitor. No pre-created window. */
 export function ResourceMonitorHost() {
   const [popup, setPopup] = useState<Window | null>(null);
+  const { translate } = useSessionMessages();
   useEffect(() => {
     showPopup = () => {
       if (popup && !popup.closed) { popup.focus(); return; }
       const next = window.open('about:blank', RESOURCE_MONITOR_WINDOW_NAME, 'width=360,height=220');
       if (!next) { toast({ title: translateSessionMessage('resourceMonitor.windowFailed'), description: translateSessionMessage('resourceMonitor.popupBlocked'), tier: 'error' }); return; }
-      next.document.title = translateSessionMessage('resourceMonitor.title');
       setPopup(next);
     };
     return () => { showPopup = null; };
   }, [popup]);
+  // The window's title is the app's words: set while it is open and again on a language switch (translate changes then).
+  useEffect(() => {
+    if (popup) popup.document.title = translate('resourceMonitor.title');
+  }, [popup, translate]);
   useEffect(() => {
     if (!popup) return;
     const stopMirror = mirrorDocument(document, popup.document);

@@ -1,27 +1,30 @@
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { egress } from '@gugu/core/shared/egress'
-import { withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
 import {
   TRANSCRIPTION_ROUTE, transcriptionMarkdown, type SessionAudioTranscription,
 } from '../mcp/gugu-audio-transcription'
-import { credentialForRuntimeRequest, platformToolRelayForSession } from './sessionpage-platform-model'
+import { accountToolsAvailable, accountToolsTicket } from './account-tools-ticket'
+import { gatewayRefusal, platformToolFailure } from './platform-tool-failure'
 
 const MODEL = 'gpt-transcribe'
 const DIARIZATION_MODEL = 'gpt-4o-transcribe-diarize'
 const modelFor = (diarize: boolean) => diarize ? DIARIZATION_MODEL : MODEL
 
-export function platformAudioTranscriptionForSession(sessionId: string): SessionAudioTranscription {
-  const relay = (...models: string[]) => platformToolRelayForSession(sessionId, TRANSCRIPTION_ROUTE, models)
+/** transcribe_audio on the account tools ticket (gugu-dev#2548): every session on any harness, one fixed model per mode. */
+export function platformAudioTranscription(): SessionAudioTranscription {
   return {
-    available: (diarize) => !!(diarize === undefined ? relay(MODEL, DIARIZATION_MODEL) : relay(modelFor(diarize))),
-    run: async (file, diarize, requestSignal) => {
+    available: accountToolsAvailable,
+    run: async (file, diarize, authenticate, requestSignal) => {
       const model = modelFor(diarize)
-      if (!relay(model)) throw new Error('The current platform session does not grant this transcription mode')
       const signal = anySignal([requestSignal, AbortSignal.timeout(120_000)])
+      const ticket = await accountToolsTicket(await authenticate(signal), signal)
+      if (!ticket.callableRoutes[TRANSCRIPTION_ROUTE]?.includes(model)) {
+        throw platformToolFailure(`This account cannot transcribe${diarize ? ' with speaker labels' : ''}.`, 'not-charged',
+          diarize ? 'Try again without diarize.' : 'Transcription is not available on this plan.')
+      }
+      if (ticket.spendBlocked) throw new Error(ticket.spendBlocked)
       signal.throwIfAborted()
-      const token = await withinCredentialDeadline(credentialForRuntimeRequest(sessionId))
-      const baseUrl = relay(model)
-      if (!baseUrl) throw new Error('Platform transcription access is no longer available')
+      const { token, relayUrl: baseUrl } = ticket
       const body = new FormData()
       body.set('file', file)
       body.set('model', model)
@@ -33,15 +36,16 @@ export function platformAudioTranscriptionForSession(sessionId: string): Session
           method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal, redirect: 'error',
         })
       } catch {
-        throw new Error(signal.aborted ? 'Transcription was cancelled or timed out' : 'Transcription could not reach the platform gateway')
+        throw signal.aborted
+          ? platformToolFailure('The transcription was cancelled or timed out.', 'may-be-charged', 'Try again, or with a shorter recording.')
+          : platformToolFailure('The transcription service could not be reached.', 'not-charged', 'Try again in a moment.')
       }
-      if (!response.ok) {
-        void response.body?.cancel().catch(() => {})
-        throw new Error(`Transcription failed (HTTP ${response.status})`)
-      }
+      if (!response.ok) throw await gatewayRefusal(response, 'transcription')
       let result: unknown
       try { result = await response.json() } catch {
-        throw new Error(signal.aborted ? 'Transcription was cancelled or timed out' : 'The transcription gateway returned invalid JSON')
+        throw signal.aborted
+          ? platformToolFailure('The transcription was cancelled or timed out.', 'may-be-charged', 'Try again, or with a shorter recording.')
+          : platformToolFailure('The transcription service answered with an unreadable result.', 'may-be-charged', 'Try again.')
       }
       return transcriptionMarkdown(result, diarize)
     },

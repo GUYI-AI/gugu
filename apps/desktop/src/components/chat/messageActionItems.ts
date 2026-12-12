@@ -1,8 +1,11 @@
 import type { TFunction } from 'i18next'
-import { Clock, Copy, Download, ExternalLink, GitFork, Globe, MessageSquare, Pencil, Pin, Reply, Share, SquareCheck, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
+import { Copy, Download, ExternalLink, FolderOpen, GitFork, Image, Globe, MessageSquare, Pencil, Reply, Share, SquareCheck, Star, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
 import { confirmDanger } from '../../lib/confirmDanger'
 
+export type AttachmentMenu = 'file' | 'image' | 'image-only'
+
 export type MessageActionTarget = {
+  attachmentMenu?: AttachmentMenu
   isRetracted: boolean
   content: string | null
   /** Limit the menu to handlers for the captured text selection. */
@@ -21,10 +24,14 @@ export type MessageActionTarget = {
   /** A web link in the system browser. */
   onOpenLinkSystem?: () => void
   onForward?: () => void
+  /** A chat message a person can star: null while whether it is starred is being read. */
+  starred?: boolean | null
+  onStar?: (starred: boolean) => void
   onDelete?: () => void
   onDownload?: () => void
-  /** 自己发的附件在云端的那份:设为临时(到期删)/ 一直保留。提供才有(file_storage_mark_as 只认上传者本人)。 */
-  onKeep?: (keep: 'temporary' | 'permanent') => void
+  onSaveSticker?: () => void
+  /** A chat folder's file, opened in its tab: the folder it is in, with it picked. */
+  onShowInFolder?: () => void
   /** 提供则有「多选」;不提供则隐藏。 */
   onSelect?: () => void
   /** 提供则有「开话题」;话题里不提供(单层不嵌套)。 */
@@ -80,22 +87,25 @@ export function messageActionItems(input: MessageActionTarget, t: TFunction<'mes
   add('openLinkSystem', ExternalLink, target.onOpenLinkSystem, needsMessage)
   add('copyLink', Copy, target.onCopyLink, needsMessage)
   add('forward', Share, target.onForward, needsContent)
+  if (target.onStar) add(target.starred ? 'unstar' : 'star', Star, () => target.onStar!(!target.starred), { disabled: target.isRetracted || target.starred == null })
   add('openTopic', MessageSquare, target.onOpenTopic, needsMessage)
   // Opening or saving a file is often why its message menu was opened. Keep both actions visible.
   add('openFile', ExternalLink, target.onOpenFile, needsMessage)
   add('download', Download, target.onDownload, needsMessage, 'chatArea.filePreview.download')
+  add('saveSticker', Image, target.onSaveSticker, needsMessage)
+  add('showInFolder', FolderOpen, target.onShowInFolder, {}, 'chatArea.filePreview.showInFolder')
   add('editMessage', Pencil, target.onEditMessage)
   add('forkTask', GitFork, target.onForkSession, more)
   add('select', SquareCheck, target.onSelect, more)
-  if (target.onKeep) {
-    const keep = { ...needsMessage, ...more }
-    add('keep-temporary', Clock, () => target.onKeep!('temporary'), keep, 'message.actions.keepTemporary')
-    add('keep-permanent', Pin, () => target.onKeep!('permanent'), keep, 'message.actions.keepPermanent')
-  }
   // All message menus share the same device-local delete confirmation.
   if (target.onDelete) add('delete', Trash, () => {
     void confirmDanger({ title: t('message.actions.deleteTitle'), description: t('message.actions.deleteConfirm'), confirmLabel: t('message.actions.delete') })
       .then(ok => { if (ok) target.onDelete!() })
   }, { ...more, danger: true })
-  return items
+  if (!target.attachmentMenu) return items
+  // The attachment has a smaller menu, but each row (eligibility, label and handler) is the same message action.
+  const keys = target.attachmentMenu === 'file' ? ['reply', 'forward', 'download']
+    : ['reply', 'forward', 'copy', 'download', 'saveSticker']
+  if (target.attachmentMenu === 'image-only') keys.push(target.starred ? 'unstar' : 'star', 'openTopic', 'select', 'delete')
+  return keys.flatMap(key => items.find(item => item.key === key) ?? [])
 }

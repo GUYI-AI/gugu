@@ -236,7 +236,7 @@ describe('the gugu object', () => {
       'markdown',
     ]);
     expect(Object.keys(gugu.files)).toEqual([
-      'showSelection', 'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'move', 'onChanged',
+      'showSelection', 'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'rules', 'setRules', 'move', 'onChanged',
       'viewPreferences', 'replace', 'copy', 'readText', 'exists', 'draft', 'writeText', 'canDelete', 'upload',
       'download', 'openWith', 'forward', 'reveal', 'openInApps', 'openIn',
     ]);
@@ -248,7 +248,7 @@ describe('the gugu object', () => {
     const { gugu } = build({ host: { program: true } });
     expect(Object.keys(gugu)).toEqual(['apiVersion', 'reportError', 'files', 'compose', 'send', 'messageAgent', 'spawnAgent', 'text']);
     expect(Object.keys(gugu.files)).toEqual([
-      'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'move', 'onChanged', 'viewPreferences',
+      'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'rules', 'setRules', 'move', 'onChanged', 'viewPreferences',
       'replace', 'copy', 'readText', 'exists', 'draft', 'writeText', 'canDelete', 'upload',
     ]);
   });
@@ -256,7 +256,7 @@ describe('the gugu object', () => {
   it('copies the host’s members: request verbs coded, the rest as they are, its own halves left out', async () => {
     const onContext = vi.fn<Spy>();
     const halves = {
-      navigationClaimBack: vi.fn<Spy>(), onBack: vi.fn<Spy>(), checkPage: { report: vi.fn<Spy>() }, framed: true, theme: 'light',
+      navigationClaimBack: vi.fn<Spy>(), onBack: vi.fn<Spy>(), framed: true, theme: 'light',
       onDownloadProgress: vi.fn<Spy>(), onCloudHeard: vi.fn<Spy>(), onSchedulesChanged: vi.fn<Spy>(), onModalFocus: vi.fn<Spy>(), onProjection: vi.fn<Spy>(),
       onProjectionSource: vi.fn<Spy>(), onTaskPage: vi.fn<Spy>(), onSurface: vi.fn<Spy>(), projectionMedia: {},
     };
@@ -334,14 +334,10 @@ describe('gugu.files: open', () => {
     expect(await refused(gugu.files.open(ENTRY))).toEqual({ code: 'denied', message: 'no files:read' });
   });
 
-  it('refuses what is not a file, and the check page still counts the open as settled', async () => {
-    const report = vi.fn(async (_counts: unknown) => undefined);
-    const { gugu, raw } = build({ host: { checkPage: { report } } });
+  it('refuses what is not a file', async () => {
+    const { gugu, raw } = build();
     expect(await refused(gugu.files.open('a.md'))).toMatchObject({ code: 'invalid' });
     expect(raw.appFiles.open).not.toHaveBeenCalled();
-    expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ opens: 1, opensSettled: 1 }));
-    await gugu.files.open(ENTRY);
-    expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ opens: 2, opensSettled: 2 }));
   });
 });
 

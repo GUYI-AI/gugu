@@ -81,7 +81,7 @@ function fixture() {
 it('uses the headless override with the login root and method environment', async () => {
   const { scope, host, runContext, buildHeadlessLoginCommand, buildLoginCommand } = fixture();
   try {
-    const result = await host.buildLoginCommand(provider, 'device', runContext, undefined, { headless: true });
+    const result = await host.buildLoginCommand(provider, 'device', runContext, { headless: true });
     const env = expect.objectContaining({ LOGIN_ROOT: 'sign-in', SHARED: 'method' });
     expect(result).toEqual({ success: true, data: { command: '/fixture/device-login', args: ['use-code'], env } });
     expect(buildHeadlessLoginCommand).toHaveBeenCalledWith({ cli: '/fixture/primary', env }, 'device');
@@ -98,7 +98,7 @@ it('uses the declared local args when the override returns null and refuses brow
       success: true,
       data: { command: '/fixture/primary', args: ['browser-login'], env: expect.objectContaining({ LOGIN_ROOT: 'sign-in' }) },
     });
-    expect(await host.buildLoginCommand(provider, 'browser', runContext, undefined, { headless: true })).toEqual({
+    expect(await host.buildLoginCommand(provider, 'browser', runContext, { headless: true })).toEqual({
       success: false,
       error: { type: 'invalid-state', message: "Auth method 'browser' of provider 'fixture-agent' has no headless sign-in" },
     });
@@ -108,29 +108,24 @@ it('uses the declared local args when the override returns null and refuses brow
   }
 });
 
-it('passes ACP inputs to the selected program and layers the final launch environment', async () => {
+it('passes ACP inputs to the selected CLI and layers the final launch environment', async () => {
   const { scope, host, runContext, buildSpawn, resolveProviderEnv } = fixture();
   try {
     const result = await host.buildAcpSpawn(provider, {
       cwd: '/fixture/project',
       runContext: {
         ...runContext,
-        programs: { stored: '/fixture/stored' },
         connectionArgs: ['connection-arg'],
         acpAdapterEntry: '/fixture/adapter',
         cliVersion: '1.2.3',
         autoReviewAllowed: false,
         autoReviewReason: 'review-unavailable',
       },
-      sessionProgram: 'stored',
-      authProgram: 'primary',
       capabilitySpawnEnv: { SHARED: 'capability' },
       capabilitySpawnArgs: ['extra-capability'],
     });
     expect(buildSpawn).toHaveBeenCalledWith(expect.objectContaining({
-      cli: '/fixture/stored',
-      sessionProgram: 'stored',
-      authProgram: 'primary',
+      cli: '/fixture/primary',
       connectionArgs: ['connection-arg'],
       adapterEntry: '/fixture/adapter',
       capabilityEnv: { SHARED: 'capability' },
@@ -140,7 +135,7 @@ it('passes ACP inputs to the selected program and layers the final launch enviro
     expect(result).toEqual({
       success: true,
       data: {
-        command: '/fixture/stored',
+        command: '/fixture/primary',
         args: ['adapter'],
         cwd: '/fixture/project',
         cliVersion: '1.2.3',
@@ -154,16 +149,3 @@ it('passes ACP inputs to the selected program and layers the final launch enviro
   }
 });
 
-it('reports a missing store-specific program before building the ACP spawn', async () => {
-  const { scope, host, runContext, buildSpawn, resolveProviderEnv } = fixture();
-  try {
-    expect(await host.buildAcpSpawn(provider, { cwd: '/fixture/project', runContext, sessionProgram: 'stored' })).toEqual({
-      success: false,
-      error: { type: 'cli-not-found', providerId: provider, message: "Required native-store program 'stored' is not installed" },
-    });
-    expect(buildSpawn).not.toHaveBeenCalled();
-    expect(resolveProviderEnv).not.toHaveBeenCalled();
-  } finally {
-    await scope.dispose();
-  }
-});

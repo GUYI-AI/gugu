@@ -522,26 +522,25 @@ export async function attachmentSha256(bytes: Uint8Array | Blob): Promise<string
 }
 
 /**
- * Every send of a new file, a person's or an agent's (owner 11-15): the file's index (sha256, size) and its upload plan,
+ * A grouped send or an agent’s file (owner 11-15): the file's index (sha256, size) and its upload plan,
  * for the message's commit. The message is complete with them; its bytes follow it (`finishDeclaredAttachment`).
  */
 export type DeclaredAttachment = { staging_key: string; sha256: string; size_bytes: number; plan?: AttachmentUploadPlan }
 export async function declareAttachment(endpoint: AttachmentsEndpoint, file: { bytes: Uint8Array | Blob; contentType: string; sha256?: string },
   scope: { chat_id: string | null; as: string; request_id?: string }, signal?: AbortSignal): Promise<DeclaredAttachment> {
   const upload = { requestId: scope.request_id ?? crypto.randomUUID(), mayRollOver: !!scope.request_id }
-  const { sha256, size_bytes } = await prepareDeclaredAttachment(endpoint, file, scope.as)
+  const { sha256, size_bytes } = await prepareDeclaredAttachment(file)
   const plan = await readManagedUploadPlan(endpoint, { size: size_bytes, contentType: file.contentType, sha256 }, scope, upload, signal)
   if (plan.status !== 'stored') requireUploadSize(size_bytes, plan.max_bytes)
+  offerImagePreviewOf(endpoint, file.bytes, file.contentType, sha256, scope.as)
   return { staging_key: plan.staging_key, sha256, size_bytes, plan }
 }
 
-/** A file's index for its declared commit (sha256, size), and its image preview offered. Nothing else is asked of the server. */
-export async function prepareDeclaredAttachment(endpoint: AttachmentsEndpoint, file: { bytes: Uint8Array | Blob; contentType: string; sha256?: string },
-  as: string): Promise<{ sha256: string; size_bytes: number }> {
+/** The local index only; a preview, like the file itself, waits for the server’s permit. */
+export async function prepareDeclaredAttachment(file: { bytes: Uint8Array | Blob; contentType: string; sha256?: string }): Promise<{ sha256: string; size_bytes: number }> {
   previewDrawerFor(file.contentType)
   // A host that already hashed these bytes (to keep them locally under their sha) passes it: one hash per send.
   const sha256 = file.sha256 ?? await attachmentSha256(file.bytes)
-  offerImagePreviewOf(endpoint, file.bytes, file.contentType, sha256, as)
   return { sha256, size_bytes: file.bytes instanceof Uint8Array ? file.bytes.byteLength : file.bytes.size }
 }
 
@@ -821,17 +820,32 @@ export interface CommitArgs {
   /** #2581 Files sent at once: one id for the send and how many files it holds (2–SEND_GROUP_MAX_FILES). Not given, a file sent on its own. */
   send_group_id?: string
   send_group_size?: number
+  /** Same group file and permissions; readers present the image as a sticker. */
+  is_sticker?: boolean
   /** The comments sent beside the caption, on the captioned file only. */
   annotations?: import('../shared/turnAnnotations').TurnAnnotation[]
 }
 /** The most files one send holds (the backend refuses a larger send_group_size); more files at once go as consecutive sends. */
 export const SEND_GROUP_MAX_FILES = 10
 
+/**
+ * One send's files as messages, written together (the server's chat.attachment_send): a reader receives the whole send
+ * at once. `files` are one send's, in order (one file is a send of one); answers their rows as `messages_view` has them,
+ * in the same order.
+ */
+export async function sendAttachments<Args extends { message_id: string }>(endpoint: AttachmentsEndpoint, route: 'commit' | 'forward' | 'share',
+  files: readonly Args[], signal?: AbortSignal): Promise<Record<string, unknown>[]> {
+  const answer = await call(endpoint, route, { files }, signal) as { messages?: (Record<string, unknown> | null)[] }
+  return files.map((file, index) => {
+    const message = answer.messages?.[index]
+    if (!message) throw new AttachmentsError(route, 500, 'failed', `no message came back for ${file.message_id}`)
+    return message
+  })
+}
+
 /** Sends the upload as an attachment message: the message row as `messages_view` has it. */
 export async function commitAttachment(endpoint: AttachmentsEndpoint, args: CommitArgs): Promise<Record<string, unknown>> {
-  const answer = await call(endpoint, 'commit', { ...args }) as { message: Record<string, unknown> | null }
-  if (!answer.message) throw new AttachmentsError('commit', 500, 'failed', `no message came back for ${args.message_id}`)
-  return answer.message
+  return (await sendAttachments(endpoint, 'commit', [args]))[0]!
 }
 
 /** A declared commit with no upload key yet: the server issues the permit for these bytes and answers it with the message. */
@@ -919,7 +933,7 @@ export async function settleDeviceUpload(endpoint: AttachmentsEndpoint, args: { 
   return answer as { status: 'stored'; item_id: string; updated_at: string }
 }
 
-interface ForwardArgs {
+export interface ForwardArgs {
   source_message_id: string
   message_id: string
   chat_id: string
@@ -935,12 +949,10 @@ interface ForwardArgs {
 
 /** Forwards an attachment message of the new kind (its own item in the target's folder, the same bytes): the new message row. */
 export async function forwardAttachment(endpoint: AttachmentsEndpoint, args: ForwardArgs): Promise<Record<string, unknown>> {
-  const answer = await call(endpoint, 'forward', { ...args }) as { message: Record<string, unknown> | null }
-  if (!answer.message) throw new AttachmentsError('forward', 500, 'failed', `no message came back for ${args.source_message_id}`)
-  return answer.message
+  return (await sendAttachments(endpoint, 'forward', [args]))[0]!
 }
 
-interface ShareArgs {
+export interface ShareArgs {
   item_id: string
   /**
    * Sent as a file that refuses every change: in the same chat, a writable file is sent as a read-only copy of it; in
@@ -955,13 +967,16 @@ interface ShareArgs {
   thread_root_id?: string | null
   /** The message's text under the file card (首尾空白去掉;空的就没有). */
   caption?: string
+  /** Presentation only; ordinary forwards inherit the source on the server instead. */
+  is_sticker?: boolean
+  /** #2581 Files sent at once by reference: one id for the send and how many files it holds, as on commit and forward. */
+  send_group_id?: string
+  send_group_size?: number
 }
 
 /** Sends a file of a chat's folder by reference — no bytes from here; the one way a folder file becomes a file card: the new message row. */
 export async function shareAttachment(endpoint: AttachmentsEndpoint, args: ShareArgs): Promise<Record<string, unknown>> {
-  const answer = await call(endpoint, 'share', { ...args }) as { message: Record<string, unknown> | null }
-  if (!answer.message) throw new AttachmentsError('share', 500, 'failed', `no message came back for ${args.item_id}`)
-  return answer.message
+  return (await sendAttachments(endpoint, 'share', [args]))[0]!
 }
 
 /** Shared authenticated transport for additional private attachment scopes. */

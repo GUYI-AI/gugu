@@ -1,5 +1,5 @@
 /**
- * Where each session's timeline checkpoint lives (one archive file per session).
+ * Where each session's timeline checkpoint lives (one archive file per session, its stored turns beside it).
  *
  * Opening a session folds its record on the fold thread from the last checkpoint (`fold.ts`), which reads it, checks
  * it (version, resume point; anything off means a fold from the start) and writes the next one atomically. A
@@ -41,8 +41,15 @@ function fileFor(sessionId: string): string | null {
 /** Where a session's archive lives; the fold thread reads and writes it there too (`fold.ts`). */
 export { fileFor as timelineArchiveFile };
 
+/** Where a session's stored turns live (`turn-store.ts`), beside its archive. */
+export function timelineTurnsDir(sessionId: string): string | null {
+  const file = fileFor(sessionId);
+  return file && file.replace(/\.json$/, '.turns');
+}
+
 export async function dropTimelineArchive(sessionId: string): Promise<void> {
   const file = fileFor(sessionId);
   if (!file) return;
   await rm(file, { force: true }).catch(() => {});
+  await rm(file.replace(/\.json$/, '.turns'), { recursive: true, force: true }).catch(() => {});
 }

@@ -141,7 +141,8 @@ it('routes testing, editing and deleting to the selected device and drops an ope
   await act(async () => settingsDeviceStore.select('remote-b'));
   await expect.element(page.getByTestId('custom-model-dialog')).not.toBeInTheDocument();
   await expect.element(page.getByTestId('settings-custom-models')).toHaveTextContent('远端 B 模型');
-  await click(page.getByRole('button', { name: '删除', exact: true }));
+  await click(page.getByRole('button', { name: '更多', exact: true }).last());
+  await click(page.getByRole('menuitem', { name: '删除', exact: true }));
   expect(state.calls).toContainEqual({ machine: 'remote-b', action: 'remove', input: { connectionId: 'remote-b' } });
 });
 it('keeps an unavailable remote selected instead of silently listing local data', async () => {

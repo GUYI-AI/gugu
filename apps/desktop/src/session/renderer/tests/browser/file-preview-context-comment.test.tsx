@@ -1,5 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import JSZip from 'jszip';
 import { afterEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { MessageFilePreviewPanel } from '@/components/chat/MessageFilePreviewPanel';
@@ -19,6 +20,15 @@ import '@/styles/tokens.css';
 // this test loaded app-state only through them, so load it here as before.
 import '@renderer/lib/stores/app-state';
 
+/** The smallest Word file docx-preview draws: one paragraph. */
+async function wordFile(words: string): Promise<ArrayBuffer> {
+  const zip = new JSZip();
+  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+  zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${words}</w:t></w:r></w:p></w:body></w:document>`);
+  return zip.generateAsync({ type: 'arraybuffer' });
+}
+
 let host: HTMLElement;
 let root: Root;
 afterEach(async () => {
@@ -27,14 +37,14 @@ afterEach(async () => {
   host?.remove();
 });
 
-it.each(['markdown', 'html'] as const)('opens the numbered draft editor from the %s viewer snapshot', async (kind) => {
+it.each(['markdown', 'html', 'docx'] as const)('opens the numbered draft editor from the %s viewer snapshot', async (kind) => {
   await page.viewport(960, 700);
   const conversation = { kind: 'chat', chatId: crypto.randomUUID() } as const;
-  const fileName = kind === 'html' ? 'notes.html' : 'notes.md';
+  const fileName = { markdown: 'notes.md', html: 'notes.html', docx: 'notes.docx' }[kind];
   const file = { name: fileName, target: `/home/task/${fileName}` };
   const draft = sessionAnnotations.forConversation(conversation);
   const words = 'Selected words';
-  const content = kind === 'html' ? '<p id="picked">Selected words</p><script>document.addEventListener("click",()=>{const range=document.createRange();range.selectNodeContents(document.getElementById("picked"));getSelection().removeAllRanges();getSelection().addRange(range)})</script>' : words;
+  const content = kind === 'docx' ? await wordFile(words) : kind === 'html' ? '<p id="picked">Selected words</p><script>document.addEventListener("click",()=>{const range=document.createRange();range.selectNodeContents(document.getElementById("picked"));getSelection().removeAllRanges();getSelection().addRange(range)})</script>' : words;
   const registerHtml = async (html: string) => ({ ok: true as const, url: 'about:blank', document: () => previewDocumentHtml(html), update: async () => 'about:blank', release: () => {} });
   const quote = vi.fn();
   host = document.createElement('div');
@@ -43,7 +53,7 @@ it.each(['markdown', 'html'] as const)('opens the numbered draft editor from the
   document.body.append(host);
   root = createRoot(host);
   await act(async () => root.render(<><MessageFilePreviewPanel fill kind={kind} content={content} loading={false} onClose={() => {}}
-    file={{ fileName, mimeType: kind === 'html' ? 'text/html' : 'text/markdown', sizeBytes: content.length }}
+    file={{ fileName, mimeType: { markdown: 'text/markdown', html: 'text/html', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }[kind], sizeBytes: typeof content === 'string' ? content.length : content.byteLength }}
     registerHtml={registerHtml} viewerRef={element => element ? bindFileViewerMenu(element, () => ({ quote }), error => { throw error; }) : undefined}
     selectable={{ conversation, file, sends: true, cite: vi.fn() }} /><SelectionLineLayer /></>));
   const viewer = host.querySelector('aside')!;
@@ -56,6 +66,12 @@ it.each(['markdown', 'html'] as const)('opens the numbered draft editor from the
     await until('the selection arrives from the sandbox', () => !!htmlSelectionRect(frame, words));
     request.htmlSelectionPoint = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
     expect(document.querySelector('.gugu-selection-menu')).toBeNull();
+  } else if (kind === 'docx') {
+    // The right-click menu is the Word file's only selection menu: the snapshot alone has to offer Comment.
+    await until('docx-preview draws the paragraph', () => !!host.querySelector('.document-preview-docx-body p'));
+    const range = document.createRange();
+    range.selectNodeContents(host.querySelector('.document-preview-docx-body p')!);
+    document.getSelection()?.addRange(range);
   } else {
     const range = document.createRange();
     range.selectNodeContents(host.querySelector('[data-file-cite] p')!);
@@ -76,7 +92,7 @@ it.each(['markdown', 'html'] as const)('opens the numbered draft editor from the
   await until('the numbered editor opens', () => editor()?.textContent?.includes('1') ?? false);
   await act(async () => { await userEvent.keyboard('Check the selected words{Enter}'); });
   await until('the file comment joins the draft', () => draft.items.length === 1);
-  expect(draft.items[0]).toMatchObject({ kind: 'file', file, text: words, annotation: 'Check the selected words', places: kind === 'html' ? [] : [{ at: { lines: '1' } }] });
+  expect(draft.items[0]).toMatchObject({ kind: 'file', file, text: words, annotation: 'Check the selected words', places: kind === 'markdown' ? [{ at: { lines: '1' } }] : [] });
   expect(quote).not.toHaveBeenCalled();
   draft.clear();
 });

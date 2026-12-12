@@ -102,7 +102,7 @@ async function readable(selector: string) {
 
 describe('dark informational text contrast (#916)', () => {
   it('keeps received bubble timestamps readable on their bubble surface', async () => {
-    harness.container.style.background = 'var(--bubble-other)';
+    harness.container.style.background = 'var(--bubble-agent)';
     await harness.render(createNode(BubbleTime, { iso: '2026-10-29T10:00:00Z', isMine: false, inline: true }));
     await readable('[data-message-time]');
     expect(getComputedStyle(harness.container.querySelector('[data-message-time]')!).fontSize).toBe('12px');

@@ -21,8 +21,10 @@ async function setup() {
     runtime: () => ({ ownerId: 'real-owner', deviceId: 'real-device', runtimeInstanceId: 'real-runtime' }) });
   const resources = new AppProjections(() => { if (!allowed) throw new Error('Capability revoked'); });
   const access = new ProjectionMediaAccess(resources, () => 0), input = vi.fn(async (_input: unknown) => {}), disconnect = vi.fn(async () => {});
+  // Like a real source, each refresh captures a new picture: viewers ask for one on connect and after each shown picture.
+  let captured = 0;
   const source = resources.open({ extensionId: 'app', sessionId: 'task' }, { input, disconnect, close() {}, refresh() {
-    source.publish({ sequence: 1, width: 128, height: 96, mime: 'image/png', data: 'YQ==' });
+    source.publish({ sequence: ++captured, width: 128, height: 96, mime: 'image/png', data: 'YQ==' });
   } });
   let control: (data: string) => void = () => {}, generation = '';
   const closed = vi.fn(), reports = vi.fn(), create = vi.fn();

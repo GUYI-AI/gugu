@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 
-import type { SessionRecordResume, SessionRecordLocator, SessionRecordSource, SessionRecordSourceEvents } from '../contract';
+import type { SessionRecordLocator, SessionRecordSource, SessionRecordSourceEvents } from '../contract';
 import {
   SessionRecordNotFoundError,
   pollInterval,
@@ -83,17 +83,16 @@ export abstract class SqlitePollSource<L extends SessionRecordLocator> implement
   /** 读一趟。`first` = 开库后的整份首读。 */
   protected abstract read(first: boolean): void;
 
-  /** resume-tail: continue after a position a subclass understands (`startingAt`). Unset = read from the start. */
-  protected restore?(resume: SessionRecordResume): void;
-
-  async start(events: SessionRecordSourceEvents, resume?: SessionRecordResume): Promise<void> {
+  async start(events: SessionRecordSourceEvents): Promise<void> {
     this.events = events;
     const opened = this.open();
     this.db = opened.db;
     this.dbPath = opened.dbPath;
-    if (resume) this.restore?.(resume);
     this.read(true);
-    this.timer = setInterval(() => this.poll(), pollInterval(this.options));
+    // 0: the owner drives the reads (`tailDriver: 'external'`), as for a JSONL record (`TailReader.start`).
+    const interval = pollInterval(this.options);
+    if (!interval) return;
+    this.timer = setInterval(() => this.poll(), interval);
     this.timer.unref?.();
   }
 

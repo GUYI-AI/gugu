@@ -15,13 +15,6 @@ export type SessionRuntimeCompatibility =
   | {
       kind: 'semver-supported-floor';
       supportedFloor: string;
-      /**
-       * First version this harness's integration does not support (a later major that changed its storage or flags).
-       * A version read at or above it is refused like one below the floor, with `unsupportedHint` as the remedy.
-       */
-      unsupportedFrom?: string;
-      /** What to install instead, shown when the version is at or above `unsupportedFrom`. */
-      unsupportedHint?: string;
       versionArgs: readonly string[];
       /** Probe the harness itself (the default) or the interpreter that launches it. */
       runtime?: 'harness' | 'node';

@@ -89,3 +89,10 @@ export async function refreshStrictly<A extends unknown[], V>(model: Replica<A, 
   if (reading.state === 'error') throw reading.error
   if (reading.state === 'value' && reading.error) throw reading.error
 }
+
+/** Whether an owned agent answers the people it cannot reply to (its detail page's switch). */
+export const agentFailureAutoReply = replica({
+  name: 'agentFailureAutoReply',
+  scope: 'account',
+  read: (_owner: string, agentUserId: string): Promise<boolean> => contactsService.readAgentFailureAutoReply(agentUserId),
+})

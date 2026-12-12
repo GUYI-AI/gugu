@@ -1,5 +1,5 @@
 import type { CommandItem } from '@gugu/session-ui/react/components';
-import { commandToken } from '@gugu/session-core/acp/commands';
+import { advertisedCommandItems as advertisedCommands } from '@shared/advertised-command-items';
 import type { HarnessCatalogState } from '@main/core/agents/harness-model-catalog';
 
 function normalizedQuery(query: string): string {
@@ -46,19 +46,8 @@ export function filterSlashCommands(commands: readonly CommandItem[], query: str
     .map(({ command }) => command);
 }
 
-/** An agent's advertised commands as the `/` menu offers them (`commandToken`: the text the agent has to receive). */
 export function advertisedCommandItems(commands: readonly { name: string; description: string; inputHint?: string }[]): CommandItem[] {
-  return commands.map((command) => ({
-    id: command.name,
-    name: command.name,
-    // 发出去的原文由 ACP 领域规则算:裸名配 `/`,自带 sigil 的(codex 的 `$skill`)原样。
-    // 编辑器只负责把这个字符串插进去,❌ 它不许自己拼前缀。
-    token: commandToken(command.name),
-    description: command.description,
-    behavior: 'insert' as const,
-    // reducer 早就把 `input.hint` 采下来了(acp/reducer/reducer.ts);缺席就是「不吃参数」。
-    ...(command.inputHint ? { inputHint: command.inputHint } : {}),
-  }));
+  return advertisedCommands(commands).map((command) => ({ ...command, id: command.name, behavior: 'insert' }));
 }
 
 /**
@@ -71,4 +60,20 @@ export function catalogCommandItems(state: HarnessCatalogState): CommandItem[] {
   return advertisedCommandItems(state.commands.map((command) => ({
     name: command.name, description: command.description, ...(command.input?.hint ? { inputHint: command.input.hint } : {}),
   })));
+}
+
+/** One menu order on phone and desktop. Section actions remain attached to their section. */
+export function groupSlashItems(
+  advertised: readonly CommandItem[],
+  prompts: readonly CommandItem[],
+  sections: { commands: string; skills: string; prompts: string },
+  skillActions: readonly CommandItem[] = [],
+): CommandItem[] {
+  const commands: CommandItem[] = [], skills: CommandItem[] = [];
+  for (const item of advertised) {
+    if (item.name.startsWith('$') || item.fileReference) skills.push({ ...item, section: sections.skills });
+    else commands.push({ ...item, section: sections.commands });
+  }
+  return [...commands, ...skills, ...skillActions.map(item => ({ ...item, section: sections.skills })),
+    ...prompts.map(item => ({ ...item, section: sections.prompts }))];
 }

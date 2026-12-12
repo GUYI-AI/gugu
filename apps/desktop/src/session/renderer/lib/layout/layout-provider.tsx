@@ -1,4 +1,6 @@
+import { sidebarTrafficLightPosition } from '@shared/window-chrome-native';
 import { useMotionValue, useMotionValueEvent, type MotionValue } from 'framer-motion';
+import { flushSync } from 'react-dom';
 import { clampPaneWidth, definePaneWidth, readPaneWidth, writePaneWidth } from '@/lib/paneWidth';
 import {
   createContext,
@@ -136,8 +138,6 @@ export interface WorkspaceLayoutContextValue {
   dragLeftEdge: (rawWidth: number, maxWidth: number) => void;
   /** #2548 rail only: let go of the edge. Snaps to the nearer state (sidebarEdgeSnapsOpen) with the fold's spring. */
   releaseLeftEdge: () => void;
-  exitZenMode: () => void;
-  toggleZenMode: () => void;
 }
 
 const WorkspaceLayoutContext = createContext<WorkspaceLayoutContextValue | undefined>(undefined);
@@ -168,6 +168,29 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
 
   const [track] = useState(() => new PanelTrack([{ id: 'list', at: listTarget() }]));
   const leftProgress = useMotionValue(listProgress(track.drawn('list'), leftWidth.get()));
+  useLayoutEffect(() => {
+    if (document.documentElement.dataset.platform !== 'mac') return;
+    const send = window.desktopWindow?.setSidebarProgress;
+    if (!send) return;
+    let frame: number | undefined;
+    let sent: ReturnType<typeof sidebarTrafficLightPosition> | undefined;
+    const sync = () => {
+      frame = undefined;
+      const progress = leftProgress.get();
+      const position = sidebarTrafficLightPosition(progress);
+      if (sent?.x === position.x && sent?.y === position.y) return;
+      sent = position;
+      send(progress);
+    };
+    sync();
+    const unsubscribe = leftProgress.on('change', () => {
+      frame ??= requestAnimationFrame(sync);
+    });
+    return () => {
+      unsubscribe();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [leftProgress]);
   const leftRailLayout = useMotionValue(sidebarRailLayout(track.content('list')));
   // @@@rail-follow - the one per-frame relay left: the sidebar's rail fade (useSidebarProgressFollow) writes each
   // element's own opacity, padding and mask from the list's progress, as the slots resize and when the track lands.
@@ -211,7 +234,6 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
    * the drag started from instead (nothing was stored, so the next start does too).
    */
   const restoreWidthRef = useRef<number | null>(null);
-  const zenModeSnapshotRef = useRef<{ leftOpen: boolean } | null>(null);
 
   const setLeftWidth = useCallback(
     (width: number, options?: { persist?: boolean }) => {
@@ -224,10 +246,9 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
   );
 
   const setCollapsed = useCallback(
-    (_side: 'left', collapsed: boolean, options?: { passing?: boolean }) => {
+    (_side: 'left', collapsed: boolean) => {
       const open = !collapsed;
-      // Zen mode folds the list for the moment and puts it back: that is not the user's layout.
-      if (!options?.passing) setSidebarFold('left', collapsed);
+      setSidebarFold('left', collapsed);
       setIsLeftOpen(open);
       state.current.open = open;
       const restore = open ? restoreWidthRef.current : null;
@@ -272,22 +293,6 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
     }
   }, [leftWidth, setCollapsed, track]);
 
-  const exitZenMode = useCallback(() => {
-    const snapshot = zenModeSnapshotRef.current;
-    if (!snapshot) return;
-    setCollapsed('left', !snapshot.leftOpen, { passing: true });
-    zenModeSnapshotRef.current = null;
-  }, [setCollapsed]);
-
-  const toggleZenMode = useCallback(() => {
-    if (zenModeSnapshotRef.current) {
-      exitZenMode();
-      return;
-    }
-    zenModeSnapshotRef.current = { leftOpen: isLeftOpen };
-    setCollapsed('left', true, { passing: true });
-  }, [exitZenMode, isLeftOpen, setCollapsed]);
-
   return {
     isLeftOpen,
     leftWidth,
@@ -301,8 +306,6 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
     toggleLeft,
     dragLeftEdge,
     releaseLeftEdge,
-    exitZenMode,
-    toggleZenMode,
   };
 }
 
@@ -316,11 +319,18 @@ export function useInnerColumnTrack(): PanelTrack {
   return track;
 }
 
-/** #2548 whether the rows are laid out as the rail right now (leftRailLayout). Re-renders only when it flips. */
+/**
+ * #2548 whether the rows are laid out as the rail right now (leftRailLayout). Re-renders only when it flips, and in the same
+ * task (flushSync): the flip is written in the frame the list's content takes the other width, as are the followers that
+ * drop their offsets then (useSidebarProgressFollow, @@@onto-rail); a render left for later drew that frame in neither
+ * layout (the bell a frame at its expanded place, outside the rail). The callback keeps its identity: a new one each render
+ * re-subscribed in the middle of the value's notifying, and the next subscriber was skipped.
+ */
 export function useLeftRailLayout(): boolean {
   const { leftRailLayout } = useWorkspaceLayoutContext();
   const [railLayout, setRailLayout] = useState(() => leftRailLayout.get());
-  useMotionValueEvent(leftRailLayout, 'change', setRailLayout);
+  const [flip] = useState(() => (next: boolean) => flushSync(() => setRailLayout(next)));
+  useMotionValueEvent(leftRailLayout, 'change', flip);
   return railLayout;
 }
 

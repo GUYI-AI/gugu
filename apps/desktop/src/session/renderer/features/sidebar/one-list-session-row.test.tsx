@@ -57,12 +57,12 @@ it('is a two-line list row: the session\'s avatar and status, its title (no time
   expect(row.querySelectorAll('.gg-list-row-line')).toHaveLength(2);
 });
 
-it('a click opens the task; a ⌘ click opens it the same way (the one list does not split the screen)', async () => {
+it('a click opens the task; a ⌘ click opens it beside, as a conversation row does', async () => {
   await act(async () => root.render(<OneListSessionRow projectId="workspace" sessionId="pty-1" />));
   const row = host.querySelector<HTMLElement>('[data-slot="list-row"]')!;
   await act(async () => row.click());
   await act(async () => { row.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true })); });
-  expect(state.open.mock.calls).toEqual([['workspace', 'pty-1'], ['workspace', 'pty-1']]);
+  expect(state.open.mock.calls).toEqual([['workspace', 'pty-1', false], ['workspace', 'pty-1', true]]);
 });
 
 it('a double-click opens the task in a window of its own (its menu\'s 在新窗口打开); the two clicks before it opened it as usual', async () => {
@@ -73,7 +73,7 @@ it('a double-click opens the task in a window of its own (its menu\'s 在新窗�
     row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
     row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }));
   });
-  expect(state.open.mock.calls).toEqual([['workspace', 'pty-1'], ['workspace', 'pty-1']]);
+  expect(state.open.mock.calls).toEqual([['workspace', 'pty-1', false], ['workspace', 'pty-1', false]]);
   expect(state.window.mock.calls).toEqual([[{ kind: 'session', projectId: 'workspace', sessionId: 'pty-1' }]]);
 });
 

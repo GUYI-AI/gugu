@@ -8,34 +8,41 @@ import { groupFileLink, parseGroupFileLink } from './guguLink.ts'
  * as the files' cards (`readFileLinkLines`).
  */
 export type LinkedFolderFile = { itemId: string; name: string }
+/** A file line with no file (`itemId: null`, written `[name]()`): one that did not come along when the words were forwarded. */
+export type FileLinkLine = LinkedFolderFile | { itemId: null; name: string }
 
-export function fileLinkLine(file: LinkedFolderFile): string {
-  return `[${markdownLiteral(file.name.replace(/[\r\n]+/g, ' '))}](${groupFileLink(file.itemId)})`
+export function fileLinkLine(file: FileLinkLine): string {
+  return `[${markdownLiteral(file.name.replace(/[\r\n]+/g, ' '))}](${file.itemId === null ? '' : groupFileLink(file.itemId)})`
 }
 
 /** The words, then each file's line. */
-export function withFileLinkLines(text: string, files: readonly LinkedFolderFile[]): string {
+export function withFileLinkLines(text: string, files: readonly FileLinkLine[]): string {
   return [text, files.map(fileLinkLine).join('\n')].filter(Boolean).join('\n\n')
 }
 
-const FILE_LINE = /^\[((?:\\.|[^\]\\])*)\]\((gugu-file:\/\/[^\s)]+)\)$/
+const FILE_LINE = /^\[((?:\\.|[^\]\\])*)\]\((gugu-file:\/\/[^\s)]+)?\)$/
 
-/** The words without the file lines at their end, and those files in order. */
-export function readFileLinkLines(text: string): { text: string; files: LinkedFolderFile[] } {
-  const lines = text.split('\n')
-  const files: LinkedFolderFile[] = []
-  for (let line = lines.at(-1); line !== undefined; line = lines.at(-1)) {
+/** The words without the file lines at their end; those files in order, and every line in order (`lines`, with the ones that have no file). */
+export function readFileLinkLines(text: string): { text: string; files: LinkedFolderFile[]; lines: FileLinkLine[] } {
+  const rest = text.split('\n')
+  const lines: FileLinkLine[] = []
+  for (let line = rest.at(-1); line !== undefined; line = rest.at(-1)) {
     const match = FILE_LINE.exec(line.trim())
-    const link = match ? parseGroupFileLink(match[2]!) : null
-    if (!match || !link) break
-    files.unshift({ itemId: link.itemId, name: readMarkdownLiteral(match[1]!) })
-    lines.pop()
+    const link = match?.[2] === undefined ? null : parseGroupFileLink(match[2])
+    if (!match || (match[2] !== undefined && !link)) break
+    lines.unshift({ itemId: link?.itemId ?? null, name: readMarkdownLiteral(match[1]!) })
+    rest.pop()
   }
-  return files.length ? { text: lines.join('\n').trimEnd(), files } : { text, files }
+  const files = lines.filter((line): line is LinkedFolderFile => line.itemId !== null)
+  return lines.length ? { text: rest.join('\n').trimEnd(), files, lines } : { text, files, lines }
 }
 
 export type StoredPictureSize = { width: number; height: number };
-/** Display information from a legacy host receipt. The file itself is identified by its link in the words. */
+/**
+ * A user message's `_meta` key: the size of each folder picture its words link, by item id, as the sender measured it
+ * (`PromptInput.pictureSizes`, kept in the host's prompt receipt) or as an older record listed it beside the words.
+ * Display only: the file itself is identified by its link in the words. Readers draw from it first (`createTranscript`).
+ */
 export const STORED_PICTURE_SIZES = 'guguFilePictureSizes';
 export function isStoredPictureSize(value: unknown): value is StoredPictureSize {
   if (!value || typeof value !== 'object') return false;

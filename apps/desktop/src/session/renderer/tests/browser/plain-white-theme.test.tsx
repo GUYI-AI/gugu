@@ -43,7 +43,7 @@ it.each([
 ] as const)('%s settings (%s, %spx): offers only light, dark and system', async (locale, label, width) => {
   await page.viewport(width, 844)
   await i18n.changeLanguage(locale)
-  await harness.render(<LocalizationProvider><ThemeProvider><GeneralSection onOpenPermissions={() => {}} /></ThemeProvider></LocalizationProvider>)
+  await harness.render(<LocalizationProvider><ThemeProvider><GeneralSection /></ThemeProvider></LocalizationProvider>)
   const mobile = width === 390
   const group = harness.container.querySelector(`[role="${mobile ? 'tablist' : 'radiogroup'}"][aria-label="${label}"]`)!
   const options = [...group.querySelectorAll<HTMLButtonElement>(`[role="${mobile ? 'tab' : 'radio'}"]`)]
@@ -64,7 +64,7 @@ it('sets and reads back the phone language through the bottom sheet', async () =
   const previous = getLocaleSnapshot().preference
   setLocalePreference('zh-CN')
   try {
-    await harness.render(<LocalizationProvider><ThemeProvider><GeneralSection onOpenPermissions={() => {}} /></ThemeProvider></LocalizationProvider>)
+    await harness.render(<LocalizationProvider><ThemeProvider><GeneralSection /></ThemeProvider></LocalizationProvider>)
     const trigger = page.getByTestId('settings-language')
     const sheet = page.getByTestId('settings-language-sheet')
     await trigger.click()

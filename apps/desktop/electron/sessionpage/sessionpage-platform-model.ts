@@ -20,11 +20,10 @@ import { randomUUID } from 'node:crypto'
 import { readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { RuntimeAuthError, type AgentModelSelection, type RuntimeAuthProvider } from '@gugu/core'
+import type { AgentModelSelection, RuntimeAuthProvider } from '@gugu/core'
 import type { AcpPlatformInjection } from '@gugu/session-core/acp'
 import { MODEL_CONFIG_DIALECT, platformArmedEffort, type HarnessSessionSurface, type PlatformCallableRoutes } from '@gugu/session-core/agents/plugins'
 import {
-  CODEX_ACTOR_AUTHORIZATION_HEADER,
   codexPlatformProviderArgs,
   pluginRegistry,
   resolveSessionpageCredentialLifecycle,
@@ -56,7 +55,6 @@ import {
   renewPlatformModelAccess,
   settleAdoptedPlatformAccessAtExit,
   modelAccessFailureReason,
-  type ModelAccessFailureReason,
   resolveAgentModelLaunch,
   revokePlatformModelAccess,
 } from '../model-access'
@@ -67,7 +65,7 @@ import { agentEndpointServer, EndpointPorts, listenStable, PersistedRecords, Pri
 import { recordModelSource } from '../session/main/core/usage/model-source-recorder'
 import { guguAgentUserIdForSession } from './sessionpage-session-agent'
 import type { PlatformCredentialRuntimeObservation } from './sessionpage-platform-recovery'
-import type { HostCatalog } from '../../shared/host-localization'
+import { activeIssueBackoff, clearPlatformIssueBackoff, PlatformCredentialUnavailableError, recordIssueFailure } from './platform-issue-backoff'
 import { hostCopy } from '../host-locale-store'
 import { quoteShellArg } from '../foundation/shell-escape'
 import { serverNow } from '@gugu/core/shared/serverClock'
@@ -82,6 +80,8 @@ import {
 } from '../session/main/core/agents/claude-reviewer'
 import { assertTeamTaskSession, readTeamModelContext, teamModelStopReason, TeamFundingError, type TeamTaskIdentity } from '../team-model-funding'
 import { requireRuntimeAuth } from '@gugu/core'
+
+export { classifyCredentialIssueFailure, clearPlatformIssueBackoff, credentialIssueBackoffMs, resetPlatformIssueBackoffsForTest } from './platform-issue-backoff'
 
 const log = createLogger('sessionpage/platform-model')
 
@@ -398,9 +398,6 @@ function credentialRequestAuthorized(request: import('node:http').IncomingMessag
   return authorization === `Bearer ${secret}`
 }
 
-// These local capability hints must not reach the model gateway.
-const LOCAL_ONLY_REQUEST_HEADERS = new Set([CODEX_ACTOR_AUTHORIZATION_HEADER])
-
 /** 宿主听「这条会话的哪些模型被会员档收掉了」(#7056):界面据此刷新目录、在下一轮之前停下说清。 */
 let membershipListener: ((change: { sessionId: string; locked: readonly string[] }) => void) | null = null
 
@@ -446,7 +443,6 @@ async function proxyPlatformRequest(
   }
   await proxyPlatformCredentialRequest(request, response, {
     upstream: () => new URL(`${held.relayUrl.replace(/\/$/, '')}${suffix}${search}`),
-    localOnlyHeaders: LOCAL_ONLY_REQUEST_HEADERS,
     // The Auto mode reviewer the user picked on one of their own connections leaves here, under its alias.
     divert: reviewDivert(sessionId, suffix, search, async (connectionId) =>
       (await import('../session/main/core/agents/custom-models')).customReviewTarget(connectionId)),
@@ -790,115 +786,6 @@ async function credentialForHelperRequest(sessionId: string): Promise<string> {
   return credentialForRuntimeRequest(sessionId)
 }
 
-/** 按需签发签不出来时,agent 那一侧看到的原因(文案随宿主语言,见 host-localization credentialUnavailable)。 */
-type PlatformCredentialUnavailableKind = keyof HostCatalog['sessionPlatform']['credentialUnavailable']
-
-/** 原因(`modelAccessFailureReason`)→ agent 界面上那一句的键。积分用完不在签发时拒(网关自己说),所以没有那一句。 */
-const CREDENTIAL_UNAVAILABLE_COPY: Record<ModelAccessFailureReason, PlatformCredentialUnavailableKind> = {
-  'signed-out': 'signedOut',
-  'membership-required': 'membership',
-  'model-unavailable': 'modelUnavailable',
-  'unreachable': 'unreachable',
-  'service-unavailable': 'serviceUnavailable',
-  'team-monthly-cap-reached': 'teamMonthlyCap',
-  'team-credits-exhausted': 'teamCredits',
-}
-
-class PlatformCredentialUnavailableError extends Error {
-  readonly kind: PlatformCredentialUnavailableKind
-  readonly code?: 'credits_exhausted'
-  readonly reason_code?: import('@gugu/session-core/session-record/team-credits').TeamCreditStopReason
-  constructor(readonly reason: ModelAccessFailureReason, cause: unknown) {
-    super(`platform runtime credential could not be reissued: ${reason}`, { cause })
-    this.name = 'PlatformCredentialUnavailableError'
-    this.kind = CREDENTIAL_UNAVAILABLE_COPY[reason]
-    const team = teamModelStopReason(cause)
-    if (team) { this.code = 'credits_exhausted'; this.reason_code = team }
-  }
-}
-
-/** 一次签发失败对用户意味着什么。控制面的原话只进日志,❌ 不送到 agent 界面上。 */
-export function classifyCredentialIssueFailure(error: unknown): PlatformCredentialUnavailableKind {
-  return CREDENTIAL_UNAVAILABLE_COPY[modelAccessFailureReason(error)]
-}
-
-/**
- * 按需签发失败后的退避:第 n 次连续失败之后,这条会话 10s·2^(n-1) 内(封顶 5 分钟)的要票请求
- * 当场拿到同一个原因,不打控制面。
- *
- * 频率与代价:取票脚本/回环中转只在 agent 真要发请求时才来(claude 每个请求最多 3 次,官方文档
- * 「Helper failures」),每次命中退避窗口只花一次本机内存查表;打到控制面的签发(一次 model-access
- * issue,含额度查询与网关调用)每条会话最多 10s、20s、40s、80s、160s 各一次,之后每 5 分钟一次。
- * ❌ 以前:rotate 拒签 → 500 → curl `--retry-delay 1` 每秒重打一次,无止境。
- */
-export function credentialIssueBackoffMs(attempts: number): number {
-  return Math.min(10_000 * 2 ** Math.max(0, attempts - 1), 5 * 60_000)
-}
-
-type IssueBackoff = {
-  agentUserId: string | undefined
-  /**
-   * 替哪个模型签失败的(`null` = 签之前说不出,存量会话按 agent 级配置签)。
-   * #7092 换了模型(会员模型被拒、换个免费的)= 另一次签发,❌ 拿旧模型的拒绝作答。
-   */
-  modelId: string | null
-  error: PlatformCredentialUnavailableError
-  attempts: number
-  retryAt: number
-}
-/**
- * 每条会话最近一次签发失败。取票(credentialForRuntimeRequest)与会话重建(resolvePlatformModelForSession)
- * **共用这一份**判断:退避窗口内两条路都当场给同一个原因,❌ 打控制面。按会话 id 记、❌ 挂在会话手里的那份票上 ——
- * 重建会先结清旧票(那份记录随之没了),挂在票上的话重建一次就绕开了窗口。签成功即清空。
- * #6938 也记下是替哪个 agent 签的:失败说的是那个身份。会话换了身份(云端删了旧的、名册铸了新的),
- * 旧身份的「agent is not owned by caller」❌ 替新身份作答 —— 新身份照常去签。
- */
-const issueBackoffs = new Map<string, IssueBackoff>()
-
-function activeIssueBackoff(sessionId: string, agentUserId: string | undefined, modelId: string | null): IssueBackoff | null {
-  const backoff = issueBackoffs.get(sessionId)
-  return backoff && backoff.agentUserId === agentUserId && sameIssueModel(backoff.modelId, modelId) && Date.now() < backoff.retryAt
-    ? backoff
-    : null
-}
-
-/** 两边都说得出模型、且不是同一个,才算换了模型;有一边说不出就按同一次签发(与改动前一致)。 */
-function sameIssueModel(a: string | null, b: string | null): boolean {
-  return a === null || b === null || a === b
-}
-
-function recordIssueFailure(
-  sessionId: string,
-  agentUserId: string | undefined,
-  modelId: string | null,
-  error: unknown,
-): IssueBackoff {
-  const unavailable = new PlatformCredentialUnavailableError(modelAccessFailureReason(error), error)
-  // 本机还没登录(请求根本没发出去)不记退避:照样失败、照样说原因,但退避护的是控制面,这一下打不到它 ——
-  // 记下了,登录后的第一次要票还要白等一个窗口(开机认回之后,登录前来要票是常态)。
-  // 控制面回的 401(登录失效)照旧退避:那一下是真打到了。
-  if (error instanceof RuntimeAuthError) {
-    issueBackoffs.delete(sessionId)
-    return { agentUserId, modelId, error: unavailable, attempts: 0, retryAt: Date.now() }
-  }
-  const previous = issueBackoffs.get(sessionId)
-  const sameTarget = previous && previous.agentUserId === agentUserId && sameIssueModel(previous.modelId, modelId)
-  const attempts = (sameTarget ? previous.attempts : 0) + 1
-  const backoff = { agentUserId, modelId, error: unavailable, attempts, retryAt: Date.now() + credentialIssueBackoffMs(attempts) }
-  issueBackoffs.set(sessionId, backoff)
-  return backoff
-}
-
-/** 测试口:用例之间别把上一条留下的退避带过去。 */
-export function resetPlatformIssueBackoffsForTest(): void {
-  issueBackoffs.clear()
-}
-
-/** 人点了重试(起任务页 / 私聊横幅的重试、恢复重试、「我开好了」):这条会话真去问一次,❌ 拿窗口里的旧原因作答(#7103)。 */
-export function clearPlatformIssueBackoff(sessionId: string): void {
-  issueBackoffs.delete(sessionId)
-}
-
 /** 给 agent 界面看的那一句;认不出的失败(会话已结束之类)返回 null,由调用方按内部错误处理。 */
 function credentialUnavailableMessage(error: unknown): string | null {
   const team = teamModelStopReason(error)
@@ -1239,7 +1126,7 @@ async function rotatePlatformLease(sessionId: string): Promise<boolean> {
     }
     if (replacement.modelId) held.modelId = replacement.modelId
     held.renewalFailedAt = undefined
-    issueBackoffs.delete(sessionId)
+    clearPlatformIssueBackoff(sessionId)
     // 一次完整签发 = 一条新链:盲续上限从这一刻重新起算。
     held.renewUntil = Date.now() + renewedLifetimeMs()
     persistRelaySession(sessionId)
@@ -1404,6 +1291,7 @@ type PlatformSwitchableModel = {
   displayName: string
   contextWindow: number | null
   reasoningEfforts: readonly string[] | null
+  inputImage: boolean
 }
 
 /**
@@ -1448,7 +1336,7 @@ export function withPlatformDeclaration<T extends SessionModelCapability>(
     ...(positiveWindow(platform.contextWindow) ? { contextWindow: platform.contextWindow } : {}),
     // 推理档与窗口同一份声明(#6447):codex 的 catalog 按它给这个模型声明档位。目录没有 ⇒ 不加键。
     ...(platform.reasoningEfforts ? { reasoningEfforts: platform.reasoningEfforts } : {}),
-    // 令牌能调的路由(#6921)同一份声明:codex 的物化器据此开不开出图工具。服务端没报 ⇒ 不加键。
+    // 令牌能调的路由(#6921)同一份声明:codex 的物化器据此开不开联网搜索。服务端没报 ⇒ 不加键。
     ...(platformCallableRoutes ? { platformCallableRoutes } : {}),
   }
 }
@@ -1506,7 +1394,7 @@ export function codexPlatformInjection(input: {
   switchableModels: readonly PlatformSwitchableModel[]
   /**
    * 签发响应的 `callable_routes`(#6921);undefined / 空 = 老服务端 = 没有。
-   * 键必填(值可 undefined):调用点漏传它时让编译器报,❌ 静默变成「聊天腿永远不能出图」。
+   * 键必填(值可 undefined):调用点漏传它时让编译器报,❌ 静默变成「聊天腿永远不能联网搜索」。
    */
   callableRoutes: PlatformCallableRoutes | undefined
 }): AcpPlatformInjection {
@@ -1533,7 +1421,7 @@ export function codexPlatformInjection(input: {
         })),
       }
       : {}),
-    // ❌ 别在这里省掉它:ACP 腿的出图开关只从这一项来(#6921),漏了就是「终端腿能出图、聊天腿不能」。
+    // ❌ 别在这里省掉它:ACP 腿的联网搜索开关只从这一项来(#6921),漏了就是「终端腿能搜、聊天腿不能」。
     ...(input.callableRoutes && Object.keys(input.callableRoutes).length > 0
       ? {
         callableRoutes: Object.fromEntries(
@@ -1779,7 +1667,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
     recordIssueFailure(input.sessionId, agentUserId, input.platformModel?.modelId ?? null, error)
     throw error
   })
-  issueBackoffs.delete(input.sessionId)
+  clearPlatformIssueBackoff(input.sessionId)
   if (!launch.access) return NOT_ON_PLATFORM
 
   // 起始推理档 = 记录里那一档 ∩ 该模型在目录里认的档 ∩ 这家引擎的词表(与 composer 能选的档同一个交集)。
@@ -1843,6 +1731,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
     displayName: entry.displayName,
     contextWindow: entry.contextWindow,
     reasoningEfforts: entry.reasoningEfforts,
+    inputImage: entry.inputImage,
   }))
   // 空集合 = 服务端没报可切集合(旧版 edge function),于是这条会话退回「只有当前这一个模型」。
   // 那是**兼容行为、不是故障**,所以❌ 不抛;但它与「功能坏了」在产品面上长得一模一样
@@ -1878,7 +1767,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
       // Claude `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, OpenCode `limit.context`, Pi `contextWindow`).
       contextWindow: await sessionContextWindow(input.sessionId, launch.access.contextWindow),
       reasoningEfforts: launch.access.reasoningEfforts,
-      // #6921 令牌在哪些路由上能调哪些模型 —— 服务端随令牌算出,原样交给声明(codex 据此开出图工具)。
+      // #6921 令牌在哪些路由上能调哪些模型 —— 服务端随令牌算出,原样交给声明(codex 据此开联网搜索)。
       callableRoutes: launch.access.callableRoutes,
     },
     ...(configuredEffort ? { reasoningEffort: configuredEffort } : {}),
@@ -2050,13 +1939,6 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
  */
 export function heldPlatformModelForSession(sessionId: string): SessionpagePlatformModel | null {
   return activeAccessSessions.get(sessionId)?.launch ?? null
-}
-
-/** Only a callable route on the active runtime lease can send a host tool request. */
-export function platformToolRelayForSession(sessionId: string, route: string, models: readonly string[]): string | undefined {
-  const held = activeAccessSessions.get(sessionId)
-  const granted = held?.launch.modelCapability?.platformCallableRoutes?.[route]
-  return held?.credentialRoute && models.some(model => granted?.includes(model)) ? held.relayUrl : undefined
 }
 
 /** Host-only metadata for the Claude search tool; credentials stay in the runtime lease. */

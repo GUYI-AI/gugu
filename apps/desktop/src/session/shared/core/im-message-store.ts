@@ -74,7 +74,6 @@ function requireLimit(limit: number): void {
 /** What every platform stores: no renderer-only fields, and no absent (undefined) fields, as a JSON row has none. */
 function storedForm(message: MessageItem): MessageItem {
   const value = { ...message } as Record<string, unknown>
-  delete value.image_dimensions
   for (const key of Object.keys(value)) if (key.startsWith('local_send_') || value[key] === undefined) delete value[key]
   return value as unknown as MessageItem
 }

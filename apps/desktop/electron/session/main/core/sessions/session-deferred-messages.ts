@@ -187,7 +187,7 @@ export function deferredMessagesSettled(sessionId: string): Promise<void> {
  * A working-edge dispatch bypasses this wrapper, otherwise waiting for that flush would wait on itself.
  */
 export async function withDeferredMessagesBeforeAdmission<T extends { declined: boolean; requestId: string }>(
-  sessionId: string, text: string, admit: (text: string) => Promise<T>, skipClaim = false,
+  sessionId: string, text: string, admit: (text: string, deferredContext?: string) => Promise<T>, skipClaim = false, separateContext = false,
 ): Promise<T> {
   if (skipClaim) return admit(text);
   const previous = admissions.get(sessionId) ?? Promise.resolve();
@@ -196,9 +196,9 @@ export async function withDeferredMessagesBeforeAdmission<T extends { declined: 
     const claimed = db.transaction(() => {
       return waitingDeferredMessages(sessionId).filter(row => setState(row.id, 'deferred', 'dispatching'));
     });
-    const prompt = [...claimed.map(row => row.content), text].join('\n\n');
+    const context = claimed.map(row => row.content);
     try {
-      const receipt = await admit(prompt);
+      const receipt = await (separateContext ? admit(text, context.join('\n\n')) : admit([...context, text].join('\n\n')));
       if (!receipt.declined && !receipt.requestId) throw new Error('ACP admission returned no receipt for deferred context');
       for (const row of claimed) setState(row.id, 'dispatching', receipt.declined ? 'deferred' : 'accepted',
         receipt.declined ? {} : { nativeReceiptId: receipt.requestId });
@@ -222,7 +222,7 @@ export function sessionIsWorking(sessionId: string): boolean {
   return row?.status === 'working';
 }
 
-/** 开机收残那一步(与 `claimInterruptedDispatches` 同一道闸、同一条规则):上一个进程投到一半的附带认领为 `outcome-unknown`。 */
+/** 开机收残那一步(与 session-life 认领投到一半的消息同一条规则):上一个进程投到一半的附带认领为 `outcome-unknown`。 */
 export function claimInterruptedDeferredMessages(): number {
   const interrupted = db.select({ id: messages.id, sessionId: messages.sessionId })
     .from(messages)

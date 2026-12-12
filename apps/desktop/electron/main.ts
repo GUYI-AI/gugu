@@ -47,7 +47,6 @@ import type { RuntimeAuthProvider } from '@gugu/core'
 import './device-free-credits' // load order only: used by ./device-free-credits-host
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
 import './device-actions/runtime' // load order only: used by ./device-actions-runtime-host
-import './device-actions/screen-capture' // load order only: used by ./device-actions-runtime-host
 import './native-appearance' // load order only: used by ./desktop-host-presentation
 import '@gugu/core/cloud/deviceActionCaller' // load order only: used by ./cross-machine-host
 import type { DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
@@ -147,7 +146,6 @@ import './sessionpage/agent-rename-notice' // load order only: used by ./session
 import './sessionpage/codex-pty-provisioning' // load order only: used by ./sessionpage-platform-recovery-host
 import './sessionpage/session-tui-host-start' // load order only: used by ./sessionpage-pty-start
 import './sessionpage/boot-owner' // load order only: used by ./sessionpage-ready-stages
-import './sessionpage/sessionpage-agent-reaper' // load order only: used by ./sessionpage-platform-recovery-host
 import './sessionpage/sessionpage-agent-archival' // load order only: used by ./sessionpage-ready-stages
 import type { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
 import './sessionpage/local-session-source' // load order only: used by ./sessionpage-ready-stages
@@ -241,13 +239,15 @@ import './device-rpc-requester' // load order only: used by ./cross-machine-host
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import './cross-machine-sessions' // load order only: used by ./cross-machine-host
 import type { CrossMachineSessions } from './cross-machine-sessions'
-import { linkReachesDevice, sharedCrossMachineSessions, sharedDeviceActionCaller } from './cross-machine-host'
+import { linkReachesDevice, sharedCrossMachineSessions, sharedDeviceActionCaller, sshTargetOfDevice } from './cross-machine-host'
 import './activity-summary-query' // load order only: used by ./local-session-actions
 import {
   createSshMachineStore,
   defaultSshMachinesFile,
   findSshMachine,
+  sshTargetOf,
 } from './server/ssh-machines'
+import { setScriptDeviceTarget } from './server/run-script'
 import { createDeviceHeartbeatHost } from './device-heartbeat-host'
 import { createRuntimeBeforeQuitHandler, type ShutdownPhaseEvent } from './runtime-quit'
 import { holdSessionStartsForDesktopQuit, runDesktopOwnedShutdown } from './desktop-owned-shutdown'
@@ -272,6 +272,7 @@ import { hostCopy } from './host-locale-store'
 import { createDesktopTrayHost } from './desktop-tray-host'
 import { registerDeviceFreeCreditsHost } from './device-free-credits-host'
 import { registerWebImageHost } from './web-image-host'
+import { registerStickerTextIpc } from './sticker-text-ipc'
 import { createCloudComputerClientHost } from './cloud-computer-client-host'
 import { createWechatHandoffHost } from './wechat/handoff-host'
 
@@ -282,6 +283,7 @@ import './working-directory' // load order only: used by ./desktop-startup-envir
 import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
 import { installDesktopFileHost } from './sessionpage/desktop-file-host'
 import { createPrimaryDeviceRpcHost } from './sessionpage/primary-device-rpc-host'
+import { createRecordingStreamHandlers } from './recording-stream'
 import { createShellChannelRegistry, registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
 import { configureAutoUpdater, createUpdateHost } from './update-host'
 import { installSshMachines } from './ssh-machines-host'
@@ -616,6 +618,7 @@ installResourceMonitorHost(deviceActionsRuntimeInstance)
 
 const claimFreeCreditsForOwner = registerDeviceFreeCreditsHost(() => state.authProvider)
 registerWebImageHost()
+registerStickerTextIpc(() => deviceActionsRuntime().macHelper())
 
 const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   SERVER_MODE,
@@ -626,7 +629,6 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   stableMcpPersistence,
   integrationMcpServersFor: integrationMcp.serversFor,
   integrationMcpLogger,
-  loadEmdashBridge,
   deviceRuntimeHost: () => state.deviceRuntimeHost,
   setDeviceRuntimeHost: (host) => { state.deviceRuntimeHost = host },
   ensureServerTunnelEndpoint,
@@ -639,6 +641,7 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   heartbeatRowSources: () => heartbeatRowSources,
   deviceLabelOption,
   localCapabilitiesOnce,
+  localDeviceId,
   createDeviceSessionpageBridge,
   onLocalAgentRosterRemoved,
   claimFreeCreditsForOwner,
@@ -703,18 +706,25 @@ const teamPaymentCheckout = registerTeamPaymentHost({
 })
 registerAuthLinkIpcHandlers({ mainWindow: () => state.mainWindow, linkScheme: () => GUGU_LINK_SCHEME, openedLinks: () => openedLinks })
 const {
-  remoteFileTempRoot, remoteFileOpenDirectories, desktopFiles, nativeFiles, uploadHeldFile, resumeDeclaredUploads, sessionSocialBridge,
+  remoteFileTempRoot, desktopFiles, nativeFiles, uploadHeldFile, resumeDeclaredUploads, sessionSocialBridge,
 } = installDesktopFileHost({
   readAuth,
   requireAuth,
   links: () => state.sshLinks,
   linkReaches,
   hasEmdashBridge: () => !!state.emdashBridge,
+  readOwnSessionExecution: sessionId => state.emdashBridge?.readOwnSessionExecution?.(sessionId),
   appActionsFor,
 })
 
+const recordingLog = createLogger('recording-stream')
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
   loadEmdashBridge, projectionDeviceRuntime, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles,
+  recordings: SERVER_MODE ? {} : createRecordingStreamHandlers({
+    directory: join(app.getPath('userData'), 'recordings'),
+    ownerId: async () => (await readAuth())?.userId ?? null,
+    logged: event => recordingLog.info(event, 'phone recording chunk staged'),
+  }),
 })
 
 // @@@payment-window (#1907) - 支付在专用 BrowserWindow 原生 POST 落地,主窗不再被支付页顶掉。
@@ -1019,6 +1029,8 @@ function deviceActionCaller(): DeviceActionCaller {
 }
 
 
+setScriptDeviceTarget((deviceId) => sshTargetOfDevice(deviceId, { requireAuth, findSshMachine, sshTargetOf, sshMachineStore: () => sshMachineStore, state }))
+
 function linkReaches(deviceId: string): Promise<boolean> {
   return linkReachesDevice(deviceId, {
     requireAuth, findSshMachine, sshMachineStore: () => sshMachineStore, state,
@@ -1118,7 +1130,6 @@ function stopDesktopOwnedResources(): Promise<void> {
   return runDesktopOwnedShutdown({
     projectionDeviceRuntime,
     reportShutdownPhase,
-    remoteFileOpenDirectories,
     setLocalSessionActionDispatcher,
     state,
     deviceActionsRuntimeInstance,

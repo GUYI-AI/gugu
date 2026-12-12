@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
-import { open } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { openAsBlob } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
-import { resolveWorkspace } from '../projects/utils';
-import { createAttachmentUploads } from '../files/attachment-uploads';
-import { ATTACHMENT_UPLOAD_CHUNK_BYTES } from '@gugu/session-core/session-record/contract';
+import { resolveGuguHome } from '@gugu/core/local/state/paths';
+import { fileStoreDirectory, storeFileBytes } from '@gugu/core/local/files/fileSnapshots';
 import type { TranscriptMessage, TranscriptTurn } from '@gugu/session-core/acp/client';
 import { noteNativeConversationReplies } from './session-conversation-read';
 import { readCurrentTurnIdentity } from './session-activity-source';
@@ -20,29 +20,21 @@ type OwnerNotificationInput = {
   file?: { path: string; name: string; mime_type: string };
 };
 type Context = { sessionId: string; projectId: string; workspaceId: string };
-const uploads = createAttachmentUploads();
 const hash = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 
-async function snapshotFile(root: string, input: OwnerNotificationInput): Promise<NonNullable<TranscriptMessage['ownerNotification']>['files']> {
+/** The file as it is now, into this machine's file store: the agent may change or delete its own afterwards. */
+async function snapshotFile(input: OwnerNotificationInput): Promise<NonNullable<TranscriptMessage['ownerNotification']>['files']> {
   if (!input.file) return undefined;
   if (!isAbsolute(input.file.path)) throw new Error('owner notification file_path must be absolute');
-  const source = await open(input.file.path, 'r');
-  let bytes: Buffer;
-  try {
-    const info = await source.stat();
-    if (!info.isFile() || info.size > 25 * 1024 * 1024) throw new Error('owner notification file must be a regular file of at most 25 MiB');
-    bytes = await source.readFile();
-    const after = await source.stat();
-    if (bytes.length !== info.size || after.size !== info.size || after.mtimeMs !== info.mtimeMs || after.ctimeMs !== info.ctimeMs) throw new Error('owner notification file changed while reading');
-  } finally { await source.close(); }
-  const spec = { uploadId: `owner-notify-${input.request_id}`, itemId: input.request_id, name: input.file.name, size: bytes.length, sha256: hash(bytes) };
-  const begun = await uploads.begin(root, spec);
-  for (let offset = begun.received; offset < bytes.length; offset += ATTACHMENT_UPLOAD_CHUNK_BYTES) {
-    const chunk = bytes.subarray(offset, offset + ATTACHMENT_UPLOAD_CHUNK_BYTES);
-    await uploads.write(root, { ...spec, offset, data: chunk.toString('base64'), chunkSha256: hash(chunk) });
-  }
-  const saved = await uploads.commit(root, spec);
-  return [{ path: join(root, saved.workspacePath), name: input.file.name, mimeType: input.file.mime_type, sizeBytes: bytes.length, sha256: spec.sha256 }];
+  const info = await stat(input.file.path);
+  if (!info.isFile() || info.size > 25 * 1024 * 1024) throw new Error('owner notification file must be a regular file of at most 25 MiB');
+  // A file that changes while it is read fails the read (Node's file Blob), or the store's check of the clone against this sha.
+  const blob = await openAsBlob(input.file.path);
+  const sha256 = createHash('sha256');
+  for await (const chunk of blob.stream()) sha256.update(chunk);
+  const bytes = { path: input.file.path, size: blob.size, read: async (offset: number, length: number) => new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer()) };
+  const saved = await storeFileBytes(fileStoreDirectory(resolveGuguHome(process.env)), sha256.digest('hex'), input.file.name, input.file.mime_type, bytes);
+  return [{ path: saved.file_path, name: input.file.name, mimeType: input.file.mime_type, sizeBytes: saved.size_bytes, sha256: saved.sha256 }];
 }
 
 // One session's notifications commit one after another: the retry of a request finds the first one written.
@@ -64,8 +56,6 @@ export async function commitOwnerNotification(context: Context, input: OwnerNoti
   const row = db.select().from(sessions).where(and(eq(sessions.id, context.sessionId), eq(sessions.projectId, context.projectId))).get();
   if (!row || row.archivedAt || row.workspaceId !== context.workspaceId) throw new Error('The sending native session is missing, archived, or no longer bound to this workspace');
   if (row.runtime !== 'acp') throw new Error('This PTY session does not support native owner notifications. This message was not delivered to your owner.');
-  const workspace = input.file ? await resolveWorkspace(context.projectId, context.workspaceId) : null;
-  if (input.file && !workspace) throw new Error('The sending session workspace is not mounted');
   const sourceId = `owner-notify:${input.request_id}`;
   const requestHash = hash(Buffer.from(JSON.stringify([input.agent_user_id, input.text, input.file?.path, input.file?.name, input.file?.mime_type])));
   const receipt = (files: NonNullable<TranscriptMessage['ownerNotification']>['files']) =>
@@ -80,7 +70,7 @@ export async function commitOwnerNotification(context: Context, input: OwnerNoti
       return receipt(previous.files);
     }
     const sourceTurnId = await readCurrentTurnIdentity(context.sessionId);
-    const files = input.file ? await snapshotFile(workspace!.path, input) : undefined;
+    const files = input.file ? await snapshotFile(input) : undefined;
     await beforeCommit();
     signal?.throwIfAborted();
     const publication = await nativePublicationContext(context.sessionId, true);

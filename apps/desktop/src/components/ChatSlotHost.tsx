@@ -17,7 +17,7 @@ installShellSlots()
 const EMPTY: ReadonlyMap<string, HTMLElement> = new Map()
 
 /**
- * 把对话画进会话页留的格子(gugu-dev#181:项目块的第一枚页签是项目群,对话也是一块)。和对话页同一个群聊组件,
+ * 把对话画进会话页留的格子(gugu-dev#181:对话是会话页的一块)。和对话页同一个群聊组件,
  * 话题、置顶、悄悄话、回应都是现成的;每个格子各是一条活的线(ChatSlotScope),和对话页正开着的那条互不挤占。
  * 块里没有群聊头:头上那排图标、对话的头像和名字、开着的话题画进这一块页签条上留的几格(chatPartSlotKey)。
  */

@@ -507,7 +507,7 @@ describe('ChatMessageComposer', () => {
       toUserIds: ['ada'], isWhisper: true, replyToMessageId: 'private-source',
     }))
   })
-  it('requires Exit whisper mode to publish a private reply and defaults a new reply back to private', async () => {
+  it('requires Send publicly to publish a private reply and defaults a new reply back to private', async () => {
     const onSend = vi.fn(async () => {})
     const source = message({ sender_user_id: 'ada', to_user_ids: ['me'], is_whisper: true })
     const renderQuote = async () => harness.render(createElement(ChatMessageComposer, {
@@ -515,13 +515,13 @@ describe('ChatMessageComposer', () => {
       quoteContent: { messageId: source.id, senderName: 'Ada', content: 'private', source },
     }))
     await renderQuote()
-    await act(async () => { (container.querySelector('button[aria-label="退出悄悄话"]') as HTMLButtonElement).click() })
+    await act(async () => { (container.querySelector('button[aria-label="改为公开发送"]') as HTMLButtonElement).click() })
     await typeInComposer('public reply')
     await clickSend()
     expect(onSend).toHaveBeenLastCalledWith('public reply', expect.objectContaining({ toUserIds: [], replyToMessageId: source.id }))
     expect(onSend).toHaveBeenLastCalledWith('public reply', expect.not.objectContaining({ isWhisper: true }))
     await renderQuote()
-    expect(container.querySelector('button[aria-label="退出悄悄话"]')).not.toBeNull()
+    expect(container.querySelector('button[aria-label="改为公开发送"]')).not.toBeNull()
     await typeInComposer('private again')
     await clickSend()
     expect(onSend).toHaveBeenLastCalledWith('private again', expect.objectContaining({ toUserIds: ['ada'], isWhisper: true }))
@@ -842,7 +842,7 @@ describe('ChatMessageComposer', () => {
     })
     await flush()
     expect(container.querySelector('[data-slot="composer-attachment"]')?.textContent).toContain('note.txt')
-    for (const label of ['退出悄悄话', '取消引用']) {
+    for (const label of ['改为公开发送', '取消回复']) {
       const button = container.querySelector(`button[aria-label="${label}"]`)
       expect(button?.getAttribute('data-slot'), label).toBe('icon-button')
       expect(button?.getAttribute('data-size'), label).toBe('sm')

@@ -1,11 +1,7 @@
 import { hostNow } from '@/lib/devices/hostClocks';
 import { machineRegistry } from '@renderer/lib/machine-routing';
-import {
-  collectBackgroundCommandRoster,
-  collectSubagentRoster,
-  type BackgroundCommandEntry,
-  type SubagentRosterEntry,
-} from '@gugu/session-chat-ui';
+import { collectBackgroundCommandRoster, collectSubagentRoster } from '@gugu/session-chat-ui/headless';
+import type { BackgroundCommandEntry, SubagentRosterEntry } from '@gugu/session-chat-ui';
 import { findAcpChatStore } from '@renderer/features/sessions/acp/acp-chat-resource-manager';
 import { isSubagentDismissed } from './subagent-dismissals';
 

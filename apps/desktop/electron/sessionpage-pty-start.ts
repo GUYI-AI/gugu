@@ -5,6 +5,7 @@ import { createLogger } from './lib/logger'
 import { makeChatClient, makeIdentityClient } from './supabase'
 import type { createAccountAuth } from './foundation/account'
 import { landAgentCardFirstTurn } from './sessionpage/agent-card-first-turn'
+import { privateFolderPlace } from './sessionpage/sessionpage-identity-host'
 import {
   openOwnerDirectChatForAgent,
   provisionSessionpageAgentForSession,
@@ -56,7 +57,7 @@ export function createDesktopSessionTuiHostContext(deps: DesktopSessionTuiContex
     emdash, provisionDeps, readAuthProvider, getMcpHost, sessionSocialBridge, runLocalSessionAction,
     getPlatformRecovery, loadEmdashBridge, reportMissingProject,
   } = deps
-  // Sidecar-backed session-TUI legs (codex app-server, opencode serve) deliver over their own socket and
+  // Sidecar-backed session-TUI legs (codex app-server, opencode-family serve) deliver over their own socket and
   // publish turn boundaries back through this one relay; the host never writes to the PTY for them.
   // 被打断的 stop 与等待边也走这一条;翻法只有 `relayTurnLifecycleEvent` 一处。
   const sessionpageProvisionDeps = {
@@ -99,6 +100,8 @@ export function createDesktopSessionTuiHostContext(deps: DesktopSessionTuiContex
 export interface LandChatPageFirstTurnDeps {
   getSessionpageAuth: ReturnType<typeof createAccountAuth>['sessionpageAuth']
   localDeviceId: () => Promise<string | null>
+  /** The folder its private chat gets when it was born outside a chat (`sessionPrivateFolder`). */
+  privateFolderOf: (sessionId: string) => Promise<string | null>
   getLocalDeviceSelfSnapshot: () => Promise<{ label: string } | null>
   envelopeSenderIdentities: (senderUserId: string, accessToken: string | undefined) => Promise<Map<string, GuguIdentity>>
 }
@@ -106,7 +109,7 @@ export interface LandChatPageFirstTurnDeps {
 // Land the first prompt idempotently in chat before startup, then mark it read to prevent redelivery.
 // ACP and PTY both render this temporary envelope; the persisted prompt stays plain text.
 export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
-  const { getSessionpageAuth, localDeviceId, getLocalDeviceSelfSnapshot, envelopeSenderIdentities } = deps
+  const { getSessionpageAuth, localDeviceId, privateFolderOf, getLocalDeviceSelfSnapshot, envelopeSenderIdentities } = deps
   return async (input: {
     sessionId: string
     guguAgentUserId: string
@@ -139,7 +142,8 @@ export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
         env: process.env,
       })
     }
-    const chatId = input.knownChatId || await openOwnerDirectChatForAgent(input.guguAgentUserId, auth.accessToken, process.env)
+    const chatId = input.knownChatId || await openOwnerDirectChatForAgent(input.guguAgentUserId, auth.accessToken, process.env,
+      await privateFolderPlace(privateFolderOf, localDeviceId, input.sessionId))
     // The row's own text is rendered later (renderFirstTurn); landing fixes the chat facts it renders with.
     const render: FirstTurnRender = {
       kind: 'envelope',
@@ -281,7 +285,7 @@ export function createEmdashPtySessionpageTeardown(
 ): EmdashPtySessionpageTeardown {
   return async (sessionId) => {
     // Do not revoke sender debt here: stopSession can reopen the same durable conversation/identity.
-    // Revocation is permanent and belongs to the archive/delete reaper that removes that identity.
+    // Revocation is permanent and belongs to the identity removal (archive, permanent delete) that releases its roster row.
     await runSessionpagePtyTeardownSteps({
       stopTransport: () => teardownSessionpageSessionRuntimes(sessionId),
       // The PTY exit callback can run outside the AsyncLocalStorage scope that marks a

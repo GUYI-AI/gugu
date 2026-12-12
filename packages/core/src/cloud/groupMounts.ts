@@ -53,6 +53,11 @@ export async function listMyMounts(client: GroupMountsRpcClient): Promise<GroupM
   })
 }
 
+/** My mounts on one group, in the order they were made. */
+export function mountsOf(mounts: readonly GroupMount[], chatId: string): GroupMount[] {
+  return mounts.filter((mount) => mount.chatId === chatId).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+}
+
 async function changeMount(client: GroupMountsRpcClient, fn: 'mount_group_folder' | 'unmount_group_folder', place: GroupMountPlace): Promise<boolean> {
   const { data, error } = await client.rpc(fn, { p_device_id: place.deviceId, p_chat_id: place.chatId, p_path: place.path })
   if (error) throw new Error(`${fn}: ${error.message}`)

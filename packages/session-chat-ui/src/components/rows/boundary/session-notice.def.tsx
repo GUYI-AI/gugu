@@ -93,8 +93,11 @@ export const sessionNoticeUnitDef = defineUnit<TranscriptSessionNotice, { rowH: 
         role="separator"
         aria-label={label()}
         class={boundaryRow}
-        // 排查要的是 provider 那句原文,给鼠标停留看得到,而不摊在正文里。
-        title={props.data.detail}
+        // 排查要的是 provider 那句原文,给鼠标停留看得到,而不摊在正文里。harness 说了这是什么意思(explainError)时,
+        // 那句话(按界面语言)排在原文前面 —— 那是用户自己能修好的线索。
+        title={props.data.explanation
+          ? `${rowTranslator(props.ctx.measureCtx!())(props.data.explanation.key, props.data.explanation.params ?? {})}\n${props.data.detail}`
+          : props.data.detail}
         style={{ height: `${Math.max(props.vars.rowH, layout().height + 6)}px` }}
       >
         <span data-slot="session-notice-rule" aria-hidden="true" class={boundaryRule} />

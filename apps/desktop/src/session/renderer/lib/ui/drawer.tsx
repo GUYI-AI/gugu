@@ -42,7 +42,7 @@ export function DrawerContent({
           ...(style as CSSProperties | undefined),
         }}
         className={cn(
-          'fixed z-[var(--z-modal)] flex flex-col gap-[var(--spacing-lg)] bg-[var(--modal-bg)] bg-clip-padding text-sm shadow-[var(--modal-shadow)]',
+          'fixed z-[var(--z-modal)] flex flex-col gap-[var(--spacing-lg)] bg-[var(--card)] bg-clip-padding text-sm shadow-[var(--shadow-modal)]',
           'transition duration-[var(--dur-slow)] ease-in-out [-webkit-app-region:no-drag] data-ending-style:opacity-0 data-starting-style:opacity-0',
           // Only the corners that face the app use the dialog radius. The docked edge sits flush.
           'data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:rounded-t-[var(--radius-dialog)] data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem]',
@@ -66,7 +66,7 @@ export function DrawerFooter({ className, ...props }: ComponentProps<'div'>) {
     <div
       data-slot="sheet-footer"
       className={cn(
-        'mt-auto flex flex-col gap-[var(--spacing-sm)] border-t border-[var(--modal-border)] p-[var(--spacing-lg)]',
+        'mt-auto flex flex-col gap-[var(--spacing-sm)] border-t border-[var(--border-subtle)] p-[var(--spacing-lg)]',
         className,
       )}
       {...props}

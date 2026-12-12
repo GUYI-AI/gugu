@@ -1,0 +1,207 @@
+[
+  {
+    "name": "F5 插入后跳位",
+    "rule": "规则 1：顺序按第一次出现，不再变",
+    "family": "insert during output",
+    "variant": 0,
+    "string": "G T A",
+    "saw": "群里来的消息，在 agent 读到它的那一刻，跳到 agent 后来那次工具调用的下面。",
+    "focus": [
+      "[data-rv-id*='00000001']"
+    ],
+    "status": "已在产品复现；修复 #4960（未合）",
+    "expect": {
+      "3": {
+        "string": "G A T"
+      }
+    },
+    "note": "右栏第 3 步：消息留在它第一次出现的位置（工具调用上面），只是状态变成已送达。用的是真实页面跑「G A T」画出来的样子。"
+  },
+  {
+    "name": "闭合段落还被写字",
+    "rule": "§二 段落闭合后不再变；规则 2：后来的输出在插入之下",
+    "family": "insert during output",
+    "variant": 0,
+    "string": "T K W G w",
+    "saw": "群里的消息插进来以后，它上面那段回答还在继续变长。",
+    "focus": [
+      "[data-item-id='rv-claude:ref:0:message:a1']"
+    ],
+    "status": "已在产品复现（Claude ST2）",
+    "expect": {
+      "5": {
+        "string": "T K W G A w"
+      }
+    },
+    "note": "右栏第 5 步：上面那段停在插入时的样子，新出的字从插入下面另起一段。dev 只有在 agent 收下时才切段，所以右栏这一步是真实页面跑「收下后再出字」（T K W G A w）画出来的；按规格，这时插入的消息还应是等待（三点）。",
+    "specFocus": [
+      "[data-item-id='rv-claude:ref:0:message:a1']",
+      "[data-item-id='rv-claude:ref:0:message:a2']"
+    ]
+  },
+  {
+    "name": "Codex 半截回答消失",
+    "rule": "规则 7：除了回退，出现过的不消失；规则 8：交接不改内容",
+    "family": "insert during output",
+    "variant": 2,
+    "string": "T K W w G A E H",
+    "saw": "一轮结束、记录接手的那一刻，正在看的半截回答整段不见了。",
+    "focus": [
+      "[data-item-id='rv-claude:ref:0:message:a1']"
+    ],
+    "status": "已在产品复现（Codex SX2）",
+    "expect": {
+      "8": {
+        "variant": 0
+      }
+    },
+    "note": "左栏是记录不留被插入截断的回答（Codex 的记录形状）。右栏第 8 步：真实页面在记录留下这段回答时画出来的样子，也就是规格要的「交接不丢」。"
+  },
+  {
+    "name": "交接后顺序变",
+    "rule": "规则 1 + 规则 8：交接不改顺序",
+    "family": "insert during output",
+    "variant": 4,
+    "string": "T K G A W w E H",
+    "saw": "一轮结束时，消息之后才写出来的字，跳到了消息上面。",
+    "focus": [
+      "[data-item-id='rv-claude:ref:0:message:a2']",
+      "[data-rv-id*='00000001']"
+    ],
+    "status": "已在产品复现（RO1）",
+    "expect": {
+      "8": {
+        "variant": 0
+      }
+    },
+    "note": "左栏是 Claude 的记录形状（先写回答，再写中途进来的消息）。右栏第 8 步：真实页面在记录按看到的顺序写时画出来的样子。"
+  },
+  {
+    "name": "审批不闭合",
+    "rule": "规则 3：审批请求是一条消息",
+    "family": "approval (a permission)",
+    "variant": 0,
+    "string": "T K P",
+    "saw": "权限请求被收进 agent 的过程步骤里，不是一条独立的消息，也没有把这一段关上。",
+    "focus": [
+      "[data-item-id*='tool:t2']"
+    ],
+    "status": "规格 §五 已列",
+    "note": "左栏把运行轨迹展开了：权限请求是过程里的一步（框红）。右栏第 3 步用 dev 里已经是独立消息的计划审批组件来画（planConversationSegments，真实页面捕获）：审批请求单独成一条消息，上面那一段到此闭合。内容是计划而不是 Bash 权限，借的是它的画法。",
+    "openTraces": true,
+    "expect": {
+      "3": {
+        "family": "approval (a plan)",
+        "variant": {
+          "recordKeepsCutAnswer": true,
+          "recordNamesTurn": true,
+          "planApproval": true
+        }
+      }
+    },
+    "specFocus": [
+      "[data-item-id*='t2']"
+    ]
+  },
+  {
+    "name": "审批回复不画",
+    "rule": "规则 3：审批回复是一条消息",
+    "family": "approval (a permission)",
+    "variant": 0,
+    "string": "T K P Q",
+    "saw": "点了允许以后，对话里看不到自己答了什么。",
+    "focus": [
+      "[data-item-id*='tool:t2']"
+    ],
+    "status": "规格 §五 已列",
+    "note": "左栏：点了允许以后，过程里那一步只是变成完成，对话里没有我的回答。右栏：审批请求用计划审批的独立消息组件画；第 4 步我的回答用我的消息组件画成一条消息（「批准这个计划」），都是真实页面捕获。",
+    "openTraces": true,
+    "expect": {
+      "3": {
+        "family": "approval (a plan)",
+        "variant": {
+          "recordKeepsCutAnswer": true,
+          "recordNamesTurn": true,
+          "planApproval": true
+        }
+      },
+      "4": {
+        "family": "approval (a plan)",
+        "variant": {
+          "recordKeepsCutAnswer": true,
+          "recordNamesTurn": true,
+          "planApproval": true,
+          "approvalReplyAsMessage": true
+        }
+      }
+    },
+    "specFocus": [
+      "[data-item-id*='tool:t2']",
+      "[data-rv-id='q1']"
+    ]
+  },
+  {
+    "name": "等待接收画成圈",
+    "rule": "§二 消息的四种状态：等待 = 三个点",
+    "family": "my message, with a receipt",
+    "variant": 0,
+    "string": "S R",
+    "saw": "「宿主已拿到、agent 还没收」和「还在发」长得一样，都是转圈。",
+    "focus": [
+      "[data-rv-id='m1']"
+    ],
+    "status": "规格 §五 已列（#4915 把三点并进了圈）",
+    "dots": true,
+    "note": "右栏：等待状态用 #4915 之前产品里那份真实的三点组件（InputSendStatus 的 receiving 分支和 gg-receive-wave 动画，取自 5209ead6ba7 的父提交），其余照 dev。"
+  },
+  {
+    "name": "重开后顺序变",
+    "rule": "规则 10：重开按存下的第一次出现时间排序",
+    "family": "stop while I send",
+    "variant": 0,
+    "string": "T W w S R X H O",
+    "saw": "停下的那一轮，刷新以后我的消息和回答的先后，跟刚才看到的不一样。",
+    "focus": [
+      "[data-rv-id='m1']",
+      "[data-item-id='rv-claude:ref:0:message:a1']"
+    ],
+    "status": "已在产品复现",
+    "expect": {
+      "8": {
+        "string": "T W w S R X H"
+      }
+    },
+    "note": "第 8 步（O）左栏是重新打开的页面，只读记录。右栏是重开以前实时看到的页面：规格要求重开就是这个样子。"
+  },
+  {
+    "name": "停止后画「已停止」和「继续」",
+    "rule": "§二 停止：段落末尾只画一行「你已停止」",
+    "family": "stop while I send",
+    "variant": 0,
+    "string": "T W w S R X",
+    "saw": "点了停止以后，这一段下面画的是「已停止」徽章和「继续」「丢弃」两颗按钮，而不是一行「你已停止」。",
+    "focus": [
+      "[data-slot='turn-outcome']"
+    ],
+    "status": "规格 08:56 版新加（yangchichi #224），dev 判红",
+    "note": "右栏画不出来：dev 里没有「你已停止」那一行的组件。按规格，第 6 步（X）这一段的末尾只多一行分隔线，写「你已停止」（参照 Codex 桌面版），不画徽章，也不画「继续」「丢弃」；停止时被扣下的待发消息留在待发送区。"
+  },
+  {
+    "name": "插话没读到就失败，消息整条消失",
+    "rule": "规则 7：除了回退，出现过的不消失；规则 8：交接只能添",
+    "family": "my message taken by the host, the turn fails before the agent reads it",
+    "variant": 0,
+    "string": "T W w S I Z H",
+    "saw": "agent 在跑命令时插了一句话，宿主立刻收下，agent 还没读到这一轮就失败了；这句话从对话里整条消失，「取回指令」拿回来的也不是它。",
+    "focus": [
+      "[data-rv-id='m1']"
+    ],
+    "status": "已在产品复现（dc28 IF1、IF2、IF4，Claude；Codex 不受影响）",
+    "expect": {
+      "7": {
+        "string": "T W w S I Z"
+      }
+    },
+    "note": "I：宿主收下（accepted），运行时把它注入运行中的那一轮，但 Claude 要到下一步才读，所以记录里没有它。Z：进程死了；H：记录接手这一轮（产品里 Z 和 H 是同一刻）。左栏 H 这一步它没了，虚线框是它原来的位置。右栏是交接以前的页面：规格要求交接只能添，这条消息应该留在原处。"
+  }
+]

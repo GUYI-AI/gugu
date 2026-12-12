@@ -1,7 +1,16 @@
+import { egress } from '@gugu/core/shared/egress';
 import type { Logger } from '@gugu/session-shared/logger';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { replayFetch } from '../../../../tooling/fixtures/http/replay-fetch';
 import type { ConnectedIntegrationHostContext } from '../../../integrations/host';
+import card from '../../../integrations/impl/trello/fixtures/card.json';
+import memberBoards from '../../../integrations/impl/trello/fixtures/member-boards.json';
+import memberOrganizations from '../../../integrations/impl/trello/fixtures/member-organizations.json';
+import organizationBoards from '../../../integrations/impl/trello/fixtures/organization-boards.json';
+import search from '../../../integrations/impl/trello/fixtures/search.json';
 import { provider } from './index';
+
+// Fixtures are the example responses of Trello's REST API reference (/1); not recorded from a live account.
 
 const logger: Logger = {
   level: 'error',
@@ -17,6 +26,19 @@ if (!issues?.getIssue) throw new Error('Trello issues behavior is not registered
 const getIssue = issues.getIssue;
 
 const CREDENTIALS = { apiKey: 'key', apiToken: 'tok' };
+const AUTH = 'key=key&token=tok';
+const API = 'https://api.trello.com/1';
+const MEMBER_BOARDS = `${API}/members/me/boards?filter=open&fields=name%2Cclosed%2CdateLastActivity&${AUTH}`;
+const MEMBER_ORGANIZATIONS = `${API}/members/me/organizations?filter=members&fields=id&${AUTH}`;
+const ORGANIZATION_BOARDS = `${API}/organizations/5abbe4b7ddc1b351ef961420/boards?filter=open&fields=name%2Cclosed%2CdateLastActivity&${AUTH}`;
+const CARD_FIELDS = 'name%2Cdesc%2Curl%2CshortLink%2CdateLastActivity';
+
+function searchUrl(idBoards: string, limit = 20): string {
+  return (
+    `${API}/search?query=login&idBoards=${encodeURIComponent(idBoards)}&modelTypes=cards&board_fields=name` +
+    `&card_fields=${CARD_FIELDS}&cards_limit=${limit}&card_board=true&partial=true&${AUTH}`
+  );
+}
 
 function host(
   credentials: ConnectedIntegrationHostContext['credentials']
@@ -24,71 +46,36 @@ function host(
   return { log: logger, credentials };
 }
 
-const CARD = {
-  id: 'card-1',
-  name: 'Fix login bug',
-  desc: 'Steps to reproduce...',
-  url: 'https://trello.com/c/aBcD1234/1-fix-login-bug',
-  shortLink: 'aBcD1234',
-  dateLastActivity: '2026-05-20T10:00:00.000Z',
-};
-
-const MEMBER_BOARD = { id: 'member-board', name: 'Sprint Board', closed: false };
-const ORG_BOARD = { id: 'org-board', name: 'Workspace Board', closed: false };
-const CLOSED_BOARD = { id: 'closed-board', name: 'Old Board', closed: true };
-const ORG = { id: 'org-1' };
-
-const fetchMock = vi.fn();
-
-function jsonResponse(body: unknown) {
-  return {
-    ok: true,
-    status: 200,
-    headers: { get: () => 'application/json' },
-    json: async () => body,
-  };
-}
-
-/** Route responses by pathname since Trello calls can run concurrently. */
-function routeFetch(routes: Record<string, unknown>) {
-  fetchMock.mockImplementation(async (input: string | URL) => {
-    const url = new URL(String(input));
-    const body = routes[url.pathname];
-    if (body === undefined) throw new Error(`Unexpected request: ${url.pathname}`);
-    return jsonResponse(body);
-  });
-}
-
-function requestedUrls(): URL[] {
-  return fetchMock.mock.calls.map((call) => new URL(String(call[0])));
-}
-
-beforeEach(() => {
-  vi.stubGlobal('fetch', fetchMock);
-});
-
 afterEach(() => {
-  fetchMock.mockReset();
-  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('trello issues plugin', () => {
   describe('board discovery (search scope)', () => {
-    it('leaves closed member boards out of the search scope', async () => {
-      routeFetch({
-        '/1/members/me/boards': [MEMBER_BOARD, CLOSED_BOARD],
-        '/1/members/me/organizations': [],
-        '/1/search': { cards: [] },
-      });
+    it('leaves closed boards out and orders the scope by last activity', async () => {
+      const replay = replayFetch([
+        { url: MEMBER_BOARDS, response: memberBoards },
+        { url: MEMBER_ORGANIZATIONS, response: memberOrganizations },
+        { url: ORGANIZATION_BOARDS, response: organizationBoards },
+        { url: searchUrl('5abbe4b7ddc1b351ef961430,5abbe4b7ddc1b351ef961414'), response: search },
+      ]);
 
       const result = await issues.searchIssues(host(CREDENTIALS), { searchTerm: 'login', limit: 20 });
 
-      expect(result).toEqual({ success: true, data: [] });
-      const urls = requestedUrls();
-      const memberBoardsUrl = urls.find((url) => url.pathname.endsWith('/members/me/boards'));
-      expect(memberBoardsUrl!.searchParams.get('filter')).toBe('open');
-      const searchUrl = urls.find((url) => url.pathname === '/1/search');
-      expect(searchUrl!.searchParams.get('idBoards')).toBe('member-board');
+      expect(result).toEqual({
+        success: true,
+        data: [
+          {
+            identifier: 'aBcD1234',
+            title: 'Fix login bug',
+            url: 'https://trello.com/c/aBcD1234/1-fix-login-bug',
+            description: 'Steps to reproduce...',
+            project: 'Sprint Board',
+            updatedAt: '2026-05-20T10:00:00.000Z',
+          },
+        ],
+      });
+      replay.expectAllReplayed();
     });
 
     it('scopes the search to the 20 most recently active boards when more are available', async () => {
@@ -99,23 +86,20 @@ describe('trello issues plugin', () => {
         // Ascending activity: board-24 is the most recent, board-0 through board-4 fall off.
         dateLastActivity: `2026-05-${String(index + 1).padStart(2, '0')}T10:00:00.000Z`,
       }));
-      routeFetch({
-        '/1/members/me/boards': boards,
-        '/1/members/me/organizations': [],
-        '/1/search': { cards: [] },
-      });
+      const scoped = boards.slice(5).reverse().map((board) => board.id).join(',');
+      const replay = replayFetch([
+        { url: MEMBER_BOARDS, response: boards },
+        { url: MEMBER_ORGANIZATIONS, response: [] },
+        { url: searchUrl(scoped), response: { cards: [] } },
+      ]);
 
       await issues.searchIssues(host(CREDENTIALS), { searchTerm: 'login', limit: 20 });
 
-      const searchUrl = requestedUrls().find((url) => url.pathname === '/1/search');
-      const scoped = searchUrl!.searchParams.get('idBoards')!.split(',');
-      expect(scoped).toHaveLength(20);
-      expect(scoped).not.toContain('board-0');
-      expect(scoped).toContain('board-24');
+      replay.expectAllReplayed();
     });
 
     it('surfaces the underlying error message when an API request fails', async () => {
-      fetchMock.mockRejectedValue(new Error('Rate limit exceeded'));
+      vi.spyOn(egress, 'fetch').mockRejectedValue(new Error('Rate limit exceeded'));
 
       const result = await issues.searchIssues(host(CREDENTIALS), { searchTerm: 'login', limit: 20 });
 
@@ -126,123 +110,76 @@ describe('trello issues plugin', () => {
     });
 
     it('returns an invalid input error when the host provides no credentials', async () => {
+      const replay = replayFetch([]);
       const result = await issues.searchIssues(host({}), { searchTerm: 'login', limit: 20 });
 
       expect(result).toEqual({
         success: false,
         error: { type: 'invalid_input', message: 'Trello API key and token cannot be empty.' },
       });
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(replay.requests).toEqual([]);
     });
   });
 
   describe('searchIssues', () => {
     it('returns no results for an empty search term without querying Trello', async () => {
-      const result = await issues.searchIssues(host(CREDENTIALS), {
-        searchTerm: '   ',
-        limit: 20,
-      });
+      const replay = replayFetch([]);
+      const result = await issues.searchIssues(host(CREDENTIALS), { searchTerm: '   ', limit: 20 });
 
       expect(result).toEqual({ success: true, data: [] });
-      expect(fetchMock).not.toHaveBeenCalled();
-    });
-
-    it('searches cards and scopes the search to discovered boards', async () => {
-      routeFetch({
-        '/1/members/me/boards': [MEMBER_BOARD],
-        '/1/members/me/organizations': [ORG],
-        '/1/organizations/org-1/boards': [ORG_BOARD, MEMBER_BOARD],
-        '/1/search': { cards: [{ ...CARD, board: { name: 'Sprint Board' } }] },
-      });
-
-      const result = await issues.searchIssues(host(CREDENTIALS), {
-        searchTerm: 'login',
-        limit: 20,
-      });
-
-      expect(result).toEqual({
-        success: true,
-        data: [
-          expect.objectContaining({
-            identifier: CARD.shortLink,
-            title: CARD.name,
-            project: 'Sprint Board',
-          }),
-        ],
-      });
-
-      const searchUrl = requestedUrls().find((url) => url.pathname === '/1/search');
-      expect(searchUrl).toBeDefined();
-      expect(searchUrl!.pathname).toBe('/1/search');
-      expect(searchUrl!.searchParams.get('query')).toBe('login');
-      expect(searchUrl!.searchParams.get('modelTypes')).toBe('cards');
-      expect(searchUrl!.searchParams.get('idBoards')).toBe('member-board,org-board');
+      expect(replay.requests).toEqual([]);
     });
 
     it('returns no search results when no boards are discovered', async () => {
-      routeFetch({
-        '/1/members/me/boards': [],
-        '/1/members/me/organizations': [],
-      });
+      const replay = replayFetch([
+        { url: MEMBER_BOARDS, response: [] },
+        { url: MEMBER_ORGANIZATIONS, response: [] },
+      ]);
 
-      const result = await issues.searchIssues(host(CREDENTIALS), {
-        searchTerm: 'login',
-        limit: 20,
-      });
+      const result = await issues.searchIssues(host(CREDENTIALS), { searchTerm: 'login', limit: 20 });
 
       expect(result).toEqual({ success: true, data: [] });
-      expect(requestedUrls().some((url) => url.pathname === '/1/search')).toBe(false);
+      replay.expectAllReplayed();
+    });
+
+    it('maps an unauthorized search to a friendly error', async () => {
+      replayFetch([
+        { url: MEMBER_BOARDS, status: 401, response: 'invalid token' },
+        { url: MEMBER_ORGANIZATIONS, status: 401, response: 'invalid token' },
+      ]);
+
+      const result = await issues.searchIssues(host(CREDENTIALS), { searchTerm: 'login', limit: 20 });
+
+      expect(result).toEqual({ success: false, error: expect.objectContaining({ type: 'auth_failed' }) });
     });
   });
 
   describe('getIssue', () => {
     it('returns the card with comments and checklists as context', async () => {
-      routeFetch({
-        [`/1/cards/${CARD.shortLink}`]: {
-          ...CARD,
-          board: { name: 'Sprint Board' },
-          actions: [
-            {
-              id: 'action-1',
-              date: '2026-05-19T09:00:00.000Z',
-              data: { text: 'Started investigating the auth flow.' },
-              memberCreator: { fullName: 'Jan' },
-            },
-          ],
-          checklists: [
-            {
-              id: 'checklist-1',
-              name: 'Steps',
-              checkItems: [
-                { name: 'Reproduce locally', state: 'complete', pos: 1 },
-                { name: 'Write regression test', state: 'incomplete', pos: 2 },
-              ],
-            },
-          ],
+      const replay = replayFetch([
+        {
+          url: `${API}/cards/aBcD1234?fields=${CARD_FIELDS}&actions=commentCard&checklists=all&board=true&board_fields=name&${AUTH}`,
+          response: card,
         },
-      });
+      ]);
 
-      const result = await getIssue(host(CREDENTIALS), {
-        identifier: CARD.shortLink,
-      });
+      const result = await getIssue(host(CREDENTIALS), { identifier: 'aBcD1234' });
 
       expect(result).toEqual({
         success: true,
-        data: expect.objectContaining({
-          identifier: CARD.shortLink,
-          title: CARD.name,
+        data: {
+          identifier: 'aBcD1234',
+          title: 'Fix login bug',
+          url: 'https://trello.com/c/aBcD1234/1-fix-login-bug',
+          description: 'Steps to reproduce...',
           project: 'Sprint Board',
-          context: expect.stringContaining('Started investigating the auth flow.'),
-        }),
+          updatedAt: '2026-05-20T10:00:00.000Z',
+          context:
+            'Checklist: Steps\n- [x] Reproduce locally\n- [ ] Write regression test\n\n' +
+            '**Jan** (2026-05-19T09:00:00.000Z):\nStarted investigating the auth flow.',
+        },
       });
-      if (result.success) {
-        expect(result.data.context).toContain('- [x] Reproduce locally');
-        expect(result.data.context).toContain('- [ ] Write regression test');
-      }
-
-      const cardUrl = requestedUrls()[0];
-      expect(cardUrl.searchParams.get('actions')).toBe('commentCard');
-      expect(cardUrl.searchParams.get('checklists')).toBe('all');
+      replay.expectAllReplayed();
     });
   });
 });

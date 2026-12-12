@@ -11,7 +11,7 @@ export default {
   "multiSelect": "可多选",
   "review": "核对回答",
   "reviewTitle": "提交前核对",
-  "reviewHint": "确认后一次提交给 Agent",
+  "reviewHint": "确认后一次提交给智能体",
   "edit": "修改",
   "back": "返回",
   "noSelection": "未选择",

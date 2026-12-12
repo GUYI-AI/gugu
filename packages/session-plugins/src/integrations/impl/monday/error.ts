@@ -1,3 +1,5 @@
+import { EgressError } from '@gugu/core/shared/egress';
+import { IntegrationHttpError } from '../../helpers/http';
 import type { IntegrationError } from '../../types';
 
 export const MONDAY_API_ERROR_MESSAGES = {
@@ -5,6 +7,7 @@ export const MONDAY_API_ERROR_MESSAGES = {
   MISSING_PERMISSIONS: 'Monday.com token was accepted but is missing required permissions.',
   RATE_LIMITED: 'Monday.com API rate limit exceeded. Please try again shortly.',
   UNAVAILABLE: 'Monday.com API is temporarily unavailable. Please try again.',
+  UNREACHABLE: 'Unable to reach Monday.com. Check your network connection.',
 } as const;
 
 export function toMondayIntegrationError(
@@ -40,12 +43,16 @@ export function toMondayIntegrationError(
       message: MONDAY_API_ERROR_MESSAGES.UNAVAILABLE,
     };
   }
+  if (error instanceof EgressError) {
+    return {
+      type: 'host_unreachable',
+      message: MONDAY_API_ERROR_MESSAGES.UNREACHABLE,
+    };
+  }
   if (error instanceof Error && error.message) return { type: 'generic', message: error.message };
   return { type: 'generic', message: fallback };
 }
 
 function getStatus(error: unknown): number | undefined {
-  if (!(error instanceof Error) || !('response' in error)) return undefined;
-  const response = (error as { response?: { status?: unknown } }).response;
-  return typeof response?.status === 'number' ? response.status : undefined;
+  return error instanceof IntegrationHttpError ? error.status : undefined;
 }

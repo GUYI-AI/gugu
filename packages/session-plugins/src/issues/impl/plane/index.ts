@@ -1,7 +1,11 @@
 import { err, ok } from '@gugu/session-shared';
 import { toIntegrationError } from '../../../integrations/helpers/error';
 import type { ConnectedIntegrationHostContext } from '../../../integrations/host';
-import { createPlaneClient, readPlaneCredentials } from '../../../integrations/impl/plane/client';
+import { planeGet, readPlaneCredentials } from '../../../integrations/impl/plane/client';
+import type {
+  PlaneWorkItemDetail,
+  PlaneWorkItemSearchItem,
+} from '../../../integrations/impl/plane/types';
 import { clampIssueLimit, normalizeSearchTerm } from '../../helpers/provider-inputs';
 import { defineIssuesPlugin, registerIssuesPluginBehavior } from '../../plugin';
 import type {
@@ -23,16 +27,12 @@ async function searchIssues(
   if (term.length < SEARCH_MIN_LENGTH) return ok([]);
   const parsedCredentials = readPlaneCredentials(host.credentials);
   if (!parsedCredentials.success) return err(parsedCredentials.error);
-  const client = await createPlaneClient(parsedCredentials.data);
   const requestedLimit = clampIssueLimit(opts.limit, 20, 100);
   try {
-    const result = await client.workItems.search(
-      parsedCredentials.data.workspaceSlug,
-      term,
-      undefined,
-      {
-        limit: requestedLimit,
-      }
+    const result = await planeGet<{ issues: PlaneWorkItemSearchItem[] }>(
+      parsedCredentials.data,
+      `/workspaces/${encodeURIComponent(parsedCredentials.data.workspaceSlug)}/work-items/search/`,
+      { search: term, limit: requestedLimit }
     );
     return ok(
       result.issues
@@ -58,12 +58,11 @@ async function getIssue(
   }
   const parsedCredentials = readPlaneCredentials(host.credentials);
   if (!parsedCredentials.success) return err(parsedCredentials.error);
-  const client = await createPlaneClient(parsedCredentials.data);
   try {
-    const item = await client.workItems.retrieveByIdentifier(
-      parsedCredentials.data.workspaceSlug,
-      term,
-      ['assignees', 'state', 'project']
+    const item = await planeGet<PlaneWorkItemDetail>(
+      parsedCredentials.data,
+      `/workspaces/${encodeURIComponent(parsedCredentials.data.workspaceSlug)}/work-items/${encodeURIComponent(term)}/`,
+      { expand: 'assignees,state,project' }
     );
     return ok(toIssueDetail(item, parsedCredentials.data, formatPlaneContext(item)));
   } catch (error) {

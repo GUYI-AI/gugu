@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { stableId, uuid } from './phone-agent-store.mjs'
 import { SessionInputAdmissionError } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
 import { retryInterruptedPhoneJob } from './phone-agent-retry.mjs'
+import { CONTEXT_COMMAND } from '../../../packages/session-core/src/acp/commands.ts'
 import { turnAnnotationSchema } from '../../../packages/session-core/src/acp/models/turn-annotations.ts'
 
 const failure = (code, message) => new SessionInputAdmissionError(message, 'rejected', code)
@@ -29,7 +30,6 @@ const inputText = (input) => {
 export function createPhoneTaskApi({ ownerId, store, models, timelines, actions, findSession, verifyAgent, admit, publish, interrupt }) {
   const admitting = new Map()
   const send = async (input, requestId) => {
-    if (input.steerIfBusy) throw failure('unsupported', '手机任务当前不支持立即插话，请保留排队消息或取消后再发送')
     if (input.annotations !== undefined && !turnAnnotationSchema.array().safeParse(input.annotations).success) throw failure('invalid_args', '评论无效')
     const annotations = input.annotations ?? []
     if (typeof input.text !== 'string') throw failure('invalid_args', '请先填写任务内容')
@@ -51,6 +51,7 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
       if (pending.fingerprint !== fingerprint) throw new SessionInputAdmissionError('原消息尚在确认，不能更换内容', 'uncertain', 'invalid_args')
       return pending.result
     }
+    let fresh = false
     const result = (async () => {
       const existing = store.state.jobs[id]
       if (existing) {
@@ -60,29 +61,44 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
         existing.clientMessageId ||= clientId
         await store.save()
       } else {
+        // Refused before custody, so the running turn is not stopped for it.
+        if (CONTEXT_COMMAND.test(text)) throw failure('unsupported', '手机智能体还不支持这个命令')
         const agent = findSession(sessionId)
         await verifyAgent(agent.agentUserId)
         // The person's words; the files sent with them are linked in them (`fileLinkLines`).
+        fresh = true
         await admit({ id, agentUserId: agent.agentUserId, clientMessageId: clientId, inputFingerprint: fingerprint, prompt: text.trim(), ...(annotations.length ? { annotations: structuredClone(annotations) } : {}), route: { kind: 'task', senderUserId: ownerId, personalAdmission: 'owner-input' } })
       }
       return { accepted: true, messageId: id, admission: 'accepted' }
     })()
     admitting.set(id, { fingerprint, result })
-    try { return await result } finally { admitting.delete(id) }
+    let admitted
+    try { admitted = await result } finally { admitting.delete(id) }
+    // An insert: the phone agent takes nothing mid-reply, so its running turn stops and this input goes next (send now on
+    // the waiting input it just became). It is already in custody, so a failed stop is logged, not reported as a failed send.
+    // Once, on its first admission: a retry of the same input confirms custody and stops nothing (as the iOS host).
+    if (fresh && input.steerIfBusy) await interruptForInsert(sessionId, id)
+    return admitted
+  }
+  const interruptForInsert = async (sessionId, id) => {
+    if (store.state.jobs[id]?.status !== 'queued') return
+    await changePhoneConversationQueue({ store, agent: findSession(sessionId), action: { kind: 'send-now', id }, interrupt, publish })
+      .catch(error => console.error('phone task: interrupt for an insert failed', error))
   }
   const options = async (agent) => {
     const catalog = await models.catalog()
     return { mode: null, effort: null,
-      model: { selected: `platform:${agent.modelId}`, available: catalog.map((model) => ({ id: `platform:${model.id}`, name: model.display_name })) },
-      modelMenu: { conversationSelection: { modelId: agent.modelId }, agentName: '手机 Agent',
+      // Catalog ids as they are: the composer reads them as this session's own platform models and switches in place (#4846).
+      model: { selected: agent.modelId, available: catalog.map((model) => ({ id: model.id, name: model.display_name })) },
+      modelMenu: { conversationSelection: { modelId: agent.modelId }, agentName: '手机智能体',
         platformModels: catalog.map((model) => ({ id: model.id, displayName: model.display_name, creditMultiplier: model.credit_multiplier ?? null, contextWindow: model.context_window ?? null, reasoningEfforts: null, requiresMembership: model.requires_membership === true, hidden: model.hidden === true })),
         ownCatalog: null, ownAuth: null,
-        liveSetting: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' } } }
+        liveSetting: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' } } }
   }
   const changeModel = async (method, input, agent) => {
-    if (agent.status === 'working' || Object.values(store.state.jobs).some((job) => job.agentUserId === agent.agentUserId && job.status === 'queued')) throw failure('session_busy', '手机任务正在运行，请结束或取消后再更换模型')
-    if (method === 'sessionSetOption' && input.dimension !== 'model') throw failure('unsupported', '手机 Agent 当前只提供模型选择，权限由手机能力授权控制')
-    if (method === 'sessionReloadModel' && input.modelSource !== 'platform') throw failure('unsupported', '手机 Agent 当前只支持咕咕平台模型')
+    // A job takes its model lease when it starts (phone-agent-host `models.issue`): a change made while one runs is the next job's model.
+    if (method === 'sessionSetOption' && input.dimension !== 'model') throw failure('unsupported', '手机智能体当前只提供模型选择，权限由手机能力授权控制')
+    if (method === 'sessionReloadModel' && input.modelSource !== 'platform') throw failure('unsupported', '手机智能体当前只支持咕咕平台模型')
     const selected = method === 'sessionSetOption' ? input.value : input.model
     if (typeof selected !== 'string' || !selected) throw failure('invalid_args', '请选择可用的平台模型')
     agent.modelId = await models.resolve(selected.startsWith('platform:') ? selected : `platform:${selected}`)

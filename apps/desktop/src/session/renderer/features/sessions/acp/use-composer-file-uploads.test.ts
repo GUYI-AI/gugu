@@ -6,6 +6,10 @@ import type { ComposerAttachment } from '@gugu/session-ui/react/components';
 const placeFolderFile = vi.fn();
 vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: (...args: unknown[]) => placeFolderFile(...args) }));
 vi.mock('@renderer/utils/logger', () => ({ log: { warn: vi.fn() } }));
+// The send holds each file (sentFileCopies): one in the folder under its folder file, any other under a held link.
+const holdTurnFile = vi.fn(async (file: File, where: { inFolder: { itemId: string; name: string } } | { folderChatId: string }) =>
+  'inFolder' in where ? where.inFolder : { itemId: `held:${where.folderChatId}`, name: file.name });
+vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ holdTurnFile: (...args: Parameters<typeof holdTurnFile>) => holdTurnFile(...args) }));
 
 const { createComposerFileUploads } = await import('./use-composer-file-uploads');
 
@@ -31,7 +35,8 @@ describe('session composer files', () => {
     await expect(uploads.add({ id: 'chip', name: file.name, kind: 'file', mimeType: file.type }, file)).resolves.toBe(true);
     expect(to).toHaveBeenCalledOnce();
     expect(placeFolderFile).toHaveBeenCalledExactlyOnceWith(file, { chatId: 'agent-dm', owner: 'owner' }, { signal: expect.any(AbortSignal), onProgress: expect.any(Function) });
-    expect(uploads.files(['chip'])).toEqual([placed]);
+    expect(await uploads.handOver(['chip'])).toEqual(new Map([['chip', placed]]));
+    expect(holdTurnFile).toHaveBeenLastCalledWith(file, { inFolder: placed });
     expect(chips()).toEqual([expect.objectContaining({ id: 'chip', state: 'done' })]);
   });
 
@@ -41,10 +46,26 @@ describe('session composer files', () => {
     const file = new File(['x'], 'a.bin');
     await expect(uploads.add({ id: 'chip', name: file.name, kind: 'file' }, file)).resolves.toBe(false);
     expect(chips()).toEqual([expect.objectContaining({ state: 'error', meta: 'composer.attachmentUploadFailed', retryable: true })]);
-    expect(await uploads.waitForUploads()).toBe(false);
-    expect(uploads.files(['chip'])).toEqual([]);
+    expect(uploads.failed(['chip'])).toBe(true);
     uploads.retry('chip');
-    expect(await uploads.waitForUploads()).toBe(true);
-    expect(uploads.files(['chip'])).toEqual([expect.objectContaining({ itemId: 'item-2' })]);
+    await vi.waitFor(() => expect(chips()).toEqual([expect.objectContaining({ state: 'done' })]));
+    expect(uploads.failed(['chip'])).toBe(false);
+    expect(await uploads.handOver(['chip'])).toEqual(new Map([['chip', expect.objectContaining({ itemId: 'item-2' })]]));
+  });
+
+  it('a send never waits for a file still going in: it stops here and goes with the turn, drawn from this device', async () => {
+    let signal: AbortSignal | undefined;
+    placeFolderFile.mockReset().mockImplementation((_file: File, _to: unknown, options: { signal: AbortSignal }) => {
+      signal = options.signal;
+      return new Promise(() => {});
+    });
+    const { uploads } = composer();
+    const file = new File(['x'.repeat(1000)], 'big.png', { type: 'image/png' });
+    void uploads.add({ id: 'chip', name: file.name, kind: 'image', mimeType: file.type, previewUrl: 'blob:preview' }, file);
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    expect(await uploads.handOver(['chip'])).toEqual(new Map([['chip', { itemId: 'held:agent-dm', name: 'big.png' }]]));
+    expect(holdTurnFile).toHaveBeenLastCalledWith(file, { folderChatId: 'agent-dm' });
+    expect(signal!.aborted).toBe(true);
+    expect(uploads.has('chip')).toBe(false);
   });
 });

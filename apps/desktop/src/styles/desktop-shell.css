@@ -70,9 +70,6 @@
 .gugu-skin [data-inner-column] [data-testid='session-chat-panel'] {
   padding-inline-start: var(--spacing-lg);
 }
-.gugu-skin [data-testid='session-chat-panel'] {
-  transition: padding-inline-start var(--transition-slow);
-}
 
 /* @@@inner-fold-motion (owner 11-26) — folding, the column narrows from its right edge: its card face is clipped at the drawn
  * edge, the line rides that edge (inner-sidebar-head.css), and the head and modules stay where they are and fade out over the
@@ -109,7 +106,7 @@
   max-height: 100%;
   border-radius: 0;
   box-shadow: none;
-  background: var(--desktop-workspace-bg);
+  background: var(--sidebar);
 }
 
 /* 列表直接画在窗口底上;它与外框之间不重复叠半透明色。 */
@@ -119,7 +116,7 @@
 }
 
 :root[data-window-material] [data-desktop-shell] .gugu-skin {
-  --tab-strip: var(--desktop-workspace-bg);
+  --tab-strip: var(--sidebar);
 }
 
 /* 顶栏按角色取工作区底色,不能按背景工具类染整棵右栏:
@@ -133,7 +130,7 @@
   [data-testid='editor-file-tree'] > .gg-panel-header,
   [data-app-shell-focus-area='right-panel'] .gg-panel-header
 ) {
-  background-color: var(--desktop-workspace-bg);
+  background-color: var(--sidebar);
 }
 
 /* @@@page-modal-close 联系人弹窗照设置弹窗的两种页头(settings.css / settings-content.css):左栏页头左右 --spacing-2xl;

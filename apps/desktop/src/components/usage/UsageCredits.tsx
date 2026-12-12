@@ -44,7 +44,9 @@ const ledgerPage = replica({
   scope: 'account',
   read: (_userId, page: number, pageSize: number, model: string | null, from: string, to: string, _creditVersion: string | null) =>
     fetchLedgerPage({ page, pageSize, model, range: { from, to } }),
-  keep: 5 * 60_000,
+  // The page the section opens on stays with the account (reopening Usage draws it at once); a page browsed to or a model
+  // picked is let go five minutes after it is left.
+  keep: (page, _pageSize, model) => (page === 1 && model === null ? Infinity : 5 * 60_000),
   // Back to the foreground: a membership bought on the web meanwhile moves no broadcast here (#5899).
   refreshOnFocus: true,
 })

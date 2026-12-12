@@ -8,12 +8,11 @@ function loadInboxWiring() {
   const getAuth = vi.fn<() => Promise<{ accessToken: string; userId: string } | null>>()
     .mockResolvedValue({ accessToken: 'first', userId: 'owner' })
   const record = vi.fn()
-  const drainSessionMessageOutboxById = vi.fn(async (_id: string) => {})
   const sessionLive = vi.fn()
   const kickAgentInboxPull = vi.fn()
   const fetchThreadMessagesViaRest = vi.fn()
   const globals = {
-    loadEmdashBridge: () => ({ sessionBootTasks: { record }, drainSessionMessageOutboxById }),
+    loadEmdashBridge: () => ({ sessionBootTasks: { record } }),
     getSessionpageLocalDelivery: () => ({ sessionLive }),
     kickInboxWhenAuthed,
     kickAgentInboxPull,
@@ -46,7 +45,7 @@ function loadInboxWiring() {
     ) => Promise<void>
     onSessionpageSessionLive: (agent: string, session: string, trigger?: string) => void
   }
-  return { host, getAuth, record, sessionLive, drainSessionMessageOutboxById, kickAgentInboxPull }
+  return { host, getAuth, record, sessionLive, kickAgentInboxPull }
 }
 
 describe('session inbox host wiring', () => {
@@ -84,12 +83,11 @@ describe('session inbox host wiring', () => {
     expect(settle).toHaveBeenCalledTimes(2)
   })
 
-  it('kicks inbox and drains outbox for each readiness trigger, announcing live only on readiness', async () => {
+  it('kicks the inbox for each readiness trigger, announcing live only on readiness', async () => {
     const f = loadInboxWiring()
     f.host.onSessionpageSessionLive('agent', 'ready')
     f.host.onSessionpageSessionLive('agent', 'late', 'ready-overdue')
     expect(f.sessionLive).toHaveBeenCalledExactlyOnceWith('ready')
-    expect(f.drainSessionMessageOutboxById.mock.calls).toEqual([['ready'], ['late']])
     await vi.waitFor(() => expect(f.kickAgentInboxPull.mock.calls.map(call => call[2]))
       .toEqual(['session-live', 'ready-overdue']))
   })

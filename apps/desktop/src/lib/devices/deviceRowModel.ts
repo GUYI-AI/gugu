@@ -18,12 +18,12 @@ export { canRestartServerUpdate } from '../../../shared/server-update'
  * 手机(#7199 手机当设备:只被调单个动作,不是运行位置)。
  * ❌ 把云电脑归进 'cloud':那是旧咕咕云,好几处选择器会把它滤掉。
  */
-export type DeviceRowKind = 'this' | 'desktop' | 'server' | 'cloud' | 'cloudComputer' | 'phone'
+type DeviceRowKind = 'this' | 'desktop' | 'server' | 'cloud' | 'cloudComputer' | 'phone'
 
 /**
  * 这台是怎么连着的:经 SSH(这台桌面用 SSH 装上的)/ 别的电脑用 SSH 装上的、这里经云端 / 经云端 / 就是本机。
  */
-export type DeviceConnection =
+type DeviceConnection =
   | { via: 'this' }
   | { via: 'ssh'; address: string }
   | { via: 'sshElsewhere' }
@@ -78,12 +78,14 @@ export function deviceRowModel(device: Device, sshAddress: string | null | undef
   const kind = deviceKind(device, cloudComputerId)
   // 云电脑里跑的就是咕咕 server:版本、升级、要人知道的事照 server 说。
   const isServer = kind === 'server' || kind === 'cloudComputer'
+  const update = isServer ? device.capabilities.server_update ?? null : null
   return {
     kind,
     system: deviceSystem(device),
     version: kind === 'cloud' ? null : device.capabilities.app_version ?? null,
-    update: isServer ? device.capabilities.server_update ?? null : null,
-    notices: serverMachineNotices(device.capabilities),
+    update,
+    // A server that reports its own update already says it is too old (updating / failed / ready): ❌ say it twice.
+    notices: serverMachineNotices(device.capabilities).filter(notice => !(update && notice.kind === 'server-too-old')),
     connection: kind === 'this'
       ? { via: 'this' }
       : sshAddress === undefined

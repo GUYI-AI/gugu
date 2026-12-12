@@ -3,6 +3,7 @@ import { listDevices, type DeviceTableClient, type RuntimeAuth, type RuntimeAuth
 import { createDeviceActionCaller, type DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
 import { isCloudComputerNotOpen, wakeCloudComputerUntilOnline, type CloudComputerClient } from '@gugu/core/cloud/cloudComputer'
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
+import { listMyMounts, mountsOf, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts'
 import { createLogger } from './lib/logger'
 import { makeIdentityClient, supabase } from './supabase'
 import { openCloudDeviceRpcPipe, openSshDeviceRpcPipe } from './device-rpc-requester'
@@ -12,7 +13,9 @@ import { readSessionpageOpenTarget } from './sessionpage/sessionpage-agent-mappi
 import type { LocalSessionPeer } from './sessionpage/emdash-agent-registry'
 import type { DeviceActionsRuntime } from './device-actions/runtime'
 import type { registerSshLinkIpc } from './server/ssh-link-ipc'
-import type { findSshMachine, SshMachineStore } from './server/ssh-machines'
+import type { findSshMachine, SshMachineStore, sshTargetOf } from './server/ssh-machines'
+import type { SshTarget } from './server/ssh-install/logic'
+import { runScript, scriptTarget } from './server/run-script'
 import type { TunnelMachines } from './server/tunnel-machines'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
@@ -21,16 +24,24 @@ type DeviceRpcRequester = ReturnType<typeof createDeviceRpcRequester>
 const cloudComputerError = (error: unknown): string =>
   String((error as { message?: unknown } | null | undefined)?.message ?? error)
 
-/** Direct-link routing follows the account's mappings even when the link is temporarily down. */
-export async function linkReachesDevice(deviceId: string, deps: {
+interface SshPathDeps {
   requireAuth: () => Promise<RuntimeAuth>
   sshMachineStore: () => SshMachineStore | null
   state: Readonly<{ tunnelMachines: TunnelMachines | null }>
   findSshMachine: typeof findSshMachine
-}): Promise<boolean> {
+}
+
+/** How this computer reaches a device over SSH: the account's mapping, even while that link is down, or its open tunnel. */
+async function sshPath(deviceId: string, deps: SshPathDeps) {
   const store = deps.sshMachineStore()
-  return !!(store && deps.findSshMachine(store.list(), deviceId, (await deps.requireAuth()).userId))
-    || !!deps.state.tunnelMachines?.linkMachine(deviceId)
+  return (store && deps.findSshMachine(store.list(), deviceId, (await deps.requireAuth()).userId))
+    || deps.state.tunnelMachines?.linkMachine(deviceId) || null
+}
+export const linkReachesDevice = async (deviceId: string, deps: SshPathDeps): Promise<boolean> => !!(await sshPath(deviceId, deps))
+/** That path as an SSH target (API 82 `gugu.runScript`); null: this computer has none to it. */
+export async function sshTargetOfDevice(deviceId: string, deps: SshPathDeps & { sshTargetOf: typeof sshTargetOf }): Promise<SshTarget | null> {
+  const path = await sshPath(deviceId, deps)
+  return !path ? null : 'target' in path ? path.target : deps.sshTargetOf(path)
 }
 
 export interface DeviceActionCallerDeps {
@@ -208,12 +219,22 @@ export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps
   emdash.setOtherMachines({
     devices: () => crossMachine().devices(),
     isThisDevice: (deviceId) => crossMachine().isThisDevice(deviceId),
+    groupFolders: async (chatId) => {
+      const auth = await readAuth()
+      if (!auth?.accessToken) throw new Error('this machine is not signed in to 咕咕, so it cannot read the group\'s folders')
+      const [mounts, here] = await Promise.all([
+        listMyMounts(makeIdentityClient(auth.accessToken) as unknown as GroupMountsRpcClient),
+        crossMachine().thisDevice(),
+      ])
+      return mountsOf(mounts, chatId).filter((mount) => mount.deviceId === here.deviceId).map((mount) => mount.path)
+    },
     appSpawn: (app, deviceId, action) => crossMachine().appSpawn(app, deviceId, action),
     sessions: (since, options) => crossMachine().sessionsElsewhere(since, options),
     sessionHome: (sessionId) => crossMachine().sessionHome(sessionId),
     archive: (deviceId, sessionId, removeSocialIdentity) => crossMachine().archiveOn(deviceId, sessionId, removeSocialIdentity),
     appMessage: (app, deviceId, sessionId, text, how) => crossMachine().appMessage(app, deviceId, sessionId, text, how),
     appCall: (app, deviceId, action) => crossMachine().appCall(app, deviceId, action),
+    runScript: async (on, script) => runScript(await scriptTarget(on, (deviceId) => crossMachine().isThisDevice(deviceId)), script),
   })
   // Prefer a local session mapping and recover its platform credentials before opening.
   emdash.setSessionOpening({

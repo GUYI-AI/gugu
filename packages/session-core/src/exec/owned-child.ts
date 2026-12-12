@@ -27,7 +27,8 @@ export interface OwnedChild<C extends ChildProcess = ChildProcess> {
   kill(signal?: NodeJS.Signals): void;
   /**
    * 停整树并等到它停下:POSIX 先 SIGTERM,`graceMs` 内没停就 SIGKILL;Windows 活根上 taskkill /T /F,
-   * 再等根退出。到期没停下、或 taskkill 在根仍存活时失败 ⇒ reject。同一个 handle 只停一次。
+   * 再等根退出。到期没停下、或 taskkill 在根仍存活时失败 ⇒ reject,带上 taskkill 自己的话。
+   * 正在进行的那一次由并发的调用共用;结束了的(成了或败了)不复用 —— 下一次 stop 重新看、重新停。
    */
   stop(options?: { graceMs?: number; killMs?: number }): Promise<void>;
 }
@@ -92,13 +93,17 @@ export function spawnOwnedChild(
     child.kill(sig);
   };
 
-  /** 一个 handle 只起一次 taskkill:`kill()` 与随后的 `stop()` 等的是同一次。 */
+  /**
+   * 一个**还在跑**的 taskkill 由 `kill()` 与随后的 `stop()` 共用;它一结束就不再记着。
+   * gd#2348:失败曾被记住,于是此后每次停都拿回第一次的失败、再也不跑 taskkill —— 一次 5 s 超时
+   * 让适配器活了 22 小时,它的会话每次启动都报 stop_pending。根还活着,下一次停就再跑一次。
+   */
   let treeKill: Promise<void> | undefined;
   const killTree = (): Promise<void> => {
     if (hasExited()) return Promise.resolve();
     treeKill ??= taskkillTree(pid).catch((error: unknown) => {
       if (!hasExited() && processAlive(pid)) throw error;
-    });
+    }).finally(() => { treeKill = undefined; });
     return treeKill;
   };
 
@@ -134,7 +139,8 @@ export function spawnOwnedChild(
       killTree().catch((error: unknown) => onError(error as Error));
     },
     stop(stopOptions) {
-      stopping ??= stop(stopOptions);
+      // Shared while it runs; a stop that ended (stopped or failed) is not replayed: the next one looks again.
+      stopping ??= stop(stopOptions).finally(() => { stopping = undefined; });
       return stopping;
     },
   };

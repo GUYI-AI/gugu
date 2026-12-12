@@ -3,10 +3,11 @@ import { chevron, collapseHeader } from '@session-chat/components/primitives/col
 import { summaryChip } from '@session-chat/components/primitives/summary-chip.css';
 import { toolName } from '../tools/tool/tool.css';
 import { cardFadeOverlay, userMessageExpandRow } from './user-message.css';
+import { citationFrame } from '@session-chat/styles/source-preview.css';
 import { vars } from '@session-chat/styles/theme.css';
 
 export const conversationRoot = style({ position: 'relative', color: vars.fgBody });
-export const conversationHeader = style({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', alignContent: 'flex-start', columnGap: 8, rowGap: 0, paddingBottom: 6, boxSizing: 'border-box', minWidth: 0, overflow: 'hidden', fontFamily: vars.fontSans, fontSize: vars.typeChromeTinyFontSize, lineHeight: '18px' });
+export const conversationHeader = style({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', alignContent: 'flex-start', columnGap: 8, rowGap: 0, boxSizing: 'border-box', minWidth: 0, overflow: 'hidden', fontFamily: vars.fontSans, fontSize: vars.typeChromeTinyFontSize, lineHeight: '18px' });
 /** Ends the name's line when the head wraps (conversationHeaderLayout().wrap): the process row and reference go below. */
 export const conversationHeadBreak = style({ flexBasis: '100%', height: 0 });
 export const conversationName = style({ fontWeight: 650, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%', flexShrink: 0 });
@@ -21,7 +22,7 @@ globalStyle(`${conversationRoot}[data-side="right"] ${conversationHeader}`, { ju
 globalStyle(`${conversationRoot}[data-side="right"] ${conversationName}`, { order: 3 });
 globalStyle(`${conversationRoot}[data-side="right"] ${conversationTime}`, { justifyContent: 'flex-end' });
 // 人那一侧复用原来的用户气泡:`--chat-bubble-user` 作底、`--chat-bubble-user-fg` 作字(会话页是反色,深色模式自动反过来)。
-// owner 10-28:设计稿规则「复用之前的消息气泡」优先于示意图里的浅灰(`--bubble-mine` #ebebeb)。
+// owner 10-28:设计稿规则「复用之前的消息气泡」优先于示意图里的浅灰(`--bubble-own` #ebebeb)。
 // 要自己一套颜色的宿主(助理 App、手机外观)设 `--conversation-bubble-mine(-fg)`。
 const MINE_BG = 'var(--conversation-bubble-mine, var(--chat-bubble-user))';
 const MINE_FG = 'var(--conversation-bubble-mine-fg, var(--chat-bubble-user-fg))';
@@ -30,9 +31,12 @@ globalStyle(`${conversationRoot} [data-user-card]`, { background: MINE_BG, color
 globalStyle(`${conversationRoot}[data-side="right"] [data-user-card]`, { colorScheme: MINE_SCHEME, vars: { [vars.fgBody]: MINE_FG, [vars.link]: MINE_FG, [vars.mentionChipBg]: `color-mix(in srgb, ${MINE_FG} 16%, transparent)`, [vars.mentionChipFg]: MINE_FG } });
 // A cite in my own bubble is tinted from the bubble's text colour, not a light chip pasted on a dark bubble.
 globalStyle(`${conversationRoot}[data-side="right"] [data-user-card] .gg-md-mention`, { boxShadow: 'none' });
+globalStyle(`${conversationRoot}[data-side="right"] [data-user-card] ${citationFrame}[data-mine="true"]`, {
+  borderLeftColor: 'color-mix(in srgb, currentColor 35%, transparent)',
+});
 // The reply mark in a person's bubble is the bubble's own muted ink, as a chat bubble's time and reply mark are.
 globalStyle(`${conversationRoot}[data-side="right"] [data-bubble-reply-mark] ${conversationReference}`, { color: `color-mix(in srgb, ${MINE_FG} 60%, transparent)` });
-globalStyle(`${conversationRoot}[data-side="left"] [data-user-card]`, { background: 'var(--bubble-other, var(--chat-bg-2))', colorScheme: 'inherit' });
+globalStyle(`${conversationRoot}[data-side="left"] [data-user-card]`, { background: 'var(--bubble-agent, var(--chat-bg-2))', colorScheme: 'inherit' });
 
 
 
@@ -76,7 +80,7 @@ globalStyle(`${conversationRoot} ${cardFadeOverlay}`, {
   background: `linear-gradient(to top, ${MINE_BG} 0%, transparent 100%)`,
 });
 globalStyle(`${conversationRoot}[data-side="left"] ${cardFadeOverlay}`, {
-  background: 'linear-gradient(to top, var(--bubble-other, var(--chat-bg-2)) 0%, transparent 100%)',
+  background: 'linear-gradient(to top, var(--bubble-agent, var(--chat-bg-2)) 0%, transparent 100%)',
 });
 
 export const conversationDestination = style({ display: 'block', marginTop: 4, height: 18, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: vars.fgMuted, fontFamily: vars.fontSans, fontSize: vars.typeChromeTinyFontSize, lineHeight: '18px' });

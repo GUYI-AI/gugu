@@ -2,8 +2,8 @@ import { registerLocaleNamespace } from '@/i18n/runtime'
 
 registerLocaleNamespace('mobileCreateControls', {
   'zh-CN': {
-    modelDevice: '工作', folder: '文件夹', skills: '技能',
-    close: '关闭', back: '返回', device: '运行设备', agent: '智能体', model: '模型', effort: '思考强度', permission: '权限',
+    modelDevice: '工作', chooseComputer: '选择电脑', searchFolders: '搜索文件夹', searchComputers: '搜索电脑', noComputersMatch: '没有匹配的电脑', workLocation: '工作位置', notSelected: '尚未选择',
+    close: '关闭', back: '返回', device: '运行设备', agent: '智能体', agentAndModel: '智能体和模型', model: '模型', effort: '思考强度', permission: '权限',
     switchingFast: '切换中…',
     modelRecommended: '默认（推荐）',
     modelDescription: {
@@ -20,21 +20,15 @@ registerLocaleNamespace('mobileCreateControls', {
       gpt56terra: '适合日常编程',
       gpt56luna: '适合简单任务',
     },
-    searchSkills: '搜索技能', emptySkills: '没有可用的技能', noMatches: '没有匹配的技能', loadingSkills: '正在读取技能',
-    searchModels: '搜索模型', clearModelSearch: '清空模型搜索', noMatchingModels: '没有匹配的模型',
     failedSkills: '暂时无法读取这台设备的技能', retry: '重试',
-    skillsHostUpdateRequired: '{{device}}上的咕咕版本暂不支持读取技能，请更新后重试',
-    skillsHostMethodUnavailable: '{{device}}未提供技能读取接口，请检查该设备的咕咕版本后重试',
-    removeSkill: '移除技能 {{name}}', partialSkills: '部分技能未能读取',
-    useSkills: '请使用以下技能：{{names}}。',
     phoneSkills: {
       configure: '配置 Skill', configureOffline: '连接这台手机后配置 Skill',
       title: '任务 Skill', newSkill: '新 Skill', backToList: '返回 Skill 列表', delete: '删除这个 Skill',
-      scopeNote: '只用于这个手机任务。手机 Agent 按需要读取已启用的说明，手机权限仍以授权设置为准。',
+      scopeNote: '只用于这个手机任务。手机智能体按需要读取已启用的说明，手机权限仍以授权设置为准。',
       loading: '正在读取 Skill…', busy: '任务正在处理或等待确认，结束后请重新读取以配置。',
       configureOnPhone: '请在这台手机上配置任务 Skill。',
       add: '添加 Skill', importing: '正在导入', import: '导入 SKILL.md', importFile: '导入 Skill 文件',
-      empty: '暂无 Skill', emptyHint: '添加操作说明，供手机 Agent 处理手机任务时使用。',
+      empty: '暂无 Skill', emptyHint: '添加操作说明，供手机智能体处理手机任务时使用。',
       unnamed: '未命名 Skill', enabled: '已启用', disabled: '未启用', enableNamed: '启用 {{name}}',
       discardAndReload: '放弃修改后重新读取', reload: '重新读取', unsaved: '修改尚未保存。', keepEditing: '继续编辑',
       discardReload: '放弃修改并重新读取', discardBack: '放弃修改并返回',
@@ -42,7 +36,7 @@ registerLocaleNamespace('mobileCreateControls', {
       fields: {
         name: '名称', when: '什么时候使用', whenPlaceholder: '例如：整理当天的日历安排时',
         instructions: '操作说明', instructionsPlaceholder: '写下步骤、注意事项和希望怎样回复。支持 Markdown。',
-        characters: '{{used}} / {{max}} 字符', enable: '启用这个 Skill', enableHint: '手机 Agent 可在任务中读取这份说明。',
+        characters: '{{used}} / {{max}} 字符', enable: '启用这个 Skill', enableHint: '手机智能体可在任务中读取这份说明。',
         note: '说明只指导现有工具的使用，不授予手机权限，也不运行脚本或附带文件。',
       },
       errors: {
@@ -62,8 +56,8 @@ registerLocaleNamespace('mobileCreateControls', {
     },
   },
   'en-US': {
-    modelDevice: 'Work', folder: 'Folder', skills: 'Skills',
-    close: 'Close', back: 'Back', device: 'Run on', agent: 'Agent', model: 'Model', effort: 'Reasoning effort', permission: 'Permissions',
+    modelDevice: 'Work', chooseComputer: 'Choose a computer', searchFolders: 'Search folders', searchComputers: 'Search computers', noComputersMatch: 'No matching computers', workLocation: 'Work location', notSelected: 'Not selected',
+    close: 'Close', back: 'Back', device: 'Run on', agent: 'Agent', agentAndModel: 'Agent and model', model: 'Model', effort: 'Reasoning effort', permission: 'Permissions',
     switchingFast: 'Switching…',
     modelRecommended: 'Default (recommended)',
     modelDescription: {
@@ -80,13 +74,7 @@ registerLocaleNamespace('mobileCreateControls', {
       gpt56terra: 'For everyday coding',
       gpt56luna: 'For simple tasks',
     },
-    searchSkills: 'Search skills', emptySkills: 'No skills available', noMatches: 'No matching skills', loadingSkills: 'Reading skills',
-    searchModels: 'Search models', clearModelSearch: 'Clear model search', noMatchingModels: 'No matching models',
     failedSkills: 'Could not read skills from this device', retry: 'Retry',
-    skillsHostUpdateRequired: 'Gugu on {{device}} does not support reading skills yet. Update it, then retry.',
-    skillsHostMethodUnavailable: '{{device}} did not provide the skill-reading method. Check the Gugu version on the device, then retry.',
-    removeSkill: 'Remove skill {{name}}', partialSkills: 'Some skills could not be read',
-    useSkills: 'Use the following skills: {{names}}.',
     phoneSkills: {
       configure: 'Configure skills', configureOffline: 'Connect this phone to configure skills',
       title: 'Task skills', newSkill: 'New skill', backToList: 'Back to skills', delete: 'Delete this skill',

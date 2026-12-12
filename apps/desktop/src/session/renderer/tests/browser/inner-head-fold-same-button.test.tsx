@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { ListColumnToggle } from '@/components/PanelToggleButtons';
 import { publishPanelToggle } from '@/lib/panelToggles';
@@ -131,7 +131,11 @@ it('the two-line group button covers the avatar and lower row, with independent 
   // Direction A (GUYI-AI/gugu-dev#1515): the head is the group's title on the group's card, so the open group's block wears
   // no selected fill; it stays marked as the current page.
   expect(getComputedStyle(button()).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  // The focus the create click left behind lights nothing once the pointer has left (#4875).
+  expect(hoverLayer().content).toBe('none');
   // Keyboard focus keeps the same hover surface on the selected block.
+  await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+  expect(document.activeElement).toBe(button());
   expect(hoverLayer().content).toBe('""');
   expect([hoverLayer().left, hoverLayer().right, hoverLayer().borderRadius]).toEqual(['0px', '32px', '12px']);
 });

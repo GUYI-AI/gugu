@@ -36,7 +36,7 @@ describe('setSessionParent asks other machines only when this one cannot answer'
     fixture.sqlite.prepare(`INSERT INTO projects (id, name, path) VALUES ('p1', 'P', '/repo')`).run();
     sessions.mockReset();
     sessions.mockResolvedValue({ sessions: [], unreached: [{ deviceId: 'dev-c', label: 'Silent Mac', detail: 'no answer' }] });
-    setOtherMachines({ devices: async () => [], isThisDevice: async () => false, appSpawn: vi.fn(), sessionHome: vi.fn(), sessions, archive: vi.fn(),
+    setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(), sessions, archive: vi.fn(),
       appMessage: vi.fn(), appCall: vi.fn() });
   });
   afterEach(() => {
@@ -62,6 +62,17 @@ describe('setSessionParent asks other machines only when this one cannot answer'
     expect(await setSessionParent('child', 'b-top')).toEqual({ parent_session_id: 'b-top', not_reached: [] });
     expect(await setSessionParent('child', 'local-under-remote')).toEqual({ parent_session_id: 'local-under-remote', not_reached: [] });
     expect(sessions).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a cycle after another machine reparents a session inside the five-second list cache window', async () => {
+    insert('child');
+    // The cached list still shows b-parent at the top; the other machine just moved it under child.
+    sessions.mockImplementation(async (_since, options) => ({
+      sessions: [remote('b-parent', options?.fresh ? 'child' : null)], unreached: [],
+    }));
+    await expect(setSessionParent('child', 'b-parent')).rejects.toThrow('session:b-parent is under session:child');
+    expect(sessions).toHaveBeenCalledExactlyOnceWith(null, { fresh: true });
+    expect(fixture.sqlite.prepare("SELECT json_extract(config, '$.parentRemote') AS parent FROM sessions WHERE id = 'child'").get()).toEqual({ parent: null });
   });
 
   it('a parent found nowhere still names the machines that were not reached', async () => {

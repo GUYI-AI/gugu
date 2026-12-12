@@ -41,7 +41,7 @@ export const NewSessionPage = observer(function NewSessionPage({
         title={translate('session.newTask')}
         hint={translate('session.newTaskHint')}
         lastUsedLabel={translate('session.lastUsed')}
-        initial={asked ? { deviceId: asked, folder: null } : undefined}
+        initialDeviceId={asked ?? undefined}
         composer={agentSelection ? { preferredProvider: agentSelection.agentId } : undefined}
         onCreated={onSessionCreated}
       />

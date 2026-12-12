@@ -1,3 +1,4 @@
+import { codexReplyText } from '@gugu/core/shared/reasoningText.mjs';
 import type { Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -74,7 +75,8 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     // 12: outputs are held until Codex completes them as items (`@@@codex-output-items`).
     // 13: messages carry Codex's own item ids (`@@@codex-user-item`).
     // 14: a native image generation keeps its original slot and explicit terminal status.
-    resumeVersion: 14,
+    // 15: replay pre-projection archives rather than reusing stored raw reply text.
+    resumeVersion: 15,
     resolve: () => options?.readMode === 'snapshot' || nativeChild ? resolveRolloutFile(locator, options?.readMode === 'snapshot') : resolveLiveRollout(locator),
     watch: (failed) => new CodexRecordEvents({ ...locator, roots: threadRoots(locator) }, failed),
     continuesElsewhere: true,
@@ -82,16 +84,12 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     ...(nativeChild ? {} : { awaitsRecord: true as const }),
     prefixes: (path) => rolloutPrefixes(locator, path),
     initial: () => initialOrdinals(),
-    // `calls`, `children`, `turns`, `completed` and `held` are replaced, never changed in place: a snapshot need not copy them.
-    snapshot: (ordinals) => ({ ...ordinals }),
-    childIds: (ordinals) => Object.keys(ordinals.children),
     node: codexRecordNode,
     decode: (record, ordinals) => decodeCodexLine(record, ordinals, locator, nativeChild, lineage),
   });
   return withSubagentSources(
     root,
-    // A child's pictures are in its own file: a place kept for them would point into the root record.
-    (id) => createCodexJsonlSource({ ...locator, recordPath: undefined, providerSessionId: id }, options && { ...options, fill: undefined }, true, lineage),
+    (id) => createCodexJsonlSource({ ...locator, recordPath: undefined, providerSessionId: id }, options, true, lineage),
     () => createCodexJsonlSource(locator, options, nativeChild, ancestors),
     options,
   );
@@ -283,7 +281,7 @@ function finalAnswer(record: Record<string, unknown>, children: Record<string, C
   if (!child || !Array.isArray(payload.content)) return null;
   const text = payload.content.map((part: unknown) => asRecord(part)?.text).filter((part): part is string => typeof part === 'string').join('');
   const reply = /^Message Type: FINAL_ANSWER\n[\s\S]*?\nPayload:\n([\s\S]*)$/.exec(text)?.[1];
-  return reply === undefined ? null : { child, text: reply };
+  return reply === undefined ? null : { child, text: codexReplyText(reply) };
 }
 
 function decode(record: CodexRecord, key: string, locator: SessionRecordLocator): RecordEntry | null {
@@ -487,20 +485,26 @@ function toEvent(item: CodexRecordItem, messageId: string, locator: SessionRecor
       const text = typeof item.output === 'string' ? item.output : null;
       // An MCP tool's result is recorded as input items (`input_text`, `input_image`): its text and pictures go as ACP
       // content blocks, as the live ACP stream has them (148 10-14) — the card reads them there.
-      const blocks = Array.isArray(item.output) ? item.output.flatMap(codexResultBlock) : [];
+      // Codex heads that result with an item of its own, "Wall time: … seconds\nOutput:": its framing for the model, not the
+      // tool's answer. It is left out here, once, so the answer reads as the tool gave it (a file_put's link, #4854).
+      const output = Array.isArray(item.output) ? item.output.filter((entry, index) => index > 0 || !codexFrame.test(String(asRecord(entry)?.text ?? ''))) : item.output;
+      const blocks = Array.isArray(output) ? output.flatMap(codexResultBlock) : [];
       // The output is held once: a result whose every item became a block is not kept again as rawOutput (6 MB of
       // pictures stored twice, review 10f3ea946c); one with an item no block carries stays disclosed whole, as the
       // claude source does (#6020).
-      const carried = Array.isArray(item.output) && blocks.length > 0 && blocks.length === item.output.length;
+      const carried = Array.isArray(output) && blocks.length > 0 && blocks.length === output.length;
       const texts = blocks.filter((block) => block.type === 'text').map((block) => block.text);
       return toolCallResult(item.callId, item.failed ? 'failed' : 'completed', {
         ...(text !== null ? { text } : texts.length ? { text: texts.join('\n') } : {}),
         images: blocks.filter((block) => block.type === 'image'),
-        ...(item.output !== undefined && text === null && !carried ? { rawOutput: item.output } : {}),
+        ...(output !== undefined && text === null && !carried ? { rawOutput: output } : {}),
       });
     }
   }
 }
+
+/** Codex's own first item of an MCP tool's recorded result (see `tool_result`). */
+const codexFrame = /^Wall time: [\d.]+ seconds\nOutput:$/;
 
 /** One recorded input item of a tool's result as an ACP content block: its text, or its picture (a `data:` URL). */
 function codexResultBlock(item: unknown): Array<{ type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string }> {

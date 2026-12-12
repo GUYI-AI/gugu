@@ -65,8 +65,11 @@ export interface SettingsRowProps extends Omit<HTMLAttributes<HTMLDivElement>, '
   description?: ReactNode
   /** 行尾:开关、下拉、按钮、只读值、›。 */
   control?: ReactNode
-  /** 控件比说明还宽(两个按钮、一句话的按钮):窄屏时换到说明下面,而不是把说明挤成省略号。 */
-  stack?: boolean
+  /**
+   * 控件比说明还宽(两个按钮、一句话的按钮):窄屏时换到说明下面,而不是把说明挤成省略号。
+   * 'wrap':控件的宽度随语言变(一个带文字的按钮)—— 窄屏时只有说明留不下约 10rem 才换到下面,放得下就照旧并排。
+   */
+  stack?: boolean | 'wrap'
   /** A labelled editor places its existing control below the label. */
   layout?: 'row' | 'field'
 }
@@ -89,6 +92,14 @@ export function SettingsRow({ leading, title, description, control, stack, layou
         }
       }
     : onKeyDown
+  const body = (
+    <div className="gg-settings-row-body">
+      {title !== undefined ? <div className="gg-settings-row-title">{title}</div> : null}
+      {description !== undefined ? <div className="gg-settings-row-description">{description}</div> : null}
+      {children}
+    </div>
+  )
+  const controlSlot = control !== undefined ? <div className="gg-settings-row-control">{control}</div> : null
   return (
     <div
       role={interactive ? 'button' : undefined}
@@ -97,17 +108,12 @@ export function SettingsRow({ leading, title, description, control, stack, layou
       onClick={onClick}
       onKeyDown={handleKeyDown}
       data-leading={leading !== undefined || undefined}
-      data-stack={stack || undefined}
+      data-stack={stack === 'wrap' ? 'wrap' : stack || undefined}
       data-settings-layout={layout}
       className={cn('gg-settings-row', interactive && 'gg-row', className)}
     >
       {leading !== undefined ? <div className="gg-settings-row-leading">{leading}</div> : null}
-      <div className="gg-settings-row-body">
-        {title !== undefined ? <div className="gg-settings-row-title">{title}</div> : null}
-        {description !== undefined ? <div className="gg-settings-row-description">{description}</div> : null}
-        {children}
-      </div>
-      {control !== undefined ? <div className="gg-settings-row-control">{control}</div> : null}
+      {stack === 'wrap' ? <div className="gg-settings-row-main">{body}{controlSlot}</div> : <>{body}{controlSlot}</>}
     </div>
   )
 }

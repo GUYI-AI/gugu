@@ -1,6 +1,5 @@
 import { nativeDesktopAccountClosureV2, resumeDesktopAgentsAfterAccountClosure } from './desktopAccountClosureV2'
 import { nativeDesktopAccountClosure } from './desktopAccountClosure'
-import { stageFileHandle } from '@gugu/core/shared/fileResolver'
 import type { RpcRouter } from '@main/rpc'
 import { createRPCClient } from '@shared/lib/ipc/rpc'
 import type { Device } from '@gugu/core/shared/types/chat'
@@ -170,10 +169,10 @@ export const electronPlatform: AppPlatform = {
     if (!api?.collectFeedback) throw unavailable('Feedback attachments')
     return (await api.collectFeedback(context)) as FeedbackAttachments
   },
-  async readDeviceFreeCreditsStatus() {
+  async readDeviceFreeCreditsStatus(expectedUserId) {
     const api = electronApi()
     if (!api?.invoke) throw unavailable('Device free credits status')
-    const status = await api.invoke('device:free-credits-status')
+    const status = await api.invoke('device:free-credits-status', expectedUserId)
     if (status === null || status === 'granted' || status === 'already_claimed' || status === 'device_full' || status === 'not_confirmed') return status
     throw new Error('Unexpected device free credits status')
   },
@@ -189,12 +188,9 @@ export const electronPlatform: AppPlatform = {
     const { bytes, contentType } = await api.invoke('web-image:fetch', url) as { bytes: Uint8Array; contentType: string }
     return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: contentType })
   },
-  async openRemoteFile(file, filename) {
-    const api = electronApi()
-    if (!api?.invoke) throw unavailable('External file open')
-    const id = await stageFileHandle(file, filename, command => api.invoke('files:stage', command))
-    await api.invoke('files:stage-open', { id })
-  },
+  // Main opens a chat file from this machine's copy (`openAttachmentInSystemApp` → `files:read` op `open-with`): the window
+  // never hands its bytes back.
+  async openRemoteFile() { throw unavailable('External file open from the window') },
   async writeClipboardText(value) {
     const api = electronApi()
     if (api?.writeClipboardText) {

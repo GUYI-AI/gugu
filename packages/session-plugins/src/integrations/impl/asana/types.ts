@@ -1,4 +1,3 @@
-import type { TasksApi, UsersApi } from 'asana';
 import z from 'zod';
 import { credentialString } from '../../helpers/credentials';
 
@@ -7,11 +6,6 @@ export const asanaCredentialsSchema = z.object({
 });
 
 export type AsanaCredentials = z.infer<typeof asanaCredentialsSchema>;
-
-export type AsanaClient = {
-  users: UsersApi;
-  sessions: TasksApi;
-};
 
 export type AsanaWorkspace = {
   gid: string;
@@ -59,17 +53,7 @@ export type AsanaUser = {
   workspaces?: AsanaWorkspace[];
 };
 
-export type AsanaSearchTasksOpts = NonNullable<
-  Parameters<TasksApi['searchTasksForWorkspace']>[1]
-> & {
-  limit: number;
-};
-
 export type AsanaVerifiedConnection = {
-  account?: {
-    id: string;
-    login: string;
-  };
   displayName?: string;
   displayDetail?: string;
   credentials: AsanaCredentials;

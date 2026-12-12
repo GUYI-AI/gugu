@@ -15,7 +15,7 @@ export function passwordRequestPresentation(ownerId: string, agentId: string, se
   const bound = boundSessionName(sessionId)
   if (bound && (bound.ownerUserId !== ownerId || bound.agentUserId !== agentId)) throw new Error('password_presentation_unavailable')
   return {
-    agentName: readable(bound?.name, '此 Agent'),
+    agentName: readable(bound?.name, '此智能体'),
     sessionTitle: readable(knownSessionName(row), '当前会话'),
   }
 }
@@ -37,7 +37,7 @@ export function passwordGrantCandidates(ownerId: string): PasswordGrantCandidate
     const bound = boundSessionName(row.id)
     if (!bound || bound.pending || bound.ownerUserId !== ownerId) continue
     const subject = `agent:${bound.agentUserId}`
-    if (!out.has(subject)) out.set(subject, { subject, name: readable(bound.name, '未命名 Agent') })
+    if (!out.has(subject)) out.set(subject, { subject, name: readable(bound.name, '未命名智能体') })
   }
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh'))
 }

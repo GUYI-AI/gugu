@@ -4,15 +4,14 @@ import { useEffect, useState } from 'react';
 import { workspaceReachLabel } from '@renderer/features/sessions/workspace-backend/workspace-surface';
 import type { PeekTarget } from '@shared/extensions/app-runtime-protocol';
 import { OpenWithSystemButton } from '@renderer/features/sessions/file-view/open-with-system-button';
-import { rpc } from '@renderer/lib/ipc';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
 import { WorkspaceFileView } from '@renderer/features/sessions/file-view/workspace-file-view';
+import { isAbsolutePath } from '@renderer/features/sessions/stores/workspace-path';
 import { AppTabPane } from './app-tab-pane';
 import { pickSessionOpener, type SessionOpener } from './open-with';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { messageForUser } from '@/lib/userFacingError';
-import { log } from '@renderer/utils/logger';
-import { peekStore } from './peek-store';
+import { holdFolderWorkspace, peekStore } from './peek-store';
 
 type FolderPeek = Extract<PeekTarget, { kind: 'folder' }>;
 
@@ -73,7 +72,8 @@ function Reachable({ target, tabId, chatId }: { target: FolderPeek; tabId: strin
       {...(chatId ? { chatId } : {})}
       path={target.path}
       absolutePath={target.absolutePath}
-      inWorkspace
+      // A file above the working copy (`@@@above-the-copy`) is named by its path there: only read.
+      inWorkspace={!isAbsolutePath(target.path)}
       takeBegunRead={() => peekStore.takeBegunRead(target)}
       onClose={() => undefined}
     />
@@ -91,30 +91,15 @@ function useHeldWorkspace(target: FolderPeek): 'ready' | string | null {
   useEffect(() => {
     if (!project) return undefined;
     let disposed = false;
-    let acquired = false;
-    // Let go of it when the file is no longer shown. Nothing on screen is left to say a failure on: it goes to the log.
-    const release = () =>
-      void rpc.projects.releaseProjectWorkspace(project, workspaceId).then(
-        (result) => !result.success && log.warn('[peek] the folder was not let go', { project, workspaceId, error: result.error }),
-        (error: unknown) => log.warn('[peek] the folder was not let go', { project, workspaceId, error: String(error) }),
-      );
-    void (async () => {
-      const opened = await rpc.projects.openProject(project);
-      const result = opened.success ? await rpc.projects.acquireProjectWorkspace(project, workspaceId) : opened;
-      if (!result.success) {
-        if (!disposed) setHeld('message' in result.error ? result.error.message : result.error.type);
-        return;
-      }
-      acquired = true;
-      if (disposed) release();
-      else setHeld('ready');
-    })().catch((error: unknown) => {
+    let letGo: (() => void) | null = null;
+    holdFolderWorkspace(target).then(
+      (release) => { if (disposed) release(); else { letGo = release; setHeld('ready'); } },
       // The file's own place says why it is not shown (that machine did not answer, …), as a failed read says it.
-      if (!disposed) setHeld(messageForUser(error));
-    });
+      (error: unknown) => { if (!disposed) setHeld(messageForUser(error)); },
+    );
     return () => {
       disposed = true;
-      if (acquired) release();
+      letGo?.();
     };
   }, [project, workspaceId]);
   return held;

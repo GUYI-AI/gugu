@@ -15,28 +15,25 @@ const TEST_LIVE_SETTINGS: LiveSettingsCapability = {
   model: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
   permission: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
   effort: {
     channel: 'acp-config-option',
     ack: 'ack',
-    busy: 'queue-next-turn',
     reloadRequired: false,
     recovery: 'none',
   },
 };
 
 function makeCell(agent = new FakeAcpAgent(), extra: Record<string, unknown> = {}) {
-  const boundary = createRequestActivity(new Proxy(agent, { get(target, key) { const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value; } }) as never, ({ event }) => cell.push(event), { interruptAtToolBoundary: extra.midTurnSteer === 'interrupt-at-tool-boundary' });
+  const boundary = createRequestActivity(new Proxy(agent, { get(target, key) { const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value; } }) as never, ({ event }) => cell.push(event));
   const cell = new SessionCell({
     mergeEnvelopes: stubMergeEnvelopes,
     sessionId: 'conv-1',
@@ -50,7 +47,7 @@ function makeCell(agent = new FakeAcpAgent(), extra: Record<string, unknown> = {
     ...extra,
   });
   const push = cell.push.bind(cell);
-  cell.push = (event, submitted) => { boundary.observe('session-1', event); push(event, submitted); };
+  cell.push = (event, submitted) => { boundary.observe('session-1'); push(event, submitted); };
   cell.applySessionReady();
   return { cell, agent };
 }

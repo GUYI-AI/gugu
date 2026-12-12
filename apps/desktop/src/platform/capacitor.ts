@@ -7,7 +7,6 @@ import { conversationNotificationsAvailable, showConversationNotification, subsc
 import { registerPlugin, type PermissionState } from '@capacitor/core'
 import { nativeTextSelection } from './nativeTextSelection'
 import { BackgroundMode } from '@anuradev/capacitor-background-mode'
-import { BarcodeFormat, BarcodeScanner } from '@capacitor-mlkit/barcode-scanning'
 import { App } from '@capacitor/app'
 import { guguLinkScheme } from '@gugu/core/shared/ui/guguLink'
 import { Clipboard } from '@capacitor/clipboard'
@@ -21,7 +20,7 @@ import { createUnsupportedPlatform } from './unsupported'
 import { checkForUpdates, downloadUpdate, installUpdate, updateState } from './capacitorAppUpdate'
 import { openInApps, saveToDevice, shareToApps, subscribeIncomingShares } from './capacitorShare'
 import { PlatformError } from './errors'
-import { nativeAudioPermissions } from './capacitorMicrophone'
+import { nativeMediaPermissions } from './capacitorMediaPermissions'
 import { nativeOpenedLinksReady, subscribeNativeOpenedLinks, watchNativeOpenedLinks } from './capacitorOpenedLinks'
 import { openBrowser, subscribeBrowserFinished } from './capacitorOAuthBrowser'
 import { googleIdentityLinkUrl } from '../../shared/google-authorization-url'
@@ -78,8 +77,7 @@ async function checkSystemPermission(permission: SystemPermission): Promise<Syst
     return toSystemPermissionState((await LocalNotifications.checkPermissions()).display)
   }
   if (permission === 'batteryOptimization') return checkBatteryOptimization()
-  if (permission === 'microphone') return toSystemPermissionState((await nativeAudioPermissions.checkPermissions()).microphone)
-  return toSystemPermissionState((await BarcodeScanner.checkPermissions()).camera)
+  return toSystemPermissionState((await nativeMediaPermissions.checkPermissions())[permission === 'microphone' ? 'microphone' : 'camera'])
 }
 
 /** 每项权限直达的系统设置页:通知有「咕咕的通知」专页;相机只能到「咕咕的应用详情」,再点「权限」。 */
@@ -308,7 +306,6 @@ export const capacitorPlatform: AppPlatform = {
   saveFile: saveToDevice,
   checkSystemPermission,
   async requestSystemPermission(permission) {
-    if (permission === 'microphone') return toSystemPermissionState((await nativeAudioPermissions.requestPermissions({ permissions: ['microphone'] })).microphone)
     if (permission === 'notifications') {
       const { display } = await LocalNotifications.requestPermissions()
       window.dispatchEvent(new Event('gugu:android-notification-permission'))
@@ -318,7 +315,8 @@ export const capacitorPlatform: AppPlatform = {
       // 系统自己的确认框(「允许咕咕一直在后台运行?」),用户点完才 resolve。
       return (await BackgroundMode.requestDisableBatteryOptimizations()).enabled ? 'prompt' : 'granted'
     }
-    return toSystemPermissionState((await BarcodeScanner.requestPermissions()).camera)
+    const media = permission === 'microphone' ? 'microphone' : 'camera'
+    return toSystemPermissionState((await nativeMediaPermissions.requestPermissions({ permissions: [media] }))[media])
   },
   async openSystemPermissionSettings(permission) {
     // 安卓上没有这一档(文件与文件夹访问是 macOS 的事):跳不过去,调用方退回文字指路。
@@ -334,50 +332,54 @@ export const capacitorPlatform: AppPlatform = {
   scanQrCode: async () => {
     // fail-loud (#1122): a denied/blocked camera permission is a real error, not a user
     // cancel — throw so the caller surfaces it, instead of returning null (= cancel).
-    const perm = await BarcodeScanner.requestPermissions()
-    if (perm.camera !== 'granted' && perm.camera !== 'limited') {
-      throw new PlatformError('BARCODE_SCAN_CAMERA_PERMISSION_DENIED')
-    }
-
-    let overlay: HTMLElement | undefined
-    const teardown = async () => {
-      document.body.classList.remove('barcode-scanner-active')
-      overlay?.remove()
-      // removeAllListeners (not a captured handle) so a cancel that races listener-init still cleans up.
-      await BarcodeScanner.removeAllListeners().catch(() => {})
-      await BarcodeScanner.stopScan().catch(() => {})
-    }
+    const { camera } = await nativeMediaPermissions.requestPermissions({ permissions: ['camera'] })
+    if (camera !== 'granted') throw new PlatformError('BARCODE_SCAN_CAMERA_PERMISSION_DENIED')
+    // The WebView films and decodes the QR code itself: no native scanner, no barcode models in the app.
+    // fail-loud (#1122): a camera that cannot open or a decoder that cannot load is a real error, not a cancel.
+    const failed = (err: unknown) => { throw new PlatformError('BARCODE_SCAN_FAILED', { cause: err }) }
+    const { default: jsQR } = await import('jsqr').catch(failed)
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }).catch(failed)
 
     return new Promise<string | null>((resolve, reject) => {
       let settled = false
-      const finish = (value: string | null) => {
+      let frame = 0
+      const video = document.createElement('video')
+      const canvas = document.createElement('canvas')
+      const context = canvas.getContext('2d', { willReadFrequently: true })!
+      const settle = (done: () => void) => {
         if (settled) return
         settled = true
-        void teardown().then(() => resolve(value))
+        cancelAnimationFrame(frame)
+        for (const track of stream.getTracks()) track.stop()
+        document.body.classList.remove('barcode-scanner-active')
+        overlay.remove()
+        done()
       }
-      // fail-loud (#1122): listener-init / startScan failures (missing ML Kit model, plugin or
-      // device errors) are real errors — reject so the caller toasts, instead of silently
-      // resolving null (which the caller reads as "user cancelled"). The cancel path
-      // (buildCancelOverlay → finish(null)) is unchanged.
-      const fail = (err: unknown) => {
+      const finish = (value: string | null) => settle(() => resolve(value))
+      const fail = (err: unknown) => settle(() => reject(new PlatformError('BARCODE_SCAN_FAILED', { cause: err })))
+      const overlay = buildCancelOverlay(() => finish(null))
+      // One frame at a time, scaled to 640 px on the long side: enough for a QR code across the frame.
+      const scan = () => {
         if (settled) return
-        settled = true
-        const error = err instanceof PlatformError
-          ? err
-          : new PlatformError('BARCODE_SCAN_FAILED', { cause: err })
-        void teardown().then(() => reject(error))
+        let code: ReturnType<typeof jsQR> = null
+        if (video.videoWidth) {
+          const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
+          canvas.width = Math.round(video.videoWidth * scale)
+          canvas.height = Math.round(video.videoHeight * scale)
+          context.drawImage(video, 0, 0, canvas.width, canvas.height)
+          code = jsQR(context.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height, { inversionAttempts: 'dontInvert' })
+        }
+        if (code?.data) finish(code.data)
+        else frame = requestAnimationFrame(scan)
       }
-      overlay = buildCancelOverlay(() => finish(null))
+      video.className = 'gugu-scan-video'
+      video.muted = true
+      video.playsInline = true
+      video.srcObject = stream
+      overlay.prepend(video)
       document.body.classList.add('barcode-scanner-active')
       document.body.appendChild(overlay)
-      BarcodeScanner.addListener('barcodesScanned', (event) => {
-        const value = event.barcodes?.[0]?.rawValue
-        if (value) finish(value)
-      }).then(() => {
-        // If the user cancelled before init finished, don't open the camera — teardown already ran.
-        if (settled) return
-        return BarcodeScanner.startScan({ formats: [BarcodeFormat.QrCode] })
-      }).catch((err: unknown) => fail(err))
+      video.play().then(scan, fail)
     })
   },
 }

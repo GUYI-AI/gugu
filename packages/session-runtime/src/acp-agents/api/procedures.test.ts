@@ -40,7 +40,7 @@ describe('ACP detached prompt RPC', () => {
 
   it.each([false, true])('waits for the missing session teardown verdict (closing: %s)', async (closing) => {
     const { runtime, dispatch, procedures } = promptFixture();
-    const stop = vi.spyOn(runtime, 'stopSession').mockResolvedValue(fail<'stop_pending'>('stop_pending', { message: 'still stopping' }));
+    const stop = vi.spyOn(runtime, 'stopSession').mockResolvedValue(fail<'stop_failed'>('stop_failed', { message: 'still stopping' }));
     vi.spyOn(runtime, 'adapterProvenance').mockReturnValue(closing ? { connectionKey: 'transport', pid: 1, closing: true } : null);
     dispatch.mockReturnValue(ok({
       admission: Promise.resolve(fail<'conversation_not_found'>('conversation_not_found')),

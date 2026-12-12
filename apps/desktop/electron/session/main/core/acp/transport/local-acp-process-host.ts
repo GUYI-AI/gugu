@@ -30,7 +30,9 @@ export async function resolveLocalAcpSpawnContext(
   const plugin = getPlugin(providerId);
   // 聊天(ACP)腿与模型清单探针都是 acp 那条腿的程序。
   const runContext = await resolveLocalAgentRunContext(providerId, { role: 'acp', connectionId });
-  if (runContext.cli.kind === 'unresolved') throw new Error(runContext.cli.message);
+  if (runContext.cli.kind === 'unresolved') {
+    throw Object.assign(new Error(runContext.cli.message), runContext.cli.code === 'harness-not-installed' ? { code: runContext.cli.code } : {});
+  }
 
   const compatible = await resolveSessionRuntimeCompatible({
     providerId,

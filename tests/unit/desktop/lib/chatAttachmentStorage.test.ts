@@ -11,7 +11,8 @@ const io = vi.hoisted(() => ({
   hold: vi.fn(),
 }))
 
-vi.mock('@gugu/core/cloud/attachmentsApi', () => ({
+vi.mock('@gugu/core/cloud/attachmentsApi', async (actual) => ({
+  AttachmentsError: (await actual<typeof import('@gugu/core/cloud/attachmentsApi')>()).AttachmentsError,
   drawImagePreviews: vi.fn(),
   prepareDeclaredAttachment: io.declare,
   commitDeclaredAttachment: io.commit,
@@ -68,6 +69,23 @@ describe('a composer attachment goes where the sending device keeps what it send
     expect(io.commit).not.toHaveBeenCalled()
   })
 
+  it.each([false, true])('sends a marked sticker by the existing device setting (kept=%s)', async (kept) => {
+    io.keeps.value = kept
+    const sticker = new File(['abc'], 'sticker.png', { type: 'image/png' })
+    const marked = { ...commit, file_name: sticker.name, content_type: sticker.type, is_sticker: true }
+    const sendScope = { ...scope, is_sticker: true }
+    const prepared = await prepareChatAttachment(endpoint, sticker, sendScope)
+    expect(prepared).toEqual(kept ? { local: sticker } : declared)
+    await commitPreparedChatAttachment(endpoint, prepared, marked)
+    if (kept) {
+      expect(io.invoke).toHaveBeenLastCalledWith('files:publish', expect.objectContaining({ chatId: 'chat', message: marked }))
+      expect(io.invoke).not.toHaveBeenCalledWith('attachments:declare', expect.anything())
+      expect(io.commit).not.toHaveBeenCalled()
+    } else {
+      expect(io.commit).toHaveBeenCalledExactlyOnceWith(endpoint, { ...marked, ...declared }, { parts: true })
+    }
+  })
+
   it('a device switched to upload between planning and sending sends it to the cloud afresh', async () => {
     io.keeps.value = true
     const prepared = await prepareChatAttachment(endpoint, file, scope)
@@ -75,6 +93,15 @@ describe('a composer attachment goes where the sending device keeps what it send
     await commitPreparedChatAttachment(endpoint, prepared, commit)
     expect(io.invoke).toHaveBeenCalledWith('attachments:prepare', expect.objectContaining({ chatId: 'chat', messageId: 'message' }))
     expect(io.commit).toHaveBeenCalledExactlyOnceWith(endpoint, { ...commit, ...declared }, { parts: true })
+  })
+
+  it('a refusal of the declare keeps its status and code across the IPC boundary', async () => {
+    io.keeps.value = false
+    const invoke = io.invoke.getMockImplementation()!
+    io.invoke.mockImplementation(async (channel: string, args: never) => channel === 'attachments:declare'
+      ? { refused: { route: 'upload', status: 413, code: 'too_large', message: 'File exceeds configured upload size of 268435456 bytes' } }
+      : invoke(channel, args))
+    await expect(prepareChatAttachment(endpoint, file, { ...scope, batch: true })).rejects.toMatchObject({ route: 'upload', status: 413, code: 'too_large' })
   })
 
   it('a whisper carries its bytes without asking the setting', async () => {

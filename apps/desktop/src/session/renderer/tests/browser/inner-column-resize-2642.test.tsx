@@ -30,13 +30,10 @@ import { readInterface, writeInterface } from '@/lib/viewStateTable';
  */
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
-vi.mock('@renderer/features/sample-project/use-sample-project', () => ({ useSampleProject: () => ({ shown: false, settled: true, owner: null }) }));
 // The column's own contents have their own tests (inner-sidebar.test.tsx): here it is a face filling its slot.
 vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
   const { createElement } = await import('react');
-  const { observable } = await import('mobx');
   return {
-    innerSidebarShownFor: observable.box<string | null>(null),
     HomeColumnBody: () => createElement('div', { 'data-region': 'inner-sidebar', className: 'relative isolate flex h-full w-full flex-col bg-background-tertiary' }, '群里的智能体与话题'),
   };
 });
@@ -131,9 +128,12 @@ it('the column\'s right edge has a handle like the list\'s: a 4px separator on t
   await nextPaint();
   expect(centreX(handle), 'it rides on the column\'s right edge').toBeCloseTo(ui.slot()!.getBoundingClientRect().right);
   expect(getComputedStyle(handle).cursor).toBe('col-resize');
+  const line = handle.querySelector<HTMLElement>(':scope > [data-panel-resize-indicator]')!;
   expect(getComputedStyle(handle).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(getComputedStyle(line).opacity).toBe('0');
   await userEvent.hover(handle);
-  await expect.poll(() => getComputedStyle(handle).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+  await expect.poll(() => getComputedStyle(line).opacity).toBe('1');
+  expect(getComputedStyle(handle).backgroundColor).toBe('rgba(0, 0, 0, 0)');
   // Real hit testing on both halves of the strip: the handle takes the pointer, not the column or the tab strip.
   const box = handle.getBoundingClientRect();
   for (const x of [box.left + 0.5, box.right - 0.5]) {
@@ -180,11 +180,15 @@ it('dragging past the minimum stops there (no collapse); past the cap it stops a
   expect(width(ui.content()) / 1100, 'the content keeps at least 60% of the block').toBeGreaterThanOrEqual(0.6 - 0.01);
 });
 
-it('arrow keys step it by 16 and store it', async () => {
+it('keyboard focus shows the line and arrow keys step it by 16 and store it', async () => {
   const ui = await renderBlock();
   await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX);
   const handle = ui.handle()!;
+  await userEvent.hover(ui.content());
+  await userEvent.keyboard('{Tab}');
   handle.focus();
+  const line = handle.querySelector<HTMLElement>(':scope > [data-panel-resize-indicator]')!;
+  await expect.poll(() => getComputedStyle(line).opacity).toBe('1');
   await userEvent.keyboard('{ArrowRight}');
   await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX + 16);
   expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBe(INNER_SIDEBAR_DEFAULT_WIDTH_PX + 16);

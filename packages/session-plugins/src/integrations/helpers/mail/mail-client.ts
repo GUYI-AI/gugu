@@ -143,7 +143,9 @@ export type MailSearch = {
  */
 function parseDay(value: string, label: string): Date {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : new Date(Number.NaN);
-  if (Number.isNaN(date.getTime())) throw new Error(`${label} must be a date like 2026-10-15, got "${value}".`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    throw new Error(`${label} must be a date like 2026-10-15, got "${value}".`);
+  }
   return date;
 }
 

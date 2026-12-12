@@ -19,6 +19,9 @@ import { useDevicesStore } from '@/store/devicesContext'
 import { PhoneMarketAgents, PhoneMarketLocalAgents } from './PhoneMarketAgents'
 import { PhoneMarketConnections } from './PhoneMarketConnections'
 import { PhoneMarketRemoteApps } from './PhoneMarketRemoteApps'
+import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker'
+import { machineChoiceFromDevice } from '@renderer/features/remote-hosts/machine-choice'
+import { usePanelScroll } from '@/hooks/usePanelScroll'
 import './phone-market.css'
 
 const AREAS = ['agents', 'apps', 'connectors'] as const
@@ -91,6 +94,7 @@ function InstalledMarket({ initialArea, devices, thisPhone, onClose }: {
   const selected = devices.find(device => device.device_id === deviceId)
   const scope = selected?.device_id ?? (area === 'connectors' && deviceId !== 'this-phone' ? 'account' : 'this-phone')
   const selectedId = scope === 'account' ? null : selected?.device_id ?? thisPhone?.device_id ?? null
+  const attachScroll = usePanelScroll(JSON.stringify([scope, area, detail?.key]))
   const back = detail ? detail.back : onClose
   return <Sheet fullScreenMobile onClose={back} ariaLabel={t('phoneMarket.installed')} testId="phone-market-installed">
     <Pane paneRole="detail" mobile className="gg-settings-detail">
@@ -98,15 +102,13 @@ function InstalledMarket({ initialArea, devices, thisPhone, onClose }: {
         leading={<IconButton shape="pill" className="bg-foreground/[0.06]" size="lg" aria-label={t('settings.back')} onClick={back}>
           <ChevronLeft />
         </IconButton>} />
-      <div className="gg-settings-body phone-market">
-        {!detail && (devices.length > 0 || area === 'connectors' && thisPhone) && <label className="phone-market-device">
+      <div ref={attachScroll} className="gg-settings-body phone-market">
+        {!detail && (devices.length > 0 || area === 'connectors' && thisPhone) && <div className="phone-market-device">
           {t('phoneMarket.device')}
-          <select value={scope} onChange={event => setDeviceId(event.currentTarget.value)}>
-            {area === 'connectors' && <option value="account">{t('phoneMarket.accountConnections')}</option>}
-            <option value="this-phone">{t('phoneMarket.thisPhone')}</option>
-            {devices.map(device => <option key={device.device_id} value={device.device_id}>{device.label || device.hostname}</option>)}
-          </select>
-        </label>}
+          <MachinePicker selectedId={scope} onSelect={setDeviceId} offlineSelectable twoLineRows
+            machines={[{ id: 'this-phone', label: t('phoneMarket.thisPhone'), isLocal: true, isOnline: true, kind: 'phone' }, ...devices.map(machineChoiceFromDevice)]}
+            account={area === 'connectors' ? { id: 'account', label: t('phoneMarket.accountConnections') } : undefined} />
+        </div>}
         <SettingsDetailNavigation.Provider value={setDetail}>
           <MarketAreas area={area} onAreaChange={setArea} showTabs={!detail}>
             {area === 'agents' && (selected

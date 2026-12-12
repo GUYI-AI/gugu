@@ -139,9 +139,7 @@ export const InstallSection = observer(function InstallSection({
   );
 
   /** 状态判据与图标网格**同一个函数** —— ❌ 两处各算一遍就是 #6101 那格 bug 的形状。 */
-  const companions = vm.data?.programs?.slice(1) ?? [];
-  const companionUpdate = companions.some((program) => program.managedUpdateAvailable);
-  const hasUpdate = !!describedInstall?.updateAvailable || companionUpdate;
+  const hasUpdate = !!describedInstall?.updateAvailable;
   const state = resolveHarnessState({
     reading: vm.data?.reading ?? agentPayload?.reading ?? 'not-detected',
     status: vm.status,
@@ -213,7 +211,7 @@ export const InstallSection = observer(function InstallSection({
         ? 'managed'
         : 'local';
 
-  /** 点一行 = 切到那一份。下载源是另一件事,切换时原样带着(#4271)。 */
+  /** 可用的副本直接切换；未下载的托管副本走既有安装与选源流程。切换时保留下载源(#4271)。 */
   const onSelect = (kind: SourceKind) => {
     const reg = selectedSource.registry ? { registry: selectedSource.registry } : {};
     let ref: SelectedSource | null = null;
@@ -223,7 +221,11 @@ export const InstallSection = observer(function InstallSection({
       ref = localCopy.isActive
         ? { kind: 'auto', ...reg }
         : { kind: 'pinned', realpath: localCopy.realpath, ...reg };
-    } else if (kind === 'managed' && managedCopy) {
+    } else if (kind === 'managed') {
+      if (managedCopy?.status !== 'available') {
+        onInstall();
+        return;
+      }
       ref = { kind: 'method', method: managedCopy.provenance.kind as InstallMethod, ...reg };
     } else if (kind === 'custom' && customCopy?.pathEntry) {
       const value = customCopy.pathEntry;
@@ -243,7 +245,6 @@ export const InstallSection = observer(function InstallSection({
     managedCopy,
     managedInstall,
     registry: selectedSource.registry,
-    companionUpdate,
   });
   const install = managedInstall ? onInstall : undefined;
   const upgrade = inUse === 'managed' && update
@@ -254,7 +255,7 @@ export const InstallSection = observer(function InstallSection({
   const uninstall = canUninstallManagedSource(agentPayload, managedCopy, state) ? vm.uninstall : undefined;
   const program = <>
     <AgentSourceList vm={vm} agent={agentPayload} active={describedInstall} inUse={inUse}
-      local={localCopy} managed={managedCopy} busy={busy} hasUpdate={hasUpdate || !!upgrade} missingCompanion={companions.some((program) => !program.managed)}
+      local={localCopy} managed={managedCopy} busy={busy} hasUpdate={hasUpdate || !!upgrade}
       install={install} upgrade={upgrade} onSelect={onSelect} />
     <RefreshFailed error={vm.statusFailure} onRetry={vm.refresh} />
   </>;

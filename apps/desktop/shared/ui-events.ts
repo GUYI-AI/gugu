@@ -33,6 +33,8 @@ export const UI_EVENTS = {
   closeSettings: '__close_settings',
   // 手机的全局设置与资料页打开同一份连接应用流程。
   openContact: '__open_contact',
+  // 会话「详情」的「智能体设置」(detail = { agentUserId }):设置弹窗要通讯录,壳用联系人页那一个 AgentSettingsModal 打开(AgentSettingsHost)。
+  openAgentSettings: '__open_agent_settings',
   sessionpageShareAgentUnavailable: '__sessionpage_share_agent_unavailable',
   // #6646 会话页要人当场决定一件事(装扩展的同意框就画在它里面):不在任务 tab 上就切过去。
   sessionpageReveal: '__sessionpage_reveal',

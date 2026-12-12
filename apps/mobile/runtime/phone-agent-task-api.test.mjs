@@ -150,16 +150,41 @@ test('a lost admission ACK retains custody after permission revocation and a dup
   await assert.rejects(api('sessionTimeline.sessionSend', [{ ...input, clientRequestId: randomUUID() }], randomUUID()), { admission: 'rejected' })
 })
 
-test('unsupported steering is rejected before admission instead of becoming an ordinary queued task', async () => {
-  const store = { state: { jobs: {} } }, agent = { sessionId: randomUUID(), agentUserId: randomUUID() }
+test('an insert is admitted and stops the running turn, so it goes next: the phone agent takes nothing mid-reply', async () => {
+  const agent = { sessionId: randomUUID(), agentUserId: randomUUID() }
+  const store = { state: { jobs: { running: { id: 'running', agentUserId: agent.agentUserId, status: 'running', createdAt: new Date(0).toISOString() } } }, save: async () => {} }
   let admissions = 0
-  const api = createPhoneTaskApi({ ownerId: randomUUID(), store, findSession: () => agent, verifyAgent: async () => {}, admit: async () => { admissions++ } })
-  await assert.rejects(api('sessionTimeline.sessionSend', [{ conversationId: agent.sessionId, text: 'steer now', steerIfBusy: true, clientRequestId: randomUUID() }], randomUUID()), error => error.code === 'unsupported')
-  assert.equal(admissions, 0)
-  assert.deepEqual(store.state.jobs, {})
+  const interrupted = []
+  const api = createPhoneTaskApi({ ownerId: randomUUID(), store, findSession: () => agent, verifyAgent: async () => {},
+    admit: async input => { admissions++; store.state.jobs[input.id] = { ...input, status: 'queued', createdAt: new Date(1).toISOString() } },
+    interrupt: async target => { interrupted.push(target) }, publish: () => {} })
+  const input = { conversationId: agent.sessionId, text: 'steer now', steerIfBusy: true, clientRequestId: randomUUID() }
+  const result = await api('sessionTimeline.sessionSend', [input], randomUUID())
+  assert.equal(result.value.accepted, true)
+  assert.equal(admissions, 1)
+  assert.deepEqual(interrupted, [agent])
+  assert.equal(store.state.jobs[result.value.messageId].status, 'queued')
+  // A retry of the same input confirms custody and stops nothing more.
+  assert.deepEqual(await api('sessionTimeline.sessionSend', [input], randomUUID()), result)
+  assert.deepEqual(interrupted, [agent])
 })
 
-test('changes a model only after the session queue is clear and returns the persisted selection', async () => {
+for (const text of ['/compact', '/clear', ' /compact keep the plan']) {
+  test(`refuses ${text.trim()} before custody and leaves the running turn alone`, async () => {
+    const agent = { sessionId: randomUUID(), agentUserId: randomUUID() }
+    const store = { state: { jobs: { running: { id: 'running', agentUserId: agent.agentUserId, status: 'running', createdAt: new Date(0).toISOString() } } }, save: async () => {} }
+    const calls = []
+    const api = createPhoneTaskApi({ ownerId: randomUUID(), store, findSession: () => agent, verifyAgent: async () => {},
+      admit: async input => { calls.push('admit'); store.state.jobs[input.id] = { ...input, status: 'queued', createdAt: new Date(1).toISOString() } },
+      interrupt: async () => { calls.push('interrupt') }, publish: () => {} })
+    await assert.rejects(api('sessionTimeline.sessionSend', [{ conversationId: agent.sessionId, text, steerIfBusy: true, clientRequestId: randomUUID() }], randomUUID()),
+      { admission: 'rejected', code: 'unsupported' })
+    assert.deepEqual(calls, [])
+    assert.deepEqual(Object.keys(store.state.jobs), ['running'])
+  })
+}
+
+test('changes the model while a job is queued and returns the persisted selection', async () => {
   const agent = { sessionId: randomUUID(), agentUserId: randomUUID(), modelId: 'old', status: 'idle' }
   const calls = []
   const store = {
@@ -178,13 +203,9 @@ test('changes a model only after the session queue is clear and returns the pers
     publish: () => { calls.push(['publish', agent.modelId]) },
   })
   const setModel = model => api('sessionTimeline.sessionSetOption', [{ conversationId: agent.sessionId, dimension: 'model', value: model }])
-  await assert.rejects(setModel('next'), { code: 'session_busy' })
-  assert.equal(agent.modelId, 'old')
-  assert.deepEqual(calls, [])
-
-  delete store.state.jobs.queued
   const result = await setModel('next')
-  assert.equal(result.value.model.selected, 'platform:next')
-  assert.deepEqual(result.value.model.available, [{ id: 'platform:next', name: 'Next model' }])
+  // Catalog ids as they are, the same id the setter takes: the composer switches them in place.
+  assert.equal(result.value.model.selected, 'next')
+  assert.deepEqual(result.value.model.available, [{ id: 'next', name: 'Next model' }])
   assert.deepEqual(calls, [['resolve', 'platform:next'], ['save', 'next'], ['publish', 'next']])
 })

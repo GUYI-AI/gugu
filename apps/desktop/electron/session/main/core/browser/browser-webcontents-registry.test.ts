@@ -1,4 +1,4 @@
-import type { WebContents } from 'electron';
+import type { BrowserWindowConstructorOptions, WebContents } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { events } from '@main/lib/events';
 import { browserAppShortcutChannel, tabNavigationShortcutChannel } from '@shared/events/appEvents';
@@ -305,25 +305,18 @@ describe('BrowserWebContentsRegistry', () => {
       },
     });
 
-    const tab = handler({
-      url: 'https://example.com/docs',
-      disposition: 'foreground-tab',
-    } as Parameters<typeof handler>[0]);
-    expect(tab.action).toBe('deny');
-    expect(events.emit).toHaveBeenCalledWith(expect.anything(), {
-      sourceBrowserId: 'browser-1',
-      url: 'https://example.com/docs',
-    });
-
-    const windowOpen = handler({
-      url: 'https://example.com/popup',
-      disposition: 'new-window',
-    } as Parameters<typeof handler>[0]);
-    expect(windowOpen.action).toBe('deny');
-    expect(events.emit).toHaveBeenCalledWith(expect.anything(), {
-      sourceBrowserId: 'browser-1',
-      url: 'https://example.com/popup',
-    });
+    // A page the site opens (link target=_blank, window.open) is kept as itself for its new tab: opener intact.
+    const kept = vi.fn((_id: string, options: BrowserWindowConstructorOptions) => (options as { webContents: WebContents }).webContents);
+    registry.setOpenedPageKeeper(kept);
+    for (const [url, disposition] of [['https://example.com/docs', 'foreground-tab'], ['https://example.com/popup', 'new-window']] as const) {
+      const opened = handler({ url, disposition } as Parameters<typeof handler>[0]);
+      expect(opened).toMatchObject({ action: 'allow', outlivesOpener: true });
+      const child = { id: url };
+      expect(opened.action === 'allow' && opened.createWindow?.({ webContents: child } as never)).toBe(child);
+      const browserId = kept.mock.lastCall?.[0];
+      expect(browserId).toEqual(expect.any(String));
+      expect(events.emit).toHaveBeenCalledWith(browserOpenInNewTabChannel, { sourceBrowserId: 'browser-1', url, browserId });
+    }
 
     const blocked = handler({
       url: 'javascript:alert(1)',
@@ -446,6 +439,7 @@ describe('BrowserWebContentsRegistry', () => {
   it('shares configured native shortcut forwarding with an App guest without consuming its other keys', () => {
     const registry = withPlatform('darwin', () => new BrowserWebContentsRegistry());
     const contents = fakeWebContents();
+    withPlatform('darwin', () => registry.setKeyboardSettings({ vimNavigation: true, 'app.navigateBack': 'Mod+[' }));
     const ownTab = vi.fn((id: string) => id === 'app.navigateBack' || id === 'app.navigateForward');
     registry.bindAppShortcuts(contents as never, ownTab);
     const back = { preventDefault: vi.fn() };
@@ -460,6 +454,20 @@ describe('BrowserWebContentsRegistry', () => {
     contents.emitEvent('before-input-event', ordinary, { type: 'keyDown', key: 'a' });
     expect(ordinary.preventDefault).not.toHaveBeenCalled();
   });
+
+  it('only routes Mac brackets out of a guest when Vim navigation is on', () => withPlatform('darwin', () => {
+    const registry = new BrowserWebContentsRegistry();
+    const contents = fakeWebContents();
+    const command = vi.fn(() => true);
+    registry.bindAppShortcuts(contents as never, command);
+    const press = (key: string) => contents.emitEvent('before-input-event', { preventDefault: vi.fn() }, { type: 'keyDown', key, meta: true });
+    press('[');
+    expect(command).not.toHaveBeenCalled();
+    registry.setKeyboardSettings({ vimNavigation: true });
+    press('[');
+    press(']');
+    expect(command.mock.calls).toEqual([['app.focusPreviousPane'], ['app.focusNextPane']]);
+  }));
 
   it('emits app shortcuts from focused browser webContents', () => {
     for (const { platform, mod } of MOD_PLATFORMS) {
@@ -496,6 +504,7 @@ describe('BrowserWebContentsRegistry', () => {
     const url = 'https://example.com/docs';
     const keyEvent = withPlatform('linux', () => {
       const registry = new BrowserWebContentsRegistry();
+      registry.setKeyboardSettings({ 'session.browserCopyUrl': 'Mod+Shift+C' });
       const contents = fakeWebContents();
       Object.assign(contents, { getURL: () => url });
       adopt(registry, 'browser-url', contents);

@@ -2,11 +2,12 @@ import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { messageForUser, serverDenial } from '../lib/userFacingError'
 import { openTopicChat } from '../hooks/useTopicSurface'
 import type { AppForwardFilesDetail } from '../session/shared/extensions/app-runtime-protocol'
-import { AttachmentsError, commitAttachment, forwardAttachment, shareAttachment, type CommitArgs } from '@gugu/core/cloud/attachmentsApi'
+import { AttachmentsError, sendAttachments, type CommitArgs, type DeclaredCommitArgs, type ForwardArgs, type ShareArgs } from '@gugu/core/cloud/attachmentsApi'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
-import { attachmentsEndpoint, commitCloudChatAttachment, commitPreparedChatAttachment, prepareChatAttachment, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
+import { attachmentsEndpoint, commitCloudChatAttachment, commitPreparedChatAttachment, diskFileOf, publishDiskFile, publishKeptSend, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
-import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
+import { readFileLinkLines, withFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
+import { attachmentEnvelope, resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { topicService, type CreateTopicInput, type CreatedTopic } from '../lib/topics'
 // @@@send-outbox (#1762 洞③/#1941) — outbox 与 chat store 的接线层(卫星,参照 chatRealtimeMutations
 // 的 mutators-bag 抽法):乐观行构造、状态迁移落 UI、送达连带动作(水位/预览/agent 运行态点亮)、
@@ -22,11 +23,13 @@ import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
 import { attachmentAttemptEndpoint, attachmentSendTiming, type AttachmentSendTiming } from '../lib/attachmentSendTiming'
 import { beginAttachmentUpload, dropAttachmentUpload, resumeAttachmentUploads } from '../lib/attachmentUploads'
 import { chatService } from '../lib/chat'
+import { messageFileItems } from '../lib/messages/messageFileItems'
 import {
   confirmSentMessage,
   outboxMessagePosition,
   takeLegacyOutboxRecords,
   type AccountImRepository,
+  type ForwardedCopy,
   type OutboxRecord,
   type OutboxOperation,
 } from '../lib/imRepository'
@@ -38,6 +41,7 @@ import { i18n } from '@/i18n'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import { rendererLogger } from '@/lib/log'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
+import { settleSendingFileItem } from '../lib/messages/sendingFileItem'
 import { messageFailureNotice } from '../lib/messageFailureNotice'
 import { messagePreviewLines } from '../lib/messagePreviews'
 import { adoptSentFile, dropSentFile, forgetSentFiles } from '../lib/sentFileCopies'
@@ -63,10 +67,11 @@ export interface OutboxWiringIo {
 export interface OutboxWiring {
   outbox: ChatOutbox
   stageAttachment(message: MessageItem, dependsOn?: string): Promise<void>
-  commitAttachment(message: MessageItem, prepared: PreparedChatAttachment, commit: Omit<CommitArgs, 'staging_key'>, timing?: AttachmentSendTiming, dependsOn?: string): Promise<void>
+  /** `uploadAgainWith`: uploads this run's bytes again as the same row, for when the commit finds the upload gone. */
+  commitAttachment(message: MessageItem, prepared: PreparedChatAttachment, commit: Omit<CommitArgs, 'staging_key'>, timing?: AttachmentSendTiming, dependsOn?: string, uploadAgainWith?: () => void): Promise<void>
   /** The row's bytes did not go up; this run still holds them, so its failed row offers `retry`. */
   failAttachmentUpload(messageId: string, error: unknown, reason: string, retry: () => void): Promise<void>
-  forward(source: MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number], targetChatId: string, senderUserId: string, opts?: { toUserIds?: string[]; sendGroup?: { id: string; size: number } }): Promise<void>
+  forward(source: MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number], targetChatId: string, senderUserId: string, opts?: { toUserIds?: string[]; sendGroup?: { id: string; size: number; index: number } }): Promise<void>
   createTopic(input: CreateTopicInput, senderUserId: string): Promise<CreatedTopic | null>
   dispose(): void
   /** sendMessage 入队入口:建持久化记录并入队(乐观行由 chat.tsx 先行插入,二者同 id)。 */
@@ -142,9 +147,31 @@ function outboxRecordToMessage(
     delivery_status: null,
     local_send_state: record.state === 'failed' ? 'failed' : 'sending',
     local_send_error: record.lastError,
-    local_send_retryable: !record.dependencyDiscarded && record.operation?.kind !== 'upload' && record.operation?.kind !== 'nativeAttachment',
+    local_send_retryable: !record.dependencyDiscarded && !record.refusedByRule && record.operation?.kind !== 'upload' && (record.operation?.kind !== 'nativeAttachment' || !!record.operation.file),
     ...(record.operation?.kind === 'forward' && record.operation.source.kind === 'message' ? { forwarded_from_message_id: record.operation.source.id } : {}),
   }
+}
+
+/**
+ * A forwarded task card as it is sent: each file it links goes to the copy that file's forward made where the card lands
+ * (named by that send's message); a file whose forward did not go (deleted, refused) keeps its name and no link. The files'
+ * sends went ahead of the card in the chat's lane, so each has gone or failed by now.
+ */
+async function taskCardWithCopies(content: string, copies: readonly ForwardedCopy[]): Promise<string> {
+  const card = parseComposerCard(content)
+  if (card?.type !== 'task') return content
+  const landed = await messageFileItems(copies.map(copy => copy.messageId))
+  const copyOf = new Map(copies.map(copy => [copy.itemId, landed.get(copy.messageId) ?? null]))
+  const { text, lines } = readFileLinkLines(card.text)
+  return JSON.stringify({ ...card, text: withFileLinkLines(text, lines.map(line =>
+    line.itemId !== null && copyOf.has(line.itemId) ? { name: line.name, itemId: copyOf.get(line.itemId)! } : line)) })
+}
+
+/** A send's words as they go: a forwarded task card's link the copies its files' forwards made (`taskCardWithCopies`). */
+async function contentAsSent(record: OutboxRecord): Promise<string> {
+  const operation = record.operation
+  const copies = operation?.kind === 'forward' && operation.source.kind === 'message' ? operation.source.copies : undefined
+  return copies ? taskCardWithCopies(record.payload.content, copies) : record.payload.content
 }
 
 /** The same durable shape backs text, attachment commits, forwards, and topic requests. */
@@ -154,8 +181,8 @@ function outboxRecordForMessage(message: MessageItem, operation: OutboxOperation
   return {
     clientMessageId: message.id, chatId: message.chat_id, senderUserId: message.sender_user_id,
     preview: { file_item_id: message.file_item_id, file_blob_id: message.file_blob_id,
-      file_metadata: message.file_metadata, image_dimensions: message.image_dimensions,
-      send_group_id: message.send_group_id, send_group_size: message.send_group_size, annotations: message.annotations },
+      file_metadata: message.file_metadata, image_dimensions: message.image_dimensions, ...(message.is_sticker ? { is_sticker: true } : {}),
+      send_group_id: message.send_group_id, send_group_size: message.send_group_size, local_send_index: message.local_send_index, annotations: message.annotations },
     operation, dependsOn: dependsOn ?? (operation.kind === 'forward' && operation.source.kind === 'message' ? operation.source.id : message.reply_to_message_id ?? undefined),
     payload: { content: message.content ?? '', contentType: message.content_type, toUserIds: message.to_user_ids ?? null,
       replyToMessageId: message.reply_to_message_id ?? null, threadRootId: message.thread_root_id ?? null,
@@ -180,6 +207,41 @@ function authoritativeAttachment(record: OutboxRecord, message: MessageItem | nu
   return message
 }
 
+/** Which attachments route writes a record's file message (commit, forward, share), if it is one. */
+function fileSendRoute(record: OutboxRecord): 'commit' | 'forward' | 'share' | undefined {
+  const operation = record.operation
+  if (operation?.kind === 'attachment') return 'commit'
+  if (operation?.kind === 'forward' && operation.source.kind === 'file') return 'share'
+  if (operation?.kind === 'forward' && operation.source.kind === 'message' && record.payload.contentType === 'attachment') return 'forward'
+  return undefined
+}
+
+/**
+ * The route of a record that sends a file; sendTogether takes no other. Each route is written out as a literal so
+ * the Edge Function routes the client calls can be read from source (the release contract checks every one).
+ */
+function sendRouteOf(record: OutboxRecord): 'commit' | 'forward' | 'share' {
+  switch (fileSendRoute(record)) {
+    case 'commit': return 'commit'
+    case 'share': return 'share'
+    case 'forward': return 'forward'
+    default: throw new Error(`outbox record ${record.clientMessageId} sends no file`)
+  }
+}
+
+/** A record's file message as its route takes it. */
+function fileSendArgs(record: OutboxRecord): CommitArgs | DeclaredCommitArgs | ForwardArgs | ShareArgs {
+  const operation = record.operation!
+  if (operation.kind === 'attachment') return operation.commit
+  if (operation.kind !== 'forward') throw new Error(`no file send for ${operation.kind}`)
+  const send = record.preview?.send_group_id && record.preview.send_group_size ? { send_group_id: record.preview.send_group_id, send_group_size: record.preview.send_group_size } : {}
+  if (operation.source.kind === 'file') {
+    return { item_id: operation.source.id, message_id: record.clientMessageId, chat_id: record.chatId, sender_user_id: record.senderUserId, ...send }
+  }
+  return { source_message_id: operation.source.id, message_id: record.clientMessageId, chat_id: record.chatId, sender_user_id: record.senderUserId,
+    to_user_ids: record.payload.toUserIds ?? [], ...send }
+}
+
 export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   let active = true
   const failures = new Map<string, ReturnType<typeof messageFailureNotice>>()
@@ -195,15 +257,20 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     failures.get(record.clientMessageId)?.discard()
     failures.delete(record.clientMessageId)
   }
-  // Bytes never enter persistence. An interrupted native publication requires a fresh selection.
+  // Bytes never enter persistence. An interrupted native publication resumes from the file's disk path; a pasted file has
+  // none and requires a fresh selection.
   const attachmentTimings = new Map<string, AttachmentSendTiming>()
-  // A file this device keeps is published from it: its File lives only in this run (a restart reads back instead).
+  // A file this device keeps is published from it: its File lives only in this run (a restart publishes from its path).
   const nativeFiles = new Map<string, File>()
   const topicResults = new Map<string, CreatedTopic | undefined>()
   // Failed uploads whose File this run still holds: retrying sends those bytes again. A reload forgets them (select the file again).
   const uploadRetries = new Map<string, () => void>()
-  const retryable = (record: OutboxRecord) => !record.dependencyDiscarded && (uploadRetries.has(record.clientMessageId)
-    || (record.operation?.kind !== 'upload' && (record.operation?.kind !== 'nativeAttachment' || nativeFiles.has(record.clientMessageId))))
+  // Rows whose commit found the upload gone while this run holds the file: uploaded again as soon as they fail.
+  const uploadAgain = new Set<string>()
+  // Rows already uploaded again on their own since the person last sent or resent them.
+  const uploadedAgain = new Set<string>()
+  const retryable = (record: OutboxRecord) => !record.dependencyDiscarded && !record.refusedByRule && (uploadRetries.has(record.clientMessageId)
+    || (record.operation?.kind !== 'upload' && (record.operation?.kind !== 'nativeAttachment' || nativeFiles.has(record.clientMessageId) || !!record.operation.file)))
   // clientMessageId → 本次会话里发送方交来的投递前置。送达/丢弃即删;失败保留,手动重试会再跑一次。
   const beforeDeliverHooks = new Map<string, () => Promise<void>>()
   // clientMessageId → a file kept on a device that this send copies elsewhere, which the server said has no cloud copy to
@@ -216,9 +283,15 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     // No status: the outbox sends it again (after its backoff), the upload made in prepare.
     throw new Error(error.reason)
   }
+  /** A file's send settled: a click on its card made while it was sending opens the folder item, or nothing (sendingFileItem.ts). */
+  const settleSentFile = (record: OutboxRecord, committed: MessageItem | null) => {
+    const kind = record.operation?.kind
+    if (kind && kind !== 'message' && kind !== 'topic') settleSendingFileItem(record.clientMessageId, committed)
+  }
   // 状态迁移 → 乐观行 local_send_state(pending/sending 统一显示「发送中」,failed 显示「未送达」)。
   function reflectState(record: OutboxRecord): void {
     if (!active) return
+    if (record.state === 'failed' && uploadAgain.delete(record.clientMessageId)) { resend(record.clientMessageId); return }
     const state = record.state === 'failed' ? 'failed' : 'sending'
     const patchRow = (m: MessageItem) =>
       m.id === record.clientMessageId ? { ...m, local_timeline: record.preview?.local_timeline ?? m.local_timeline, local_send_state: state as MessageItem['local_send_state'], local_send_error: record.lastError, local_send_retryable: retryable(record) } : m
@@ -230,6 +303,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     // fail-loud 不许失踪(#1762 评审[9]):终态 failed 时那条乐观行若不在屏上(话题已关/切了会话),
     // 「未送达」badge 无处渲染 → 用全局 toast 外化;行仍在 outbox,回到现场即可重试/丢弃。
     if (record.state === 'failed') {
+      settleSentFile(record, null)
       if (record.operation?.kind === 'attachment') attachmentTimings.get(record.clientMessageId)?.finish('failed', 'outbox')
       finishChatSendTiming(record.clientMessageId)
       rendererLogger('chat/outbox').error({ chatId: record.chatId, messageId: record.clientMessageId, error: record.lastError }, 'message send failed')
@@ -253,8 +327,10 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     nativeFiles.delete(record.clientMessageId)
     attachmentTimings.delete(record.clientMessageId)
     uploadRetries.delete(record.clientMessageId)
+    uploadedAgain.delete(record.clientMessageId)
     dropSentFile(record.clientMessageId)
     dropAttachmentUpload(record.clientMessageId)
+    settleSentFile(record, null)
     if (!active) return
     if (record.payload.threadRootId) {
       io.setThreadMessages((prev) => prev.filter((m) => m.id !== record.clientMessageId), record.chatId)
@@ -275,7 +351,12 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     if (record.operation?.kind !== 'nativeAttachment') attachmentTimings.get(record.clientMessageId)?.finish('success', 'outbox')
     attachmentTimings.delete(record.clientMessageId)
     uploadRetries.delete(record.clientMessageId)
-    adoptSentFile(record.clientMessageId, persisted)
+    uploadedAgain.delete(record.clientMessageId)
+    // The revision sent: an upload names it before its row commits; a file published from this device commits ready.
+    const sent = record.operation?.kind === 'attachment' ? record.operation.commit.sha256
+      : persisted.file_metadata?.status === 'ready' ? persisted.file_metadata.revision.sha256 : null
+    adoptSentFile(record.clientMessageId, persisted, sent ?? null)
+    settleSentFile(record, persisted)
     if (!active) return
     const user = io.user()
     if (!user) return
@@ -310,6 +391,27 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     })
   }
 
+  // gugu#4903 The files of one send are written together (chat.attachment_send), so a reader receives the send at once
+  // and draws it once. The chat outbox holds a send's first row until none of its rows is still being prepared
+  // (chatOutbox ready); delivering it writes every row of the send that is ready, and each other row then returns its
+  // own from here when its turn comes. A row the send left out (its file failed, or it waits for its device's upload) goes
+  // later on its own.
+  const sentTogether = new Map<string, MessageItem>()
+  /** The copies of a forwarded send queued so far, by the send they land as (released when all of them are queued). */
+  const forwardsHeld = new Map<string, OutboxRecord[]>()
+  async function sendTogether(record: OutboxRecord, signal: AbortSignal): Promise<Record<string, unknown>> {
+    const route = sendRouteOf(record)
+    const group = record.preview?.send_group_id
+    const members = !group ? [record] : outbox.pendingFor(record.chatId, record.payload.threadRootId ?? null).filter(member =>
+      member.clientMessageId === record.clientMessageId || member.preview?.send_group_id === group && member.state !== 'failed'
+        && fileSendRoute(member) === route && !beforeDeliverHooks.has(member.clientMessageId) && !keptUploads.has(member.clientMessageId))
+    const rows = await sendAttachments(attachmentAttemptEndpoint(await attachmentsEndpoint(), signal), route, members.map(fileSendArgs), signal)
+    members.forEach((member, index) => {
+      if (member.clientMessageId !== record.clientMessageId) sentTogether.set(member.clientMessageId, authoritativeAttachment(member, messageItemFromRow(rows[index]!, member.senderUserId)))
+    })
+    return rows[members.findIndex(member => member.clientMessageId === record.clientMessageId)]!
+  }
+
   const outbox = createChatOutbox(accountOutbox(), {
     position: async (record) => {
       if (!active) throw new Error('outbox scope disposed before durable enqueue')
@@ -340,25 +442,42 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     deliver: async (record, signal) => {
       const operation = record.operation
       if (operation?.kind === 'topic') return topicService.createTopic(operation.input)
-      if (operation?.kind === 'upload') throw new UploadAgainError()
+      if (operation?.kind === 'upload') throw new UploadAgainError(false)
       let raw: Record<string, unknown> | undefined
-      if (operation?.kind === 'attachment') return deliverCloudAttachment(record, operation.commit, signal)
-      if (operation?.kind === 'nativeAttachment') return publishNativeAttachment(record, operation.commit)
-      if (operation?.kind === 'forward' && operation.source.kind === 'file') {
-        raw = await shareAttachment(attachmentAttemptEndpoint(await attachmentsEndpoint(), signal), {
-          item_id: operation.source.id, message_id: record.clientMessageId,
-          chat_id: record.chatId, sender_user_id: record.senderUserId,
-        }).catch(copyingKept(record))
+      // gugu#4903 A file of a send written together with an earlier file of it: its row came back with that one.
+      const together = sentTogether.get(record.clientMessageId)
+      if (together) { sentTogether.delete(record.clientMessageId); return together }
+      if (operation?.kind === 'attachment') {
+        const timing = attachmentTimings.get(record.clientMessageId) ?? attachmentSendTiming(record.clientMessageId, record.chatId)
+        const commit = operation.commit
+        if (!('staging_key' in commit)) {
+          // A lost receipt must not make a new permit for a message that already exists.
+          const sent = record.attempts > 0 ? await readBack(record, timing) : null
+          if (sent) {
+            void beginAttachmentUpload(record.clientMessageId, null, null)
+              .catch(error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Attachment upload did not resume'))
+            return sent
+          }
+          const message = await timing.stage('commit', record.attempts + 1, async attempt =>
+            commitCloudChatAttachment(attachmentAttemptEndpoint(await attachmentsEndpoint(), attempt), commit), signal)
+          return authoritativeAttachment(record, messageItemFromRow(message, record.senderUserId))
+        }
+        raw = await timing.stage('commit', record.attempts + 1, async () => sendTogether(record, signal), signal).catch((error: unknown) => {
+          if (!(error instanceof AttachmentsError) || error.route !== 'commit' || error.code !== 'expired') throw error
+          // The upload's permit lapsed (a resend long after the first try): its bytes must go up again. If this run still
+          // holds the file, that happens at once as the same row; otherwise the row asks for the file again.
+          // At most once per send the person started: a file whose upload and commit outlast the permit would loop.
+          const held = uploadRetries.has(record.clientMessageId), again = held && !uploadedAgain.has(record.clientMessageId)
+          rendererLogger('chat/outbox').warn({ messageId: record.clientMessageId, heldBytes: held, uploadingAgain: again,
+            alreadyUploadedAgain: held && !again }, 'attachment commit found its upload permit lapsed')
+          if (again) { uploadedAgain.add(record.clientMessageId); uploadAgain.add(record.clientMessageId) }
+          throw new UploadAgainError(held)
+        })
       }
-      if (operation?.kind === 'forward' && operation.source.kind === 'message' && record.payload.contentType === 'attachment') {
-        raw = await forwardAttachment(attachmentAttemptEndpoint(await attachmentsEndpoint(), signal), {
-          source_message_id: operation.source.id, message_id: record.clientMessageId,
-          chat_id: record.chatId, sender_user_id: record.senderUserId, to_user_ids: record.payload.toUserIds ?? [],
-          ...(record.preview?.send_group_id && record.preview.send_group_size ? { send_group_id: record.preview.send_group_id, send_group_size: record.preview.send_group_size } : {}),
-        }).catch(copyingKept(record))
-      }
+      if (operation?.kind === 'nativeAttachment') return publishNativeAttachment(record, operation)
+      if (fileSendRoute(record) === 'share' || fileSendRoute(record) === 'forward') raw = await sendTogether(record, signal).catch(copyingKept(record))
       if (raw) return authoritativeAttachment(record, messageItemFromRow(raw, record.senderUserId))
-      return chatService.sendMessage(record.chatId, record.senderUserId, record.payload.content,
+      return chatService.sendMessage(record.chatId, record.senderUserId, await contentAsSent(record),
         record.clientMessageId, record.payload.contentType, {
           toUserIds: record.payload.toUserIds, replyToMessageId: record.payload.replyToMessageId,
           threadRootId: record.payload.threadRootId, isThreadRoot: record.payload.isThreadRoot, isWhisper: record.payload.isWhisper,
@@ -381,31 +500,6 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     },
     onDiscarded: removeRow,
   })
-
-  /** A cloud file's row: its message, committed with its upload plan, or read back when an earlier attempt made it. */
-  async function deliverCloudAttachment(record: OutboxRecord, commit: Extract<OutboxOperation, { kind: 'attachment' }>['commit'], signal: AbortSignal): Promise<MessageItem> {
-    const timing = attachmentTimings.get(record.clientMessageId) ?? attachmentSendTiming(record.clientMessageId, record.chatId)
-    // A retry may follow a commit that landed and lost its answer: its message is read back, never committed again
-    // (a commit under a later permit would not name its upload), and its bytes resume from the upload the server holds.
-    const sent = record.attempts > 0 ? await readBack(record, timing) : null
-    if (sent) {
-      void beginAttachmentUpload(record.clientMessageId, null, null)
-        .catch(error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Attachment upload did not resume'))
-      return sent
-    }
-    const raw = await timing.stage('commit', record.attempts + 1, async () => {
-      const endpoint = attachmentAttemptEndpoint(await attachmentsEndpoint(), signal)
-      // A row an older build queued holds the upload key it was planned under; a row now asks for its permit in its commit.
-      return 'staging_key' in commit ? commitAttachment(endpoint, commit) : commitCloudChatAttachment(endpoint, commit)
-    }, signal).catch((error: unknown) => {
-      if (!(error instanceof AttachmentsError) || error.route !== 'commit' || error.code !== 'expired') throw error
-      // Only an older build's row finds its permit lapsed (a commit asking for its own moves to the next permit). Its
-      // bytes stayed with that run, so the row asks for the file again.
-      rendererLogger('chat/outbox').warn({ messageId: record.clientMessageId }, 'attachment commit found its upload permit lapsed')
-      throw new UploadAgainError()
-    })
-    return authoritativeAttachment(record, messageItemFromRow(raw, record.senderUserId))
-  }
 
   /** The row's message as the server has it, when an earlier attempt made it. */
   async function readBack(record: OutboxRecord, timing: AttachmentSendTiming): Promise<MessageItem | null> {
@@ -432,18 +526,41 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   /**
    * A file this device keeps (its own file storage setting), published from this device with its message. Publishing
    * again is refused once the message exists (its id is taken), so a replay whose first answer was lost reads the message
-   * back instead; after a restart the File is gone and only that read-back can confirm it.
+   * back instead. After a restart the File is gone: a read-back confirms it, else it is published again from its disk path.
    */
-  async function publishNativeAttachment(record: OutboxRecord, commit: Omit<CommitArgs, 'staging_key'>): Promise<MessageItem> {
+  async function publishNativeAttachment(record: OutboxRecord, { commit, file: onDisk }: Extract<OutboxOperation, { kind: 'nativeAttachment' }>): Promise<MessageItem> {
     const file = nativeFiles.get(record.clientMessageId)
     const timing = attachmentTimings.get(record.clientMessageId) ?? attachmentSendTiming(record.clientMessageId, record.chatId)
     if (record.attempts > 0 || !file) {
       const sent = await readBack(record, timing)
       if (sent) return sent
-      if (!file) throw new UploadAgainError()
+      if (!file && !onDisk) throw new UploadAgainError(false)
     }
     try {
-      const raw = await timing.stage('commit', record.attempts + 1, async () => commitPreparedChatAttachment(await attachmentsEndpoint(), { local: file }, commit), undefined, { timeoutMs: null })
+      // gugu#4903 The other files of its send this run holds go with it, as one send (their rows come back here).
+      const group = record.preview?.send_group_id
+      const members = group && file && record.attempts === 0 ? outbox.pendingFor(record.chatId, record.payload.threadRootId ?? null).filter(member =>
+        member.clientMessageId === record.clientMessageId || member.preview?.send_group_id === group && member.state !== 'failed'
+          && member.operation?.kind === 'nativeAttachment' && member.attempts === 0 && nativeFiles.has(member.clientMessageId)) : []
+      if (members.length > 1) {
+        const commits = members.map(member => ({ file: nativeFiles.get(member.clientMessageId)!, message: (member.operation as Extract<OutboxOperation, { kind: 'nativeAttachment' }>).commit }))
+        const rows = await timing.stage('commit', 1, async () => publishKeptSend(commits), undefined, { timeoutMs: null })
+        if (rows) {
+          let own: MessageItem | undefined
+          members.forEach((member, index) => {
+            const row = authoritativeAttachment(member, messageItemFromRow(rows[index]!, member.senderUserId))
+            if (member.clientMessageId === record.clientMessageId) own = row
+            else sentTogether.set(member.clientMessageId, row)
+          })
+          timing.finish('success', 'commit')
+          return own!
+        }
+      }
+      const raw = await timing.stage('commit', record.attempts + 1, async () => file
+        ? commitPreparedChatAttachment(await attachmentsEndpoint(), { local: file }, commit)
+        : publishDiskFile(onDisk!, commit), undefined, { timeoutMs: null })
+      // This device now uploads what it sends: only the selected file can go up.
+      if (!raw) throw new UploadAgainError(false)
       const row = authoritativeAttachment(record, messageItemFromRow(raw, record.senderUserId))
       timing.finish('success', 'commit')
       return row
@@ -454,16 +571,19 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     }
   }
 
-  /** Sends a failed row again: its file again when this run holds it and it was never prepared, else its commit. */
+  /** Sends a failed row again: its bytes again when this run holds them and they never went up (or went stale), else its commit. */
   function resend(clientMessageId: string): void {
     if (!active) return
     const again = uploadRetries.get(clientMessageId)
     if (again) {
       void outbox.resumeUpload(clientMessageId).then((resumed) => {
         if (uploadRetries.get(clientMessageId) !== again) return
-        // It was prepared and only the commit failed: the ordinary retry resends that.
+        // Its bytes went up and only the commit failed: the ordinary retry resends that, keeping the bytes in hand in
+        // case that commit finds the upload gone.
         if (!resumed) return outbox.retry(clientMessageId)
         uploadRetries.delete(clientMessageId)
+        // This upload is the one a send may make: should its commit still find the permit lapsed, the row stops.
+        uploadedAgain.add(clientMessageId)
         again()
       }).catch((err: unknown) => { if (active) rendererLogger('chat/outbox').error({ messageId: clientMessageId, error: err }, 'upload retry failed') })
       return
@@ -476,11 +596,13 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     async stageAttachment(message, dependsOn) {
       await outbox.stageUpload(outboxRecordForMessage(message, { kind: 'upload' }, dependsOn))
     },
-    async commitAttachment(message, prepared, commit, timing = attachmentSendTiming(message.id, message.chat_id), dependsOn) {
+    async commitAttachment(message, prepared, commit, timing = attachmentSendTiming(message.id, message.chat_id), dependsOn, uploadAgainWith) {
+      // The bytes stay in hand until the row is sent: a commit that finds its upload gone sends them again.
+      if (uploadAgainWith) uploadRetries.set(message.id, uploadAgainWith)
       attachmentTimings.set(message.id, timing)
       const operation: OutboxOperation = 'sha256' in prepared
-        ? { kind: 'attachment', commit: { ...commit, sha256: prepared.sha256, size_bytes: prepared.size_bytes, ...message.image_dimensions } }
-        : { kind: 'nativeAttachment', commit }
+        ? { kind: 'attachment', commit: { ...commit, ...prepared, ...message.image_dimensions } }
+        : { kind: 'nativeAttachment', commit, file: diskFileOf(prepared.local) }
       if ('local' in prepared) nativeFiles.set(message.id, prepared.local)
       if (!await outbox.commitUpload(outboxRecordForMessage(message, operation, dependsOn))) nativeFiles.delete(message.id)
     },
@@ -491,57 +613,44 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       await outbox.failUpload(messageId, error, reason)
     },
     async forward(source, targetChatId, senderUserId, opts) {
-      const { stageAttachment, commitAttachment } = wiring
-      const file = 'itemId' in source
-      const message: MessageItem = { ...(file ? { content: source.name, content_type: 'system' as const } : source),
-        id: crypto.randomUUID(), chat_id: targetChatId, sender_user_id: senderUserId,
-        to_user_ids: opts?.toUserIds?.length ? opts.toUserIds : null, is_whisper: false, thread_root_id: null, reply_to_message_id: null, is_thread_root: false,
-        seq: -1, created_at: new Date().toISOString(), reactions: [], is_mine: true, local_send_state: 'sending',
-        retracted_at: null, delivered: false, delivery_status: null, send_group_id: opts?.sendGroup?.id ?? null, send_group_size: opts?.sendGroup?.size ?? null }
-      const record = outboxRecordForMessage(message, { kind: 'forward', source: file
-        ? { kind: 'file', id: source.itemId }
-        : { kind: 'message', id: source.id } })
       const target = io.chats().find(chat => chat.id === targetChatId)
-      record.payload.resolveDmPeer = !record.payload.toUserIds && target?.kind === 'dm'
-      await outbox.enqueue(record)
-      io.appendMessage(outboxRecordToMessage(record, io.user()!))
-      const card = !file && source.content_type === 'card' ? parseComposerCard(source.content) : null
-      // A task's files are folder files linked after its words: each goes along as a copy, like a forwarded file.
-      const cardFiles = card?.type === 'task' ? readFileLinkLines(card.text).files : []
-      if (!cardFiles.length) return
-      const [{ resolveFile, fileReader, fileReadSignal }, { snapshotBlob }, { placeholderRow }] = await Promise.all([
-        import('../lib/fileAccess'), import('@gugu/core/shared/fileResolver'), import('../components/chat/sendAttachmentBatch'),
-      ])
-      for (const ref of cardFiles) {
-        let row: Awaited<ReturnType<typeof placeholderRow>> | undefined
-        try {
-          const resolved = await resolveFile({ item_id: ref.itemId }, fileReader(senderUserId), { signal: fileReadSignal() })
-          if (resolved.status !== 'ready') throw new Error('File is no longer available')
-          const mimeType = resolved.revision.content_type
-          let attachment: File
-          try {
-            attachment = new File([await snapshotBlob({ ...resolved, size: resolved.revision.size_bytes }, mimeType)], ref.name, { type: mimeType })
-          } finally { await resolved.dispose() }
-          row = await placeholderRow(attachment, undefined, { chatId: targetChatId, senderId: senderUserId, toUserIds: null })
-          // Persist the file intent while forwarding, including its dependency. Replay
-          // must not rely on an onSent callback from this renderer's lifetime.
-          await stageAttachment(row.message, message.id)
-          io.appendMessage(row.message)
-          const prepared = await prepareChatAttachment(await attachmentsEndpoint(), attachment, {
-            chat_id: targetChatId, as: senderUserId, message_id: row.message.id,
-          })
-          await commitAttachment(row.message, prepared, {
-            message_id: row.message.id, chat_id: targetChatId, sender_user_id: senderUserId,
-            file_name: ref.name, content_type: mimeType, to_user_ids: [],
-          }, undefined, message.id)
-        } catch (error) {
-          if (row) {
-            await outbox.failUpload(row.message.id, error)
-            row.release()
-          }
-          io.toast(i18n.t('forward.fileFailed', { ns: 'messaging', name: ref.name }), 'warning')
+      // `part`: a file going ahead of the task card that names it — no recipients or send group of its own (the card has them).
+      const send = async (source: Parameters<OutboxWiring['forward']>[0], { part = false, copies }: { part?: boolean; copies?: ForwardedCopy[] } = {}) => {
+        const file = 'itemId' in source
+        // A folder file's row is drawn as the file it is (a file card), as a forwarded file message's is: one that does not
+        // go says why on the file, not as a bare line.
+        const message: MessageItem = { ...(file ? { content: attachmentEnvelope(source.name, 0, resolveFileMimeType({ name: source.name })), content_type: 'attachment' as const, file_item_id: source.itemId } : source),
+          id: crypto.randomUUID(), chat_id: targetChatId, sender_user_id: senderUserId,
+          to_user_ids: !part && opts?.toUserIds?.length ? opts.toUserIds : null, is_whisper: false, thread_root_id: null, reply_to_message_id: null, is_thread_root: false,
+          seq: -1, created_at: new Date().toISOString(), reactions: [], is_mine: true, local_send_state: 'sending',
+          retracted_at: null, delivered: false, delivery_status: null, send_group_id: part ? null : opts?.sendGroup?.id ?? null, send_group_size: part ? null : opts?.sendGroup?.size ?? null, local_send_index: part ? undefined : opts?.sendGroup?.index }
+        const record = outboxRecordForMessage(message, { kind: 'forward', source: file
+          ? { kind: 'file', id: source.itemId }
+          : { kind: 'message', id: source.id, copies } })
+        record.payload.resolveDmPeer = !record.payload.toUserIds && target?.kind === 'dm'
+        const group = part ? undefined : opts?.sendGroup
+        if (!group) {
+          await outbox.enqueue(record)
+          io.appendMessage(outboxRecordToMessage(record, io.user()!))
+          return message.id
         }
+        // gugu#4903 The copies of one send are held until all of them are queued, then drawn and sent together.
+        await outbox.stageUpload(record)
+        const held = [...forwardsHeld.get(group.id) ?? [], record]
+        if (held.length < group.size) { forwardsHeld.set(group.id, held); return message.id }
+        forwardsHeld.delete(group.id)
+        for (const copy of held) await outbox.commitUpload(copy)
+        for (const copy of held) io.appendMessage(outboxRecordToMessage(copy, io.user()!))
+        return message.id
       }
+      const card = !('itemId' in source) && source.content_type === 'card' ? parseComposerCard(source.content) : null
+      // A task's files go first, each by reference as any forwarded file goes; the card follows them and links the copies
+      // they made where it lands (`taskCardWithCopies`, as it is sent).
+      const copies: ForwardedCopy[] = []
+      for (const ref of card?.type === 'task' ? readFileLinkLines(card.text).files : []) {
+        copies.push({ itemId: ref.itemId, messageId: await send({ itemId: ref.itemId, name: ref.name, document: false }, { part: true }) })
+      }
+      await send(source, { copies: copies.length ? copies : undefined })
     },
     async createTopic(input, senderUserId) {
       const id = crypto.randomUUID()
@@ -639,6 +748,8 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       io.setThreadMessages((prev) => rows.reduce((list, row) => upsertMessageById(list, row), prev), chatId)
     },
     retrySend(clientMessageId) {
+      // The person resends: the row may upload itself again once more.
+      uploadedAgain.delete(clientMessageId)
       resend(clientMessageId)
     },
     discardSend(clientMessageId) {

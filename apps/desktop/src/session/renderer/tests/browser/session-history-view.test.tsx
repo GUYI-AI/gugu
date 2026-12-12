@@ -1,3 +1,4 @@
+import { waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { useRef, type ReactNode } from 'react';
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
 import { useFindBar } from '@renderer/lib/ui/use-find-bar';
@@ -112,7 +113,10 @@ vi.mock('@renderer/features/remote-hosts/remote-hosts-store', async () => {
       },
       syncProjects: mocks.syncProjects,
       sessionsOf: (id: string) => ({ sessions: world.digests[id] ?? [], live: false }),
-      connectionState: () => 'connected',
+      connectionState(id: string) {
+        const host = this.hosts.get(id);
+        return host ? host.device.isOnline ? 'connected' : 'offline' : null;
+      },
       // #7199 选了睡着的云电脑才会叫醒 / 读叫醒没成的原因;这几台都不是云电脑。
       wakeCloudComputer: async () => false,
       wakeFailure: () => null,
@@ -162,6 +166,8 @@ import { setLocalePreference } from '@/i18n';
 import { setPortalContainer } from '@renderer/lib/portal-container';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { SessionHistoryMainPanel } from '@renderer/features/session-history/session-history-view';
+import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
+import { runInAction } from 'mobx';
 import { SESSION_HISTORY_IMPORT_PART } from '@renderer/features/session-history/session-history-import-part';
 import { followRendererSession, queryClient } from '@/lib/replica';
 import { thisDeviceId } from '@/store/thisDevice';
@@ -395,6 +401,48 @@ describe('会话历史(按目录分节)核心合同', () => {
     });
   });
 
+  it('aggregates offline and failed directory reads, and keeps the offline machine selectable', async () => {
+    mocks.remoteListDirectories.mockImplementation((machine: string) => machine === 'dev-d22'
+      ? Promise.reject(new Error('raw RPC after 12000 ms'))
+      : Promise.resolve(directoryPageOf([], { directories: [] })));
+    render();
+    const banner = screen.getByTestId('machine-connection-notice');
+    await expect.element(banner).toHaveTextContent('2 台机器暂时连不上');
+    await expect.element(banner).not.toHaveTextContent('12000');
+    await banner.getByRole('button', { expanded: false }).click();
+    await expect.element(banner.getByText('off 离线。')).toBeVisible();
+    await expect.element(banner.getByText('暂时连不上 d22。')).toBeVisible();
+
+    click('session-history-machine');
+    const offline = screen.getByTestId('session-history-machine-dev-off');
+    await expect.element(offline).toBeVisible();
+    await expect.element(offline).toHaveTextContent('离线');
+    expect(offline.element().matches('[aria-disabled="true"], :disabled')).toBe(false);
+    expect(offline.element().parentElement?.lastElementChild).toBe(offline.element());
+    await offline.click();
+    await expect.element(screen.getByTestId('machine-connection-empty')).toBeVisible();
+  });
+
+  it('does not claim an empty agent history when any machine in view is offline', async () => {
+    const offline = remoteHostsStore.hosts.get('dev-off');
+    if (!offline) throw new Error('Expected the offline machine fixture');
+    runInAction(() => remoteHostsStore.hosts.delete('dev-off'));
+    try {
+      setLocalePreference('en-US');
+      mocks.listDirectories.mockResolvedValue(directoryPageOf([], { directories: [] }));
+      render();
+      const empty = screen.getByTestId('session-history-empty');
+      await expect.element(empty).toHaveTextContent('No agents yet');
+      await expect.element(screen.getByTestId('machine-connection-notice')).not.toBeInTheDocument();
+
+      runInAction(() => remoteHostsStore.hosts.set('dev-off', offline));
+      await expect.element(screen.getByTestId('machine-connection-notice')).toHaveTextContent('off is offline.');
+      await expect.element(empty).not.toBeInTheDocument();
+    } finally {
+      runInAction(() => remoteHostsStore.hosts.set('dev-off', offline));
+    }
+  });
+
   it('k4/k5 routes find by focus while the real history SearchInput stays mounted', async () => {
     const findShortcut = isMacHost() ? '{Meta>}f{/Meta}' : '{Control>}f{/Control}';
     render(<><KeyboardDispatcher /><TranscriptFindControl /></>);
@@ -465,7 +513,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     await vi.waitFor(() => expect(rowKeys()).toEqual(BILLING_ROWS.map((row) => row.key)));
   });
 
-  it('「咕咕独立 Agent」那一节:节名是「咕咕独立 Agent」,不把内部 key 当路径露出来', async () => {
+  it('「咕咕独立智能体」那一节:节名是「咕咕独立智能体」,不把内部 key 当路径露出来', async () => {
     const home = dir({ key: SESSION_HOME_SECTION_KEY, sessionCount: 1, sessions: [local({ key: 'local:th-1', title: '独立任务里跑的', directory: '/Users/me/gugu-a-profile/task-home' })] });
     mocks.listDirectories.mockResolvedValue(
       directoryPageOf([home, DIRS[1]], { directories: [...DIRECTORIES, { directory: SESSION_HOME_SECTION_KEY, projectName: null, count: 1 }] })
@@ -473,7 +521,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     render();
     await vi.waitFor(() => expect(screen.getByTestId('session-history-section').all()).toHaveLength(2));
     const name = screen.getByTestId('session-history-section-name').first();
-    await expect.element(name).toHaveTextContent('咕咕独立 Agent');
+    await expect.element(name).toHaveTextContent('咕咕独立智能体');
     expect(name.element().getAttribute('title')).toBeNull();
   });
 
@@ -482,7 +530,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     await vi.waitFor(() => expect(screen.getByTestId('session-history-section').all()).toHaveLength(2));
     // 点开的节换筛选也照旧开着(第 2 稿)。
     await expandUntil(() => expect(rowKeys()).toHaveLength(4));
-    await expect.element(screen.getByTestId('session-history-filter')).toHaveTextContent('咕咕 Agent');
+    await expect.element(screen.getByTestId('session-history-filter')).toHaveTextContent('咕咕智能体');
     await pick('session-history-filter', 'session-history-filter-source-codex');
     await vi.waitFor(() => expect(directoryParams().some((p) => p.source === 'codex')).toBe(true));
     await pick('session-history-filter', 'session-history-filter-status-archived');
@@ -496,6 +544,27 @@ describe('会话历史(按目录分节)核心合同', () => {
     await vi.waitFor(() => expect(directoryParams().some((p) => p.query === '幂等')).toBe(true));
     // 排序键换了,DOM 顺序仍是主进程返回的顺序(mock 一直返回同一页)——渲染层没有自己排。
     expect(rowKeys()).toEqual(ROWS.map((row) => row.key));
+  });
+
+  it.each(['zh-CN', 'en-US'] as const)('history source labels fit on one line inside the fixed 240px menu (%s)', async locale => {
+    setLocalePreference(locale);
+    render();
+    await screen.getByTestId('session-history-filter').click();
+    const source = screen.getByTestId('session-history-filter-source-claude-code');
+    await expect.element(source).toBeVisible();
+    if (locale === 'en-US') await expect.element(source).toHaveTextContent('Claude Code · Not imported');
+    const popup = source.element().closest<HTMLElement>('[role="menu"]')!;
+    await waitForEntranceSettled(popup);
+    expect(popup.getBoundingClientRect().width).toBe(240);
+    const label = source.element().querySelector<HTMLElement>('.gg-menu-item-label')!;
+    expect(getComputedStyle(label).whiteSpace).toBe('nowrap');
+    expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+    expect(source.element().querySelector('[title]')).toBeNull();
+    const capture = import.meta.env.VITE_MENU_WIDTH_CAPTURE;
+    if (capture) {
+      const name = `${locale}-history-source`;
+      await page.screenshot({ element: popup, path: `__screenshots__/menu-width-unify/${capture}/${name}.png` });
+    }
   });
 
   it('#2548 带着导入那一部分进来(侧栏「导入以前的会话」):第一次就问全部来源里未导入的,触发钮照实写着', async () => {
@@ -726,6 +795,24 @@ describe('会话历史(按目录分节)核心合同', () => {
     expect(screen.getByTestId('session-history-progress').element().textContent).not.toMatch(/\d+\/\d+/);
   });
 
+  it('reopening a fully indexed list goes to the disk at once and never says it is indexing', async () => {
+    render();
+    await vi.waitFor(() => expect(directoryParams().map(({ mode }) => mode)).toEqual(['cached', 'fresh']));
+    await vi.waitFor(() => expect(screen.getByTestId('session-history-progress').all()).toHaveLength(0));
+    root?.unmount();
+    container?.remove();
+    mocks.listDirectories.mockClear();
+    const progressSeen: boolean[] = [];
+    const observer = new MutationObserver(() => { progressSeen.push(!!document.querySelector('[data-testid="session-history-progress"]')) });
+    observer.observe(document.body, { subtree: true, childList: true });
+    render();
+    await vi.waitFor(() => expect(directoryParams().map(({ mode }) => mode)).toEqual(['fresh']));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    observer.disconnect();
+    expect(directoryParams().map(({ mode }) => mode)).toEqual(['fresh']);
+    expect(progressSeen).not.toContain(true);
+  });
+
   it('晚到的机器:已画的节不动,它带来的新节接在最后,先写一句在读哪台', async () => {
     const held: Array<() => void> = [];
     const remoteRow = gugu({ key: 'gugu:late', title: 'd22 上晚到的任务', directory: '/home/alice/late', updatedAt: NOW, gugu: { projectId: 'rlate', sessionId: 'late', runtime: 'acp' } });
@@ -944,7 +1031,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     (sectionCheck().element() as HTMLElement).click();
     await expect.element(screen.getByTestId('session-history-bulk-count')).toHaveTextContent('已选 2 条');
     click('session-history-bulk-archive');
-    await vi.waitFor(() => expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ title: '归档 webapp 里的 2 个 Agent' })));
+    await vi.waitFor(() => expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ title: '归档 webapp 里的 2 个智能体' })));
     await vi.waitFor(() => expect(mocks.archiveSession).toHaveBeenCalledTimes(2));
     expect(mocks.archiveSession).toHaveBeenCalledWith(null, 'p1', 'live-1', expect.objectContaining({ removeSocialIdentity: true }));
   });

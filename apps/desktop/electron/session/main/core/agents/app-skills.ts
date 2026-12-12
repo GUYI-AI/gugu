@@ -3,7 +3,7 @@ import { readSkillFolders } from './skill-folders'
 
 /**
  * The skills in one extension's skills folder, read by the one skills-folder reader (`readSkillFolders`). Nothing here
- * throws: app_install, app_check and every session opening call it, and none of them may fail over an App's skills.
+ * throws: app_install and every session opening call it, and neither may fail over an App's skills.
  * Each problem is said with its App.
  */
 export function readAppSkills(appId: string, skillsDir: string, onProblem: (message: string) => void): ExtensionSkill[] {

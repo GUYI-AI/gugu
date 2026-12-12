@@ -48,11 +48,15 @@ export type LiveSettingChannel =
  *
  * This is deliberately data, not provider logic. The runtime uses the same fields for every
  * adapter; protocol names and request translation stay behind AcpAgentApi.
+ *
+ * A change takes one of two roads (#4846). An in-session channel gets it at once, even while a turn runs; whether the
+ * running turn or the next one uses it is the harness's business, and nothing is shown. `reload-session` goes through
+ * the restart confirmation. A setting the harness can take neither way is `unsupported`: it is chosen when the
+ * session is created.
  */
 export interface LiveSettingCapability {
   channel: LiveSettingChannel;
   ack: 'ack' | 'ack-read-back' | 'pending-next-turn' | 'none';
-  busy: 'queue-next-turn' | 'reject';
   reloadRequired: boolean;
   recovery: 'none' | 'runtime-restart' | 'unsupported';
   /**
@@ -80,6 +84,9 @@ export interface LiveSettingCapability {
    * 一条 `model` 都不报;而 `session/set_config_option {configId:'model'}` 照收,
    * 下一轮送出去的 `model` 就是新值(2026-09-22 mac1 本地记录端点实测,#6182)。
    * ⇒ 没有这一格,「能热切」这件事在咕咕里表达不出来。
+   *
+   * effort 与 permission 写了它,就是说「这一维是这个 id 的那一项」,不管 provider 把它归在哪一类
+   * (`withDeclaredCategories`)。实例:copilot 的 `mode` 是工作方式(agent/plan/autopilot),权限是 `allow_all`。
    */
   configId?: string;
   /**
@@ -93,8 +100,7 @@ export interface LiveSettingCapability {
  * 三维**各自**声明。某一维缺席 = 那一维没人量过 ⇒ 没有活通道(cell 响亮拒;权限维照
  * `applyConfiguredPermissionMode` 的「未声明」规则启动)。
  *
- * ⚠️ 缺席不是省略:按维度分开,是为了让「量过模型那一维」不必顺手替另外两维编一个声明 ——
- * 权限维一旦声明,启动时就会走 mode 阶梯(copilot 报的是 agent/plan/autopilot),那是另一个命题。
+ * ⚠️ 缺席不是省略:按维度分开,是为了让「量过模型那一维」不必顺手替另外两维编一个声明。
  */
 export interface LiveSettingsCapability {
   model?: LiveSettingCapability;
@@ -106,7 +112,6 @@ export interface LiveSettingsCapability {
 const unsupportedLiveSetting: LiveSettingCapability = {
   channel: 'unsupported',
   ack: 'none',
-  busy: 'reject',
   reloadRequired: false,
   recovery: 'unsupported',
 };
@@ -128,7 +133,6 @@ const liveSettingSchema = z.object({
     'unsupported',
   ]),
   ack: z.enum(['ack', 'ack-read-back', 'pending-next-turn', 'none']),
-  busy: z.enum(['queue-next-turn', 'reject']),
   reloadRequired: z.boolean(),
   recovery: z.enum(['none', 'runtime-restart', 'unsupported']),
   allowStartupDowngrade: z.boolean().optional(),
@@ -151,12 +155,6 @@ export type AcpSpawnContext = {
   env: Record<string, string>;
   /** Absolute path to the resolved host CLI binary (mirrors prompt's CommandContext.cli). */
   cli: string;
-  /** Selected once at session open (`IAcpBehavior.sessionProgram`). Null/absent means the default ACP program. */
-  sessionProgram?: string | null;
-  /** Other programs resolved by the host, preserving the user's selected installations. */
-  programs?: Readonly<Record<string, string>>;
-  /** Login only: null selects the primary program; a string selects a declared companion. */
-  authProgram?: string | null;
   /** Main-process-issued platform credentials. Present only on the private ACP worker path. */
   platform?: AcpPlatformInjection;
   /**
@@ -213,6 +211,8 @@ export type AcpSpawnResult = {
   args: string[];
   env?: Record<string, string>;
   executable?: string;
+  /** What `buildSpawn` set up for this one process, undone once the process has exited (or was never started). */
+  release?: () => void;
 };
 
 /** Stdio of a process the APP has already spawned and owns. */
@@ -238,17 +238,9 @@ export interface AcpAgentApi {
   prompt(params: PromptRequest, dispatch?: {
     requestId: string;
     message: Extract<NormalizedEvent, { kind: 'message' }>;
-    /**
-     * A native receipt missing after this interval is cancelled as `prompt_admission_timeout`.
-     * Native compaction suspends the interval; its completion starts the same interval again.
-     * Transports without a native receipt ignore it: their admission is the provider's first event or the RPC.
-     */
-    admissionTimeoutMs?: number;
   }): Promise<SessionPromptReceipt>;
   /** Admission through the negotiated steering extension; completion remains on the event stream. */
   steer?(params: PromptRequest, dispatch?: Parameters<AcpAgentApi['prompt']>[1]): Promise<'injected' | 'promptRequired'>;
-  /** Providers that cannot accept concurrent input can interrupt at their next tool boundary. */
-  interruptForMessage?(params: { sessionId: string }): Promise<void>;
   cancel(params: CancelNotification): Promise<void>;
   /** Optional — only available when the agent advertises `sessionCapabilities.list`. */
   listSessions?(params: ListSessionsRequest): Promise<ListSessionsResponse>;
@@ -274,7 +266,7 @@ export interface AcpAgentApi {
     channel: LiveSettingChannel;
     configId?: string;
   }): Promise<{
-    status: 'applied' | 'pending_next_turn';
+    status: 'applied';
     effectiveValue?: string;
     configOptions?: readonly SessionConfigOption[] | null;
   }>;
@@ -317,29 +309,8 @@ export interface AcpCommandDiscoveryContext {
   };
 }
 
-/** `IAcpBehavior.prepareSession` 的入参 —— env 与启动这一家时同一份。 */
-export interface AcpSessionPrepareContext {
-  sessionProgram?: string | null;
-  cwd: string;
-  env: Readonly<Record<string, string>>;
-  homeDir: string;
-}
-
-/** `IAcpBehavior.onTurnEnded` 的入参。 */
-export interface AcpTurnEndContext {
-  sessionProgram?: string | null;
-  /** 这一家的会话 id。 */
-  providerSessionId: string;
-  cwd: string;
-  env: Readonly<Record<string, string>>;
-  homeDir: string;
-  /** 这是本次连续「钩子要求继续」里的第几轮(从 1 起;用户或别处发来新一轮就归 1)。 */
-  executionNum: number;
-}
-
 /** `IAcpBehavior.forkSessionInStorage` 的入参 —— env 与启动这一家时同一份,存档位置要跟着它挪。 */
 export interface AcpStorageForkContext {
-  sessionProgram?: string | null;
   sourceProviderSessionId: string;
   cwd: string;
   env: Readonly<Record<string, string>>;
@@ -350,26 +321,30 @@ export interface AcpStorageForkContext {
 export type AcpReviewContext = { cliVersion?: string; autoReviewAllowed?: boolean; autoReviewUnavailable?: boolean; autoReviewByHaiku?: boolean;
   autoReviewer?: { label: string; kind: 'platform' | 'connection' }; autoReviewReason?: string };
 
+/** A failure explained in the person's language: a session-catalog key and its parameters. */
+export type AcpErrorExplanation = { key: string; params?: Record<string, string> };
+
 export interface IAcpBehavior {
-  /**
-   * Called once when a stored conversation opens: names the host-resolved program (`AgentRunContext.programs`) that
-   * owns its native store; undefined = the default ACP program. A conversation absent from every store throws
-   * `MissingProviderSessionError`, so the runtime's provider-session-missing recovery applies.
-   */
-  sessionProgram?(ctx: { env: Readonly<Record<string, string>>; providerSessionId: string }): string | undefined;
   /**
    * Reuse vendor metadata from a real new/load/fork response. Called before that request is sent; the returned
    * observer receives its response. Facts that depend on who is signed in (the account's plan) are bound to the
    * credentials as they were when the request left, so a response that arrives after the account changed is not
    * filed under the new one. Failure must not prevent the conversation opening.
    */
-  observeSessionMetadata?(ctx: Pick<AcpSpawnContext, 'env' | 'cli' | 'sessionProgram'>): Promise<(response: unknown) => Promise<void>>;
+  observeSessionMetadata?(ctx: Pick<AcpSpawnContext, 'env' | 'cli'>): Promise<(response: unknown) => Promise<void>>;
   /**
-   * What a failure means for the person, appended to its message; undefined = nothing to add. Asked when a model
-   * cannot be applied at start, and when the agent exits before answering `initialize` (then `cause.data` carries
-   * its exit and `stderrTail`, its last lines).
+   * What a failure means for the person, as a key of the renderer's session catalog plus its parameters (plugins
+   * have no catalog; see `acp.startup.noticeKey`); undefined = nothing to add. The runtime puts it on the failure as
+   * `data.explanation` and the panel shows it in the UI's language. Asked when a model cannot be applied at start,
+   * and when the agent exits before answering `initialize` (then `cause.data` carries its exit and `stderrTail`,
+   * its last lines).
    */
-  explainError?(cause: SerializedError): string | undefined;
+  explainError?(cause: SerializedError): AcpErrorExplanation | undefined;
+  /**
+   * Commands of this agent that Gugu neither lists nor sends, because they change what the agent may do without asking
+   * and Gugu's permission menu would go on showing the old level. Lower-case names, aliases the agent does not list included.
+   */
+  withheldCommands?: readonly string[];
   /** Provider-owned record/replay contract; the runtime does not infer it from the provider id. */
   historyRecovery?: {
     /** Replayed user messages are canonical evidence of received communication deliveries. */
@@ -395,20 +370,6 @@ export interface IAcpBehavior {
    * 用于服务本身不读规则的家(Antigravity ACP 1.2.1:8 个位置放标记,进模型请求 0 处,2026-09-24)。
    */
   readRules?(ctx: AcpCommandDiscoveryContext): Promise<string | null>;
-  /**
-   * 进程起来**之前**跑一次,让这一家在咕咕托管的配置根里就位它自己读不到的东西
-   * (Antigravity:把 `skills.json` 另加的 skill 目录链进它真在读的 `config/skills/`)。
-   * ❌ 不许写用户自己的配置根。失败只记日志、不挡会话。
-   */
-  prepareSession?(ctx: AcpSessionPrepareContext): Promise<unknown>;
-  /**
-   * 每一轮**正常结束**(`end_turn`、之后没有别的回合接上)时由运行时调一次。返回 `continueWith`
-   * ⇒ 运行时把它当下一条消息发进去,让 agent 接着干;`null` ⇒ 就此停下。
-   *
-   * 用于替这一家补上它**文档里有、服务里没接**的回合结束钩子(Antigravity `Stop`:文档写「循环停下时」
-   * 可 `continue`,ACP 1.2.1 只在会话结束时跑、且忽略 continue)。失败只记日志、不挡会话。
-   */
-  onTurnEnded?(ctx: AcpTurnEndContext): Promise<{ continueWith: string } | null>;
   /**
    * 这一家**拟了**会话名(不是咕咕多花的调用),却不经 `session_info_update` 推,只在 `session/list`
    * 里给(opencode 家:title agent 在首条消息后拟一次,ACP 腿不转发 `session.updated`)。
@@ -452,33 +413,6 @@ export interface IAcpBehavior {
    * ⚠️ 必须不动来源那一份 —— 来源会话可能正开着。失败就抛,分叉整体失败,❌ 不退回别的路。
    */
   forkSessionInStorage?(ctx: AcpStorageForkContext): Promise<{ providerSessionId: string }>;
-  /**
-   * Resolve a runtime fork into a provider session that the new ACP adapter can load.
-   * The runtime manager owns the control flow; providers own the transport-specific fork.
-   */
-  resolveForkSource?(input: {
-    sourceProviderSessionId: string;
-    sourceSession: {
-      id: string;
-      title: string;
-      providerId: string;
-      providerSessionEndpoint?: string;
-    };
-    host: {
-      cwd: string;
-      workspaceId: string;
-    };
-    /**
-     * The live source ACP connection, when the parent runs on the ACP leg. The runtime resolves this
-     * from the parent's own session record; providers must fail loud when their non-HTTP fork path
-     * needs it but it is unavailable.
-     */
-    sourceConnection?: {
-      supportsForkSession: boolean;
-      agent: Pick<AcpAgentApi, 'unstable_forkSession'>;
-    };
-  }): Promise<{ loadProviderSessionId: string }>;
-
   /**
    * 这一家的分叉**不走 ACP 的 `session/fork`**,而是走 `session/new` + 这一份 `_meta`。
    * 返回 `undefined`(缺省)= 照旧用 `session/fork`。
@@ -526,11 +460,12 @@ export interface IAcpBehavior {
 
   /**
    * Extra argv (and the files it names) for the model catalog probe, given that probe's scratch directory,
-   * which the probe deletes afterwards. Two uses today: a harness that persists every `session/new` (without it each
+   * which the probe deletes afterwards. Uses today: a harness that persists every `session/new` (without it each
    * probe leaves an empty, untitled session in the user's own history; DeepSeek Harness lists them in its app), and
-   * the opencode family, whose probe skips external plugins so a cold plugin install cannot hold up the model list
-   * (`opencodeFamilyCatalogProbeOverlay`). `harnessVersion` is what the session-start version gate read from the CLI
-   * this probe spawns (null when the harness declares no version requirement), for flags that only some versions have.
+   * the opencode family, whose probe skips external plugins so a cold plugin install cannot hold up the model list,
+   * and declares Gugu's full-access agent so the permission menu offers it (`opencode-family-catalog-probe.ts`). `harnessVersion` is
+   * what the session-start version gate read from the CLI this probe spawns (null when the harness declares no version
+   * requirement), for flags that only some versions have.
    */
   catalogProbeOverlay?(scratchDir: string, harnessVersion: string | null): { args: string[]; files: Array<{ path: string; content: string }> };
 

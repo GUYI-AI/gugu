@@ -15,3 +15,4 @@ export * from './trust';
 
 
 export * from './agent-home-history-append';
+export * from './session-context-hook';

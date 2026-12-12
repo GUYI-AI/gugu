@@ -29,6 +29,7 @@ export {
   trimBatchForTransport,
   trimCursorPageForTransport,
   trimItemsForTransport,
+  fitOlderToLocalBudget,
   trimOlderForTransport,
   trimSnapshotForTransport,
   trimTurnsForTransport,

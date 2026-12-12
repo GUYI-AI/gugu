@@ -73,7 +73,7 @@ function DialogPopup({
 }
 
 export function DialogSurface({ className, ...props }: ComponentProps<typeof DialogPopup>) {
-  return <DialogPopup className={cn('pointer-events-auto flex w-full flex-col overflow-hidden rounded-[var(--radius-dialog)] border border-[var(--border)] bg-[var(--card)] text-[length:var(--font-body)] text-[var(--text-primary)] shadow-[var(--shadow-dialog)] outline-none', className)} {...props} />
+  return <DialogPopup className={cn('pointer-events-auto flex w-full flex-col overflow-hidden rounded-[var(--radius-dialog)] border border-[var(--border)] bg-[var(--card)] text-[length:var(--font-body)] text-[var(--fg)] shadow-[var(--shadow-dialog)] outline-none', className)} {...props} />
 }
 
 function DialogTitle({

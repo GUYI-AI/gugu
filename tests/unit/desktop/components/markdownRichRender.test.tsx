@@ -3,7 +3,6 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Markdown } from '../../../../apps/desktop/src/components/markdown/Markdown'
-import { MarkdownStreamingContext } from '../../../../apps/desktop/src/components/markdown/markdownStreaming'
 
 vi.mock('@/platform', () => ({ platform: { kind: 'web' } }))
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -39,10 +38,14 @@ afterEach(async () => {
   container.remove()
 })
 
-async function draw(content: string, streaming = false) {
+async function draw(content: string) {
   await act(async () => {
-    root.render(createElement(MarkdownStreamingContext.Provider, { value: streaming }, createElement(Markdown, { trust: 'chat', content })))
+    root.render(createElement(Markdown, { trust: 'chat', content }))
   })
+  // Figures are drawn once the shared caches are loaded (a dynamic import, the first time).
+  for (let i = 0; i < 100 && container.querySelector('[data-gg-figure="html-render"]:not(:has(.gg-md-html-render__expand))'); i += 1) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+  }
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
 }
 
@@ -74,7 +77,7 @@ describe('chat markdown rich rendering', () => {
 
   it('gives a chat code block its copy button, as a document has', async () => {
     await draw('```ts\nconst copied = 1\n```')
-    expect(container.querySelector('[data-streamdown="code-block"] [data-streamdown="code-block-copy-button"]')).not.toBeNull()
+    expect(container.querySelector('.gg-md-code > .gg-md-code-head > button[data-gg-copy][aria-label]')).not.toBeNull()
   })
 
   it('keeps an ```html fence as code', async () => {
@@ -89,10 +92,4 @@ describe('chat markdown rich rendering', () => {
     expect(container.querySelectorAll('.gg-md-link-icon')).toHaveLength(2)
   })
 
-  it('fades letters in only while the text is streaming', async () => {
-    await draw('hello there', true)
-    expect(container.querySelectorAll('[data-sd-animate]').length).toBeGreaterThan(0)
-    await draw('hello there')
-    expect(container.querySelectorAll('[data-sd-animate]')).toHaveLength(0)
-  })
 })

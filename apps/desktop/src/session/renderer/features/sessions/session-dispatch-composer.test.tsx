@@ -25,8 +25,8 @@ vi.mock('./new-session-composer', () => ({
   NewSessionComposer: ({ placeholder, verb, projectId }: { placeholder?: string | ((agent: string) => string); verb?: { tag: (agentId?: string) => React.ReactNode }; projectId?: string }) => (
     <div data-composer-placeholder={typeof placeholder === 'function' ? placeholder('Claude') : placeholder} data-send-project={projectId ?? ''}>{verb?.tag(undefined)}</div>
   ),
-  ComposerEmptyHero: () => null,
 }));
+vi.mock('./agent-creation-body', () => ({ AgentCreationBody: () => null }));
 vi.mock('@renderer/features/sidebar/session-keyboard-nav', () => ({ focusSessionComposer: () => {} }));
 vi.mock('./composer-tray', () => ({
   ComposerTray: ({ folderPicker, children }: { folderPicker?: React.ReactNode; children: React.ReactNode }) => (
@@ -48,7 +48,7 @@ vi.mock('./group-agent-folder', () => ({
   rememberGroupFolder: vi.fn(async () => ({})),
   retryGroupFolderMemory: vi.fn(),
 }));
-vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { start: () => () => {} } }));
+vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { start: () => () => {}, device: () => undefined } }));
 vi.mock('@renderer/features/projects/hooks/use-ensure-mounted', () => ({ useEnsureMounted: () => {} }));
 // Where a task would go (what `machineComposerProps` hands the composer).
 vi.mock('./use-machine-create-target', () => ({
@@ -57,10 +57,6 @@ vi.mock('./use-machine-create-target', () => ({
   machineComposerProps: (_context: unknown, props: { projectId?: string }) => ({ projectId: props.projectId }),
 }));
 vi.mock('@renderer/features/library/library-host', () => ({ machineLibraryHost: () => ({}) }));
-vi.mock('./implicit-session-home-project', async () => {
-  const { replica } = await import('@/lib/replica');
-  return { implicitSessionHome: replica({ name: 'implicitSessionHome', scope: 'account', read: () => new Promise<string>(() => {}), fresh: Infinity }) };
-});
 vi.mock('@renderer/lib/components/agent-icon', () => ({ AgentIcon: () => null }));
 
 const { SessionDispatchComposer } = await import('./session-dispatch-composer');
@@ -94,15 +90,15 @@ const verbTag = () => host.querySelector<HTMLElement>('[data-composer-placeholde
 describe('SessionDispatchComposer copy', () => {
   it('in a group: asks 新智能体要做什么？ and the chip reads 加入：<群名>', async () => {
     await act(async () => root.render(<SessionDispatchComposer chatId="group-1" chatName="产品讨论群" joinChat />));
-    expect(placeholder()).toBe('新 Agent 要做什么？');
+    expect(placeholder()).toBe('新智能体要做什么？');
     expect(chip()?.textContent).toBe('加入：产品讨论群');
-    expect(verbTag()).toContain('新建 Agent');
+    expect(verbTag()).toContain('新建智能体');
   });
 
   it('in a chat it cannot join (a DM): the same question, no group chip', async () => {
     await act(async () => root.render(<SessionDispatchComposer chatId="dm-1" />));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    expect(placeholder()).toBe('新 Agent 要做什么？');
+    expect(placeholder()).toBe('新智能体要做什么？');
     expect(chip()).toBeNull();
   });
 });

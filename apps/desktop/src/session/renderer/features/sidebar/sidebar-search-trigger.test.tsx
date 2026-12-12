@@ -25,7 +25,7 @@ function SessionProbe() {
 }
 let unregister: () => void;
 beforeEach(async () => {
-  unregister = commandRegistry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.globalSearch', execute: () => {} }] });
+  unregister = commandRegistry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.searchPanel', execute: () => {} }] });
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
   await act(async () => root.render(<><SidebarSearchTrigger /><SessionProbe /></>));

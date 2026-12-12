@@ -239,6 +239,18 @@ it.each(['claude', 'codex', 'opencode'])('%s launch receives the selected model,
   expect(JSON.stringify(context)).not.toContain('fixture-secret');
   if (provider === 'codex') expect(context.extraArgs).toContain('model="model:1"');
 });
+it('Antigravity chat sessions assert the selected model by its gateway id; the gateway environment alone does not choose', async () => {
+  // agy lists the gateway's whole catalog and runs its first entry (agy 1.5.24: "Setting default model override: <first>"),
+  // so the second model of a relay must be asserted on the chat leg, by the gateway's own id.
+  const record = await saveCustomModel({ name: 'Relay', apiKey: 'fixture-secret', preset: null,
+    endpoints: [{ protocol: 'gemini-generate-content', baseUrl: 'https://relay.test' }], models: [{ id: 'model-alpha' }, { id: 'model-beta' }] });
+  session('relay', 'antigravity', customModelOptionId({ connectionId: record.id, modelId: 'model-beta' }));
+  const chat = await resolveCustomModelRunContext('antigravity', 'relay', undefined, true);
+  expect(chat.customModel).toMatchObject({ model: 'model-beta', runtimeOption: 'model-beta' });
+  expect(chat.credentialEnv).toMatchObject({ AGY_LLM_GATEWAY_MODELS: 'model-beta' });
+  const terminal = await resolveCustomModelRunContext('antigravity', 'relay');
+  expect(terminal.customModel).not.toHaveProperty('runtimeOption');
+});
 it.each(['claude', 'codex', 'dsh'])('%s empty migrated records run with CLI defaults', async (provider) => {
   const old = await legacy(provider);
   session('default', provider, undefined, old.accountId);

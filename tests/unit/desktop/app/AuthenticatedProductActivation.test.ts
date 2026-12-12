@@ -155,26 +155,6 @@ vi.mock('../../../../apps/desktop/src/store/devices', async () => {
   }
 })
 
-vi.mock('../../../../apps/desktop/src/components/StarterContinuationHost', async () => {
-  const React = await vi.importActual<typeof import('react')>('react')
-  return {
-    StarterContinuationHost: ({ active = true }: { active?: boolean }) => {
-      useOwnerProbe('starter-continuation', active)
-      return React.createElement(React.Fragment)
-    },
-  }
-})
-
-vi.mock('../../../../apps/desktop/src/components/UnfinishedAgentCreateSweeper', async () => {
-  const React = await vi.importActual<typeof import('react')>('react')
-  return {
-    UnfinishedAgentCreateSweeper: ({ active = true }: { active?: boolean }) => {
-      useOwnerProbe('unfinished-sweep', active)
-      return React.createElement(React.Fragment)
-    },
-  }
-})
-
 vi.mock('../../../../apps/desktop/src/components/UpdateBanner', () => ({ UpdateBanner: () => null }))
 vi.mock('../../../../apps/desktop/src/pages/LoginPage', () => ({ LoginPage: () => createNode('div', null, 'login') }))
 
@@ -208,7 +188,8 @@ vi.mock('../../../../apps/desktop/src/components/sessionpage/EmdashSessionFrame'
 vi.mock('../../../../apps/desktop/src/store/contactsContext', () => ({
   useContactsStore: () => ({ contacts: [], pendingRequests: [] }),
 }))
-vi.mock('../../../../apps/desktop/src/store/chatContext', () => ({
+vi.mock('../../../../apps/desktop/src/store/chatContext', async (importOriginal) => ({
+  useChatStoreReader: (await importOriginal<typeof import('../../../../apps/desktop/src/store/chatContext')>()).useChatStoreReader,
   useChatStore: () => ({
     activeChatId: null,
     chats: [],
@@ -276,7 +257,7 @@ describe('authenticated product activation', () => {
     })
     const expectedOwners = [
       'chat', 'contacts', 'devices',
-      'presence', 'sidebar-billing', 'starter-continuation', 'unfinished-sweep',
+      'presence', 'sidebar-billing',
     ]
     expect(probe.calls.map((call) => call.owner).sort()).toEqual(expectedOwners)
     expect(probe.calls.every((call) => call.accountId === 'account-b' || call.accountId === null)).toBe(true)

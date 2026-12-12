@@ -3,7 +3,6 @@ import { openRuntimeFork, runtimeFork, type RuntimeFork } from './session-life-f
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { archiveSession, restoreSession } from './archiveSession';
 import { permanentlyDeleteSessions } from './permanently-delete-session';
-import { dehydrateSession } from './dehydrateSession';
 import { getSessions } from './getSessions';
 import { getSessionsForProject } from './getSessionsForProject';
 import { getUnarchivedSession } from './getUnarchivedSession';
@@ -55,7 +54,6 @@ export const sessionController = createRPCController({
     hydrateSession(projectId, sessionId).catch((error: unknown) => {
       throw startupFailureForUser(error);
     }),
-  dehydrateSession,
   renameSession,
   setSessionPinned,
   setSessionPinnedToSidebar,
@@ -84,7 +82,7 @@ export const sessionController = createRPCController({
   lifeStart: async (sessionId: string) => { sessionLife().start(sessionId, 'user-open'); },
   lifeRetryUnknown: (sessionId: string, messageId: string, options?: import('@shared/core/sessions/session-life').NativeInputRetryOptions) => sessionLife().retryUnknownRow(sessionId, messageId, nativePendingInputLookup(sessionId), options),
   lifeStop: (sessionId: string) => stopSessionByPerson(sessionId),
-  lifeDiscard: async (sessionId: string, messageId: string) => { sessionLife().discardRow(sessionId, messageId); },
+  lifeDiscard: async (sessionId: string, messageId: string) => { await sessionLife().discardRow(sessionId, messageId); },
   // A side chat is a fork entry of Life: opened by its page, fed through the same custody send, ended when the
   // page closes it or its session ends.
   lifeFork: async (fork: RuntimeFork) => openRuntimeFork(fork),

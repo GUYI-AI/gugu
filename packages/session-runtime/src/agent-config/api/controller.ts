@@ -19,7 +19,7 @@ export function createAgentConfigController(runtime: AgentConfigRuntime) {
       },
     },
     agents: runtime.agentsLiveHost(),
-    loginOutput: (key) => runtime.loginOutputLog(key.providerId, key.program, key.connectionId),
+    loginOutput: (key) => runtime.loginOutputLog(key.providerId, key.connectionId),
     mcpServers: runtime.mcpLiveHost(),
   });
 }

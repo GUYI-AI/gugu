@@ -24,8 +24,7 @@ import { useRowContextMenu } from '../../hooks/useRowContextMenu'
 import { followLink } from '../../lib/guguLinks'
 import { Hint } from '../ui/Tooltip'
 import { useTranslation } from 'react-i18next'
-import { getEffectiveHotkey, useShortcutOverrides, type CommandId } from '@renderer/lib/hooks/useKeyboardShortcuts'
-import { formatHotkeyText } from '@renderer/lib/ui/shortcut-format'
+import { useHotkeyText } from '@renderer/lib/ui/shortcut'
 import { useToast } from '../toastContext'
 import { useAuth } from '../../store/auth'
 import { useSpendingPower } from '../../lib/billing'
@@ -177,7 +176,7 @@ const MeApps = observer(function MeApps({ showSessions, close }: { showSessions:
         <span className="gg-me-row-key">{folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</span>
       </ButtonPrimitive>
       {!folded && (
-        <div className="gg-me-apps">
+        <div className="gg-me-apps gg-focus-ring-ink">
           {docked.map((app) => (
             <DockItem key={app.extensionId} apps={apps} app={app}
               active={typeof place === 'object' && place.app === app.extensionId}
@@ -217,8 +216,7 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
   const spending = useSpendingPower(team ? null : user)
   const balance = team ? team.balance : menuCredits(spending)
   // Key hints read the registry (the user's own binding, or none while it is being read) — never a literal.
-  const keyboard = useShortcutOverrides()
-  const hotkeyText = (id: CommandId) => { const hotkey = getEffectiveHotkey(id, keyboard); return hotkey ? formatHotkeyText(hotkey) : undefined }
+  const hotkeyText = useHotkeyText()
   const name = user?.nickname ?? ''
   const close = () => setOpen(false)
   const showSessions = () => onTabChange('tasks')
@@ -228,7 +226,7 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
       <Hint label={t('shell.accountMenu')} side={rail ? 'right' : 'top'}>
         <Popover.Trigger type="button" className={cn('gg-me-trigger', rail && 'gg-me-trigger-rail')} aria-label={t('shell.accountMenu')} data-on={open || undefined} data-testid="me-menu-trigger">
           <span className="relative flex">
-            {face(rail ? 36 : 34)}
+            {face(36)}
             {pendingContactsCount > 0 && <span className="gg-sidebar-badge gg-me-trigger-badge" aria-hidden="true" />}
           </span>
           {!rail && <span className="gg-me-trigger-name">{name}</span>}

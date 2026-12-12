@@ -47,6 +47,24 @@ export function openWebLink(
   return true;
 }
 
+/**
+ * A link clicked in a conversation that its product, chat-file, local-file and web openers all passed by. A web,
+ * `mailto:` or `tel:` link goes on to the window, which hands it to the system (false). Anything else is said with a
+ * toast (true): the window would refuse it with only a console line (`Not allowed to load local resource`).
+ */
+export function refuseUnopenableLink(url: string): boolean {
+  if (/^(https?|mailto|tel):/i.test(url.trim())) return false;
+  refuseLink(url);
+  return true;
+}
+
+/** A link no opener takes (`url`), or one whose address was removed before it was drawn (`null`). */
+export function refuseLink(url: string | null): void {
+  log.warn('a clicked link has no opener', { scheme: url?.split(':', 1)[0] ?? null });
+  toast({ title: translateSessionMessage('externalLink.openFailed'),
+    description: url === null ? translateSessionMessage('externalLink.noAddress') : translateSessionMessage('externalLink.unsupported', { link: url }), tier: 'error' });
+}
+
 /** The system browser, with a toast when the system refuses. */
 export function openExternalLinkInBrowser(url: string, onError?: (error: unknown) => void): void {
   const normalizedUrl = normalizeExternalHttpUrl(url);

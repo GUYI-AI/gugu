@@ -22,7 +22,7 @@ function HoverCardContent({ anchor, align, side = 'right', sideOffset, surfaceCl
           'data-[side=right]:slide-in-from-left-2 data-[side=left]:slide-in-from-right-2 data-[side=top]:slide-in-from-bottom-2 data-[side=bottom]:slide-in-from-top-2',
           'motion-reduce:animate-none', className,
         )} {...props}>
-          <div className={cn('overflow-hidden rounded-[var(--radius-surface)] bg-[var(--popover)] text-sm text-[var(--text-primary)] shadow-[var(--shadow-lift)]', surfaceClassName)}>{children}</div>
+          <div className={cn('overflow-hidden rounded-[var(--radius-surface)] bg-[var(--popover)] text-sm text-[var(--fg)] shadow-[var(--shadow-lift)]', surfaceClassName)}>{children}</div>
         </PreviewCardPrimitive.Popup>
       </PreviewCardPrimitive.Positioner>
     </PreviewCardPrimitive.Portal>

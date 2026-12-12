@@ -2,9 +2,10 @@ import type { TabOpenIntent } from '@shared/view-state';
 import type { GuguLinkTarget, LinkPlace } from '@gugu/core/shared/ui/guguLink';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import type { AppComposeDetail, AppForwardFilesDetail, AppOpenWithDetail, AppShowMessageDetail, MountedFilePeek, PeekTarget, ViewBox } from './app-runtime-protocol';
+import type { AppScript, ChooseDeviceArgs } from './bridge-protocol';
 import type { ExtensionManifest } from './manifest';
 import type { MarketCodeSource } from './market';
-import type { AppOrigin } from './upgrade';
+import type { AppOrigin, ApprovedApp } from './upgrade';
 import type { AppModalPage } from './app-modal';
 
 /**
@@ -40,9 +41,23 @@ export interface AppHostActionOrigin {
   chatId: string | null;
 }
 
+/** Where a link was clicked: the message it is in, or the agent session page it is on. */
+export type LinkClickSource = { message?: MessageItem; from?: SessionClickPlace };
+/**
+ * A click on an agent's session page: what it opens shows beside that page, ❌ in place of it (owner 2026-12-05). The
+ * page itself is the place — whether a private chat with the agent exists has no say in it.
+ */
+export type SessionClickPlace = { kind: 'session'; projectId: string; sessionId: string };
+
+/** The commands a page gives its keys up for: to the next region, the one before, the message box. */
+export const PAGE_EXIT_COMMANDS = ['app.focusNextPane', 'app.focusPreviousPane', 'session.focusComposer'] as const;
+export type PageExitCommand = (typeof PAGE_EXIT_COMMANDS)[number];
+
 export type AppHostAction =
   | { kind: 'taskMessage'; text: string }
   | { kind: 'navigateTab'; delta: -1 | 1 }
+  /** One of the keys that lead out of the page was pressed in it (webview-policy). */
+  | { kind: 'leavePage'; command: PageExitCommand }
   | { kind: 'openAppModal'; page: AppModalPage }
   | { kind: 'closeAppModal'; id: string }
   | { kind: 'focusAppModalClose'; id: string }
@@ -50,6 +65,7 @@ export type AppHostAction =
   | { kind: 'setTabBadge'; badge: number | string | null }
   | { kind: 'setTabDirty'; tabId: string; dirty: boolean; webContentsId: number }
   | { kind: 'openBrowserTab'; url: string }
+  | { kind: 'openFolderTerminal'; chatId: string; deviceId: string | null; path: string; name: string }
   | { kind: 'reportError'; message: string }
   /** The page loaded another document (a reload, another of the App's pages): what the old one said about itself goes. */
   | { kind: 'newDocument' }
@@ -63,8 +79,11 @@ export type AppHostAction =
   | { kind: 'openWith'; detail: AppOpenWithDetail }
   /** A session's working-copy file (`files.openWith`): opened in that session's pane as a click there opens it. */
   | { kind: 'openSessionFolder'; folder: string }
-  /** `among`, `origin` (API 57, `openingViewOf`): the working copy's images shown with it, and the clicked picture's box in the page. */
-  | { kind: 'openSessionFile'; sessionId: string; projectId: string | null; deviceId: string | null; path: string; ask: boolean; intent?: TabOpenIntent; viewState?: Record<string, unknown>; among?: string[]; origin?: ViewBox }
+  /**
+   * `among`, `origin` (API 57, `openingViewOf`): the working copy's images shown with it, and the clicked picture's box in the page.
+   * `person`: the person pressed it in the Folder App's list above the working copy (`@@@above-the-copy`): opened as their click.
+   */
+  | { kind: 'openSessionFile'; sessionId: string; projectId: string | null; deviceId: string | null; path: string; ask: boolean; person?: true; intent?: TabOpenIntent; viewState?: Record<string, unknown>; among?: string[]; origin?: ViewBox }
   /** `files.forward`: the window's forward page for chat files (ChatFileForwardHost). */
   | { kind: 'forwardFiles'; detail: AppForwardFilesDetail }
   /** G1 Beside the page that asked, in its own slot (the origin's): the page stays as it is. */
@@ -72,7 +91,7 @@ export type AppHostAction =
   /** A link's or a banner's click (no page asked): the App in a chat's panel, or — naming no chat — on its own page. */
   | { kind: 'openApp'; extensionId: string; tab?: string; chatId?: string }
   /** `sender`: that person's or agent's private chat, as a click on their name opens it (`showSession`'s `orChatWith`). */
-  | { kind: 'openLinkTarget'; target: GuguLinkTarget | { kind: 'sender'; userId: string }; source?: { message?: MessageItem } }
+  | { kind: 'openLinkTarget'; target: GuguLinkTarget | { kind: 'sender'; userId: string }; source?: LinkClickSource }
   /** An install could not give the chat it was asked for (main's own, no page asks it): the window says so, with the App's page. */
   | { kind: 'notGivenAt'; extensionId: string; chat: { id: string; name: string } }
   /** A banner's click naming a chat's file: opened in its chat, as a link to it is. */
@@ -109,6 +128,10 @@ export const APP_MEMBER_FACES_METHOD = 'extensions.memberFaces';
 /** #7158 Main asks the window which project its task list has a session under: `{ sessionId }` → the project id, or null. */
 export const APP_LISTED_SESSION_METHOD = 'extensions.listedSession';
 
+export const APP_FOLDER_TERMINAL_OFFER_METHOD = 'extensions.folderTerminalOffer';
+/** null: not offered (the terminal switch is off). */
+export type FolderTerminalOffer = { ok: true } | { ok: false; reason: string } | null;
+
 /**
  * `gugu.dispatch` naming no target: main asks the window that draws the page to let the person pick one (`DispatchSheet`):
  * `DispatchAsk` → `DispatchPicked`, or null when they cancel. It waits on a person, so it closes by itself after
@@ -116,6 +139,12 @@ export const APP_LISTED_SESSION_METHOD = 'extensions.listedSession';
  */
 export const APP_PICK_DISPATCH_TARGET_METHOD = 'extensions.pickDispatchTarget';
 
+/** API 81 `<gugu-device-picker>`: the host's list of computers, opened at the element in the window that draws the page. */
+export const APP_CHOOSE_DEVICE_METHOD = 'extensions.chooseDevice';
+export interface AppChooseDeviceAsk extends ChooseDeviceArgs { extensionId: string; webContentsId: number }
+/** API 82 `gugu.approveScripts`: the shell's consent sheet in the window that draws the page, each script's text under its details; true: yes. */
+export const APP_APPROVE_SCRIPTS_METHOD = 'extensions.approveScripts';
+export interface AppApproveScriptsAsk { extensionId: string; scripts: AppScript[] }
 /** API 65 `gugu.credentials.choose`: the host's dialog to pick or save the App's credential for a website, in this window. */
 export const APP_CHOOSE_CREDENTIAL_METHOD = 'extensions.chooseCredential';
 
@@ -187,12 +216,12 @@ export interface AppInstallConsentRequest {
   sourceDir: string;
   manifest: ExtensionManifest;
   manifestDigest: string;
-  installed?: Pick<ExtensionManifest, 'version' | 'permissions'>;
+  installed?: ApprovedApp & Pick<ExtensionManifest, 'version'>;
   revokedPermissions: string[];
   /** A package from a chat: who sent it, and what installed here it replaces (`AttachmentSheetSource`). */
   attachment?: AttachmentSheetSource;
   /** From the market (installExtensionFromMarket): where this version's code is, as the market recorded it, and what it changed. */
-  market?: { source: MarketCodeSource; releaseNotes?: string };
+  market?: { source: MarketCodeSource; releaseNotes?: string; releaseNotesLocalized?: Record<string, string> };
   /** Who gets its tools on the computer it installs on (architecture §4: an install writes this computer's half only). */
   given?: InstallGrant;
   /** D-31 The one ask, wherever it is drawn: its approval in the agent's session and this window's sheet share it. */

@@ -2,7 +2,7 @@
  * Shiki token → DOM helpers.
  *
  * Imperatively write syntax-highlighted tokens into pre-existing DOM elements.
- * Shared by Code.tsx and Diff.tsx so the highlighting logic is not duplicated.
+ * Shared by Execute.tsx and Diff.tsx so the highlighting logic is not duplicated.
  */
 
 export type CodeToken = {

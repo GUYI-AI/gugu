@@ -16,7 +16,10 @@ export interface ProjectionSource {
   input(input: ProjectionInput, context: { frame: ProjectionFrame; signal: AbortSignal; viewer: string }): Promise<ProjectionInputOutcome | void>;
   /** Release this viewer's held keys/buttons before another viewer's next input. */
   disconnect(viewer: string): Promise<void>;
-  /** Capture again for a newly connected viewer. Never resend a retained old picture. */
+  /**
+   * Capture again: a viewer has just connected, or has shown its last picture and is waiting for the next. Never resend a
+   * retained old picture. Viewers acknowledge one picture at a time, so this pace is theirs; the source may defer, not drop.
+   */
   refresh(): void;
   /** Tear down capture/input immediately; called once, including App-wide revocation. */
   close(): void | Promise<void>;
@@ -159,7 +162,12 @@ export class AppProjections {
         this.authorize(principal);
         resource.controller.signal.throwIfAborted();
         const packet = projectionViewerPacket(raw);
-        if (packet.type === 'ack') return viewer.ack(packet);
+        if (packet.type === 'ack') {
+          viewer.ack(packet);
+          // Someone is still looking: a picture that stops changing goes stale, and its source refuses input on it.
+          resource.source.refresh();
+          return;
+        }
         const releasesThisViewer = () => isProjectionRelease(packet.input)
           && packet.generation === viewer.generation && !viewer.abort.signal.aborted;
         const releaseBarrier = async (): Promise<never> => {

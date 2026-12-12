@@ -1,14 +1,13 @@
 import { err, ok, type Result } from '@gugu/session-shared';
-import { userGetCurrent } from '@llamaduck/forgejo-ts';
-import { createClient } from '@llamaduck/forgejo-ts/client';
 import { parseCredentials } from '../../helpers/credentials';
 import { toIntegrationError } from '../../helpers/error';
+import { fetchJson, type JsonRequest } from '../../helpers/http';
 import type { IntegrationCredentials } from '../../host';
 import type { IntegrationError } from '../../types';
 import {
-  type ForgejoClient,
   type ForgejoCredentials,
   forgejoCredentialsSchema,
+  type ForgejoUser,
   type ForgejoVerifiedConnection,
 } from './types';
 
@@ -18,10 +17,15 @@ export function readForgejoCredentials(
   return parseCredentials(forgejoCredentialsSchema, credentials);
 }
 
-export function createForgejoClient(credentials: ForgejoCredentials): ForgejoClient {
-  return createClient({
-    baseURL: `${credentials.instanceUrl}/api/v1`,
+/** GET `path` under the instance's REST API (`<instanceUrl>/api/v1`), authenticated by the API token. */
+export function forgejoGet<T>(
+  credentials: ForgejoCredentials,
+  path: string,
+  query?: JsonRequest['query']
+): Promise<T> {
+  return fetchJson<T>(`${credentials.instanceUrl}/api/v1${path}`, {
     headers: { Authorization: `token ${credentials.apiToken}` },
+    query,
   });
 }
 
@@ -31,9 +35,8 @@ export async function verifyForgejoCredentials(
   const credentials = readForgejoCredentials(rawCredentials);
   if (!credentials.success) return err(credentials.error);
 
-  const client = createForgejoClient(credentials.data);
   try {
-    const { data: user } = await userGetCurrent({ client, throwOnError: true });
+    const user = await forgejoGet<ForgejoUser>(credentials.data, '/user');
     const username = user.login;
     const displayName = user.full_name;
 

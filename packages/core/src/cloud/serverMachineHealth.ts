@@ -11,6 +11,22 @@ export function serverSupportsConfirmedRestart(capabilities: Pick<DeviceCapabili
 /** Account activity older than this cannot block an update or supply a busy count. */
 export const SERVER_ACTIVITY_STALE_MS = 60_000
 
+/** 「下载中」最多这么久不更新就当它已经不在下载了(守护进程可能半路没了)。 */
+const SERVER_UPDATE_DOWNLOADING_STALE_MS = 2 * 60 * 60 * 1000
+/** 「就绪、等空闲」「正在切换」每 30 秒续写一次;超过这么久没续写 = 守护进程已不在等,不再报。 */
+const SERVER_UPDATE_READY_STALE_MS = 10 * 60 * 1000
+/** #6264「更新没成功」守护进程每分钟续写;同样超过这么久没续写 = 它已不在,不再报。 */
+const SERVER_UPDATE_FAILED_STALE_MS = SERVER_UPDATE_READY_STALE_MS
+
+/**
+ * How long a reported server update stays true without being written again. The server applies it to its own update
+ * file before each heartbeat; a desktop applies it to the heartbeat (`last_seen_at`) that last carried the report,
+ * because a machine that died mid-update never reports again.
+ */
+export function serverUpdateStaleMs(state: 'downloading' | 'ready' | 'switching' | 'failed'): number {
+  return state === 'downloading' ? SERVER_UPDATE_DOWNLOADING_STALE_MS : state === 'failed' ? SERVER_UPDATE_FAILED_STALE_MS : SERVER_UPDATE_READY_STALE_MS
+}
+
 /**
  * 桌面↔server 这条线说的协议版本。有不兼容的改动时加一;server 同时报「桌面至少要哪一版」。
  * 照 VS Code / Zed 的「客户端与 server 版本对不上就明说」(Zed 发了旧客户端不认的消息直接断线:zed#42474),

@@ -1,4 +1,6 @@
-import { dispatchKey } from '@renderer/lib/commands/keyboard-dispatcher';
+import { bindDocumentKeys } from '@renderer/lib/commands/keyboard-dispatcher';
+import { sessionNavShortcutFor, deferToDefaultPrevented } from '@renderer/features/sidebar/session-nav-keymap';
+import { leaveComposer, regionKey } from '@renderer/app/keyboard-regions';
 import { isAnimationWindowVisible } from '@gugu/session-shared/animation-visibility';
 
 /**
@@ -70,9 +72,13 @@ export function mirrorDocument(from: Document, to: Document): () => void {
  * 谁此刻生效、在输入框里让不让,都由分发器按同一套规则决定。
  */
 export function bridgeHotkeys(doc: Document): () => void {
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (!event.defaultPrevented) dispatchKey(event, 'aux');
-  };
-  doc.addEventListener('keydown', onKeyDown);
-  return () => doc.removeEventListener('keydown', onKeyDown);
+  return bindDocumentKeys(doc, (event, exit) => {
+    if (regionKey(event) || !exit) return;
+    // ProseMirror prevents Escape even when it has no popup to dismiss.
+    if (event.defaultPrevented && deferToDefaultPrevented(event.key, 'composer-text')) return;
+    if (sessionNavShortcutFor(event, 'composer-text', { 'session.leaveComposer': exit }) && leaveComposer(doc)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
 }

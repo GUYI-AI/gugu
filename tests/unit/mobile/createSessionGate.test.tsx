@@ -3,12 +3,15 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { SessionpageSessionCreateModels, SessionpageSessionCreateOptions } from '@gugu/session-core/session-record/contract'
-import { CreateSessionPage, CreateSessionSheet } from '../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage'
+import { CreateSessionPage } from '../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage'
 import { composerDrafts } from '../../../apps/desktop/src/session/renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '../../../apps/desktop/src/mobile/agent-watch/create-session-draft'
 import { clickElement, createNode, createReactHarness, deferred } from '../../support/testHarness'
 import { until } from '../../support/awaitCondition'
 import { readComposer, writeComposer } from '../../support/composerEditor'
+import { myMounts } from '../../../apps/desktop/src/lib/groups/groupMounts'
+import { publishChatSummaries } from '../../../apps/desktop/src/lib/chatSummariesBridge'
+import { installOwnedAgentEntry } from '../../../apps/desktop/src/lib/ownedAgentConversation'
 import { freshReplicaAccount } from '../../support/replicaAccount'
 import { setLocalePreference } from '../../../apps/desktop/src/i18n'
 import { translateSessionMessage } from '../../../apps/desktop/src/session/renderer/localization/locale-store'
@@ -49,6 +52,12 @@ vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', ()
   fetchPhoneCreateModels: rpc.models,
   createSession: rpc.create,
   createPhoneSession: rpc.create,
+  machineRpc: () => ({ projects: {
+    inspectProjectPath: async ({ path }: { path: string }) => ({
+      isDirectory: true, existingProject: { id: 'desktop-project' }, existingFolderPath: path,
+    }),
+    listProjectFolders: async () => ({ success: true, data: [{ kind: 'root', path: '/work/build' }] }),
+  } }),
 }))
 
 const options: SessionpageSessionCreateOptions = {
@@ -66,9 +75,22 @@ const pageOn = (on: Device, props: Omit<Parameters<typeof CreateSessionPage>[0],
   store.devices = [on]
   return createNode(CreateSessionPage, props)
 }
+let removeOwnedAgentEntry: () => void
 const scrollTo = Element.prototype.scrollTo
 beforeEach(async () => {
   await freshReplicaAccount('create-gate-owner')
+  removeOwnedAgentEntry = installOwnedAgentEntry({ owns: peer => peer === 'my-agent', open: () => false })
+  const chats = [
+    { id: 'task-dm', kind: 'dm', peer_user_id: 'my-agent', path: '/work/build' },
+    { id: 'group-1', kind: 'group', path: '/work/build' },
+    { id: 'group-2', kind: 'group', path: '/work/build' },
+    { id: 'other-group', kind: 'group', path: '/work/group-only' },
+    { id: 'human-dm', kind: 'dm', peer_user_id: 'friend', path: '/work/private-only' },
+  ]
+  publishChatSummaries(chats.map(chat => ({ ...chat, first_unread: null, calls: 0 })))
+  myMounts.set([], chats.map(chat => ({
+    chatId: chat.id, deviceId: device.device_id, path: chat.path, createdAt: '2026-12-04T10:00:00.000Z',
+  })))
 
   harness = createReactHarness()
   setLocalePreference('zh-CN')
@@ -82,12 +104,14 @@ beforeEach(async () => {
 })
 afterEach(() => {
   harness.cleanup()
+  removeOwnedAgentEntry()
+  publishChatSummaries([])
   Element.prototype.scrollTo = scrollTo
 })
 function folderFile(file: File) {
   return { itemId: file.name, name: file.name }
 }
-const form = () => document.querySelector('[data-testid="phone-group-agent-sheet"]') ?? harness.container
+const form = () => harness.container
 const input = () => form().querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
 const send = () => form().querySelector<HTMLButtonElement>(`button[aria-label="${translateSessionMessage('composer.sendMessage')}"]`)!
 async function write(text: string) {
@@ -121,6 +145,50 @@ describe('phone first-send host readiness', () => {
       ],
     }))
   }
+
+  it('outside a group, a computer with no folder asks before it creates and does not consume the draft', async () => {
+    prepareCodex(true)
+    await harness.render(pageOn({ ...remote, device_id: 'bare-computer' }, { onCreated: vi.fn() }))
+    await write('Find the next failing test')
+    expect(send().disabled).toBe(false)
+    await act(async () => { send().click() })
+    await until('folder menu', () => !!document.querySelector('[data-testid="phone-task-folder-card"]'))
+    expect(readComposer(input())).toBe('Find the next failing test')
+    expect(rpc.create).not.toHaveBeenCalled()
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="phone-task-folder-card-close"]')!.click() })
+    expect(readComposer(input())).toBe('Find the next failing test')
+    expect(rpc.create).not.toHaveBeenCalled()
+  })
+
+  // owner 12-06: an offline computer is never the default. Its folder is listed but cannot be picked; with no computer that
+  // can take work, the composer's place says so.
+  it('a folder only on an offline computer: not chosen, dimmed in the menu, and the page says no computer is available', async () => {
+    prepareCodex(true)
+    await harness.render(pageOn({ ...remote, is_online: false, status: 'offline' }, { onCreated: vi.fn() }))
+    await until('the notice', () => document.querySelector('[data-testid="phone-task-folder-missing"]')?.textContent?.includes('没有在线电脑') === true)
+    expect(document.querySelector('[data-testid="prompt-editor"]')).toBeNull()
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
+    await until('the folder menu', () => !!document.querySelector('[data-testid="phone-task-folder"]'))
+    expect(document.querySelector<HTMLButtonElement>('[data-testid="phone-task-folder"]')!.disabled).toBe(true)
+    expect(rpc.options).not.toHaveBeenCalled()
+  })
+
+  // owner 12-04: outside a group a task is born with a folder on its computer; the full page draws the folder menu too.
+  it('outside a group, the computer\'s folder is chosen and its menu opens on the full page; the task starts there', async () => {
+    prepareCodex(true)
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await until('the folder control', () => !!document.querySelector('[data-testid="agent-watch-create-folder"]'))
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
+    await until('the folder menu', () => !!document.querySelector('[data-testid="phone-task-folder-card"]'))
+    const rows = [...document.querySelectorAll('[data-testid="phone-task-folder"]')].map((row) => row.textContent)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toContain('build')
+    expect(document.querySelector('[data-testid="phone-task-folder-none"]')).toBeNull()
+    await act(async () => { document.querySelector<HTMLElement>('[data-testid="phone-task-folder"]')!.click() })
+    await write('Look at the build')
+    await act(async () => { send().click() })
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ cwd: '/work/build', prompt: 'Look at the build' }))
+  })
 
   it('keeps the draft editable but waits for the existing catalogue before sending an automatic default', async () => {
     prepareCodex()
@@ -167,13 +235,13 @@ describe('phone first-send host readiness', () => {
   it('sends the first message to the selected group without a destination hint', async () => {
     prepareCodex()
     store.devices = [remote]
-    await harness.render(createNode(CreateSessionSheet, { group: { chatId: 'group-1', name: 'Group' }, onClose: vi.fn(), onCreated: vi.fn() }))
+    await harness.render(createNode(CreateSessionPage, { agentCardGroup: { chatId: 'group-1', name: 'Group' }, onBack: vi.fn(), onCreated: vi.fn() }))
     await pickCodex()
     await write('Look at the build')
     expect(form().textContent).not.toContain('它会加入这个群')
     await act(async () => { send().click() })
     expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
-      harness: 'codex', chatId: 'group-1', taskChatId: 'group-1', prompt: 'Look at the build',
+      harness: 'codex', chatId: 'group-1', taskChatId: 'group-1', prompt: 'Look at the build', cwd: '/work/build',
     }))
   })
 
@@ -182,13 +250,13 @@ describe('phone first-send host readiness', () => {
     const second = new File(['second bytes'], 'second.txt', { type: 'text/plain' })
     const keyOf = (chatId: string) => mobileCreationDraftKey('create-gate-owner', chatId)
     const chips = () => form().querySelectorAll('[data-slot="composer-attachment"]')
-    /** Opens the group's New task sheet with both files already in its draft, and the words written. */
+    /** Opens the group's New task page with both files already in its draft, and the words written. */
     async function openWithFiles(chatId: string) {
       composerDrafts.forKey(keyOf(chatId)).setPending([
         { chip: { id: 'first-chip', name: first.name, kind: 'file' }, file: first },
         { chip: { id: 'second-chip', name: second.name, kind: 'file' }, file: second },
       ])
-      await harness.render(createNode(CreateSessionSheet, { group: { chatId, name: chatId }, onClose: vi.fn(), onCreated: vi.fn() }))
+      await harness.render(createNode(CreateSessionPage, { agentCardGroup: { chatId, name: chatId }, onBack: vi.fn(), onCreated: vi.fn() }))
       await pickCodex()
       await write('Look at these files')
       await until('both files are in the composer', () => chips().length === 2)
@@ -265,6 +333,21 @@ describe('phone first-send host readiness', () => {
     expect(rpc.create).not.toHaveBeenCalled()
   })
 
+  it('asks for a platform model instead of computer sign-in when the native phone has no eligible model', async () => {
+    rpc.options.mockResolvedValue(options)
+    rpc.models.mockResolvedValue({
+      harness: 'pi', transport: 'acp', selected: null, selectedEffort: null, efforts: [],
+      harnessState: 'auth-required', harnessReason: null, guguReason: null, selectedCredential: 'uncredentialed',
+      models: [{ id: 'platform:members-only', name: 'Members only', source: 'gugu', requires_membership: true }],
+    } satisfies SessionpageSessionCreateModels)
+    await harness.render(pageOn(device, { onCreated: vi.fn() }))
+    await write('留住原稿')
+    expect(harness.container.querySelector('[data-testid="agent-watch-create-blocker"]')?.textContent).toBe('请选择可用的咕咕模型')
+    expect(send().disabled).toBe(true)
+    expect(readComposer(input())).toBe('留住原稿')
+    expect(rpc.create).not.toHaveBeenCalled()
+  })
+
   it('retains a signed-in remembered own default even when a factory platform model is offered', async () => {
     prepareCodex(true, 'platform:gpt-6-luna')
     await harness.render(pageOn(remote, { onCreated: vi.fn() }))
@@ -296,17 +379,21 @@ describe('phone first-send host readiness', () => {
   })
 
   it('retains the same editor and draft through option failure and retry, without sending defaults', async () => {
+    using warnings = vi.spyOn(console, 'warn')
     const first = deferred<SessionpageSessionCreateOptions>()
     const retry = deferred<SessionpageSessionCreateOptions>()
     rpc.options.mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise)
     await harness.render(pageOn(device, { onCreated: vi.fn() }))
     const field = input()
     await write('保留我的任务')
-    await act(async () => { first.reject(new Error('host request timed out')); await Promise.resolve() })
+    await act(async () => { first.reject(Object.assign(new Error('host request timed out'), { code: 'host_call_timeout' })); await Promise.resolve() })
     expect(input()).toBe(field)
     expect(readComposer(field)).toBe('保留我的任务')
     expect(send().disabled).toBe(true)
-    expect(harness.container.querySelector('[data-testid="agent-watch-create-options-error"]')?.textContent).toContain('host request timed out')
+    const notice = harness.container.querySelector('[data-testid="agent-watch-create-options-error"]')
+    expect(notice?.textContent).toContain('无法读取此机器上的文件夹')
+    expect(notice?.textContent).not.toContain('host request timed out')
+    expect(warnings).toHaveBeenCalledWith('[phone/create-options] operation failed', { name: 'Error', code: 'host_call_timeout' })
     await act(async () => { (harness.container.querySelector('[data-testid="agent-watch-create-options-retry"]') as HTMLButtonElement).click() })
     expect(rpc.options).toHaveBeenCalledTimes(2)
     expect(input()).toBe(field)
@@ -319,6 +406,7 @@ describe('phone first-send host readiness', () => {
   })
 
   it('options and models read before, a read again that fails is said with a retry; the options stay and the draft still sends', async () => {
+    using warnings = vi.spyOn(console, 'warn')
     const { sessionCreateModels, sessionCreateOptions } = await import('../../../apps/desktop/src/lib/agentModelReplicas')
     rpc.options.mockResolvedValue(options)
     await harness.render(pageOn(device, { onCreated: vi.fn() }))
@@ -327,12 +415,15 @@ describe('phone first-send host readiness', () => {
     expect(send().disabled).toBe(false)
     expect(harness.container.querySelector('[data-testid="agent-watch-create-options-error"]')).toBeNull()
     expect(harness.container.querySelector('[data-refresh-failed]')).toBeNull()
-    rpc.options.mockRejectedValue(new Error('host request timed out'))
+    rpc.options.mockRejectedValue(Object.assign(new Error('host request timed out'), { code: 'host_call_timeout' }))
     rpc.models.mockRejectedValue(new Error('catalogue unavailable'))
     await act(async () => {
       await Promise.all([sessionCreateOptions.refresh(device.device_id), sessionCreateModels.refresh(device.device_id)].map((read) => read.catch(() => undefined)))
     })
-    expect(harness.container.querySelector('[data-testid="agent-watch-create-options-error"]')?.textContent).toContain('host request timed out')
+    const notice = harness.container.querySelector('[data-testid="agent-watch-create-options-error"]')
+    expect(notice?.textContent).toContain('无法读取此机器上的文件夹')
+    expect(notice?.textContent).not.toContain('host request timed out')
+    expect(warnings).toHaveBeenCalledWith('[phone/create-options] operation failed', { name: 'Error', code: 'host_call_timeout' })
     expect(harness.container.querySelector('[data-refresh-failed]')).not.toBeNull()
     await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!)
     expect(document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="model"]')?.disabled).toBe(false)

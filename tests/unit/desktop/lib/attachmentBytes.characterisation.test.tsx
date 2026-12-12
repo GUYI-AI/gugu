@@ -3,7 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FileReadRevokedError, MissingFileObjectError, type FileHandle, type FileMetadata, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentEnvelope, attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
-import { attachmentBytes, useAttachmentObjectUrl, videoAddress, type AttachmentVariant } from '@/lib/attachmentBytes'
+import { attachmentBytes, resolveAttachment, useAttachmentObjectUrl, videoAddress, type AttachmentVariant } from '@/lib/attachmentBytes'
 import { followRendererSession } from '@/lib/replica'
 import { fullKey } from '@/lib/attachmentLocalCopies'
 import { lendSessionFileReader } from '@/lib/sessionFileReaders'
@@ -120,6 +120,17 @@ it('releases a preview that does not contain a Blob', async () => {
   await expect(attachmentBytes(source, 'thumb')).rejects.toThrow('Expected an image preview')
   expect(dispose).toHaveBeenCalledOnce()
 })
+
+it.each([{ sha256: 'b'.repeat(64) }, { size_bytes: 256 * 1024 + 1 }])(
+  'does not open motion bytes for an unexpected original revision (%o)', async replacement => {
+    const file = handle()
+    files.resolve.mockResolvedValue({ ...file, revision: { ...revision, ...replacement } })
+    await expect(resolveAttachment(source, { exactStickerSha: revision.sha256! })).resolves.toMatchObject({ status: 'missing' })
+    expect(file.dispose).toHaveBeenCalledOnce()
+    expect(file.read).not.toHaveBeenCalled()
+    expect(file.stream).not.toHaveBeenCalled()
+  },
+)
 
 it('returns the thumbnail that outlived the original', async () => {
   files.resolve.mockResolvedValue({ status: 'expired', sha256: null, content: async () => thumbnail })
@@ -309,7 +320,7 @@ it('keeps the sent preview under its committed address until that thumbnail is u
     await harness.render(<View file={file} given={{ status: 'pending', sha256: null }} variant="thumb" />)
     expect(harness.container.textContent).toBe(url)
     adoptSentFile('message', message({ id: 'message', file_item_id: file.itemId,
-      content: attachmentEnvelope('photo.png', blob.size, blob.type) }))
+      content: attachmentEnvelope('photo.png', blob.size, blob.type) }), revision.sha256)
     await harness.render(null)
     await vi.advanceTimersByTimeAsync(30_000)
     await harness.render(<View file={file} given={metadata} variant="thumb" enabled={false} />)
@@ -326,6 +337,29 @@ it('keeps the sent preview under its committed address until that thumbnail is u
     harness.cleanup()
     forgetSentFiles()
     vi.useRealTimers()
+  }
+})
+
+it('does not show the sent copy for a folder file written over since it was sent', async () => {
+  const file = { kind: 'item', itemId: 'replaced' } as const
+  const url = 'blob:sent-before-replace'
+  const replaced: FileMetadata = { status: 'ready', revision: { ...revision, sha256: 'b'.repeat(64) } }
+  const harness = createReactHarness()
+  vi.stubGlobal('URL', class extends URL { static revokeObjectURL = vi.fn() })
+  try {
+    holdSentFile('message', blob, url)
+    adoptSentFile('message', message({ id: 'message', file_item_id: file.itemId,
+      content: attachmentEnvelope('photo.png', blob.size, blob.type) }), revision.sha256)
+    expect(sentFilePreview(file, 'message', revision.sha256)?.file).toBe(blob)
+    expect(sentFilePreview(file, 'message', replaced.revision.sha256)).toBeUndefined()
+    await harness.render(<View file={file} given={metadata} variant="thumb" enabled={false} />)
+    expect(harness.container.textContent).toBe(url)
+    await harness.render(null)
+    await harness.render(<View file={file} given={replaced} variant="thumb" enabled={false} />)
+    expect(harness.container.textContent).toBe('loading')
+  } finally {
+    harness.cleanup()
+    forgetSentFiles()
   }
 })
 
@@ -347,7 +381,7 @@ it('keeps the sent address through the receipt and takes it down on refusal', as
     holdSentFile('mine', blob, url)
     await harness.render(<Thumbnail from={{ kind: 'url', url }} />)
     adoptSentFile('mine', message({ id: 'mine', file_item_id: file.itemId,
-      content: attachmentEnvelope('photo.png', blob.size, blob.type) }))
+      content: attachmentEnvelope('photo.png', blob.size, blob.type) }), revision.sha256)
     await harness.render(<Thumbnail from={file} />)
     await harness.render(null)
     await harness.render(<Thumbnail from={file} />)

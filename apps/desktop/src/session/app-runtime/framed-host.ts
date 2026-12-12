@@ -56,12 +56,16 @@ const PHONE: ReadonlySet<HostMember> = new Set<HostMember>([
   'bindings.schedules', 'bindings.watchSchedules', 'bindings.controlSchedule', 'onSchedulesChanged',
   'toast', 'ready',
   'appFiles.open', 'appFiles.reopen', 'appFiles.close', 'appFiles.list', 'appFiles.read', 'appFiles.readText', 'appFiles.exists', 'appFiles.draft', 'appFiles.writeText', 'appFiles.search', 'appFiles.recent', 'appFiles.create', 'appFiles.viewPreferences',
-  'appFiles.keep', 'appFiles.remove', 'appFiles.canDelete', 'appFiles.rename', 'appFiles.mkdir', 'appFiles.move', 'appFiles.watch', 'appFiles.replace',
+  'appFiles.keep', 'appFiles.remove', 'appFiles.canDelete', 'appFiles.rename', 'appFiles.mkdir', 'appFiles.rules', 'appFiles.setRules', 'appFiles.move', 'appFiles.watch', 'appFiles.replace',
   'appFiles.copy', 'appFiles.upload', 'appFiles.writeChunk', 'appFiles.openWith', 'appFiles.download', 'appFiles.forward',
   'appFiles.selectionAction',
 ]);
 const IN_SESSION: ReadonlySet<HostMember> = new Set<HostMember>(['callProgram', 'onProgramNotification']);
-/** What main answers an App's MCP program (F16): its files and messages, an agent's word — no page, no data folder of a page. */
+/**
+ * What main answers an App's MCP program (F16): its files and messages, an agent's word, and the agents its `agents:read`
+ * words let it see (API 75: a headless server's App watches agents here, as a desktop's background page does) — no page,
+ * no data folder of a page.
+ */
 const PROGRAM: ReadonlySet<HostMember> = new Set<HostMember>([
   'pages.presentation',
   'pages.filePayloads',
@@ -69,11 +73,11 @@ const PROGRAM: ReadonlySet<HostMember> = new Set<HostMember>([
   'surfaces.open', 'surfaces.screen', 'surfaces.update', 'surfaces.close', 'onSurface',
   'pages.acquire', 'pages.send', 'pages.maintain', 'pages.release', 'onTaskPage',
   'projection.create', 'projection.publish', 'projection.present', 'projection.close', 'projection.closed', 'projection.inputResult', 'onProjectionSource',
-  'getContext', 'onContextChanged', 'onFilesChanged', 'reportError', 'openBrowserTab', 'dispatch', 'messages.history', 'messages.search',
+  'getContext', 'onContextChanged', 'onFilesChanged', 'reportError', 'openBrowserTab', 'dispatch', 'listAgents', 'messages.history', 'messages.search',
   'chats.list', 'chats.members', 'linkTo',
   'sessions.index', 'sessions.read', 'cloud.read', 'cloud.programWrite', 'prompts.list', 'prompts.save', 'prompts.delete',
   'appFiles.open', 'appFiles.reopen', 'appFiles.close', 'appFiles.list', 'appFiles.read', 'appFiles.readText', 'appFiles.exists', 'appFiles.draft', 'appFiles.writeText', 'appFiles.search', 'appFiles.recent', 'appFiles.create',
-  'appFiles.remove', 'appFiles.canDelete', 'appFiles.rename', 'appFiles.mkdir', 'appFiles.move', 'appFiles.watch', 'appFiles.replace',
+  'appFiles.remove', 'appFiles.canDelete', 'appFiles.rename', 'appFiles.mkdir', 'appFiles.rules', 'appFiles.setRules', 'appFiles.move', 'appFiles.watch', 'appFiles.replace',
   'appFiles.copy', 'appFiles.upload', 'appFiles.writeChunk',
 ]);
 

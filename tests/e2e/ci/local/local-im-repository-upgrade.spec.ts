@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from 'playwright/test'
 
 const DB_NAME = 'gugu.localSync.v1'
 // #3967: the legacy database is copied into this one, then deleted once the copy reads back identical.

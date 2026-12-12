@@ -74,7 +74,7 @@ export function ContactRowContextMenu({
         canLeave: group !== undefined && group.role !== 'owner',
       }, keysOf(run))
   return (
-    <Menu x={x} y={y} minWidth={160} onClose={() => { if (!aliasOpening.current) onClose() }}>
+    <Menu x={x} y={y} onClose={() => { if (!aliasOpening.current) onClose() }}>
       <MenuTableItems<string> items={items} testIdPrefix="contact-row" onAction={(id) => { if (id !== 'set-alias') onClose(); run[id]!() }} />
     </Menu>
   )

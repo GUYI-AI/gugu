@@ -16,5 +16,13 @@ export async function withNpmRegistryFallback<T>(subject: string, download: (reg
   throw new Error(`Could not download ${subject}. ${failures.join('; ')}`);
 }
 
+/**
+ * Runs an npm command against the registry the user configured, if their npm config names one (the short
+ * `npm config list` listing: npmrc files and npm_config_*, scoped registries included); otherwise mirror first.
+ */
+export function withConfiguredNpmRegistry<T>(npmConfigListing: string, subject: string, run: (registry?: string) => Promise<T>): Promise<T> {
+  return /^(?:@[^: ]+:)?registry\s*=/m.test(npmConfigListing) ? run() : withNpmRegistryFallback(subject, run);
+}
+
 // The archive downloader and npm's native per-request retry both wait 2, 4, then 6 seconds.
 export const DOWNLOAD_RETRY = { retries: 3, minTimeout: 2_000, factor: 2, maxTimeout: 6_000 } as const;

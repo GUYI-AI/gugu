@@ -9,34 +9,21 @@ import type { GuguPermissionMode } from '@gugu/session-core/acp/client';
 import type { SessionView } from '@shared/core/sessions/sessions';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
+import type { ComposerFolder } from './composer-device-folder-pickers';
 
 export interface PendingCreationMessage {
   projectId: string;
   sessionId: string;
-  clientMessageId: string;
   prompt: string;
   text: string;
-  /**
-   * The first turn has files: they go into the agent's DM folder once it exists, then the turn is sent with their links
-   * after the words (`fileLinkLines`).
-   */
-  files?: {
-    /**
-     * Each of those files once it is in that folder, recorded as it goes in: a retry places only the files not here,
-     * ❌ these again. By the file itself, ❌ its chip's id: an edited picture keeps its chip and is a new file.
-     */
-    byFile: Map<File, LinkedFolderFile>;
-  };
-  /** All of those files once they are in, in the turn's order: their chips left the composer; a retry sends these. */
-  placed?: LinkedFolderFile[];
 }
 
 export type SubmittedComposerDraft = ComposerAttachmentDraft & { prompt: string };
 export type DraftContextSelection = { provider: AgentProviderId | null; choice: SessionContextChoice };
 
 /**
- * #2569 A first turn handed over from another box: the person already pressed send there (the sample project's box, before
- * the project existed). It carries context the agent gets and the person does not see, and what was picked in that box.
+ * #2569 A first turn handed over from another box: the person already pressed send there (the expert team box, before
+ * its new group existed). It carries context the agent gets and the person does not see, and what was picked in that box.
  * Kept until the task exists, so a retry carries it too.
  */
 export type ComposerHandoff = {
@@ -65,6 +52,9 @@ export class ComposerDraft {
   deliveryError: SessionFailure | null = null;
   handoff: ComposerHandoff | null = null;
   contextSelection: DraftContextSelection | undefined = undefined;
+  /** 「终端 | 通用」 and the folder picked in this box: they outlive the page like the words, so a failed send keeps them. */
+  sessionView: SessionView | null = null;
+  folderSelection: { deviceId: string | null; folder: ComposerFolder | null } | undefined = undefined;
   /**
    * The files a first turn landing as a card put into a chat's folder, by chat id, then by file: kept across a creation
    * that failed, so the next send places only the files not in that chat yet (❌ these again).
@@ -79,6 +69,7 @@ export class ComposerDraft {
       deliveryError: observable.ref,
       handoff: observable.ref,
       contextSelection: observable.ref,
+      folderSelection: observable.ref,
     }, { autoBind: true });
   }
 
@@ -109,6 +100,8 @@ export class ComposerDraft {
   setDeliveryError(error: SessionFailure | null): void { this.deliveryError = error; }
   setHandoff(handoff: ComposerHandoff | null): void { this.handoff = handoff; }
   setContextSelection(selection: DraftContextSelection): void { this.contextSelection = selection; }
+  setSessionView(view: SessionView): void { this.sessionView = view; }
+  setFolderSelection(selection: ComposerDraft['folderSelection']): void { this.folderSelection = selection; }
   clearSubmittedContextSelection(selection: DraftContextSelection): void {
     if (this.contextSelection === selection) this.contextSelection = undefined;
   }
@@ -118,8 +111,11 @@ export class ComposerDraft {
     if (!files) { files = new Map(); this.cardFiles.set(chatId, files); }
     return files;
   }
-  /** The task this draft became exists: the handed-over turn is done, and the files its card placed went with it. */
-  completeHandoff(): void { this.handoff = null; this.cardFiles.clear(); }
+  /**
+   * The task this draft became exists: the handed-over turn, its picks and its card's files went with it. A new box opens
+   * on 通用 and on the default folder, which is checked against what is usable now (a picked one is not re-checked).
+   */
+  completeHandoff(): void { this.handoff = null; this.sessionView = null; this.folderSelection = undefined; this.cardFiles.clear(); }
 
   private clearEmptyRetry(): void {
     if (!this.creating && !this.prompt && !this.pending.length) this.pendingMessage = null;
@@ -135,6 +131,20 @@ export class ComposerDraft {
   restore(submitted: SubmittedComposerDraft, withFiles: boolean): void {
     this.prompt = [submitted.prompt, this.prompt].filter(Boolean).join('\n');
     if (withFiles) this.pending = [...submitted.pending, ...this.pending];
+  }
+
+  /** Undo only what restore put back. Editing a chip can replace its wrapper, and a new file can reuse its id. */
+  confirmRestored(submitted: SubmittedComposerDraft): void {
+    if (this.prompt === submitted.prompt) this.setPrompt('');
+    else if (this.prompt.startsWith(submitted.prompt + '\n')) this.setPrompt(this.prompt.slice(submitted.prompt.length + 1));
+    const files = new Map(submitted.pending.map(({ chip, file }) => [chip.id, file]));
+    this.setPending(this.pending.filter(({ chip, file }) => {
+      if (files.get(chip.id) !== file) return true;
+      if (chip.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(chip.previewUrl);
+      return false;
+    }));
+    this.failedCreationInput = null;
+    this.completeHandoff();
   }
 }
 
@@ -164,6 +174,10 @@ export const composerDrafts = {
     drafts.delete(key);
   }),
   get: (key: string): string => drafts.get(key)?.prompt ?? '',
+  /** Unsent words or files are in this box. */
+  hasInput: (key: string): boolean => Boolean(drafts.get(key)?.prompt || drafts.get(key)?.pending.length),
+  /** Whether the draft under this key is being sent; reading it never makes one. */
+  creating: (key: string): boolean => drafts.get(key)?.creating ?? false,
   set(key: string, text: string): void { forKey(key).setPrompt(text); },
   /** Move the object itself: a running request keeps the same lock, retry and error destination. */
   moveToEmpty: action((from: string, to: string): void => {

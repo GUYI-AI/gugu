@@ -10,7 +10,7 @@ export const enUSAppSettingsMessages = {
 } as const;
 
 export const zhCNAppSettingsMessages: Record<keyof typeof enUSAppSettingsMessages, string> = {
-  'appSettings.scopeFailed': '无法读取或保存 Agent 使用范围。',
+  'appSettings.scopeFailed': '无法读取或保存智能体使用范围。',
   'appSettings.lastCallFailed': '上一次调用失败。',
   'appSettings.overview': '概览',
   'appSettings.settings': '设置',

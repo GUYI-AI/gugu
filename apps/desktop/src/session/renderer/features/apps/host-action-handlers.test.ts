@@ -15,6 +15,7 @@ const fn = vi.hoisted(() => ({
   openFolderInTab: vi.fn(),
   composeChatDraft: vi.fn(),
   openLinkTarget: vi.fn(),
+  openWebLink: vi.fn(),
   followLink: vi.fn(),
   toast: vi.fn(),
   sendMessage: vi.fn(),
@@ -58,6 +59,7 @@ vi.mock('@renderer/features/sessions/file-view/file-view-kinds', async (importOr
   ...(await importOriginal<typeof import('@renderer/features/sessions/file-view/file-view-kinds')>()),
   openFolderInTab: fn.openFolderInTab,
 }));
+vi.mock('@renderer/lib/open-web-link', () => ({ openWebLink: fn.openWebLink }));
 vi.mock('@/lib/composeDraft', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/composeDraft')>()),
   composeChatDraft: fn.composeChatDraft,
@@ -452,6 +454,17 @@ describe('openBrowserTab', () => {
 
   it('a session no longer open throws at once', () => {
     expect(() => run({ kind: 'openBrowserTab', url: 'https://example.com' })).toThrow('This session is no longer open');
+  });
+
+  it('opens a widget link in the pane holding the clicked copy of the message', async () => {
+    const { widgetPanes } = await import('@/components/chat/sentMessageSurface');
+    const frame = {} as Element;
+    const owner = pane();
+    widgetPanes.set(frame, owner as unknown as import('@renderer/features/tabs/pane-store').PaneStore);
+    fn.documents.mockReturnValue([fakeDocument([{ getWebContentsId: () => 42, closest: () => frame }])]);
+    await run({ kind: 'openBrowserTab', url: 'https://example.com' }, page({ sessionId: null, tabId: 'widget:W', pageId: 42, chatId: 'C1' }));
+    expect(fn.openWebLink).toHaveBeenCalledWith('https://example.com', 'app', owner);
+    expect(fn.chatPageOrigin).not.toHaveBeenCalled();
   });
 
   it('a chat page opens it in its chat\'s pane; a chat page no longer open fails', async () => {

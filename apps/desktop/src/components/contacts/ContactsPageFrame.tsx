@@ -12,7 +12,7 @@ import { ct } from './contactsPanelStyles'
 
 // data-pane-close: the drawer is the window's right column, so headers inside it leave the corner its room (tokens.css, next to
 // atWindowEdge). data-drawer: they also leave its back (below) its room on the left (desktop-shell.css).
-const drawerClass = 'absolute inset-y-0 right-0 z-20 flex w-[var(--contacts-drawer-w)] max-w-full flex-col border-l border-[var(--border)] bg-[var(--bg-primary)] shadow-[var(--shadow-overlay-panel)] empty:hidden'
+const drawerClass = 'absolute inset-y-0 right-0 z-20 flex w-[var(--contacts-drawer-w)] max-w-full flex-col border-l border-[var(--border)] bg-[var(--bg)] shadow-[var(--shadow-overlay-panel)] empty:hidden'
 // 点在正文的空白处才关抽屉:点到行、卡片或任何控件是在用它们(点另一行 = 抽屉直接换成那一份)。
 const IN_USE = '.gg-row, button, a, input, textarea, select, [role=button], [role=option], [contenteditable], [data-contact-id], [data-group-id]'
 
@@ -20,6 +20,16 @@ const IN_USE = '.gg-row, button, a, input, textarea, select, [role=button], [rol
 // top-right corner is the modal's ✕ alone (@@@page-modal-close).
 export function DrawerBack({ onBack }: { onBack: () => void }) {
   return <span data-drawer-back="" className="absolute z-10"><ModalBack label={ct('common.back')} onBack={onBack} /></span>
+}
+
+// @@@1944 返回只在手机整页传入；保留紧凑页头，44px 触控目标交给 ModalBack。
+export function ContactsPanelHeader({ title, onBack }: { title: string; onBack?: () => void }) {
+  return (
+    <div className="window-drag-region flex shrink-0 items-center gap-[9px] px-4 pb-3 pt-4 text-[length:var(--font-title)] font-semibold [-webkit-app-region:no-drag]">
+      {onBack && <span className="-my-2.5 -ml-2.5 inline-flex"><ModalBack label={ct('common.back')} onBack={onBack} /></span>}
+      {title}
+    </div>
+  )
 }
 
 export function ContactsPageFrame({ title, subtitle, actions, drawer, onCloseDrawer, testId, children }: {

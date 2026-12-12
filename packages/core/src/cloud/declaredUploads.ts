@@ -1,5 +1,5 @@
 // The server lists the upload duties and their original keys; this device keeps the bytes and caches the live plan.
-import { AttachmentsError, declaredUploadState, finishDeclaredAttachment, pendingAttachmentUploads, retryableAttachmentError, type AttachmentsEndpoint, type AttachmentUploadPlan, type DeclaredUploadState } from './attachmentsApi'
+import { AttachmentsError, offerImagePreviewOf, declaredUploadState, finishDeclaredAttachment, pendingAttachmentUploads, retryableAttachmentError, type AttachmentsEndpoint, type AttachmentUploadPlan, type DeclaredUploadState } from './attachmentsApi'
 
 export type AttachmentUploadTask = { messageId: string; chatId: string; as: string; pendingKey: string; sha256: string; name: string; contentType: string; size: number }
 export type DeclaredUploadProgress = { sha256: string; chatId?: string; loaded: number; total: number; attempt: number; failed?: boolean; final?: boolean; reason?: string }
@@ -121,6 +121,8 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
     permits.set(session.messageId, { pendingKey: session.pendingKey, upload })
     try {
       const endpoint = await host.endpoint()
+      // The direct commit has just granted the permit. Predeclared files already offered their previews.
+      if (first && !beforeCommit) offerImagePreviewOf(endpoint, file, session.contentType, session.sha256, session.as)
       const finished = await finishDeclaredAttachment(endpoint, { staging_key: session.pendingKey, sha256: session.sha256, size_bytes: session.size, ...(first ? { plan: first } : {}) },
         { bytes: file.slice(0, file.size, session.contentType), name: session.name, contentType: session.contentType }, { id: session.messageId, chat_id: session.chatId, as: session.as }, {
           signal: controller.signal,

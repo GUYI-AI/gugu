@@ -9,7 +9,7 @@ import '@/styles/tokens.css'
 import '@renderer/index.css'
 
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ locale: 'en-US', translate: (key: string) => key }) }))
-vi.mock('@/lib/sidebarChatsBridge', () => ({ requestShellChatAction: () => {}, useSidebarNotificationsOpen: () => false, useProductTourOnScreen: () => false }))
+vi.mock('@/lib/sidebarChatsBridge', () => ({ requestShellChatAction: () => {}, useSidebarNotificationsOpen: () => false, useTourOnScreen: () => false }))
 
 const { SidebarOneListTop } = await import('@renderer/features/sidebar/sidebar-one-list-chrome')
 

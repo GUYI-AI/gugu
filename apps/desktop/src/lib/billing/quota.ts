@@ -2,7 +2,6 @@
 // @gugu/core/billing —— 这里不重算,只把领域结果加上进度条需要的比例。
 import { quotaSpendWindows, type QuotaWindows, type SpendWindow } from '@gugu/core/billing'
 import { creditRatio } from './creditGeometry'
-import { getLocaleSnapshot, i18n, type SupportedLocale } from '@/i18n'
 
 export type { QuotaWindows }
 
@@ -28,17 +27,4 @@ function withBarGeometry(window: SpendWindow): QuotaWindowView {
 export function quotaWindowViews(w: QuotaWindows): { period: QuotaWindowView } {
   const { period } = quotaSpendWindows(w)
   return { period: withBarGeometry(period) }
-}
-
-/** 「30 天」这类窗口名由时长算出,配置改了文案自动跟着改。 */
-export function quotaWindowLabel(
-  hours: number,
-  locale: SupportedLocale = getLocaleSnapshot().resolvedLocale,
-): string {
-  const t = i18n.getFixedT(locale, 'settings')
-  if (hours >= 48 && hours % 24 === 0) {
-    const days = hours / 24
-    return t('credits.spending.windowDays', { count: days })
-  }
-  return t('credits.spending.windowHours', { count: hours })
 }

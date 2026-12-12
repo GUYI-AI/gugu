@@ -194,28 +194,6 @@ function RuntimeUpgradeNotice({
     ? agents.value.find((agent) => agent.id === requirement.providerId)?.name ?? requirement.providerId
     : agents.state === 'error' ? requirement.providerId : null;
 
-  // 版本太新(这一版不支持 unsupportedFrom 及以上):说「暂不支持」,正文是该装什么;❌ 不给「安装或更新」——
-  // 更新只会装回同一个不支持的大版本。重试仍是下面那颗通用按钮。
-  if (requirement.unsupportedFrom) {
-    return (
-      <div className="flex max-w-[64ch] flex-col items-center gap-2 text-center text-sm" data-testid="session-runtime-unsupported">
-        <p data-testid="session-start-failure-detail">
-          {harnessName === null ? <Unknown className="w-64" /> : translate('taskError.runtimeUnsupported', {
-            harnessName,
-            unsupportedFrom: requirement.unsupportedFrom,
-            installedVersion: requirement.installedVersion,
-          })}
-        </p>
-        {requirement.unsupportedHint ? <p data-testid="session-runtime-unsupported-hint">{requirement.unsupportedHint}</p> : null}
-        {requirement.executable ? (
-          <p className="break-all font-mono text-[length:var(--font-caption)] opacity-60">
-            {translate('sessionError.runtimeUpgradeExecutable', { executable: requirement.executable })}
-          </p>
-        ) : null}
-      </div>
-    );
-  }
-
   return (
     <div className="flex max-w-[64ch] flex-col items-center gap-2 text-center text-sm" data-testid="session-runtime-upgrade">
       <p data-testid="session-start-failure-detail">

@@ -1,7 +1,5 @@
 import type { AttachmentAdapter } from '@assistant-ui/react'
-import { MAX_ATTACHMENT_BYTES } from '@gugu/session-core/session-record/contract'
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
-import { translateSessionMessage } from '@renderer/localization/locale-store'
 
 /** Local selection only: the page places the original File when the first turn is sent. */
 export function createAttachmentDraftAdapter(key: string) {
@@ -9,7 +7,6 @@ export function createAttachmentDraftAdapter(key: string) {
   const attachments: AttachmentAdapter = {
     accept: '*',
     async add({ file }) {
-      if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(translateSessionMessage('composer.attachmentTooLarge'))
       const retained = composerDrafts.forKey(key).pending.find((entry) => entry.file === file)
       return {
         id: replacementIds.get(file) ?? retained?.chip.id ?? crypto.randomUUID(),

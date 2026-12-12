@@ -16,14 +16,14 @@ import { SERVER_SSH_MACHINES_CHANNELS, type ServerUninstallStartResponse, type S
 const retryMatch = vi.hoisted(() => vi.fn(async (_deviceId: string) => true))
 const restartNow = vi.hoisted(() => vi.fn(async (_deviceId: string, _version: string, _confirmedRpc: boolean) => ({ requested: true })))
 vi.mock('@/lib/serverVersionRetry', () => ({ retryServerVersionMatch: retryMatch, restartServerVersionNow: restartNow, readServerVersionSwitchBusyAgents: async () => undefined }))
-const archiveAgent = vi.hoisted(() => vi.fn())
+const archiveBoundAgent = vi.hoisted(() => vi.fn())
 const hostSessions = vi.hoisted(() => ({
   getSessions: vi.fn(),
   archiveSession: vi.fn(),
 }))
 vi.mock('@/lib/archiveOwnedAgent', async (original) => ({
   ...await original<typeof import('@/lib/archiveOwnedAgent')>(),
-  archiveOwnedAgent: archiveAgent,
+  archiveServerBoundAgent: archiveBoundAgent,
 }))
 vi.mock('@renderer/lib/ipc', async (original) => {
   const actual = await original<typeof import('@renderer/lib/ipc')>()
@@ -474,12 +474,12 @@ describe('DevicesSection interaction', () => {
     }
   })
 
-  it('#6264 远程隧道的机器换成匹配版本没成:状态行「更新失败 · 重试」,点了经设备 RPC 请它再试,先说「正在更新」', async () => {
+  it('#6264 远程隧道的机器换成匹配版本没成:「更新失败」只在状态行说一次,展开后一颗「重试」按钮,点了经设备 RPC 请它再试,状态行先说「正在更新」', async () => {
     const value = store({
       devices: [
         device({
           device_id: 'srv', label: 'Linux 1', platform: 'linux',
-          capabilities: { terminals: [], runtimes: [], app_version: '0.3.0', host_kind: 'server', server_update: { state: 'failed', version: '0.2.9' } },
+          capabilities: { terminals: [], runtimes: [], app_version: '0.3.0', host_kind: 'server', remote_protocol: 1, server_update: { state: 'failed', version: '0.2.9' } },
         }),
       ],
     })
@@ -488,16 +488,21 @@ describe('DevicesSection interaction', () => {
     })
     await flush()
     await expandDevice(container)
-    const row = container.querySelector<HTMLElement>('[data-testid="settings-device-match-failed"]')!
-    expect(row.textContent).toContain('更新失败')
+    const row = container.querySelector<HTMLElement>('[data-testid="settings-device-row"]')!
+    const status = () => row.querySelector<HTMLElement>('[data-testid="settings-device-summary"] [role="status"]')!.textContent
+    expect(status()).toContain('更新失败')
+    // 同一件事只说一次:展开区不再写一遍红字,「需要更新」也不再进 Notices。
+    expect(row.textContent!.split('更新失败').length - 1).toBe(1)
+    expect(row.textContent).not.toContain('需要更新')
     // 不再挂一颗「更新中 / 有新版本」的标签。
     expect(container.querySelector('[data-testid="settings-device-update"]')).toBeNull()
-    await act(async () => {
-      container.querySelector<HTMLElement>('[data-testid="settings-device-match-retry"]')!.click()
-    })
+    const retry = container.querySelector<HTMLElement>('[data-testid="settings-device-match-retry"]')!
+    expect(retry.tagName).toBe('BUTTON')
+    await act(async () => { retry.click() })
     await flush()
     expect(retryMatch).toHaveBeenCalledWith('srv')
-    expect(container.querySelector('[data-testid="settings-device-match-failed"]')!.textContent).toContain('正在更新')
+    expect(status()).toContain('正在更新')
+    expect(container.querySelector('[data-testid="settings-device-match-retry"]')).toBeNull()
   })
 
   it('起不来的那一版(boot-failed):失败行给「现在重启更新」(确认后走确认重启),❌ 给按了没用的「重试」', async () => {
@@ -526,15 +531,15 @@ describe('DevicesSection interaction', () => {
     })
     await flush()
     expect(restartNow).toHaveBeenCalledWith('srv', '0.3.1', true)
-    // 「正在更新」读那台机器自己报的「已接下、等结果」(它接下请求时随即发一拍心跳),❌ 页面记的点击。
+    // 「正在重启」读那台机器自己报的「已接下、等结果」(它接下请求时随即发一拍心跳),❌ 页面记的点击。
     const accepted = { ...value.devices[0]!, capabilities: { ...value.devices[0]!.capabilities, server_update_outcome: { kind: 'waiting' as const, request: 42 } } }
     await act(async () => {
       root.render(createElement(DevicesContext.Provider, { value: { ...value, devices: [accepted] } }, createElement(DevicesSection)))
     })
     await flush()
-    const status = container.querySelector<HTMLElement>('[data-testid="settings-device-match-failed"]')!
-    expect(status.textContent).toContain('正在更新')
-    expect(status.className).not.toContain('danger')
+    const status = container.querySelector<HTMLElement>('[data-testid="settings-device-summary"] [role="status"]')!
+    expect(status.textContent).toContain('正在重启')
+    expect(container.querySelector('[data-testid="settings-device-match-restart-now"]')).toBeNull()
   })
 
   it('#6264 连法只标在咕咕 server 上:SSH 装的「远程 SSH：地址」、只经云端的「远程隧道」;另一台咕咕桌面不标连法', async () => {
@@ -599,7 +604,7 @@ describe('DevicesSection interaction', () => {
     await act(async () => {
       root.render(createElement(DevicesContext.Provider, { value: only }, createElement(DevicesSection)))
     })
-    expect(container.querySelector('[data-testid="settings-devices-empty"]')?.textContent).toContain('让 Agent 在上面运行')
+    expect(container.querySelector('[data-testid="settings-devices-empty"]')?.textContent).toContain('让智能体在上面运行')
     expect(container.querySelector('[data-testid="settings-devices-search"]')).toBeNull()
 
     const many = store({
@@ -707,7 +712,7 @@ describe('DevicesSection interaction', () => {
     let failFirst = true
     const firstArchive = Promise.withResolvers<void>()
     const finishing = Promise.withResolvers<void>()
-    archiveAgent.mockReset().mockImplementation(async (id: string) => {
+    archiveBoundAgent.mockReset().mockImplementation(async (id: string) => {
       activeAgents += 1
       try {
         await (failFirst ? firstArchive.promise : finishing.promise)
@@ -739,7 +744,7 @@ describe('DevicesSection interaction', () => {
       await openMenuItem('settings-device-uninstall-button')
       const dialog = document.body.querySelector<HTMLElement>('[data-testid="settings-device-uninstall-dialog"]')!
       expect(value.listBoundAgents).toHaveBeenCalledWith('srv')
-      expect(dialog.textContent).toContain('还有 8 个 Agent 需要归档')
+      expect(dialog.textContent).toContain('还有 8 个智能体需要归档')
       expect(dialog.textContent).toContain('/home/alice/.gugu-server')
       expect(dialog.textContent).not.toContain('Research Agent')
       expect(dialog.querySelector('input[type="checkbox"]')).toBeNull()
@@ -749,11 +754,11 @@ describe('DevicesSection interaction', () => {
       expect(activeAgents).toBe(6)
       expect(hostSessions.getSessions).not.toHaveBeenCalled()
       await act(async () => { firstArchive.resolve(); finishing.resolve() })
-      expect(dialog.textContent).toContain('Agent 归档未完成')
+      expect(dialog.textContent).toContain('智能体归档未完成')
       expect(confirms()).toHaveLength(0)
       expect(bound.map(agent => agent.id)).toEqual(['agent-1'])
       await act(async () => { buttonByText(dialog, '卸载').click() })
-      expect(archiveAgent).toHaveBeenLastCalledWith('agent-1', { removeSocialIdentity: true })
+      expect(archiveBoundAgent).toHaveBeenLastCalledWith('agent-1')
       expect(hostSessions.archiveSession).toHaveBeenCalledTimes(6)
       expect(confirms()).toHaveLength(0)
       await act(async () => { finishSessions.resolve() })
@@ -764,7 +769,7 @@ describe('DevicesSection interaction', () => {
 
       await act(async () => { pushState!({ ...confirming, phase: 'done' }) })
       expect(value.remove).not.toHaveBeenCalled()
-      expect(dialog.textContent).toContain('已归档的 Agent 保留在原机')
+      expect(dialog.textContent).toContain('已归档的智能体保留在原机')
     } finally {
       delete (window as unknown as { electronAPI?: unknown }).electronAPI
     }

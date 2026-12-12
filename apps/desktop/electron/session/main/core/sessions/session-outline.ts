@@ -7,15 +7,24 @@ import { OUTLINE_REPLY_CHARS, outlineOfMessages, type OutlineMessageRow, type Se
  * from the turns themselves. A turn the timeline does not have (any more) has nothing older to outline.
  */
 export async function getOutline(params: { sessionId: string; beforeTurnId: string; afterTurnId?: string }): Promise<SessionOutline> {
-  const { historyTurns } = await import('../session-timeline/service');
-  const turns = await historyTurns(params.sessionId);
-  const at = turns.findIndex(turn => turn.id === params.beforeTurnId);
-  if (at <= 0) return { turns: [] };
+  const { readTurnPages } = await import('../session-timeline/service');
+  // The message rows of every turn before `beforeTurnId`, and how many of them come after `afterTurnId`.
+  const rows: OutlineMessageRow[] = [];
+  let after = -1;
+  let found = false;
+  await readTurnPages(params.sessionId, (turns) => {
+    for (const turn of turns) {
+      if (turn.id === params.beforeTurnId) { found = true; return false; }
+      rows.push(...messageRows([turn]));
+      if (turn.id === params.afterTurnId) after = rows.length;
+    }
+    return true;
+  });
+  if (!found || (rows.length === 0 && after < 0)) return { turns: [] };
   // A reader that holds the outline up to `afterTurnId` asks only for what came after it (its loaded history moved on).
   // A turn this timeline does not have before `beforeTurnId` (rewound, another history): the whole outline, unmarked.
-  const from = params.afterTurnId === undefined ? -1 : turns.findIndex(turn => turn.id === params.afterTurnId);
-  if (from >= 0 && from < at) return { turns: outlineOfMessages(messageRows(turns.slice(from + 1, at))), after: params.afterTurnId };
-  return { turns: outlineOfMessages(messageRows(turns.slice(0, at))) };
+  if (after >= 0) return { turns: outlineOfMessages(rows.slice(after)), after: params.afterTurnId };
+  return { turns: outlineOfMessages(rows) };
 }
 
 // Only message items are read, and of an agent's message only the start: the outline shows how a reply began.

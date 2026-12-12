@@ -1,3 +1,4 @@
+import semver from 'semver';
 import { Emitter, err, ok, type Result } from '@gugu/session-shared';
 import type { IExecutionContext } from '../../exec/execution-context';
 import { consoleLogger, type Logger } from '../../lib/logger';
@@ -8,6 +9,7 @@ import type { HostDependencyLedger } from './ledger';
 import { createInstallMethodDetector, type InstallMethodDetector } from './method-detection';
 import {
   defaultProbeStatus,
+  isDesktopAppExecutable,
   isMissingMacDeveloperTool,
   isNodeScript,
   resolveAllCommandPaths,
@@ -169,6 +171,16 @@ function inheritTwinProvenance(
     override.provenance = twin.provenance;
     override.manageable = computeManageable(twin.provenance, descriptor);
   }
+}
+
+function markCodexAutoSource(id: DependencyId, installations: Installation[]): void {
+  if (id !== 'codex') return;
+  const usable = installations.filter(i => i.status === 'available' && i.id !== 'path' && i.id !== 'cli');
+  const local = usable.find(i => !i.provenance.ours);
+  const managed = usable.find(i => i.provenance.ours && i.provenance.kind === 'mise');
+  const localVersion = semver.valid(local?.version ?? ''), managedVersion = semver.valid(managed?.version ?? '');
+  const auto = managedVersion && (!localVersion || semver.gt(managedVersion, localVersion)) ? managed : local ?? managed;
+  if (auto) installations.forEach(i => { i.isActive = i === auto; });
 }
 
 type PendingInstall = {
@@ -703,6 +715,8 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     await this.applyInstallRecord(id, installations, descriptor);
     // 记录回放之后再抄 —— 这样手动指定那一行连「咕咕装的」也一并抄得到。
     inheritTwinProvenance(installations, descriptor);
+
+    markCodexAutoSource(id, installations);
 
     const hostDependency: HostDependency = {
       hostId,
@@ -1489,8 +1503,9 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
    * The one discovery order: PATH hits of each command name (stopping at the first name that has an
    * accepted hit), then the vendor's known paths. A hit that is not the descriptor's program is skipped,
    * not returned: the zcode .deb puts its Electron app on PATH as `zcode`, and taking it would hide the
-   * CLI at the known path (`programKind`). macOS's `/usr/bin/git` stub without the developer tools is skipped the same
-   * way, without running it (`isMissingMacDeveloperTool`).
+   * CLI at the known path (`programKind`). On Windows a same-named Electron desktop app is skipped for every descriptor:
+   * the OpenCode desktop app on PATH answers `opencode` (`isDesktopAppExecutable`). macOS's `/usr/bin/git` stub without the
+   * developer tools is skipped the same way, without running it (`isMissingMacDeveloperTool`).
    */
   private async discoverPaths(descriptor: DependencyDescriptor): Promise<string[]> {
     // Discovery and version probes share the host's current environment. A worker's
@@ -1506,6 +1521,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
   private async programPaths(descriptor: DependencyDescriptor, paths: string[], env?: Record<string, string>): Promise<string[]> {
     const keep = await Promise.all(paths.map(async (candidate) =>
       !await isMissingMacDeveloperTool(candidate, this.ctx, this.platform, env) &&
+      !await isDesktopAppExecutable(candidate, this.ctx, this.platform, env) &&
       (descriptor.programKind !== 'node-script' || await isNodeScript(candidate, this.ctx, this.platform))));
     return paths.filter((_, index) => keep[index]);
   }

@@ -72,7 +72,7 @@ describe('leaving the group ends the creation started in it', () => {
     } finally { stop(); }
   });
 
-  it('switching to another conversation and back shows the chat; the words wait in the draft for the next 「创建 Agent」', () => {
+  it('switching to another conversation and back shows the chat; the words wait in the draft for the next 「创建智能体」', () => {
     const stop = leaveCreationWithGroup();
     showGroupOnScreen('g1');
     setComposerVerb('g1', 'task', '', creating);

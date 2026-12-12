@@ -57,6 +57,13 @@ describe('external selections become durable copies in the device store through 
     expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_filename: 'image.png', p_type: 'image/png', p_sha: createHash('sha256').update(data).digest('hex') })
     expect((await readdir(tmpdir())).filter(name => name.startsWith('gugu-pasted-'))).toHaveLength(0)
   })
+  it('preserves the acting agent when file_put publishes local bytes without a message', async () => {
+    const f = fixture()
+    await f.publish('group', file, null, 'agent')
+    const publication = f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]
+    expect(publication).toMatchObject({ p_actor: 'agent', p_device: 'device' })
+    expect(publication).not.toHaveProperty('p_message')
+  })
   it('still imports a pasted file when the store contains the temp directory', async () => {
     const f = fixture(), previous = process.env.TMPDIR, inside = join(store, 'tmp')
     await mkdir(inside); process.env.TMPDIR = inside
@@ -134,6 +141,16 @@ function fixture(upload = false, identity = { accountId: 'owner', deviceId: 'dev
   const rpc = vi.fn(async (name: string, _args: Record<string, unknown>): Promise<unknown> => {
     if (name === 'file_device_publish') return { item_id: 'item', ...(_args.p_message ? { message: { id: 'message', file_item_id: 'item' } } : {}) }
     if (name === 'workspace_get_as') return [row]
+    if (name === 'workspace_mkdir_as') return [{ id: 'attachments-folder' }]
+    // As the server: a send's entries are each the publication of one file, its message the send's row.
+    if (name === 'attachment_send') {
+      const rows = []
+      for (const { op, ...args } of _args.p_files as Record<string, unknown>[]) {
+        if (op !== 'publish') throw new Error(`Unexpected entry ${String(op)}`)
+        rows.push((await rpc('file_device_publish', args) as { message: unknown }).message)
+      }
+      return rows
+    }
     throw new Error(`Unexpected RPC ${name}`)
   })
   const preview = vi.fn(async (_original: Blob, _contentType: string, _sha256: string) => {})
@@ -150,6 +167,7 @@ describe('a device that keeps what it sends publishes it from its device store',
     expect(publication).toMatchObject({ p_sha: createHash('sha256').update(data).digest('hex'), p_size: 3, p_device: 'device' })
     expect(publication.p_path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{64}\/file\.bin$/)
     expect(publication).not.toHaveProperty('p_expected')
+    expect(publication).not.toHaveProperty('p_actor')
     expect(Object.values(publication)).not.toContain(root)
     expect(await readProjectFile({ item_id: 'item' }, 'owner', 'device', env)).toMatchObject({ workspace: { path: row.path, created_at: row.created_at, created_by: row.created_by }, sha256: publication.p_sha })
   })
@@ -184,7 +202,17 @@ describe('a device that keeps what it sends publishes it from its device store',
     expect(sent).toMatchObject({ ...row, message: { id: 'message', file_item_id: 'item' } })
     // The row is the folder's: its path is the file's place in the folder, never the path it was sent from.
     expect(sent?.path).toBe(row.path)
-    expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_message: message })
+    // A file sent with its message goes where every attachment goes: the attachments folder, never the folder's top.
+    expect(f.rpc.mock.calls.find(([name]) => name === 'workspace_mkdir_as')?.[1]).toEqual({ p_chat_id: 'group', p_as_user_id: 'owner', p_path: '附件' })
+    expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_message: message, p_parent: 'attachments-folder' })
+  })
+  it('sends several files with their messages as one send: one attachment_send, each file published from the store', async () => {
+    const f = fixture(), messages = ['m1', 'm2'].map(id => ({ message_id: id, chat_id: 'group', sender_user_id: 'owner', file_name: file.name, send_group_id: 'send', send_group_size: 2 }))
+    const sent = await f.publish.send('group', messages.map(message => ({ file: { name: file.name, path: join(root, file.name), size: data.length, contentType: file.contentType }, message })), 'owner')
+    expect(sent).toHaveLength(2)
+    expect(f.rpc.mock.calls.filter(([name]) => name === 'attachment_send')).toHaveLength(1)
+    expect(f.rpc.mock.calls.find(([name]) => name === 'attachment_send')![1].p_files).toMatchObject(messages.map(message => ({ op: 'publish', p_message: message, p_parent: 'attachments-folder' })))
+    expect(await fixture(true).publish.send('group', [], 'owner')).toBeNull()
   })
   it('publishes a file inside a project folder as its own copy: editing the original never changes what was sent', async () => {
     const f = fixture(), selected = { name: file.name, path: join(root, file.name), size: data.length, contentType: file.contentType }

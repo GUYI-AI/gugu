@@ -20,6 +20,7 @@ export async function emdashSessionpageSessionFacts(): Promise<Array<{
   title: string
   status: AgentStatusView | null
   isPinned: boolean
+  createdAt?: string
   lastInteractedAt: string | null
   model: SessionModel
 }>> {
@@ -35,6 +36,7 @@ export async function emdashSessionpageSessionFacts(): Promise<Array<{
       ? { status: session.agentStatus, detail: session.agentStatusDetail ?? null }
       : null,
     isPinned: session.isPinned === true,
+    createdAt: session.createdAt,
     lastInteractedAt: session.lastInteractedAt ?? null,
     model: sessionModelFromDecision(decisions.get(session.id), session.model ?? null, reported.get(session.id) ?? null),
   }))
@@ -71,6 +73,7 @@ export function sessionpageSessionDigest(limit: number): HostSessionDigestEntry[
     isPinnedToSidebar: session.isPinnedToSidebar === true,
     unseen: session.unseen === true,
     parentConversationId: session.parentConversationId ?? null,
+    ...(session.bornInChatId !== undefined ? { bornInChatId: session.bornInChatId } : {}),
     // Use the previous roster load; omit agent IDs until the first one completes.
     ...(agents ? { agentUserId: agents.get(session.conversationId)?.slice('user:'.length) ?? null } : {}),
   }))

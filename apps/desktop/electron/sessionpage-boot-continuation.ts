@@ -1,11 +1,13 @@
 // What runs once the session page backend has booted, split out of main.ts: the boot OK line, the server's account
 // socket and remote tunnel, the direct terminal resolver, pending links, the extension catalog and bridges, the
-// library bridges, the reap trigger, the agent status feed and the boot reap passes.
+// library bridges, the agent status feed and the boot-owner naming facts.
 // main.ts still writes `await emdashBoot.then(createSessionpageBootContinuation(deps), <onRejected>)` at the same
 // place; deps is built when `.then` is called, so every main.ts let is read through a getter when the body runs.
 import { app, type ipcMain } from 'electron'
 import { requireRuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { createLogger } from './lib/logger'
+import { expertSkillsForAgent, type ExpertSkillRow } from './expert-skills'
+import { makeIdentityClient } from './supabase'
 import { PROJECT_FILE_STREAM } from './projectFileHost'
 import { workingCopyStreams } from './sessionpage/host-api/app-host'
 import { loadContextThreshold } from './sessionpage/host-api/platform-models'
@@ -16,11 +18,12 @@ import { createDeviceLinkHost } from './server/device-link-host'
 import { noteTunnelActivity } from '@gugu/core/cloud/remoteTunnel'
 import type { TunnelMachines } from './server/tunnel-machines'
 import { agentStatusFeed } from './sessionpage/agent-status-feed'
-import { refreshAgentNamingFacts } from './sessionpage/emdash-agent-provisioning'
+import { awaitSessionpageCloudIdentity, refreshAgentNamingFacts } from './sessionpage/emdash-agent-provisioning'
 import {
   setSessionAppBridge,
   setSessionLibraryMcpBridge,
   setSessionLibrarySkillBridge,
+  setSessionExpertSkillBridge,
   setSessionContextThresholdReader,
 } from './capability-bundle'
 import { cloudAppMarket, toolsRuntimePath } from './sessionpage/host-api/app-market'
@@ -28,6 +31,7 @@ import { buildAppGateway, createAppCatalog, setSessionAppScope, type AppGatewayH
 import { appScopeOf, inAppScope } from './app-scope'
 import { sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import { setSessionAppCatalog } from './acp-engine-utils'
+import { JS_APPS } from '@shared/extensions/js-apps'
 import { agentAppsOf, appAgentPrograms } from './app-session-mcp'
 import type { createAccountAuth } from './foundation/account'
 import { callServerUpdate } from './server/server-updater'
@@ -67,8 +71,6 @@ interface SessionpageBootContinuationDeps {
   /** main.ts `let authProvider`: read each time a session's extension bridge runs, where the old code read it. */
   authProvider: () => RuntimeAuthProvider | null
   getAppGatewayHost: () => AppGatewayHost
-  /** The whenReady callback's `const runSessionpageReap`. */
-  runSessionpageReap: (reason: string) => void
   /** main.ts `const sessionpageActivityLogger`. */
   sessionpageActivityLogger: ReturnType<typeof createLogger>
   /** The whenReady callback's `const bootOwnerWithin`. */
@@ -83,7 +85,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     sessionpageAgentRehydration, SERVER_MODE, emdash, remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers,
     resumeAccountMessaging, recordDeviceSleep, ensureServerTunnelEndpoint, sshMachineStore, desktopAuthProvider,
     tunnelMachines, flushPendingGuguLinks, GUGU_LINK_SCHEME, appCallerSessionContext, authProvider,
-    getAppGatewayHost, runSessionpageReap,
+    getAppGatewayHost,
     sessionpageActivityLogger, bootOwnerWithin, getSessionpageAuth,
   } = deps
   // @@@2302 正向信号:产物启动冒烟(scripts/appimage-boot-smoke.sh)靠这一行断言「会话页
@@ -168,7 +170,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       market: () => cloudAppMarket().entries(),
     })
     setSessionAppCatalog({
-      tools: (grantKey, agentUserId, name) => appCatalog.tools(grantKey, sessionpageSessionOfGrantKey(grantKey) ?? undefined, agentUserId, name),
+      tools: (grantKey, agentUserId, name, forJs) => appCatalog.tools(grantKey, sessionpageSessionOfGrantKey(grantKey) ?? undefined, agentUserId, name, forJs),
       apps: (grantKey, withMarket) => appCatalog.apps(grantKey, withMarket),
       skills: (grantKey) => appCatalog.skills(grantKey),
     })
@@ -186,7 +188,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
         return new Set<string>()
       })
       let contributions = emdash.emdashAppAgentContributions()
-        .filter((contribution) => !emdash.emdashAppPrograms().agentToolsRefusal(contribution.extensionId))
+        .filter(({ extensionId }) => !JS_APPS[extensionId] && !emdash.emdashAppPrograms().agentToolsRefusal(extensionId))
         // Do not change the person's App settings or grants. Only this
         // assistant's opening uses the existing progressive-disclosure path.
         .map((contribution) => session.extensionTools === 'catalog'
@@ -231,6 +233,23 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     // 这条腿收不到的、和咕咕自己的撞了的、资源库里已删的)记成这一次的事实,任务的 `/mcp` 面板读它。
     // #1800 资源库 → 技能:与 App 的技能同一条路(appSkills),各家原样挂。
     setSessionLibrarySkillBridge((sessionId) => emdash.emdashLibrarySkillsForSession(sessionId))
+    // 专家带的 skill:这个 agent 挂着的那一个专家的,同一条路(appSkills)。读不到只缺席(capability-bundle 记日志)。
+    // A new agent's expert is put on when its identity is minted: read once that has landed (as appScopeOf does). A chat
+    // that refused the agent minted nothing, so nothing is read for it.
+    setSessionExpertSkillBridge(async (agentUserId) => {
+      const provider = authProvider()
+      if (!provider) return []
+      await awaitSessionpageCloudIdentity(agentUserId)
+      const { accessToken } = await requireRuntimeAuth(provider, 'expert skills')
+      return expertSkillsForAgent({
+        agentUserId,
+        rows: async (asUser) => {
+          const { data, error } = await makeIdentityClient(accessToken).rpc('agent_expert_skills_as', { p_as_user_id: asUser })
+          if (error) throw new Error(`agent_expert_skills_as: ${error.message}`)
+          return (data ?? []) as ExpertSkillRow[]
+        },
+      })
+    })
     setSessionLibraryMcpBridge(async (sessionId, selectionFrom) => {
       const picked = await emdash.emdashLibraryMcpForSession(selectionFrom ?? sessionId)
       const servers = picked.servers.map((server) => ({
@@ -256,10 +275,6 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
         },
       }
     })
-    // 订阅必须在 boot 之后:会话页后端主进程图被打成一个 esbuild 包,过早订阅会读到还没初始化的单例并抛
-    // unhandledRejection —— 会话页后端直接起不来(e2e 的 launchApp 阶段现形,dev 的 vite 产物顺序
-    // 不同所以只在生产打包里暴露)。
-    emdash.onEmdashSessionpageReapTrigger(runSessionpageReap)
     // #4008 —— 把会话页会话的 agent 状态接成咕咕侧的运行事实:「它在不在干活」是**读**会话页的状态,
     // 不再从「有没有一条投递命令正在执行」反推 —— 用户在会话页自己敲的回合、agent 之间的接力、以及
     // 一注入就返回的 transport,在咕咕的单聊/列表/群里都如实显示运行中。
@@ -277,12 +292,8 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       },
       { env: process.env, warn: (message) => sessionpageActivityLogger.warn(message) },
     )
-    // Deletion-sync boot pass (spec ⑨) — ONLY here: it reads the session backend's DB, which the boot above is
-    // what initializes, so running it any earlier races an uninitialized database.
-    runSessionpageReap('boot')
-    // 删身份、读「项目 → 群」映射都要账号令牌,而开机那一刻归属未定、令牌
-    // 拿不到(#5025):归属定下来之后再对一轮。令牌在归属定下与 session 真正恢复之间还有一小段空窗,
-    // 所以有界地等它到位;等不到就喊出来,留给下一次触发。不在任何关键路径上。
+    // 命名事实要账号令牌,而开机那一刻归属未定、令牌拿不到(#5025):归属定下来之后再取。令牌在归属定下与
+    // session 真正恢复之间还有一小段空窗,所以有界地等它到位;等不到就喊出来。不在任何关键路径上。
     void bootOwnerWithin(60_000)
       .then(async (ownerUserId) => {
         if (!ownerUserId) return
@@ -295,18 +306,17 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
             if (auth.accessToken && auth.userId) {
               refreshAgentNamingFacts({ accessToken: auth.accessToken, userId: auth.userId })
             }
-            runSessionpageReap('boot-owner')
             return
           }
           await new Promise((resolve) => setTimeout(resolve, 500))
         }
-        createLogger('sessionpage/reap').warn(
+        createLogger('sessionpage/naming-facts').warn(
           { ownerUserId },
-          'owner decided but no access token within 60s — the owner-scoped reap is left to the next trigger',
+          'owner decided but no access token within 60s — agent naming facts were not prefetched',
         )
       })
       .catch((err) =>
-        createLogger('sessionpage/reap').warn({ err: (err as Error).message }, '#4277 boot-owner reap pass skipped'),
+        createLogger('sessionpage/naming-facts').warn({ err: (err as Error).message }, '#4277 boot-owner naming facts skipped'),
       )
   }
 }

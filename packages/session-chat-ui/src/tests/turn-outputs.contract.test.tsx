@@ -268,3 +268,43 @@ it('reads only the referenced image and gives the viewer its bytes', async () =>
     host.remove();
   }
 });
+
+it('draws an opened image from its own bytes and keeps the icon when they cannot be read', async () => {
+  const ctx = createChatContext({ locale: () => 'en-US' });
+  ctx.setLayout({ preset: 'double', userGutter: 72 });
+  const state = createChatState(ctx);
+  const png = new Blob([Uint8Array.from(atob(pixel.data), (c) => c.charCodeAt(0))], { type: pixel.mimeType });
+  const readOutputImage = vi.fn(async (output: { kind: string; path?: string }) => {
+    if (output.path?.endsWith('missing.png')) throw new Error('gone');
+    return output.path?.endsWith('.png') ? png : null;
+  });
+  const onOpenOutput = vi.fn();
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;width:680px;height:670px;';
+  document.body.appendChild(host);
+  state.transcript.history.seed([{ ...TURN, items: [
+    TURN.items[0],
+    openCall('o1', { path: '/Users/me/reports/系统架构.png' }),
+    openCall('o2', { path: '/Users/me/reports/missing.png' }),
+    openCall('o3', { path: '/Users/me/reports/汇报.html' }),
+    TURN.items.at(-1),
+  ] as TranscriptTurn['items'] }]);
+  const view = createChatView({ context: ctx, state, parent: host, commands: { readOutputImage, onOpenOutput } });
+  const card = (id: string) => host.querySelector<HTMLElement>(`[data-output-id="${id}:opened"]`);
+  try {
+    await until('the opened image draws', () => card('o1')?.querySelector('img')?.naturalWidth, (width) => width === 1);
+    expect(card('o1')!.querySelector('img')!.src).toMatch(/^blob:/);
+    expect(card('o1')!.querySelector('[data-file-icon]')).toBeNull();
+    await until('the unreadable image settles', () => readOutputImage.mock.calls.length, (n) => n === 2);
+    expect(card('o2')!.querySelector('img')).toBeNull();
+    expect(card('o2')!.querySelector('[data-file-icon="image"]')).not.toBeNull();
+    // Only images are read; a document keeps its mark.
+    expect(readOutputImage.mock.calls.map(([output]) => output.path)).not.toContain('/Users/me/reports/汇报.html');
+    expect(card('o3')!.querySelector('img')).toBeNull();
+    card('o1')!.querySelector('button')!.click();
+    expect(onOpenOutput).toHaveBeenCalledOnce();
+  } finally {
+    view.dispose();
+    host.remove();
+  }
+});

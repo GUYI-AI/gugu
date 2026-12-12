@@ -11,8 +11,9 @@ import {
   InputGroupInput,
 } from '@renderer/lib/ui/input-group';
 import { cn } from '@/lib/cn';
-import { menuOptionClassName, menuSurfaceClassName, useMenuLayerStyle } from '@/components/ui/Menu';
+import { menuRowClassName, menuSurfaceClassName, useMenuLayerStyle } from '@/components/ui/Menu';
 import { useProbedRef } from '@/lib/overlayOcclusion';
+import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu';
 const Combobox = ComboboxPrimitive.Root;
 /** Free text with the items as suggestions: Base UI's Autocomplete root drives the same Content, List, Item and Empty parts. */
 const Autocomplete = AutocompletePrimitive.Root;
@@ -164,7 +165,7 @@ function ComboboxItem({
     <ComboboxPrimitive.Item
       data-slot="combobox-item"
       className={cn(
-        menuOptionClassName, 'data-[selected]:bg-[var(--selected)]',
+        menuRowClassName, 'data-[selected]:bg-[var(--selected)]',
         className
       )}
       {...props}
@@ -193,7 +194,7 @@ function ComboboxGroup({
   return (
     <ComboboxPrimitive.Group data-slot="combobox-group" className={className} {...props}>
       {label ? (
-        <ComboboxPrimitive.GroupLabel data-slot="combobox-label" className="px-2 py-1.5 text-[length:var(--font-caption)] text-[var(--menu-icon)]">
+        <ComboboxPrimitive.GroupLabel data-slot="combobox-label" className={menuGroupLabel}>
           {label}
         </ComboboxPrimitive.GroupLabel>
       ) : null}

@@ -256,6 +256,43 @@ describe('a cite stays in the words; the strip draws attachments only', () => {
     }
   });
 
+  it('a picture still being read is an empty frame, not the broken-picture mark; the mark only once its read came back with nothing', async () => {
+    const reads = new Map<string, (url: string | null) => void>();
+    const commands: ChatCommands = { resolveAttachment: (file) => new Promise((done) => reads.set(file.id, done)) };
+    const theme = buildChatTheme(DEFAULT_CONFIG, DOUBLE);
+    const caches = createChatCaches();
+    const measureCtx: MeasureCtx = { theme, width: WIDTH, isCollapsed: () => false, expanded: () => false, caches, expandedId: null };
+    const item = normalizeMessage({ kind: 'message', id: 'u-sending', role: 'user', text: 'hello',
+      attachments: [{ id: 'sent-1', name: 'sent.png' }, { id: 'lost-1', name: 'lost.png' }] });
+    const host = document.createElement('div');
+    host.style.width = `${WIDTH}px`;
+    host.dataset.chatLayout = DOUBLE.preset;
+    document.body.appendChild(host);
+    const Comp = messageUnitDef.Render;
+    const dispose = render(() => (
+      <ThemeContext.Provider value={() => theme}>
+        <CachesContext.Provider value={caches}>
+          <CommandsContext.Provider value={() => commands}>
+            <Comp data={item} ctx={{ viewState: { isCollapsed: () => false }, measureCtx: () => measureCtx }} vars={messageUnitDef.vars!} />
+          </CommandsContext.Provider>
+        </CachesContext.Provider>
+      </ThemeContext.Provider>
+    ), host);
+    const chips = () => [...host.querySelectorAll<HTMLElement>('[data-attachment-chip]')].map((chip) =>
+      chip.querySelector('img') ? 'picture' : chip.querySelector('.gg-file-row-icon svg') ? 'broken' : 'frame');
+    try {
+      await nextPaint();
+      expect(chips()).toEqual(['frame', 'frame']);
+      reads.get('sent-1')!('data:image/png;base64,iVBORw0KGgo=');
+      reads.get('lost-1')!(null);
+      await nextPaint();
+      expect(chips()).toEqual(['picture', 'broken']);
+    } finally {
+      dispose();
+      host.remove();
+    }
+  });
+
   it('a picture placed in the words and each file linked after them are drawn above the words, at their files\' sizes once read; measure === offsetHeight', async () => {
     const text = `First: ![Image 1](gugu-file://red) then: ![Image 2](gugu-file://blue)\n\n[kept.png](gugu-file://${KEPT})`;
     const unread = normalizeMessage({ kind: 'message', id: 'u-inline', role: 'user', text });
@@ -284,24 +321,22 @@ describe('a cite stays in the words; the strip draws attachments only', () => {
     expect(item.text).toBe('');
   });
 
-  it('draws each comment sent beside the words as a row naming its place and comment; measure === offsetHeight', async () => {
-    const annotations = [{ number: 1, target: 'docs/index.html', comment: 'Make it red', promptText: 'SELECTOR #hero VIEWPORT 800x600' },
-      { number: 2, target: 'https://example.org/', comment: 'Shorter', promptText: 'PAGE URL https://example.org/' }];
+  it('draws annotations within the same measured bubble, before its prose, without a duplicate attachment', async () => {
+    const annotations = [{ number: 1, target: 'docs/index.html', comment: 'Make it red', promptText: 'SELECTOR #hero VIEWPORT 800x600',
+      source: { kind: 'file' as const, excerpt: 'The copied file selection' } },
+      { number: 2, target: 'https://example.org/', comment: 'Shorter', promptText: 'PAGE URL https://example.org/', source: { kind: 'web' as const } },
+      { number: 3, target: 'Old author', comment: 'Still shown', promptText: 'PROMPT_ONLY' }];
     const item = normalizeMessage({ kind: 'message', id: 'u-note', role: 'user', text: 'apply each comment', annotations });
     expect(item.text).toBe('apply each comment');
-    expect(item.attachments).toEqual([
-      { id: 'annotation:1', kind: 'annotation', name: '1 · index.html', title: 'docs/index.html', detail: 'Make it red' },
-      { id: 'annotation:2', kind: 'annotation', name: '2 · example.org', title: 'https://example.org/', detail: 'Shorter' },
-    ]);
+    expect(item.attachments).toBeUndefined();
     for (const layout of [DOUBLE, SINGLE]) {
       const mounted = await mountUser(item, layout);
-      expect([mounted.chips, mounted.cards]).toEqual([2, 1]);
+      expect([mounted.chips, mounted.cards]).toEqual([0, 1]);
       expect(mounted.computed).toBe(mounted.dom);
-      // The agent's text for a comment is never drawn.
-      expect(mounted.text).toContain('Make it red');
-      expect(mounted.text).not.toMatch(/SELECTOR|VIEWPORT|PAGE URL/);
+      expect(mounted.text).toMatch(/index.html.*The copied file selection.*Make it red.*example.org.*Shorter.*Still shown.*apply each comment/s);
+      expect(mounted.text).not.toMatch(/SELECTOR|VIEWPORT|PAGE URL|1 · index.html|Old author|PROMPT_ONLY/);
       const only = await mountUser(normalizeMessage({ kind: 'message', id: 'u-note-only', role: 'user', text: '', annotations }), layout);
-      expect([only.chips, only.cards]).toEqual([2, 0]);
+      expect([only.chips, only.cards]).toEqual([0, 1]);
       expect(only.computed).toBe(only.dom);
     }
   });

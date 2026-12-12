@@ -156,6 +156,9 @@ function releaseFrame(state: StartupState): void {
   for (const cleanup of state.cleanup.splice(0)) cleanup()
   if (!state.ready) state.rejectReady(new DOMException('Startup replaced by content', 'AbortError'))
   state.host.remove()
+  // The state outlives the host (`document.startupContinuity` answers later readers), so empty it: the frame and its
+  // srcdoc (the whole motion document, fonts inlined) would otherwise stay for the session.
+  state.host.replaceChildren()
   state.frame = null
   changed(state)
 }

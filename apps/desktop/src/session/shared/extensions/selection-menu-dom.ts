@@ -3,18 +3,18 @@ import { drawnItems, type FileSelectionAction, type SelectionMenuItem } from './
 /**
  * The one selection menu's DOM (file-selection.ts), drawn in the document whose selection it is: an App's page (by the
  * runtime) and the host's text preview alike — one look, one order, one placement. Its colors are the App page's
- * palette (`--em-*`) where there is one, else the host's own tokens: the same rule reads right in both.
+ * palette (`--em-*`) where there is one, else the host's own tokens: the same rule reads right in both. It cannot import
+ * the host's menu classes (an App page loads none of them), so it repeats their rules by hand: one lift and no border,
+ * keyboard focus shown by the highlight, ❌ a focus ring.
  */
 const CSS = `
-.gugu-selection-menu { position: fixed; z-index: 2147483000; display: flex; gap: 2px; padding: 4px; margin: 0;
-  border: 1px solid var(--em-border, var(--border-subtle)); border-radius: var(--em-radius-control, var(--radius-control));
-  background: var(--em-background, var(--bg-primary)); color: var(--em-foreground, var(--text-primary));
+.gugu-selection-menu { position: fixed; z-index: 2147483000; display: flex; gap: 2px; padding: 4px; margin: 0; border: none; border-radius: var(--em-radius-control, var(--radius-control));
+  background: var(--em-background, var(--bg)); color: var(--em-foreground, var(--fg));
   box-shadow: var(--em-shadow-dialog, var(--shadow-popover)); font: inherit; font-size: 14px; line-height: 20px; }
 .gugu-selection-menu[hidden] { display: none; }
 .gugu-selection-menu > button { all: unset; box-sizing: border-box; height: 32px; padding: 0 10px; cursor: pointer; white-space: nowrap;
   border-radius: var(--em-radius-control, var(--radius-control)); }
-.gugu-selection-menu > button:hover { background: var(--em-hover, var(--hover)); }
-.gugu-selection-menu > button:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--em-focus-ring, var(--focus-ring)); outline-offset: -2px; }
+.gugu-selection-menu > button:hover, .gugu-selection-menu > button:focus-visible:not([data-pointer-focus]) { background: var(--em-hover, var(--hover)); }
 `;
 
 const STYLE_ID = 'gugu-selection-menu-style';

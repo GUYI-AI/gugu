@@ -40,8 +40,11 @@ export const surface = style({
   position: 'absolute', inset: 0, width: '100%', height: '100%', padding: 0, borderRadius: 'inherit',
   display: 'grid', placeItems: 'center', isolation: 'isolate', overflow: 'hidden',
   font: 'inherit', color: 'inherit', textAlign: 'left', background: 'transparent', border: 0,
-  boxShadow: `inset 0 0 0 1px ${vars.border}`,
   selectors: {
+    '&::after': {
+      content: '""', position: 'absolute', inset: 0, borderRadius: 'inherit',
+      boxShadow: `inset 0 0 0 1px ${vars.border}`, pointerEvents: 'none',
+    },
     '&:not(:disabled)': { cursor: 'pointer' },
     '&:focus-visible:not([data-pointer-focus])': { outline: `2px solid ${vars.link}`, outlineOffset: -2 },
   },
@@ -89,6 +92,7 @@ export const ring = style({
   },
 });
 export const image = style({ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' });
+export const openedImage = style([image, { objectFit: 'contain' }]);
 export const reveal = style({
   '@media': { [motion]: {
     selectors: { [`${tile}[data-animate] &`]: {

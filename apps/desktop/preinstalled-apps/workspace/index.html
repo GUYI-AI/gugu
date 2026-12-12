@@ -10,8 +10,6 @@
 <body class="reading" data-state="message" data-mode="split">
   <aside class="files" aria-label="files" tabindex="0">
     <header class="files-toolbar files-tools">
-      <!-- 全选 where the list has no table head (the columns of a wide list); it stays beside the bar while files are picked. -->
-      <button id="pick-all" class="pick-all" type="button" role="checkbox" aria-checked="false"></button>
       <div id="place-switch" class="place-switch" role="group">
         <button type="button" data-root="chat"><gugu-icon name="message-square"></gugu-icon><span></span><span class="short"></span></button>
         <button type="button" data-root="workspace"><gugu-icon name="monitor"></gugu-icon><span></span><span class="short"></span></button>
@@ -56,6 +54,7 @@
         </div>
         <div id="doc-info" class="doc-info" hidden></div>
         <span id="doc-status" class="status"></span>
+        <span id="doc-sync" class="status sync"></span>
         <div id="peers" class="peers"></div>
         <div class="json-actions">
           <button id="json-discard" type="button"></button>
@@ -92,6 +91,16 @@
       <h2 id="move-title" class="dialog-title"></h2>
       <ul id="move-targets" class="move-targets"></ul>
       <div class="dialog-actions"><button id="move-cancel" type="button"></button></div>
+    </div>
+  </div>
+  <!-- 「文件夹规则」: the chat folder's rules as their text; whoever may change them saves the whole text. -->
+  <div id="rules-dialog" class="dialog" role="dialog" aria-modal="true" aria-labelledby="rules-title" hidden>
+    <div class="dialog-box rules-box card">
+      <h2 id="rules-title" class="dialog-title"></h2>
+      <p id="rules-hint" class="rules-hint"></p>
+      <div id="rules-text" class="rules-text"></div>
+      <p id="rules-error" class="banner rules-error" data-tone="error" role="status" hidden></p>
+      <div class="dialog-actions"><button id="rules-cancel" type="button"></button><button id="rules-save" class="primary" type="button"></button></div>
     </div>
   </div>
   <!-- After an upload: a name that was already in the folder — both kept, or the old one replaced. -->

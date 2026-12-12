@@ -191,7 +191,7 @@ it('reveals an offscreen tab in place when it becomes the side page', async () =
   const before = [...pane().tabOrder];
   await until('the overflow picker appears', () => !!harness.container.querySelector('[data-tabstrip-overflow] button'));
   await userEvent.click(harness.container.querySelector<HTMLElement>('[data-tabstrip-overflow] button')!);
-  await userEvent.click(page.getByRole('menuitem', { name: 'Far', exact: true }));
+  await userEvent.click(page.getByRole('menuitemradio', { name: 'Far', exact: true }));
   await settled();
   expect(pane().tabOrder).toEqual(before);
   const viewport = strip().getBoundingClientRect(), tab = node('Far').getBoundingClientRect();

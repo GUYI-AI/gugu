@@ -18,6 +18,7 @@
  */
 
 import { cx } from '@session-ui/styles/utilities/cx';
+import { caretAfterChip } from './chip-caret';
 import { fallbackToken, splitToken } from './command-token';
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
 import { X } from '../../../icons'
@@ -75,7 +76,7 @@ export function SlashCommandPill(props: NodeViewProps) {
   const { sigil, label } = splitToken(token ?? fallbackToken(name ?? id ?? ''));
 
   return (
-    <NodeViewWrapper as="span" className={cx('slash-command-pill-wrapper', styles.pillWrapper)}>
+    <NodeViewWrapper as="span" className={cx('slash-command-pill-wrapper', styles.pillWrapper)} onMouseDown={caretAfterChip(props)}>
       <span
         contentEditable={false}
         className={styles.pill}

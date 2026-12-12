@@ -198,8 +198,3 @@ export async function fetchSessionCreateModels(deviceId: string, harness: string
   return result.value
 }
 
-/** An agent's own harness catalog on its device (the agent model pane, the assistant server setup). */
-export function fetchAgentHarnessModels(deviceId: string, harness: string, isLocal: boolean): Promise<SessionpageSessionCreateModels> {
-  return fetchSessionCreateModels(deviceId, harness, 'general', null, isLocal ? 'local' : 'machine')
-}
-

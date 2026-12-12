@@ -56,6 +56,15 @@ export function registerDeviceSessionsRetry(ownerId: string, deviceId: string, r
   return () => { if (retries.get(deviceId) === entry) retries.delete(deviceId) }
 }
 
+export async function retryPublishedDeviceSessions(deviceId: string): Promise<boolean> {
+  const state = directoryState()
+  const retry = state.retries.get(deviceId)
+  if (!retry) return false
+  await retry.run()
+  const reading = state.live[deviceId]
+  return Boolean(reading && !reading.error && !reading.loading)
+}
+
 function publish(next: Readonly<Record<string, DeviceSessions>>): void {
   const state = directoryState()
   state.live = next
@@ -72,7 +81,7 @@ export function updateDeviceSessions(deviceId: string, patch: Partial<DeviceSess
 
 /** Explicit summary consumers, such as the member picker, retain phone reads.
  * Account task panes do not retain this directory; the last consumer releases it. */
-export function requestPhoneSessionDirectory(): () => void {
+function requestPhoneSessionDirectory(): () => void {
   const state = directoryState()
   state.phoneReaders += 1
   if (state.phoneReaders === 1) for (const listener of state.demandListeners) listener()
@@ -176,6 +185,18 @@ export function deviceSessionsOf(device: Device, liveSessions: Readonly<Record<s
 export function directoryRows(devices: readonly Device[], liveSessions: Readonly<Record<string, DeviceSessions>>): SessionDirectoryRow[] {
   return devices.flatMap((device) =>
     deviceSessionsOf(device, liveSessions).sessions.map((session) => ({ deviceId: device.device_id, session })))
+}
+
+/**
+ * Every session this person has anywhere, this machine included: the published devices' rows, then each device's live
+ * list. The two overlap on purpose — a device's list can arrive before the device itself is published (this machine's
+ * own does, useLocalSessionDirectory), and a session missing from the directory for that moment is read as a session
+ * whose agent has no identity. Readers that want one session take the first match.
+ */
+export function allDirectoryRows(): SessionDirectoryRow[] {
+  const live = liveDeviceSessions()
+  const current = Object.entries(live).flatMap(([id, value]) => value.sessions.map((session) => ({ deviceId: id, session })))
+  return [...directoryRows(directoryDevices(), live), ...current]
 }
 
 /**

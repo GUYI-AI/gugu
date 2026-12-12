@@ -27,7 +27,6 @@ vi.mock('../../../packages/session-ui/src/react/components/prompt-editor/prompt-
       prependMention: vi.fn(),
       removeMention: vi.fn(),
       setMentionPending: vi.fn(),
-      setMenusHidden: vi.fn(),
       inlineImageIds: () => [],
       insertInlineImages: vi.fn(),
       updateInlineImages: vi.fn(),
@@ -156,7 +155,7 @@ describe('ChatComposer wiring', () => {
     const send = node<HTMLButtonElement>('button[aria-label="composer.sendMessage"]');
     expect(send.disabled).toBe(false);
     await act(async () => send.click());
-    expect(whileWorking).toHaveBeenCalledExactlyOnceWith('');
+    expect(whileWorking).toHaveBeenCalledExactlyOnceWith('', 'enter');
     expect(submit).not.toHaveBeenCalled();
   });
 

@@ -47,7 +47,7 @@ describe('发给手机那一份的裁剪', () => {
     const send = { kind: 'mcp-tool-call', id: 'send', seq: 1, toolCallId: 'send',
       title: 'message_send', server: 'gugu', tool: 'message_send', status: 'done', rawInput,
       outputText: 'x'.repeat(LIMIT + 10) } as ToolNode;
-    const calls = [send, { ...send, tool: 'session_message', server: 'plugin_gugu-dev_gugu' },
+    const calls = [send, { ...send, tool: 'session_message', server: 'gugu' },
       { ...send, server: 'other' }, { ...send, parentToolCallId: 'parent' },
       { ...send, status: 'running' }, { ...send, tool: 'message_history' }] as ToolNode[];
     const [trimmed] = trimTurnsForTransport([turn('t1', calls)], LIMIT);
@@ -435,7 +435,7 @@ describe('a lean page leaves out output the conversation view does not show', ()
       execTool('question', { kind: 'unknown-tool-call', toolName: 'AskUserQuestion', outputText: long }),
       gugu('message_send', { rawOutput: receipt }),
       gugu('session_open_in_tab', { outputText: receipt }),
-      { ...gugu('mcp__plugin_x_gugu__message_send_file', { rawOutput: receipt }), server: 'plugin_x_gugu' } as ToolNode,
+      gugu('message_send_file', { rawOutput: receipt }) as ToolNode,
     ];
     const page = { turns: [turn('t', kept)], nextCursor: null };
     // Nothing was left out, so nothing is rebuilt.

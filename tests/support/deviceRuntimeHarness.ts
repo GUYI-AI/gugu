@@ -462,16 +462,6 @@ function presenceRow(agentUserId: string, overrides: Record<string, unknown> = {
   }
 }
 
-export function pollOnlyMemoryDeviceCommandClient(
-  rows: MemoryCommandRow[],
-  label: string
-): MemoryDeviceCommandClient {
-  return new MemoryDeviceCommandClient(rows, {
-    insertError: `insert is not used by ${label}`,
-    singleError: `single is not used by ${label}`
-  })
-}
-
 class MemoryDeviceCommandTable {
   constructor(
     private rows: MemoryCommandRow[],

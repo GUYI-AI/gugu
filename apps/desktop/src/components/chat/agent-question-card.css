@@ -35,7 +35,7 @@
 .agent-question-receipt button { text-decoration: underline; text-underline-offset: 3px; }
 .agent-question-card__unavailable { color: var(--muted-fg); font-size: var(--font-caption); margin: 8px 0; }
 .agent-question-card[data-embedded="true"] { width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
-.question-message-card { box-sizing: border-box; width: 384px; max-width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-primary); color: var(--fg); text-align: left; }
+.question-message-card { box-sizing: border-box; width: 384px; max-width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 16px; background: var(--bg); color: var(--fg); text-align: left; }
 .question-message-card__head { display: flex; align-items: center; gap: 8px; min-height: 24px; margin: 4px 8px; font-size: var(--font-body); font-weight: 600; }
 .question-message-card__head > :last-child { margin-left: auto; color: var(--muted-fg); font-size: var(--font-caption); font-weight: 400; }
 .question-message-card__receipt { margin: 12px 8px 8px; }

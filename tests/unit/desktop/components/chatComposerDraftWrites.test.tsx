@@ -11,12 +11,17 @@ import { useChatStore, useTextDraftStore, ChatStoreProvider } from '../../../../
 import { chat, chatStore, clickElement, device } from '../../../support/testHarness'
 import { setComposerVerb, takeComposerCarry } from '../../../../apps/desktop/src/lib/composerVerbBridge'
 import { ChatLineScope } from '../../../../apps/desktop/src/store/chatLineScope'
-import { ShareIntakeContent } from '../../../../apps/desktop/src/mobile/share-intake/ShareIntakeSheet'
-import { landPendingStarters } from '../../../../apps/desktop/src/lib/starterContinuation'
+import { ShareIntakeSheet } from '../../../../apps/desktop/src/mobile/share-intake/ShareIntakeSheet'
 import { DevicesContext, useDevicesStore } from '../../../../apps/desktop/src/store/devicesContext'
 import { PhoneGroupAgentCreation } from '../../../../apps/desktop/src/mobile/chat/PhoneNewSession'
 import * as sessionRpc from '../../../../apps/desktop/src/components/session-watch/sessionpage-rpc'
 
+// The group has one of my folders mounted on 'machine': a group task starts only in one of the group's folders.
+vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
+  useAgentCreationMounts: (chatId: string | null) => chatId === 'chat'
+    ? { state: 'value', value: [{ chatId, deviceId: 'machine', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' }], stale: false, error: null }
+    : { state: 'unknown' },
+}))
 vi.mock('@renderer/features/settings/subscriptions/ensure-agent-home', () => ({
   ensureAgentHomeImported: async () => undefined,
 }))
@@ -149,6 +154,11 @@ describe('chat editor draft writes', () => {
       { id: 'codex', name: 'Codex', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: ['full-access'] },
     ] })
     vi.spyOn(sessionRpc, 'fetchCreateModels').mockResolvedValue({ harness: 'codex', transport: 'acp', models: [], efforts: [], selected: null, selectedEffort: null, harnessState: 'unknown', harnessReason: null, guguReason: null })
+    // The group's folder is already the root of a project on that computer.
+    vi.spyOn(sessionRpc, 'machineRpc').mockReturnValue({ projects: {
+      inspectProjectPath: async () => ({ isDirectory: true, existingProject: { id: 'project' }, existingFolderPath: '/fixture' }),
+      listProjectFolders: async () => ({ success: true, data: [{ kind: 'root', path: '/fixture' }] }),
+    } } as unknown as ReturnType<typeof sessionRpc.machineRpc>)
     function Host() {
       const base = useDevicesStore()
       return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><ChatMessageComposer chatId="chat" isGroupChat onSend={async () => {}} /><PhoneGroupAgentCreation chatId="chat" name="Project group" /></DevicesContext.Provider>
@@ -158,11 +168,11 @@ describe('chat editor draft writes', () => {
       await renderWithAppProviders(harness, <Host />)
       const chatInput = input()
       await act(async () => { writeComposer(chatInput, 'group message draft'); requestGroupAgentCreation('chat') })
-      const sheet = document.querySelector<HTMLElement>('[data-testid="phone-group-agent-sheet"]')!
+      const sheet = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"]')!
       await act(async () => { writeComposer(sheet.querySelector<HTMLElement>('[contenteditable="true"]')!, 'phone task draft') })
       await clickElement(sheet.querySelector<HTMLButtonElement>('button[aria-label="发送消息"]')!)
-      expect(created).toHaveBeenCalledWith('machine', expect.objectContaining({ chatId: 'chat', taskChatId: 'chat', prompt: 'phone task draft' }))
-      expect(document.querySelector('[data-testid="phone-group-agent-sheet"]')).toBeNull()
+      expect(created).toHaveBeenCalledWith('machine', expect.objectContaining({ chatId: 'chat', taskChatId: 'chat', projectId: 'project', cwd: '/fixture', prompt: 'phone task draft' }))
+      expect(document.querySelector('[data-testid="agent-watch-create-page"]')).toBeNull()
       expect(input()).toBe(chatInput)
       expect(readComposer(chatInput)).toBe('group message draft')
     } finally { Object.defineProperty(window, 'innerWidth', width) }
@@ -203,21 +213,12 @@ describe('chat editor draft writes', () => {
     const shared = new File(['shared'], 'shared.txt')
     const onDone = vi.fn()
     await renderWithAppProviders(harness, <><Actions /><ChatMessageComposer chatId="chat" onSend={async () => {}} />
-      <ShareIntakeContent share={{ text: 'shared text', files: [shared], failures: [] }} onDone={onDone} /></>,
+      <ShareIntakeSheet share={{ text: 'shared text', files: [shared], failures: [] }} open onDone={onDone} onClosed={() => {}} /></>,
     { chat: { chats: [chat({ id: 'chat', name: 'Share target', kind: 'group' })], drafts: { chat: 'old snapshot' } } })
     await act(async () => { writeComposer(input(), 'live phone input') })
-    const target = [...harness.container.querySelectorAll<HTMLElement>('[role="button"], button')].find((button) => button.textContent?.includes('Share target'))!
+    const target = [...document.querySelectorAll<HTMLElement>('[data-pick-row]')].find((row) => row.textContent?.includes('Share target'))!
     await clickElement(target)
     expect(readComposer(input())).toBe('live phone input\nshared text')
     expect(onDone).toHaveBeenCalledOnce()
-  })
-
-  it('lands a pending starter directly into a mounted editor and consumes its durable pointer', async () => {
-    await renderComposer()
-    const key = 'gugu:agent-provision:starter:owner'
-    window.localStorage.setItem(key, JSON.stringify([{ version: 1, ownerUserId: 'owner', operationId: 'operation', groupChatId: 'chat', starter: '  opening task  ' }]))
-    await act(async () => { await landPendingStarters(store.writeDraft, async () => 'owner') })
-    expect(readComposer(input())).toBe('  opening task  ')
-    expect(window.localStorage.getItem(key)).toBeNull()
   })
 })

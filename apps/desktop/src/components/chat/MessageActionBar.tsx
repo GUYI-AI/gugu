@@ -26,7 +26,7 @@ export interface MessageActions {
  * mine (my read ring sits between the bubble and them). The slot is always reserved (--gg-msg-actions-w, which the message
  * column adds to its width and the bubble's max width leaves out), so showing the buttons never moves the bubble. Hover, keyboard focus or an open menu shows them.
  * They are centred on the bubble and stick to the visible edge of the list when a long bubble is half scrolled out
- * (messageBubbleChrome.css). No layer, no coordinates: a pop-out window draws them in its own row.
+ * (messageBubbleChrome.css).
  * `actions` null = no bar in this row (phones use the long-press menu).
  */
 export function MessageActionRow({ mine, actions, children }: { mine: boolean; actions: MessageActions | null; children: ReactNode }) {
@@ -37,7 +37,9 @@ export function MessageActionRow({ mine, actions, children }: { mine: boolean; a
     <div data-message-actions-row="" data-mine={mine || undefined} data-actions={actions ? '' : undefined}
       data-open={actions && (actions.react.open || actions.more.open) || undefined}
       onPointerEnter={actions ? arm : undefined} onFocus={actions ? arm : undefined}>
-      {children}
+      <div data-message-bubble-row="true" style={{ position: 'relative', display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: '4px', minWidth: 0 }}>
+        {children}
+      </div>
       {actions && <div className="gg-msg-actions-slot">{armed && actions.live && <MessageActionBar {...actions} />}</div>}
     </div>
   )

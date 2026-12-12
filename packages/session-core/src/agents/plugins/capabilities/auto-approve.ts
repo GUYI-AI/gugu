@@ -12,6 +12,8 @@ const modeEntrySchema = z.object({
   legs: z.array(z.enum(['acp', 'tui'])).optional(),
   reviewRequirements: z.object({ minimumCliVersion: z.string(), modelPattern: z.string() }).optional(),
   billingRoutes: z.array(z.enum(['own', 'platform'])).optional(),
+  /** The tier is a launch argument, not a reported mode (`ProviderPermissionModeMap` `atLaunch`). */
+  atLaunch: z.literal(true).optional(),
 });
 
 /**

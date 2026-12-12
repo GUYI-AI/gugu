@@ -9,6 +9,7 @@ export type AttachmentDeclareRequest = { file: SelectedProjectFile; chatId: stri
 /** The message's commit answered its upload key and plan (no key: a message read back, its bytes resume as after a restart). */
 export type AttachmentBeginRequest = { messageId: string; stagingKey: string | null; plan: AttachmentUploadPlan | null }
 export interface AttachmentUploadIpc {
+  invoke(channel: 'attachments:declare', request: AttachmentDeclareRequest): Promise<DeclaredAttachment>
   invoke(channel: 'attachments:prepare', request: AttachmentDeclareRequest): Promise<{ sha256: string; size_bytes: number }>
   invoke(channel: 'attachments:begin', request: AttachmentBeginRequest): Promise<void>
   invoke(channel: 'attachments:drop' | 'attachments:retry', request: { messageId: string }): Promise<void>
@@ -39,7 +40,7 @@ export function createAttachmentUploadHost(deps: {
           return (await fresh.endpoint()).token
         } }
       },
-      copyOf: sha => localCopy(account.home, sha, true), warn: deps.warn,
+      copyOf: async sha => (await localCopy(account.home, sha, true))?.blob ?? null, warn: deps.warn,
       progress: (messageId, progress) => {
         if (current?.id !== account.id) return
         const previous = latest.get(messageId)
@@ -77,8 +78,8 @@ export function createAttachmentUploadHost(deps: {
   return {
     /** A chat send's file: hashed and held until its message commits (`begin`); the commit asks for its permit. */
     async prepare(request: AttachmentDeclareRequest): Promise<{ sha256: string; size_bytes: number }> {
-      const { host, account, bytes, sha256, task } = await read(request)
-      const prepared = await prepareDeclaredAttachment(await account.endpoint(), { bytes, contentType: task.contentType, sha256 }, request.as)
+      const { host, bytes, sha256, task } = await read(request)
+      const prepared = await prepareDeclaredAttachment({ bytes, contentType: task.contentType, sha256 })
       if (current !== host) throw new Error('Attachment upload account changed')
       held.set(request.messageId, { host, task, bytes })
       return prepared
@@ -93,7 +94,7 @@ export function createAttachmentUploadHost(deps: {
       // The queue owns its retries; failures reach the row through progress.
       void host.queue.begin({ ...prepared.task, pendingKey: stagingKey }, prepared.bytes, plan)
     },
-    /** An agent's file: declared (its plan asked) before its commit, and its bytes begin at once. */
+    /** An agent's file or one of a batch: declared (its plan asked) before its commit, and its bytes begin at once. */
     async declare(request: AttachmentDeclareRequest): Promise<{ declared: DeclaredAttachment; uploaded: Promise<void> }> {
       const { host, account, bytes, sha256, task } = await read(request)
       const declared = await declareAttachment(await account.endpoint(), { bytes, contentType: task.contentType, sha256 },

@@ -27,6 +27,13 @@ vi.mock('../../../apps/desktop/src/components/session-watch/useMachineLabel', ()
 // 新建页从设备目录里挑机器(DESIGN 4a):每一格把要测的那台放进目录。
 const store = vi.hoisted(() => ({ devices: [] as import('@gugu/core/shared/types/chat').Device[] }))
 vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: store.devices, phones: [] }) }))
+// Each computer has a folder available to a standalone task on it.
+vi.mock('../../../apps/desktop/src/lib/groups/groupMounts', async original => ({
+  ...await original<object>(),
+  useAgentCreationMounts: () => ({ state: 'value', value: ['creation-device', 'second-device'].map(deviceId => ({
+    chatId: 'task-dm', deviceId, path: '/work/notes', createdAt: '2026-12-04T10:00:00.000Z',
+  })) }),
+}))
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
   useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }),
 }))
@@ -41,13 +48,18 @@ vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', ()
   createPhoneSession: rpc.create,
   machineRpc: (...args: unknown[]) => { rpc.machine(...args); return { sessionTimeline: {
     sessionCreateSkills: async () => ({ ok: true, value: { skills: [{ id: '/native/skills/meeting-notes/SKILL.md', name: 'meeting-notes', description: 'Record decisions and next steps' }] } }),
+  }, projects: {
+    inspectProjectPath: async ({ path }: { path: string }) => ({
+      isDirectory: true, existingProject: { id: 'project' }, existingFolderPath: path,
+    }),
+    listProjectFolders: async () => ({ success: true, data: [{ kind: 'root', path: '/work/notes' }] }),
   } } },
 }))
 vi.mock('../../../apps/desktop/src/components/assistant-ui/thread.aui', async () => {
   const { useAui } = await import('../../../apps/desktop/node_modules/@assistant-ui/react')
-  const { ComposerAboveExtras, useComposerEditorRef } = await import('../../../apps/desktop/src/components/assistant-ui/composer-extras')
+  const { useComposerEditorRef } = await import('../../../apps/desktop/src/components/assistant-ui/composer-extras')
   const { PromptEditor } = await import('../../../packages/session-ui/src/react/components/prompt-editor/prompt-editor')
-  return { Thread: () => { state.composer = useAui().composer; const ref = useComposerEditorRef(); return createElement('div', {}, createElement(ComposerAboveExtras), createElement(PromptEditor, { ref, onChange: text => state.composer!.setText(text) })) } }
+  return { ThreadComposer: () => { state.composer = useAui().composer; const ref = useComposerEditorRef(); return createElement(PromptEditor, { ref, onChange: text => state.composer!.setText(text) }) } }
 })
 
 const options: SessionpageSessionCreateOptions = {
@@ -115,12 +127,13 @@ describe('creation keeps its navigation and draft ownership', () => {
     expect(document.querySelector('[data-dimension="machine"][data-option-id]')).toBeNull()
   })
 
-  it('keeps an offline draft typeable without trying to read skills from the offline computer', async () => {
+  // owner 12-06: an offline computer is never the default, and a new Agent's row has no skills (the desktop's has none).
+  it('an offline computer is not chosen: nothing is read from it and the row offers no skills', async () => {
     await harness.render(pageOn({ ...device, is_online: false, status: 'offline' }, { onCreated: vi.fn() }))
-    const skills = harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-skills"]')!
-    expect(skills.disabled).toBe(true)
-    await act(async () => { state.composer!.setText('离线时也能写草稿'); skills.click() })
-    expect(state.composer!.getState().text).toBe('离线时也能写草稿')
+    expect(harness.container.querySelector('[data-testid="agent-watch-create-skills"]')).toBeNull()
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(harness.container.querySelector('[data-testid="agent-watch-create-folder"] .gg-phone-composer-control-label')?.textContent).toBe('选择文件夹')
+    expect(harness.container.querySelector('[data-testid="prompt-editor"]')).toBeNull()
     expect(rpc.machine).not.toHaveBeenCalled()
     expect(rpc.options).not.toHaveBeenCalled()
   })
@@ -131,8 +144,10 @@ describe('creation keeps its navigation and draft ownership', () => {
     store.devices = [device, { ...device, device_id: 'second-device', label: 'Second Mac' }]
     await harness.render(createNode(CreateSessionPage, { onCreated: vi.fn() }))
     const composer = state.composer!
-    await act(async () => { composer.setText('正在输入的草稿'); harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-model-device"]')!.click() })
-    await act(async () => { document.querySelector<HTMLButtonElement>('[data-option-id="second-device"]')!.click() })
+    // Another computer is another folder: picked in the folder menu, where each folder names its computer.
+    await act(async () => { composer.setText('正在输入的草稿'); harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="phone-task-folder"][data-option-id^="second-device"]')!.click() })
+    await act(async () => { harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-model-device"]')!.click() })
     expect(state.composer).toBe(composer)
     expect(composer.getState().text).toBe('正在输入的草稿')
     expect(document.querySelector<HTMLButtonElement>('[data-dimension="harness"][data-testid="agent-watch-create-options-drill"]')!.disabled).toBe(true)
@@ -143,16 +158,5 @@ describe('creation keeps its navigation and draft ownership', () => {
     await act(async () => { next.resolve(options); await next.promise })
     expect(rpc.models).toHaveBeenLastCalledWith('second-device', 'codex', null, null)
     expect(composer.getState().text).toBe('正在输入的草稿')
-  })
-
-  it('delivers the inline skill reference with the first task and clears the complete draft after success', async () => {
-    rpc.create.mockResolvedValue(result)
-    await harness.render(pageOn(device, { onCreated: vi.fn() }))
-    await act(async () => { harness.container.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-skills"]')!.click() })
-    await vi.waitFor(() => expect(document.querySelector('[data-testid="agent-watch-create-skill"]')).not.toBeNull())
-    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-skill"]')!.click() })
-    await act(async () => { state.composer!.setText(`${state.composer!.getState().text}整理今天的会议`); state.composer!.send() })
-    expect(rpc.create).toHaveBeenCalledWith(device.device_id, expect.objectContaining({ prompt: '@[meeting-notes](/native/skills/meeting-notes/SKILL.md) 整理今天的会议' }))
-    expect(composerDrafts.get(mobileCreationDraftKey(state.owner))).toBe('')
   })
 })

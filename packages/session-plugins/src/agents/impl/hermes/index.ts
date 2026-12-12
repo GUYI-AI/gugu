@@ -105,28 +105,25 @@ const plugin = definePlugin(
        * is one session-scoped `config.set` there, the call Hermes Desktop's composer makes; none writes the
        * user's config.yaml. The answer echoes the applied value ⇒ `ack-read-back`. Hermes applies all three from
        * the next model request; a model switch while a turn runs (or on a compute-host session) is `deferred`
-       * to the next turn ⇒ `busy: 'queue-next-turn'`. Phase 0 readings (v2026.9.24 and main ddde0670):
+       * to the next turn ⇒ sent at once. Phase 0 readings (v2026.9.24 and main ddde0670):
        * builds/hermes/SERVE-BRIDGE-DESIGN.md.
        */
       liveSettings: {
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
         effort: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
@@ -149,6 +146,10 @@ const plugin = definePlugin(
             kind: 'proxied',
             prefix: 'mcp__gugu__',
             proxyTool: 'tool_call',
+            // `tool_call {calls: [{name, arguments}]}` (`tools/tool_search.py` bridge_tool_schemas, same commit).
+            callsArg: 'calls',
+            toolArg: 'name',
+            argsArg: 'arguments',
             evidence:
               'NousResearch/hermes-agent@6f7a7991bb `tools/tool_search.py`:MCP 工具只以名字出现在 tool_search 清单里,'
               + '经 tool_call 调用;裸 ACP 实测 0.21.0–0.21.5 与 main 均收到 tools/call(2026-09-28)',

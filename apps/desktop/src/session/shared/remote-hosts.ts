@@ -8,8 +8,9 @@
 // 会话本身走那台机器的整套会话页宿主(`openSessionHost`,一套工作台),与本机同一套界面。
 import type { SshLinkState } from '../../../shared/ssh-link';
 import type { DeviceSessionSummary } from '@gugu/core/shared/types/chat';
-import { deviceMachines } from '@gugu/core/shared/deviceMachines';
+import { deviceMachines, orderMachineList } from '@gugu/core/shared/deviceMachines';
 import type { ServerMachineNotice } from '@gugu/core/cloud/serverMachineHealth';
+import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer';
 import type { CloudComputerPresence, DeviceServerUpdate } from '@gugu/core/shared/types/deviceHost';
 import type { SessionHostPipeOpener } from './lib/ipc/session-host-client';
 
@@ -41,7 +42,7 @@ export type RemoteHostDevice = {
    * (咕咕 server 太旧 / 没配中转 / 不是咕咕 server);其余 = 连不上的原因(见 apps/desktop/shared/tunnel-machines.ts)。
    * 连通了 / 远程 SSH 的机器 / 手机上 = 缺席。
    */
-  tunnel?: 'connecting' | 'off' | 'unsupported' | 'relayDown' | 'visitorFailed' | 'sshFailed' | 'linkRefused' | 'local' | 'unreachable';
+  tunnel?: 'connecting' | 'off' | 'unsupported' | 'relayDown' | 'visitorFailed' | 'sshFailed' | 'linkRefused' | 'local' | 'frpcBlocked' | 'unreachable';
   /** directTerminal 来自远程隧道(❌ 这台电脑用远程 SSH 添加的):标连法时不当成远程 SSH。 */
   viaTunnel?: true;
   /** 那台机器是咕咕 server(不带界面)还是另一台咕咕桌面;老宿主不报 = undefined(不知道)。 */
@@ -172,19 +173,28 @@ export function remoteHostReachable(device: Pick<RemoteHostDevice, 'isOnline' | 
   return device.isOnline || device.directTerminal;
 }
 
+/**
+ * Whether a computer can be chosen for new work: `deviceAcceptsWork` over this row (online, or a sleeping cloud computer,
+ * which is woken first). Every picker asks this, ❌ `isOnline` alone.
+ */
+export function hostAcceptsWork(device: Pick<RemoteHostDevice, 'isOnline' | 'cloudComputer'> | null | undefined): boolean {
+  return !!device && deviceAcceptsWork({ is_online: device.isOnline, cloud_computer: device.cloudComputer });
+}
+
 export function findRemoteHostsBridge(): RemoteHostsBridge | null {
   if (typeof window === 'undefined') return null;
   return (window as RemoteHostsWindow)[REMOTE_HOSTS_BRIDGE_KEY] ?? null;
 }
 
-/** Both creation menus choose one routing endpoint per physical computer. */
-export function pickableWorkDevices(devices: readonly RemoteHostDevice[], localId?: string | null): RemoteHostDevice[] {
-  return deviceMachines(devices.map(device => ({
+/** Both creation menus choose one routing endpoint per physical computer, listed by name (the one machine-list order). */
+export function pickableWorkDevices(devices: readonly RemoteHostDevice[], locale: string, localId?: string | null): RemoteHostDevice[] {
+  const picked = deviceMachines(devices.map(device => ({
     device, device_id: device.id, machine_id: device.machineId, is_online: device.isOnline,
     last_seen_at: device.lastSeenAt, is_current_device: device.isCurrentMachine || device.id === localId,
   })))
     .filter(machine => !machine.current && !machine.device.device.cloudComputerHost)
     .map(machine => machine.device.device);
+  return orderMachineList(picked, device => ({ local: false, label: device.label, id: device.id }), locale);
 }
 
 const NO_REMOTE_DEVICES: readonly RemoteHostDevice[] = [];

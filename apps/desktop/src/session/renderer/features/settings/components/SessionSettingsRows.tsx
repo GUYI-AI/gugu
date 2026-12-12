@@ -1,4 +1,6 @@
+import { refreshFailure } from '@/lib/replica';
 import React from 'react';
+import { SettingsInfoTitle } from '@/components/settings/SettingsInfoTitle';
 import { Unknown } from '@/components/ui/Unknown';
 import { replica, useReplica } from '@/lib/replica';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
@@ -68,7 +70,7 @@ export const SessionTitleModelRow: React.FC<{ auxiliary?: boolean }> = ({ auxili
 
   return (
     <SettingsRow
-      title={auxiliary ? <span className="flex items-center gap-2">{translate('customModels.sessionNaming')}<InfoTooltip label={translate('customModels.sessionNaming')} content={translate('customModels.auxiliaryFallback')} /></span> : translate('sessionDefaults.titleModel')}
+      title={auxiliary ? <SettingsInfoTitle label={translate('customModels.sessionNaming')} hint={translate('customModels.auxiliaryFallback')} /> : translate('sessionDefaults.titleModel')}
       description={auxiliary ? undefined : translate('sessionDefaults.titleModelDescription')}
       control={
         <SettingValue reading={sessions.settings} placeholder="h-8 w-[252px]">
@@ -240,7 +242,8 @@ export const EnableTmuxRow: React.FC = () => {
         control={<SettingSwitch api={project} field="tmuxByDefault" resetLabel={translate('reset.off')} />}
       />
       <DeviceSettingsNotice
-        error={project.settings.state === 'error' ? project.settings.error : null}
+        setting="project"
+        error={refreshFailure(project.settings)}
         hasData={project.settings.state === 'value'}
       />
     </>

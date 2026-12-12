@@ -18,7 +18,7 @@ import { takeSessionReveal } from '@/hooks/useSourceMessageReveal'
 import { takeFlashWords } from '@/lib/sourceMessageReveal'
 import type { SessionTurnHit } from '@shared/core/search'
 import { GlobalSearch } from './global-search'
-import { messageKinds } from './use-global-search'
+import { GoTo } from '../command-palette/go-to'
 import { resetSearchSession, updateSearchSession, useSearchSession, type SearchSession } from './search-session'
 import { installIdentityDirectoryBridge, publishIdentityDirectory } from '@/lib/identityDirectoryBridge'
 import { publishSelfIdentity } from '@/lib/selfIdentityBridge'
@@ -31,6 +31,11 @@ import { rankMentionCandidates } from '@/lib/mentionRanking'
 import { AVATAR_PX } from '@/components/Avatar'
 
 const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), signals: [] as AbortSignal[], firstOfDay: vi.fn(), viewFilters: [] as unknown[][] }))
+const starBus = vi.hoisted(() => vi.fn<typeof import('@/lib/realtimeChannel').subscribePrivateUserEventBus>())
+vi.mock('@/lib/realtimeChannel', () => ({
+  subscribePrivateUserEventBus: starBus,
+  unsubscribePrivateUserEventBus: vi.fn(),
+}))
 vi.mock('@/lib/guguLinks', () => ({
   followLink: (target: unknown) => { remote.opened.push(target); return true },
   openLinkTarget: async (target: unknown) => { remote.opened.push(target) },
@@ -45,7 +50,7 @@ vi.mock('@/hooks/useRoomCollab', async (original) => ({
 }))
 vi.mock('@renderer/lib/ipc', async (original) => ({
   ...await original<typeof import('@renderer/lib/ipc')>(),
-  rpc: { search: { taskTurns: remote.turns, taskTurnIndexStatus: remote.indexStatus } },
+  rpc: { search: { taskTurns: remote.turns, taskTurnIndexStatus: remote.indexStatus, commandPalette: async () => [] } },
 }))
 vi.mock('@/lib/supabase', () => ({ chatDb: { rpc: (...args: unknown[]) => ({ abortSignal: (signal: AbortSignal) => { remote.signals.push(signal); return remote.messages(...args) } }), from: (table: string) => {
   // The one REST read: messages_view, filtered and ordered, first row (firstMessageOn). Records the filters it was given.
@@ -65,8 +70,8 @@ const NEW = '0b1e7c1a-0000-4000-8000-0000000000aa'
 const OLD = '0b1e7c1a-0000-4000-8000-0000000000bb'
 const turn: SessionTurnHit = { sessionId: 's1', projectId: 'p1', title: '发布排查', archived: false, itemId: 's1:turn:s3:m', role: 'assistant', excerpt: '已经把回滚开关打开了', at: '2026-10-31 08:00:00' }
 const rows = [
-  { id: NEW, chat_id: GROUP, sender_user_id: 'u1', sender_name: '阿威', content_type: 'text', content: '收到，回滚脚本已经演练过', created_at: '2026-10-31T09:00:00Z', file_item_id: null },
-  { id: OLD, chat_id: OTHER, sender_user_id: 'u2', sender_name: '小林', content_type: 'attachment', content: '回滚方案.pdf', created_at: '2026-10-30T09:00:00Z', file_item_id: 'f1' },
+  { id: NEW, chat_id: GROUP, sender_user_id: 'u1', sender_name: '阿威', content_type: 'text', content: '收到，回滚脚本已经演练过', created_at: '2026-10-31T09:00:00Z', file_item_id: null, mentions_reader: false },
+  { id: OLD, chat_id: OTHER, sender_user_id: 'u2', sender_name: '小林', content_type: 'attachment', content: '回滚方案.pdf', created_at: '2026-10-30T09:00:00Z', file_item_id: 'f1', mentions_reader: false },
 ]
 const systemRow = { ...rows[0]!, id: 'system-row', sender_user_id: null, sender_name: '未知用户', content_type: 'system', content: 'Codex 1 加入了群聊' }
 
@@ -89,6 +94,7 @@ beforeEach(() => {
   closed = 0
   remote.turns.mockReset().mockResolvedValue([turn])
   remote.indexStatus.mockReset().mockResolvedValue({ state: 'ready' })
+  starBus.mockClear()
   focusManager.setFocused(true)
   onlineManager.setOnline(true)
   remote.messages.mockReset().mockResolvedValue({ data: rows, error: null })
@@ -145,6 +151,8 @@ let latestSession: SearchSession | null = null
 function SessionProbe() { latestSession = useSearchSession(); return null }
 const sessionSnapshot = () => latestSession
 const options = () => [...host.querySelectorAll<HTMLElement>('[role=option]')]
+/** The task turn's row: it matches the words where the fixture's chat rows do not, so relevance can put it anywhere. */
+const taskOption = () => host.querySelector<HTMLElement>('[role=option][data-id^="t:"]')!
 const recentWords = () => [...host.querySelectorAll<HTMLElement>('[data-testid=global-search-recent] button:not([data-testid=global-search-recent-clear])')].map((button) => button.textContent)
 const headers = () => [...host.querySelectorAll<HTMLElement>('[role=listbox] [data-search-scope]')].map((button) => button.textContent)
 
@@ -187,8 +195,8 @@ describe('global search sender avatars', () => {
     const image = options()[0]!.querySelector<HTMLImageElement>('img')
     expect(image?.src).toBe(photo)
     expect(image?.alt).toBe('Sender')
-    expect(image?.style.width).toBe('40px')
-    expect(image?.style.height).toBe('40px')
+    expect(image?.style.width).toBe(`${AVATAR_PX.sm}px`)
+    expect(image?.style.height).toBe(`${AVATAR_PX.sm}px`)
     expect(!!options()[0]!.querySelector('[data-agent]')).toBe(type === 'agent')
   })
 
@@ -250,7 +258,7 @@ describe('global search panel', () => {
     await render('private')
     expect(host.innerHTML).not.toContain('private owner group reply')
     expect(host.textContent).not.toContain('private owner group reply')
-    expect(options()[1]!.textContent).toContain('搜索测试群甲')
+    expect(taskOption().textContent).toContain('搜索测试群甲')
   })
 
   it('keeps an activity search hit without rendering its body in text, title or accessible labels', async () => {
@@ -261,20 +269,56 @@ describe('global search panel', () => {
     expect(host.innerHTML).not.toContain('private folded body')
     expect(host.textContent).not.toContain('private folded body')
     expect(options()).toHaveLength(3)
-    expect(options()[1]!.textContent).toContain('Worker')
-    await act(async () => options()[1]!.click())
+    expect(taskOption().textContent).toContain('Worker')
+    await act(async () => taskOption().click())
     expect(takeSessionReveal('s1')).toBe(messageQuoteLink({ kind: 'session', sessionId: 's1', itemId: turn.itemId }))
   })
 
-  it('keeps a real-user from chip filtering by sender id (U-from)', async () => {
-    remote.messages.mockResolvedValue({ data: [systemRow, ...rows], error: null })
+  it('a from chip asks the database for that sender\'s messages, beyond the newest 100 (U-from)', async () => {
+    // System notices are never results (the panel leaves them out of what the database returns).
+    remote.messages.mockResolvedValue({ data: [systemRow, rows[0]], error: null })
     await act(async () => updateSearchSession({ chips: [{ kind: 'from', userId: 'u1', name: '阿威' }] }))
     await render('回滚')
     expect(options()).toHaveLength(1)
     expect(options()[0]!.textContent).toContain('阿威')
-    expect(options()[0]!.textContent).not.toContain('小林')
     expect(remote.turns).not.toHaveBeenCalled()
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100 })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: ['u1'], p_starred: false, p_kinds: null })
+  })
+
+  it('the starred filter asks the database for my stars: with no words, my starred messages, newest first', async () => {
+    remote.messages.mockResolvedValue({ data: [{ ...rows[1]!, starred: true }], error: null })
+    await act(async () => updateSearchSession({ chips: [{ kind: 'type', type: 'starred' }] }))
+    await render('')
+    expect(options()).toHaveLength(1)
+    expect(options()[0]!.textContent).toContain('小林')
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '', p_limit: 100, p_from: null, p_starred: true, p_kinds: null })
+  })
+
+  it('refreshes an open starred search on another device’s change and after reconnecting', async () => {
+    remote.messages.mockResolvedValue({ data: [], error: null })
+    await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }, { kind: 'type', type: 'starred' }] }))
+    await render('')
+    const bus = starBus.mock.calls.find(([owner, event]) => owner === 'me-1' && event === 'star_changed')!
+    expect(options()).toHaveLength(0)
+    await act(async () => bus[3]?.onSubscribed?.())
+    remote.messages.mockResolvedValue({ data: [{ ...rows[0]!, starred: true }], error: null })
+    await act(async () => bus[2]({}))
+    await settle()
+    expect(options()).toHaveLength(1)
+    remote.messages.mockResolvedValue({ data: [], error: null })
+    await act(async () => bus[3]?.onSubscribed?.())
+    await settle()
+    expect(options()).toHaveLength(0)
+  })
+
+  it('a filter with no words that finds nothing says so: no stars yet, or nothing matching; ❌ "type words"', async () => {
+    remote.messages.mockResolvedValue({ data: [], error: null })
+    await act(async () => updateSearchSession({ chips: [{ kind: 'type', type: 'starred' }] }))
+    await render('')
+    expect(host.textContent).toContain('globalSearch.noStarred')
+    await act(async () => updateSearchSession({ chips: [{ kind: 'type', type: 'file' }] }))
+    await settle()
+    expect(host.textContent).toContain('globalSearch.noneForFilters')
   })
 
   it('offline, one conversation is not searched either: it says so (no local index)', async () => {
@@ -354,7 +398,7 @@ describe('global search panel', () => {
   it('keeps unscoped cloud search paused while offline', async () => {
     setNetwork(false)
     await render('orchid', false)
-    expect(replicaClient.getQueryCache().find({ queryKey: ['messageSearch', 'me-1', 'orchid', null] })?.state.fetchStatus).toBe('paused')
+    expect(replicaClient.getQueryCache().find({ queryKey: ['messageSearch', 'me-1', 'orchid', null, null, false, []] })?.state.fetchStatus).toBe('paused')
     expect(remote.messages).not.toHaveBeenCalled()
     // Said, ❌ three placeholder rows for as long as the network is away.
     expect(host.querySelector('[role=alert]')?.textContent).toMatch(/offline|没有网络/i)
@@ -376,7 +420,7 @@ describe('global search panel', () => {
     remote.messages.mockResolvedValue({ data: [{ ...rows[0]!, id: 'never-stored', content: 'orchid only in the cloud' }], error: null })
     resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] })
     await render('orchid')
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: 'orchid', p_limit: 100 })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: 'orchid', p_limit: 100, p_from: null, p_starred: false, p_kinds: null })
     expect(options().map(option => option.textContent)).toEqual([expect.stringContaining('orchid only in the cloud')])
   })
 
@@ -415,9 +459,9 @@ describe('global search panel', () => {
     expect(host.textContent).not.toContain('globalSearch.emptyFor')
     expect(remote.turns).toHaveBeenCalledWith({ query: '回滚', limit: 100 })
   })
-  it('lists chat messages and task content newest first, grouped by where they were said, the whole word highlighted', async () => {
+  it('lists chat messages and task content, equally matched ones newest first, grouped by where they were said, the whole word highlighted', async () => {
     await render('回滚')
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100 })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false, p_kinds: null })
     expect(remote.turns).toHaveBeenCalledWith({ query: '回滚', limit: 100 })
     expect(headers()).toEqual(['搜索测试群甲', '发布排查globalSearch.task', '设计组'])
     expect(options().map((option) => option.querySelector('mark')?.textContent)).toEqual(['回滚', '回滚', '回滚'])
@@ -426,13 +470,41 @@ describe('global search panel', () => {
     expect(tab('globalSearch.facet.file').textContent).toBe('globalSearch.facet.file1')
   })
 
-  it('Tab moves through the filters; a filter shows only its hits', async () => {
-    await render('回滚')
+  it('searching everywhere puts a whole-word hit before a newer one inside a longer word; one conversation stays newest first', async () => {
+    const whole = { ...rows[0]!, id: 'whole-word', content: 'the deploy is done', created_at: '2026-10-20T09:00:00Z' }
+    const inside = { ...rows[0]!, id: 'inside-word', content: 'redeployed again', created_at: '2026-10-31T09:00:00Z' }
+    remote.messages.mockResolvedValue({ data: [inside, whole], error: null })
+    await render('deploy', false)
+    expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining('the deploy is done'), expect.stringContaining('redeployed again')])
+    await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
+    await settle()
+    expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining('redeployed again'), expect.stringContaining('the deploy is done')])
+  })
+
+  it('leaves Tab and Shift+Tab native so search actions can be reached', async () => {
+    await render('')
     const input = host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
-    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true })) })
-    expect(tab('globalSearch.facet.message').getAttribute('aria-selected')).toBe('true')
+    expect(host.querySelector('button[data-quick]')).toBeInstanceOf(HTMLButtonElement)
+    for (const shiftKey of [false, true]) {
+      const press = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true })
+      await act(async () => { input.dispatchEvent(press) })
+      expect(press.defaultPrevented).toBe(false)
+    }
+  })
+
+  it('offers one facet Tab stop and preserves keyboard filtering by arrows', async () => {
+    await render('回滚')
+    const all = tab('globalSearch.facet.all')
+    const message = tab('globalSearch.facet.message')
+    all.focus()
+    expect([all.tabIndex, message.tabIndex]).toEqual([0, -1])
+    await act(async () => { all.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })) })
+    expect(document.activeElement).toBe(message)
+    expect(message.getAttribute('aria-selected')).toBe('true')
+    expect([all.tabIndex, message.tabIndex]).toEqual([-1, 0])
     expect(options()).toHaveLength(2)
-    await act(async () => tab('globalSearch.facet.task').click())
+    await act(async () => { message.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })) })
+    expect(document.activeElement).toBe(tab('globalSearch.facet.task'))
     expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining('已经把回滚开关打开了')])
   })
 
@@ -441,7 +513,7 @@ describe('global search panel', () => {
     remote.turns.mockClear()
     await act(async () => [...host.querySelectorAll<HTMLElement>('[role=listbox] [data-search-scope]')][0]!.click())
     await settle()
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: '回滚', p_limit: 100 })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false, p_kinds: null })
     // The same words' task answer is the one already read (it counts toward the line below the list): ❌ asked again.
     expect(remote.turns).not.toHaveBeenCalled()
     expect(options().map((option) => option.textContent)).not.toContainEqual(expect.stringContaining('已经把回滚开关打开了'))
@@ -449,7 +521,7 @@ describe('global search panel', () => {
 
   it('typed in: resolves to a conversation by name; an unknown one finds nothing instead of searching everywhere', async () => {
     await render('in:设计 回滚')
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: OTHER, p_query: '回滚', p_limit: 100 })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: OTHER, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false, p_kinds: null })
     remote.messages.mockClear()
     await act(async () => updateSearchSession({ text: 'in:不存在的群 回滚' }))
     await settle()
@@ -471,8 +543,8 @@ describe('global search panel', () => {
   it('scoped to one conversation, a line counts the hits in every other one and widens to them', async () => {
     await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
     await render('回滚')
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: '回滚', p_limit: 100 })
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100 })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false, p_kinds: null })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false, p_kinds: null })
     // What the chip hides is everything dropping it adds: 设计组's message and the task turn (❌ the messages alone).
     const elsewhere = host.querySelector<HTMLElement>('[data-testid=global-search-elsewhere]')!
     expect(elsewhere.textContent).toBe('globalSearch.elsewhere {"count":"2"}')
@@ -491,6 +563,14 @@ describe('global search panel', () => {
     await act(async () => elsewhere.click())
     await settle()
     expect(options()).toHaveLength(1 + 1)
+  })
+
+  it('scoped to one conversation, no line when every other conversation has none (❌ "0 more")', async () => {
+    remote.messages.mockResolvedValue({ data: [rows[0]], error: null })
+    await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }], facet: 'message' }))
+    await render('回滚')
+    expect(options()).toHaveLength(1)
+    expect(host.querySelector('[data-testid=global-search-elsewhere]')).toBeNull()
   })
 
   it('says no count from the previous words while these words\' answers are on their way', async () => {
@@ -513,7 +593,7 @@ describe('global search panel', () => {
     remote.messages.mockClear()
     await act(async () => updateSearchSession({ text: '回滚' }))
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100 })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false, p_kinds: null })
   })
 
   it('stops the search for words that were typed on, and keeps the one for the words shown', async () => {
@@ -533,28 +613,40 @@ describe('global search panel', () => {
     await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
     await render('')
     const quick = [...host.querySelectorAll<HTMLElement>('[data-testid=global-search-quick] button')].map((button) => button.dataset.quick)
-    expect(quick).toEqual(['member', 'date', 'media', 'file', 'link', 'mention'])
+    expect(quick).toEqual(['member', 'date', 'media', 'file', 'link', 'mention', 'starred'])
+    // The database picks the files (p_kinds), past the newest page too: the panel shows what it returns.
+    remote.messages.mockResolvedValue({ data: [rows[1]], error: null })
     await act(async () => host.querySelector<HTMLElement>('[data-quick=file]')!.click())
     await settle()
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: '', p_limit: 100 })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: '', p_limit: 100, p_from: null, p_starred: false, p_kinds: ['file'] })
     expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining('回滚方案.pdf')])
     expect(host.textContent).toContain('globalSearch.kind.file')
   })
 
-  it('@我 lists the messages that mention the signed-in user, in either mention form', async () => {
+  it('@我 asks the database for the messages that mention the signed-in user, and shows the mention as a name', async () => {
     const mention = { ...rows[0]!, id: 'mention-row', content: '@[srchu](user:me-1) 回滚之前看一下', sender_user_id: 'u2', sender_name: '小林' }
-    remote.messages.mockResolvedValue({ data: [mention, ...rows], error: null })
+    remote.messages.mockResolvedValue({ data: [mention], error: null })
     await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
     await render('')
     await act(async () => host.querySelector<HTMLElement>('[data-quick=mention]')!.click())
     await settle()
+    expect(remote.messages).toHaveBeenLastCalledWith('message_search_as', { p_chat_id: GROUP, p_query: '', p_limit: 100, p_from: null, p_starred: false, p_kinds: ['mention'] })
     expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining('@srchu 回滚之前看一下')])
     expect(options()[0]!.textContent).not.toContain('user:me-1')
   })
 
+  it('everywhere, a message that calls me ranks first by what the database says, not by an id in its text', async () => {
+    // An @ is stored in to_user_ids and the text holds only the name; an id in the text is not a call.
+    const called = { ...rows[0]!, id: 'called-row', content: '@srchu 加了 3 条', mentions_reader: true }
+    const idInText = { ...rows[0]!, id: 'id-in-text-row', content: '@[srchu](user:me-1) 加了 3 条', mentions_reader: false }
+    remote.messages.mockResolvedValue({ data: [idInText, called], error: null })
+    await render('加了')
+    expect(options().map((option) => option.dataset.id).filter((id) => id?.startsWith('m:'))).toEqual(['m:called-row', 'm:id-in-text-row'])
+  })
+
   it('without a conversation in scope the member and date filters are not offered', async () => {
     await render('')
-    expect([...host.querySelectorAll<HTMLElement>('[data-testid=global-search-quick] button')].map((button) => button.dataset.quick)).toEqual(['media', 'file', 'link', 'mention'])
+    expect([...host.querySelectorAll<HTMLElement>('[data-testid=global-search-quick] button')].map((button) => button.dataset.quick)).toEqual(['media', 'file', 'link', 'mention', 'starred'])
   })
 
   it('a date alone opens that day’s first message of the conversation', async () => {
@@ -625,6 +717,19 @@ describe('names in global search', () => {
     await act(async () => nameRows()[0]!.click())
     expect(remote.opened).toEqual([conversationLink(OTHER)])
     expect(closed).toBe(1)
+  })
+
+  it('breaks equal name matches by the latest DM, not address book or empty chat creation order', async () => {
+    publishContactSummaries([
+      { id: 'old', name: '设计甲' }, { id: 'empty', name: '设计乙' }, { id: 'new', name: '设计丙' }, { id: 'exact', name: '设计' },
+    ])
+    publishChatSummaries([
+      { id: 'created', kind: 'dm', peer_user_id: 'empty', ...unread(0), created_at: '2026-11-03T00:00:00Z' },
+      { id: 'recent', kind: 'dm', peer_user_id: 'new', ...unread(0), last_message_at: '2026-11-02T00:00:00Z' },
+      { id: 'earlier', kind: 'dm', peer_user_id: 'old', ...unread(0), last_message_at: '2026-11-01T00:00:00Z' },
+    ])
+    await render('设计', false)
+    expect(nameRows().map(rowTitle)).toEqual(['设计', '设计丙', '设计甲', '设计乙'])
   })
 
   it('selects a name from the keyboard when the row has no scrollIntoView', async () => {
@@ -698,23 +803,6 @@ describe('names in global search', () => {
   })
 })
 
-describe('quick-filter kinds', () => {
-  const kinds = (row: { content_type: string; content: string | null; file_item_id: string | null }) => [...messageKinds(row, 'me-1')].sort()
-  it('tells pictures and videos from other files, links from attachments, and finds an @ of me in either mention form', () => {
-    const picture = ['[附件] 海报.png', '[URL] https://db.example/a.png', '[Size] 100', '[Kind] image'].join('\n')
-    const video = ['[附件] 展览.mp4', '[URL] https://db.example/a.mp4', '[Size] 100', '[Kind] file'].join('\n')
-    const sheet = ['[附件] 预算.xlsx', '[URL] https://db.example/a.xlsx', '[Size] 100', '[Kind] file'].join('\n')
-    expect(kinds({ content_type: 'attachment', content: picture, file_item_id: null })).toEqual(['media'])
-    expect(kinds({ content_type: 'attachment', content: video, file_item_id: null })).toEqual(['media'])
-    expect(kinds({ content_type: 'attachment', content: sheet, file_item_id: null })).toEqual(['file'])
-    expect(kinds({ content_type: 'text', content: '看这个 https://example.com/x', file_item_id: null })).toEqual(['link'])
-    expect(kinds({ content_type: 'text', content: '@[小明](user:me-1) 你看下', file_item_id: null })).toEqual(['mention'])
-    expect(kinds({ content_type: 'text', content: '@user:me-1 在吗', file_item_id: null })).toEqual(['mention'])
-    expect(kinds({ content_type: 'text', content: '@[别人](user:other) 普通一句', file_item_id: null })).toEqual([])
-  })
-})
-
-
 describe('picking a sender or a conversation', () => {
   const people = [{ id: 'u2', name: '小林', type: 'human' as const }, { id: 'u1', name: '阿威', type: 'human' as const }, { id: 'a1', name: 'Codex 1', type: 'agent' as const }]
   const candidates = () => [...host.querySelectorAll<HTMLElement>('[data-testid=global-search-scope-candidates] [data-testid=global-search-name]')]
@@ -740,11 +828,34 @@ describe('picking a sender or a conversation', () => {
     expect(remote.messages).not.toHaveBeenCalled()
   })
 
+  it('Go to and from: use the same member face size for the same person', async () => {
+    publishContactSummaries([{ id: 'u2', name: '小林' }])
+    try {
+      await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
+      await render('from:小')
+      expect(names()).toEqual(['小林'])
+      const faceWidth = (row: Element) => row.querySelector<HTMLElement>('.gg-list-row-leading [style*=width]')!.style.width
+      const candidate = faceWidth(candidates()[0]!)
+      expect(candidate).toBe(`${AVATAR_PX.sm}px`)
+      await act(async () => root.render(<QueryClientProvider client={replicaClient}>
+        <GoTo initialText="小林" onDone={() => {}} onCommands={() => {}} />
+      </QueryClientProvider>))
+      await settle()
+      expect(faceWidth(host.querySelector('[data-testid=go-to-row][data-id="u2"]')!)).toBe(candidate)
+    } finally {
+      publishContactSummaries([])
+      replicaClient.removeQueries({ queryKey: ['commandPaletteSearch'] })
+    }
+  })
+
   it('typing after from: narrows the list; picking a person makes a sender chip that filters the results', async () => {
+    // The database filters by sender (p_from).
+    remote.messages.mockImplementation(async (_name: string, body: { p_from: string[] | null }) =>
+      ({ data: rows.filter((row) => !body.p_from || body.p_from.includes(row.sender_user_id)), error: null }))
     await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
     await render('from:阿')
     expect(names()).toEqual(['阿威'])
-    // A candidate is a member row: the member list's face, not the sidebar's.
+    // The finder uses the member list's avatar size for its candidate rows.
     expect(candidates()[0]!.querySelector<HTMLElement>('.gg-list-row-leading [style*=width]')!.style.width).toBe(`${AVATAR_PX.sm}px`)
     await act(async () => candidates()[0]!.click())
     await settle()

@@ -10,7 +10,7 @@ import { readSkillFolders, type SkillFolder } from './skill-folders';
  * #1800 Where one harness reads skills, as folders on this machine: the harness's own `skills` declaration
  * (session-bundle `HarnessSkills`) resolved against the environment a real session of it gets. The one reader for
  * the new-task skill picker, the skill library (a live view of every harness's user-level folders), the Marketplace
- * project group and "this harness already has a skill of that name". ❌ A second table of folders anywhere else.
+ * and "this harness already has a skill of that name". ❌ A second table of folders anywhere else.
  */
 type HarnessSkillDir = { dir: string; scope: 'project' | 'config' | 'home' };
 type HarnessSkillDirs = { dirs: HarnessSkillDir[]; builtIn: string[] };

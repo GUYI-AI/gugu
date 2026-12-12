@@ -1,3 +1,18 @@
+import { noopLogger } from '@gugu/session-shared/logger';
+import type { Gen, StageName, StageOut } from '@gugu/core/local/session-life/types';
+import type { LegAdapter } from './session-life-adapter';
+import { SessionLife } from './session-life';
+import { lifeStore } from './session-pending';
+import { AcpRuntime, createAcpProcedures } from '@gugu/session-runtime/acp-agents';
+import { makeAcpHarness, makeStartInput } from '../../../../../../../packages/session-runtime/src/acp-agents/acp-test-support';
+import { buildAppEnvelope, renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import { nativePromptText } from '@gugu/session-core/acp/native-prompt';
+import { prepareTierTurns } from '../../../../../../../packages/session-chat-ui/src/state/flatten-tier-parts';
+import { absorbFrame, newDigest } from '@gugu/core/local/agent/transcriptInventory';
+import { HostPrompts } from '../../../../../../../packages/session-core/src/session-record/host-prompts';
+import { tellAgentItWasRenamed } from '../../../../sessionpage/agent-rename-notice';
+import { injectEmdashPromptDetached } from '../acp/inject-prompt';
+import { keepNativePromptReceipts, nativePromptReceipt } from './native-prompt-receipts';
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
@@ -7,7 +22,7 @@ import type { AppDb } from '@main/db/client';
  * 可见域:session-deferred-messages 这一层 —— 真 SQLite 的 messages 行,假的状态写入者(只发 'agent:status')与假的路由。
  * 判的是:存、同键替换、只在「非 working → working」的边沿冲一次、投不进去退回、开机收残与开机冲。
  */
-const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined }));
+const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined, runtimeClient: undefined as unknown }));
 vi.mock('@main/db/client', () => ({
   get db() {
     if (!mocks.db) throw new Error('Test database not initialized');
@@ -15,6 +30,8 @@ vi.mock('@main/db/client', () => ({
   },
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn() } }));
+
+vi.mock('../acp/runtime-process/host', () => ({ getAcpRuntimeClient: async () => mocks.runtimeClient }));
 
 import {
   claimInterruptedDeferredMessages,
@@ -103,6 +120,138 @@ describe('deferred messages: kept on the session, sent when it starts working', 
     expect(fixture.sqlite.prepare("SELECT DISTINCT json_extract(metadata, '$.nativeReceiptId') AS receipt FROM messages").all())
       .toEqual([{ receipt: 'native-user-turn' }]);
     stop();
+  });
+
+  it('sends the real rename and App context once, without storing either in the next human prompt', async () => {
+    const harness = makeAcpHarness();
+    const runtime = new AcpRuntime(harness.deps);
+    await runtime.startSession(makeStartInput({ sessionId: 'a1' }));
+    mocks.runtimeClient = createAcpProcedures(runtime);
+    const deliveries: string[] = [];
+    tellAgentItWasRenamed(({ text }) => { deliveries.push(text); },
+      { sessionId: 'a1', agentUserId: 'synthetic-agent', displayName: '另一个名字' }, new Date('2026-12-11T16:42:00Z'));
+    const app = buildAppEnvelope({ source: 'example-app', eventId: '11111111-2222-4333-8444-555555555555', ref: null,
+      from: null, fromId: null, at: '2026-12-12 00:42 UTC+8', context: '', arrival: '', content: 'An App follow-up' });
+    storeDeferredMessage({ sessionId: 'a1', id: 'rename', text: deliveries[0]! });
+    storeDeferredMessage({ sessionId: 'a1', id: 'app', text: app });
+    const human = '我刚才说到哪里了？';
+    const context = 'Already attached host context';
+    try {
+      const admitted = await injectEmdashPromptDetached('a1', human, { origin: 'manual', hiddenContext: context, noQueue: true });
+      expect(admitted.outcome).toBe('started');
+      expect(await admitted.completion).toMatchObject({ success: true });
+      const sent = harness.agent.prompt.mock.calls[0]![0].prompt;
+      expect(sent).toEqual([{ type: 'text', text: human }, { type: 'text', text: [deliveries[0], app, context].join('\n\n') }]);
+      const history = runtime.getHistory('a1');
+      if (!history.success) throw new Error('Missing transcript');
+      const turn = history.data.turns[0]!;
+      const item = turn.items.find(item => item.kind === 'message' && item.role === 'user');
+      expect(item).toMatchObject({ text: human });
+      if (!item || item.kind !== 'message') throw new Error('Missing user input');
+      keepNativePromptReceipts('a1', turn);
+      const recorded = { ...item, text: nativePromptText(sent).text, content: undefined, _meta: undefined };
+      const replay = new HostPrompts(digest => nativePromptReceipt('a1', digest))
+        .restore([{ ...turn, items: [recorded] }]);
+      expect(replay[0]?.items[0]).toMatchObject({ text: human });
+      for (const agentConversation of [true, false]) {
+        const shown = prepareTierTurns(replay, { agentConversation, settled: true }).turns;
+        expect(shown[0]?.items).toEqual([expect.objectContaining({ role: 'user', id: item.id, text: human })]);
+      }
+      const digest = newDigest();
+      const replayed = replay[0]?.items[0];
+      if (replayed?.kind !== 'message') throw new Error('Missing replayed human input');
+      absorbFrame(digest, { turn: { role: 'user', content: replayed.text, createdAt: null } });
+      expect(digest.title).toBe(human);
+      expect(states()).toEqual([{ id: 'rename', state: 'accepted' }, { id: 'app', state: 'accepted' }]);
+      const next = await injectEmdashPromptDetached('a1', 'Next human input', { origin: 'manual', noQueue: true });
+      await next.completion;
+      expect(harness.agent.prompt.mock.calls[1]![0].prompt).toEqual([{ type: 'text', text: 'Next human input' }]);
+    } finally { await runtime.dispose(); }
+  });
+
+  it.each(['typed', 'envelope'] as const)('keeps the existing bytes for %s with pending context', async kind => {
+    const envelope = (id: string) => renderDeliveryEnvelope({ route: 'session-direct', from: 'Task',
+      fromId: 'session:other', messageId: id, at: '2026-12-11 16:42 UTC', content: id });
+    const deferred = envelope('msg:deferred');
+    const text = kind === 'typed' ? 'typed words' : envelope('msg:delivery');
+    storeDeferredMessage({ sessionId: 'a1', id: 'deferred', text: deferred });
+    const promptDetached = vi.fn(async () => ({ requestId: 'accepted', queued: false }));
+    mocks.runtimeClient = { promptDetached, waitPromptDetached: async () => ({}) };
+    const result = await injectEmdashPromptDetached('a1', text, kind === 'typed' ? { origin: 'typed' } : undefined);
+    await result.completion;
+    expect(promptDetached).toHaveBeenCalledExactlyOnceWith({ sessionId: 'a1', prompt: {
+      text: [deferred, text].join('\n\n'), origin: kind === 'typed' ? 'typed' : 'communication',
+    } });
+  });
+
+  it.each(['edit', 'withdraw', 'stop and resend', 'restart'])('preserves deferred delivery while the host queues and people %s', async action => {
+    const promptDetached = vi.fn(async () => ({ requestId: 'accepted-1', queued: false }));
+    mocks.runtimeClient = { promptDetached, waitPromptDetached: async () => ({}) };
+    const notice = 'Deferred fact';
+    const busy = 'busy tool';
+    const pending = 'original words';
+    const makeHost = () => {
+      let status: (busy: boolean) => void = () => {};
+      const owner = new SessionLife({ logger: noopLogger, sessions: () => ['a1'], store: () => lifeStore,
+        adapter: () => ({
+          leg: 'acp', timing: 'idle-only',
+          run: async <K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }) =>
+            (at === 'identity' ? { kind: 'bound', agentUserId: 'synthetic-agent' } : { at, gen: ctx.gen, timing: 'idle-only' }) as StageOut[K],
+          dispatch: async (_have, row) => {
+            if (row.message.text === busy) return { result: 'accepted', nativeReceiptId: 'busy-turn' };
+            const admission = await injectEmdashPromptDetached('a1', row.message.text, {
+              origin: 'manual', clientMessageId: row.message.id, noQueue: true,
+            });
+            if (!admission.turnId) throw new Error('Test expected native acceptance');
+            return { result: 'accepted', nativeReceiptId: admission.turnId };
+          },
+          teardown: async () => {}, onExit: () => () => {}, onAgent: (_have, cb) => { status = cb; return () => {}; },
+        } satisfies LegAdapter),
+        forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true, markRead: async () => {},
+        letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
+      const send = async (text: string) => {
+        owner.enqueue({ sessionId: 'a1', messageId: text, text, kind: 'session-direct', delivery: { queue: true, origin: 'manual' } });
+        await owner.quiescent('a1');
+      };
+      const idle = async () => { status(false); await owner.quiescent('a1'); };
+      return { owner, send, idle };
+    };
+    let live = makeHost();
+    await live.owner.signIn('synthetic-owner');
+    try {
+      await live.send(busy);
+      storeDeferredMessage({ sessionId: 'a1', id: 'notice', text: notice });
+      await live.send(pending);
+      expect(promptDetached).not.toHaveBeenCalled();
+      expect(live.owner.read('a1').pending.items).toMatchObject([{ text: pending, state: 'queued' }]);
+      expect(states().find(row => row.id === 'notice')?.state).toBe('deferred');
+      let expected = pending;
+      if (action === 'edit') {
+        expected = 'revised words';
+        expect(live.owner.reviseQueued('a1', { kind: 'text', messageId: pending, text: expected })).toBe(true);
+        await live.idle();
+      } else if (action === 'withdraw') {
+        await live.owner.discardRow('a1', pending);
+        await live.idle();
+        expect(promptDetached).not.toHaveBeenCalled();
+        expected = 'new message after withdrawal';
+        await live.send(expected);
+      } else if (action === 'stop and resend') {
+        live.owner.stopTurn('a1');
+        await live.idle();
+        expect(promptDetached).not.toHaveBeenCalled();
+        expect(live.owner.reviseQueued('a1', { kind: 'insert', messageId: pending })).toBe(true);
+        await live.owner.quiescent('a1');
+      } else {
+        await live.owner.signOut();
+        live = makeHost();
+        await live.owner.signIn('synthetic-owner');
+        await live.owner.quiescent('a1');
+      }
+      expect(promptDetached).toHaveBeenCalledExactlyOnceWith({ sessionId: 'a1', noQueue: true,
+        prompt: { text: expected, origin: 'manual', clientMessageId: action === 'withdraw' ? expected : pending, hiddenContext: notice } });
+      expect(states().find(row => row.id === 'notice')?.state).toBe('accepted');
+    } finally { await live.owner.signOut(); }
   });
 
   it('keeps a declined or explicitly unadmitted request for the next attempt', async () => {

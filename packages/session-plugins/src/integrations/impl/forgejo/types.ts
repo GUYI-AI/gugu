@@ -1,5 +1,3 @@
-import type { Issue } from '@llamaduck/forgejo-ts';
-import type { Client } from '@llamaduck/forgejo-ts/client';
 import z from 'zod';
 import { credentialString } from '../../helpers/credentials';
 import { normalizeHostedInstanceUrl } from '../../helpers/hosted-instance';
@@ -13,9 +11,21 @@ export const forgejoCredentialsSchema = z.object({
 
 export type ForgejoCredentials = z.infer<typeof forgejoCredentialsSchema>;
 
-export type ForgejoClient = Client;
+/** The fields read from Forgejo's REST API (`/api/v1`); the rest of each response is ignored. */
+export type ForgejoUser = {
+  login?: string;
+  full_name?: string;
+};
 
-export type ForgejoIssue = Issue;
+export type ForgejoIssue = {
+  number?: number;
+  title?: string;
+  html_url?: string;
+  body?: string | null;
+  state?: string;
+  updated_at?: string;
+  assignee?: ForgejoUser | null;
+};
 
 export type ForgejoVerifiedConnection = {
   displayName?: string;

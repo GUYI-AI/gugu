@@ -22,7 +22,8 @@ export function buildSessionPermissionOptions(input: {
     const declared = modeMap[tier];
     if (!declared || (declared.legs && !declared.legs.includes(leg))) continue;
     const choice = native?.find(item => [declared.id, ...(declared.aliases ?? [])].includes(item.id));
-    const allowed = tier === 'ai-review' ? !!choice && review?.allowed === true : native === undefined || !!choice;
+    // A launch-argument tier (`atLaunch`) is no mode the agent reports: its native list never carries it.
+    const allowed = tier === 'ai-review' ? !!choice && review?.allowed === true : declared.atLaunch || native === undefined || !!choice;
     available.push({
       id: choice?.id ?? declared.id,
       name: choice?.name ?? declared.id,

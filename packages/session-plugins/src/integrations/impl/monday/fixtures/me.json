@@ -1,0 +1,10 @@
+{
+  "data": {
+    "me": {
+      "id": "12345678",
+      "name": "Snir",
+      "account": { "name": "My Team" }
+    }
+  },
+  "account_id": 9876543
+}

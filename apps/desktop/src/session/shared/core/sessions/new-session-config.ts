@@ -34,7 +34,7 @@ const v1Schema = z.object({
       origin: z
         .discriminatedUnion('kind', [
           z.object({ kind: z.literal('create'), firstUtterance: z.string() }),
-          z.object({ kind: z.literal('import'), providerSessionId: z.string() }),
+          z.object({ kind: z.literal('import'), providerSessionId: z.string(), recordPath: z.string().optional() }),
         ])
         .optional(),
       ...sessionStartupFields,

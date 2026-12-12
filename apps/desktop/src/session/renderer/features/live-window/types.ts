@@ -11,7 +11,7 @@ export interface LiveWindowContext {
 
 export interface LiveWindowSize { width: number; height: number }
 export type LiveWindowKind = 'browser' | 'computer';
-export type LiveWindowMode = 'floating' | 'enlarged' | 'tabbed' | 'docked' | 'closed';
+export type LiveWindowMode = 'floating' | 'enlarged' | 'docked' | 'closed';
 export type LiveWindowCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 
 /** IDs, binding and lifecycle come from the existing host resource, never tool-name text. */
@@ -30,10 +30,10 @@ export interface LiveWindowSource {
 export interface LiveWindowPresentation {
   mode: LiveWindowMode;
   selectedSourceId: string | null;
-  selectedTab: 'chat' | 'screen';
   controlsRevealed: boolean;
   orientation?: 'portrait' | 'landscape';
-  small: { corner: LiveWindowCorner; x?: number; y?: number };
+  /** Desktop: the person's chosen width; the height follows the source's aspect ratio. */
+  small: { corner: LiveWindowCorner; x?: number; y?: number; width?: number };
   dock: { edge: 'left' | 'right'; ratio: number };
   dismissedSourceIds: readonly string[];
 }
@@ -55,11 +55,6 @@ export type LiveWindowAction =
   | { type: 'set-orientation'; orientation: 'portrait' | 'landscape' }
   | { type: 'enlarge' }
   | { type: 'minimize' }
-  | { type: 'composer-focus' }
-  | { type: 'show-tab' }
-  | { type: 'select-tab'; tab: 'chat' | 'screen'; sourceId?: string }
-  | { type: 'close-small' }
-  | { type: 'close-tab'; sourceId: string }
   | { type: 'close' }
   | { type: 'show-from-tool'; kind?: LiveWindowKind }
   | { type: 'select-source'; sourceId: string }

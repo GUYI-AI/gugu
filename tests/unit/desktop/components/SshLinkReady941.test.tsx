@@ -38,7 +38,7 @@ vi.mock('@/lib/sshLinkChannel', () => ({
 import { SshLinkSignIn } from '@/components/SshLinkSignIn'
 import { reportedSshUpdate } from '@/lib/sshLinkOnline'
 import { showSshStatusInPlace } from '@/lib/sshLinkNotice'
-import { isInboxNotice, persistentNotices } from '@/lib/notices'
+import { persistentNotices } from '@/lib/notices'
 import { NoticeHost } from '@/components/NoticeHost'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { answerSshSignInPrompt, requestSshServerUpgrade } from '@/lib/sshLinkChannel'
@@ -102,7 +102,7 @@ it('uses a fresh zero count in the tunnel confirmation rather than the heartbeat
   await harness.render(<><NoticeHost /><SshLinkSignIn /></>)
   await clickElement(document.querySelector<HTMLElement>('[data-testid=ssh-link-update-now]')!)
   const text = document.querySelector('[data-testid=ssh-link-update-confirm]')!.textContent!
-  expect(text).toContain('0 个正在运行的 Agent')
+  expect(text).toContain('0 个正在运行的智能体')
   expect(text).not.toContain('devices.update.updateNowConfirmCount')
   expect(text).not.toContain('99')
   expect(state.calls).toEqual([['remote', 'server.versionMatch.activity', {}, { timeoutMs: 15000 }]])
@@ -197,7 +197,7 @@ it('keeps the visible device condition in the inbox and still surfaces an intera
   try {
     await harness.render(<><NoticeHost /><SshLinkSignIn /></>)
     expect(document.querySelector('[data-notice-key]')).toBeNull()
-    expect(persistentNotices.read().filter(isInboxNotice).map(n => n.key)).toContain('ssh-link:remote')
+    expect(persistentNotices.read().filter(notice => notice.shownInline).map(n => n.key)).toContain('ssh-link:remote')
     await act(async () => state.onPrompt?.({ deviceId: 'remote', prompt: { id: 'p1', kind: 'password', message: 'Password:', subject: 'remote' } }))
     expect(document.querySelector('[data-testid=ssh-link-sign-in] input[type=password]')).not.toBeNull()
     await act(async () => state.onPrompt?.({ deviceId: 'remote', prompt: null }))
@@ -260,6 +260,26 @@ it('lets the visible recovery panel answer the pending SSH question and returns 
     await clickElement(deck.querySelector<HTMLButtonElement>('[data-testid=ssh-prompt-cancel]')!)
     expect(answerSshSignInPrompt).toHaveBeenCalledWith({ deviceId: 'remote', promptId: 'pw2', value: null })
   } finally { close(); panel.remove() }
+})
+
+it('✕ on a pending sign-in prompt only reads it; opened again from the bell, the prompt and its own Cancel are back', async () => {
+  state.ssh = true
+  state.problem = 'signInRequired'
+  state.devices = [device('remote', [], { label: 'Remote' })]
+  vi.mocked(answerSshSignInPrompt).mockClear()
+  await harness.render(<><NoticeHost /><SshLinkSignIn /></>)
+  await act(async () => state.onPrompt?.({ deviceId: 'remote', prompt: { id: 'pw', kind: 'password', message: 'Password:', subject: 'remote' } }))
+  const deck = () => document.querySelector('[data-testid=notice-deck]')
+  expect(deck()?.querySelector('input[type=password]')).not.toBeNull()
+  const key = deck()!.querySelector('[data-notice-key]')!.getAttribute('data-notice-key')!
+  await clickElement(deck()!.querySelector<HTMLElement>('[data-notice-close]')!)
+  expect(answerSshSignInPrompt, 'closing reads it; it does not answer the prompt').not.toHaveBeenCalled()
+  expect(persistentNotices.read().find(item => item.key === key)).toMatchObject({ deferred: true, read: true })
+  // The bell row of a card without an action puts the card back in front (NeedsYouHost: persistentNotices.reopen).
+  await act(async () => persistentNotices.reopen(key))
+  expect(deck()?.querySelector('input[type=password]')).not.toBeNull()
+  await clickElement(deck()!.querySelector<HTMLButtonElement>('[data-testid=ssh-prompt-cancel]')!)
+  expect(answerSshSignInPrompt).toHaveBeenCalledWith({ deviceId: 'remote', promptId: 'pw', value: null })
 })
 
 it('opens the affected device from a changed identity notice for the shared fingerprint review', async () => {

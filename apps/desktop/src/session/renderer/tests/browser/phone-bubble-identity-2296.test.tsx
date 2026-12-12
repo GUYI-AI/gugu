@@ -150,6 +150,7 @@ it('restart startup row: the starting prompt, the host row and the native messag
 });
 
 const idle: SessionpageTimelineClient = {
+  pages: {}, keeps: true,
   fetchSnapshot: () => new Promise(() => {}), fetchAfter: () => new Promise(() => {}), fetchOlder: () => new Promise(() => {}),
   subscribeSession: async () => null, unsubscribeSession: async () => null,
   subscribeSessionEvents: () => () => {}, onLinkChange: () => () => {}, sendSessionText: async () => null,

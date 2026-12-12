@@ -122,6 +122,52 @@ it('rejects changed credentials before removal and does not commit aliases', asy
   expect(await readFile(join(f.managedRoot, 'auth.json'), 'utf8')).toBe(auth('another-person'));
 });
 
+it('leaves nothing behind when a working session refuses the migration, and migrates once it is done', async () => {
+  const f = await fixture(); await f.put(f.managedRoot, auth('person', 'old-copy'));
+  f.beforeMove.mockRejectedValueOnce(new Error('1 Codex session is still working'));
+  await expect(f.run()).rejects.toThrow('still working');
+  await expect(readFile(join(f.stateRoot, 'native-oauth-reference.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await f.run()).toBe(true);
+});
+
+// The journal as an earlier version left it: prepared, then refused, with the credentials rewritten afterwards.
+it.each([['a refreshed token', 'person'], ['a new sign-in', 'another-person']])(
+  'recovers from a journal whose credentials were since changed by %s', async (_, owner) => {
+    const f = await fixture(); await f.put(f.managedRoot, auth('person', 'old-copy'));
+    await expect(f.run(async at => { if (at === 'prepared') throw new Error('refused'); })).rejects.toThrow('refused');
+    await f.put(f.managedRoot, auth(owner, 'new-copy'));
+    expect(await f.run()).toBe(true);
+    const others = f.getRows().filter(row => row.accountId !== 'native');
+    expect(others).toHaveLength(owner === 'person' ? 0 : 1);
+    if (others[0]) expect(await readFile(join(f.vaultRoot(others[0].accountId), 'auth.json'), 'utf8')).toBe(auth(owner, 'new-copy'));
+    await expect(readFile(join(f.stateRoot, 'native-oauth-reference.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+it('keeps the newer sign-in when the older one had already been moved', async () => {
+  const f = await fixture(); await f.put(f.managedRoot, auth('another-person', 'old-copy'));
+  await expect(f.run(async at => { if (at === 'moved') throw new Error('host exit'); })).rejects.toThrow('host exit');
+  await f.put(f.managedRoot, auth('another-person', 'new-copy'));
+  expect(await f.run()).toBe(true);
+  const other = f.getRows().find(row => row.accountId !== 'native')!;
+  expect(await readFile(join(f.vaultRoot(other.accountId), 'auth.json'), 'utf8')).toBe(auth('another-person', 'new-copy'));
+});
+
+it('finishes a committed migration without touching a sign-in made since', async () => {
+  const f = await fixture(); await f.put(f.managedRoot, auth('person', 'old-copy'));
+  await expect(f.run(async at => { if (at === 'committed') throw new Error('host exit'); })).rejects.toThrow('host exit');
+  await f.put(f.managedRoot, auth('another-person'));
+  expect(await f.run()).toBe(true);
+  expect(await readFile(join(f.managedRoot, 'auth.json'), 'utf8')).toBe(auth('another-person'));
+});
+
+it('drops an unfinished migration when the terminal sign-in is gone', async () => {
+  const f = await fixture(); await f.put(f.managedRoot, auth('person', 'old-copy'));
+  await expect(f.run(async at => { if (at === 'moved') throw new Error('host exit'); })).rejects.toThrow('host exit');
+  await rm(join(f.sourceRoot, 'auth.json'));
+  expect(await f.run()).toBe(false);
+  expect(await readFile(join(f.managedRoot, 'auth.json'), 'utf8')).toBe(auth('person', 'old-copy'));
+});
+
 it('never follows a credential symlink into the user native directory', async () => {
   const f = await fixture(); await mkdir(f.managedRoot);
   await symlink(join(f.sourceRoot, 'auth.json'), join(f.managedRoot, 'auth.json'));

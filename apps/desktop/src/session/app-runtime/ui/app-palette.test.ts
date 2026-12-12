@@ -49,8 +49,19 @@ describe('the App palette, from tokens.css', () => {
     expect(dark.get('--em-color-white')).toBe('#fff');
     expect(light.get('--em-color-white')).toBe('#fff');
     expect(dark.get('--em-accent-contrast')).not.toBe(light.get('--em-accent-contrast'));
-    expect(css).not.toMatch(/display-p3/);
+    expect(dark.get('--em-accent-9')).not.toMatch(/display-p3/);
+    expect(light.get('--em-accent-9')).not.toMatch(/display-p3/);
     expect(dark.get('--em-background')).not.toBe(light.get('--em-background'));
+  });
+
+  it('exposes distinct source syntax colors for each theme', () => {
+    for (const palette of [dark, light]) {
+      const colors = ['keyword', 'string', 'number', 'type'].map(role => palette.get(`--em-syntax-${role}`));
+      expect(colors.every(color => color?.startsWith('color('))).toBe(true);
+      expect(new Set(colors).size).toBe(4);
+      expect(colors).not.toContain(palette.get('--em-foreground'));
+    }
+    expect(light.get('--em-syntax-keyword')).not.toBe(dark.get('--em-syntax-keyword'));
   });
 
   it('gives the keyboard focus ring the host\'s colour: --focus-ring, the --live blue of each theme (#7333)', () => {
@@ -81,7 +92,8 @@ describe('the App palette, from tokens.css', () => {
   it('gives the scales once, theme-free', () => {
     const scales = block(':root');
     for (const [name] of APP_PALETTE_SCALES) expect(scales.get(name), name).toMatch(/\S/);
-    expect(scales.get('--em-font-body')).toBe('14px');
+    expect(scales.get('--em-font-body')).toBe('calc(14px * var(--text-scale, 1))');
+    expect(scales.get('--em-font-caption')).toBe('calc(12px * var(--text-scale, 1))');
     expect(scales.get('--em-radius-control')).toBe('8px');
     // #7333 the dialog's corners are the host's dialog role, not the card's surface 12.
     expect(scales.get('--em-radius-dialog')).toBe('16px');
@@ -100,7 +112,7 @@ describe('the App palette, from tokens.css', () => {
 
   it('applies tokens.css by specificity, then source order', () => {
     const resolveOnly = (source: string) => {
-      const filler = APP_PALETTE_COLORS.concat(APP_PALETTE_SCALES).map(([, token]) => /var\((--[^),]+)/.exec(token)![1]!);
+      const filler = [...APP_PALETTE_COLORS, ...APP_PALETTE_SCALES].map(([, token]) => /var\((--[^),]+)/.exec(token)![1]!);
       const base = `:root { ${filler.map((name) => `${name}: 1px;`).join(' ')} }`;
       return appPaletteCss(`${base}\n${source}`);
     };

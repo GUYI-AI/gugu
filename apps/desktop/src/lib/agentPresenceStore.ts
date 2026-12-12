@@ -230,7 +230,7 @@ async function recheckUnseenAgentPresence(memberIds: readonly string[]): Promise
  * Every agent this account keeps a state for may have changed unseen (its revisions were skipped): the observed ones are
  * read again now, in the same batched reads as a mount; the cooled ones are marked to be read when next observed.
  */
-export async function rereadAllAgentPresence(): Promise<void> {
+async function rereadAllAgentPresence(): Promise<void> {
   await Promise.all([...entries.values()].map((entry) => {
     if (entry.listeners.size === 0) { entry.dirty = true; return undefined }
     // A failed read stays on its entry (as a mount's does): an agent this account cannot see is an answer, not a retry.

@@ -45,7 +45,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(GuguChatNotificationsPlugin.class);
         registerPlugin(GuguAgentPlugin.class);
         registerPlugin(GuguPhoneDataPlugin.class);
-        registerPlugin(GuguAudioPermissionsPlugin.class);
+        registerPlugin(GuguMediaPermissionsPlugin.class);
         registerPlugin(MobileShellChrome.class);
         registerPlugin(GuguWatchOrientation.class);
         registerPlugin(GuguPageScale.class);

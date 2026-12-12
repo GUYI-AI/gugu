@@ -24,7 +24,7 @@ import { hoistDevicePictures } from './device-action-results'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 // The PTY caller has the start info's addresses before it has a lifecycle.
-type LocalSessionBridgeContext = Omit<EmdashStartInfo, 'lifecycle'>
+type LocalSessionBridgeContext = Omit<EmdashStartInfo, 'lifecycle'> & { executionSelf?: false }
 
 type LocalSessionActionDispatcher = (
   auth: RuntimeAuth,
@@ -84,6 +84,10 @@ export function createLocalSessionActionDispatcher(deps: LocalSessionActionDispa
       return emdash.runSessionAction(context, action as SessionAction, signal)
     }
     let record = action as Record<string, unknown>
+    if (record.action === 'current-owner-panel-input') {
+      // The native context stamps sessionId independently of any tool argument.
+      return emdash.readCurrentOwnerPanelInput(context.sessionId, auth.userId)
+    }
     if (record.action === 'owner-notify') {
       const input = record as unknown as Parameters<typeof emdash.commitOwnerNotification>[1]
       const verify = async () => {
@@ -100,7 +104,7 @@ export function createLocalSessionActionDispatcher(deps: LocalSessionActionDispa
     if (record.action === 'devices') return crossMachine().listDeviceRows()
     // A group's folders are the account's mounts: one RPC each, wherever the folder is (`device` names it, never where to run).
     if (record.action === 'group_folder_list' || record.action === 'group_folder_add' || record.action === 'group_folder_remove') {
-      return runGroupFolderAction(auth, record, crossMachine(), () => emdash.groupMountsChanged())
+      return runGroupFolderAction(auth, record, crossMachine())
     }
     if (record.action === 'activity_list') {
       const caller = await remoteCaller(auth, context)
@@ -199,7 +203,7 @@ export function createLocalSessionActionDispatcher(deps: LocalSessionActionDispa
 }
 
 /** group_folder_*: my mounts on a group (and every member's count), or one mount added / removed on one of my devices. */
-async function runGroupFolderAction(auth: RuntimeAuth, record: Record<string, unknown>, machines: CrossMachineSessions, mountsChanged: () => void): Promise<unknown> {
+async function runGroupFolderAction(auth: RuntimeAuth, record: Record<string, unknown>, machines: CrossMachineSessions): Promise<unknown> {
   const chatId = String(record.group_id ?? '')
   const identity = makeIdentityClient(auth.accessToken) as unknown as GroupMountsRpcClient
   const devices = await machines.devices()
@@ -219,6 +223,5 @@ async function runGroupFolderAction(auth: RuntimeAuth, record: Record<string, un
   if (!devices.some((device) => device.deviceId === deviceId)) throw new Error(`device:${deviceId} is not one of your devices; session_devices lists them`)
   const place = { deviceId, chatId, path: String(record.path ?? '') }
   const changed = record.action === 'group_folder_add' ? await mountGroupFolder(identity, place) : await unmountGroupFolder(identity, place)
-  if (changed) mountsChanged()
   return { group_id: chatId, device_id: deviceId, path: place.path, changed }
 }

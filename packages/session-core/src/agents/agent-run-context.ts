@@ -61,8 +61,6 @@ export const agentRunContextSchema = z.object({
    *    用户改了 PATH / 换了代理之后它还是旧的 —— 那正是「聊天腿连不上、终端腿连得上」的由来。
    */
   env: z.record(z.string(), z.string()),
-  /** Additional host-resolved programs needed to resume a provider's older stores. */
-  programs: z.record(z.string(), z.string()).optional(),
   /**
    * 咕咕给这一家的**独立配置根**(`configRoot`)。
    *
@@ -104,6 +102,12 @@ export const agentRunContextSchema = z.object({
 export type AgentRunContext = z.infer<typeof agentRunContextSchema>;
 
 /**
+ * 这份上下文给谁用:终端腿(`tui`)、聊天腿(`acp`),或与腿无关的这一家(`primary`:登录、登录状态、
+ * 模型目录)。可执行文件与腿无关;腿只决定配不配 ACP 桥接。
+ */
+export type AgentRunRole = 'tui' | 'acp' | 'primary';
+
+/**
  * 消费侧拿不到可用上下文时的两种答案。
  *
  * `cli-not-found` 带的是**宿主解析器自己的诊断原文**(查过哪些位置、为什么都不算数),
@@ -135,7 +139,6 @@ export function agentRunContextKey(ctx: AgentRunContext): string {
     ctx.extraArgs.join(KEY_ITEM_SEP),
     ctx.runtimeExecutable ?? '',
     ctx.acpAdapterEntry ?? '',
-    envKey(ctx.programs ?? {}),
     ctx.connectionId ?? '',
     ctx.credentialHome ?? '',
     (ctx.unsetEnv ?? []).join(KEY_ITEM_SEP),

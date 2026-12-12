@@ -13,7 +13,9 @@ import { installRemoteHostsBridge } from '@shared/remote-hosts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // Destructive actions ask first (lib/confirmDanger); here the person confirms.
 const confirmDangerMock = vi.hoisted(() => vi.fn(async (_args: unknown) => true))
-vi.mock('../../../apps/desktop/src/lib/confirmDanger', () => ({ confirmDanger: confirmDangerMock, confirmConversationAction: vi.fn(async () => true) }))
+vi.mock('../../../apps/desktop/src/lib/confirmDanger', async (original) => ({ ...(await original<object>()), confirmDanger: confirmDangerMock, confirmConversationAction: vi.fn(async () => true) }))
+// The panel runs here without the task page's app state (no sessions on this machine): an agent's own group is not known.
+vi.mock('../../../apps/desktop/src/session/renderer/features/sidebar/inner-sidebar-scope', async (original) => ({ ...(await original<object>()), agentHomeGroup: () => null }))
 import type { GroupChatSettings, GroupCollabSnapshot, GroupMemberItem } from '../../../packages/core/src/shared/types/chat'
 import { chat, createNode, createReactHarness, displayIdentity, renderWithAppProviders, waitForCondition } from '../../support/testHarness'
 
@@ -138,6 +140,19 @@ const buttonByText = (text: string) => [...document.querySelectorAll('button')].
 const switchByLabel = (label: string) => q(`[data-slot="switch"][aria-label="${label}"]`)
 
 describe('#6418 群聊设置 —— 即时生效', () => {
+  it('手机从群资料的二级页返回原处，而不是重新回到顶部', async () => {
+    shell.mobile = true
+    await renderDrawer('owner-1')
+    const body = () => q('[data-testid="group-settings-description"]')!.parentElement!
+    body().scrollTop = 237
+    body().dispatchEvent(new Event('scroll'))
+    await click(q('[data-testid="group-settings-description"]'))
+    expect(page()).toBe('description')
+    await act(async () => { window.dispatchEvent(new Event(NATIVE_BACK_EVENT)) })
+    expect(page()).toBe('main')
+    expect(body().scrollTop).toBe(237)
+  })
+
   it('没有「保存」;群管理里拨一个开关就只写那一个字段', async () => {
     updateSettings.mockResolvedValue(settingsRow({ allow_member_invite: true }))
     await renderDrawer('owner-1')
@@ -173,13 +188,13 @@ describe('#6418 群聊设置 —— 并发与非法输入(code review 回归)', 
     await renderDrawer('owner-1')
     await click(q('[data-testid="group-settings-manage"]'))
     await click(switchByLabel('允许普通成员邀请联系人'))
-    await click(switchByLabel('Agent 加入需要审批'))
-    await waitForCondition(() => switchByLabel('Agent 加入需要审批')?.getAttribute('aria-checked') === 'true', 'second on')
+    await click(switchByLabel('智能体加入需要审批'))
+    await waitForCondition(() => switchByLabel('智能体加入需要审批')?.getAttribute('aria-checked') === 'true', 'second on')
     expect(switchByLabel('允许普通成员邀请联系人')?.getAttribute('aria-checked')).toBe('true')
     // 第一次写最后才回来,它的返回里 agent_join_approval 是旧值 false —— 同样不许盖掉第二次写。
     await act(async () => { first.resolve(settingsRow({ allow_member_invite: true })) })
     expect(switchByLabel('允许普通成员邀请联系人')?.getAttribute('aria-checked')).toBe('true')
-    expect(switchByLabel('Agent 加入需要审批')?.getAttribute('aria-checked')).toBe('true')
+    expect(switchByLabel('智能体加入需要审批')?.getAttribute('aria-checked')).toBe('true')
   })
 
   it('设置还没读到时点协作规则不进编辑页(否则空草稿一点「完成」就清掉库里的规则)', async () => {
@@ -383,6 +398,15 @@ describe('#6418 群聊设置 —— 二级页', () => {
     await waitForCondition(() => page() === 'main', 'back to main')
   })
 
+  it('translates a server denial when leaving a group', async () => {
+    const onLeaveGroup = vi.fn().mockRejectedValue(new Error('group_not_visible'))
+    await renderDrawer('member-1', { onLeaveGroup })
+    await click(q('[data-testid="group-settings-exit"]'))
+    await click(buttonByText('退出群聊'))
+    expect(onLeaveGroup).toHaveBeenCalledOnce()
+    expect(q('[role="alert"]')?.textContent).toBe('你已无权访问这段对话。')
+  })
+
   it('退出群聊走抽屉内确认,❌ window.confirm', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm')
     const props = await renderDrawer('member-1')
@@ -530,7 +554,7 @@ describe('Devices and folders in group settings', () => {
     await click(more)
     expect(more?.hasAttribute('data-popup-open')).toBe(true)
     const row = q('[data-testid="group-folder-row"]')
-    expect([row?.hasAttribute('data-menu-open'), row?.firstElementChild?.className]).toEqual([true, expect.stringContaining('group-data-[menu-open]/folder:pe-9')])
+    expect([row?.hasAttribute('data-menu-open'), row?.firstElementChild?.className]).toEqual([true, expect.stringContaining('group-data-[menu-open]/row:pe-9')])
     await click(q('[role="menuitem"]'))
     const glyph = q('[data-testid="group-folders-empty"] svg')
     expect([glyph?.getAttribute('width'), glyph?.getAttribute('class')]).toEqual(['28', expect.stringContaining('text-[var(--faint-fg)]')])
@@ -562,9 +586,10 @@ describe('Devices and folders in group settings', () => {
       await click(q('[data-testid="group-settings-devices-folders"]'))
       await click(q('[data-testid="group-folder-add"]'))
       const choices = [...document.querySelectorAll<HTMLElement>('[data-testid="group-folder-device"]')]
-      expect(choices.map(choice => choice.textContent)).toEqual(['本机这台电脑', 'Office在线', 'Home离线'])
-      expect(choices[2].getAttribute('aria-disabled')).toBe('true')
-      await click(choices[1])
+      // The local row is named once (gugu-dev#2276): 「本机」, no 「这台电脑」 beside it.
+      expect(choices.map(choice => choice.textContent)).toEqual(['本机', 'Home离线', 'Office在线'])
+      expect(choices[1].getAttribute('aria-disabled')).toBe('true')
+      await click(choices[2])
       expect(pickFolder).toHaveBeenCalledExactlyOnceWith('online', '~')
       expect(folders.mount).toHaveBeenCalledExactlyOnceWith({ chatId: 'chat-1', deviceId: 'online', path: '/home/remote/selected' })
     } finally {
@@ -583,4 +608,28 @@ describe('Devices and folders in group settings', () => {
     expect(q('[data-testid="group-folder-add"]')).toBeNull()
     expect(q('[data-testid="group-folder-more"]')).toBeNull()
   })
+})
+
+it('opens the shared bottom sheet for mobile group rename and commits only from Save', async () => {
+  shell.mobile = true
+  await renderDrawer('owner-1')
+  updateSettings.mockResolvedValue(settingsRow({ name: '更新后的组名' }))
+  await click(q('[data-testid="group-name-edit"]'))
+  const renameSheet = () => [...document.querySelectorAll('[role="dialog"][data-sheet-mobile="true"]')]
+    .find(node => node.querySelector('h2')?.textContent === '修改群名') ?? null
+  let editor = renameSheet()
+  expect(editor).not.toBeNull()
+  await click(buttonByText('取消'))
+  expect(updateSettings).not.toHaveBeenCalled()
+  await click(q('[data-testid="group-name-edit"]'))
+  editor = renameSheet()
+  const input = editor!.querySelector<HTMLInputElement>('input')!
+  expect(input.value).toBe('产品组')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '更新后的组名')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(updateSettings).not.toHaveBeenCalled()
+  await click(buttonByText('保存'))
+  expect(updateSettings).toHaveBeenCalledWith('chat-1', { name: '更新后的组名' })
 })

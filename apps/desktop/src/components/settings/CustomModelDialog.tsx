@@ -30,12 +30,14 @@ import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import { connectionProbeMessageKey } from '@renderer/features/settings/subscriptions/connection-probe-messages';
 import { customModelEffortCatalog, customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { modelProviderIcon } from '@renderer/features/sessions/session-config/model-provider-icon';
+import { AccountMark } from './AccountMark';
+import { signInAccount } from './sign-in-accounts';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { retryOf, useReplica, valueOf } from '@/lib/replica';
 import { SubscriptionConnections } from '@renderer/features/settings/subscriptions/SubscriptionConnections';
 import { Unknown } from '@/components/ui/Unknown';
 import { AppIcon } from '@renderer/lib/components/app-icon';
-import { Check, ChevronDownIcon, Eye, EyeOff, Sparkles, X } from '@/lib/icons';
+import { Check, ChevronDownIcon, ChevronRightIcon, Eye, EyeOff, Sparkles, X } from '@/lib/icons';
 import { IconButton } from '@/components/ui/IconButton';
 import { SettingsNote } from './SettingsPrimitives';
 import './ModelSettings.css';
@@ -74,10 +76,11 @@ function advancedOf(entry: CustomModelEntry | undefined, routes: readonly Custom
 
 const CUSTOM_PROVIDER = 'custom';
 const defaultEndpoints = (): CustomModelMeta['endpoints'] => [{ protocol: 'openai-chat-completions', baseUrl: '' }];
+/** The accounts a person signs in to, in the order the sign-in dialog offers them; names and marks are `signInAccount`'s. */
 const ACCOUNT_PRESETS = [
-  { id: 'claude-subscription', agent: 'claude', label: 'customModels.claudeAccount', docs: 'https://claude.ai/upgrade' },
-  { id: 'chatgpt-subscription', agent: 'codex', label: 'customModels.codexAccount', docs: 'https://chatgpt.com/pricing' },
-  { id: 'antigravity-subscription', agent: 'antigravity', label: null, docs: 'https://antigravity.google/docs/plans' },
+  { id: 'chatgpt-subscription', agent: 'codex', label: 'customModels.codexAccount' },
+  { id: 'claude-subscription', agent: 'claude', label: 'customModels.claudeAccount' },
+  { id: 'antigravity-subscription', agent: 'antigravity', label: null },
 ] as const;
 
 type ConnectionTest = { kind: 'idle' } | { kind: 'testing' } | { kind: 'ok' } | { kind: 'failed'; message: string };
@@ -138,7 +141,7 @@ type CustomModelDialogProps = {
   modelId?: string;
   /** Edits the whole saved connection instead of one model: which of its models are on, and their settings together. */
   manageCatalog?: boolean;
-  initialAccount?: 'claude' | 'codex' | 'antigravity'; initialRoute?: Omit<CustomModelRoute, 'id'>; onClose: () => void; onSaved?: () => void;
+  initialRoute?: Omit<CustomModelRoute, 'id'>; onClose: () => void; onSaved?: () => void;
   importProgress?: { index: number; total: number; onSkip: () => void };
 };
 
@@ -250,24 +253,23 @@ function saveRefusal(text: string, translate: SessionTranslate) {
   return known ?? translate('customModels.saveFailed');
 }
 
-const dialogTitles = { 'coding-plan': 'customModels.addPlan', api: 'customModels.addApi', custom: 'customModels.add' } as const;
+const dialogTitles = { 'coding-plan': 'subscriptions.connections.signIn', api: 'customModels.addApi', custom: 'customModels.add' } as const;
 
 function firstModelList(...lists: (string[] | undefined)[]): string[] {
   return lists.find(models => models?.length) ?? [];
 }
 
-function useProviders(group: NonNullable<CustomModelDialogProps['group']>, connection: CustomModelConnection | undefined,
-  initialAccount: CustomModelDialogProps['initialAccount'], translate: SessionTranslate) {
-  const initialPreset = group === 'custom' ? undefined : providerPresets.find(preset => preset.group === group);
-  const defaultAccount = ACCOUNT_PRESETS.find(({ agent }) => agent === initialAccount)?.id ?? ACCOUNT_PRESETS[0].id;
-  const [presetId, setPresetId] = useState(connection ? connection.preset ?? CUSTOM_PROVIDER : group === 'coding-plan' ? defaultAccount : initialPreset?.id ?? CUSTOM_PROVIDER);
+function useProviders(group: NonNullable<CustomModelDialogProps['group']>, connection: CustomModelConnection | undefined, translate: SessionTranslate) {
+  const initialPreset = group === 'api' ? providerPresets.find(preset => preset.group === group) : undefined;
+  // Signing in: no account until the person picks one of the rows.
+  const [presetId, setPresetId] = useState(connection ? connection.preset ?? CUSTOM_PROVIDER : group === 'coding-plan' ? '' : initialPreset?.id ?? CUSTOM_PROVIDER);
   const preset = providerPresets.find(({ id }) => id === presetId);
   const account = ACCOUNT_PRESETS.find(({ id }) => id === presetId);
   const agentsReading = useAgents();
   const accountAgent = valueOf(agentsReading)?.find(agent => agent.id === account?.agent);
-  const providerIds = group === 'coding-plan'
-    ? [...ACCOUNT_PRESETS.map(({ id }) => id), ...providerPresets.filter(item => item.group === group).map(item => item.id)]
-    : [...providerPresets.filter(item => item.group === 'api').map(item => item.id), CUSTOM_PROVIDER];
+  // Coding Plans are API keys on a preset address, so they are offered with the API providers.
+  const providerIds = [...providerPresets.filter(item => item.group === 'api'), ...providerPresets.filter(item => item.group === 'coding-plan')]
+    .map(item => item.id).concat(CUSTOM_PROVIDER);
   const labelOf = (id: string) => {
     const account = ACCOUNT_PRESETS.find(item => item.id === id);
     if (account) return account.label ? translate(account.label) : 'Antigravity';
@@ -340,11 +342,11 @@ function modelDialogLayout(group: CustomModelDialogProps['group'], connection: C
 }
 
 export function CustomModelDialog({ machine, connection, modelId, group = providerPresets.find(preset => preset.id === connection?.preset)?.group ?? 'custom',
-  initialAccount, initialRoute, manageCatalog = false, onClose, onSaved, importProgress }: CustomModelDialogProps) {
+  initialRoute, manageCatalog = false, onClose, onSaved, importProgress }: CustomModelDialogProps) {
   const { translate, locale } = useSessionMessages();
   const catalog = manageCatalog || !connection;
   const { title, initialPreset, presetId, setPresetId, preset, account, accountAgent, agentsReading,
-    providerIds, labelOf, providerLabel } = useProviders(group, connection, initialAccount, translate);
+    providerIds, labelOf, providerLabel } = useProviders(group, connection, translate);
   const editedModel = modelId === undefined ? connection?.models[0] : connection?.models.find(({ id }) => id === modelId);
   const [endpoints, setEndpoints] = useState<CustomModelMeta['endpoints']>(connection?.endpoints ?? initialPreset?.endpoints ?? defaultEndpoints());
   const [editedAddress, setEditedAddress] = useState<string | null>(null);
@@ -362,6 +364,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const [test, setTest] = useState<ConnectionTest>({ kind: 'idle' });
   const [busy, setBusy] = useState(false);
   const authorizationQueue = useRef(Promise.resolve());
+  // Adding a plan: step one picks the account, step two (after Sign in) is its authorization.
+  const [signingIn, setSigningIn] = useState(false);
   const { addingPlan, dialogClass } = modelDialogLayout(group, connection);
   const connectionSource = useModelConnectionSource({ endpoints, translate, preset, typedKey, connection, catalog, modelName, rawAddress, machine });
   const { normalized, addressProblem, address, keySource, source, list, listFrom, sourceKey, confirmationRequired, automaticModels, savedCatalog } = connectionSource;
@@ -395,7 +399,9 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const model = modelName.trim();
   const [enabledModels, setEnabledModels] = useState(() => connection?.models.map(({ id }) => id) ?? []);
   const [modelEdits, setModelEdits] = useState<Map<string, CustomModelEntry>>(() => new Map());
-  const [limitDrafts, setLimitDrafts] = useState<Partial<Record<LimitKey, string>>>({});
+  /** What the person has typed into a limit field, per applicable model (or all of them), until it is saved. */
+  const [limitDrafts, setLimitDrafts] = useState<Record<string, Partial<Record<LimitKey, string>>>>({});
+  const [scopeModel, setScopeModel] = useState<string | null>(null);
   const catalogEntries = new Map([...(connection?.disabledModels ?? []), ...(connection?.models ?? []), ...modelEdits.values()].map(entry => [entry.id, entry]));
   const checkedModel = catalog ? enabledModels[0] ?? connection?.models[0]?.id : model;
 
@@ -515,7 +521,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     return editedModel ? models : [entry, ...models];
   }
   function catalogModelsToSave(saved: CustomModelMeta['endpoints']) {
-    if (catalog) validateLimits(limitDrafts);
+    if (catalog) Object.values(limitDrafts).forEach(validateLimits);
     // A model whose settings were changed here is checked as one model's form checks them; the rest are kept as saved.
     const catalogStored = (id: string) => {
       const item = stored(catalogEntries.get(id) ?? { id });
@@ -676,11 +682,11 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     </fieldset>;
   }
   function renderProviderPicker() {
-    const label = translate(group === 'coding-plan' ? 'customModels.plan' : 'customModels.provider');
-    const docs = account?.docs ?? preset?.docsUrl;
+    const label = translate('customModels.provider');
+    const docs = preset?.docsUrl;
     return <div className="gg-model-field">
-      <span className="gg-model-field-label flex items-center justify-between">{label}{docs !== undefined && <Button type="button" size="sm" variant="link" className="gg-model-provider-link" onClick={() => openExternalLinkInBrowser(docs)}>{translate(addingPlan ? 'customModels.purchasePlan' : 'customModels.docs')} ↗</Button>}</span>
-      <Combobox value={presetId} disabled={busy} items={[{ label: null, items: providerIds }]}
+      <span className="gg-model-field-label flex items-center justify-between">{label}{docs !== undefined && <Button type="button" size="sm" variant="link" className="gg-model-provider-link" onClick={() => openExternalLinkInBrowser(docs)}>{translate('customModels.docs')} ↗</Button>}</span>
+      <Combobox value={presetId || null} disabled={busy} items={[{ label: null, items: providerIds }]}
         itemToStringLabel={labelOf} onValueChange={id => { if (id && id !== presetId) chooseProvider(id); }}>
         <ComboboxTrigger data-testid="custom-model-provider" aria-label={label}
           className="gg-model-select-trigger flex w-full items-center justify-between rounded-md border border-border-1 bg-transparent text-left text-sm hover:border-border-2">
@@ -700,7 +706,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     </div>;
   }
   function renderModelAccount(agentId: (typeof ACCOUNT_PRESETS)[number]['agent']) {
-    return accountAgent ? <SubscriptionConnections key={agentId} agent={accountAgent} machine={machine} modelAccount={{ onClose, queue: authorizationQueue }} /> : agentsReading.state === 'error' && agentsReading.error ? <SettingsNote tone="danger" role="alert">{errorText(agentsReading.error)} <Button size="sm" variant="outline" onClick={retryOf(agentsReading)}>{translate('common.retry')}</Button></SettingsNote> : agentsReading.state === 'value' && agentsReading.value ? <SettingsNote tone="danger">{translate('customModels.accountUnavailable')}</SettingsNote> : <Unknown className="h-9 w-full" />;
+    return accountAgent ? <SubscriptionConnections key={agentId} agent={accountAgent} machine={machine}
+      modelAccount={{ onClose, queue: authorizationQueue, started: signingIn, onBack: () => setSigningIn(false) }} /> : agentsReading.state === 'error' && agentsReading.error ? <SettingsNote tone="danger" role="alert">{errorText(agentsReading.error)} <Button size="sm" variant="outline" onClick={retryOf(agentsReading)}>{translate('common.retry')}</Button></SettingsNote> : agentsReading.state === 'value' && agentsReading.value ? <SettingsNote tone="danger">{translate('customModels.accountUnavailable')}</SettingsNote> : <Unknown className="h-9 w-full" />;
   }
   function renderModelKey() {
     return <div className="gg-model-field">
@@ -724,22 +731,38 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     </label>;
   }
   function renderCatalogFields() {
-    return enabledModels.length > 0 ? <div className="gg-model-advanced-fields">
-      <CatalogModelFields entries={enabledModels.map(id => catalogEntries.get(id))} protocolControl={<>{protocolRow}{routesFieldset}</>} fastSupported={fastSupported}
-        limitDrafts={limitDrafts} onLimitDraft={(key, text) => setLimitDrafts(({ [key]: _replaced, ...rest }) => text === undefined ? rest : { ...rest, [key]: text })}
+    if (!enabledModels.length) return null;
+    // The models these settings apply to: one model, or every model on. Which models are on is the picker's alone.
+    const scope = scopeModel && enabledModels.includes(scopeModel) ? [scopeModel] : enabledModels;
+    const scopeKey = scope.join('\n');
+    const allModels = translate('customModels.allModels');
+    const label = (id: string) => catalogEntries.get(id)?.label || id;
+    return <div className="gg-model-advanced-fields">
+      {enabledModels.length > 1 && <div className="gg-model-field gg-model-scope">
+        <span className="gg-model-field-label" id="custom-model-scope-label">{translate('customModels.applicableModel')}</span>
+        <Select value={scope.length === 1 ? scope[0]! : ''} onValueChange={value => setScopeModel(value || null)}>
+          <SelectTrigger className="w-full" data-testid="custom-model-scope" aria-labelledby="custom-model-scope-label"><SelectValue>{scope.length === 1 ? label(scope[0]!) : allModels}</SelectValue></SelectTrigger>
+          <SelectContent alignItemWithTrigger={false} align="start"><SelectItem value="">{allModels}</SelectItem>
+            {enabledModels.map(id => <SelectItem key={id} value={id}>{label(id)}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>}
+      <CatalogModelFields key={scopeKey} entries={scope.map(id => catalogEntries.get(id))} fastSupported={fastSupported}
+        limitDrafts={limitDrafts[scopeKey] ?? {}} onLimitDraft={(key, text) => setLimitDrafts(({ [scopeKey]: { [key]: _replaced, ...rest } = {}, ...others }) =>
+          ({ ...others, [scopeKey]: text === undefined ? rest : { ...rest, [key]: text } }))}
         onChange={patch => setModelEdits(current => {
-          // Only the field changed here is written to every model on; what each had otherwise stays its own.
+          // Only the field changed here is written, and only to the models it applies to; what each had otherwise stays its own.
           const next = new Map(current);
-          for (const id of enabledModels) {
+          for (const id of scope) {
             const entry = current.get(id) ?? catalogEntries.get(id);
             next.set(id, { ...entry, ...(typeof patch === 'function' ? patch(entry) : patch), id });
           }
           return next;
         })} />
-    </div> : <div className="gg-model-checks">{protocolRow}{routesFieldset}</div>;
+    </div>;
   }
   function renderSingleModelFields() {
-    return <>
+    return <div className="gg-model-advanced-fields">
       <div className="gg-model-checks">
         {feature('toolCall', 'tool-call')}
         {feature('image', 'image')}
@@ -748,9 +771,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
         {advanced.thinking && feature('thinkingOptional', 'thinking-optional')}
         <label className="gg-model-check" data-testid="custom-model-fast" data-disabled={fastSupported ? undefined : ''}>
         <Checkbox checked={advanced.fast && fastSupported} disabled={!fastSupported} onCheckedChange={checked => check('fast', checked)} />{translate('customModels.fast')}</label>
-        {protocolRow}
       </div>
-      {routesFieldset}
       {advanced.thinking && <div className="gg-model-thinking" data-testid="custom-model-thinking-levels">
       {!advanced.efforts.length && <p className="gg-model-hint" data-testid="custom-model-effort-hint">{translate('customModels.effortHint')}</p>}
       <div className="gg-model-field">
@@ -773,10 +794,10 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       <ModelTokenLimits input={limits.contextWindow} field={key => ({ value: limits[key], text: limitText[key] })}
         choose={chooseLimit} settle={settleLimit} adjusted={adjusted ? formatTokenLimit(adjusted) : undefined}
         hint={fromCodexConfig && limits.maxContext === editedModel?.contextWindow ? translate('customModels.contextFromCodex') : undefined} />
-    </>;
+    </div>;
   }
   function shouldDisableSave() {
-    if (busy) return true;
+    if (busy || !presetId) return true;
     if (connection?.pendingImport) return !enabledModels.length || !keySource || !normalized;
     if (!catalog || !connection?.confirmedAt || typedKey) return false;
     const catalogChanged = modelEdits.size > 0 || enabledModels.length !== connection.models.length ||
@@ -785,7 +806,35 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       routes === (connection.routes ?? routes) && advanced.customProtocol === Boolean(connection.routes?.length);
   }
 
+  function dialogTitle() {
+    if (connection?.pendingImport) return translate('customModels.importTitle');
+    return signingIn && account ? translate('agentsPage.signInToProvider', { provider: labelOf(presetId) }) : title;
+  }
+  // Signing in, step one: a row per account; picking one is the sign-in (step two is the sign-in's own).
+  function renderAccountChoices() {
+    return <div className="gg-plan-choices">
+      {ACCOUNT_PRESETS.map(choice => <Button key={choice.id} type="button" variant="outline" className="gg-plan-choice" data-testid={`subscription-plan-${choice.agent}`}
+        onClick={() => { chooseProvider(choice.id); setSigningIn(true); }}>
+        <AccountMark agent={choice.agent} />
+        <span className="gg-plan-choice-product">{signInAccount(choice.agent).product}</span>
+        <span className="gg-plan-choice-maker">{signInAccount(choice.agent).maker}<ChevronRightIcon aria-hidden="true" className="size-4" /></span>
+      </Button>)}
+    </div>;
+  }
+  // Step two names the account being signed in to where the rows were.
+  function renderPlanOrPicker() {
+    if (!addingPlan) return renderProviderPicker();
+    return signingIn && account ? <div className="gg-plan-account" data-testid="subscription-plan-account">{providerLabel(presetId)}</div> : renderAccountChoices();
+  }
+  function renderDialogBody() {
+    if (addingPlan && !signingIn) return null;
+    if (account) return renderModelAccount(account.agent);
+    return presetId ? renderForm() : null;
+  }
   function renderDialogFooter() {
+    if (addingPlan) return !signingIn && <div className="gg-model-dialog-footer">
+      <Button type="button" variant="outline" onClick={onClose}>{translate('common.cancel')}</Button>
+    </div>;
     return !account && <div className="gg-model-dialog-footer">
       {/* Beside the button that was pressed: a long form (thinking levels, context lengths) puts its bottom out of view. */}
       {failure && <p className="subscription-error gg-model-dialog-failure" role="alert" data-testid="custom-model-save-failure">{failure}</p>}
@@ -810,6 +859,9 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       {renderModelSelection()}
       {(connection || enabledModels.length > 0) && <div className="gg-model-advanced" data-testid="custom-model-advanced">
         <span className="gg-model-field-label">{translate('customModels.advancedConfig')}</span>
+        {/* The connection's own settings first; below them, the settings of the models they apply to. */}
+        <div className="gg-model-checks">{protocolRow}</div>
+        {routesFieldset}
         {catalog ? renderCatalogFields() : renderSingleModelFields()}
       </div>}
     </form>;
@@ -817,11 +869,11 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent className={dialogClass} data-testid="custom-model-dialog"
       initialFocus={initialFocus}>
-      <DialogHeader><DialogTitle>{connection?.pendingImport ? translate('customModels.importTitle') : title}</DialogTitle></DialogHeader>
+      <DialogHeader><DialogTitle>{dialogTitle()}</DialogTitle></DialogHeader>
       <DialogContentArea className="gg-model-dialog-body">
         {importDescription(connection, translate)}
-        {renderProviderPicker()}
-        {account ? renderModelAccount(account.agent) : renderForm()}
+        {renderPlanOrPicker()}
+        {renderDialogBody()}
       </DialogContentArea>
       {renderDialogFooter()}
     </DialogContent>

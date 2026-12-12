@@ -5,7 +5,7 @@ import { LOCAL_HOST, useInstalledApps } from '@renderer/features/apps/installed-
 import { Unknown } from '@/components/ui/Unknown';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { Button } from '@renderer/lib/ui/button';
-import { Spinner } from '@renderer/lib/ui/spinner';
+import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import { localizedManifestText } from '@shared/extensions/catalog';
@@ -150,7 +150,7 @@ export function UnavailableTabPlaceholder({
         <div className="flex items-center gap-2">
           {notEnabled && (
             <Button size="sm" disabled={enabling} onClick={() => void enable()}>
-              {enabling && <Spinner className="size-3" />}
+              {enabling && <LoadingIndicator size="inline" className="size-3" />}
               {translate(enabling ? 'tabs.enabling' : 'tabs.enableApp')}
             </Button>
           )}

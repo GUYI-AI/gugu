@@ -118,7 +118,8 @@ async function expectJump(prompt: string, itemId: string) {
 
 describe('#6006 live minimap inputs', () => {
   it('adds each live group/topic input and updates its preview without changing the item count', async () => {
-    await until('1 minimap tick', () => ticks().length === 1);
+    // One input draws no rail; it starts at the second.
+    await until('no rail for one input', () => ticks().length === 0);
     state.transcript.activeTurn.set(turn('live', liveItems()));
     await until('4 minimap ticks', () => ticks().length === 4);
     expect(tickFor('original assignment').dataset.tickSender).toBeUndefined();
@@ -142,7 +143,7 @@ describe('#6006 live minimap inputs', () => {
     await expectJump('topic follow-up', 'topic-input');
     expect(state.scroll.get()).toMatchObject({ kind: 'anchor', itemId: 'topic-input' });
     state.transcript.history.seed([parent]);
-    await until('1 minimap tick', () => ticks().length === 1);
+    await until('no rail for one input', () => ticks().length === 0);
   });
 
   it('keeps only humans in a busy live turn, with no hidden input reply or silence token in previews', async () => {
@@ -174,7 +175,7 @@ describe('#6006 live minimap inputs', () => {
     publishChatSummaries([]);
     const send = { kind: 'mcp-tool-call' as const, id: 'send', toolCallId: 'send', seq: 2, title: 'Send', tool: 'message_send', server: 'gugu', status: 'done' as const,
       rawInput: JSON.stringify({ chat_id: 'group', text: 'private outgoing body' }), outputText: 'sent (id=msg:6417511d-8f36-4cbc-8cbb-81ce9f97df73)' };
-    state.transcript.history.seed([turn('owner-send', [message('owner', 'user', 'Owner question'), message('narration', 'assistant', 'private narration body'), send])]);
+    state.transcript.history.seed([parent, turn('owner-send', [message('owner', 'user', 'Owner question'), message('narration', 'assistant', 'private narration body'), send])]);
     await until('owner tick before group identity arrives', () => !!tickFor('Owner question'));
     await page.elementLocator(tickFor('Owner question')).hover();
     await until('unknown destination preserves the current preview', () => document.querySelector('[data-slot="preview-card-content"]')?.textContent?.includes('private narration body') === true);
@@ -190,7 +191,7 @@ describe('#6006 live minimap inputs', () => {
     const legacy = delivery('chat', 'Historical human').replace(' from_type="human"', '');
     state.transcript.activeTurn.set(turn('live', [message('legacy', 'user', legacy)]));
     await until('historical sender is requested', () => ensureIdentity.mock.calls.some(([ids]) => ids.includes('coordinator')));
-    expect(ticks()).toHaveLength(1);
+    expect(ticks()).toHaveLength(0);
     const identity: DisplayIdentity = {
       id: 'coordinator', type: 'human', display_name: 'Coordinator', avatar: null, gugu_number: null,
       bio: null, owner_user_id: null, agent_public: null, desired_status: null, device_id: null,
@@ -200,7 +201,7 @@ describe('#6006 live minimap inputs', () => {
     await until('historical human tick appears', () => ticks().length === 2);
     expect(tickFor('Historical human').dataset.tickSender).toBe('group');
     publishIdentityDirectory({ coordinator: { ...identity, type: 'agent' } }, ensureIdentity);
-    await until('historical agent tick disappears', () => ticks().length === 1);
+    await until('historical agent tick disappears', () => ticks().length === 0);
     expect(tickFor('Historical human')).toBeUndefined();
   });
 });

@@ -19,8 +19,9 @@ import {
 import { createNativeAcpBehavior } from '../../helpers/acp-stdio';
 import { mimocodeAuthStatus, mimocodeModelCredential, mimocodeVendorKeyAccount } from './auth';
 import { MIMOCODE_EFFORT_OPTIONS } from './efforts';
+import { OPENCODE_PERMISSION_MODES } from '../opencode/permission-modes';
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
-import { opencodeFamilyCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
+import { mimocodeCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
 import { icon } from './icon';
 import { mimocodeSubscription } from './subscription';
 import { MIMOCODE_PLUGIN_CONTENT } from './plugin-file';
@@ -92,18 +93,18 @@ const plugin = definePlugin(
       // both during startup, so omitting this declaration makes every configured session fail
       // before its first request with LiveSettingUndeclared. Effort remains a process-config
       // model variant, not an ACP setting.
+      // Mid-turn (#4846 matrix, MiMo 0.1.18, by effect): model and mode are read back at once, but the running turn
+      // keeps the old ones (a write still ran after a switch to plan); the next turn takes them; sent at once.
       liveSettings: {
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,
@@ -111,7 +112,6 @@ const plugin = definePlugin(
         effort: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
@@ -150,6 +150,7 @@ const plugin = definePlugin(
     },
     autoApprove: {
       kind: 'supported',
+      modes: OPENCODE_PERMISSION_MODES,
     },
     hooks: {
       kind: 'plugin',
@@ -241,7 +242,7 @@ export const provider = registerPluginBehavior(plugin, {
       args: ['acp', '--print-logs', '--log-level', 'ERROR'],
     })),
     sessionTitleFromList: opencodeFamilyListedTitle,
-    catalogProbeOverlay: opencodeFamilyCatalogProbeOverlay,
+    catalogProbeOverlay: mimocodeCatalogProbeOverlay,
     turnFailure: { fromStderrLine: mimocodeFailureFromStderrLine },
   },
   prompt: {

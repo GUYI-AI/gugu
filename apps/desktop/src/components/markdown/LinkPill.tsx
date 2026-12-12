@@ -1,25 +1,21 @@
 import { lazy, type ComponentPropsWithoutRef, type MouseEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
-import { widgetMessagePreview } from '@gugu/core/shared/ui/widgetModels'
 import { refreshFailure, replica, useReplica } from '../../lib/replica'
 import { chatFileMetadata } from '../../lib/fileMetadataReplica'
 import { readableTopic } from '../../lib/readableTopic'
 import { messageById } from '../../lib/messageById'
 import { useChatStore } from '../../store/chatContext'
-import { quotedContentView } from '../chat/quotedContent'
-import { quoteSummary } from '../chat/quoteSummary'
 import { GroupFileName } from './GroupFileName'
 import { MentionPill } from './MentionPill'
 import { linkPillTarget } from './linkPills'
-import { groupFileLink, parseShortRef, storedMessageLink } from '@gugu/core/shared/ui/guguLink'
+import { linkPillMessageName, linkPillMessageSender } from './linkPillMessageName'
+import { linkedFileReading, unreadableFileLabel } from './linkedFileReading'
+import { groupFileLink, parseGroupFileLink, parseShortRef, storedMessageLink } from '@gugu/core/shared/ui/guguLink'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { messagesByIdPrefix } from '../../lib/messageIdPrefix'
-import { shownMemberName } from '../../lib/memberFallbackName'
-import type { DisplayIdentity } from '../../lib/displayIdentity'
 import { followLink } from '../../lib/guguLinks'
 import { DropdownMenu, MenuItem } from '../ui/Menu'
-import { Bot, ListChecks, MessageSquare, Reply, User, Users } from '@/lib/icons'
+import { LinkPillMark } from '@gugu/session-ui/react/components'
 import { deviceSessionsOf, directoryRows, unreadDevices, useDeviceSessions, useDirectoryDevices } from '../../session/renderer/lib/remote-sessions/session-directory'
 import { idPrefixMatches } from '@gugu/core/shared/idPrefix'
 import { RowHoverCardController } from '../ui/rowHoverCardController'
@@ -43,12 +39,12 @@ const linkedMessagePrefix = replica({ name: 'link-pill-message-prefix', scope: '
  * mark only where its words alone do not say what it is — a message's words read like any text, a task title like a
  * name, a group's name like a topic's.
  */
-const MESSAGE_MARK = <Reply size={12} />
-const TOPIC_MARK = <MessageSquare size={12} />
-const GROUP_MARK = <Users size={12} />
-const PERSON_MARK = <User size={12} />
-const AGENT_MARK = <Bot size={12} />
-const SESSION_MARK = <ListChecks size={12} />
+const MESSAGE_MARK = <LinkPillMark kind="message" />
+const TOPIC_MARK = <LinkPillMark kind="topic" />
+const GROUP_MARK = <LinkPillMark kind="group" />
+const PERSON_MARK = <LinkPillMark kind="person" />
+const AGENT_MARK = <LinkPillMark kind="agent" />
+const SESSION_MARK = <LinkPillMark kind="session" />
 
 type DrawProps = {
   href: string
@@ -72,18 +68,14 @@ export function LinkPill({ messageChat, ...props }: DrawProps & { accountId: str
 }
 
 function FilePill({ href, onClick, children, rest, itemId }: DrawProps & { accountId: string; itemId: string }) {
-  const { t } = useTranslation('messaging')
   const reading = useReplica(chatFileMetadata, [itemId])
-  const file = reading.state === 'value' ? reading.value : null
-  const ready = file?.status === 'ready' ? file.revision : null
-  // A failed read, or one again failing over the name read before (it stays drawn): greyed with the reason (❌ drawn as current).
-  const reason = refreshFailure(reading) ? t('attachmentView.fileUnavailable')
-    : file && file.status !== 'ready' ? t(file.status === 'gone' ? 'attachmentView.fileGone' : file.status === 'expired' ? 'attachmentView.fileExpired' : 'attachmentView.fileMissing')
-      : ready?.source === 'local' && ready.host_online === false ? t('attachmentView.holderOffline', { machine: ready.host_label ?? t('attachmentView.holderMachine') }) : null
+  const { name: read, reason } = linkedFileReading(reading.state === 'value' ? reading.value : null, refreshFailure(reading) !== null)
   // Named the way the file list names it (GroupFileName, 摩擦单 F39): the file's own name once read, the link's words before.
-  const name = ready?.file_name ?? (typeof children === 'string' ? children : null)
-  return <MentionPill href={href} file={name ?? ''} title={reason ?? ready?.file_name ?? ''} unavailable={reason !== null} onClick={onClick} rest={rest}>
-    {name !== null ? <GroupFileName name={name} /> : children}
+  // A bare link's words are the link itself, no name: unread, it says what it is instead of showing the id.
+  const words = typeof children === 'string' && !parseGroupFileLink(children) ? children : null
+  const name = read ?? words
+  return <MentionPill href={href} file={name ?? ''} title={reason ?? read ?? ''} unavailable={reason !== null} onClick={onClick} rest={rest}>
+    {name !== null ? <GroupFileName name={name} /> : reason !== null ? unreadableFileLabel() : children}
   </MentionPill>
 }
 
@@ -105,7 +97,7 @@ function MessagePrefixPill({ href, onClick: _unresolved, children, rest, account
   if (!found) return <>{children}</>
   return <SeveralPill href={href} icon={MESSAGE_MARK} title={t('linkPill.severalMessages', { count: found.length, prefix: `msg:${prefix}` })}
     label={t('linkPill.messages', { count: found.length })}
-    choices={found.map((row) => ({ key: row.id, label: messageLabel(row, t, identities[row.sender_user_id ?? '']?.display_name), open: () => openMessage(row) }))} />
+    choices={found.map((row) => ({ key: row.id, label: linkPillMessageName(row, t, identities[row.sender_user_id ?? '']?.display_name), open: () => openMessage(row) }))} />
 }
 
 /** Several a short id names: the same pill as one, saying how many; it opens the candidates (owner 2026-11-16: one look). */
@@ -118,7 +110,7 @@ function SeveralPill({ href, icon, title, label, choices }: { href: string; icon
           {label}
         </MentionPill>
       )} />
-      <DropdownMenu.Content className="max-w-[360px]">
+      <DropdownMenu.Content>
         {choices.map((choice) => <MenuItem key={choice.key} onClick={choice.open}>{choice.label}</MenuItem>)}
       </DropdownMenu.Content>
     </DropdownMenu.Root>
@@ -134,15 +126,6 @@ function openMessage(row: MessageItem): void {
   else followLink(storedMessageLink(row.chat_id, row.id))
 }
 
-/** A message as a pill names it: `sender: its first words`. */
-/** A message link names who said it the way the bubble does: a removed sender keeps its name, marked removed (#4028). */
-const senderOf = (identity: DisplayIdentity | undefined): string | undefined => identity && shownMemberName(identity.display_name, identity.removed_at)
-
-function messageLabel(row: MessageItem, t: ReturnType<typeof useTranslation<'messaging'>>['t'], sender: string | undefined): string {
-  const words = quoteSummary(parseAttachmentContent(row.content)?.fileName ?? quotedContentView(widgetMessagePreview(row.content) ?? row.content).text)
-  return sender ? t('linkPill.message', { sender, words }) : words
-}
-
 function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProps & { accountId: string; chatId: string; messageId?: string }) {
   const { t } = useTranslation('messaging')
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
@@ -156,7 +139,7 @@ function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProp
     const unavailable = refreshFailure(reading) !== null || (reading.state === 'value' && !row)
     // A failed refresh keeps a previously read message's name, greyed.
     const label = row
-      ? messageLabel(row, t, row.sender_user_id ? senderOf(identitiesById[row.sender_user_id]) : undefined)
+      ? linkPillMessageName(row, t, linkPillMessageSender(identitiesById[row.sender_user_id ?? '']))
       : unavailable ? t('linkPill.messageUnavailable') : children
     const open: DrawProps['onClick'] = row?.file_item_id ? (event) => { event.preventDefault(); openMessage(row) } : onClick
     return { label, icon: unavailable ? null : MESSAGE_MARK, unavailable, open }

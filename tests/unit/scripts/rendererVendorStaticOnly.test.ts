@@ -3,8 +3,8 @@
 // 进了 vendor,就等于把写好的懒加载在启动时全部提前执行(mac1 2026-09-25:16.6 MB / 25.2 MB)。
 import { describe, expect, it } from 'vitest'
 import {
-  computeEntryReachability,
   entryAwareRendererManualChunk,
+  entryReachability,
   type EntryReachability,
   type ModuleGraphContext,
 } from '../../../scripts/build/renderer-chunking.mts'
@@ -13,14 +13,15 @@ const NM = '/repo/node_modules'
 const graph: Record<string, { isEntry?: boolean; importedIds?: string[]; dynamicallyImportedIds?: string[] }> = {
   '/repo/apps/desktop/index.html': { isEntry: true, importedIds: ['/repo/apps/desktop/src/main.tsx'] },
   '/repo/apps/desktop/src/main.tsx': {
-    importedIds: [`${NM}/react/index.js`, `${NM}/zod/index.js`],
+    importedIds: [`${NM}/react/index.js`, `${NM}/zod/index.js`, '/repo/apps/desktop/src/lib/shared.ts'],
     dynamicallyImportedIds: ['/repo/apps/desktop/src/task/renderer/lib/ui/mermaid-renderer.ts'],
   },
   '/repo/apps/desktop/src/task/renderer/lib/ui/mermaid-renderer.ts': { importedIds: [`${NM}/mermaid/dist/mermaid.js`] },
   [`${NM}/mermaid/dist/mermaid.js`]: { importedIds: [`${NM}/zod/index.js`] },
   [`${NM}/react/index.js`]: {},
   [`${NM}/zod/index.js`]: {},
-  '/repo/apps/desktop/task-embedded.html': { isEntry: true, importedIds: [`${NM}/mermaid/dist/mermaid.core.mjs`] },
+  '/repo/apps/desktop/src/lib/shared.ts': {},
+  '/repo/apps/desktop/task-embedded.html': { isEntry: true, importedIds: [`${NM}/mermaid/dist/mermaid.core.mjs`, '/repo/apps/desktop/src/lib/shared.ts'] },
   [`${NM}/mermaid/dist/mermaid.core.mjs`]: {},
 }
 const ctx: ModuleGraphContext = {
@@ -30,7 +31,7 @@ const ctx: ModuleGraphContext = {
 const isGuguEntry = (id: string) => id.endsWith('apps/desktop/index.html')
 
 describe('renderer vendor chunk', () => {
-  const reachability: EntryReachability = { guguReachable: computeEntryReachability(ctx, isGuguEntry) }
+  const reachability: EntryReachability = entryReachability(ctx, isGuguEntry)
   const chunkOf = entryAwareRendererManualChunk(reachability)
 
   it('groups packages the gugu entry imports statically', () => {
@@ -46,5 +47,11 @@ describe('renderer vendor chunk', () => {
 
   it('keeps packages only the task entry reaches out of the gugu vendor', () => {
     expect(chunkOf(`${NM}/mermaid/dist/mermaid.core.mjs`)).toBeUndefined()
+  })
+
+  it('puts source both entries import statically into one shared chunk, and leaves the rest to the bundler', () => {
+    expect(chunkOf('/repo/apps/desktop/src/lib/shared.ts')).toBe('app-shared')
+    expect(chunkOf('/repo/apps/desktop/src/main.tsx')).toBeUndefined()
+    expect(chunkOf('/repo/apps/desktop/src/task/renderer/lib/ui/mermaid-renderer.ts')).toBeUndefined()
   })
 })

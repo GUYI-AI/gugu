@@ -119,7 +119,7 @@ describe('App 设置页', () => {
     });
   });
 
-  it('the tools heading waits for the tools: never 「给 agent 的工具」 first and then 「工具（N）」', async () => {
+  it('the tools heading waits for the tools: never 「给智能体的工具」 first and then 「工具（N）」', async () => {
     let answer!: (reply: unknown) => void;
     const agentTools = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
     await render({ api: { ...api, agentTools } }, async (document) => {
@@ -138,7 +138,7 @@ describe('App 设置页', () => {
     const agentTools = vi.fn(async () => ({ success: true, data: [{ name: 'add', about: 'Add a note' }] }));
     await render({ api: { ...api, agentTools }, revoked: ['agents:tools'] }, async (document) => {
       const row = document.querySelector('[data-testid="app-manage-tools"]');
-      expect(row?.textContent).toContain('apps.addsToolsWhenOn(notes)');
+      expect(row?.textContent).toContain('apps.addsToolsWhenOn');
       expect(row?.textContent).not.toContain('apps.manageTools(');
     });
     expect(agentTools).not.toHaveBeenCalled();

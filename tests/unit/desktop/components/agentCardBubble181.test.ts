@@ -11,7 +11,9 @@ import { createNode, createReactHarness, displayIdentity, message, renderWithApp
 import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
 import { installIdentityDirectoryBridge, publishIdentityDirectory } from '../../../../apps/desktop/src/lib/identityDirectoryBridge'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
+import { AGENT_NAMING_WINDOW_MS } from '@gugu/core/shared/agentDefaultName'
 import { freshReplicaAccount } from '../../../support/replicaAccount'
+import * as messageStars from '../../../../apps/desktop/src/lib/messages/messageStar'
 import { devicesModel } from '../../../../apps/desktop/src/store/devicesCache'
 import type { Device } from '@gugu/core/shared/types/chat'
 
@@ -78,7 +80,7 @@ describe('Agent cards follow the current agent identity', () => {
     const placeholder = locale === 'zh-CN' ? '正在生成名称…' : 'Generating name…'
     expect(content().textContent).toContain(placeholder)
     expect(content().textContent).not.toContain('Codex 1')
-    await act(async () => { await vi.advanceTimersByTimeAsync(59_999) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(AGENT_NAMING_WINDOW_MS - 1) })
     expect(content().textContent).toContain(placeholder)
     await act(async () => { await vi.advanceTimersByTimeAsync(1) })
     expect(content().textContent).toContain('Codex 1')
@@ -145,7 +147,7 @@ describe('Agent card in a chat (gugu-dev#181)', () => {
       id: 'card-1', is_mine: true, content_type: 'card', content: serializeComposerCard(CARD), created_at: '2026-10-22T15:26:00.000Z',
     })))
     const card = harness.container.querySelector('[data-testid="composer-card"]')!
-    expect(card.textContent).toContain('新建 Agent')
+    expect(card.textContent).toContain('新建智能体')
     expect(card.textContent).toMatch(/\d{1,2}:\d{2}/)
     expect(card.textContent).toContain('Codex 1')
     expect(card.querySelector('[data-agent-harness]'), 'the card head is the agent engine mark').not.toBeNull()
@@ -197,9 +199,9 @@ describe('Agent card in a chat (gugu-dev#181)', () => {
     }), true))
     await act(async () => { harness.container.querySelector<HTMLButtonElement>('.gg-chat-reply-jump')!.click() })
     const quote = document.querySelector('.gg-chat-reply-preview > [title="跳到被引用的消息"]')!
-    expect(quote.textContent).toContain('新建 Agent')
+    expect(quote.textContent).toContain('新建智能体')
     expect(quote.textContent).toContain('用一句话介绍你自己')
-    expect(quote.textContent).not.toContain('新建 Agent：')
+    expect(quote.textContent).not.toContain('新建智能体：')
   })
 })
 
@@ -277,7 +279,7 @@ describe('Agent card resource access', () => {
     ]) })
     const card = harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
     expect(card.tagName).toBe('DIV')
-    expect(card.textContent).toContain('无法查看 Colleague 的 Agent')
+    expect(card.textContent).toContain('无法查看 Colleague 的智能体')
     expect(card.textContent).toContain('brief.pdf')
     expect(card.textContent).toContain('notes.txt')
     expect(card.querySelector('a')).toBeNull()
@@ -296,21 +298,30 @@ describe('Agent card resource access', () => {
     }))
     const card = harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
     expect(card.tagName).toBe(openable ? 'BUTTON' : 'DIV')
-    if (!openable) expect(card.textContent).toContain('无法查看 Original owner 的 Agent')
+    if (!openable) expect(card.textContent).toContain('无法查看 Original owner 的智能体')
   })
 
   // #446:手机上任务那枚页签 = 开在卡上的话题,点卡就切过去;谁的卡都一样,❌ 去开会话页。
   it.each([true, false])('on the phone a tap opens the card\'s topic (mine=%s), not the session', async (isMine) => {
     const onOpenTopic = vi.fn()
-    await renderWithAppProviders(harness, createNode(MessageBubble, {
-      msg: message({ id: 'card-1', is_mine: isMine, content_type: 'card', content: serializeComposerCard(CARD) }),
-      onReaction: vi.fn(), memberReadSeqs: {}, onQuote: vi.fn(), onForward: vi.fn(), onDelete: vi.fn(), compactMobile: true, onOpenTopic,
-    }))
-    const card = harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
-    expect(card.tagName).toBe('BUTTON')
-    await act(async () => { card.click() })
-    expect(onOpenTopic).toHaveBeenCalledWith('card-1')
-    expect(cardOpen.open).not.toHaveBeenCalled()
+    const starred = vi.spyOn(messageStars, 'useMessageStarred').mockReturnValue(true)
+    try {
+      await renderWithAppProviders(harness, createNode(MessageBubble, {
+        msg: message({ id: 'card-1', seq: 1, is_mine: isMine, content_type: 'card', content: serializeComposerCard(CARD) }),
+        onReaction: vi.fn(), memberReadSeqs: {}, onQuote: vi.fn(), onForward: vi.fn(), onDelete: vi.fn(), compactMobile: true, onOpenTopic, onOpenFile: vi.fn(),
+      }))
+      const card = harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
+      const star = harness.container.querySelector<HTMLButtonElement>('[data-testid="message-star"]')!
+      expect(card.contains(star)).toBe(false)
+      expect(star.closest('button')).toBe(star)
+      await act(async () => { star.click() })
+      expect(document.querySelector('[data-testid="message-star-unstar"]')).not.toBeNull()
+      expect(onOpenTopic).not.toHaveBeenCalled()
+      expect(card.tagName).toBe('BUTTON')
+      await act(async () => { card.click() })
+      expect(onOpenTopic).toHaveBeenCalledWith('card-1')
+      expect(cardOpen.open).not.toHaveBeenCalled()
+    } finally { starred.mockRestore() }
   })
 
   // A task's attachments are files in its agent's DM folder: the phone opens them by id, as it opens any chat file.

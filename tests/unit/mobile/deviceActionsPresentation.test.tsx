@@ -28,12 +28,14 @@ const device = (online: boolean, phone = false) => ({ device_id: 'remote', label
 it('does not mark a cached available action as usable while the device is offline', async () => {
   await h.render(<DeviceActionsPage device={device(false)} isThisDevice={false} embedded />)
   const row = h.container.querySelector('[data-testid="settings-device-action-other-calendar"]')!
-  expect(row.textContent).toContain('离线')
   expect(row.textContent).not.toContain('可用')
+  expect(row.querySelector('button')).toBeNull()
+  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote 离线')
   expect(h.container.querySelector('[data-testid="settings-device-actions-back"]')).toBeNull()
-  expect(h.container.textContent).not.toContain('Remote')
+  expect(h.container.querySelector('[data-testid="settings-device-actions-rename"]')).toBeNull()
   await h.render(<DeviceActionsPage device={device(true)} isThisDevice={false} embedded />)
   expect(h.container.querySelector('[data-testid="settings-device-action-other-calendar"]')?.textContent).toContain('可用')
+  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')).toBeNull()
 })
 
 it('renames another machine (desktop or server alike) from its page header through the devices store', async () => {
@@ -53,7 +55,7 @@ it('renames another machine (desktop or server alike) from its page header throu
 it('does not expose another phone as an assistant action list even when it reports grants', async () => {
   await h.render(<DeviceActionsPage device={device(true, true)} isThisDevice={false} />)
   expect(h.container.querySelector('[data-testid="settings-device-action-other-calendar"]')).toBeNull()
-  expect(h.container.textContent).toContain('这台手机上的 Agent')
+  expect(h.container.textContent).toContain('这台手机上的智能体')
   expect(h.container.textContent).not.toContain('可用')
 })
 
@@ -196,7 +198,7 @@ it('separates missing grants from unavailable or system-blocked capabilities in 
  expect(group('available').textContent).not.toContain('暂不可用')
  expect(group('unsupported').textContent).toContain('日历')
  expect(group('system-blocked').textContent).toContain('通讯录')
- expect(h.container.textContent).not.toContain('任务 Agent')
+ expect(h.container.textContent).not.toContain('任务智能体')
 })
 
 it('keeps an online machine online when the selected version is offline', async () => {
@@ -204,8 +206,10 @@ it('keeps an online machine online when the selected version is offline', async 
   const offline = { ...device(false), device_id: 'development', tier: 'development' }
   await h.render(<DeviceActionsPage device={online} isThisDevice={false} embedded configurations={[online, offline]} />)
   await clickElement(h.container.querySelector<HTMLElement>('[data-testid="device-configuration-development"]')!)
-  expect(h.container.textContent).not.toContain('这台设备当前离线')
-  expect(h.container.querySelector('[data-testid="settings-device-action-other-calendar"]')!.textContent).toContain('离线')
+  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')).toBeNull()
+  const row = h.container.querySelector('[data-testid="settings-device-action-other-calendar"]')!
+  expect(row.textContent).toContain('离线')
+  expect(row.textContent).not.toContain('可用')
   expect(h.container.querySelector('[data-testid="device-configuration-development"]')?.hasAttribute('data-selected')).toBe(true)
   expect(mocks.invoke).not.toHaveBeenCalled()
 })
@@ -214,9 +218,9 @@ it('shows the machine offline note only when every version is offline', async ()
   const old = { ...device(false), device_id: 'old' }
   const recent = { ...device(false), device_id: 'recent' }
   await h.render(<DeviceActionsPage device={recent} isThisDevice={false} configurations={[recent, old]} />)
-  expect(h.container.textContent).toContain('这台设备当前离线')
+  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote 离线')
   await clickElement(h.container.querySelector<HTMLElement>('[data-testid="device-configuration-old"]')!)
-  expect(h.container.textContent).toContain('这台设备当前离线')
+  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote 离线')
 })
 
 it('shares permission purpose copy with settings and omits the remote management note', async () => {

@@ -88,6 +88,11 @@ export const transcriptSessionNoticeSchema = z.object({
   effectiveValue: z.string().optional(),
   /** 供应商那句标题(只有 `provider-notice` 带)。 */
   title: z.string().optional(),
+  /**
+   * What the harness says this means for the person (`IAcpBehavior.explainError`), as a key of the session catalog
+   * and its parameters: shown translated, ahead of the raw `detail`, where the row shows its detail.
+   */
+  explanation: z.object({ key: z.string(), params: z.record(z.string(), z.string()).optional() }).optional(),
   /** Authentic epoch ms when it happened; absent for an unstamped replay. */
   at: z.number().optional(),
 });

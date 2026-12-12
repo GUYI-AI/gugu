@@ -16,8 +16,8 @@ import { keepReplacedMaps } from '@gugu/files-core/concurrent';
 import { applyEdit, readText } from '@gugu/files-core/content';
 import { WORKSPACE_TEXT_MAX_BYTES } from '@gugu/core/shared/workspaceUpload.mjs';
 import { applyFromSnapshot } from './apply-from';
-import { countsOf } from './check-counts';
-import { canonical, diffOnce, fromBase64, jsonEditRefusal, toBase64 } from './open-file-codec';
+import { base64ToBytes, bytesToBase64 } from '@shared/lib/base64';
+import { canonical, diffOnce, jsonEditRefusal } from './open-file-codec';
 import { internals, liveObject } from './open-file-internals';
 import { snapshots } from './open-file-snapshot';
 import { pageSocket, restPageSocket, syncLink } from './sync-link';
@@ -896,7 +896,7 @@ export class OpenFile {
     this.gone(guguError('file-unavailable', message));
   }
 
-  /** Something about this file the App's author should hear (its error record, `app_check` reads it back). */
+  /** Something about this file the App's author should hear (its error record). */
   warn(message: string, level: 'error' | 'hint' = 'error'): void {
     void this.host.reportError(`gugu: ${this.entry.name}: ${message}`, level === 'hint' ? { level } : undefined);
   }
@@ -964,7 +964,6 @@ export class OpenFile {
   }
 
   private localChanged(): void {
-    countsOf(this.host)?.wrote();
     if (this.status !== 'online') this.scheduleWill();
   }
 
@@ -1177,7 +1176,6 @@ export class OpenFile {
             this.live(handle);
             if (state !== null && state !== undefined) JSON.stringify(state);
             this.presenceState = state ?? null;
-            countsOf(this.host)?.setPresence();
             this.publishPresence();
           },
         },
@@ -1354,7 +1352,7 @@ export class OpenFile {
           value: (index: number, assoc: -1 | 1 = 1) => {
             inRange(index, text().length, 'index');
             const position = Y.createRelativePositionFromTypeIndex(text(), index, assoc < 0 ? -1 : 0);
-            return `${this.epoch}:${toBase64(Y.encodeRelativePosition(position))}`;
+            return `${this.epoch}:${bytesToBase64(Y.encodeRelativePosition(position))}`;
           },
         },
         resolve: {
@@ -1363,7 +1361,7 @@ export class OpenFile {
             const at = anchor.indexOf(':');
             if (at < 0 || anchor.slice(0, at) !== this.epoch) return null;
             try {
-              const position = Y.decodeRelativePosition(fromBase64(anchor.slice(at + 1)));
+              const position = Y.decodeRelativePosition(base64ToBytes(anchor.slice(at + 1)));
               const absolute = Y.createAbsolutePositionFromRelativePosition(position, this.doc);
               return absolute && absolute.type === text() ? absolute.index : null;
             } catch {

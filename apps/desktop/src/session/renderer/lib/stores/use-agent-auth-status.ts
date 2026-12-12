@@ -41,69 +41,41 @@ type AuthStatusOptions = {
 
 export function useAgentAuthStatus(
   providerId: string | null | undefined,
-  /**
-   * 哪个程序(#6335)。缺席 = 主程序(`auth` 那一格);给了伴随程序的依赖 id = `programAuth[program]`
-   * 那一格,探的也是那个程序(主进程按它服务的腿解析可执行文件)。
-   */
-  program?: string,
-  options: AuthStatusOptions = {}
-) {
-  const { auths, connectionAuth, refresh } = useAgentAuthStatuses(providerId, [program], options);
-  return { auth: auths[0] ?? null, connectionAuth, refresh };
-}
-
-/**
- * 同一家**几个程序**的登录态一起读(#6335:资源库那一行把它们合成一份,见 `mergeAccountRows`)。
- * 一份订阅、每个程序各探一次;`refresh` 把这几个程序都重问一遍。返回的顺序与 `programs` 一致。
- */
-export function useAgentAuthStatuses(
-  providerId: string | null | undefined,
-  programs: ReadonlyArray<string | undefined>,
   options: AuthStatusOptions = {}
 ) {
   const probeOnMount = options.probe !== false;
   const machine = options.machine ?? null;
-  // 数组每次渲染都是新对象 —— 按内容做依赖(`undefined` = 主程序,记成空串)。
-  const programsKey = programs.map((program) => program ?? '').join('\u0000');
   const list = useReplica(agentConfigList, [machine]);
-  /** 探不出来的那几个程序:落一个终局的「判不出」(只在还没有任何真读数时用)。 */
-  const [probeFailures, setProbeFailures] = useState<{ key: string; messages: ReadonlyMap<number, string> }>({ key: '', messages: new Map() });
-  const subject = `${machine ?? ''}\u0001${providerId ?? ''}\u0001${programsKey}`;
-  const failures = probeFailures.key === subject ? probeFailures.messages : null;
+  /** 探不出来:落一个终局的「判不出」(只在还没有任何真读数时用)。 */
+  const [probeFailure, setProbeFailure] = useState<{ key: string; message: string } | null>(null);
+  const subject = `${machine ?? ''}\u0001${providerId ?? ''}`;
+  const failed = probeFailure?.key === subject ? probeFailure.message : undefined;
   const probeRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
-    const programList = programsKey.split('\u0000').map((key) => (key === '' ? undefined : key));
     probeRef.current = null;
     if (!providerId) return;
     let disposed = false;
     const probe = async () => {
       const client = await getAgentConfigRuntimeClient(machine);
-      await Promise.all(
-        programList.map(async (program, index) => {
-          const result = await client.refreshAuthStatus(program === undefined ? { providerId } : { providerId, program });
-          if (result.success || disposed) return;
-          log.warn('Agent auth status probe failed', { providerId, program, error: result.error });
-          // 探不出也要落一个**终局**读数。❌ 不让「正在检查」转到天荒地老 —— 那是把「问不出来」画成「还在问」。
-          setProbeFailures((current) => ({ key: subject, messages: new Map(current.key === subject ? current.messages : []).set(index, authErrorMessage(result.error)) }));
-        })
-      );
+      const result = await client.refreshAuthStatus({ providerId });
+      if (result.success || disposed) return;
+      log.warn('Agent auth status probe failed', { providerId, error: result.error });
+      // 探不出也要落一个**终局**读数。❌ 不让「正在检查」转到天荒地老 —— 那是把「问不出来」画成「还在问」。
+      setProbeFailure({ key: subject, message: authErrorMessage(result.error) });
     };
     probeRef.current = probe;
     if (probeOnMount) void probe().catch((error: unknown) => log.warn('Agent auth status probe failed', { providerId, error }));
     return () => { disposed = true; };
-  }, [providerId, programsKey, probeOnMount, machine, subject]);
+  }, [providerId, probeOnMount, machine, subject]);
 
-  const auths = useMemo(() => programsKey.split('\u0000').map((key, index): AuthStatusModelState | null => {
-    const program = key === '' ? undefined : key;
+  const auth = useMemo((): AuthStatusModelState | null => {
     // 通道根本没建起来(wire 不在 / runtime 掉线)同样落终局读数;读到过、重读没成也一样(❌ 上次的登录态当成现在的)。
     const listFailure = refreshFailure(list);
     if (listFailure) return providerId ? { status: { kind: 'unknown', message: listFailure.message }, login: null } : null;
     const entry = list.state === 'value' && providerId ? list.value[providerId] : undefined;
-    const read = (program === undefined ? entry?.auth : entry?.programAuth?.[program]) ?? null;
-    const failed = failures?.get(index);
-    return read ?? (failed !== undefined ? { status: { kind: 'unknown', message: failed }, login: null } : null);
-  }), [list, providerId, programsKey, failures]);
+    return entry?.auth ?? (failed !== undefined ? { status: { kind: 'unknown', message: failed }, login: null } : null);
+  }, [list, providerId, failed]);
 
   /** 登录终端关掉之后再问一次 —— 关窗那一刻的旧读数 ❌ 不是本次的结果(见 `login-success.ts`)。 */
   const refresh = useCallback(async () => {
@@ -111,7 +83,7 @@ export function useAgentAuthStatuses(
   }, []);
 
   const connectionAuth = list.state === 'value' && providerId ? list.value[providerId]?.connectionAuth : undefined;
-  return { auths, connectionAuth, refresh };
+  return { auth, connectionAuth, refresh };
 }
 
 /**

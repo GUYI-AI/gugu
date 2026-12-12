@@ -36,7 +36,7 @@
 ⇒ 这是最难发现的一种假件：**它不报错、不空白，只是永远显示同一个值** ——
 既不会让任何判据变红，也不会告诉你它没在工作（铁律 10）。
 
-⇒ 这种时候正确的做法是**只取它的解剖与视觉词汇**（`data-slot` 命名 + `surfaces.tsx` 的 class 配方），
+⇒ 这种时候正确的做法是**只取它的解剖与视觉词汇**（`data-slot` 命名与 class 配方），
 ❌ 不整体 vendored。逐元素判定见 design notes（MCP 那一格是 #31）。
 
 ## 为什么是「抄源码」而不是 `pnpm add @assistant-ui/react`
@@ -118,17 +118,10 @@ scrollTop 写者，症状是「偶尔跳一下」，且难以归因。上游自�
 
 | 文件 | 是什么 | 上游 |
 |---|---|---|
-| `surfaces.tsx` | **全家公共底座**：class 配方 + `SwapLabel` | `elements-surfaces` |
-| `range.ts` | 数值归一化（`clamp` / `take` / `pct` / `progressOf` …） | `elements-range` |
 | `thread-welcome.tsx` | 空态 + 建议芯片 | `thread.json` 内的 `ThreadWelcome` / `ThreadSuggestions` |
 | `thread-scroll-to-bottom.tsx` | 回到底部按钮 | `thread.json` 内的 `ThreadScrollToBottom` |
 
-`surfaces.tsx` / `range.ts` 是 94 个元素里绝大多数的公共依赖，**先落它们**，
-否则每搬一个元素都要重抄一份同样的配方。逐条改动写在各自文件头。
-
 ## 逐条改动（相对上游）
-
-`surfaces.tsx` 与 `range.ts` 的改动表在文件头部。
 
 | 组件 | 上游 | 这里 | 为什么 |
 |---|---|---|---|

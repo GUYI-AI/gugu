@@ -1,10 +1,11 @@
 import type { HTMLAttributes, ReactNode, Ref } from 'react'
 import { cn } from '@/lib/cn'
+import { PinnedMark } from './PinnedMark'
 
 /**
  * @@@ui-ruler ListRow — 列表行的唯一几何实现(会话行 / 联系人行 / 设置导航行 / 成员行)。
  *
- * 状态(hover / press / selected / pinned)仍由 tokens.css 的 `.gg-row` 供给(data-selected / data-pinned),
+ * 状态(hover / press / selected)仍由 tokens.css 的 `.gg-row` 供给(data-selected);置顶是名字那一行末尾的 PinnedMark(@@@pinned-mark),
  * 这里只管几何:内距、间距、头像槽、标题/副标题/时间/尾随槽的字号与截断优先级。
  * 之前三个面板的行各写一套(内距 7/8/9/13、头像 32/38/40、标题 13/15 各自决定),同一屏切 tab 时行高会跳。
  *
@@ -66,13 +67,13 @@ export function ListRow({
       data-mobile={mobile || undefined}
       className={cn('gg-list-row gg-row', className)}
     >
-      <ListRowContent leading={leading} title={title} accessory={accessory} meta={meta} subtitle={subtitle} trailing={trailing} mobile={mobile} />
+      <ListRowContent leading={leading} title={title} accessory={accessory} meta={meta} subtitle={subtitle} trailing={trailing} mobile={mobile} pinned={pinned} />
     </div>
   )
 }
 
 /** The same entity-row geometry inside a native Button, without nesting interactive roots. */
-export function ListRowContent({ leading, title, accessory, meta, subtitle, trailing, mobile }: Pick<ListRowProps, 'leading' | 'title' | 'accessory' | 'meta' | 'subtitle' | 'trailing' | 'mobile'>) {
+export function ListRowContent({ leading, title, accessory, meta, subtitle, trailing, mobile, pinned }: Pick<ListRowProps, 'leading' | 'title' | 'accessory' | 'meta' | 'subtitle' | 'trailing' | 'mobile' | 'pinned'>) {
   // 手机没有预览就只占一行；角标随标题居中，不能为它留下空的预览行。
   const singleLine = mobile && (subtitle == null || subtitle === '' || subtitle === false)
   const secondLine = !singleLine && (subtitle !== undefined || trailing !== undefined)
@@ -83,6 +84,7 @@ export function ListRowContent({ leading, title, accessory, meta, subtitle, trai
         <div className="gg-list-row-line">
           <span className="gg-list-row-title">{title}</span>
           {accessory}
+          {pinned ? <PinnedMark /> : null}
           {meta !== undefined ? <span className="gg-list-row-meta">{meta}</span> : null}
           {singleLine && trailing !== undefined ? <span className="gg-list-row-trailing">{trailing}</span> : null}
         </div>

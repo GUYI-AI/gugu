@@ -1,4 +1,4 @@
-import { state, changed, EMPTY, publishRows, sessionInputKind, sessionInputSteeringAvailable, setSessionInputEnqueueCheck, SESSION_INPUT } from '@/lib/outbox/kinds/sessionInput'
+import { state, changed, EMPTY, publishRows, sessionInputKind, setSessionInputEnqueueCheck, SESSION_INPUT } from '@/lib/outbox/kinds/sessionInput'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { NativeConversationReadHost } from '@/components/chat/NativeConversationReadHost'
 import { ChatSummariesHost } from '@/components/chat/ChatSummariesHost'
@@ -6,6 +6,10 @@ import { useLocalSessionDirectory } from './useLocalSessionDirectory'
 import { useEffect, useRef } from 'react'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
+import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands'
+import { fileImageLinks, withoutFileImages } from '@gugu/session-core/acp/inline-file-images'
+import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
+import { i18n } from '@/i18n'
 import { useDevicesStore } from '@/store/devicesContext'
 import { getRendererSession } from '@/lib/sessionPublication'
 import { platform } from '@/platform'
@@ -13,20 +17,23 @@ import { type SessionInput, SessionInputFailureError } from '@/lib/sessionInput'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { rendererLogger } from '@/lib/log'
 import { liveDeviceSessions, subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
-import { watchSessionSendQueues } from '@/lib/sessionSendQueueHost'
-import { watchPhoneSessionSendQueues } from '@/components/session-watch/phone-send-queue-host'
 import { ensureKind, outbox } from '@/lib/outbox'
 import { readOutboxKind } from '@/lib/outbox/kinds/read'
 import { importLegacyWrites } from '@/lib/outbox/legacy'
 import { nativeInputFailureNotice, runNativeInputAction } from '@/lib/nativeInputFailureNotice'
 import { sessionInputFailureText } from '@/lib/pendingSessionInput'
+import { linkedPictureSizes } from '@/components/markdown/pictureBox'
 
 function wireRequest(input: SessionInput) {
   const extras = (['attachments', 'annotations'] as const)
     .filter(key => input[key]?.length).map(key => [key, input[key]] as const)
   // A previous client may already have sent this persisted body. Its retry must match the host's receipt.
   const legacyFiles = 'files' in input && Array.isArray(input.files) ? input.files : undefined
-  return { conversationId: input.sessionId, text: input.text, ...(legacyFiles?.length ? { files: legacyFiles } : {}), ...(input.steerIfBusy ? { steerIfBusy: true as const } : {}), ...Object.fromEntries(extras) }
+  // The pictures' sizes go with the words (measured before their links were answered), so every reader draws them at
+  // their size from the first frame; an older host ignores them.
+  const pictureSizes = linkedPictureSizes(input.text)
+  return { conversationId: input.sessionId, text: input.text, ...(legacyFiles?.length ? { files: legacyFiles } : {}), ...Object.fromEntries(extras),
+    ...(pictureSizes ? { pictureSizes } : {}), ...(input.steerIfBusy ? { steerIfBusy: true as const } : {}) }
 }
 
 /** The signed-in account's outbox owns delivery of inputs, read positions and App notices even for unmounted conversations. */
@@ -72,8 +79,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
         },
         onSettled: input => clearFailure(input.id),
         send: async input => {
-          const { deviceId, sessionId, id, steerIfBusy } = input
-          if (steerIfBusy && !sessionInputSteeringAvailable(sessionId)) throw new SessionInputFailureError({ code: 'host-not-ready' })
+          const { deviceId, sessionId, id } = input
           const device = hosts.current.find(row => row.device_id === deviceId)
           const remoteId = !deviceId || device?.is_current_device ? null : deviceId
           if (remoteId && device && !device.is_online) throw new SessionInputFailureError({ code: 'host-offline' })
@@ -100,9 +106,15 @@ export function OutboxHost({ accountId }: { accountId: string }) {
         },
       })),
       setSessionInputEnqueueCheck(input => {
-        const device = input.annotations?.length && input.deviceId && hosts.current.find(row => row.device_id === input.deviceId)
+        const device = hosts.current.find(row => row.device_id === input.deviceId)
+        // A phone host has neither command: it says so itself. A picture may stand ahead of the command.
+        const command = device && isPhoneDevice(device) ? undefined : CONTEXT_COMMAND.exec(withoutFileImages(input.text, () => true))?.[1]
+        if (command && (input.attachments?.length || fileImageLinks(input.text).length || readFileLinkLines(input.text).files.length)) {
+          throw new Error(i18n.t('outbox.commandWithFiles', { ns: 'messaging', command: `/${command}` }))
+        }
+        if ((input.queued || input.steerIfBusy) && command === 'clear') throw new Error(i18n.t('outbox.clearWhileWorking', { ns: 'messaging' }))
         // An older host would deliver the words and lose the comments. Refuse before putting the row on its queue.
-        if (device && !device.is_current_device && device.capabilities.task_annotations !== 1) {
+        if (input.annotations?.length && device && !device.is_current_device && device.capabilities.task_annotations !== 1) {
           throw new Error(translateSessionMessage('composer.annotationHostUpdateRequired'))
         }
       }),
@@ -118,13 +130,6 @@ export function OutboxHost({ accountId }: { accountId: string }) {
       for (const id of failures.keys()) clearFailure(id)
       if (own.accountId === accountId) { own.accountId = null; own.rows = EMPTY; changed() }
     }
-  }, [accountId])
-  useEffect(() => {
-    if (platform.kind !== 'electron') return watchPhoneSessionSendQueues(accountId)
-    const stopNative = watchSessionSendQueues(accountId, () => hosts.current.find(device => device.is_current_device)?.device_id,
-      input => { const device = hosts.current.find(device => device.device_id === input.deviceId); return !device || !isPhoneDevice(device) })
-    const stopPhone = watchPhoneSessionSendQueues(accountId, { phoneHostsOnly: true })
-    return () => { stopNative(); stopPhone() }
   }, [accountId])
   useEffect(() => { outbox().kick(SESSION_INPUT) }, [devices, phones])
   return <><ChatSummariesHost /><NativeConversationReadHost /></>

@@ -1,6 +1,6 @@
 .live-window-header { display: inline-flex; flex: none; align-items: center; gap: var(--spacing-xs); vertical-align: middle; }
 .live-window-header [data-live-window-toggle] { color: var(--muted-fg); }
-.live-window-header [data-running] { color: var(--accent); }
+.live-window-header [data-running] { color: var(--primary); }
 .live-window-header [data-disconnected] { color: var(--muted-fg); opacity: .55; }
 .live-window-header-glyph { display: inline-flex; position: relative; width: 16px; height: 16px; overflow: hidden; }
 .live-window-header-glyph svg { width: 100%; height: 100%; }

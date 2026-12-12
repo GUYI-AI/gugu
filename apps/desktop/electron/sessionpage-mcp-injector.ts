@@ -7,12 +7,15 @@ import { resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gu
 import type { FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
 import { createLogger } from './lib/logger'
 import { resolveSessionPermissionMode } from '@gugu/session-core/acp'
+import { SESSION_CONTEXT_AT_OPEN } from '@gugu/session-core/agents/plugins/helpers'
+import { GUGU_MCP_SERVER_NAME } from './mcp/gugu-mcp-name.mjs'
 import {
   mcpService,
   type EmdashSessionStartInfo,
 } from './sessionpage/host-api/session-state'
 import type { hostedMcpToolsListedGate } from './sessionpage/mcp-ready-gate'
 import { sessionBundleModelFor } from './sessionpage/sessionpage-platform-model'
+import { isConnectionLaunch } from './sessionpage/connection-model-launch'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import {
   buildSessionBundle,
@@ -54,7 +57,7 @@ export interface SessionpageMcpInjectorDeps {
   appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runAppAction']>
   runLocalSessionAction: (
     auth: RuntimeAuth,
-    context: Omit<EmdashSessionStartInfo, 'lifecycle'>,
+    context: Omit<EmdashSessionStartInfo, 'lifecycle'> & { executionSelf?: false },
     action: unknown,
     signal: AbortSignal,
   ) => Promise<unknown>
@@ -88,7 +91,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
       const runAction = (action: unknown, auth: RuntimeAuth, signal: AbortSignal) =>
         runLocalSessionAction(
           auth,
-          { ...info, sessionId: persistedSessionId },
+          { ...info, sessionId: persistedSessionId, executionSelf: false },
           action,
           signal,
         )
@@ -376,9 +379,14 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         //    对一条适配器还活着的会话(刷新窗口就是),worker 什么都不会建立,这里却已经把它
         //    手里那张票撤了,之后每一轮 `Invalid token`(#5552)。「握着活令牌就沿用」那条纪律
         //    以前只写在信封注入器里,而这条路会 `platformConfigured: true` 把它整个跳过。
-        timed('platform-model', (async () => ownsProcessConfig || modelViaConfigFile
-          ? sessionpagePlatformHooks.acpPlatformModel(info)
-          : null)()),
+        timed('platform-model', (async () => {
+          if (ownsProcessConfig || modelViaConfigFile) return sessionpagePlatformHooks.acpPlatformModel(info)
+          // The envelope injector acts only on a platform model, so a custom connection bound to this session
+          // (gemini, qwen, zcode…: MCP over the ACP session) reaches its process only through this bundle.
+          if (info.platformModel) return null
+          const resolved = await sessionpagePlatformHooks.acpPlatformModel({ ...info, platformModel: null })
+          return isConnectionLaunch(resolved) ? resolved : null
+        })()),
         timed('mcp-list', sessionBundleUserMcpFor(info.providerId, () => mcpService.listForAgent(info.providerId, info.cwd))),
         // #5323 刚铸出来的身份,persona 供给那一步已经带出来了 —— 本地拼块,不再走网络。
         timed('identity-block', buildAgentIdentityBootstrap(
@@ -431,7 +439,13 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         },
       })
       injectMark('session-bundle-built')
-      const capabilities = loadSessionAcpCapabilities(info.providerId, bundle, {
+      const guguGrant = SESSION_CONTEXT_AT_OPEN.has(info.providerId)
+        ? bundle.mcpServers.find((server) => server.owner !== 'user' && server.name === GUGU_MCP_SERVER_NAME)
+        : undefined
+      const sessionContext = guguGrant && guguGrant.transport !== 'stdio'
+        ? await primaryGuguMcpHost()!.sessionContextAt(guguGrant.url)
+        : undefined
+      const capabilities = loadSessionAcpCapabilities(info.providerId, sessionContext ? { ...bundle, sessionContext } : bundle, {
         cwd: info.cwd,
         lifecycle: info.lifecycle,
         providerSessionId: openedProviderSession(info),

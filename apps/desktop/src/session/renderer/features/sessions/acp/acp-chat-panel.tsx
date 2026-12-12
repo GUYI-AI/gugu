@@ -9,6 +9,7 @@ import { useConversationVisibility } from '@/components/chat/useConversationVisi
 import { useNativeConversationRead } from '@/hooks/useNativeConversationRead';
 import { useSessionMessageQuotes } from './use-session-message-quotes';
 import { continueSessionTurn } from './continue-session-turn';
+import { initialAuthAction } from './acp-load-error';
 import { followConversationLink } from '@/lib/followConversationLink';
 import { useOpenWebLink } from '@/hooks/useOpenWebLink';
 import { openMessageSender } from '@/lib/openMessageSender';
@@ -48,6 +49,7 @@ import {
 } from '@renderer/lib/chat/chat-mention-provider';
 import { AgentConversationView as ChatTranscript } from '@renderer/lib/chat/agent-conversation-view';
 import { useSessionChatLayout } from '@renderer/lib/chat/use-session-chat-layout';
+import { refuseLink, refuseUnopenableLink } from '@renderer/lib/open-web-link';
 import type { ChatCommands, ChatView } from '@renderer/lib/chat/chat-transcript';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
 import { openShellFeedback } from '@renderer/lib/open-shell-feedback';
@@ -65,10 +67,12 @@ import { machineLabel } from '@renderer/lib/machine-clients';
 import { machineUnavailableLabel } from '../machine-unavailable-label';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { readConversationFile } from '@/components/session-watch/sessionTimelineClient';
+import { readOpenedImageThumbnail } from '@/components/session-watch/opened-output-open';
 import { openDiagramViewer } from '@/lib/imageViewer';
-import { resolveSignInTarget } from '@renderer/features/settings/agents-page/agent-account';
+import { resolveSignInMethod } from '@renderer/features/settings/agents-page/agent-account';
 import { pathAttachmentTarget } from '@gugu/session-chat-ui/markdown-attachment-mentions';
 import { resolveAttachmentDataUrl } from './acp-attachment-image';
+import { heldDeliveredAttachment } from '@renderer/lib/chat/delivered-message-presentation';
 import { useBirthGroupJoin } from './use-birth-group-join';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { agentForksOn } from '@shared/core/agents/agent-payload';
@@ -91,7 +95,7 @@ import {
 } from '@renderer/features/sessions/session-config/platform-model-catalog';
 import { failureReason, failureText, guguReasonCopy, guguReasonText, reasonActions } from '@renderer/features/sessions/gugu-reason';
 import { askPlatformAgain } from '@renderer/features/sessions/platform-retry';
-import { guguReasonOf } from '@gugu/session-core/session-record/contract';
+import { guguReasonOf, type SessionpageOpenedFileReadRequest } from '@gugu/session-core/session-record/contract';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useBoundChatView } from './use-bound-chat-view';
 import { useSessionHeroCopy } from './use-session-hero-copy';
@@ -104,6 +108,7 @@ import { useFindBar, type FindBackend } from '@renderer/lib/ui/use-find-bar';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import type { InterruptedBy } from '@shared/core/sessions/sessions';
 import { ComposerForStore } from './acp-composer-for-store';
+import { declaredMessageKey } from '@renderer/localization/declared-message-key';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -253,8 +258,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     ? (sessionStore.data.interruptedBy ?? null) : null;
   const agent = agents?.find((candidate) => candidate.id === providerId) ?? null;
   // 与 composer、抽屉的「账号」行共用同一份判据(#6100)—— ❌ 不在这里再抄一个 find。
-  // 聊天面板跑的是 `acp` 那条腿的程序(#6335):两条腿是两个程序的家,这里登的是聊天面板那个。
-  const cliAuthMethod = resolveSignInTarget(agent, 'acp')?.method ?? null;
+  const cliAuthMethod = resolveSignInMethod(agent?.capabilities);
 
   // #4900 登录门不是「加载失败」,它只是「还没登录」——一个可推迟的动作。
   // 现在它与其余故障走同一条路:消息列表末尾的一行(spec `session-always-openable`),
@@ -280,7 +284,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
    */
   const lastTurnSignIn = useLastTurnSignIn(store?.chatState.transcript);
   // #6264 会话在别的机器上:登录读数与重新登录都在那台机器上(与资源库「账号」一行同一条路)。
-  const { auth: harnessAuth } = useAgentAuthStatus(providerId, undefined, { probe: false, machine });
+  const { auth: harnessAuth } = useAgentAuthStatus(providerId, { probe: false, machine });
   const signInExpired = !!lastTurnSignIn && isAuthExpired(harnessAuth);
   // 同一个信号(这一轮因凭据不能用而失败),而这家在这台电脑上压根没登录过(MiMo 没 key 时):说「还没登录」。
   const signInMissing = !!lastTurnSignIn && !signInExpired && harnessAuth?.status?.kind === 'unauthenticated';
@@ -395,8 +399,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     const retry = { label: translate('transcript.condition.retry'), run: () => store.retry() };
     const condition = ((): PanelCondition => {
       switch (error.kind) {
-        case 'agent_home_import':
-          return { code: 'start-failed', detail: error.message, actions: [retry] };
         case 'harness_not_installed':
           // 引擎不在盘上 —— 重试修不好它,所以这一行 ❌ 不给「再试一次」,给安装入口。
           return {
@@ -415,19 +417,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
               : {}),
           };
         case 'runtime_upgrade':
-          // 版本太新(这一版不支持 unsupportedFrom 及以上):说「暂不支持」,正文是该装什么;❌ 不给「去更新」。
-          if (error.unsupportedFrom) {
-            return {
-              code: 'start-failed',
-              label: translate('taskError.runtimeUnsupported', {
-                harnessName: agent?.name ?? providerId ?? '',
-                unsupportedFrom: error.unsupportedFrom,
-                installedVersion: error.installedVersion,
-              }),
-              detail: error.unsupportedHint ?? error.message,
-              actions: [retry],
-            };
-          }
           // 版本低于下界:说出要几、现在是几(与终端腿 #6341 同一句),给更新入口;升好了点重试。
           return {
             code: 'start-failed',
@@ -450,20 +439,24 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         case 'harness_updating':
           // 引擎在盘上、正在被换掉,十秒左右自己就好 —— 这一行只说事实,不摆动作。
           return { code: 'harness-updating', detail: error.message };
-        case 'auth_required':
+        case 'auth_required': {
+          const primary = initialAuthAction(error, providerId, cliAuthMethod !== null);
+          const recovery = {
+            'sign-in': { label: translate(error.signInReason === 'revoked' ? 'chat.signInAgain' : 'transcript.condition.signIn'),
+              run: error.signInReason === 'revoked' && agent ? () => connections.signIn(agent, machine) : openAgentAccount },
+            'model-settings': { label: translate('chat.recoveryOpenModelSettings'), run: () => openShellSettings('model', undefined, machine) },
+          };
           // 两颗都不能少(#4900):「去登录」与「我登好了」是两个动作,后者 ❌ 不能用「重试」顶替。
           return {
             code: 'auth-required',
             ...(error.signInReason === 'revoked' ? { label: translate('chat.signInRevokedLead', { agent: agent?.name ?? providerId ?? '' }) } : {}),
             detail: error.message,
             actions: [
-              ...(cliAuthMethod
-                ? [{ label: translate(error.signInReason === 'revoked' ? 'chat.signInAgain' : 'transcript.condition.signIn'),
-                    run: error.signInReason === 'revoked' && agent ? () => connections.signIn(agent, machine) : openAgentAccount }]
-                : []),
+              ...(primary ? [recovery[primary]] : []),
               { label: translate('chat.signInDone'), run: () => store.retry() },
             ],
           };
+        }
         case 'provider_session_missing':
           // 上面的聊天记录都还在(库里那份先画出来了);没的是引擎那侧的上下文。
           // ⚠️ 必须给出路:`restartSession` 是全产品唯一一条「照记着的首轮重来」的路
@@ -520,7 +513,12 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           const reason = failureReason(error.message);
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
           const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, store.startFailureAt, translate);
-          if (!reason) return { code: 'start-failed', label: text, detail: text, actions: isCodexProviderStartupKind(codexStartupKind(error))
+          // The harness said what this failure means (explainError): that sentence, in the UI's language, is what the
+          // failure row says (its label); the generic line moves to the detail.
+          const explanation = 'explanation' in error && error.explanation
+            ? translate(declaredMessageKey(error.explanation.key, 'ACP error explanation')!, error.explanation.params ?? {})
+            : null;
+          if (!reason) return { code: 'start-failed', label: explanation ?? text, detail: text, actions: isCodexProviderStartupKind(codexStartupKind(error))
             ? [{ label: translate('sessionError.codexChooseModel'), run: () => setModelMenuRequest((value) => value + 1) }]
             : [retry] };
           return {
@@ -599,7 +597,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       })),
     [promptLibrary]
   );
-  const hero = useSessionHeroCopy();
+  const hero = useSessionHeroCopy(sessionStore?.data);
   const handleSelectSuggestion = useCallback(
     (suggestion: ThreadSuggestion) => {
       // submitPrompt toasts a failure; the suggestion stays on screen to click again.
@@ -624,7 +622,13 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   });
   const openWebLink = useOpenWebLink();
   const transcriptCommands = useMemo<ChatCommands>(
-    () => ({
+    () => {
+      // A file this session opened or sent, read on the machine the session runs on.
+      const readSessionFile = (request: SessionpageOpenedFileReadRequest) => {
+        const machine = store ? machineRegistry.machineOf(store.runtimeSessionId) : null;
+        return readConversationFile(!machine, machine ?? '', request);
+      };
+      return ({
       ...outputMenu.commands,
       onHeldShown: (itemId) => store?.fillHeldTurn(itemId),
       onConversationReply: sourceMessage.reveal,
@@ -634,11 +638,13 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       conversationAgentSession: () => store?.sessionId ?? null,
       // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
       conversationClock: () => hostNow(store ? machineRegistry.machineOf(store.runtimeSessionId) : null),
-      readConversationFile: (request) => { const machine = store ? machineRegistry.machineOf(store.runtimeSessionId) : null; return readConversationFile(!machine, machine ?? '', request); },
+      readConversationFile: readSessionFile,
       onOpenSender: openMessageSender,
       classifyLink: classifyFileLink,
-      onOpenLink: followConversationLink,
-      onOpenWebLink: openWebLink,
+      // A link on the agent's page is asked on this page: a folder file opens beside it, whatever chats exist.
+      onOpenLink: (href) => followConversationLink(href, store ? { kind: 'session', projectId: store.projectId, sessionId: store.sessionId } : null),
+      onOpenWebLink: (href, click) => openWebLink(href, click) || refuseUnopenableLink(href),
+      onUnopenableLink: () => refuseLink(null),
       // transcript 自己那颗停止按钮（用户消息卡右下角）一直**没有**接过宿主 ——
       // `commands().onStop?.()` 在 `?.` 上整条短路，按下去一个字节都不发（#3498 查出来的，
       // 与 #3500 同形）。composer 上那颗是另一条路，它一直是通的，于是这颗死按钮
@@ -671,17 +677,10 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       // 而重发不是重试（出错的那一轮可能已经写过文件、调过工具），
       // 那正是 #3498 拒绝交付的那个会骗人的按钮。见 ChatCommands.onRestorePrompt。
       onRestorePrompt: quotes.restorePrompt,
-      onContinueTurn: () => {
-        // A message stopped before it went has nothing to continue from: it just goes now.
-        if (store?.stoppedRowId || store?.chatState.session.state.pendingMessages.some(input => input.stopped)) store.continueStoppedRow();
-        else continueSessionTurn(store, translate('transcript.continueTurnPrompt'));
-      },
       // A failed compaction's 「重试」: the same `/compact` the person typed, through the composer's one send.
       onRetryCompaction: () => continueSessionTurn(store, '/compact'),
-      onDiscardTurn: ({ turnId }) => store?.discardStoppedTurn(turnId),
       // 报错那一轮的「报告问题」:问题反馈带上这个会话和这一轮,附件按这一轮的时间去截。
       onReportTurn: ({ turnId, startedAt, endedAt, summary }) => openShellFeedback({ sessionId: store?.sessionId, turn: { id: turnId, startedAt, endedAt }, summary }),
-      canDiscardTurn: (turnId) => store?.canDiscardTurn(turnId) ?? true,
       // 计划审批卡上的选项（#7139）：与输入框上那条审批同一个答法。
       onResolvePermission: ({ requestId, optionId }) => store?.resolvePermission(requestId, optionId),
       // #1878 「这个模型不支持 Auto」那一行的「更换权限」:打开输入框的权限档菜单。
@@ -715,6 +714,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       },
       resolveAttachment: (attachment) =>
         store ? resolveAttachmentDataUrl(store, attachment.id) : Promise.resolve(null),
+      heldAttachment: (attachment) => heldDeliveredAttachment(attachment.id),
       onViewMermaid: (arg) => {
         if (!store) return;
         mermaidViewerRender.current?.abort();
@@ -759,6 +759,11 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         if (!store) return;
         reopenSessionOutput(store.projectId, store.sessionId, output);
       },
+      // The card exists because this session opened the file: its machine reads it under that same record, as the phone does.
+      readOutputImage: async (output) => {
+        if (!store || output.kind !== 'file') return null;
+        return readOpenedImageThumbnail(readSessionFile, store.sessionId, output.path);
+      },
       onClickMention: (arg: Parameters<NonNullable<ChatCommands['onClickMention']>>[0]) => {
         if (!store) return;
         if (arg.kind === 'file') {
@@ -786,7 +791,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       onDismissBackgroundTask: ({ entryId }) => {
         if (store) dismissSubagent(store.sessionId, entryId);
       },
-    }),
+      });
+    },
     [store, translate, quotes.onMessageTextMount, quotes.restorePrompt, sourceMessage.reveal, sourceMessage.flashMessageId, conversationAgentName, historyActionsEnabled, messageEdit, messageEditPending, translate, membershipLock?.modelName, outputMenu.commands, openWebLink]
   );
 
@@ -861,8 +867,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         heroSlot &&
         createPortal(
           <ThreadWelcome
-            title={hero.title}
-            description={hero.description}
+            {...hero}
             suggestions={welcomeSuggestions}
             onSelectSuggestion={handleSelectSuggestion}
             suggestionsLabel={translate('chat.suggestions')}

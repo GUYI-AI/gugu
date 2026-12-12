@@ -7,7 +7,9 @@ import { HERE_ALL, type EnablePlace } from '../../session/shared/extensions/host
 import type { PlaceChange } from '../../session/shared/extensions/app-places'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { Avatar, type AvatarProps } from '../Avatar'
-import { ChatPickSheet, type ChatPickRow } from '../chat/ChatPickSheet'
+import { ChatPickSheet } from '../chat/ChatPickSheet'
+import { pickSections, type PickItem } from '@/lib/pick/pickSections'
+import { avatarFace } from '@/lib/pick/sources'
 import { highlightText } from '../chat/highlightText'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
@@ -22,9 +24,9 @@ const placeAvatar = (place: EnablePlace): AvatarProps =>
     ? { name: place.name ?? '', avatarUrl: place.avatar ?? null, seed: place.agentId ?? place.id, isAgent: true }
     : { name: place.name ?? '', avatarUrl: place.avatar ?? null, seed: place.id, variant: 'group' }
 
-const CAPTION = 'flex items-center gap-1 px-1 pt-2 text-[length:var(--font-caption)] text-[var(--text-tertiary)]'
-const BOX = 'flex flex-col gap-px rounded-[var(--radius-document)] border border-[var(--border-color)] bg-[var(--modal-bg)] p-1'
-const QUIET = 'text-[length:var(--font-caption)] leading-normal text-[var(--text-tertiary)]'
+const CAPTION = 'flex items-center gap-1 px-1 pt-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]'
+const BOX = 'flex flex-col gap-px rounded-[var(--radius-document)] border border-[var(--border-color)] bg-[var(--card)] p-1'
+const QUIET = 'text-[length:var(--font-caption)] leading-normal text-[var(--text-secondary)]'
 const TILE = 'flex shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)]'
 
 function Chip({ children, mark }: { children: ReactNode; mark: string }) {
@@ -152,7 +154,7 @@ function AppPlacesPicker({ places, chosen, onDone, onClose }: {
   // 「话题「x」在这个群里」 with x marked as a name is: the sentence around the topic's name.
   const [hintBefore, hintAfter] = t('chatArea.appEnable.topicHint', { name: '\u0000' }).split('\u0000')
   const recent = (kind: EnablePlace['kind']) => places.filter((place) => place.kind === kind).sort((a, b) => (b.lastAt ?? '').localeCompare(a.lastAt ?? ''))
-  const rows = [...recent('agent'), ...recent('group')].flatMap((place): ChatPickRow[] => {
+  const rows = [...recent('agent'), ...recent('group')].flatMap((place): PickItem[] => {
     const name = place.name ?? ''
     const byName = !q || name.toLocaleLowerCase().includes(q)
     const topic = byName || place.kind !== 'group' ? undefined : place.topics?.find((one) => one.toLocaleLowerCase().includes(q))
@@ -160,8 +162,8 @@ function AppPlacesPicker({ places, chosen, onDone, onClose }: {
     return [
       {
         id: place.id,
-        name: highlightText(name, query.trim()),
-        avatar: placeAvatar(place),
+        name,
+        face: avatarFace(placeAvatar(place)),
         badge: <PlaceMarks place={place} />,
         trailing: place.kind === 'group' ? t('chatArea.appEnable.members', { count: place.memberCount ?? 0 }) : undefined,
         hint: topic === undefined ? undefined : <span className={QUIET}>{hintBefore}{highlightText(topic, query.trim())}{hintAfter}</span>,
@@ -173,7 +175,7 @@ function AppPlacesPicker({ places, chosen, onDone, onClose }: {
       title={t('chatArea.appEnable.pickerTitle')}
       onClose={onClose}
       testId="app-places-picker"
-      rows={rows}
+      sections={pickSections([{ id: 'places', items: rows }])}
       selected={picked}
       onToggle={(id) =>
         setPicked((now) => {

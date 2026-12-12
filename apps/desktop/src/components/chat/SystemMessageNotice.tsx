@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import type { AgentFailureReason } from '@gugu/core/shared/agentQuotaReason'
+import { turnFailureDetail } from '@gugu/core/shared/replyFailure'
 import { isPendingDelivery, parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { TurnFailureGroup } from '@/lib/projectTurnFailureMessages'
@@ -36,7 +37,7 @@ function AgentReplyFailureNotice({ reason, message, senderName }: { reason: Agen
   const { contacts } = useContactsStore()
   const agent = contacts.find((contact) => contact.type === 'agent' && contact.id === message.sender_user_id)
   return (
-    <TurnFailureCard reason={reason} placement="stream" displayName={senderName ?? t('agent.fallbackName')}
+    <TurnFailureCard reason={reason} detail={turnFailureDetail(message.content)} placement="stream" displayName={senderName ?? t('agent.fallbackName')}
       agentId={message.sender_user_id} avatar={agent?.avatar} createdAt={message.created_at}
       count={message.turnFailure?.count} recovered={message.turnFailure?.recovered} />
   )

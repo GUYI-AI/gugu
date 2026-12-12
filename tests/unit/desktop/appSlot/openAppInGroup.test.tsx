@@ -3,6 +3,7 @@ import './chatFileReadsStub'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createReactHarness } from '../../../support/testHarness'
+import { i18n } from '../../../../apps/desktop/src/i18n'
 
 /**
  * 「在本群打开」(app-redesign §5, 统筹 10-05): one way to open an App from a chat. A card's 「打开」 asks it (`openApp`) and the
@@ -20,6 +21,11 @@ vi.mock('../../../../apps/desktop/src/platform', () => ({
 }))
 vi.mock('../../../../apps/desktop/src/components/appSlot/appsHere', () => ({
   appsHere: { runs: () => host.runs, grantable: (manifest: unknown) => host.grantable(manifest), installAttachment: vi.fn(), groupFileOpener: vi.fn(), appInChat: vi.fn(async () => ({ success: true, data: { files: [] } })), setOpenWithDefault: vi.fn() },
+}))
+const viewer = vi.hoisted(() => ({ opened: vi.fn(async () => {}) }))
+vi.mock('../../../../apps/desktop/src/lib/attachmentBytes', async original => ({
+  ...await original<typeof import('../../../../apps/desktop/src/lib/attachmentBytes')>(),
+  openAttachmentImages: viewer.opened,
 }))
 const card = vi.hoisted(() => ({ manifest: null as unknown }))
 vi.mock('../../../../apps/desktop/src/components/appBundle/sharedPackages', () => ({
@@ -140,6 +146,21 @@ describe('the chat on screen answers 「在本群打开」 (useChatOpener)', () 
     expect(harness.container.querySelector('[data-testid="group-app-slot-unopened"]')).not.toBeNull()
   })
 
+  it('an App whose file a folder rule refuses to bring in says that rule, not that the file is gone', async () => {
+    const { appsHere } = await import('../../../../apps/desktop/src/components/appSlot/appsHere')
+    const detail = { reason: 'folder-rule', op: 'delete', line: 3, match: '/**', path: '/其它文件/x.board.json', message: '这里不许删' }
+    Object.assign(appsHere!, { appInChat: vi.fn(async () => ({ success: false, error: 'refused by a folder rule', detail })) })
+    install(app([OWN_PAGE, { ...GROUP_FILES, name: 'file', chatFile: 'x.board.json' } as Tab]))
+    function Refused() { return useChatOpener('rule-1').overlay }
+    await harness.render(createElement(Refused))
+    askNow('rule-1', { app: 'board' })
+    await act(async () => { await Promise.resolve() })
+    const said = harness.container.querySelector('[data-testid="group-app-slot-unopened"]')?.textContent ?? ''
+    expect(said).toContain('这里不许删')
+    expect(said).toContain('3')
+    expect(said).not.toContain(i18n.t('chatArea.openWith.fileUnavailable', { ns: 'messaging' }))
+  })
+
   it('a page beside the chat asked: the tab on screen is the 上一页 of what it opens; an App asked there has none (owner 10-24)', async () => {
     install(app([OWN_PAGE]))
     await harness.render(createElement(Chat, { id: 'source-panel' }))
@@ -156,6 +177,18 @@ describe('the chat on screen answers 「在本群打开」 (useChatOpener)', () 
     expect(board!.tabId).not.toBe(folder)
     expect(chatPaneOf('source-panel', board!.tabId)?.navigationOf(board!.tabId)?.index).toBe(0)
     expect(chatPaneOf('source-panel', folder)?.navigationOf(folder)?.index).toBe(1)
+  })
+
+  it('a picture opens in the image viewer whoever asked, a link in a message body too — never as a panel tab', async () => {
+    const picture = (chatId: string, itemId: string) => ({
+      chatId, itemId, name: `${itemId}.png`, typedName: `${itemId}.png`, file: { contentType: 'image/png' }, choice: { kind: 'none' },
+    }) as never
+    await harness.render(createElement(Chat, { id: 'body-1' }))
+    viewer.opened.mockClear()
+    askNow('body-1', { itemId: 'P1', opener: picture('body-1', 'P1') })
+    await act(async () => { await Promise.resolve() })
+    expect(viewer.opened).toHaveBeenCalledOnce()
+    expect(panelTabsOf('body-1').map((tab) => tab.item.itemId)).not.toContain('P1')
   })
 
   it('another chat than the one on screen is not answered here', async () => {

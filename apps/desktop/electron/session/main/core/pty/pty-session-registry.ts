@@ -187,7 +187,6 @@ class PtySessionRegistry {
         this.ptyInputSubscriptions.get(ptySessionId)?.();
         this.ptyInputSubscriptions.delete(ptySessionId);
         this.pendingFlushes.delete(ptySessionId);
-        this.lastSizes.delete(ptySessionId);
       } else {
         this.unregister(ptySessionId);
       }
@@ -219,7 +218,6 @@ class PtySessionRegistry {
     this.disposeScreen(ptySessionId);
     this.activeConsumers.delete(ptySessionId);
     this.metadata.delete(ptySessionId);
-    this.lastSizes.delete(ptySessionId);
     forgetTerminalInputSession(ptySessionId);
   }
 
@@ -300,8 +298,8 @@ class PtySessionRegistry {
    * Recording it makes the size survive the race: `register()` applies it to
    * the incoming PTY, and spawn paths that consult `getLastSize()` can start
    * the child at the right size instead of resizing it after the first paint.
-   * The entry has the same lifetime as the session's own — `unregister()`
-   * clears it.
+   * The entry outlives the PTY: an agent started again while no pane shows it
+   * (a message woke it) starts on the grid its pane last had, not at 80x24.
    *
    * Returns false when there was no PTY to resize, so the RPC layer still
    * reports `not_found` to the caller.

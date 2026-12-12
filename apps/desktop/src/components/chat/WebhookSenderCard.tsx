@@ -7,7 +7,7 @@ import { WebhookAvatar } from './MessageSenderAvatar'
 import { webhookPage } from './useSettingsPages'
 
 // #3934 群里 Webhook 那条消息的名字:点开一张小卡,说清它不是成员、回它没人收到。群主/管理员多一个入口,直接到它的设置页。
-const cardClass = 'gg-pop w-[284px] overflow-hidden rounded-xl bg-[var(--bg-elevated)] p-4 text-[var(--text-primary)] shadow-[var(--shadow-lift)]'
+const cardClass = 'gg-pop w-[284px] overflow-hidden rounded-xl bg-[var(--card)] p-4 text-[var(--fg)] shadow-[var(--shadow-lift)]'
 
 export function WebhookSenderName({ chatId, webhookId, name }: { chatId: string; webhookId: string; name: string }) {
   const { t } = useTranslation('messaging')

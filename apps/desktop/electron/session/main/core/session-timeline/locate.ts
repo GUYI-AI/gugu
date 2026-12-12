@@ -110,10 +110,8 @@ type LocateSessionRecordInput = {
   /** OS home。缺省读 `os.homedir()`。 */
   homeDir?: string;
   /**
-   * 咕咕替这一家托管的配置根（`resolveAgentHome().configRoot`）。
-   * **今天表里各家都是 `injectionMode: 'runtime'`**，所以实际恒为 null；留着这一维是因为
-   * 「某家改判成托管」是一次 descriptor 改动，那时记录会整份搬到托管 home 下，
-   * 而这一层如果不认它，手机上会看到「会话在、时间线空」。
+   * 咕咕替这一家托管的配置根（`resolveAgentHome().configRoot`，例如 Claude 的 `<GUGU_HOME>/agent-homes/claude/.claude`）。
+   * 托管的会话记录写在这里；导入的会话记录留在用户自己的配置根里：带 `managedOnly` 时只读行里记下的那个文件（`recordPath`），不搜那些根。
    */
   managedConfigRoot?: string | null;
   managedOnly?: boolean;
@@ -146,6 +144,11 @@ function codexLocation(providerSessionId: string, path: string | undefined, lega
   return { supported: true, locator: { harness: 'codex', providerSessionId, recordPath, roots } };
 }
 
+/** The file the harness reported itself (Claude Code's `transcript_path`, `session-record-location.ts`), read as is. */
+function reportedRecord(format: SessionRecordHarness, recordPath: string | undefined): { recordPath?: string } {
+  return format === 'claude' && recordPath ? { recordPath } : {};
+}
+
 export function locateSessionRecord(input: LocateSessionRecordInput): SessionRecordLocation {
   const provider = input.provider?.trim() || '(未记录)';
   const row = formatRowFor(input.provider);
@@ -171,7 +174,7 @@ export function locateSessionRecord(input: LocateSessionRecordInput): SessionRec
   const dirs = input.managedOnly ? candidates([managed]) : candidates([...homesOf(row, where, managed), ...(input.fallbackConfigRoots ?? [])]);
   if (row.format === 'codex') return codexLocation(providerSessionId, input.recordPath, dirs.map(dir => join(dir, row.sub)));
   if (!row.opencode) {
-    return { supported: true, locator: { harness: row.format, providerSessionId, roots: dirs.map((dir) => join(dir, row.sub)) } };
+    return { supported: true, locator: { harness: row.format, providerSessionId, roots: dirs.map((dir) => join(dir, row.sub)), ...reportedRecord(row.format, input.recordPath) } };
   }
 
   // opencode 族：库文件名可以被 `<家>_DB` 整个指定(绝对路径排最前;相对路径换掉库名)。

@@ -52,7 +52,7 @@ async function load(open: () => Promise<unknown>, locale = 'en', context: Record
     files: { open: vi.fn(open) },
     chats: { members: vi.fn(async () => ({ members: MEMBERS })) },
   };
-  Object.assign(globalThis, { gugu });
+  vi.stubGlobal('gugu', gugu);
   // As a page imports it: once per page, its top-level await opening the page's file.
   vi.resetModules();
   const glue = { ...(await import('../../../../../src/session/app-runtime/glue-entry')) } as Record<string, unknown>;

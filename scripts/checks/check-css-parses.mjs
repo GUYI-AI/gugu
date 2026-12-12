@@ -167,8 +167,6 @@ export const HAS_OFF_SUBJECT_KNOWN = {
   'apps/desktop/src/session/renderer/index.css': 3,
   'apps/desktop/src/session/renderer/lib/ui/assistant-ui/thread-scroll-to-bottom.css.ts': 1,
   'packages/session-ui/src/react/components/chat-composer/chat-composer.css.ts': 3,
-  'packages/session-ui/src/react/primitives/combobox/combobox.css.ts': 1,
-  'packages/session-ui/src/react/primitives/input-group/input-group.css.ts': 4,
 }
 // 同一批里写成 Tailwind 工具类的(lib/ui 的 field.tsx、input-group.tsx);编译后的表由单测查(defaultBorderColor.test.ts)。
 export const HAS_OFF_SUBJECT_KNOWN_UTILITIES = [

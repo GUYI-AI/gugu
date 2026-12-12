@@ -8,6 +8,7 @@ import { FALLBACK_LOCALE, matchSupportedLocale } from '../../../shared/locale'
 import { guguLink, linkTargetOf } from '@gugu/core/shared/ui/guguLink'
 import type { AppHostAction } from '../../session/shared/extensions/host-actions'
 import { platform } from '../../platform'
+import { currentTextScale } from '../../mobile/textScale'
 import { AppFileError, rosterMoved, type ChatFileRef, type FileSurface, type MemberChange } from '../../session/shared/extensions/app-files-core'
 import { chatSelectionPills, dispatchFromApp } from '../../session/shared/extensions/app-send-core'
 import { answerAgentPick, pickAgentAsk } from '../../session/shared/extensions/app-dispatch-core'
@@ -260,6 +261,7 @@ export function hostAppFrame(
     operator: hosted.binding.guguNumber !== undefined ? { kind: 'person', guguNumber: hosted.binding.guguNumber } : { kind: 'person' },
     locale: hosted.binding.locale,
     themeMode: hosted.binding.themeMode,
+    typographyScale: currentTextScale(),
     capabilities: hosted.binding.capabilities.filter((capability) => PHONE_CAPABILITIES.includes(capability)),
     layout: { visible: true, fullscreen: Boolean(hosted.binding.modal), width: frame.clientWidth, height: frame.clientHeight },
   })
@@ -560,6 +562,10 @@ export function hostAppFrame(
         return files.keep(surface(), { refs: (Array.isArray(args.refs) ? args.refs : []).map(chatRef), how: args.how })
       case 'filesMkdir':
         return files.mkdir(chatPlace(args.place), { path: args.path })
+      case 'filesRules':
+        return files.rules(chatPlace(args.place))
+      case 'filesSetRules':
+        return files.setRules(chatPlace(args.place), { rules: args.rules, revision: args.revision })
       case 'filesMove':
         return files.move(surface(), { ref: chatRef(args.ref), folder: args.folder, name: args.name })
       case 'filesRemove':

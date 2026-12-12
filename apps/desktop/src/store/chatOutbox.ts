@@ -10,21 +10,27 @@ import type { OutboxRecord } from '../lib/imRepository'
 import { i18n } from '@/i18n'
 import { OUTBOX_TIMEOUT_MS, OutboxRejected, OutboxTimeout, failureOf, type Outbox, type OutboxFailure, type OutboxItem } from '../lib/outbox'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
+import { chatSendFailureReason } from '../components/chat/chatSendFailureNotice'
+import { folderRuleSendRefusal } from '../lib/files/folderRuleRefusal'
+import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 
 const CHAT_MESSAGE = 'chatMessage'
+/** The failure code of a file a folder rule refused. */
+const FOLDER_RULE = 'folder-rule'
 /** A native publication hashes and records the file on this device first; it gets longer than a request. */
 const NATIVE_PUBLICATION_MS = 10 * 60_000
 
 /** What is stored: the record without the outbox's own state. */
-export type ChatSend = Omit<OutboxRecord, 'clientMessageId' | 'dependsOn' | 'dependencyDiscarded' | 'state' | 'attempts' | 'lastError' | 'updatedAt'> & {
-  /** The file is being prepared (hashed): the row holds its lane until its commit. */
+export type ChatSend = Omit<OutboxRecord, 'clientMessageId' | 'dependsOn' | 'dependencyDiscarded' | 'refusedByRule' | 'state' | 'attempts' | 'lastError' | 'updatedAt'> & {
+  /** The file's bytes are being declared: the row holds its lane until its commit. */
   uploading?: true
 }
 
-/** Thrown by `deliver` when the row's file is no longer in this run: the row fails as one whose file must be selected again. */
+/** Thrown by `deliver` when the row's uploaded bytes can no longer be sent: the row fails as one whose file must go up again. */
 export class UploadAgainError extends OutboxRejected {
-  constructor() {
-    super(i18n.t('outbox.selectFileAgain', { ns: 'messaging' }), 'needs-file')
+  /** `held`: this run still holds the file, so the person can resend it; otherwise it must be selected again. */
+  constructor(readonly held: boolean) {
+    super(held ? i18n.t('composer.failureReason.timeout', { ns: 'messaging' }) : i18n.t('outbox.selectFileAgain', { ns: 'messaging' }), 'needs-file')
   }
 }
 
@@ -39,6 +45,7 @@ export function recordOf(item: OutboxItem<ChatSend>): OutboxRecord {
     clientMessageId: item.id,
     ...(item.dependsOn[0] ? { dependsOn: item.dependsOn[0] } : {}),
     ...(item.failure?.reason === 'dependency' ? { dependencyDiscarded: true } : {}),
+    ...(item.failure?.code === FOLDER_RULE ? { refusedByRule: true } : {}),
     state: item.state === 'failed' ? 'failed' : uploading ? 'uploading' : item.state === 'sending' ? 'sending' : 'pending',
     attempts: item.attempts,
     lastError: item.failure?.message ?? null,
@@ -47,7 +54,7 @@ export function recordOf(item: OutboxItem<ChatSend>): OutboxRecord {
 }
 
 function sendOf(record: OutboxRecord, uploading: boolean): ChatSend {
-  const { clientMessageId: _id, dependsOn: _dependsOn, dependencyDiscarded: _discarded, state: _state, attempts: _attempts, lastError: _error, updatedAt: _updated, ...send } = record
+  const { clientMessageId: _id, dependsOn: _dependsOn, dependencyDiscarded: _discarded, refusedByRule: _refused, state: _state, attempts: _attempts, lastError: _error, updatedAt: _updated, ...send } = record
   return uploading ? { ...send, uploading: true } : send
 }
 
@@ -72,7 +79,7 @@ export interface ChatOutbox {
   /** Durable enqueue: resolves once on disk, not when delivered. */
   enqueue(record: OutboxRecord): Promise<void>
   retry(clientMessageId: string): Promise<void>
-  /** A file row that keeps its place while its file is prepared. */
+  /** A file row that keeps its place while its bytes are declared. */
   stageUpload(record: OutboxRecord): Promise<void>
   commitUpload(record: OutboxRecord): Promise<boolean>
   has(clientMessageId: string): boolean
@@ -126,11 +133,19 @@ export function createChatOutbox(outbox: Outbox, deps: ChatOutboxDeps): ChatOutb
 
 type ChatItemLookup = (id: string) => OutboxItem<ChatSend> | undefined
 
+/** Another file of this row's send is still being prepared (its bytes declared, or a forward's copies still being queued). */
+function sendStillPreparing(outbox: Outbox, item: OutboxItem<ChatSend>): boolean {
+  const group = item.payload.preview?.send_group_id
+  return !!group && (outbox.items() as OutboxItem<ChatSend>[]).some(other => other.id !== item.id && other.kind === CHAT_MESSAGE
+    && other.lane === item.lane && other.payload.preview?.send_group_id === group && other.payload.uploading && other.state !== 'failed')
+}
+
 function registerChatMessageKind(outbox: Outbox, deps: ChatOutboxDeps): () => void {
   return outbox.register<ChatSend, unknown>({
     name: CHAT_MESSAGE,
     lane: (send) => `chat:${send.chatId}`,
-    ready: (item) => !item.payload.uploading,
+    // gugu#4903 A file of a send waits while another file of it is still being prepared: the send is written together.
+    ready: (item) => !item.payload.uploading && !sendStillPreparing(outbox, item),
     timeoutMs: (item) => item.payload.operation?.kind === 'nativeAttachment' ? NATIVE_PUBLICATION_MS : OUTBOX_TIMEOUT_MS,
     prepare: deps.prepare && (async (item) => {
       const record = recordOf(item)
@@ -143,9 +158,19 @@ function registerChatMessageKind(outbox: Outbox, deps: ChatOutboxDeps): () => vo
       return delivered
     },
     complete: deps.ack && ((item, delivered) => deps.ack!(recordOf(item), delivered)),
-    failure: (error): OutboxFailure => error instanceof OutboxTimeout
-      ? { reason: 'unreachable', message: i18n.t('outbox.deliveryTimeout', { ns: 'messaging', seconds: OUTBOX_TIMEOUT_MS / 1000 }) }
-      : failureOf(error),
+    failure: (error): OutboxFailure => {
+      if (error instanceof OutboxTimeout) return { reason: 'unreachable', message: i18n.t('outbox.deliveryTimeout', { ns: 'messaging', seconds: OUTBOX_TIMEOUT_MS / 1000 }) }
+      // A file refused by a folder rule when it is committed says what the rule's author wrote, as a refused upload does.
+      const refused = folderRuleSendRefusal(error)
+      if (refused) return { ...failureOf(error), message: refused, code: FOLDER_RULE }
+      // A folder file forwarded after it was deleted: said in words, as a forwarded message whose file is gone is.
+      if (error instanceof AttachmentsError && error.code === 'workspace_item_not_found') return { ...failureOf(error), message: i18n.t('forward.fileGone', { ns: 'messaging' }) }
+      // A single file asks for its upload permit at commit. Show the same refusal as for a file in a batch.
+      if (error instanceof AttachmentsError && error.route === 'commit' && [401, 403, 413, 429].includes(error.status)) {
+        return { ...failureOf(error), message: chatSendFailureReason(error, i18n.getFixedT(null, 'messaging')) }
+      }
+      return failureOf(error)
+    },
     blocked: (item, source) => i18n.t(source.failure?.reason === 'dependency' ? 'outbox.sourceDiscarded' : item.payload.operation?.kind === 'forward' ? 'outbox.sourceNotSent' : 'outbox.followedNotSent', { ns: 'messaging' }),
     onState: (item) => deps.onState(recordOf(item)),
     onAck: (item, acknowledged) => {

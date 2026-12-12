@@ -1,0 +1,48 @@
+.gg-composer-emoji-glyph {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji, sans-serif;
+}
+
+/* The same classic track is reserved beside the search and all grid states. The search doesn't scroll. */
+.gg-sticker-search,
+.gg-sticker-grid-viewport {
+  scrollbar-gutter: stable;
+}
+
+.gg-sticker-search {
+  margin-block-end: var(--spacing-sm);
+  overflow: hidden;
+}
+
+.gg-sticker-grid-viewport {
+  --gg-sticker-gap: var(--spacing-xs, 4px);
+  block-size: min(21rem, 44dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.gg-sticker-grid {
+  display: grid;
+  /* Cap at five tracks; reserve space for all four gaps and keep empty tracks for Add and loading. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(44px, calc((100% - 4 * var(--gg-sticker-gap)) / 5))), 1fr));
+  gap: var(--gg-sticker-gap);
+}
+
+.gg-sticker-grid-extent {
+  block-size: var(--gugu-sticker-extent);
+}
+
+.gg-sticker-grid-window {
+  inset-block-start: var(--gugu-sticker-window-y);
+}
+
+.gg-sticker-grid-tile {
+  aspect-ratio: 1;
+  min-inline-size: 0;
+  min-block-size: 0;
+  inline-size: 100%;
+}
+
+.gg-composer-expression-tab[aria-selected="true"] {
+  background: var(--muted);
+  color: var(--fg);
+}

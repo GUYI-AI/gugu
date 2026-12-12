@@ -46,7 +46,7 @@ interface SessionReloadConfirmProps {
   /** 重开进行中 —— 两个按钮都禁用,标题换成「正在重连…」。 */
   isReloading?: boolean;
   /**
-   * 要重启的那个智能体的名字 —— 只有换权限用:那一维忙时不收(不会打断回复),代价是「重启它、几秒后接着来」,
+   * 要重启的那个智能体的名字 —— 只有换权限用:代价是「重启它、几秒后接着来」,有回复在跑时打断它、再按新档接着回复,
    * 用户要知道重启的是谁。
    */
   agentName?: string;
@@ -82,8 +82,7 @@ export function SessionReloadConfirm({
   const { reason, target, isReloading = false, agentName = '' } = open ? shown : lastOpen.current;
   // `manual` 的标题**就是那个动作自己的名字**(「重启本会话」),不看 target:菜单上写什么,确认框抬头就是什么。
   // 另外两种是「把 X 换成 Y」的半句,宾语才是 target。
-  // 换权限:那一维忙时根本不收(`busy: 'reject'`),所以这里没有「打断正在进行的回复」这回事 ——
-  // 代价只有「重启这个智能体、几秒后接着来」,标题与正文都按这件事说。
+  // 换权限:一轮在跑时也能点 —— 确认后重启打断正在进行的回复,再按新档接着回复(与换模型同一条路),正文照实说。
   const permission = reason === 'permission-switch';
   const title = isReloading
     ? permission

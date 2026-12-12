@@ -7,6 +7,7 @@ import { setCloudHostProjects } from '@renderer/features/projects/cloud-host-pro
 // 机器离线时,它的会话照样列在侧栏里(照会话目录的底稿)、标离线,❌ 从侧栏消失;连上之后原地换成此刻的。
 // 项目只在用到时挂(projectManager.ensureMounted),列出 ❌ 挂。
 import { comparer, computed, makeAutoObservable, observable, reaction, runInAction } from 'mobx';
+import { serverNow } from '@gugu/core/shared/serverClock';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 import type { EventDefinition } from '@shared/lib/ipc/events';
@@ -28,7 +29,6 @@ import { publishAgentSessions } from '@renderer/features/sessions/stores/agent-s
 import { aliasFixedId, machineCodec, machineRegistry } from '@renderer/lib/machine-routing';
 import { appState, sidebarStore } from '@renderer/lib/stores/app-state-ref';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
-import { attachRemoteHosts } from '@renderer/features/sessions/stores/remote-directory-peers';
 import { pageSessions } from '@renderer/features/sessions/stores/session-selectors';
 import { log } from '@renderer/utils/logger';
 import type { HostConnectionState } from './connection-status';
@@ -280,8 +280,8 @@ export class RemoteHostsStore {
   /** 人能选来开任务或挂文件夹的机器;每台只列一个版本,不列本机和个人助理宿主。路由仍保留全部版本。 */
   get hasReadDevices(): boolean { return this.rosterRead; }
 
-  pickableMachineIds(): string[] {
-    return pickableMachineIdsOf(this.hosts.values());
+  pickableMachineIds(locale: string): string[] {
+    return pickableMachineIdsOf(this.hosts.values(), locale);
   }
 
   /**
@@ -489,7 +489,7 @@ export class RemoteHostsStore {
   connectionState(deviceId: string): HostConnectionState | null {
     const state = this.hosts.get(deviceId);
     if (!state) return null;
-    return machineConnectionState(state, this.wakes.get(deviceId)?.status ?? null);
+    return machineConnectionState(state, this.wakes.get(deviceId)?.status ?? null, serverNow());
   }
 
   /**
@@ -745,6 +745,3 @@ export class RemoteHostsStore {
 }
 
 export const remoteHostsStore = new RemoteHostsStore();
-// session-agent-bindings reads the other machines' directory rows from this store (via remote-directory-peers, so it
-// does not import this module back). It reads them only once the sidebar or an avatar starts it, after this line.
-attachRemoteHosts(remoteHostsStore);

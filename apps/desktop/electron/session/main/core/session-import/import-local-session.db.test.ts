@@ -129,6 +129,19 @@ describe('importLocalSession', () => {
 
       expect(result.sessionId).toBe(CLAUDE_SESSION);
       expect(importedProviderSessionId(lastCreateSessionParams())).toBe(CLAUDE_SESSION);
+      // Where the record is, so background indexing reads it without opening the session first.
+      expect(lastCreateSessionParams().sessionConfig.initialSession?.origin)
+        .toMatchObject({ recordPath: '/home/u/.claude/projects/-work-webapp/session.jsonl' });
+    });
+
+    it('the group the person picked before importing is the agent\'s birth group; none picked, none given', async () => {
+      const params = { engine: 'claude-code' as const, providerSessionId: CLAUDE_SESSION,
+        filePath: '/home/u/.claude/projects/-work-webapp/session.jsonl', title: '标题', cwd: '/work/webapp' };
+      await importLocalSession({ ...params, birthGroup: { chatId: 'chat-imports', asTask: false } });
+      expect(lastCreateSessionParams().birthGroup).toEqual({ chatId: 'chat-imports', asTask: false });
+      await fixture.db.delete((await import('@main/db/schema')).sessions);
+      await importLocalSession(params);
+      expect(lastCreateSessionParams()).not.toHaveProperty('birthGroup');
     });
 
     it('codex 会话把原会话 id 放在 sessionId 上，conversation id 另取（codex 靠 sessionId resume）', async () => {
@@ -144,6 +157,8 @@ describe('importLocalSession', () => {
 
       expect(result.sessionId).not.toBe(CODEX_SESSION);
       expect(importedProviderSessionId(lastCreateSessionParams())).toBe(CODEX_SESSION);
+      // Codex reports where its record is when it starts (`session-record-location.ts`).
+      expect(lastCreateSessionParams().sessionConfig.initialSession?.origin).not.toHaveProperty('recordPath');
     });
 
     it('默认和显式通用都进聊天腿,显式终端照常走终端腿,续的仍是原会话 id', async () => {

@@ -1,4 +1,4 @@
-import { useContext, type CSSProperties, type ReactNode } from 'react'
+import { useContext, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useTranslation } from 'react-i18next'
 import { UiPortalContainerProvider, useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
@@ -7,7 +7,8 @@ import { useMobileShell } from '../../hooks/useMobileShell'
 import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 import { Dialog } from './Dialog'
 import { sheetBackdropMotion, sheetContentMotion } from './sheetMotion'
-import { useBackLayer } from './sheetStack'
+import { SheetPopup, useBackLayer } from './sheetStack'
+import { useSheetKeyboardFollow } from './sheetKeyboardFollow'
 
 // 几何归 `.gg-window-layer`(tokens.css @@@window-layer):铺在 Windows 标题栏行下面,不盖住窗口外框。
 const sheetViewport = 'gg-window-layer flex justify-center pointer-events-none'
@@ -45,6 +46,7 @@ export const PAGE_MODAL_FRAME = {
   desktopMaxHeight: 'calc(100dvh - 64px)',
   desktopHeight: '760px',
   zIndex: 'var(--z-settings)',
+  focusFrame: true,
 } as const satisfies Partial<SheetProps>
 
 interface SheetProps {
@@ -91,12 +93,19 @@ interface SheetProps {
   /** Explicit focus target for a nested sheet to restore when it closes. */
   finalFocus?: DialogPrimitive.Popup.Props['finalFocus']
   /**
+   * Focus the sheet itself when it opens, not its first control. A whole page (PAGE_MODAL_FRAME) opens this way: its
+   * first control is the ✕, and a page reopened at startup (no click yet) drew the focus ring on it.
+   */
+  focusFrame?: boolean
+  /**
    * Id of a Dialog.Title supplied by the caller inside the popup. When present, the caller's
    * visible title is the dialog's accessible name and Sheet does not add a second hidden title.
    */
   titleId?: string
   /** Dismiss when the backdrop is clicked. Default true. */
   closeOnBackdrop?: boolean
+  /** Keep the scrim and outside dismissal, but let the underlying surface handle the same tap. */
+  backgroundInteractive?: boolean
   /** Add the standard scrim when this sheet opens inside another dialog. */
   dimNested?: boolean
   /**
@@ -107,14 +116,20 @@ interface SheetProps {
   zIndex?: number | string
 }
 
+function sheetInteraction(backgroundInteractive: boolean) {
+  return backgroundInteractive
+    ? { modal: false, ariaModal: undefined, backdropPointerEvents: 'none' } as const
+    : { modal: true, ariaModal: true, backdropPointerEvents: undefined } as const
+}
+
 export function Sheet({
   open = true, onClosed, onClose, onEscape, children,
   desktopWidth = 'min(420px, 100%)',
   desktopMaxHeight = 'min(560px, calc(100dvh - 32px))',
   desktopHeight,
   mobileHeight = '85dvh', fullScreenMobile = false, mobileFitContent = false,
-  testId, ariaLabel, finalFocus, titleId,
-  closeOnBackdrop = true, dimNested = false, zIndex: zIndexProp,
+  testId, ariaLabel, finalFocus, focusFrame = false, titleId,
+  closeOnBackdrop = true, backgroundInteractive = false, dimNested = false, zIndex: zIndexProp,
 }: SheetProps) {
   const { t } = useTranslation()
   const mobile = useMobileShell()
@@ -124,12 +139,14 @@ export function Sheet({
   const zIndex = zIndexProp ?? layered
   // Back offers the caller an Escape step first. The sheet closes only if it goes unhandled.
   useBackLayer(() => { if (!onEscape?.()) onClose() }, open)
+  const [popup, setPopup] = useState<HTMLElement | null>(null)
+  useSheetKeyboardFollow(popup, viewport)
 
   function sheetMobileStyle(): CSSProperties {
     const viewportHeight = mobile ? viewport?.viewportHeight ?? null : null
     return {
       width: '100%', maxWidth: '100%',
-      background: fullScreenMobile ? 'var(--bg)' : 'var(--modal-bg)',
+      background: fullScreenMobile ? 'var(--bg)' : 'var(--card)',
       // Dense panels go full-screen (max-sm:h-[100dvh] rounded-none); light dialogs are the
       // 85dvh rounded bottom-sheet; fit-content wizards hug their content (mobileHeight = cap only).
       height: fullScreenMobile ? viewportHeight ?? '100dvh' : mobileFitContent ? 'auto' : mobileHeight,
@@ -149,10 +166,12 @@ export function Sheet({
       height: viewport.viewportHeight,
     } : {}),
   }
-  const backdropStyle = { zIndex, ...(dimNested && { background: 'var(--bg-overlay-modal)' }) }
+  const interaction = sheetInteraction(backgroundInteractive)
+  const backdropStyle: CSSProperties = { zIndex, ...(dimNested && { background: 'var(--bg-overlay-modal)' }),
+    pointerEvents: interaction.backdropPointerEvents }
   const desktopStyle: CSSProperties = {
     width: desktopWidth, maxWidth: '100%',
-    background: 'var(--modal-bg)',
+    background: 'var(--card)',
     // `desktopHeight` (optional) pins a FIXED desktop frame for dense panels whose layout assumes a
     // stable height (e.g. a full-height nav rail) — without it the card would shrink to content and
     // jump between sections. `maxHeight` still caps it on short viewports. Omitted → content-height.
@@ -167,6 +186,7 @@ export function Sheet({
   return (
     <Dialog.Root
       open={open}
+      modal={interaction.modal}
       onOpenChangeComplete={(next) => { if (!next) onClosed?.() }}
       disablePointerDismissal={!closeOnBackdrop}
       onOpenChange={(open, details) => {
@@ -182,8 +202,10 @@ export function Sheet({
       {open ? <Dialog.Portal>
         <Dialog.Backdrop
           forceRender
-          className={cn('gg-sheet-backdrop window-no-drag-region', sheetBackdropMotion)}
+          // A full-screen phone page has no surrounding surface to dim. Keep the input shield, not a scrim that flashes through its exit.
+          className={cn('gg-sheet-backdrop window-no-drag-region', sheetBackdropMotion, 'data-[sheet-mobile=true]:data-[sheet-fullscreen=true]:bg-transparent')}
           data-sheet-mobile={mobile ? 'true' : 'false'}
+          data-sheet-fullscreen={String(fullScreenMobile)}
           style={backdropStyle}
         />
         <Dialog.Viewport
@@ -192,8 +214,10 @@ export function Sheet({
           style={viewportStyle}
         >
           <Dialog.Popup
+            ref={setPopup}
             className={cn('gg-sheet-content', sheetContentMotion)}
-            aria-modal="true"
+            aria-modal={interaction.ariaModal}
+            initialFocus={focusFrame ? { current: popup } : undefined}
             finalFocus={finalFocus}
             {...(titleId ? { 'aria-labelledby': titleId } : {})}
             data-testid={testId}
@@ -202,7 +226,7 @@ export function Sheet({
             style={mobile ? sheetMobileStyle() : desktopStyle}
           >
             {!titleId && <Dialog.Title className={visuallyHidden}>{ariaLabel ?? t('dialog.label')}</Dialog.Title>}
-            <UiPortalContainerProvider zIndex={zIndex}>{children}</UiPortalContainerProvider>
+            <UiPortalContainerProvider zIndex={zIndex}><SheetPopup.Provider value={popup}>{children}</SheetPopup.Provider></UiPortalContainerProvider>
             <Dialog.Close
               className={visuallyHidden}
               aria-label={t('dialog.close')}

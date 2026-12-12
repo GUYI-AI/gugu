@@ -11,12 +11,14 @@ import { OwnedStdioTransport, lastStderrLine } from '@main/core/mcp/owned-stdio-
 import { appsService } from './apps-root';
 import { revokeAppProgramAccess, withAppProgramAccess } from '../session-extension-services';
 import { programRuntimePath } from './app-runtime-dir';
-import { PROGRAM_CALL_META_KEY } from '@shared/extensions/app-runtime-protocol';
+import { PROGRAM_CALL_META_KEY, WORKSPACE_OWNER_TIME_ZONE_META_KEY } from '@shared/extensions/app-runtime-protocol';
+import { getLocalTimeZone } from '@shared/core/automations/timezone';
 import { recordLiveWindowActivity } from './live-window-activity';
 import { confinedLaunch, CONFINE_HOSTS_ENV, type ProgramConfinement } from '@shared/extensions/program-confinement';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { getSupabaseUrl } from '@gugu/core/cloud/config';
 import { firstSentence } from '../../../../foundation/first-sentence';
+import { desktopServerChannel } from '../../../../foundation/server-channel';
 import {
   attachProgramSurface,
   handedChatsAs,
@@ -198,6 +200,8 @@ export const AGENT_NAME_META_KEY = 'gugu/agentName';
 /**
  * API 69: the calling agent's face at a public address (the backend's `face` function: its uploaded picture, else its default
  * face) — what an App shows beside the agent's name outside gugu, as the GitHub App's PR stamp does. Built here, no request.
+ * Only on the production backend, whose host is the public one: an App publishes this address (a public pull request), so a
+ * client on another backend (staging, a local stack) sends none and the App shows the name alone.
  */
 export const AGENT_FACE_META_KEY = 'gugu/agentFace';
 export const SESSION_TITLE_META_KEY = 'gugu/taskTitle';
@@ -240,7 +244,9 @@ export async function callerMeta(caller: Caller, sessionContext?: CallerSessionC
   const agent = agentAddress(caller.agentUserId);
   const context = caller.agentId && sessionContext ? await sessionContext(caller.agentId) : null;
   return {
-    ...(agent ? { [AGENT_META_KEY]: agent, [AGENT_FACE_META_KEY]: `${getSupabaseUrl().replace(/\/+$/, '')}/functions/v1/face/${agent.slice('user:'.length)}.png` } : {}),
+    ...(agent ? { [AGENT_META_KEY]: agent } : {}),
+    ...(agent && desktopServerChannel() === 'stable'
+      ? { [AGENT_FACE_META_KEY]: `${getSupabaseUrl().replace(/\/+$/, '')}/functions/v1/face/${agent.slice('user:'.length)}.png` } : {}),
     ...(context ? { [SESSION_META_KEY]: context.sessionId } : {}),
     ...(context?.conversation ? { [CONVERSATION_META_KEY]: context.conversation } : {}),
     ...(context?.workspaceRoot ? { [WORKSPACE_META_KEY]: context.workspaceRoot } : {}),
@@ -280,7 +286,7 @@ export function toolVisibleTo(tool: Tool, caller: 'model' | 'app'): boolean {
 
 /**
  * 摩擦单 F119 What programs give agents, as agents call it: `<App id>__<tool>`, whichever program gives it — one rule for
- * the catalog and app_check. A name two programs of one App give is theirs to rename: in `clashes`, never in `tools`.
+ * the catalog and app_install's diagnostics. A name two programs of one App give is theirs to rename: in `clashes`, never in `tools`.
  */
 export function agentToolsOf<P extends { extensionId: string; server: string }>(listed: readonly { program: P; tools: readonly Tool[] }[]) {
   const givers = new Map<string, { program: P; tool: Tool }[]>();
@@ -618,7 +624,12 @@ export const appProgramRegistry: AppPrograms = {
       if (refusal) throw Object.assign(new Error(refusal), { code: 'denied' });
       if (program.outdated) throw outdatedProgramError(program);
       const id = randomUUID();
-      const stamped = { ...params, _meta: { ...params._meta, [PROGRAM_CALL_META_KEY]: id } };
+      const meta: NonNullable<CallToolRequest['params']['_meta']> = { ...params._meta, [PROGRAM_CALL_META_KEY]: id };
+      delete meta[WORKSPACE_OWNER_TIME_ZONE_META_KEY];
+      if (program.extensionId === 'workspace' && params.name === 'list' && appsService().origins().workspace === 'preinstalled') {
+        meta[WORKSPACE_OWNER_TIME_ZONE_META_KEY] = getLocalTimeZone();
+      }
+      const stamped = { ...params, _meta: meta };
       const call = use(program, signal, (client) => client.callTool(stamped, undefined, { signal, onprogress, timeout: NO_TIMEOUT_MS }) as Promise<CallToolResult>, { id, agent, sessionId, handed, handedChats });
       return call.then((result) => {
         signal.throwIfAborted();

@@ -41,6 +41,8 @@ import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
  * ❌ 没有「退回静态表」这条路。harness 没装 / 没登录 / 起不来时，就是**没有模型可选**，
  * 界面据此不渲染选择器（owner 拍板）。列一张用户根本跑不了的模型表，正是咕咕红线里的 fake。
  */
+import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import { platformModelIdFromOption, platformModelIdFromRuntimeOption } from '@shared/platform-model-id';
 import { StringDecoder } from 'node:string_decoder';
 import { parseCodexPreparation, type CodexPreparation } from '@gugu/core/local/codex-initialize.mjs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -61,7 +63,7 @@ import type {
 import { describe } from './harness-model-catalog-options';
 import { suppressBrowserLaunch } from './harness-model-catalog-browser';
 import { AcpRpcError } from './harness-model-catalog-auth';
-import { ProbeFailure, failureKind, watchForInactivity } from './harness-model-catalog-watchdog';
+import { ProbeFailure, failureKind, outdatedRuntime, watchForInactivity } from './harness-model-catalog-watchdog';
 import { resolveInputsHash } from './harness-model-catalog-identity';
 import { isFresh, persistableEntries, type CachedCatalog, type CatalogStore } from './harness-model-catalog-cache-policy';
 import { AcpProbeClient } from './harness-model-catalog-probe-client';
@@ -179,7 +181,7 @@ async function ensureCatalog(
         kind: 'unavailable',
         reason: 'Model catalog probe failed',
         reasonCode: 'probe-failed',
-        ...(pluginId === 'codex' ? { startupReason: codexStartupKind(error, true) ?? 'unknown' } : {}),
+        ...(pluginId === 'codex' ? codexCatalogFailure(error) : {}),
       };
     }
     const all = await loadAll();
@@ -385,11 +387,13 @@ async function probeOnce(
   const cwd = await realpath(await mkdtemp(join(tmpdir(), `gugu-model-probe-${pluginId}-`)));
   let probe: OwnedChild<ChildProcessWithoutNullStreams> | null = null;
   let stopPreparation = () => {};
+  let release = () => {};
   try {
     try {
       const spec = await resolveAcpSpawn(pluginId, leg, cwd, probeCredentials?.platform, connectionId);
       if (spec === 'not-found') return { kind: 'not-installed' };
       if (!spec) return { kind: 'unsupported' };
+      if (spec.release) release = spec.release;
 
       // ⚠️ 叠放顺序与真会话逐字一致(plugin-host 的 buildAcpSpawn 把 `capabilitySpawnEnv` 放最后)。
       // ⚠️ 只有第二遍(占位)与选中的模型注入连接(会话真用的那份)才加 —— 第一遍必须照用户自己的真实环境读,
@@ -424,9 +428,7 @@ async function probeOnce(
       child.stderr.on('error', () => {});
 
       // ⚠️ spawn 的失败是**异步事件**，不是抛出：命令不存在时 `spawn()` 正常返回，随后才 emit
-      // 'error'。不监听它，「没装」就会一路挂到握手超时 —— 用户等满 20s，然后被告知「坏了」而不是
-      // 「去装一个」。同理 'exit'：adapter 起来就死（缺依赖、版本不对）时，握手请求永远等不到回包。
-      // 这两条都由测试钉着。
+      // 'error'。它和握手前的 'exit' 都要及时结束等待，不能等到握手超时。
       const processFailed = new Promise<never>((_, reject) => {
         child.once('error', (error: NodeJS.ErrnoException) => {
           reject(Object.assign(new ProbeFailure('spawn', `spawn ${spec.command}: ${error.message}`), {
@@ -441,7 +443,7 @@ async function probeOnce(
       // 一条 unhandled rejection。挂个空 catch 把它收掉（结果已经不重要了）。
       processFailed.catch(() => {});
 
-      const rpc = new AcpProbeClient(child);
+      const rpc = new AcpProbeClient(child, spec.withheldCommands);
       // 三条**真实**终止条件,一条墙钟都不参与判「快慢」:
       //  · adapter 答了 → 有读数;
       //  · adapter 退了 → `processFailed`(进程自己给的事实);
@@ -452,7 +454,7 @@ async function probeOnce(
         const state = await Promise.race([
           rpc.readCatalog(cwd, sessionMeta, model, spec.modelsInConfigUpdate, spec.authenticateWhenAdvertised,
             // Own route only: a placeholder or connection pass runs on credentials that are not this account.
-            probeCredentials ? undefined : spec.readSignIn, spec.modelSource, spec.reviewPermission),
+            probeCredentials ? undefined : spec.readSignIn, spec.modelSource, spec.reviewPermission, spec.liveSettings),
           processFailed,
           watchdog.stalled,
         ]);
@@ -464,17 +466,19 @@ async function probeOnce(
     } finally {
       stopPreparation();
       if (probe) await stopProbeProcess(probe, pluginId);
+      release();
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    // 「没装」按 **errno 判**，不按错误文案匹配：ENOENT 是操作系统给的事实，而文案里出现
-    // "not found" 可能来自任何一层（adapter 自己的报错、上游 API 的 404）。判错方向的代价是
-    // 界面把「坏了」说成「去装一个」，用户照做也修不好。
+    // Only the resolver can confirm absence. ENOENT can mean a missing config, working directory or interpreter.
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
     const reasonCode = failureKind(error);
-    const state: HarnessCatalogState = code === 'ENOENT'
+    const upgrade = outdatedRuntime(error);
+    const state: HarnessCatalogState = code === 'harness-not-installed'
       ? { kind: 'not-installed' }
-      : { kind: 'unavailable', reason: message, ...(reasonCode ? { reasonCode } : {}), ...(pluginId === 'codex' ? { startupReason: error instanceof AcpRpcError ? error.codexStartupReason() : codexStartupKind(error, true) ?? 'unknown' } : {}) };
+      : { kind: 'unavailable', reason: message, ...(reasonCode ? { reasonCode } : {}),
+        ...(upgrade ? { upgrade } : {}),
+        ...(pluginId === 'codex' ? codexCatalogFailure(error) : {}) };
     // ⚠️ 把**协议错误码**单独带出来:logger 序列化 Error 只留 name/message/stack,
     //    而码住在 AcpRpcError 私有的 payload 里 —— 2026-08-26 查 kimi 为什么被判成
     //    「读取失败」时,日志里一个码都看不到,只能靠猜。判错分类的下一步永远是「它到底回了几」。
@@ -485,6 +489,37 @@ async function probeOnce(
     await rm(cwd, { recursive: true, force: true }).catch(() => {
       // 临时目录清不掉不该让探测失败。
     });
+  }
+}
+
+/** Keep explicit Codex startup facts without turning a probe's own ENOENT into an install prompt. */
+function codexCatalogFailure(error: unknown) {
+  if (error instanceof AcpRpcError) return { startupReason: error.codexStartupReason() };
+  const startupReason = codexStartupKind(error, true) ?? 'unknown';
+  return startupReason === 'missing' && codexStartupKind(error) !== 'missing' ? {} : { startupReason };
+}
+
+/** Verify the bridge read the selected route before attaching its levels to a model choice. */
+async function probeRoutedModelCatalog(
+  pluginId: string, leg: SessionpageLeg, model: string, routedId: string, customConnectionId?: string,
+  onPreparation?: (progress: CodexPreparation | null) => void,
+): Promise<HarnessCatalogState> {
+  const connection = customConnectionId ? (await (await import('./custom-models')).listCustomModels())
+    .find(entry => entry.id === customConnectionId) : undefined;
+  if (customConnectionId && !connection) return { kind: 'unavailable', reason: 'The model connection is unavailable' };
+  const dir = await mkdtemp(join(tmpdir(), 'gugu-model-probe-route-'));
+  try {
+    const credentials = await resolveProbePlatformEnv(pluginId, dir, routedId, connection?.name);
+    if (credentials.skipReason) return { kind: 'unsupported' };
+    const state = await probeOnce(pluginId, leg, credentials, undefined, onPreparation);
+    if (state.kind !== 'ready') return state;
+    const matches = connection
+      ? state.selected === `${connection.name}\\${routedId}`
+      : state.selected && platformModelIdFromRuntimeOption(state.selected, [routedId]) === routedId;
+    if (!matches) return { kind: 'unavailable', reason: `The bridge did not report the requested model '${routedId}'` };
+    return { ...state, targetModel: model };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 }
 
@@ -507,7 +542,7 @@ async function probeOnce(
  * ## 第二趟只取档位,❌ 不取模型清单
  *
  * 占位凭据钉的是一个不存在的模型 id,由它得出的「模型清单」是**仪器造出来的**,不是读数。
- * 档位不同:`thought_level` 是引擎的固有属性,与哪个模型、有没有登录都无关。
+ * 针对具体模型的目录单独探测;匿名读数不能代替该模型的档位。
  * ⇒ 只把 efforts 挂回 `auth-required`,`kind` 保持不变 —— 「没登录」这条事实必须留着,
  *   否则界面没法解释为什么没有 BYOK 模型可选。
  *
@@ -520,6 +555,10 @@ export async function probeHarnessModelCatalog(
   onPreparation?: (progress: CodexPreparation | null) => void,
   connectionId?: string
 ): Promise<HarnessCatalogState> {
+  const platformId = model && platformModelIdFromOption(model);
+  const custom = customModelRefFromOption(model);
+  const routedId = platformId || custom?.modelId;
+  if (model && routedId) return probeRoutedModelCatalog(pluginId, leg, model, routedId, custom?.connectionId, onPreparation);
   const first = await probeOnce(pluginId, leg, null, model, onPreparation, connectionId);
   // The placeholder pass exists only to read the levels. A harness that already listed them signed out (Claude's
   // bridge answers `session/new` with every level, gugu-dev#1859) has nothing left for it: ❌ a second cold start.

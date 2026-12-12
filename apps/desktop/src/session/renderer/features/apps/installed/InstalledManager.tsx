@@ -1,7 +1,11 @@
+import { devicesModel } from '@/store/devicesCache'
+import { useSessionMessages } from '@renderer/localization/use-session-messages'
+import { machineUnavailableReason } from '@renderer/features/remote-hosts/connection-status'
 import { useRef } from 'react'
 import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
-import { MachineList } from '@/components/ui/MachineList'
+import { Monitor } from '@/lib/icons'
+import { MarketRailList, MarketRailRow, MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
 import { useInstalledMachines } from './use-installed-machines'
 import { LOCAL_IMPORT_DEVICE } from '@renderer/features/session-import/import-source'
 import { LibraryHostProvider, machineLibraryHost } from '@renderer/features/library/library-host'
@@ -11,10 +15,11 @@ import { AppsSettingsCard } from '@renderer/features/settings/components/AppsSet
 import { InstalledAgents } from './InstalledAgents'
 import { InstalledConnectors } from './InstalledConnectors'
 import { FolderInstallations } from './FolderInstallations'
-import { InstalledSkills } from './InstalledSkills'
-import { InstalledItems, pageScroller, type InstalledItemsState, type InventoryView } from './InstalledItems'
+import { AddSkillButton, InstalledSkills } from './InstalledSkills'
+import { InstalledItems, type InstalledItemsState, type InventoryView } from './InstalledItems'
 import type { InstalledItem, InstalledSection } from './installed-item'
 import type { AppsLocation } from '@renderer/features/apps/apps-location'
+import { scrollingAncestor } from '@renderer/features/apps/panel/use-fit-in-scroller'
 import './installed-manager.css'
 
 type InstalledPlace = NonNullable<AppsLocation['installed']>
@@ -29,13 +34,14 @@ export const InstalledManager = observer(function InstalledManager({
   onOpenAgent: (id: string, deviceId?: string) => void
   onOpenApp: (id: string, deviceId?: string) => void
 }) {
-  const { t } = useTranslation('main')
+  const { translate } = useSessionMessages()
+  const { t, i18n } = useTranslation('main')
   const itemsRef = useRef<HTMLDivElement>(null)
   const layout = place.layout ?? (section === 'apps' || section === 'skills' ? 'list' : 'grid')
   const selected = place.deviceId ?? LOCAL_IMPORT_DEVICE
   const setLayout = (next: InventoryView) => onPlace({ ...place, layout: next })
   const setSelected = (id: string) => onPlace({ ...place, deviceId: id === LOCAL_IMPORT_DEVICE ? undefined : id, scroll: undefined, focusId: undefined, query: undefined })
-  const choices = orderMachines(useInstalledMachines())
+  const choices = orderMachines(useInstalledMachines(), i18n.language)
 
   const selectedChoice = choices.find(({ id }) => id === selected)
   const machine: MachineChoice = selectedChoice ?? (selected === LOCAL_IMPORT_DEVICE ? choices[0]! : {
@@ -52,24 +58,46 @@ export const InstalledManager = observer(function InstalledManager({
   } : null)
   const visibleChoices = selectedChoice ? choices : [...choices, machine]
   const renderItems = (items: readonly InstalledItem[], state?: InstalledItemsState) => (
-    <InstalledItems key={`${machine.id}:${section}`} items={items} {...state} offline={host.remote?.online === false}
-      section={section} layout={layout} setLayout={setLayout}
-      remoteLabel={deviceId ? machine.label : undefined} itemsRef={itemsRef} scroll={place.scroll} focusId={place.focusId}
-      query={place.query ?? ''} setQuery={(query) => onPlace({ ...place, query, focusId: undefined })}
-      searchLabel={section === 'skills' ? t('installedManager.searchSkills') : undefined} />
+    <>
+      {section === 'skills' && <MarketShellSlot slot="add"><AddSkillButton /></MarketShellSlot>}
+      <InstalledItems key={`${machine.id}:${section}`} items={items} {...state} offline={host.remote?.online === false}
+        offlineReason={deviceId ? machineUnavailableReason(remoteHostsStore.connectionState(deviceId), machine.label,
+          translate, undefined, device?.signInExpiredAt) : undefined}
+        onRetry={deviceId ? async () => {
+          await devicesModel.refresh()
+          const reading = devicesModel.peek()
+          return reading.state === 'value' && !reading.error && reading.value.some(row => row.device_id === deviceId && row.is_online)
+        } : undefined}
+        section={section} layout={layout} setLayout={setLayout}
+        remoteLabel={deviceId ? machine.label : undefined} itemsRef={itemsRef} scroll={place.scroll} focusId={place.focusId}
+        query={place.query ?? ''} setQuery={(query) => onPlace({ ...place, query, focusId: undefined })}
+        searchLabel={section === 'skills' ? t('installedManager.searchSkills') : undefined} />
+    </>
   )
   // Opening one is a step away from this page: it keeps how far down the list was, for coming back.
-  const leave = (focusId: string) => onPlace({ ...place, focusId, scroll: pageScroller(itemsRef.current)?.scrollTop ?? 0 })
+  const leave = (focusId: string) => onPlace({ ...place, focusId, scroll: scrollingAncestor(itemsRef.current)?.scrollTop ?? 0 })
   const openApp = (id: string) => { leave(id); onOpenApp(id, deviceId) }
   const openAgent = (id: string) => { leave(id); onOpenAgent(id, deviceId) }
 
   return (
     <div className="gg-installed-body" data-testid="installed-manager">
       <LibraryHostProvider value={host} key={host.key}>
-        <div className="gg-installed-side">
-          <MachineList label={t('settings.nav.devices')} machines={visibleChoices} selected={machine.id}
-            onlineLabel={t('installedManager.online')} offlineLabel={t('installedManager.offlineStatus')} onSelect={setSelected} />
-        </div>
+        {/* Which device's items: the shell's rail, where a market puts its categories. */}
+        <MarketShellSlot slot="rail">
+          <MarketRailList label={t('settings.nav.devices')} title={t('settings.nav.devices')} testId="installed-devices">
+            {visibleChoices.map((choice) => (
+              <MarketRailRow key={choice.id} selected={choice.id === machine.id} onSelect={() => setSelected(choice.id)}
+                icon={Monitor} title={choice.label} label={choice.label} testId={`installed-device-${choice.id}`}
+                trailing={choice.isLocal ? undefined : (
+                  <span className="mk-rail-dot" data-online={choice.isOnline || undefined} role="img"
+                    aria-label={choice.isOnline ? t('installedManager.online') : remoteHostsStore.connectionState(choice.id) === 'offline'
+                      ? t('installedManager.offlineStatus') : machineUnavailableReason(remoteHostsStore.connectionState(choice.id), choice.label, translate)} />
+                )}>
+                {choice.label}
+              </MarketRailRow>
+            ))}
+          </MarketRailList>
+        </MarketShellSlot>
         {host.remote?.online === false ? renderItems([]) : section === 'skills' || section === 'connectors' ? (
           <FolderInstallations key={section} section={section} render={renderItems}>
             {withFolders => section === 'skills'

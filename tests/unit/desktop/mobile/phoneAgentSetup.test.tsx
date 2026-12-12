@@ -136,7 +136,7 @@ describe('phone permission actions and real Android state', () => {
     for (const row of PHONE_PERMISSION_ROWS) expect(byId(`phone-device-group-${row.id}`)?.textContent).toContain(i18n.t(`phonePermissions.rows.${row.id}.purpose`, { ns: 'mobileWorkspace' }))
     for (const p of mocks.permissions) expect(byId(`phone-device-system-${p}`)).not.toBeNull()
     expect(byId('phone-permissions-list')?.querySelectorAll('[role="button"]')).toHaveLength(14)
-    expect(byId('phone-permissions-list')?.textContent).toContain('此手机上的 Agent 可用')
+    expect(byId('phone-permissions-list')?.textContent).toContain('此手机上的智能体可用')
     expect(readPhoneDeviceSettings(mocks.owner)).toMatchObject({ enabled: false, hostEnabled: false })
     expect(mocks.runtimeRequest).not.toHaveBeenCalled(); expect(mocks.dataRequest).not.toHaveBeenCalled(); expect(mocks.nativeSettings).not.toHaveBeenCalled()
   })

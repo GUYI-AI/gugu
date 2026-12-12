@@ -46,7 +46,7 @@ vi.mock('@/lib/attachmentsEndpoint', async original => ({ ...await original<obje
 }))
 // The group has one of my folders mounted: 'machine' /fixture, offered by the new-task folder control.
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
-  useGroupMounts: (chatId: string | null) => chatId === 'position-task'
+  useAgentCreationMounts: (chatId: string | null) => chatId === 'position-task'
     ? { state: 'value', value: [{ chatId, deviceId: 'machine', path: '/fixture', createdAt: '2026-11-07T00:00:00.000Z' }], stale: false, error: null }
     : { state: 'unknown' },
 }))
@@ -54,6 +54,8 @@ vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLife
 
 type Surface = 'single' | 'group' | 'topic' | 'agent' | 'new-task'
 const surfaces: Surface[] = ['single', 'group', 'topic', 'agent', 'new-task']
+// The signed phone input (the main group, agent sessions and the new-agent page) has the 8px photo inset; other surfaces retain their aligned dev edge.
+const textBeyondAttachment: Record<Surface, number> = { single: 0, group: 8, topic: 0, agent: 8, 'new-task': 8 }
 const labels: Record<Surface, string> = { single: '普通单聊', group: '群聊', topic: '话题', agent: 'Agent 会话', 'new-task': '新建任务' }
 const cases = surfaces.flatMap(surface => (['light', 'dark'] as const).flatMap(theme =>
   [1, 5, 10].map(count => ({ surface, theme, count, width: 390 }))))
@@ -73,7 +75,7 @@ function Composer({ surface }: { surface: Surface }) {
     respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false}
     agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />
   if (surface === 'new-task') return <GroupTaskComposer />
-  return <ChatMessageComposer chatId={`position-${surface}`} isGroupChat={surface !== 'single'} onSend={vi.fn()} />
+  return <ChatMessageComposer chatId={`position-${surface}`} isGroupChat={surface !== 'single'} signedPhoneGroup={surface === 'group'} onSend={vi.fn()} />
 }
 
 beforeEach(async () => {
@@ -85,7 +87,7 @@ beforeEach(async () => {
   harness.container.setAttribute('data-phone-shell', '')
   harness.container.setAttribute('data-ta-scope', '')
   document.body.style.margin = '0'
-  harness.container.style.cssText = 'position:relative;width:390px;height:760px;background:var(--bg);color:var(--text-primary);display:flex;flex-direction:column'
+  harness.container.style.cssText = 'position:relative;width:390px;height:760px;background:var(--bg);color:var(--fg);display:flex;flex-direction:column'
 })
 afterEach(() => {
   harness.cleanup()
@@ -120,8 +122,8 @@ it.each(cases)('$surface/$theme/$count/$width: pending files align above the edi
   let composerHost: HTMLElement = harness.container
   if (surface === 'new-task') {
     await act(async () => { requestGroupAgentCreation('position-task') })
-    await until('group creation sheet mounts', () => !!document.querySelector('[data-testid="phone-group-agent-sheet"]'))
-    composerHost = document.querySelector<HTMLElement>('[data-testid="phone-group-agent-sheet"]')!
+    await until('group creation page mounts', () => !!document.querySelector('[data-testid="agent-watch-create-page"]'))
+    composerHost = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"]')!
     await page.getByTestId('agent-watch-create-folder').click()
     await page.getByTestId('phone-task-folder').click()
   }
@@ -139,7 +141,8 @@ it.each(cases)('$surface/$theme/$count/$width: pending files align above the edi
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
   const chips = [...row.querySelectorAll<HTMLElement>('[data-slot="composer-attachment"]')]
   const contentLeft = input.getBoundingClientRect().left + parseFloat(getComputedStyle(input).paddingLeft)
-  expect(Math.abs(chips[0]!.getBoundingClientRect().left - contentLeft), 'attachments align with the editor content edge').toBeLessThanOrEqual(1)
+  expect(input.closest('[data-phone-chat-draft]') !== null).toBe(textBeyondAttachment[surface] === 8)
+  expect(chips[0]!.getBoundingClientRect().left).toBe(contentLeft - textBeyondAttachment[surface])
   expect(chips[0]!.getBoundingClientRect().top).toBeLessThan(input.getBoundingClientRect().top)
   if (count > 5) expect(chips[5]!.getBoundingClientRect().top).toBeGreaterThan(chips[0]!.getBoundingClientRect().top)
   const permission = harness.container.querySelector<HTMLElement>('[data-slot="composer-permission-mode"]')?.closest('button')

@@ -73,12 +73,10 @@ export interface SessionCapabilityBundle {
   apps: readonly AgentAppContribution[]
   /** The built-in tool groups switched off in the library: `<gugu_apps>` leaves out the lines that name their tools. */
   guguToolsOff?: readonly string[]
+  /** Who the agent is and its groups' rules, for a harness with no SessionStart hook (core `SessionCapabilityBundle.sessionContext`). */
+  sessionContext?: string
   /** #6387 Which extension each extension program in `mcpServers` came from (for the `/mcp` panel). */
   appServerOrigins: readonly { name: string; extensionId: string }[]
-  /** #7199 这台机器上 Browser Use App 装着、开着、许给 agent 工具(buildSessionBundle 读一次;交给各家物化器,见 core 那一格)。 */
-  browserUse?: true
-  /** Disable harness-owned browser routes independently of App availability. */
-  disableNativeBrowser?: true
 }
 
 // Keep the Electron-side declaration available at this boundary as well. The core and
@@ -454,46 +452,6 @@ export function setSessionIntegrationBridge(
 }
 
 /**
- * #7199 这台机器装没装 Browser Use App(装着、开着、许给 agent 工具),宿主装上探针;`server` = 这是咕咕 server。
- * 每条会话开场读一次:本机装着时 Codex 据它关掉自己的浏览器插件;server 明确提示暂不可用 ——
- * 桌面的 App 经 `<gugu_apps>` / 它自己的工具说明说话。浏览器工具只有 App 那一条路(经扩展网关 / catalog),这里 ❌ 另给工具。
- * 没装探针(测试、无 app 环境)= 两样都没有。
- */
-let browserUseApp: { installed: () => boolean; server: boolean } | null = null
-
-export function setBrowserUseApp(probe: { installed: () => boolean; server: boolean } | null): void {
-  browserUseApp = probe
-}
-
-/** The Browser Use App's id in the App market. */
-const BROWSER_USE_APP_ID = 'browser-use'
-
-/**
- * Whether this machine has the Browser Use App: installed, switched on and still allowed to give agents tools, whatever
- * kind of program it runs. An outdated version (a program gugu itself once hosted) does not count: it runs nothing.
- */
-export function browserUseAppInstalled(programs: { installed(): readonly { extensionId: string; outdated?: true }[]; agentToolsRefusal(appId: string): string | null }): boolean {
-  return programs.installed().some((program) => program.extensionId === BROWSER_USE_APP_ID && !program.outdated
-    && !programs.agentToolsRefusal(program.extensionId))
-}
-
-/**
- * #1607 / #2401 The same on a Gugu server as on a desktop: the installed Browser Use App is this machine's browser (on a
- * server it drives the server's own headless Chromium). A server never offers the agent's built-in browser plugin — it
- * has no screen for it.
- */
-function browserUseOf(): Pick<SessionCapabilityBundle, 'browserUse' | 'disableNativeBrowser'> {
-  if (!browserUseApp) return {}
-  const server = browserUseApp.server ? { disableNativeBrowser: true as const } : {}
-  try {
-    return browserUseApp.installed() ? { ...server, browserUse: true } : server
-  } catch (error) {
-    createLogger('capability-bundle').warn({ error: (error as Error).message }, 'could not read whether Browser Use is installed; the session has no browser')
-    return server
-  }
-}
-
-/**
  * #6387 What installed extensions give every session — their MCP programs (and skills).
  * Set by the host once the task side is up; absent means no extension contributes.
  */
@@ -542,11 +500,39 @@ export function setSessionLibrarySkillBridge(bridge: ((sessionId: string) => Pro
   sessionLibrarySkillBridge = bridge
 }
 
+/**
+ * The skills of the expert this agent carries (`identity.agent_expert_skills_as`), on the same path as the library's.
+ * The host registers it; a failed read leaves them out and says so, like the library's.
+ */
+let sessionExpertSkillBridge: ((agentUserId: string) => Promise<ExtensionSkill[]>) | null = null
+
+export function setSessionExpertSkillBridge(bridge: ((agentUserId: string) => Promise<ExtensionSkill[]>) | null): void {
+  sessionExpertSkillBridge = bridge
+}
+
+/**
+ * The carried expert's skills for one session. A backend without expert skills (the RPC is missing) or any failed read
+ * leaves them out and says so: the expert itself still reaches the session through its body; the session starts.
+ */
+export async function sessionExpertSkills(agentUserId: string): Promise<ExtensionSkill[]> {
+  if (!sessionExpertSkillBridge || !agentUserId) return []
+  return sessionExpertSkillBridge(agentUserId).catch((error: unknown) => {
+    createLogger('capability-bundle').warn({ error: (error as Error).message }, 'expert skills left out of the session')
+    return []
+  })
+}
+
 /** Host-owned search; availability is read after the platform injector has finished. */
-let sessionWebSearchBridge: ((sessionId: string) => import('./mcp/gugu-web-search-tool').SessionWebSearch) | null = null
+let sessionWebSearchBridge: ((sessionId: string) => import('./mcp/gugu-web-search-tool').SessionWebSearchSource) | null = null
 
 export function setSessionWebSearchBridge(bridge: typeof sessionWebSearchBridge): void {
   sessionWebSearchBridge = bridge
+}
+
+/** Skills that reach one session by name: a later source never repeats a name an earlier one already brought. */
+function withoutTakenNames(skills: readonly ExtensionSkill[], later: readonly ExtensionSkill[]): ExtensionSkill[] {
+  const taken = new Set(skills.map((skill) => skill.name))
+  return [...skills, ...later.filter((skill) => !taken.has(skill.name))]
 }
 
 export async function buildSessionBundle(
@@ -577,6 +563,7 @@ export async function buildSessionBundle(
       return []
     })
     : []
+  const expertSkills = await sessionExpertSkills(deps.agentUserId)
   const bootstrap = buildSessionBootstrapBundle(await withSessionContextThreshold(deps))
   const taken = [...bootstrap.mcpServers, ...socialBridge, ...integrations, ...apps.servers]
   // 密钥(env 值、Authorization)与用户自己的那批同一种转换:换成 GUGU_SESSION_MCP_ENV_* 引用,值随 env 走。
@@ -593,11 +580,10 @@ export async function buildSessionBundle(
   return {
     ...bootstrap,
     env: { ...bootstrap.env, ...library.env },
-    appSkills: [...apps.skills, ...integrationSkills, ...librarySkills],
+    appSkills: withoutTakenNames([...apps.skills, ...integrationSkills, ...librarySkills], expertSkills),
     apps: apps.apps,
     guguToolsOff: await guguToolsOff(),
     appServerOrigins: apps.origins,
-    ...browserUseOf(),
     mcpServers,
     // ⚠️ 这一行就是断过的那一跳。bootstrap 服务 pty 腿、恒为 `undefined`,
     //    ACP 腿的关闭集合必须在这里接回来;`[]` 原样递,❌ 不归一成 undefined。
@@ -659,6 +645,7 @@ export function buildAcpModelCapability(input: {
     displayName: string
     contextWindow?: number | null
     reasoningEfforts?: readonly string[] | null
+    inputImage?: boolean
   }[]
   /**
    * composer 为这条会话选的**起始**推理档。缺席 = 没选,那就别往下发任何档位键 ——
@@ -882,8 +869,7 @@ function toCoreSessionBundle(bundle: SessionCapabilityBundle): CoreSessionCapabi
     promptBlocks: bundle.promptBlocks,
     packages: bundle.packages,
     extensionSkills: bundle.appSkills,
-    ...(bundle.browserUse ? { browserUse: true as const } : {}),
-    ...(bundle.disableNativeBrowser ? { disableNativeBrowser: true as const } : {}),
+    ...(bundle.sessionContext ? { sessionContext: bundle.sessionContext } : {}),
   }
 }
 
@@ -1118,7 +1104,7 @@ function guguToolNamingLine(
   if (mcp.kind !== 'supported') return ''
   // 形态按**腿**读(Antigravity 两条腿是两个程序,工具进模型的方式不同);`app-server` 腿的模型面
   // 就是它背后那个协议进程的,与 acp 同读。
-  const names = mcpToolNamesOn(mcp.toolNames, surface === 'tui' ? 'tui' : 'acp')
+  const names = mcpToolNamesOn(mcp, surface === 'tui' ? 'tui' : 'acp')
   switch (names.kind) {
     case 'listed':
       return `Your harness lists each Gugu tool as \`${names.prefix}<tool>\` (e.g. \`${names.prefix}message_send\`).\n`
@@ -1219,7 +1205,7 @@ function appLines(apps: readonly AgentAppContribution[]): string[] {
 export const GUGU_APPS_SEARCH_LINE = [
   'An App not listed here may have been installed since, be switched off or be only in the market.',
   'Before you answer a message that names an App ("the budget App") or a game, look it up with catalog_call app_search { query } — even when a tool of your own could do it (a device\'s calendar, hosting the game yourself): the person asked for the App, and a game\'s App keeps the game for everyone in the chat.',
-  'To install an App or change its version, use app_install. If an App cannot do what is asked, ask "Shall I fork a version?" before inspecting source or using shell (guide_read apps-fork).',
+  'To install an App or change its version, use app_install. If an App cannot do what is asked, ask "Shall I fork a version?" before inspecting source or using shell (guide_read apps/publish/fork).',
   'For example, when someone asks to play a game, call catalog_call app_search with the game\'s name; an App row → use its tools, or do what its next says.',
 ].join('\n')
 

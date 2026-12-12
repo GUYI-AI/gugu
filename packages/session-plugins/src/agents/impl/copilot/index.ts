@@ -1,5 +1,6 @@
 import { standardEffortLabels } from '../../helpers/reasoning-effort-labels';
 import { platformModel } from './platform-model';
+import { COPILOT_PERMISSION_MODES } from './permission-modes';
 import {
   definePlugin,
   registerPluginBehavior,
@@ -87,8 +88,9 @@ const plugin = definePlugin(
     acp: {
       kind: 'supported',
       /**
-       * 只声明**量过的那一维**(三维各自声明,见 `LiveSettingsCapability`);permission / effort 没量,缺席 ——
-       * 权限维一旦声明,启动时就会走 copilot 报的 mode 阶梯(agent/plan/autopilot),那是另一个命题。
+       * 只声明**量过的那几维**(三维各自声明,见 `LiveSettingsCapability`);effort 没量,缺席。
+       *
+       * permission = `allow_all`,不是 `mode`,出处见 ./permission-modes.ts。
        *
        * model = 热的,2026-09-22 mac1 实测(#6182),@github/copilot 1.0.82,裸 ACP 客户端 + 本地记录端点,
        * 读真正送出去的 `/v1/responses` body 的 `model`:
@@ -99,20 +101,20 @@ const plugin = definePlugin(
        *   ⇒ 那个不报的 id 由 `configId` 声明出来。
        * · 重开**兑现不了**:按新模型重设 `COPILOT_PROVIDER_MODEL_ID` → `session/load` → 下一轮仍是 `glm-5.3`
        *   (copilot 恢复会话时回到会话自己记的模型)。⇒ ❌ 别声明成 `reload-session`。
+       * · 1.0.121 复测(#4846,juma3,端点报两个模型):会话的模型清单只有起会话时那一个,换别的 `set_config_option`
+       *   当场 `-32602` 拒(「not one of this session's models」);`session/load` 回读报新模型,请求仍发旧模型。
+       *   ⇒ 会话里换不了、重开也换不了:`unsupported`,模型在新建时选,菜单里其余模型置灰并说明。
        */
       liveSettings: {
-        model: {
-          channel: 'acp-config-option',
-          configId: 'model',
-          ack: 'ack',
-          busy: 'reject',
-          reloadRequired: false,
-          recovery: 'none',
-        },
+        // `configId` stays: the model a session is created with is still asserted through it at startup.
+        model: { channel: 'unsupported', configId: 'model', ack: 'none', reloadRequired: false, recovery: 'unsupported' },
+        permission: { channel: 'acp-config-option', configId: 'allow_all', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
       },
     },
     autoApprove: {
       kind: 'supported',
+      modes: COPILOT_PERMISSION_MODES,
+      modesExhaustive: true,
     },
     // 与 `hooks.ts` 真装的边一致(#5922):errorOccurred → error、postToolUse(Failure) → wait_resolved。
     hooks: {
@@ -199,15 +201,21 @@ export const provider = registerPluginBehavior(plugin, {
   // `copilot --acp` 就是执行工具的那个进程(没有独立 adapter),所以物化器为 ACP 腿产出的 argv
   // (平台会话的起始推理档 `--effort`,由宿主方言物化器产出、经平台 adapter-env 信封递进来)只能挂在这里。
   // 不挂 = 物化报告写着 loaded、进程一个字节没收到(#6218:平台模型的推理档因此到不了网关)。
-  acp: createNativeAcpBehavior((ctx) => ({
-    args: ['--acp', ...(ctx.capabilityArgs ?? [])],
-  })),
+  acp: {
+    ...createNativeAcpBehavior((ctx) => ({
+      args: ['--acp', ...(ctx.capabilityArgs ?? [])],
+    })),
+    // Measured on 1.0.124 over ACP: after any of these the agent runs shell commands without one permission request.
+    // `/yolo` is an alias of `/allow-all` that the agent does not list.
+    withheldCommands: ['allow-all', 'yolo', 'permissions', 'autopilot'],
+  },
   prompt: {
     buildCommand: (ctx) =>
       buildStandardCommand(ctx, {
         autoApproveFlag: '--allow-all-tools',
         // `--effort <level>` —— `copilot --help` 原文(@github/copilot,2026-08-26 实测)。
         // ❌ 不接这一格的话,用户在 composer 选的档位到不了进程:picker 看着能用、实际是空操作。
+        nativeModelFlags: ['--model'],
         effortFlag: COPILOT_EFFORT_FLAG,
         initialPromptFlag: '-i',
         resumeFlag: '--resume',

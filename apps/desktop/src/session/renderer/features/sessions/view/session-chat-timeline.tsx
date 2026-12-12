@@ -9,7 +9,7 @@ import { SessionTimeline, useSessionTimelinePresence } from './session-timeline'
  * 对话左缘那列时间线刻度(#4874,owner 2026-09-03:常驻)。原来画在聊天栏外框上;对话成了会话的一枚页签之后
  * (#7052),它跟着对话本身走:这一格正在看哪条通用模式的会话,就画哪条的刻度。左边那条 24px 车道只看这一块够不够宽,
  * 不看刻度到了没有:历史读回来时输入框不跳(编程模式的会话不走这里,它没有刻度)。右边留同样宽:对话列和输入框照旧在这一块里
- * 居中,和项目群、新建会话页的输入框在同一个位置(gugu-dev#181 核对 21:只留左边时整列右偏 12px)。
+ * 居中,和群、新建会话页的输入框在同一个位置(gugu-dev#181 核对 21:只留左边时整列右偏 12px)。
  */
 export const SessionChatTimeline = observer(function SessionChatTimeline({ children }: { children: ReactNode }) {
   const { pane } = usePaneContext();

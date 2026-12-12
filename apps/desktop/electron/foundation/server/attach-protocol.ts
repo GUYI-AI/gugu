@@ -1,5 +1,5 @@
 /**
- * #6264 咕咕 server 账号进程的**本机 unix 套接字**上的线协议。
+ * #6264 咕咕 server 账号进程的**本机套接字或 Windows 命名管道**上的线协议。
  *
  * 这份文件是两端共用的**线协议**,纯函数、零依赖:账号进程(attach-server.ts)与 CLI
  * (electron/server/ 下的 link / open-url / match-version)都从这里取,两边各写一份就是漂移的开始。
@@ -94,7 +94,7 @@ export class FrameDecoder {
 
 // ── 各帧的负载 ────────────────────────────────────────────────────────────────
 
-export type AttachErrorCode =
+type AttachErrorCode =
   /** 设备连接接不上(账号进程这一侧装配失败)。 */
   | 'unavailable'
   /** 客户端说的话不合协议(缺字段、不是 JSON)。 */
@@ -220,7 +220,11 @@ const SOCKET_PATH_LIMIT = 100;
  * ⚠️ 用固定的 /tmp 而不是 os.tmpdir():账号进程(系统服务起的)与 CLI(SSH 登录 shell 起的)
  * 的 TMPDIR 不一定相同,两边必须算出同一个路径。
  */
-export function ptyAttachSocketPath(dataDir: string): string {
+export function ptyAttachSocketPath(dataDir: string, platform = process.platform): string {
+  if (platform === 'win32') {
+    const hash = createHash('sha256').update(path.win32.resolve(dataDir).toLowerCase()).digest('hex');
+    return '\\\\.\\pipe\\gugu-pty-' + hash;
+  }
   const preferred = path.join(dataDir, 'run', 'pty-attach.sock');
   if (Buffer.byteLength(preferred, 'utf8') <= SOCKET_PATH_LIMIT) return preferred;
   const hash = createHash('sha256').update(dataDir).digest('hex').slice(0, 16);

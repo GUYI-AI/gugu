@@ -1,10 +1,10 @@
 import { err, ok, type Result } from '@gugu/session-shared';
 import { parseCredentials } from '../../helpers/credentials';
 import { toIntegrationError } from '../../helpers/error';
+import { fetchJson, type JsonRequest } from '../../helpers/http';
 import type { IntegrationCredentials } from '../../host';
 import type { IntegrationError } from '../../types';
 import {
-  type AsanaClient,
   type AsanaCredentials,
   asanaCredentialsSchema,
   type AsanaResponse,
@@ -20,19 +20,18 @@ export function readAsanaCredentials(
   return parseCredentials(asanaCredentialsSchema, credentials);
 }
 
-// SDK 按需加载:只有连了这个集成才需要它,❌ 静态 import(那会把整个 SDK 拉进主进程启动路径,见 plain/sdk.ts)。
-export async function createAsanaClient(credentials: AsanaCredentials): Promise<AsanaClient> {
-  const { ApiClient, TasksApi, UsersApi } = await import('asana');
-  const client = new ApiClient();
-  client.RETURN_COLLECTION = false;
-  client.authentications.token.accessToken = credentials.accessToken;
+const ASANA_API_BASE_URL = 'https://app.asana.com/api/1.0';
 
-  const users = new UsersApi(client);
-  const sessions = new TasksApi(client);
-  return {
-    users,
-    sessions,
-  };
+/** GET `path` under Asana's REST API, authenticated by the personal access token. */
+export function asanaGet<T>(
+  credentials: AsanaCredentials,
+  path: string,
+  query?: JsonRequest['query']
+): Promise<AsanaResponse<T>> {
+  return fetchJson<AsanaResponse<T>>(`${ASANA_API_BASE_URL}${path}`, {
+    headers: { Authorization: `Bearer ${credentials.accessToken}` },
+    query,
+  });
 }
 
 export async function verifyAsanaCredentials(
@@ -41,11 +40,10 @@ export async function verifyAsanaCredentials(
   const credentials = readAsanaCredentials(rawCredentials);
   if (!credentials.success) return err(credentials.error);
 
-  const client = await createAsanaClient(credentials.data);
   try {
-    const response = (await client.users.getUser('me', {
+    const response = await asanaGet<AsanaUser>(credentials.data, '/users/me', {
       opt_fields: USER_OPT_FIELDS,
-    })) as AsanaResponse<AsanaUser>;
+    });
     const user = response.data;
     if (!user)
       return err({

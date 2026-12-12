@@ -31,7 +31,7 @@ import type { AppDisclosureLevel } from '../installed-apps';
 import { AppGivenSection } from './app-given-section';
 import { AppLifecycleButton, type AppLifecycle } from './app-lifecycle-button';
 import { AppMoreMenu } from './app-more-menu';
-import { PermissionIcon, formatSize, listOf } from './app-product-page';
+import { PermissionIcon, formatSize } from './app-product-page';
 import { AppProductBack } from './app-product-header';
 import { AppVariantList, type AppVariantRow } from './app-variant-list';
 import { VersionHistorySection } from './app-version-history';
@@ -287,7 +287,7 @@ export function AppManagePage(props: AppManagePageProps) {
         ) : (
           // Not live, or it says none: what it adds when on (❌ 「开着时这里列出工具」, AP3).
           <Row title={translate('apps.addsTools')} note={tools.state === 'error' ? translate('apps.loadFailed')
-            : translate('apps.addsToolsWhenOn', { programs: listOf(programs, locale) })} testId="app-manage-tools" />
+            : translate('apps.addsToolsWhenOn')} testId="app-manage-tools" />
       )}
       {tools.state === 'value' ? <RefreshFailed reading={tools} /> : null}
     </>;
@@ -460,7 +460,7 @@ function AppManageHeader({ options, name, headingRef, justUpdated }: {
     <AppProductBack label={backLabel} onBack={onBack} testId="app-manage-back" />
     <ResourceMenu resource={resource ?? { kind: 'app', target: { kind: 'app-detail', extensionId: manifest.id } }}>
       <header className="mg-head">
-        <span className="mk-icon is-56"><AppMonogram name={name} iconDataUrl={iconDataUrl} /></span>
+        <span className="mk-icon is-56"><AppMonogram name={name} appId={manifest.id} iconDataUrl={iconDataUrl} /></span>
         <div className="mg-head-tx">
           <h2 ref={headingRef} tabIndex={-1} title={name}>{name}</h2>
           <p>{[`v${manifest.version}`, machine, origin === 'preinstalled' ? translate('apps.manageBuiltIn') : enabled ? undefined : translate('apps.switchedOff')].filter(Boolean).join(metadataSeparator())}</p>

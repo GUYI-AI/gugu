@@ -7,6 +7,7 @@ import { followRendererSession, queryClient } from '../../../../apps/desktop/src
 import { conversationLink, groupFileLink } from '@gugu/core/shared/ui/guguLink'
 import { pillCite } from '@gugu/session-shared/markdown'
 import { Markdown } from '../../../../apps/desktop/src/components/markdown/Markdown'
+import { SurfaceShown } from '../../../../apps/desktop/src/lib/retainedSurface'
 import { AuthContext } from '../../../../apps/desktop/src/store/auth'
 import { ChatStoreProvider } from '../../../../apps/desktop/src/store/chatContext'
 import { setPhoneHostLoader } from '../../../../apps/desktop/src/lib/phoneHost'
@@ -73,14 +74,14 @@ afterEach(async () => {
   vi.clearAllMocks()
 })
 
-async function render(content: string, trust: 'chat' | 'document' = 'chat', surface: 'chat' | 'bare' = 'chat', mentionMarker?: string, messageChat?: string) {
+async function render(content: string, trust: 'chat' | 'document' = 'chat', surface: 'chat' | 'bare' = 'chat', mentionMarker?: string, messageChat?: string, shown = true) {
   const store = { chatsRead: true,
     chats: [{ id: CHAT, name: 'Design review', kind: 'group' }, { id: TOPIC, name: 'Launch', kind: 'topic' }, { id: AGENT_CHAT, name: '', kind: 'dm', peer_user_id: AGENT }],
     identitiesById: { [ALICE]: { id: ALICE, display_name: 'Alice', type: 'human' }, [AGENT]: { id: AGENT, display_name: 'Helper', type: 'agent' } } }
   const markdown = createElement(Markdown, { trust, content, mentionMarker, messageChat })
   await act(async () => {
     root.render(surface === 'bare' ? markdown : createElement(AuthContext.Provider, { value: { user: { id: ME } } as never },
-      createElement(ChatStoreProvider, { value: store as never }, markdown)))
+      createElement(ChatStoreProvider, { value: store as never }, createElement(SurfaceShown, { shown, children: markdown }))))
   })
 }
 // Pills load lazily and then read: wait for both.
@@ -128,7 +129,7 @@ describe('chat link pills, drawn in place', () => {
     // This computer's list is in the directory too (the signed-in shell keeps it live there).
     machines([{ id: HERE, sessions: [{ conversationId: SESSION, title: 'Fix the login' }] }])
     await render(`ask [it](${conversationLink(AGENT_CHAT)}) about [the task](gugu://session/${SESSION}) or [that one](gugu://session/cccccccc-cccc-4ccc-8ccc-cccccccccccc)`)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Helper', 'Fix the login', 'Agent 不可用']))
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Helper', 'Fix the login', '智能体不可用']))
     expect(pills().map(pill => !!pill.querySelector('.gg-md-mention-icon svg'))).toEqual([true, true, false])
   })
 
@@ -137,20 +138,20 @@ describe('chat link pills, drawn in place', () => {
     const TWIN = 'bbbbbbbb-0000-4bbb-8bbb-bbbbbbbbbbbb'
     machines([{ id: HERE, sessions: [{ conversationId: SESSION, title: 'Fix the login' }] }, { id: SERVER, sessions: [{ conversationId: REMOTE_SESSION, title: 'Deploy docs' }] }])
     await render('lane session:dddddddd, and gugu://session/dddddddd', 'chat', 'chat', undefined, CHAT)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', 'Agent 不可用']))
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', '智能体不可用']))
     await act(async () => { pills()[0]!.click() })
     await vi.waitFor(() => expect(openPhoneLink).toHaveBeenCalledTimes(1))
     expect(openPhoneLink.mock.calls[0]![0]).toMatchObject({ kind: 'session', sessionId: REMOTE_SESSION })
     machines([{ id: HERE, sessions: [{ conversationId: SESSION, title: 'Fix the login' }, { conversationId: TWIN, title: 'Fix the logout' }] }])
     await render('lane session:bbbbbbbb', 'chat', 'chat', undefined, CHAT)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['2 个 Agent']))
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['2 个智能体']))
   })
 
   // A task on another machine of the account is named the way a click finds it: by the session directory.
   it('names a task link on another machine by its title, and keeps the words while a machine is still being read', async () => {
     machines([{ id: HERE }, { id: SERVER, sessions: [{ conversationId: REMOTE_SESSION, title: 'Deploy docs' }] }])
     await render(`see [the lane](gugu://session/${REMOTE_SESSION}) and [that one](gugu://session/cccccccc-cccc-4ccc-8ccc-cccccccccccc)`)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', 'Agent 不可用']))
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', '智能体不可用']))
     machines([{ id: HERE }, { id: SERVER, reading: true }])
     await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['the lane', 'that one']))
     expect(pills().map(pill => pill.dataset.unavailable)).toEqual([undefined, undefined])
@@ -204,8 +205,16 @@ describe('chat link pills, drawn in place', () => {
     await render(`[old notes](${groupFileLink(GONE)}) [elsewhere](${conversationLink(CHAT, MESSAGE)})`)
     await settle(() => expect(pills().map(pill => pill.dataset.unavailable)).toEqual(['true', 'true']))
     expect(pills().map(pill => pill.textContent)).toEqual(['old notes', '消息不可用'])
-    expect(pills()[0]?.title).toBe('文件已删除')
+    // Gone reads the same for a deleted file and one in a chat this account is not in: one line says both.
+    expect(pills()[0]?.title).toBe('不可用：已删除，或你无权查看')
     expect(pills()[1]?.title).toBe('不可用：已删除，或你无权查看')
+  })
+
+  it('says what an unreadable bare link is, never its id', async () => {
+    mocks.fileMetadata.mockResolvedValue({ status: 'gone', sha256: null })
+    await render(`see ${groupFileLink(GONE)}`)
+    await settle(() => expect(pills().map(pill => pill.dataset.unavailable)).toEqual(['true']))
+    expect(pills().map(pill => pill.textContent)).toEqual(['文件不可用'])
   })
 
   it('a file and a message read before whose reads again fail keep their names, greyed with the reason (❌ drawn as current)', async () => {
@@ -219,6 +228,20 @@ describe('chat link pills, drawn in place', () => {
     await act(async () => { await queryClient.refetchQueries({ type: 'active' }).catch(() => undefined) })
     await settle(() => expect(pills().map(pill => pill.dataset.unavailable)).toEqual(['true', 'true']))
     expect(pills().map(pill => pill.textContent)).toEqual(['plan.pdf', 'Alice：Ship it'])
+  })
+
+  it('keeps its pills when the chat is left and opened again, and lets go of them when the message changes', async () => {
+    mocks.fileMetadata.mockResolvedValue({ status: 'ready', revision: { source: 'managed-object', file_name: 'plan.pdf', content_type: 'application/pdf', size_bytes: 2048 } })
+    const links = `[the spec](${groupFileLink(DOC)}) [the decision](${conversationLink(CHAT)})`
+    const draw = (content: string, shown: boolean) => render(content, 'chat', 'chat', undefined, undefined, shown)
+    await draw(links, true)
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['plan.pdf', 'Design review']))
+    const drawn = pills()
+    await draw(links, false)
+    await draw(links, true)
+    expect(pills()).toEqual(drawn)
+    await draw('edited', true)
+    expect(container.textContent).toBe('edited')
   })
 
   it('keeps the plain link where nobody is signed in and no chat list is read', async () => {

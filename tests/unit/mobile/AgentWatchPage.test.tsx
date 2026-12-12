@@ -32,7 +32,6 @@ vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({
   useDevicesStore: vi.fn(() => ({ devices: deviceStore.devices })),
 }))
 vi.mock('../../../apps/desktop/src/mobile/agent-watch/useAgentWatchAlerts', () => ({
-  requestAlertPermissionOnce: vi.fn(),
   useAgentWatchAlerts: vi.fn(),
   useAgentWatchFocus: vi.fn(),
 }))
@@ -110,7 +109,10 @@ beforeEach(() => {
   }]
   mockedUseDevicesStore.mockImplementation(() => ({ devices: deviceStore.devices } as ReturnType<typeof useDevicesStore>))
 })
-afterEach(() => harness.cleanup())
+afterEach(() => {
+  harness.cleanup()
+  delete (window as Window & { __guguNativeBackHandled?: boolean }).__guguNativeBackHandled
+})
 
 // 安卓壳的返回键:派发原生壳用的同一个事件,读它有没有被接住。
 function nativeBack(): boolean {
@@ -367,7 +369,7 @@ describe('AgentWatchPage native back routing', () => {
     expect(harness.container.querySelector('[data-testid="projects"]')).toBeTruthy()
   })
 
-  it('#6784 an outside create request (contacts「新建 Agent」) opens the create page, each time', async () => {
+  it('#6784 an outside create request (contacts「新建智能体」) opens the create page, each time', async () => {
     const props = { active: true, onExit: vi.fn() }
     await harness.render(createNode(AgentWatchPage, { ...props, createRequest: 3 }))
     expect(harness.container.querySelector('[data-testid="projects"]'), 'mounting with a count is not a request').toBeTruthy()

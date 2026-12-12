@@ -25,7 +25,7 @@ it.each(['light', 'dark'].flatMap(theme => ['conversation'].map(surface => ({ th
   document.documentElement.dataset.theme = theme;
   document.documentElement.classList.remove('emlight', 'emdark');
   const host = document.body.appendChild(document.createElement('div'));
-  host.style.cssText = 'position:fixed;inset:0;width:390px;height:780px;background:var(--bg);color:var(--text-primary);font:14px sans-serif';
+  host.style.cssText = 'position:fixed;inset:0;width:390px;height:780px;background:var(--bg);color:var(--fg);font:14px sans-serif';
   const label = host.appendChild(document.createElement('div'));
   label.textContent = `测试环境渲染，未经真机验证，原因：无真机\n${import.meta.env.VITE_OWNER_CAPTURE_SHA ?? 'regression test'}`;
   label.style.cssText = 'height:64px;overflow-wrap:anywhere;padding:8px;box-sizing:border-box;font-size:var(--font-caption)';
@@ -34,7 +34,7 @@ it.each(['light', 'dark'].flatMap(theme => ['conversation'].map(surface => ({ th
   shell.setAttribute('data-ta-scope', '');
   shell.style.cssText = 'display:flex;height:680px';
   const reference = host.appendChild(document.createElement('span'));
-  reference.style.color = 'var(--text-primary)';
+  reference.style.color = 'var(--fg)';
   reference.textContent = '正常本人正文颜色';
   const context = createChatContext({ locale: () => 'zh-CN', mentionProvider: workspaceFileMentionProvider,
     layout: { preset: 'double', agentConversation: true, userGutter: 0 } });

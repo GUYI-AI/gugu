@@ -4,7 +4,7 @@ import { useLocalConversationHiding } from './useLocalConversationHiding'
 import { useChatCatchupPriority, useChatCatchupResume } from './chatCatchupPriority'
 import { useChatListRefresh } from './chatListRefresh'
 import type { UnreadLocatorCommit } from '../lib/chatUnreadLocatorWindow'
-import { topicService } from '../lib/topics'
+import { archiveConversation } from './archiveConversation'
 import type { ConversationViewport } from './chatWindowCache'
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, type SetStateAction } from 'react'
 import { announceMessageGone } from '../lib/messageGone'
@@ -17,6 +17,7 @@ import { writeRead } from '../lib/readWriter'
 import { useGroupCreation } from './useGroupCreation'
 import { optimisticReplyFields, upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
 import { useDevicePreferences } from '../lib/devicePreferences'
+import { requestAlertPermissionOnce } from '../lib/systemPermissions'
 import {
   openImRepository,
   imSelectors,
@@ -387,6 +388,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   useAccountStartBeat(userId, {
     getImRepository, getRevisionCoordinator, coordinatorRef: revisionCoordinatorRef, registrationsRef: revisionRegistrationsRef,
     paintLocal, loadChats, setChats, setChatsLoad,
+    repositoryRef: imRepositoryRef,
   })
 
   useEffect(() => {
@@ -458,7 +460,10 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     if (activeChatIdRef.current === id) return
     activeChatIdRef.current = id
     setActiveChatIdState(id)
-    if (id) readChatWindow(id)
+    if (!id) return
+    readChatWindow(id)
+    // 每个私聊、群都从这里打开;智能体会话从看管页的时间线打开(AgentWatchPage)。
+    requestAlertPermissionOnce()
   }, [readChatWindow, setActiveChatIdState])
 
   const unreadNavigation = useChatUnreadStreamNavigation({ user, chatsRef, activeChatIdRef, getMessageSnapshotEpoch, setActiveChatId,
@@ -660,12 +665,9 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     if (activeChatIdRef.current === chatId) setActiveChatId(null)
   }, [setChats, dropTextDraft, dropDraftAttachments, cache, setActiveChatId, userId])
   const deleteChat = useCallback(async (chatId: string, persist = false) => {
-    if (persist) {
-      await (chatsRef.current.find((chat) => chat.id === chatId)?.kind === 'topic' ? topicService.archiveTopic(chatId) : chatService.archiveChat(chatId))
-      if (imRepositoryScope.disposed) return
-    }
+    if (persist && !await archiveConversation(chatId, chatsRef.current.find((chat) => chat.id === chatId)?.kind, imRepositoryScope)) return
     removeLocalChat(chatId)
-  }, [chatsRef, imRepositoryScope.disposed, removeLocalChat])
+  }, [chatsRef, imRepositoryScope, removeLocalChat])
   // #901 退出群聊：共同 RPC 确认移除本人席位后，再本地清理。
   const leaveGroup = useCallback(async (chatId: string) => {
     if (!userId) throw new Error('Not authenticated')

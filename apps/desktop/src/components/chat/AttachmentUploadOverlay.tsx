@@ -22,8 +22,8 @@ export function AttachmentUploadOverlay({ messageId }: { messageId: string }) {
       onKeyDown={retry && (event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); retry() } })}>
       <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
         <circle cx="18" cy="18" r="17" fill="var(--danger)" />
-        <path d="M18 10v10" stroke="var(--surface-white)" strokeWidth="3" strokeLinecap="round" />
-        <circle cx="18" cy="25.5" r="1.8" fill="var(--surface-white)" />
+        <path d="M18 10v10" stroke="var(--card)" strokeWidth="3" strokeLinecap="round" />
+        <circle cx="18" cy="25.5" r="1.8" fill="var(--card)" />
       </svg>
     </span>
   }
@@ -31,8 +31,8 @@ export function AttachmentUploadOverlay({ messageId }: { messageId: string }) {
   return <span role="progressbar" aria-label={t('attachmentView.uploading')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(share * 100)}
     data-attachment-upload="uploading" className="attachment-upload-overlay" onClick={event => event.stopPropagation()}>
     <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true" className="attachment-upload-overlay__ring">
-      <circle cx="18" cy="18" r={R} fill="none" stroke="var(--surface-white)" strokeOpacity="0.35" strokeWidth="3" />
-      <circle cx="18" cy="18" r={R} fill="none" stroke="var(--surface-white)" strokeWidth="3" strokeLinecap="round"
+      <circle cx="18" cy="18" r={R} fill="none" stroke="var(--card)" strokeOpacity="0.35" strokeWidth="3" />
+      <circle cx="18" cy="18" r={R} fill="none" stroke="var(--card)" strokeWidth="3" strokeLinecap="round"
         strokeDasharray={CIRCUMFERENCE} strokeDashoffset={CIRCUMFERENCE * (1 - Math.max(share, 0.04))} transform="rotate(-90 18 18)" />
     </svg>
   </span>

@@ -8,7 +8,6 @@ import {
   isCloudComputerNotOpen,
   wakeCloudComputerUntilOnline,
   type CloudComputerFailureKind,
-  type CloudComputerProvisionInput,
   type CloudComputerWakeInput,
   type CloudComputerSnapshot,
 } from '@gugu/core/cloud/cloudComputer'
@@ -172,12 +171,6 @@ export function knownCloudDeviceId(): string | null {
   return cloudSnapshotOf(cloudComputer.peek())?.deviceId ?? null
 }
 
-/** 开一台。202 之后进度靠 /state;这里先问一次,让界面立刻进「正在开通」。 */
-export async function provisionCloudComputer(input?: CloudComputerProvisionInput): Promise<void> {
-  await requireClient().provision(input)
-  await cloudComputer.refresh()
-}
-
 /** 正在叫的那几次(❌ 每个字一个 POST /wake);按用途分开:`move_out` 会员到期也放行,❌ 被普通叫醒顶掉。 */
 const wakeInFlight = new Map<string, Promise<void>>()
 
@@ -196,15 +189,6 @@ export function wakeCloudComputer(input?: CloudComputerWakeInput): Promise<void>
   })
   wakeInFlight.set(key, tracked)
   return tracked
-}
-
-/** 关掉:管家删干净设备行、上面的智能体、沙盒与存的数据(DELETE 成功即已删)。 */
-export async function destroyCloudComputer(): Promise<void> {
-  const entry = cloudComputer.at()
-  await requireClient().destroy()
-  // 管家删干净才回成功:当场就是「没有」,「开一台云电脑」立刻回来(❌ 等下一次问到;那一次问不到时页面上什么都没有)。
-  entry.set({ available: true, snapshot: { state: 'none', deviceId: null, error: null, since: new Date(serverNow()).toISOString() } })
-  await cloudComputer.refresh()
 }
 
 /** 设备列表补上云电脑那一行此刻的样子;叫醒被拒的那一台不补(照库里的离线说)。 */
@@ -276,21 +260,4 @@ export function wakeAndWaitOnline(deviceId: string, deps: { isOnline: (deviceId:
     shared.promise.then(() => finish(resolve), (error: unknown) => finish(() => reject(error)))
     if (deps.signal!.aborted) onAbort()
   })
-}
-
-export type CloudComputerStepStatus = 'pending' | 'running' | 'done'
-
-/** 开通三步(管家 10-15 的顺序):deviceId 出现 → 设备行在线 → state 变 awake。 */
-export function cloudComputerProvisionSteps(
-  snapshot: CloudComputerSnapshot,
-  device: Pick<Device, 'is_online'> | null,
-): Array<{ id: 'machine' | 'online' | 'assistant'; status: CloudComputerStepStatus }> {
-  const signedIn = snapshot.deviceId !== null
-  const online = signedIn && device?.is_online === true
-  const ready = snapshot.state === 'awake' && online
-  return [
-    { id: 'machine', status: signedIn ? 'done' : 'running' },
-    { id: 'online', status: online ? 'done' : signedIn ? 'running' : 'pending' },
-    { id: 'assistant', status: ready ? 'done' : online ? 'running' : 'pending' },
-  ]
 }

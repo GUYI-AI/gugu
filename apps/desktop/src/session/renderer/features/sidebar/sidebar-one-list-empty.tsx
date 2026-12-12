@@ -1,3 +1,4 @@
+import { useSidebarFilters } from '@/lib/sidebarChatsBridge';
 import { useEffect, useMemo } from 'react';
 import { deviceSessionsOf, useDirectoryDevices, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory';
 import { useShellIdentity } from '@/lib/shellIdentity';
@@ -30,6 +31,7 @@ const IMPORTABLE_TOOLS = Object.values(LOCAL_SESSION_ENGINE_LABEL).join(' / ');
  */
 export function SidebarOneListEmpty() {
   const { translate } = useSessionMessages();
+  const filters = useSidebarFilters();
   const { navigate } = useNavigate();
   const { isLeftOpen } = useWorkspaceLayoutContext();
   const shell = useShellIdentity();
@@ -45,7 +47,7 @@ export function SidebarOneListEmpty() {
   useEffect(() => {
     if (readError) log.error('[sidebar] reading importable sessions failed', { error: readError });
   }, [readError]);
-  if (!isLeftOpen || noSessions !== true) return null;
+  if (!isLeftOpen || noSessions !== true || filters.length > 0) return null;
   return (
     <div className="flex flex-col gap-4 px-5 pt-2 pb-4 text-xs leading-relaxed text-foreground-muted" data-sidebar-empty-hint="">
       <div>

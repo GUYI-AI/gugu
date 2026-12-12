@@ -11,6 +11,7 @@ type HarnessCatalogMessageKey =
   | 'harnessCatalog.authRequiredWith'
   | 'harnessCatalog.authExpired'
   | 'harnessCatalog.unavailable'
+  | 'harnessCatalog.runtimeOutdated'
   | 'harnessCatalog.probeFailedDetail'
   | `harnessCatalog.cause.${Exclude<HarnessCatalogFailure, 'probe-failed'>}`;
 
@@ -22,6 +23,7 @@ const FAILURE_CAUSE: Record<HarnessCatalogFailure, HarnessCatalogMessageKey> = {
   spawn: 'harnessCatalog.cause.spawn',
   protocol: 'harnessCatalog.cause.protocol',
   'runtime-version': 'harnessCatalog.cause.runtime-version',
+  'runtime-outdated': 'harnessCatalog.cause.runtime-outdated',
 };
 
 /**
@@ -128,6 +130,16 @@ export function harnessCatalogNotice(
           action: 'login',
         };
     case 'unavailable':
+      // The version was read and is below the floor: say both and point at the update, ❌ 「版本检查没通过」(owner 12-06, Kilo 7.5.6).
+      if (state.upgrade) {
+        return {
+          tone: 'warn',
+          key: 'harnessCatalog.runtimeOutdated',
+          values: { name: agentName, installed: state.upgrade.installedVersion, floor: state.upgrade.supportedFloor },
+          detail: state.reason,
+          action: 'install',
+        };
+      }
       return {
         tone: 'warn',
         key: 'harnessCatalog.unavailable',

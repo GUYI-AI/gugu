@@ -25,7 +25,7 @@ const call = (extra: Record<string, unknown> = {}) => ({ m: APP_FRAME_MARKER, t:
 beforeEach(() => {
   toPage = vi.fn()
   vi.spyOn(window, 'postMessage').mockImplementation(toPage as never)
-  window.name = 'gugu-session'
+  vi.stubGlobal('name', 'gugu-session')
   frame = startGate(window, GATE)
   toApp = vi.fn()
   Object.defineProperty(frame.contentWindow!, 'postMessage', { value: toApp, configurable: true })

@@ -41,7 +41,7 @@ describe('ShellErrorBoundary', () => {
 
   it('retry remounts the shell instead of reloading the window', async () => {
     const reload = vi.fn()
-    Object.defineProperty(window, 'location', { configurable: true, value: { ...window.location, reload } })
+    vi.stubGlobal('location', { ...window.location, reload })
     await harness.render(createNode(ShellErrorBoundary, null, createNode(Bomb)))
     const buttons = [...document.body.querySelectorAll('[data-testid="shell-error-fallback"] button')]
     expect(buttons.map((button) => button.textContent)).toEqual(['重试', '重新加载'])

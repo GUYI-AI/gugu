@@ -6,6 +6,7 @@
 // 两边都只 import 这一个文件,❌ 各写一份键名。
 import { useSyncExternalStore } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
+import { chatActivityAt } from '@gugu/core/shared/ui/chatModels'
 import type { JoinedGroup } from '../sidebarJoinedGroups'
 
 /** 会话页侧栏「对话」那一格在 lib/shellSlots 里的键:会话页登记,壳的 components/ChatListSlotHost.tsx 往里画。 */
@@ -14,6 +15,8 @@ export const CHAT_LIST_SLOT_KEY = 'chat-list'
 type SidebarChatSignals = {
   /** #2569 the group chats the chat list has; null = the list has not loaded yet. */
   readonly listedGroups: ReadonlySet<string> | null
+  /** 群引导「群导览」重走:最近有动静的那个群(会话列表的排序键 chatActivityAt);null = 没有群或列表还没读完。 */
+  readonly latestGroup: string | null
 }
 
 type SidebarChatView = {
@@ -22,6 +25,8 @@ type SidebarChatView = {
   readonly groups: readonly JoinedGroup[]
   /** 并排着的几块各装的什么(blockKey;一块时为空,screen-layout `splitKeys`):壳画的行据此给「取消并排」。 */
   readonly split?: readonly string[]
+  /** Agent ids whose workspace failure is already shown on an open page. */
+  readonly explainedErrors?: readonly string[]
   /**
    * #2548 the task page's desktop sidebar (one list) is mounted and published this view. The phone never mounts it, so
    * absent = the phone: shared components (chat list, composer verbs, the rail's 消息) read this to tell, never settings.
@@ -42,6 +47,23 @@ export type SidebarPinnedAgent = {
   readonly home: { readonly kind: 'group'; readonly name: string; readonly chatId: string } | null
 }
 
+/**
+ * gugu-dev#2304 a task the task page just created whose agent has no conversation in the chat list yet.
+ * 会话页 → 壳: the task page knows the task; the chat list draws its row where the agent's conversation will land, by
+ * the order it keeps for every row (sidebarFreshLines), so the row never moves when that conversation takes its place.
+ */
+export type SidebarFreshAgent = {
+  readonly sessionId: string
+  /** null until the host has minted the agent's identity (provisioning). */
+  readonly agentUserId: string | null
+  /** When it was created (ms): placed by it as a conversation is by its activity. */
+  readonly time: number
+  /** Its page is the one on screen. Data, ❌ a predicate: the chat list draws it, and its tree observes nothing here. */
+  readonly lit: boolean
+  /** `beside`: a Ctrl/Cmd-click, as a conversation row's (ChatRow). */
+  readonly open: (beside?: boolean) => void
+}
+
 const SIGNALS_KEY = '__GUGU_SIDEBAR_CHAT_SIGNALS__'
 const SIGNALS_EVENT = 'gugu:sidebar-chat-signals'
 const VIEW_KEY = '__GUGU_SIDEBAR_CHAT_VIEW__'
@@ -50,12 +72,23 @@ const NOTIFICATIONS_KEY = '__GUGU_SIDEBAR_NOTIFICATIONS_OPEN__'
 const NOTIFICATIONS_EVENT = 'gugu:sidebar-notifications-open'
 const PINNED_AGENTS_KEY = '__GUGU_SIDEBAR_PINNED_AGENTS__'
 const PINNED_AGENTS_EVENT = 'gugu:sidebar-pinned-agents'
-const TOUR_KEY = '__GUGU_PRODUCT_TOUR_ON_SCREEN__'
-const TOUR_EVENT = 'gugu:product-tour-on-screen'
+const FRESH_AGENTS_KEY = '__GUGU_SIDEBAR_FRESH_AGENTS__'
+const FRESH_AGENTS_EVENT = 'gugu:sidebar-fresh-agents'
+const TOUR_KEY = '__GUGU_TOUR_ON_SCREEN__'
+const TOUR_EVENT = 'gugu:tour-on-screen'
 
 /** 壳:从聊天列表那一份算出列表里有哪些群。 */
 export function sidebarChatSignals(chats: readonly ChatItem[], loaded = true): SidebarChatSignals {
-  return { listedGroups: loaded ? new Set(chats.flatMap((chat) => (chat.kind === 'group' ? [chat.id] : []))) : null }
+  return {
+    listedGroups: loaded ? new Set(chats.flatMap((chat) => (chat.kind === 'group' ? [chat.id] : []))) : null,
+    latestGroup: loaded ? latestGroupOf(chats) : null,
+  }
+}
+
+function latestGroupOf(chats: readonly ChatItem[]): string | null {
+  let latest: ChatItem | null = null
+  for (const chat of chats) if (chat.kind === 'group' && (!latest || chatActivityAt(chat) > chatActivityAt(latest))) latest = chat
+  return latest?.id ?? null
 }
 
 const NO_VIEW: SidebarChatView = { focusedChatId: null, groups: [] }
@@ -74,6 +107,22 @@ const subscribeTo = (event: string) => (listener: () => void) => {
   window.addEventListener(event, listener)
   return () => window.removeEventListener(event, listener)
 }
+export const SIDEBAR_CONVERSATION_TYPES = ['group', 'agent', 'human'] as const
+export const SIDEBAR_MESSAGE_FILTERS = ['mentions', 'unread'] as const
+export type SidebarFilter = (typeof SIDEBAR_CONVERSATION_TYPES)[number] | (typeof SIDEBAR_MESSAGE_FILTERS)[number]
+const NO_FILTERS: readonly SidebarFilter[] = []
+const FILTERS_KEY = '__GUGU_SIDEBAR_SELECTED_FILTERS__'
+const FILTERS_EVENT = 'gugu:sidebar-filters'
+const readFilters = () => read<readonly SidebarFilter[]>(FILTERS_KEY) ?? NO_FILTERS
+const subscribeFilters = subscribeTo(FILTERS_EVENT)
+export const useSidebarFilters = () => useSyncExternalStore(subscribeFilters, readFilters, () => NO_FILTERS)
+
+export function toggleSidebarFilter(filter: SidebarFilter) {
+  const current = readFilters()
+  const selected = current.includes(filter) ? current.filter(value => value !== filter) : [...current, filter]
+  write(FILTERS_KEY, FILTERS_EVENT, selected)
+}
+
 const subscribeSignals = subscribeTo(SIGNALS_EVENT)
 const subscribeView = subscribeTo(VIEW_EVENT)
 const subscribeNotifications = subscribeTo(NOTIFICATIONS_EVENT)
@@ -98,13 +147,13 @@ export function useSidebarNotificationsOpen(): boolean {
 
 const subscribeTour = subscribeTo(TOUR_EVENT)
 
-/** 壳:功能导览正在屏幕上(#2548:侧栏的两步介绍这时让开,❌ 两个气泡同时出来)。 */
-export function setProductTourOnScreen(onScreen: boolean): void {
+/** 壳:功能导览或群引导正在屏幕上(#2548:侧栏的提示这时让开,❌ 两个气泡同时出来)。两个导览不同时出,一个开关够用。 */
+export function setTourOnScreen(onScreen: boolean): void {
   if ((read<boolean>(TOUR_KEY) ?? false) === onScreen) return
   write(TOUR_KEY, TOUR_EVENT, onScreen)
 }
 
-export function useProductTourOnScreen(): boolean {
+export function useTourOnScreen(): boolean {
   return useSyncExternalStore(subscribeTour, () => read<boolean>(TOUR_KEY) ?? false, () => false)
 }
 
@@ -118,7 +167,8 @@ export function publishSidebarChatSignals(next: SidebarChatSignals): void {
   const current = read<SidebarChatSignals>(SIGNALS_KEY)
   if (
     current &&
-    sameIds(current.listedGroups, next.listedGroups)
+    sameIds(current.listedGroups, next.listedGroups) &&
+    current.latestGroup === next.latestGroup
   ) return
   write(SIGNALS_KEY, SIGNALS_EVENT, next)
 }
@@ -144,6 +194,7 @@ export function publishSidebarChatView(next: SidebarChatView): void {
   if (
     current &&
     current.focusedChatId === next.focusedChatId &&
+    JSON.stringify(current.explainedErrors ?? []) === JSON.stringify(next.explainedErrors ?? []) &&
     JSON.stringify(current.groups) === JSON.stringify(next.groups) &&
     JSON.stringify(current.split ?? []) === JSON.stringify(next.split ?? []) &&
     (current.oneList ?? false) === (next.oneList ?? false)
@@ -166,6 +217,26 @@ export function publishSidebarPinnedAgents(next: readonly SidebarPinnedAgent[]):
 /** 壳:the agents pinned to the one list, in display order; the task page has not said yet = none. */
 export function useSidebarPinnedAgents(): readonly SidebarPinnedAgent[] {
   return useSyncExternalStore(subscribePinnedAgents, () => read<readonly SidebarPinnedAgent[]>(PINNED_AGENTS_KEY) ?? NO_PINNED_AGENTS, () => NO_PINNED_AGENTS)
+}
+
+const subscribeFreshAgents = subscribeTo(FRESH_AGENTS_EVENT)
+const NO_FRESH_AGENTS: readonly SidebarFreshAgent[] = []
+const freshKey = (agents: readonly SidebarFreshAgent[]) => agents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}`).join(',')
+
+/** 会话页:the tasks just created whose agents have no conversation yet (整份替换;没变不通知). */
+export function publishSidebarFreshAgents(next: readonly SidebarFreshAgent[]): void {
+  const current = read<readonly SidebarFreshAgent[]>(FRESH_AGENTS_KEY) ?? NO_FRESH_AGENTS
+  if (freshKey(current) === freshKey(next)) return
+  write(FRESH_AGENTS_KEY, FRESH_AGENTS_EVENT, next)
+}
+
+/** 壳:those tasks; the task page has not said yet = none. */
+export function readSidebarFreshAgents(): readonly SidebarFreshAgent[] {
+  return read<readonly SidebarFreshAgent[]>(FRESH_AGENTS_KEY) ?? NO_FRESH_AGENTS
+}
+
+export function useSidebarFreshAgents(): readonly SidebarFreshAgent[] {
+  return useSyncExternalStore(subscribeFreshAgents, readSidebarFreshAgents, () => NO_FRESH_AGENTS)
 }
 
 const ONE_LIST_NEIGHBOUR_KEY = '__GUGU_SIDEBAR_ONE_LIST_NEIGHBOUR__'
@@ -196,15 +267,19 @@ export function openOneListNeighbour(): boolean {
 export type OneListEndRow = { readonly id: string; readonly lit: () => boolean; readonly open: () => void }
 type OneListEnds = { readonly head: readonly OneListEndRow[]; readonly tail: readonly OneListEndRow[] }
 const ONE_LIST_ENDS_KEY = '__GUGU_SIDEBAR_ONE_LIST_ENDS__'
+const ONE_LIST_ENDS_EVENT = 'gugu:sidebar-one-list-ends'
 const NO_ENDS: OneListEnds = { head: [], tail: [] }
+const subscribeOneListEnds = subscribeTo(ONE_LIST_ENDS_EVENT)
 
 export function publishOneListEnds(ends: OneListEnds | null): void {
-  (window as unknown as Record<string, unknown>)[ONE_LIST_ENDS_KEY] = ends ?? undefined
+  write(ONE_LIST_ENDS_KEY, ONE_LIST_ENDS_EVENT, ends)
 }
 
 export function readOneListEnds(): OneListEnds {
   return read<OneListEnds>(ONE_LIST_ENDS_KEY) ?? NO_ENDS
 }
+
+export const useOneListEnds = () => useSyncExternalStore(subscribeOneListEnds, readOneListEnds, () => NO_ENDS)
 
 export type ShellChatDialog = 'create-group' | 'add-contact'
 export type ShellChatAction = ShellChatDialog | { kind: 'mark-read'; chatId: string }

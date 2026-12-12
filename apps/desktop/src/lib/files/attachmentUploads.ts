@@ -46,6 +46,11 @@ native?.eventOn('attachments:progress', value => {
   progress(event.messageId, event.done ? undefined : event)
 })
 const retry = (messageId: string): Promise<unknown> => native ? invoke('attachments:retry', messageId) : local!.retry(messageId)
+/** A batch starts each accepted upload before its shared commit, so finish waits for the declaration. */
+export function beginBatchUpload(task: AttachmentUploadTask, file: Blob, plan: AttachmentUploadPlan | null): Promise<void> {
+  if (!local) throw new Error('Desktop attachment uploads begin in the native host')
+  return local.begin(task, file, plan, true)
+}
 // Where the renderer hosts the queue: prepared files whose message has not committed yet (desktop main holds its own).
 const held = new Map<string, { task: Omit<AttachmentUploadTask, 'pendingKey'>; file: Blob }>()
 export function holdAttachmentUpload(task: Omit<AttachmentUploadTask, 'pendingKey'>, file: Blob): void {

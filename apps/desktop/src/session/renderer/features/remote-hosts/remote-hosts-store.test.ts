@@ -11,9 +11,11 @@ import {
   dialsAfter,
   isRemoteKey,
   linkNeedsReopen,
-  machineConnectionState,
+  machineConnectionState as machineConnectionStateAt,
   remoteSessionKey,
 } from './remote-hosts-store';
+
+const machineConnectionState = (state: Parameters<typeof machineConnectionStateAt>[0]) => machineConnectionStateAt(state, null, Date.now());
 
 const device = (overrides: Partial<RemoteHostDevice> = {}): RemoteHostDevice => ({
   id: 'dev-1',
@@ -68,20 +70,20 @@ describe('machine picker projection', () => {
       pickFolder: async () => null,
     } as never);
     try {
-      expect(store.pickableMachineIds()).toEqual(['active', 'other']);
+      expect(store.pickableMachineIds('en')).toEqual(['active', 'other']);
       expect([...store.hosts.keys()]).toEqual(listed.map(device => device.id));
       expect(store.device('old')?.label).toBe('Previous install');
 
       listed = listed.filter(device => device.id !== 'old');
       listeners.forEach(listener => listener());
-      expect(store.pickableMachineIds()).toEqual(['active', 'other']);
+      expect(store.pickableMachineIds('en')).toEqual(['active', 'other']);
       expect(store.device('old')).toBeNull();
 
       listed = listed.filter(device => device.id !== 'active');
       listeners.forEach(listener => listener());
-      expect(store.pickableMachineIds()).toEqual(['other']);
+      expect(store.pickableMachineIds('en')).toEqual(['other']);
       listeners.forEach(listener => listener());
-      expect(store.pickableMachineIds()).toEqual(['other']);
+      expect(store.pickableMachineIds('en')).toEqual(['other']);
       expect(store.device('active')).toBeNull();
     } finally {
       off();
@@ -570,6 +572,22 @@ describe('SSH observations across the device list, task and notice', () => {
       }
     }
   );
+
+  it('offers Device settings when an update failed; a blocked machine says the draft is kept only when there is one', () => {
+    const base = { deviceId: 'box', label: 'Box', dials: 0, translate: (key: string) => key };
+    const failed = machineNotice({ ...base, connection: 'update-failed' });
+    expect(failed?.title).toBe('session.remoteDeviceUpdateFailed');
+    expect(failed?.action?.label).toBe('remoteHost.ssh.settings');
+    expect(machineNotice({ ...base, connection: 'updating' })?.action).toBeUndefined();
+    for (const [connection, key] of [
+      ['update-failed', 'session.remoteDeviceUpdateFailed'], ['updating', 'session.remoteDeviceUpdating'],
+      ['offline', 'session.remoteDeviceOffline'], ['waking', 'session.remoteDeviceWaking'],
+    ] as const) {
+      expect(machineNotice({ ...base, connection })).toMatchObject({ title: key, description: undefined });
+      expect(machineNotice({ ...base, connection, hasDraft: true })).toMatchObject({ title: key, description: 'session.remoteDeviceDraftKept' });
+    }
+    expect(machineNotice({ ...base, connection: 'sign-in', hasDraft: true })?.description).toBeUndefined();
+  });
 
   it('assigns service and identity failures to the shared device notice', async () => {
     const { sshLinkNoticeReason } = await import('@/lib/sshLinkNotice');

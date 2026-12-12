@@ -16,7 +16,7 @@ import { paintedFrames } from './painted-frames';
 const me = '22222222-2222-4222-8222-222222222222';
 const ask: ChatItem = { kind: 'message', id: 'ask', seq: 0, role: 'user', text:
   `<gugu_delivery route="chat" from="Owner" from_id="user:${me}" from_type="human" chat="dm" chat_kind="dm" msg="msg:aaaaaaaa-1111-4111-8111-111111111111"><![CDATA[hi]]></gugu_delivery>` };
-const send: ChatItem = { kind: 'mcp-tool-call', id: 'send', seq: 1, toolCallId: 'send', title: 'Send', server: 'plugin_gugu-product_gugu', tool: 'message_send',
+const send: ChatItem = { kind: 'mcp-tool-call', id: 'send', seq: 1, toolCallId: 'send', title: 'Send', server: 'gugu', tool: 'message_send',
   status: 'done', rawInput: JSON.stringify({ chat_id: 'work', text: 'Hi!' }), outputText: 'sent (id=msg:6417511d-8f36-4cbc-8cbb-81ce9f97df73)' };
 const reply: ChatItem = { kind: 'message', id: 'reply', seq: 2, role: 'assistant', text: 'Sent "Hi!" to the group.' };
 const turn: TranscriptTurn = { id: 't', seq: 0, initiator: 'user', outcome: { kind: 'done' }, items: [ask, send, reply] as TranscriptTurn['items'] };

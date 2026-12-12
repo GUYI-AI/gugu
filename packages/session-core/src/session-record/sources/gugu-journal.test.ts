@@ -36,3 +36,19 @@ it('a stored journal with a retired notice reads, without that notice', async ()
   expect(turns.map((turn) => turn.items.map((item) => item.kind === 'session-notice' ? item.code : item.kind))).toEqual([['model-unavailable']]);
   for (const turn of turns) expect(transcriptTurnSchema.safeParse(turn).success).toBe(true);
 });
+
+it('a named turn keeps its own id; an unnamed one goes by its line id', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gugu-journal-'));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const named = { id: 'S:source:r1', referenceId: 'source:r1', seq: 0, initiator: 'user', startedAt: 1_000, items: [], outcome: { kind: 'done' } };
+  const counted = { id: 'S:turn:0', seq: 1, initiator: 'agent', startedAt: 2_000, items: [], outcome: { kind: 'done' } };
+  await writeFile(join(root, 'S.jsonl'),
+    JSON.stringify({ id: 'S:source:r1@1000', at: 1_000, turn: named }) + '\n'
+    + JSON.stringify({ id: 'S:turn:0@2000', at: 2_000, turn: counted }) + '\n');
+  const source = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [root] });
+  cleanups.push(() => source.stop());
+  const entries: RecordEntry[] = [];
+  await source.start({ onEntries: (batch) => entries.push(...batch), onReset: () => {} });
+  // The running turn, its settled copy and an owner notification sent from it name it alike (`sourceTurnId`).
+  expect(entries.map((entry) => entry.committed?.id)).toEqual(['S:source:r1', 'S:turn:0@2000']);
+});

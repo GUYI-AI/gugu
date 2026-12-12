@@ -1,13 +1,16 @@
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
-import { ChatComposer } from '@gugu/session-ui/react/components';
+import { page, userEvent } from 'vitest/browser';
+import { ChatComposer, MessageProvider } from '@gugu/session-ui/react/components';
 import { ThemeProvider } from '@gugu/session-ui/react/primitives';
 import { customModelOptionId, subscriptionModelOptionId, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
 import { withoutSignedOutSubscriptions } from '@renderer/lib/stores/harness-auth-expiry';
 import { harnessCatalogToOptions } from '@renderer/features/sessions/session-config/harness-model-field';
 import { assembleComposerModelOptions } from '@renderer/features/sessions/session-config/use-composer-model-options';
+import { useContextThresholds } from '@renderer/features/sessions/session-config/use-context-thresholds';
+import { enUSMessages } from '@renderer/localization/messages';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import '@gugu/session-ui/styles/global';
 import '@gugu/session-ui/theme/theme.css';
@@ -69,11 +72,13 @@ it.each(['light', 'dark'] as const)('lists Gugu, subscription and API models in 
       </SessionLocalizationProvider>,
     ));
     await page.getByTestId('composer-model-trigger').click();
+    // The panel mounts after the click's frame: wait for it, ❌ read it at once.
+    await expect.poll(() => document.querySelector(MODEL_MENU)).not.toBeNull();
     const panel = document.querySelector<HTMLElement>(MODEL_MENU)!;
     const row = (id: string) => panel.querySelector<HTMLElement>(`[data-model-option-id="${id}"]`)!;
     await expect.element(page.elementLocator(row(apiId))).toBeVisible();
     // owner 11-25 (confirmed): one flat list, no headings; Gugu models first and untagged, then the person's own.
-    expect(panel.querySelectorAll('[role="group"]')).toHaveLength(0);
+    expect(panel.querySelectorAll('[data-slot="combobox-group"]')).toHaveLength(0);
     const rows = [...panel.querySelectorAll<HTMLElement>('[data-model-option-id]')];
     const tag = (element: HTMLElement) => element.querySelector('[data-slot="composer-model-tag"]')?.textContent ?? null;
     expect(rows.map(element => [element.dataset.modelOptionId, tag(element)])).toEqual([
@@ -81,14 +86,31 @@ it.each(['light', 'dark'] as const)('lists Gugu, subscription and API models in 
       [current, 'ChatGPT Plus'], [other, 'ChatGPT Plus'],
       [apiId, 'Sub2API'],
     ]);
-    // The selected row is bold; its tag keeps the regular weight of the other rows' tags.
+    // The selected row is marked by its trailing check, as every menu's chosen row (UI-154): the same weight as the others.
     const tagWeight = (id: string) => getComputedStyle(row(id).querySelector('[data-slot="composer-model-tag"]')!).fontWeight;
-    expect(getComputedStyle(row(current)).fontWeight).toBe('600');
+    expect(getComputedStyle(row(current)).fontWeight).toBe(getComputedStyle(row(other)).fontWeight);
     expect([tagWeight(current), tagWeight(other)]).toEqual(['400', '400']);
     expect(row(current).querySelector('[data-slot="composer-model-check"] svg')).not.toBeNull();
     expect(row(other).querySelector('[data-slot="composer-model-check"] svg')).toBeNull();
+    await expect.poll(() => panel.getAnimations().every(animation => animation.playState === 'finished')).toBe(true);
+    const sourceTag = (id: string) => row(id).querySelector<HTMLElement>('[data-slot="composer-model-tag"]')!;
+    const rate = row(`platform:${MODEL}`).querySelector<HTMLElement>('[data-slot="composer-model-rate"]')!;
+    const sourceTags = [sourceTag(current), sourceTag(other), sourceTag(apiId)];
+    const right = rate.getBoundingClientRect().right;
+    const measured = sourceTags.map(el => el.getBoundingClientRect().right);
+    const fill = getComputedStyle(sourceTags[0]!).backgroundColor;
     if (import.meta.env.VITE_CAPTURE_SUBSCRIPTION_MODEL_MENU === '1') {
-      await page.screenshot({ element: panel, path: `__screenshots__/codex-subscription-model-menu-${theme}.png` });
+      await page.screenshot({ element: panel, animations: 'disabled', path: `__screenshots__/codex-subscription-model-menu-${theme}.png` });
+    }
+    expect.soft(measured.every(x => Math.abs(x - right) < 1), `Source tags right=${measured.join(', ')}; rate right=${right}`).toBe(true);
+    expect.soft(getComputedStyle(sourceTags[0]!).fontSize).toBe(getComputedStyle(rate).fontSize);
+    if (theme === 'dark') {
+      const context = document.createElement('canvas').getContext('2d')!;
+      context.fillStyle = fill;
+      context.fillRect(0, 0, 1, 1);
+      const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+      expect.soft(alpha, `Dark source tag fill: ${fill}`).toBe(255);
+      expect.soft(Math.max(red!, green!, blue!), `Dark source tag fill: ${fill}`).toBeLessThan(128);
     }
     await page.elementLocator(row(other)).click();
     expect(selectModel.mock.calls[0]?.[0]).toBe(other);
@@ -123,4 +145,56 @@ it('hides native rows before custom settings load and removes only the signed-ou
   expect(assembleComposerModelOptions(raw, [], 'Codex', undefined, undefined, undefined, {
     connections: [], agent: undefined, providerId: 'codex',
   })).toBeNull();
+});
+
+it('shows the current Codex subscription name, check and Fast for a bare session selection', async () => {
+  const id = 'gpt-6.2-sol';
+  const model = { id, name: 'GPT-6.2-Sol', description: 'Native Sol' };
+  const state = {
+    kind: 'ready' as const, models: [], selected: id, efforts: [], selectedEffort: null,
+    subscriptionGroups: [
+      { connectionId: FIRST, name: 'Personal', current: true, plan: 'ChatGPT Pro 200', models: [model] },
+      { connectionId: SECOND, name: 'Work', current: false, plan: 'ChatGPT Plus', models: [model] },
+    ],
+  };
+  const options = assembleComposerModelOptions(harnessCatalogToOptions(state), [], 'Codex', undefined, undefined, undefined, {
+    agent: undefined, providerId: 'codex', currentOptionId: id, currentSubscriptionConnectionId: FIRST,
+  });
+  const host = document.body.appendChild(document.createElement('div'));
+  host.style.cssText = 'width:700px;position:absolute;left:100px;bottom:24px';
+  const root = createRoot(host);
+  const select = vi.fn();
+  const selectWindow = vi.fn().mockResolvedValue(undefined);
+  function Fixture() {
+    const contextThresholds = useContextThresholds('codex', undefined, undefined, selectWindow);
+    return <Tooltip.Provider><MessageProvider locale="en-US" translate={key => (enUSMessages as Record<string, string>)[key] ?? key}>
+      <ChatComposer modelOptions={options} selectedModel={id} onModelChange={select}
+        effortOptions={{ high: { name: 'High' } }} selectedEffort="high" onEffortChange={() => {}}
+        fastMode={false} onFastModeChange={() => {}} contextThresholds={contextThresholds}
+        onSubmit={() => {}} onStop={() => {}} />
+    </MessageProvider></Tooltip.Provider>;
+  }
+  try {
+    await page.viewport(1100, 800);
+    flushSync(() => root.render(<ThemeProvider theme="light"><Fixture /></ThemeProvider>));
+    await expect.element(page.getByTestId('composer-model-trigger')).toHaveTextContent(model.name);
+    await page.getByTestId('composer-model-trigger').click();
+    const row = '[data-model-option-id="' + id + '"]';
+    await expect.poll(() => document.querySelector(row + ' [data-slot="composer-model-check"] svg')).not.toBeNull();
+    expect(document.querySelector('[data-model-option-id="' + subscriptionModelOptionId(SECOND, id) + '"] [data-slot="composer-model-check"] svg')).toBeNull();
+    await page.elementLocator(document.querySelector(row)!).hover();
+    await expect.poll(() => !!document.querySelector('[data-fast-mode-toggle]')).toBe(true);
+    await page.elementLocator(document.querySelector(row)!).click();
+    expect(select.mock.calls).toEqual([[id]]);
+    await page.getByTestId('composer-model-trigger').click();
+    await expect.poll(() => document.querySelector(row)).not.toBeNull();
+    await page.elementLocator(document.querySelector(row)!).hover();
+    await page.getByRole('button', { name: 'Context window', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Enter a context window' }).fill('300k');
+    await userEvent.keyboard('{Enter}');
+    expect(selectWindow).toHaveBeenCalledExactlyOnceWith({ model: id, window: 300_000 }, undefined);
+  } finally {
+    root.unmount();
+    host.remove();
+  }
 });

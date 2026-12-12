@@ -72,6 +72,21 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     expect(row).toMatchObject({ content: 'orchid revised', delivered: true, delivery_status: 'read', readers: ['agent-a'] })
   })
 
+  it('keeps an image\'s known size when a later row leaves its file unresolved, through a reopen', async () => {
+    await setup()
+    const file = { content_type: 'attachment' as const, file_item_id: 'item-a', file_blob_id: null }
+    await store.ingest(account, batch(message('picture', 'wide.png', 1, { ...file, file_metadata: { status: 'pending', sha256: null, width: 1800, height: 600 } })))
+    // A channel row a server job wrote (the bytes arrived): the file's metadata unresolved.
+    await store.ingest(account, batch(message('picture', 'wide.png', 1, { ...file, file_metadata: null })))
+    for (const reader of [store, rig.reopen()]) {
+      const [row] = await reader.windows(account, ['chat-a'], 1)
+      expect(row).toMatchObject({ file_metadata: null, image_dimensions: { width: 1800, height: 600 } })
+    }
+    await store.ingest(account, batch(message('picture', 'other.png', 1, { ...file, file_item_id: 'item-b', file_metadata: null })))
+    const [replaced] = await store.windows(account, ['chat-a'], 1)
+    expect(replaced, 'another file does not inherit the size').not.toHaveProperty('image_dimensions')
+  })
+
   it('applies an overlay patch to the stored row only, merged by the same rules', async () => {
     await setup()
     await store.ingest(account, batch(message('one', 'orchid', 1, { readers: ['agent-a'] })))
@@ -159,11 +174,11 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     }
   })
 
-  it('ignores optimistic sequences, removes local preview fields and claims a message on its first revision only', async () => {
+  it('ignores optimistic sequences, removes send state and claims a message on its first revision only', async () => {
     await setup()
     expect(await store.ingest(account, batch({ ...message('optimistic'), seq: -1 }))).toEqual([])
     const row = message('confirmed')
-    const accepted = await store.ingest(account, batch({ ...row, local_send_state: 'sending', image_dimensions: { width: 10, height: 20 } }))
+    const accepted = await store.ingest(account, batch({ ...row, local_send_state: 'sending' }))
     expect(accepted, 'a page fetch stores the body without claiming it').toEqual([{ type: 'put', message: row }])
     const page = (revision: string, message: MessageItem): ImMessageBatch => ({ writes: [], revisions: [{ revision, writes: [{ type: 'put', message }] }] })
     expect(await store.ingest(account, page('1', row)), 'its first revision claims it').toEqual([{ type: 'put', message: row, claimed: true }])

@@ -1,11 +1,12 @@
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron';
-import { userIdFromSupabaseAccessToken } from '@gugu/core';
+import { BrowserWindow, dialog, shell, type WebContents } from 'electron';
+import { resolveGuguHome, userIdFromSupabaseAccessToken } from '@gugu/core';
 import { attachmentFileRef } from '@gugu/core/shared/ui/attachmentModels';
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
-import { writeFileHandle } from '@gugu/core/local/files/fileSnapshots';
+import { recordFileOrigin, writeFileHandle } from '@gugu/core/local/files/fileSnapshots';
 import {
   AppFileError,
   contentTypeOf,
@@ -30,6 +31,7 @@ import {
   placeKey,
   placeOf,
   type AppFileEntry,
+  type AppFolderRules,
   type AppFileOpened,
   type AppFileRef,
   type AppFileText,
@@ -46,6 +48,7 @@ import {
 } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
 import { dialogWindowFor } from '@main/app/window';
+import { defaultDownloadPath } from '@main/core/download-path';
 import { fileServiceUrl, fileSync, localFileService } from '@main/core/apps/file-sync';
 import { createLocalAppFiles, workingCopyEntry, type LocalSurface } from '@main/core/apps/local-files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
@@ -295,10 +298,10 @@ async function outsideOnlyAsOpened(page: DesktopFilePage, ref: WorkspaceFileRef)
 export async function openAppFile(page: DesktopFilePage, args: { ref?: unknown; readOnly?: boolean; deferDetails?: boolean }): Promise<AppFileOpened> {
   const ref = fileRefOf(args.ref);
   const readOnly = args.readOnly === true ? { readOnly: true } : {};
-  // Outside the working copy there is no live document: it is read and written whole (`readAppFileText`).
+  // Outside the working copy there is no live document, and it is only read (`@@@outside-file`).
   if (!isChat(ref) && path.isAbsolute('id' in ref ? ref.id : ref.name)) {
     checkAbsolute(page, ref);
-    return { entry: workingCopyEntry({ workspace: ref.workspace }, 'id' in ref ? ref.id : ref.name, null), docName: '', access: 'ro', self: await files.self(), chunked: true };
+    return { entry: wholeFileEntry(ref.workspace, 'id' in ref ? ref.id : ref.name), docName: '', access: 'ro', self: await files.self(), chunked: true };
   }
   // Another machine's file is read there in pieces (`f.read`), read only, whatever it is: no live document across machines.
   if (!isChat(ref) && await elsewhereGated(page, ref)) {
@@ -339,8 +342,8 @@ export async function listAppFiles(page: DesktopFilePage, args: { place?: unknow
   const { folder } = options;
   const there = await onItsMachine(page, place, 'filesList', { place, ...(folder === undefined ? {} : { folder }) });
   if (there.there) return there.value as AppFileEntry[];
-  const { listWorkingCopy } = await import('./working-copy-files');
-  return listWorkingCopy(place, folder, page.pageId);
+  const { listAppFolder } = await import('./working-copy-files');
+  return listAppFolder(page.extensionId, place, folder, page.pageId);
 }
 
 /** `f.read(offset, length)`: a stored chat file as it was opened (its entry's `updatedAt`) or a working copy, through the same range packet. */
@@ -452,11 +455,19 @@ const versionKey = (ref: WorkspaceFileRef & { id: string }) => `${ref.workspace}
  * `files.readText(file, { maxBytes })`: a working copy's text whole, in the file panel's pieces, on the machine it is on.
  * What it holds is the one answer to "is this text" (`workspaceFileText`); over `maxBytes` it is not read, only sized.
  */
+/**
+ * A working copy's file as read whole. One named by an absolute path is outside it (the host names the copy's own files by
+ * their paths in it, `workspaceRelativeFile`): it is only read (`@@@outside-file`), and says so.
+ */
+function wholeFileEntry(workspace: string, id: string): AppFileEntry {
+  return { ...workingCopyEntry({ workspace }, id, null), ...(path.isAbsolute(id) ? { readOnly: true } : {}) };
+}
+
 export async function readAppFileText(page: DesktopFilePage, args: { ref?: unknown; maxBytes?: unknown; transferId?: unknown }, onProgress?: (transferId: string, done: number, total: number) => void): Promise<AppFileText> {
   const ref = wholeFileRef(page, args.ref, 'files:read', 'readText');
   const { readVersions } = await import('./working-copy-files');
   const maxBytes = typeof args.maxBytes === 'number' ? Math.min(args.maxBytes, REMOTE_WORKSPACE_MAX_FILE_BYTES) : DEFAULT_TEXT_MAX_BYTES;
-  const entry = workingCopyEntry({ workspace: ref.workspace }, ref.id, null);
+  const entry = wholeFileEntry(ref.workspace, ref.id);
   let pieces: Uint8Array[] = [];
   let tooLarge = 0;
   const read = await readWorkingCopyVersion(page, ref, {
@@ -683,6 +694,19 @@ export async function makeAppFolder(page: DesktopFilePage, args: { place?: unkno
   return local.mkdir(await localFolder(page, place), { path: String(args.path ?? '') });
 }
 
+/** A chat folder's rules, read and replaced as whoever the page acts for: a working copy has none. */
+function rulesChat(args: { place?: unknown }): string {
+  const place = placeOf(args.place);
+  if (!('chat' in place)) throw new AppFileError('invalid', "Folder rules are a chat's: files.rules({ chat })");
+  return place.chat;
+}
+export async function appFolderRules(page: DesktopFilePage, args: { place?: unknown }): Promise<AppFolderRules> {
+  return files.rules(rulesChat(args), { asAgent: page.asAgent ?? null });
+}
+export async function setAppFolderRules(page: DesktopFilePage, args: { place?: unknown; rules?: unknown; revision?: unknown }): Promise<AppFolderRules> {
+  return files.setRules(rulesChat(args), { rules: args.rules, revision: args.revision }, { asAgent: page.asAgent ?? null });
+}
+
 /** 子文件夹: a chat's file or folder into another folder, renamed too when `name` is given. */
 export async function moveAppFile(page: DesktopFilePage, args: { ref?: unknown; folder?: unknown; name?: unknown }): Promise<AppFileEntry> {
   const ref = fileRefOf(args.ref);
@@ -825,7 +849,7 @@ export async function forwardTargets(page: DesktopFilePage, args: { refs?: unkno
     for (const ref of refs) {
       const bytes = await wholeWorkingCopyFile(page, ref as WorkspaceFileRef, FORWARD_MAX_BYTES - held, stop.signal, (done, size) => { if (transferId) report?.(transferId, done, size); });
       held += bytes.byteLength;
-      copies.push({ name: path.posix.basename(pathOfRef(ref as WorkspaceFileRef)), bytes });
+      copies.push({ name: path.basename(pathOfRef(ref as WorkspaceFileRef)), bytes });
     }
     return { copies };
   } finally {
@@ -855,10 +879,10 @@ export const viewedAmong = files.viewedAmong;
 export const mayOpen = (page: DesktopFilePage, itemId: string): void => files.mayName(chatSurface(page), itemId, 'opening');
 
 /** An App opened in a chat other than as a page of its own: the file it names there (made the first time), or its files there. */
-export function appInChat(chatId: string, appId: string) {
+export function appInChat(chatId: string, appId: string, existingOnly = false) {
   const service = appsService();
   const manifest = service.list().extensions.find((entry) => entry.manifest.id === appId && service.isEnabled(appId))?.manifest;
-  return files.appInChat(chatId, manifest);
+  return files.appInChat(chatId, manifest, existingOnly);
 }
 
 /**
@@ -885,12 +909,29 @@ export function ownTabChoice(typedName: string, appId: string, tab: string) {
  * reaches the session's machine as its own file panel does). Beside the page (`peek`, G1), and always for a project's file
  * (no session's pane holds it): which file in which workspace, for the window to open in the page's own slot.
  */
+/**
+ * @@@above-the-copy - a file the Folder App lists above a working copy, pressed by the person: it opens as their own click on
+ * it would — a session's in its pane (`person`), a group folder's beside the page as its own files are — so the page it
+ * opens in may read it (`@@@outside-file`). Never for a page an agent works.
+ */
+async function aboveTheCopy(page: DesktopFilePage, ref: WorkspaceFileRef, name: string, ask: boolean) {
+  if (page.extensionId !== 'workspace' || page.asAgent || !path.isAbsolute(name)) return null;
+  const session = workspaceSession(ref);
+  const copy = await localFolder(page, ref);
+  const { canonicalPath, inWorkingCopy } = await import('@gugu/session-core/files');
+  if (inWorkingCopy(copy.workspaceRoot, canonicalPath(name)) !== null) return null;
+  if (!(await fs.stat(name).catch(() => null))?.isFile()) throw new AppFileError('not-found', `No file ${name} on this computer`);
+  if (session) return { kind: 'session' as const, target: { sessionId: session, projectId: copy.projectId, deviceId: null, path: name, ask, person: true as const } };
+  if (!copy.workspaceId) throw new AppFileError('not-found', `${name} is in no workspace this computer has open`);
+  return { kind: 'peek' as const, target: { kind: 'folder' as const, place: { workspace: ref.workspace }, projectId: copy.projectId, workspaceId: copy.workspaceId, path: name, absolutePath: name, name: path.basename(name), ask } };
+}
+
 export async function openWithTarget(
   page: DesktopFilePage,
   args: { ref?: unknown; ask?: boolean; peek?: boolean },
 ): Promise<
   | { kind: 'chat'; target: { chatId: string; itemId: string; name: string; typedName: string; file: ChatPeekFile; opening?: PreparedChatFile } }
-  | { kind: 'session'; target: { sessionId: string; projectId: string | null; deviceId: string | null; path: string; ask: boolean } }
+  | { kind: 'session'; target: { sessionId: string; projectId: string | null; deviceId: string | null; path: string; ask: boolean; person?: true } }
   | { kind: 'peek'; target: Extract<PeekTarget, { kind: 'folder' }> | MountedFilePeek }
 > {
   const ref = fileRefOf(args.ref);
@@ -914,6 +955,8 @@ export async function openWithTarget(
     const join = /^[A-Za-z]:\\/.test(folder) ? path.win32.join : path.posix.join;
     return { kind: 'peek', target: { kind: 'mounted', place: { workspace: ref.workspace }, deviceId: there.deviceId, folder, path: name, absolutePath: join(folder, name), name: path.posix.basename(name), ask } };
   }
+  const above = await aboveTheCopy(page, ref, name, ask);
+  if (above) return above;
   await outsideOnlyAsOpened(page, ref);
   const copy = await localFolder(page, ref);
   const found = await local.openTarget(copy, { ref: ref as WorkspaceFileRef });
@@ -929,6 +972,8 @@ export async function openWithTarget(
 /**
  * What the person picks in the host's own file picker (reached only inside their gesture, which
  * the preload checked). Cancelled is an empty list. Sizes are checked before anything is read.
+ * Each file stays where it is: this machine reads its bytes there (`file-origins`), as it reads a
+ * file the person sent from the composer, and never fetches them back.
  */
 export async function pickFilesToUpload(owner: WebContents | null): Promise<AppFileUpload[]> {
   const window = dialogWindowFor(owner ? BrowserWindow.fromWebContents(owner) : null);
@@ -941,6 +986,7 @@ export async function pickFilesToUpload(owner: WebContents | null): Promise<AppF
   return Promise.all(
     sizes.map(async ({ file }) => {
       const bytes = await fs.readFile(file);
+      await recordFileOrigin(resolveGuguHome(process.env), createHash('sha256').update(bytes).digest('hex'), file);
       return {
         name: path.basename(file),
         contentType: contentTypeOf(file),
@@ -964,7 +1010,7 @@ async function downloadSourceOf(page: DesktopFilePage, given: unknown): Promise<
   // A working copy's file, wherever it is, one piece after another. Here a file that is not there is said before the save dialog.
   await mayRead(page, ref, 'saving');
   if (!path.isAbsolute(pathOfRef(ref)) && !(await sessionElsewhere(ref)) && !(await folderElsewhere(ref))) await local.openTarget(await localFolder(page, ref), { ref });
-  return { name: path.posix.basename(pathOfRef(ref)), ref, page, kind: 'pieces' as const };
+  return { name: path.basename(pathOfRef(ref)), ref, page, kind: 'pieces' as const };
 }
 
 /** What a download under way reports, and what stops it. */
@@ -1139,7 +1185,7 @@ export async function downloadAppFile(page: DesktopFilePage, args: { ref?: unkno
     const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
     const into = picked.canceled ? null : picked.filePaths[0];
     if (!into) return false;
-    const target = await atFreeName(into, path.posix.basename(pathOfRef(ref)), (at) => fs.mkdir(at));
+    const target = await atFreeName(into, path.basename(pathOfRef(ref)), (at) => fs.mkdir(at));
     const skipped = await following(() => saveFolder(page, ref as WorkspacePlace, pathOfRef(ref), target, told, stop.signal));
     return skipped.length > 0 ? { skipped } : true;
   }
@@ -1167,8 +1213,7 @@ export async function downloadAppFile(page: DesktopFilePage, args: { ref?: unkno
 
 /**
  * One file where the person says, in the host's save dialog (inside their gesture); `null` = they cancelled. It opens in
- * Downloads, as a browser's does: a bare name opens wherever the process stands, which on a fresh Windows profile is the
- * app's own data folder, so a plain Save hid the file there.
+ * Downloads, as a browser's does.
  */
 async function saveAsked(window: BrowserWindow | null, source: SaveSource, write: (filePath: string) => Promise<void>): Promise<string | null> {
   const target = await askSaveTarget(window?.webContents ?? null, source.name);
@@ -1180,8 +1225,7 @@ async function saveAsked(window: BrowserWindow | null, source: SaveSource, write
 /** The save dialog alone, for a file whose writer is elsewhere (a chat file's Download, `desktopFileAccess`): where, or `null`. */
 export async function askSaveTarget(owner: WebContents | null, name: string): Promise<string | null> {
   const window = dialogWindowFor(owner ? BrowserWindow.fromWebContents(owner) : null);
-  // basename: a name carrying separators (`../x`) must not point the dialog outside Downloads.
-  const options = { defaultPath: path.join(app.getPath('downloads'), path.basename(name)) };
+  const options = { defaultPath: defaultDownloadPath(name) };
   const target = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
   return target.canceled || !target.filePath ? null : target.filePath;
 }

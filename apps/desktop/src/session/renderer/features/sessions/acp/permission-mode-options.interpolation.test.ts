@@ -22,4 +22,28 @@ describe('permission description interpolation', () => {
       }
     }
   });
+
+  it('marks Full Access by its tier, whatever the agent calls the mode', () => {
+    const modeMap = { edit: { id: 'default' }, 'full-access': { id: 'auto' } };
+    const shown = localizePermissionModeOptions({ default: { name: 'default' }, auto: { name: 'auto' } }, translateSessionMessage, 'Kimi', modeMap);
+    expect(shown?.auto.destructive).toBe(true);
+    expect(shown?.default.destructive).toBe(false);
+  });
+
+  // The host names a reason or a label by message key (a disabled tier, Grok's single full-access row): never shown raw.
+  it.each(['zh-CN', 'en-US'] as const)('translates every host-sent key in %s', async locale => {
+    await i18n.changeLanguage(locale);
+    const gated = buildSessionPermissionOptions({ modeMap: codexPermissionModes, native: [{ id: ':read-only', name: 'Read only' }] })!;
+    const grok = buildSessionPermissionOptions({ structuralFullAccess: true })!;
+    for (const [group, modeMap] of [[gated, codexPermissionModes], [grok, undefined]] as const) {
+      const reported = Object.fromEntries(group.available.map(({ id, ...choice }) => [id, choice]));
+      const shown = localizePermissionModeOptions(reported, translateSessionMessage, 'Agent', modeMap);
+      for (const option of Object.values(shown ?? {})) {
+        expect(option.name).not.toMatch(/^[a-zA-Z]+\.[a-zA-Z]+/);
+        expect(option.description ?? '').not.toMatch(/^[a-zA-Z]+\.[a-zA-Z]+/);
+      }
+    }
+    // A harness's own mode name is not a key and passes through untouched.
+    expect(localizePermissionModeOptions({ yolo: { name: 'Default' } }, translateSessionMessage, 'Agent')?.yolo.name).toBe('Default');
+  });
 });

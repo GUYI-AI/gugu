@@ -18,6 +18,7 @@ import { createJsonlReader, jsonlParseError } from './jsonl-reader.mjs'
 import { CODEX_PREPARATION_PREFIX, retryCodexPreparation, codexBackfillWaiting } from '../../../../packages/core/src/local/codex-initialize.mjs'
 import { fileURLToPath } from 'node:url'
 import { GUGU_MCP_CONFIG_KEY } from '../mcp/gugu-mcp-name.mjs'
+import { codexSessionContextHooks, sessionContextEnv } from '../../../../packages/session-core/src/agents/plugins/helpers/session-context-hook.ts'
 import { joinPromptText, promptInputItems } from './codex-app-server-prompt.mjs'
 import { historyUnknownError, replayHistoryWithinBudget, resumeReplayRequest } from './codex-app-server-history.mjs'
 import { codexForkHandoffItems } from './codex-fork-handoff.mjs'
@@ -26,7 +27,7 @@ import { memoizeSuccess, writeCodexModelCatalog } from './codex-model-catalog.mj
 // esbuild 把它打进 dist-electron/runtime;单测里 node 直接跑这份源码,所以写 `.ts` 全路径。
 import { spawnOwnedChild } from '../../../../packages/session-core/src/exec/owned-child.ts'
 import { planDirectSpawn } from '../../../../packages/session-core/src/exec/windows-launcher.ts'
-import { codexReasoningText } from '../../../../packages/core/src/shared/reasoningText.mjs'
+import { codexReasoningText, codexReplyText } from '../../../../packages/core/src/shared/reasoningText.mjs'
 import { isRenderableImage, mimeTypeFromName } from '../../../../packages/core/src/shared/imageMime.mjs'
 import { codexFilePatches } from '../../../../packages/session-core/src/acp/transport/codex-file-patches.ts'
 import { CODEX_IMAGE_TOOL, codexGeneratedImage } from '../../../../packages/session-core/src/acp/transport/codex-generated-image.ts'
@@ -89,6 +90,8 @@ let selectedModel = null
 let selectedEffort = null
 // Accepted preference is sampled only when a new turn starts.
 let selectedFastMode = false
+/** The tier Codex opened the thread with, from its own config. @type {string | null | undefined} */
+let openedServiceTier = null
 /** @typedef {NonNullable<ReturnType<typeof visibleCatalogModel>>} CatalogModel */
 /** @type {CatalogModel[] | null} */
 // Model choices stay fixed for one app-server process. Reuse a successful catalog for later menu reads.
@@ -153,6 +156,8 @@ const appPending = new Map()
 // #6830 Keep the most recent streamed part per item. Completion supplies the whole reasoning for models that emit no deltas.
 /** @type {Map<string, number>} */
 const streamedItems = new Map()
+/** @type {Map<string | null, Map<string, {depth: number, tail: string}>>} */
+const replyTails = new Map()
 // A null turnId marks a background task owned by the host.
 /** @type {Map<string, {turnId: string | null, processId: string, name: string}>} */
 const runningCommands = new Map()
@@ -241,8 +246,8 @@ function appWrite(message) {
  * @typedef {{id: string, status?: string, items?: HistoryItem[]}} NativeTurnRow
  * @typedef {NativeThreadRow & {historyMode?: string, ephemeral?: boolean, path?: string | null, turns?: NativeTurnRow[], activePermissionProfile?: PermissionProfile}} NativeThread
  * Thread-open replies expose model and reasoningEffort at the top level. Settings writes use effort.
- * @typedef {{thread?: NativeThread, activePermissionProfile?: PermissionProfile, model?: string, reasoningEffort?: string | null, configOptions?: ConfigOptions}} ThreadOpened
- * @typedef {{cwd?: string | null, serviceTier?: string, config?: NativeThreadConfig, developerInstructions?: string}} ThreadOptions
+ * @typedef {{thread?: NativeThread, activePermissionProfile?: PermissionProfile, model?: string, reasoningEffort?: string | null, serviceTier?: string | null, configOptions?: ConfigOptions}} ThreadOpened
+ * @typedef {{cwd?: string | null, config?: NativeThreadConfig, developerInstructions?: string}} ThreadOptions
  * @typedef {NativeThreadKey & ThreadOptions & {excludeTurns?: boolean}} ThreadResume
  * @typedef {{name?: string, enabled?: boolean, shortDescription?: string | null, description?: string}} NativeSkill
  * @typedef {{goal: CodexGoal | null}} GoalReply
@@ -351,10 +356,14 @@ function mcpServerOptions(servers) {
       }
       env[envName] = value
       config[`mcp_servers.${key}.bearer_token_env_var`] = envName
+      // Gugu's own grant also answers the SessionStart hook (`sessionContextHooks`).
+      if (key === GUGU_MCP_CONFIG_KEY) Object.assign(env, sessionContextEnv(url, value))
     }
   }
+  if (env.GUGU_SESSION_CONTEXT_URL) config.hooks = codexSessionContextHooks()
   return { config, env }
 }
+
 
 /** @param {NativeThreadConfig} config */
 function applyMcpConfigFragment(config) {
@@ -642,7 +651,18 @@ function withModelConfigOptions(existing, modelSelected, effortSelected, models)
   if (!has('thought_level')) {
     list.push(...effortConfigOptions(modelSelected, effortSelected, models))
   }
-  return list
+  const fastModelIds = new Set(models.filter(codexFastTier).map(({ id }) => id))
+  return list.map((option) => {
+    if (option?.category !== 'model' || !('options' in option) || !Array.isArray(option.options)) return option
+    const entries = option.options.map((entry) => Array.isArray(entry.options)
+      ? { ...entry, options: entry.options.map(withFastAvailability) } : withFastAvailability(entry))
+    return { ...option, options: entries }
+  })
+
+  /** @param {{value?: string, _meta?: Record<string, unknown>}} entry */
+  function withFastAvailability(entry) {
+    return { ...entry, _meta: { ...entry._meta, 'gugu:fast-supported': fastModelIds.has(entry.value ?? '') } }
+  }
 }
 
 // Serialize settings changes even when a preceding change fails.
@@ -943,7 +963,10 @@ function watchNativeAppStartup() {
     const error = tagCodexStartupFailure(new Error(`local Codex app-server exited (code=${code} signal=${signal})`), 'exited')
     rejectAppPending(error)
     appReady = false
-    if (established && !shuttingDown) process.exit(code && code !== 0 ? code : 1)
+    // A request the broken pipe already failed never sees this error; the host's exit record keeps Codex's own code.
+    if (established && !shuttingDown) {
+      process.stderr.write(`[codex-app-server-acp] ${error.message}\n`, () => process.exit(code && code !== 0 ? code : 1))
+    }
   })
   appReader = createJsonlReader({ input: app.stdout, onLine: onAppLine, onError: failProtocol })
   return () => startupStderr
@@ -1061,8 +1084,25 @@ function throwIfInsertionCancelled(entry) {
 }
 
 
-/** @param {object} update */
-function sessionUpdate(update, targetSessionId = sessionId) {
+/**
+ * All Codex assistant text crosses this bridge, including child threads and replay.
+ * Other notification types and other providers are unchanged.
+ * @param {{sessionUpdate?: string, [key: string]: unknown}} update
+ */
+function sessionUpdate(update, targetSessionId = sessionId, more = false) {
+  if (update.sessionUpdate === 'agent_message_chunk') {
+    const id = String(update.messageId ?? '')
+    const tails = replyTails.get(targetSessionId) ?? new Map()
+    const tail = tails.get(id) ?? { depth: 0, tail: '' }
+    const content = /** @type {{text: string}} */ (update.content)
+    const text = codexReplyText(content.text, tail, more)
+    if (more && (tail.depth || tail.tail)) tails.set(id, tail)
+    else tails.delete(id)
+    if (tails.size) replyTails.set(targetSessionId, tails)
+    else replyTails.delete(targetSessionId)
+    if (!text) return
+    update = { ...update, content: { type: 'text', text } }
+  }
   notify('session/update', { sessionId: targetSessionId, update })
 }
 
@@ -1301,7 +1341,8 @@ function itemTool(item, terminalId = item?.id) {
       title: item.tool || 'Agent collaboration',
       kind: 'other',
       rawInput: item.tool || undefined,
-      rawOutput: item.agentsStates ?? undefined,
+      rawOutput: item.agentsStates && Object.fromEntries(Object.entries(item.agentsStates).map(([id, state]) =>
+        [id, typeof state?.message === 'string' ? { ...state, message: codexReplyText(state.message) } : state])),
     }
   }
   return null
@@ -1403,7 +1444,6 @@ const SESSION_LOAD_SOFT_BUDGET_MS = 30_000
  * @param {NativeRpc['thread/start'][0]} base
  */
 async function startThread(base) {
-  base = { ...base, serviceTier: 'default' }
   try {
     return await appRequest('thread/start', { ...base, historyMode: THREAD_HISTORY_MODE })
   } catch (error) {
@@ -1538,6 +1578,7 @@ function warnUnusableTokenUsage(why, params) {
 function onAppNotification(message) {
   const method = String(message.method ?? '')
   const params = message.params ?? {}
+  if (method === 'turn/started') replyTails.delete(params.threadId ?? sessionId)
   if (subagents.onNotification(message)) return
   // Keep child deltas and state out of the parent's ACP session.
   // Child deltas must stay out of the root thread or they can split messages and overwrite its state.
@@ -1674,7 +1715,7 @@ function dispatchNativeStream(method, params) {
       sessionUpdate: 'agent_message_chunk',
       messageId: String(params.itemId),
       content: { type: 'text', text: String(params.delta ?? '') },
-    })
+    }, sessionId, true)
     return true
   }
   if (method === 'item/reasoning/textDelta' || method === 'item/reasoning/summaryTextDelta') {
@@ -1745,11 +1786,11 @@ function completeNativeItem(params) {
   const item = params.item ?? {}
   if (item.type === 'contextCompaction') return compactionUpdate(item, 'completed')
   const streamed = streamedItems.has(String(item.id ?? ''))
-  if (item.type === 'agentMessage' && item.text && !streamed) {
+  if (item.type === 'agentMessage') {
     sessionUpdate({
       sessionUpdate: 'agent_message_chunk',
       messageId: String(item.id),
-      content: { type: 'text', text: String(item.text) },
+      content: { type: 'text', text: streamed ? '' : String(item.text ?? '') },
     })
   }
   if (item.type === 'reasoning' && !streamed) sendWholeReasoning(item, String(item.id ?? ''))
@@ -1924,7 +1965,7 @@ function questionTitle(question) {
   const header = String(question?.header ?? '').trim()
   const body = String(question?.question ?? '').trim()
   if (header && body && header !== body) return `${header} — ${body}`
-  return body || header || 'Agent 有一个问题'
+  return body || header || '智能体有一个问题'
 }
 
 /** @param {string} itemId @param {UserInputQuestion & {options: UserInputOption[]}} question */
@@ -2497,7 +2538,6 @@ async function forkAcpSession(id, params) {
     routeSwitchNoticeFor = history.sealedSummaryDropped ? sessionId : null
   } else {
     forked = await appRequest('thread/fork', {
-      serviceTier: 'default',
       threadId: params.sessionId,
       ephemeral: ephemeralFork,
       excludeTurns: true,
@@ -2530,6 +2570,7 @@ function nativeThreadStartOptions(params, requestedPermission) {
 function recordOpenedSession(opened, operation, requested) {
   sessionId = String(opened?.thread?.id ?? requested?.sessionId ?? '')
   if (!sessionId) throw new Error(`local Codex thread/${operation} returned no thread id`)
+  openedServiceTier = opened?.serviceTier
 }
 
 /** @param {NonNullable<ReturnType<typeof codexThreadPermissionFrom>>} permission */
@@ -2647,7 +2688,6 @@ async function resumeAcpSession(id, params) {
   // The host sends a history-preserving fork for switches that cannot resume safely.
   const resumed = await appRequest('thread/resume', {
     excludeTurns: true,
-    serviceTier: 'default',
     threadId: params.sessionId,
     // 同 session/new:档位由 argv 单一决定。重开一个会话不该把它悄悄提到全权。
     ...nativeThreadStartOptions(params, null),
@@ -2769,7 +2809,7 @@ async function promptAcpSession(id, params) {
     return
   }
   throwIfInsertionCancelled(insertion)
-  const tier = codexTierForTurn((await modelCatalogOnce()).find((model) => model.id === selectedModel), selectedFastMode)
+  const tier = codexTierForTurn((await modelCatalogOnce()).find((model) => model.id === selectedModel), selectedFastMode, openedServiceTier)
   const started = await appRequest('turn/start', { threadId: sessionId, input,
     serviceTierForTurn: tier, clientUserMessageId: insertion.clientId })
   const turnId = String(started?.turn?.id ?? '')
@@ -2911,6 +2951,8 @@ function handleAcpNotification(message) {
   }
 }
 
+// Node's errno when the pipe to the local Codex breaks: the person sees what stopped, not the bare errno.
+const PIPE_LOST = new Set(['ECONNRESET', 'EPIPE'])
 const reader = createJsonlReader({ input: process.stdin, onClose: shutdown, onError: failProtocol, onLine: (line) => {
   let message
   try {
@@ -2935,7 +2977,7 @@ const reader = createJsonlReader({ input: process.stdin, onClose: shutdown, onEr
         forgetPromptInsertion(message.id)
         respond(message.id, null, {
           code: typeof error.code === 'number' ? error.code : -32603,
-          message: error.message || String(error),
+          message: PIPE_LOST.has(error.code) ? `The local Codex process stopped unexpectedly (${error.message})` : error.message || String(error),
           data: error.data,
         })
       })

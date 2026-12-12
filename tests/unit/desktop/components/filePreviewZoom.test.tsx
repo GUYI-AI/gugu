@@ -4,13 +4,11 @@ import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { createReactHarness } from '../../../support/testHarness'
 import { MessageFilePreviewPanel } from '../../../../apps/desktop/src/components/chat/MessageFilePreviewPanel'
 import { HtmlPreviewSurface } from '../../../../apps/desktop/src/components/preview/HtmlPreviewSurface'
-import { ImageRenderer } from '../../../../apps/desktop/src/session/renderer/lib/editor/image-renderer'
 import { DocumentPreviewContent } from '../../../../apps/desktop/src/components/chat/DocumentPreviewContent'
 import { runWindowMenuCommand, type WindowMenuCommandTarget } from '../../../../apps/desktop/electron/window-menu-commands'
 import { bindAppPageZoom, createFileZoomView } from '../../../../apps/desktop/src/components/preview/file-content-zoom'
 import { ZoomMenuRow } from '../../../../apps/desktop/src/components/preview/ZoomMenuRow'
-import { platform } from '../../../../apps/desktop/src/platform'
-import { readInterface, writeInterface } from '../../../../apps/desktop/src/lib/viewStateTable'
+import { readInterface } from '../../../../apps/desktop/src/lib/viewStateTable'
 import { viewStateCache } from '../../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
 import { PREVIEW_RESTORED_MESSAGE_TYPE, PREVIEW_RESTORE_MESSAGE_TYPE, PREVIEW_SCROLL_MESSAGE_TYPE } from '../../../../apps/desktop/src/session/shared/preview/preview-link-script'
 
@@ -26,51 +24,6 @@ const native = () => {
   const contents = { executeJavaScript: vi.fn(async (source: string) => Function('document', 'CustomEvent', `return ${source}`)(document, CustomEvent)), getZoomLevel: () => level, setZoomLevel: vi.fn((value: number) => { level = value }) }
   return { contents, target: { contents, window: {} } as unknown as WindowMenuCommandTarget }
 }
-
-it('zooms the actual workspace image using its fitted geometry; the next image opens whole', async () => {
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
-  const draw = async (path: string) => {
-    await harness.render(createElement(ImageRenderer, { file: { path, content: `data:image/png,${path}` } }))
-    const image = harness.container.querySelector('img')!
-    Object.defineProperties(image, { naturalWidth: { configurable: true, value: 2000 }, naturalHeight: { configurable: true, value: 1000 } })
-    await act(async () => image.dispatchEvent(new Event('load')))
-    return image
-  }
-  const image = await draw('first.png')
-  const viewport = harness.container.firstElementChild as HTMLElement
-  viewport.tabIndex = -1; viewport.focus()
-  const before = parseFloat(image.style.width)
-  const n = native()
-  await act(async () => runWindowMenuCommand('zoomIn', n.target))
-  expect(parseFloat(image.style.width)).toBeGreaterThan(before)
-  expect(n.contents.setZoomLevel).not.toHaveBeenCalled()
-  expect(parseFloat((await draw('second.png')).style.width)).toBeCloseTo(before)
-})
-
-it('a platform without reading zoom memory (the phone) zooms an image preview on double tap, opens the next one whole and stores nothing', async () => {
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
-  platform.capabilities.readingZoomMemory = false
-  onTestFinished(() => { platform.capabilities.readingZoomMemory = true })
-  writeInterface('gugu.file-content-zoom.image', 2)
-  const draw = async (path: string) => {
-    await harness.render(createElement(ImageRenderer, { file: { path, content: `data:image/png,${path}` } }))
-    const image = harness.container.querySelector('img')!
-    Object.defineProperties(image, { naturalWidth: { configurable: true, value: 2000 }, naturalHeight: { configurable: true, value: 1000 } })
-    await act(async () => image.dispatchEvent(new Event('load')))
-    return image
-  }
-  const image = await draw('first.png')
-  const whole = parseFloat(image.style.width)
-  expect(whole).toBeCloseTo(2000 * (1000 - 32) / 2000)
-  const viewport = harness.container.firstElementChild as HTMLElement
-  await act(async () => viewport.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: 100, clientY: 100 })))
-  expect(parseFloat(image.style.width)).toBeGreaterThan(whole)
-  expect(readInterface('gugu.file-content-zoom.image')).toBe(2)
-  await harness.render(createElement('div'))
-  expect(parseFloat((await draw('second.png')).style.width)).toBeCloseTo(whole)
-})
 
 // Installed only under apps/desktop: the bare name does not resolve from tests/, so a mock under it misses the product import.
 const PDFJS = '../../../../apps/desktop/node_modules/pdfjs-dist/legacy/build/pdf.mjs'

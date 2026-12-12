@@ -23,7 +23,8 @@ import { serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
 import { isIpLikeLabel } from '@gugu/core/shared/ipLikeLabel'
 import { quoteShellArg } from '../../foundation/shell-escape'
 import { parseStatusJson } from '../server-status'
-import { desktopServerChannel, remoteServerPaths } from '../server-names'
+import { remoteServerPaths } from '../server-names'
+import { desktopServerChannel } from '../../foundation/server-channel'
 import { LOGIN_ERROR_MARK, LOGIN_RESULT_MARK } from '../server-login-marks'
 
 // ── 用户填的地址 ───────────────────────────────────────────────────────────────

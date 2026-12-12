@@ -125,7 +125,7 @@ export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloa
 
   if (failed) {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[var(--bg-elevated)] px-6 text-center text-xs text-[var(--text-secondary)]">
+      <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[var(--card)] px-6 text-center text-xs text-[var(--text-secondary)]">
         <p role="alert">{failed}</p>
         <Button size="sm" variant="secondary" onClick={() => setAttempt(n => n + 1)}>{translateSessionMessage('settings.readAgain')}</Button>
       </div>
@@ -133,7 +133,7 @@ export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloa
   }
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--bg-elevated)]">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--card)]">
       {preview && url ? (
         <HtmlPreviewSurface fileName={fileName} url={url} document={preview.document} onLink={onLink} scrollPosition={scrollPosition} anchor={anchor} annotation={annotation} />
       ) : (

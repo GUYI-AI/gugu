@@ -1,56 +1,108 @@
-import { useState, type RefObject } from 'react'
-import { useTranslation } from 'react-i18next'
-import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
-import { ListRow } from '@/components/ui/ListRow'
-import { Check, Folder } from '@/lib/icons'
+import { useRef, useState } from 'react'
+import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { valueOf } from '@/lib/replica'
-import { useGroupMounts, type GroupMount } from '@/lib/groups/groupMounts'
-import { useDevicesStore } from '@/store/devicesContext'
-import { basenameFromAnyPath, shortHome } from '@shared/path-name'
+import { mountFolder, useAgentCreationMounts } from '@/lib/groups/groupMounts'
+import { basenameFromAnyPath } from '@shared/path-name'
+import { NEW_SESSION_DRAFT_KEY } from '@renderer/features/sessions/composer-drafts'
+import { agentFolderPlaces, defaultFolder, sameFolder, usableFirst } from '@renderer/features/sessions/agent-folder-default'
+import { rememberGroupFolder, useGroupFolderMemory } from '@renderer/features/sessions/group-agent-folder'
+import { rendererLogger } from '@/lib/log'
 import type { CreateMachine } from '../../components/session-watch/create-target'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
-import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
+import { PhoneTaskPlaceMenu } from './PhoneTaskPlaceMenu'
+import { isPhone, placeKey, type FolderPlace, type Place } from './phone-task-place'
 
-const mountKey = (mount: GroupMount) => `${mount.deviceId}\u0000${mount.path}`
+/** The place chosen: the one picked while it can still be used, else the default folder, else a phone that can work. */
+function chosenPlace(offered: readonly Place[], chosenKey: string | null, usable: (place: Place) => boolean, fallback: FolderPlace | null | undefined): Place | null {
+  const picked = offered.find((place) => placeKey(place) === chosenKey && usable(place))
+  if (picked) return picked
+  if (fallback) return { folder: fallback }
+  const phone = offered.find((place) => isPhone(place) && usable(place))
+  return phone ?? null
+}
+
+function startLocation(chosen: Place | null, rowOf: (deviceId: string) => CreateMachine | undefined) {
+  if (!chosen) return { machine: undefined, cwd: undefined, placeReady: false }
+  if (isPhone(chosen)) return { machine: chosen.phone, cwd: undefined, placeReady: true }
+  const { deviceId, path } = chosen.folder
+  return { machine: rowOf(deviceId), cwd: path, placeReady: !!path }
+}
 
 /**
- * The folder a task created in a group starts in: one of my folders mounted on this group (any of my devices), or none
- * (the form's own device choice, a task workspace there). A chosen folder decides the device and is sent as the
- * directory; the list is the same with any number of mounts, none included. Not in a group (`chatId` null) = null.
+ * Where a new task starts, in a group or not — the desktop's rule (agent-creation-block, owner 12-06: one component): the
+ * folder decides the computer. The folders offered are `agentFolderPlaces`'; one whose computer does not take work now
+ * reads dimmed and cannot be picked, and the default is the first that can (`defaultFolder`), ❌ an offline one. Outside a
+ * group this phone is one more row (no folder; the desktop has no such row). `missing` names the line shown when there is
+ * nothing to start in.
  */
-export function usePhoneGroupTaskFolder(chatId: string | null) {
-  const { t } = useTranslation('mobileCreateControls')
-  const { t: tf } = useTranslation('mobileTaskFlow')
-  const { devices } = useDevicesStore()
+export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMachine[]) {
   const { label: machineLabel } = useMachineLabel()
-  const mounts = valueOf(useGroupMounts(chatId)) ?? []
+  const { memory } = useGroupFolderMemory(chatId ?? NEW_SESSION_DRAFT_KEY, !!chatId)
+  const remembered = memory.state === 'value' && !memory.error ? memory.value : undefined
+  const reading = useAgentCreationMounts(chatId)
+  const mounts = valueOf(reading) ?? []
+  const rowOf = (deviceId: string) => rows.find((row) => row.device.device_id === deviceId)
+  const places = chatId ? mounts : agentFolderPlaces(mounts, {
+    remembered,
+    owned: (id) => { const row = rowOf(id); return !!row && !isPhoneDevice(row.device) }, first: null,
+  })
+  const available = (place: FolderPlace) => rowOf(place.deviceId)?.available === true
+  const phones = chatId ? [] : rows.filter((row) => isPhoneDevice(row.device))
+  const usable = (place: Place) => isPhone(place) ? place.phone.available : available(place.folder)
   const [chosenKey, setChosenKey] = useState<string | null>(null)
-  const [anchor, setAnchor] = useState<RefObject<HTMLButtonElement | null> | null>(null)
-  const chosen = mounts.find((mount) => mountKey(mount) === chosenKey) ?? null
-  const device = chosen ? devices.find((row) => row.device_id === chosen.deviceId) : undefined
-  const machine: CreateMachine | undefined = device && chosen
-    ? { device, localProjectId: null, path: chosen.path, available: deviceAcceptsWork(device) }
-    : undefined
-  const open = !!anchor
-  if (!chatId) return null
-  const overlay = open ? (
-    <PhoneComposerSheet open anchor={anchor ?? undefined} title={t('folder')} testId="phone-task-folder-card" onClose={() => setAnchor(null)}>
-      <div className="flex flex-col py-1" role="radiogroup">
-        <ListRow mobile data-testid="phone-task-folder-none" title={tf('noFolder')} selected={chosen === null}
-          onClick={() => { setChosenKey(null); setAnchor(null) }} leading={<Folder className="size-4" />}
-          trailing={chosen === null ? <Check className="size-4" /> : null} />
-        {mounts.map((mount) => {
-          const row = devices.find((one) => one.device_id === mount.deviceId)
-          return (
-            <ListRow key={mountKey(mount)} mobile data-testid="phone-task-folder" title={basenameFromAnyPath(mount.path) || mount.path}
-              selected={chosenKey === mountKey(mount)} onClick={() => { setChosenKey(mountKey(mount)); setAnchor(null) }}
-              leading={<Folder className="size-4" />}
-              subtitle={`${row ? machineLabel(row) : mount.deviceId}: ${shortHome(mount.path)}`}
-              trailing={chosenKey === mountKey(mount) ? <Check className="size-4" /> : null} />
-          )
-        })}
-      </div>
-    </PhoneComposerSheet>
-  ) : null
-  return { machine, control: { open, onFolder: setAnchor }, overlay }
+  const [picker, setPicker] = useState<{ submit: boolean } | null>(null)
+  const [browsed, setBrowsed] = useState<FolderPlace | null>(null)
+  const pending = useRef<string | null>(null)
+  const folders = browsed && !places.some(folder => sameFolder(folder, browsed)) ? [...places, browsed] : places
+
+  const offered = usableFirst<Place>(folders.map((folder) => ({ folder })), usable, phones.map((phone) => ({ phone })))
+  const chosen = chosenPlace(offered, chosenKey, usable, defaultFolder(places, remembered, available))
+  const { machine, cwd, placeReady } = startLocation(chosen, rowOf)
+  const onlineComputers = rows.filter(row => row.device.is_online && row.available && !isPhoneDevice(row.device))
+  const known = !rows.some(row => row.available) || reading.state !== 'unknown' && memory.state !== 'unknown'
+  const pick = (key: string) => {
+    pending.current = picker?.submit ? key : null
+    setChosenKey(key)
+    setPicker(null)
+  }
+  return {
+    machine,
+    onlineComputer: onlineComputers[0],
+    cwd,
+    label: chosen && placeLabel(chosen, machine, machineLabel),
+    placeReady,
+    pickerOpen: !!picker,
+    control: { open: !!picker, disabled: !offered.length && !onlineComputers.length, onFolder: () => {
+      pending.current = null
+      setPicker({ submit: false })
+    } },
+    askFolder: () => setPicker(current => current ?? { submit: true }),
+    consumePickedForSend: () => {
+      if (!chosen || pending.current !== placeKey(chosen)) return false
+      pending.current = null
+      return true
+    },
+    overlay: picker ? <PhoneTaskPlaceMenu offered={offered} chosen={chosen} usable={usable} rowOf={rowOf}
+      computers={rows.filter(row => !isPhoneDevice(row.device))} last={remembered} onPick={pick} onClose={() => setPicker(null)}
+      onBrowse={async folder => {
+        if (chatId && !places.some(place => sameFolder(place, folder))) await mountFolder({ chatId, ...folder })
+        setBrowsed(folder)
+        pick(placeKey({ folder }))
+      }} /> : null,
+    /** An unconfirmed device/mount read is not proof of an offline computer. */
+    unavailable: known && !chosen && !onlineComputers.length,
+    /** The folder this Agent started in is the next one's default, on the desktop's New Agent page too (not in a group). */
+    remember: (ownerId: string | null) => {
+      if (chatId || !cwd || !machine || !ownerId) return
+      void rememberGroupFolder(ownerId, NEW_SESSION_DRAFT_KEY, { deviceId: machine.device.device_id, path: cwd }).catch((error: unknown) => {
+        rendererLogger('phone-create').warn({ error }, 'could not remember the folder')
+      })
+    },
+  }
+}
+
+/** The folder control's words: 「Computer · folder」, or the phone's name. */
+function placeLabel(place: Place, machine: CreateMachine | undefined, machineLabel: (device: CreateMachine['device']) => string) {
+  if (isPhone(place)) return machineLabel(place.phone.device)
+  return `${machine ? machineLabel(machine.device) : place.folder.deviceId} · ${basenameFromAnyPath(place.folder.path) || place.folder.path}`
 }

@@ -97,6 +97,8 @@ export interface CloudMarketEntry {
   minAppVersion: string;
   /** 这版改了什么(发布时从源码的 store/whats-new.md 读的,markdown)。 */
   releaseNotes: string;
+  /** 各语言的那几份(`localizedReleaseNotes` 挑);早于这一键发布的版本没有。 */
+  releaseNotesLocalized?: Record<string, string>;
   publishedAt: string;
   /** The first published version, independent of subsequent updates. */
   firstPublishedAt: string;
@@ -160,6 +162,8 @@ export const marketIndexSchema = z.object({
           apiVersion: z.number().int(),
           minAppVersion: z.string(),
           releaseNotes: z.string(),
+          /** 各语言的「这版改了什么」,键同 `about`(索引仓 store/whats-new.<tag>.md)。可选:早于这一键发布的版本没有;坏了读作没有。 */
+          releaseNotesLocalized: z.record(z.string(), z.string()).optional().catch(undefined),
           publishedAt: z.string(),
           sha256: z.string().regex(/^[0-9a-f]{64}$/),
           bytes: z.number().int().positive(),
@@ -187,6 +191,7 @@ export interface MarketVersionHistoryEntry {
   version: string;
   publishedAt: string;
   releaseNotes: string;
+  releaseNotesLocalized?: Record<string, string>;
   apiVersion: number;
   minAppVersion: string;
   yanked: { reason: string } | null;
@@ -199,7 +204,7 @@ export interface MarketVersionHistoryEntry {
 export interface MarketUpdatesSummary {
   checkedAt: string;
   /** 有更新的:id → 这台机器能装的更新版本。 */
-  updates: Record<string, { version: string; releaseNotes: string }>;
+  updates: Record<string, { version: string; releaseNotes: string; releaseNotesLocalized?: Record<string, string> }>;
   /** 装着的那一版已被撤回:id → 原因 + 可换到哪一版(没有就 null)。 */
   yanked: Record<string, { reason: string; installable: string | null }>;
   /** 扩展已弃用:id → 说明 + 替代品。 */

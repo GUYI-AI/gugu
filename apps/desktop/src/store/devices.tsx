@@ -5,8 +5,8 @@ import { isLifecycleCancellation } from '../lib/authBoundedFetch'
 import { isLocalDeviceUnidentified } from '../lib/localDeviceIdentity'
 import { rendererLogger } from '../lib/log'
 import { partitionPhones, sortDevices } from '../lib/devicesSort'
+import { useLocale } from '../i18n'
 import { usePhoneHostIdentity } from '../mobile/local-agent/usePhoneHostIdentity'
-import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useAuth } from './auth'
 import { useChatStore } from './chatContext'
 import { DevicesContext } from './devicesContext'
@@ -60,10 +60,11 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   const reading = useReplica(devicesModel, [], { read: userId !== null })
   const readError = reading.state === 'error' ? reading.error : reading.state === 'value' ? reading.error : null
   const error = readError?.message ?? null
+  const { resolvedLocale } = useLocale()
   const devices = useMemo(() => {
     if (reading.state !== 'value') return []
-    return sortDevices(reading.value)
-  }, [reading])
+    return sortDevices(reading.value, resolvedLocale)
+  }, [reading, resolvedLocale])
   const loading = userId !== null && reading.state === 'unknown'
 
   const refresh = useCallback(async () => {
@@ -196,17 +197,15 @@ export function DevicesProvider({ children, active = true }: { children: React.R
       }
     }
   }, [userId, reading, linkProblems])
-  // #7199 云电脑那一行补上「休眠中 / 正在唤醒 / 运行中」,再排一次(休眠中的排在在线那一组)。
+  // #7199 云电脑那一行补上「休眠中 / 正在唤醒 / 运行中」;状态不参与排序,顺序沿用上面那一次。
   const listedHere = useMemo(
     () =>
-      sortDevices(
-        withCloudComputerPresence(
-          // SSH list not read yet (first run only: it is kept across restarts): each row shows its own cloud heartbeat (its value, not a default).
-          sshMachineIds ? withSshLinkOnline(devices, sshMachineIds, linkProblems) : devices,
-          cloudSnapshot,
-          serverNow(),
-          refused?.deviceId ?? null,
-        ),
+      withCloudComputerPresence(
+        // SSH list not read yet (first run only: it is kept across restarts): each row shows its own cloud heartbeat (its value, not a default).
+        sshMachineIds ? withSshLinkOnline(devices, sshMachineIds, linkProblems) : devices,
+        cloudSnapshot,
+        serverNow(),
+        refused?.deviceId ?? null,
       ),
     [devices, sshMachineIds, linkProblems, cloudSnapshot, refused?.deviceId],
   )
@@ -214,7 +213,7 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   // #7199 手机(只被调动作,不是运行位置)单独一份:设置 → 设备列它,「在哪跑」、侧栏、各处机器选择只读 machines。
   // 在手机上,这台手机自己那一行标成本机。
   const { ios, deviceId: thisPhoneId } = usePhoneHostIdentity(userId)
-  const { machines, phones } = useMemo(() => partitionPhones(ios ? listedHere.map(row => isPhoneDevice(row) ? { ...row, is_current_device: row.device_id === thisPhoneId } : row) : listedHere, thisPhoneId), [listedHere, thisPhoneId, ios])
+  const { machines, phones } = useMemo(() => partitionPhones(listedHere, thisPhoneId, ios), [listedHere, thisPhoneId, ios])
   const directoryDevices = useMemo(() => [...machines, ...phones], [machines, phones])
   // 布局期发布:头像角标、收回着与否从这份读,首帧就要是这份,❌ 先画一帧旧的再翻。
   useLayoutEffect(() => { publishDirectoryDevices(directoryDevices) }, [directoryDevices])

@@ -35,7 +35,7 @@ export function createPhoneModelAccess(cloud, store, warn) {
       let model
       let expiresAt
       try {
-        if (access.protocol !== protocol) throw new Error('平台模型返回了手机 Agent 不支持的协议')
+        if (access.protocol !== protocol) throw new Error('平台模型返回了手机智能体不支持的协议')
         const relayUrl = required(access.relay_url, 'relay_url').replace(/\/$/, '')
         const apiKey = required(access.token, 'token')
         // The issuer returns the relay root (which may have a /gateway prefix), while

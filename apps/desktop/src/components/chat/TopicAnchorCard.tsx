@@ -41,7 +41,7 @@ const TOPIC_ANCHOR_WRAP_STYLE: Record<'mine' | 'theirs', React.CSSProperties> = 
 }
 // 封顶 —— 横铺一整行就是「另一条消息」的形状了。
 const TOPIC_ANCHOR_MAX_WIDTH = 320
-const TOPIC_ANCHOR_ICON_STYLE: React.CSSProperties = { flexShrink: 0, color: 'var(--text-tertiary)' }
+const TOPIC_ANCHOR_ICON_STYLE: React.CSSProperties = { flexShrink: 0, color: 'var(--faint-fg)' }
 const TOPIC_ANCHOR_LEAD_STYLE: React.CSSProperties = {
   fontSize: 'var(--font-caption)',
   fontWeight: 'var(--font-weight-medium)',
@@ -52,7 +52,7 @@ const TOPIC_ANCHOR_LEAD_STYLE: React.CSSProperties = {
   minWidth: 0,
 }
 const TOPIC_ANCHOR_META_STYLE: React.CSSProperties = {
-  fontSize: 'var(--font-caption)', color: 'var(--text-tertiary)', whiteSpace: 'nowrap', flexShrink: 0,
+  fontSize: 'var(--font-caption)', color: 'var(--text-secondary)', whiteSpace: 'nowrap', flexShrink: 0,
 }
 const TOPIC_ANCHOR_DETAIL_STYLE: React.CSSProperties = {
   ...TOPIC_ANCHOR_META_STYLE, flexBasis: 0, flexGrow: 1, flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis',

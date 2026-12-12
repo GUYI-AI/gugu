@@ -1,16 +1,19 @@
 import type { ReactNode } from 'react';
 import { Check, Plus, type IconComponent } from '@/lib/icons';
 import { ResourceMenu } from '@/components/ResourceMenu';
-import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { MarketRailList, MarketRailRow, MarketShellSlot } from './market-rail';
 import type { ResourceContext } from '@shared/resource-actions';
 
 export type MarketCategoryChoice<T extends string> = {
   value: T;
   label: string;
   icon?: IconComponent;
+  /** How many the category holds, where the section counts a whole list (Apps pages its market, so it has none). */
+  count?: number;
 };
 
+/** What narrows a market: its categories, as the rail's rows (market-rail.tsx), with how many each holds. */
 export function MarketCategoryBar<T extends string>({
   choices, selected, onChange, testIdPrefix,
 }: {
@@ -21,23 +24,16 @@ export function MarketCategoryBar<T extends string>({
 }) {
   const { translate } = useSessionMessages();
   return (
-    <ToggleGroup
-      size="sm"
-      className="mk-market-categories"
-      aria-label={translate('apps.infoCategory')}
-      value={[selected]}
-      onValueChange={([value]) => {
-        const choice = choices.find((entry) => entry.value === value);
-        if (choice) onChange(choice.value);
-      }}
-    >
-      {choices.map(({ value, label, icon: Icon }) => (
-        <ToggleGroupItem key={value} value={value} data-testid={`${testIdPrefix}-${value}`}>
-          {Icon && <Icon className="size-4" aria-hidden />}
-          {label}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
+    <MarketShellSlot slot="rail">
+      <MarketRailList label={translate('apps.categories')} title={translate('apps.categories')} testId={`${testIdPrefix}s`}>
+        {choices.map(({ value, label, icon: Icon, count }) => (
+          <MarketRailRow key={value} selected={value === selected} onSelect={() => onChange(value)} icon={Icon} title={label} label={label}
+            testId={`${testIdPrefix}-${value}`} trailing={count === undefined ? undefined : <span className="mk-rail-count">{count}</span>}>
+            {label}
+          </MarketRailRow>
+        ))}
+      </MarketRailList>
+    </MarketShellSlot>
   );
 }
 

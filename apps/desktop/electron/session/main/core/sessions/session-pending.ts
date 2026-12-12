@@ -4,7 +4,7 @@ import type { Receipt, Seq, SerializedError } from '@gugu/core/local/session-lif
 import { db, type DrizzleTx } from '@main/db/client';
 import { messages, sessionPending, sessionPendingSource, sessions } from '@main/db/schema';
 import type { LifeStore } from './session-life';
-import type { PendingRow, PendingSource, PendingTurn } from './session-life-adapter';
+import { pendingView, revisedDelivery, stoppedDelivery, type PendingRow, type PendingSource, type PendingTurn } from './session-life-adapter';
 import { queueNativeInput, type NativePublicationContext } from './native-publication-journal';
 import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
 
@@ -106,7 +106,8 @@ export function enqueuePending(input: EnqueuePending): EnqueueReceipt {
     const pending = tx.insert(sessionPending).values({ sessionId: input.sessionId, messageId, kind: input.kind,
       ...outcome, enqueuedAt: new Date().toISOString() }).returning().get();
     for (const source of input.sources ?? []) tx.insert(sessionPendingSource).values({ seq: pending.seq, sessionId: input.sessionId, sourceMessageId: source.row.id }).run();
-    if (input.personalPublication && (input.kind === 'ordinary' || input.kind === 'session-direct' && input.delivery?.origin === 'manual') && !input.failure) queueNativeInput(input.personalPublication, input.sessionId, messageId, pending.enqueuedAt, tx);
+    // The caller already judged the input personal (nativePersonalInputContext, creation turns): its context is the one judgement.
+    if (input.personalPublication && !input.failure) queueNativeInput(input.personalPublication, input.sessionId, messageId, pending.enqueuedAt, tx);
     return { inserted: true, seq: pending.seq as Seq, state: pending.state };
   }, { behavior: 'immediate' });
 }
@@ -122,9 +123,8 @@ export function claimedSessionSources(sessionId: string, sourceMessageIds: reado
     .map(row => [row.id, row.state === 'queued' || row.state === 'dispatching']));
 }
 
-/** Legs move into Life one by one (②: ACP). Other runtimes keep their own queue until their PR. */
 export function lifeSessions(): readonly string[] {
-  return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.runtime, 'acp')).all().map(row => row.id);
+  return db.select({ id: sessions.id }).from(sessions).all().map(row => row.id);
 }
 
 /** Queued and dispatching seqs of Life sessions that hold any (of one session when given), in one read: idle sessions cost nothing (#3340). */
@@ -132,7 +132,7 @@ export function lifePending(sessionId?: string): Map<string, { queued: Seq[]; di
   const pending = new Map<string, { queued: Seq[]; dispatching: Seq[] }>();
   for (const row of db.select({ sessionId: sessionPending.sessionId, seq: sessionPending.seq, state: sessionPending.state }).from(sessionPending)
     .innerJoin(sessions, eq(sessions.id, sessionPending.sessionId))
-    .where(and(sessionId === undefined ? eq(sessions.runtime, 'acp') : eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching'])))
+    .where(and(sessionId === undefined ? undefined : eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching'])))
     .orderBy(asc(sessionPending.seq)).all()) {
     const entry = pending.get(row.sessionId) ?? pending.set(row.sessionId, { queued: [], dispatching: [] }).get(row.sessionId)!;
     (row.state === 'queued' ? entry.queued : entry.dispatching).push(row.seq as Seq);
@@ -140,8 +140,25 @@ export function lifePending(sessionId?: string): Map<string, { queued: Seq[]; di
   return pending;
 }
 
+export function sessionRuntimeOf(sessionId: string): string | null {
+  const row = db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).get();
+  if (!row) throw new Error(`Session ${sessionId} not found`);
+  return row.runtime;
+}
+
+/** Whether this id is a persisted session (Life runs every one), not a side chat or a plain terminal. */
 export function isLifeSession(sessionId: string): boolean {
-  return db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).get()?.runtime === 'acp';
+  return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).get() !== undefined;
+}
+
+function disarmStoppedInsert(tx: DrizzleTx, sessionId: string, seq: Seq, receipt: Receipt): void {
+  if (receipt.state !== 'queued' || !receipt.disarmInsert) return;
+  const row = tx.select({ id: messages.id, metadata: messages.metadata }).from(sessionPending)
+    .innerJoin(messages, eq(messages.id, sessionPending.messageId))
+    .where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.seq, seq))).get()!;
+  const meta = metadata(row.metadata);
+  tx.update(messages).set({ metadata: JSON.stringify({ ...meta, delivery: stoppedDelivery(meta.delivery) }) })
+    .where(eq(messages.id, row.id)).run();
 }
 
 export const lifeStore: LifeStore = {
@@ -152,7 +169,9 @@ export const lifeStore: LifeStore = {
     return { archived: row.archivedAt !== null, hold: row.hold, resumes: !!(row.providerSessionId || (row.config?.type === 'acp' && row.config.forkFromProviderSessionId)) };
   },
   pending(sessionId) {
-    return lifePending(sessionId).get(sessionId) ?? { queued: [], dispatching: [] };
+    return pendingView(db.select({ pending: sessionPending, message: messages }).from(sessionPending).innerJoin(messages, eq(messages.id, sessionPending.messageId))
+      .where(and(eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching'])))
+      .orderBy(asc(sessionPending.seq)).all().map(pendingRow));
   },
   row: readPending,
   enqueue: enqueuePending,
@@ -160,6 +179,27 @@ export const lifeStore: LifeStore = {
     return db.select({ pending: sessionPending, message: messages }).from(sessionPending).innerJoin(messages, eq(messages.id, sessionPending.messageId))
       .where(and(eq(sessionPending.sessionId, sessionId), inArray(sessionPending.state, ['queued', 'dispatching', 'failed', 'unknown'])))
       .orderBy(asc(sessionPending.seq)).all().map(pendingRow);
+  },
+  reviseQueued(sessionId, revision) {
+    return db.transaction(tx => {
+      const ids = revision.kind === 'order' ? revision.messageIds : [revision.messageId];
+      const rows = tx.select({ pending: sessionPending, message: messages }).from(sessionPending).innerJoin(messages, eq(messages.id, sessionPending.messageId))
+        .where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.state, 'queued'), inArray(sessionPending.messageId, [...ids])))
+        .orderBy(asc(sessionPending.seq)).all();
+      if (rows.length !== ids.length) return false;
+      if (revision.kind === 'order') {
+        // Only the slots trade owners; a user stop follows the message ID.
+        const slots = rows.map(row => row.pending.seq);
+        tx.delete(sessionPending).where(inArray(sessionPending.seq, slots)).run();
+        revision.messageIds.forEach((id, index) => tx.insert(sessionPending).values({ ...rows.find(row => row.message.id === id)!.pending, seq: slots[index]! }).run());
+        return true;
+      }
+      const meta = metadata(rows[0]!.message.metadata);
+      tx.update(messages).set({ ...(revision.kind === 'text' ? { content: revision.text } : {}),
+        metadata: JSON.stringify({ ...meta, delivery: revisedDelivery(meta.delivery, revision) }) })
+        .where(eq(messages.id, rows[0]!.message.id)).run();
+      return true;
+    });
   },
   commit(sessionId, effects) {
     db.transaction(tx => {
@@ -180,6 +220,7 @@ export const lifeStore: LifeStore = {
         }
         if (effect.e === 'write-receipt') {
           const receipt = effect.receipt;
+          disarmStoppedInsert(tx, sessionId, effect.seq, receipt);
           const changed = tx.update(sessionPending).set({ state: receipt.state,
             attempt: receipt.state === 'dispatching' ? receipt.attempt : null,
             nativeReceiptId: receipt.state === 'accepted' ? receipt.nativeReceiptId : null,
@@ -187,6 +228,7 @@ export const lifeStore: LifeStore = {
             ...(receipt.state === 'dispatching' ? {} : { failure: receipt.state === 'failed' ? JSON.stringify(receipt.cause)
               : receipt.state === 'unknown' && receipt.cause ? JSON.stringify(receipt.cause)
               : receipt.state === 'queued' && receipt.channelLost ? JSON.stringify(receipt.channelLost) : null }),
+            enqueuedAt: effect.resentAt,
             settledAt: receipt.state === 'failed' || receipt.state === 'unknown' ? new Date().toISOString() : null,
           }).where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.seq, effect.seq))).run();
           if (changed.changes !== 1) throw new Error(`Receipt ${effect.seq} has no pending row`);

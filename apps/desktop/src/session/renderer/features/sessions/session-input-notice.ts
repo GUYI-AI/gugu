@@ -24,14 +24,14 @@ function describe(spec: SessionInputNotice): Notice['description'] {
       createElement('pre', null, spec.detail.text)));
 }
 
-type Entry = { owners: Map<symbol, SessionInputNotice | null>; diagnostics: Map<symbol, string>; closed: boolean; shown?: string };
+type Entry = { owners: Map<symbol, SessionInputNotice | null>; diagnostics: Map<symbol, string>; shown?: string };
 /** Composers reading the same resource share its notice and dismissal. */
 const entries = new Map<string, Entry>();
 
 function entry(key: string): Entry {
   const existing = entries.get(key);
   if (existing) return existing;
-  const value: Entry = { owners: new Map(), diagnostics: new Map(), closed: false };
+  const value: Entry = { owners: new Map(), diagnostics: new Map() };
   entries.set(key, value);
   return value;
 }
@@ -46,7 +46,7 @@ function presentation(value: Entry) {
 
 function show(key: string, value: Entry): void {
   const { spec, action } = presentation(value);
-  if (!spec || value.closed) return;
+  if (!spec) return;
   const signature = JSON.stringify([spec.title, spec.description, spec.detail?.text, spec.tier, action?.label]);
   if (value.shown === signature) return;
   value.shown = signature;
@@ -54,7 +54,6 @@ function show(key: string, value: Entry): void {
     key, title: spec.title, description: describe(spec), tier: spec.tier ?? 'error',
     action: action && { label: action.label, onClick: () => presentation(value).action?.onClick() },
     ongoing: true,
-    onDismiss: () => { value.closed = true; value.shown = undefined; },
   });
 }
 
@@ -77,7 +76,11 @@ function attachNotice(key: string, owner: symbol) {
 function updateNotice(key: string, owner: symbol, spec: SessionInputNotice | null | undefined) {
   if (spec === undefined) return;
   const value = entry(key);
-  if (spec?.attempt !== undefined && spec.attempt !== value.owners.get(owner)?.attempt) value.closed = false;
+  // A new attempt is a new failure: the old card is over (kept as history), the new one shows even if the old was closed.
+  if (spec?.attempt !== undefined && spec.attempt !== value.owners.get(owner)?.attempt && value.owners.get(owner)?.attempt !== undefined) {
+    value.shown = undefined;
+    dismissNotice(key);
+  }
   value.owners.set(owner, spec);
   if (!spec && ![...value.owners.values()].some(Boolean)) {
     dismissNotice(key);

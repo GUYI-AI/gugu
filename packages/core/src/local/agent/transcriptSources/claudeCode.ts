@@ -65,7 +65,8 @@ interface ClaudeRecord {
   uuid: string | null
   /**
    * 这一行属于哪条消息。assistant 行是 API 的消息 id（一条消息跨好几行）；用户位上一行就是一条消息，
-   * 用这一行的 uuid —— 连着的两条输入没有各自的 id，就会被接成一条。
+   * 用这一行的 uuid —— 连着的两条输入没有各自的 id，就会被接成一条（会话页按来源再分开：session-core
+   * claude-jsonl 的 `inputRuns`）。
    */
   messageId: string | null
   /** An input inserted into the current native cycle, rather than a new turn. */

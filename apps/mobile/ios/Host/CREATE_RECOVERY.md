@@ -41,7 +41,6 @@ do not recreate identity or bypass claim.
 SSOT references, read-only local source:
 `apps/mobile/runtime/phone-agent-host.mjs` startAgentSession,
 `packages/core/src/local/agent/deviceCommandRuntime.ts` handleAgentCreateDeviceCommand,
-`apps/desktop/src/lib/agentProvision.ts` runClaimedMember/runSingleProvision,
 and the cloud foundation's prepare_agent_provision retry-reuse branch.
 The SQL explicitly preserves Agent/DM while replacing create_command_id after
 the old command is error. Keeping the old command ID as the active retried

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 通讯录群组页:群行说里面有谁(人 / Agent)、最近一次动静与未读,按动静排;
+// 通讯录群聊页:群行说里面有谁(人 / Agent)、最近一次动静与未读,按动静排;
 // 点开的抽屉就是群资料(群号、成员数、成员按人 / Agent 分开),❌ 大头像、❌「群类型」。群的文件夹只在群详情的「文件夹」一节。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
@@ -39,7 +39,7 @@ async function render({ mobile = false, groupChats = chats, onOpenGroupChat = vi
   })
   if (mobile) {
     await clickElement([...harness.container.querySelectorAll('button')]
-      .find((button) => [...button.children].some((child) => child.textContent === '群组'))!)
+      .find((button) => [...button.children].some((child) => child.textContent === '群聊'))!)
   } else {
     await clickElement(harness.container.querySelector('[data-testid="contacts-section-nav"][data-section-key="groups"]') as HTMLElement)
   }
@@ -51,11 +51,11 @@ describe('contacts Groups page', () => {
     await render()
     const ids = [...harness.container.querySelectorAll<HTMLElement>('[data-testid="contacts-section-pane"] [data-group-id]')].map((r) => r.dataset.groupId)
     expect(ids).toEqual(['desk', 'old', 'quiet'])
-    expect(row('desk').textContent).toContain('1 人 · 2 Agent')
+    expect(row('desk').textContent).toContain('1 人 · 2 个智能体')
     expect(row('desk').querySelector('[data-slot="chip"][data-shape="count"]')?.textContent).toBe('3')
     expect(row('desk').hasAttribute('data-emphasis')).toBe(true)
     expect(row('old').textContent).toContain('2 人')
-    expect(row('old').textContent).not.toContain('Agent')
+    expect(row('old').textContent).not.toContain('智能体')
     expect(row('old').textContent).not.toContain('名成员')
   })
 

@@ -1,3 +1,4 @@
+import { stat } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import type { AcpClient } from '@gugu/session-core/agents/plugins';
 import type { InitializeResponse } from '@agentclientprotocol/sdk';
@@ -8,7 +9,7 @@ import type {
 } from '@gugu/session-core/acp';
 import { acpErr } from '@gugu/session-core/acp';
 import type { AcpProcessHandle, AcpProcessHost } from '@gugu/session-core/acp/node';
-import type { AcpAgentApi, AgentHostAcpSpawn, IAcpBehavior } from '@gugu/session-core/agents/plugins';
+import type { AcpAgentApi, AcpErrorExplanation, AgentHostAcpSpawn, IAcpBehavior } from '@gugu/session-core/agents/plugins';
 import type { Result } from '@gugu/session-shared';
 import { ok, toSerializedError, type Serializable, type SerializedError } from '@gugu/session-shared';
 import { noopLogger, type Logger } from '@gugu/session-shared/logger';
@@ -122,6 +123,7 @@ export async function createAcpAgentConnection(
       cwd: spawn.cwd,
     });
   } catch (e) {
+    spawn.release?.();
     await connectionScope.dispose();
     return acpErr.spawnFailed(toSerializedError(e));
   }
@@ -153,7 +155,18 @@ export async function createAcpAgentConnection(
   // ❌ 不等 stderr 读到 EOF:harness 拉起的孙进程继承了 stderr 还活着时(Bun / node 包装脚本常见),
   // 管道在父进程退出后也不会关,那就是永远等下去。卡住的孙进程归收树(#6353),不归失败原因。
   const processExit = new Promise<{ code: number | null; signal: string | null }>((resolve) => {
-    handle.onExit(exit => { actualExitObserved = true; resolve(exit); });
+    const ended = (exit: { code: number | null; signal: string | null }) => {
+      actualExitObserved = true;
+      resolve(exit);
+      spawn.release?.();
+    };
+    handle.onExit(ended);
+    // A failed spawn has no process to emit exit; an I/O error on a live process is not its exit.
+    void processClosed.then(closed => {
+      if (closed.kind === 'error' && handle.pid === null && (closed.error as NodeJS.ErrnoException).syscall?.startsWith('spawn ')) {
+        ended({ code: null, signal: null });
+      }
+    });
   });
 
   let connection: AcpAgentApi;
@@ -191,17 +204,12 @@ export async function createAcpAgentConnection(
       ...capabilities,
       ...(agentVersion ? { agentVersion } : {}),
       pid: typeof handle.pid === 'number' ? handle.pid : null,
+      // The tree stop owns grace and escalation and says why when the tree will not go (gd#2348: a timer here
+      // reported every such failure as `stop_pending`, and a taskkill that had failed once was never run again).
+      // Its exit edge still reaps and reports before this returns.
       stopProcess: async () => {
-        if (!actualExitObserved) handle.kill('SIGTERM');
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        try {
-          await Promise.race([
-            ended,
-            new Promise<never>((_resolve, reject) => {
-              timer = setTimeout(() => reject(Object.assign(new Error('stop_pending: executor is still stopping; check its state before reporting success'), { code: 'stop_pending' })), 10_000);
-            }),
-          ]);
-        } finally { if (timer) clearTimeout(timer); }
+        if (!actualExitObserved) await handle.stop();
+        await ended;
       },
     });
   } catch (e) {
@@ -241,9 +249,12 @@ export async function createAcpAgentConnection(
       stderrTail: exit.stderrTail,
     });
     await connectionScope.dispose();
-    const failed = withAdapterExit(cause, exit, stoppedByGugu);
-    const explanation = behavior.explainError?.(failed);
-    return acpErr.initializeFailed(explanation ? { ...failed, message: `${failed.message} ${explanation}` } : failed);
+    const missingCwd = handle.pid === null && cause.code === 'ENOENT' && await stat(spawn.cwd).then(
+      info => !info.isDirectory(), (error: NodeJS.ErrnoException) => error.code === 'ENOENT' || error.code === 'ENOTDIR');
+    const failed = withAdapterExit(missingCwd ? { ...cause, stack: undefined, message: 'Folder not found: ' + spawn.cwd } : cause, exit, stoppedByGugu);
+    return acpErr.initializeFailed(withExplanation(failed, missingCwd
+      ? { key: 'sessionImport.error.projectNotFound', params: { name: spawn.cwd } }
+      : behavior.explainError?.(failed)));
   }
 }
 
@@ -596,4 +607,13 @@ function redactSecrets(text: string): string {
     // 末尾的 `(?![:/])` 把 scp 形式的 git 远端(`git@github.com:owner/repo`)排除在外:
     // 那不是一个邮箱地址,而是一条有用的 stderr。
     .replace(/\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})\b(?![:/])/g, '<redacted>@$1');
+}
+
+/** The harness's explanation travels as data (a catalog key the renderer translates), never spliced into the text. */
+export function withExplanation(cause: SerializedError, explanation: AcpErrorExplanation | undefined): SerializedError {
+  if (!explanation) return cause;
+  const data = cause.data && typeof cause.data === 'object' && !Array.isArray(cause.data)
+    ? (cause.data as Record<string, Serializable>)
+    : cause.data === undefined ? {} : { details: cause.data as Serializable };
+  return { ...cause, data: { ...data, explanation: { key: explanation.key, ...(explanation.params ? { params: explanation.params } : {}) } } };
 }

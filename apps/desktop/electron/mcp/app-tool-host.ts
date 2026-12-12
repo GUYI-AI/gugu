@@ -1,21 +1,19 @@
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 // app_* 在宿主这一侧的前后处理(App 体检 10-17 #15 第二步):主进程看到动作之前,宿主以这个 agent 的身份读卡片、
-// 判 chat / item;装完、打包之后,把卡片发进群、造数据文件并检测;`device` 指另一台机器时整趟交给那一台。
+// 判 chat / item;装完、打包之后,把卡片发进群、造数据文件;`device` 指另一台机器时整趟交给那一台。
 // 从 acp-engine-utils.ts 搬来 —— 它们用的是宿主的社交上下文(gugu-im-server),所以留在宿主这个包里,❌ 进会话页的 core/apps。
-import { parseGuguLink } from '@gugu/core/shared/ui/guguLink'
+import { groupFileLink, parseGroupFileLink, parseGuguLink } from '@gugu/core/shared/ui/guguLink'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { REMOTE_WORKSPACE_CHUNK_BYTES } from '@gugu/session-core/session-record/contract'
-import { decodeTypedId, readTypedIdLenient } from '@gugu/core/shared/typedId.mjs'
 import type { GuguMcpContext } from '../acp-engine-utils'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
-import { appAttachmentOf, appCheckScopeOf, widgetCheckScopeOf, groupDataFileOf, sendAppCardOf } from './gugu-im-server.mjs'
-import { appCheckTargetError } from '../../src/session/shared/extensions/app-tool-args'
-import { APP_TOOL_DEFS, isAppCheckAvailable } from './gugu-app-tool'
+import { appAttachmentOf, groupDataFileOf, sendAppCardOf } from './gugu-im-server.mjs'
+import { APP_TOOL_DEFS } from './gugu-app-tool'
 import { FOLDER_PACKAGE_MAX_BYTES, INSTALLED_NOT_SHOWN_NOTE } from '../../src/session/shared/extensions/host-actions'
 import { typedFileName } from '../../src/session/shared/extensions/app-runtime-protocol'
-import { claimTakes } from '../../src/session/shared/extensions/file-openers'
+import { appDataFolder, claimTakes } from '../../src/session/shared/extensions/file-openers'
 import { installAgreedOn, InstallRefusedError } from '../../src/session/shared/extensions/install-agreed-on'
 import { sessionpageSessionOfGrantKey } from '../stable-mcp-persistence'
 import { runHumanToolAction } from '../sessionpage/host-api/app-tool-host'
@@ -66,42 +64,14 @@ async function manageResource(action: Record<string, unknown>, context: GuguMcpC
   return done && 'declined' in done ? { installed: false, removed: false, outcome: done.declined, device_id: target.deviceId } : { ...done, device_id: target.deviceId }
 }
 
-/** #6646 Install the message attachment. F5 Only check files the agent may read in a chat it belongs to. */
+/** #6646 Install the message attachment. */
 async function withMessageAttachment(action: unknown, context: GuguMcpContext): Promise<unknown> {
-  const { action: name, source_message_id: messageId, chat_id: chatId, item_id: itemId } = action as {
-    action?: unknown; source_message_id?: unknown; chat_id?: unknown; item_id?: unknown
-  }
-  if (name === 'check') {
-    const args = action as Parameters<typeof appCheckTargetError>[0]
-    const error = appCheckTargetError(args)
-    if (error) throw new Error(error)
-    const target = args.message_id ?? args.widget_id
-    if (target !== undefined) return widgetCheckAction(action, args, target, context)
-    if (chatId !== undefined || itemId !== undefined) {
-      if (context.kind !== 'social' || context.forkOf !== undefined) {
-        throw new Error('app_check: chat_id and item_id need a session with a Gugu identity; leave them out to check the tab on its own')
-      }
-      const scope = await appCheckScopeOf(context, { chatId, itemId })
-      return { ...(action as object), chat_id: scope.chatId, ...(scope.itemId ? { item_id: scope.itemId } : {}) }
-    }
-    return action
-  }
-  if (name !== 'install' || messageId === undefined) return action
+  const { action: name, file } = action as { action?: unknown; file?: unknown }
+  if (name !== 'install' || file === undefined) return action
   if (context.kind !== 'social' || context.forkOf !== undefined) {
-    throw new Error('app_install: source_message_id needs a session with a Gugu identity; pass source_dir instead')
+    throw new Error('app_install: file needs a session with a Gugu identity; pass source_dir instead')
   }
-  return { action: 'install_attachment', ...(await appAttachmentOf(context, decodeTypedId('msg', messageId, 'source_message_id'))) }
-}
-
-async function widgetCheckAction(
-  action: unknown, args: Parameters<typeof appCheckTargetError>[0], target: unknown, context: GuguMcpContext,
-) {
-  if (context.kind !== 'social' || context.forkOf !== undefined) throw new Error('app_check: widget messages need a session with a Gugu identity')
-  const id = readTypedIdLenient('msg', target) ?? target
-  const scope = await widgetCheckScopeOf(context, args.message_id !== undefined ? { messageId: id } : { widgetId: id })
-  if (args.tab_kind !== undefined && args.tab_kind !== scope.tabKind) throw new Error(`app_check: this widget uses ${scope.tabKind}, not ${args.tab_kind}`)
-  const { message_id: _message, widget_id: _widget, ...rest } = action as Record<string, unknown>
-  return { ...rest, tab_kind: scope.tabKind, chat_id: scope.chatId, widget: scope.widget }
+  return { action: 'install_attachment', ...(await appAttachmentOf(context, file)) }
 }
 
 /**
@@ -244,26 +214,18 @@ async function shareInstalledApp(
   run: RunAppTool,
   share: ReturnType<typeof createCardSharer>,
 ) {
+  // A market App with no data file to prepare: its card goes into the chat before the install waits on the person.
+  if (market !== undefined && (action as { data?: InstallData }).data === undefined) return requestMarketAppInChat(action, market, run, share)
   const installed = await run(action) as InstallAnswer
   if (installed.installed !== true) return installed
   // 主人 10-05「私聊也是得有面板的」: private chats use the same data-file and card sequence.
-  // F40 Prepare the file, check it, then share the card in one call (S2 needed 8 model round trips).
-  // A failed check keeps the chat from receiving an App that cannot open its data.
+  // F40 Prepare the file, then share the card in the same call. A file the App does not claim still prevents a share.
   const { data } = action as { data?: InstallData }
-  const prepared = data ? await groupDataFile(installed, data, chatId, context, run) : null
+  const prepared = data ? await groupDataFile(installed, data, chatId, context) : null
   // F52 Keep main’s warning first when the window has yet to take up the install.
   const lead = installed.window === 'not-confirmed' ? `${INSTALLED_NOT_SHOWN_NOTE} ` : ''
   if (prepared?.refused) {
     return { ...installed, ...prepared.answer, next: `${lead}Installed on your owner's computer, but ${prepared.refused} So the card was not sent.` }
-  }
-  if (prepared?.check && prepared.check.ok !== true) {
-    return {
-      ...installed,
-      ...prepared.answer,
-      next: `${lead}Installed on your owner's computer and the data file is ${prepared.answer.data_file?.link}, but the check ` +
-        'found problems (check) — so the card was not sent, and the chat does not get an App that fails. Fix them, ' +
-        'then app_install again with the same chat_id and data: the data file is kept.',
-    }
   }
   // App 市场方案 10-07: marketplace and named installed Apps have no agent-owned folder, so pack the installed copy.
   const installedCopy = market !== undefined || app !== undefined
@@ -277,6 +239,31 @@ async function shareInstalledApp(
   return installedCardAnswer(current, prepared, lead, card)
 }
 
+/**
+ * `app_install { market, chat_id }`: the card first, then the install. An install that waits on the person (an approval
+ * in the agent's session, gone after its deadline) used to put nothing in the chat until it was answered, so a request
+ * nobody saw in time left no trace; now the App's card is there for the owner and the others, whatever the answer.
+ * The card is the market's own version, packed before anything is installed (`pack_market`); a failed fetch fails the
+ * call with nothing sent and nothing installed.
+ */
+async function requestMarketAppInChat(action: unknown, market: unknown, run: RunAppTool, share: ReturnType<typeof createCardSharer>) {
+  // The market owns its versions: a card of this version with other contents is left as it is (no repack callback).
+  const card = await share(await run({ action: 'pack_market', market }) as Packed, null)
+  const installed = await run(action) as InstallAnswer
+  if (installed.installed === true) {
+    const lead = installed.window === 'not-confirmed' ? `${INSTALLED_NOT_SHOWN_NOTE} ` : ''
+    return installedCardAnswer(installed, null, lead, card)
+  }
+  // Not installed (declined, unanswered, withdrawn): said as main said it, with where the card is.
+  if (card.message_id === undefined) return { ...installed, ...(card.note ? { next: card.note } : {}) }
+  return {
+    ...installed,
+    message_id: card.message_id,
+    next: 'Not installed on your owner\'s computer. Its card is in the chat (message_id): your owner can still install it from the card, '
+      + 'and so can the others there, each on their own computer. Do not send the card again.',
+  }
+}
+
 function installedCardAnswer(
   current: InstallAnswer,
   prepared: Awaited<ReturnType<typeof groupDataFile>> | null,
@@ -287,7 +274,7 @@ function installedCardAnswer(
   const notSent = message_id === undefined
   const cardNext = note === null ? current.next : notSent ? `${lead}${note}` : `${note} ${current.next ?? ''}`.trim()
   const next = prepared?.answer.data_file && !notSent
-    ? `${prepared.check ? 'Checked on it: ok. ' : ''}${cardNext ?? ''} Tell the chat, with the data file's link: ${prepared.answer.data_file.link}`.trim()
+    ? `${cardNext ?? ''} Tell the chat, with the data file's link: ${prepared.answer.data_file.file}`.trim()
     : [prepared?.note, cardNext].filter(Boolean).join(' ')
   return { ...current, ...(prepared?.answer ?? {}), ...(message_id ? { message_id } : {}), file_path: packed.file_path, ...(next ? { next } : {}) }
 }
@@ -301,15 +288,29 @@ type InstallAnswer = {
   next?: string
   /** F52 the window has not taken the install in yet (`INSTALLED_NOT_SHOWN_NOTE` opens `next`). */
   window?: 'not-confirmed'
-  tabs?: { tab_kind: string; chat_files?: string[] }[]
+  tabs?: { tab_kind: string; chat_files?: string[]; chat_file?: string }[]
+}
+
+/** An App that names its file in a chat (`chatFile`) opens that one there: the data file is that file, by that name, in its
+ * `.appdata/<id>` folder. */
+const chatFileOf = (tabs: NonNullable<InstallAnswer['tabs']>, appId: string | undefined) => {
+  const name = tabs.find((candidate) => candidate.chat_file)?.chat_file
+  return name ? { name, folder: appId ? appDataFolder(appId) : undefined } : undefined
 }
 
 /** F40 A local file to publish or F102 an existing chat file. */
-type InstallData = { file_path: string; file_name?: string } | { item_id: string }
+type InstallData = { file_path: string; file_name?: string } | { file: string }
+
+/** A chat file as every tool names it, its gugu-file:// link: its id. */
+function fileLinkId(tool: string, file: unknown): string {
+  const link = typeof file === 'string' ? parseGroupFileLink(file.trim()) : null
+  if (!link || link.stamp !== undefined) throw new Error(`${tool}: file is a chat file's gugu-file://<id> link, as workspace__list gives it — not ${JSON.stringify(file)}`)
+  return link.itemId
+}
 
 /**
- * F40 The chat's data file for a just-installed App — named after the file type it claims — and the App checked on
- * it. The install already happened, so nothing here throws: what could not be done is said (`note`), and what makes
+ * F40 The chat's data file for a just-installed App — named after the file type it claims.
+ * The install already happened, so nothing here throws: what could not be done is said (`note`), and what makes
  * the card wrong to send (`refused`: data the App cannot open) keeps it back.
  */
 async function groupDataFile(
@@ -317,22 +318,19 @@ async function groupDataFile(
   data: InstallData,
   chatId: unknown,
   context: GuguMcpContext,
-  run: RunAppTool,
 ): Promise<{
-  answer: { data_file?: { item_id: string; link: string; reused: boolean }; check?: unknown; pictures?: unknown }
-  check?: { ok?: boolean }
+  answer: { data_file?: { file: string; reused: boolean } }
   note?: string
   refused?: string
 }> {
   const tabs = (installed.tabs ?? []).filter((candidate) => candidate.chat_files?.length)
   if (tabs.length === 0) return { answer: {}, note: 'data was not used: this App opens no chat files, so there is no data file to make.' }
-  let tab = tabs[0]!
   let file: { item: { id: string; chat_id: string; filename?: string; content_type?: string | null }; link: string; reused: boolean }
-  if ('item_id' in data) {
+  if ('file' in data) {
     // F102 Reuse the chat file, as opening it from the chat would, to avoid copying it (S20: 975 KB copied twice).
     // Require a matching claim for the name or suffix and keep the original name.
     try {
-      file = await groupDataFileOf(context, { chatId, itemId: data.item_id })
+      file = await groupDataFileOf(context, { chatId, itemId: fileLinkId('app_install', data.file) })
     } catch (error) {
       return { answer: {}, refused: `its data could not be opened (${error instanceof Error ? error.message : String(error)}).` }
     }
@@ -342,35 +340,26 @@ async function groupDataFile(
     if (!claiming) {
       const claims = tabs.flatMap((candidate) => candidate.chat_files!).join(', ')
       return {
-        answer: { data_file: { item_id: file.item.id, link: file.link, reused: true } },
+        answer: { data_file: { file: groupFileLink(file.item.id), reused: true } },
         refused: `this App does not open ${name} in a chat: it claims ${claims}. Claim that file by its name or its ` +
           `suffix — opens_files {"chat":["${name.toLowerCase()}"]} — app_create again, then app_install with ` +
           'the same data; the file keeps its name.',
       }
     }
-    tab = claiming
   } else {
     // Its name is its format, the App's claim included: the file on this computer is named for it (poll.vote.json).
-    const name = data.file_name?.trim() || basename(data.file_path)
+    const named = chatFileOf(tabs, installed.id)
+    const name = named?.name ?? (data.file_name?.trim() || basename(data.file_path))
     const claiming = tabs.find((candidate) => candidate.chat_files!.some((claim) => claimTakes(claim, name)))
     if (!claiming) {
       const claims = tabs.flatMap((candidate) => candidate.chat_files!).join(', ')
       return { answer: {}, note: `The data file was not made: this App opens ${claims} in a chat, and ${name} is none of them — name the file for it (file_name, or the file itself).` }
     }
-    tab = claiming
     try {
-      file = await groupDataFileOf(context, { chatId, filePath: data.file_path, fileName: data.file_name })
+      file = await groupDataFileOf(context, { chatId, filePath: data.file_path, fileName: named?.name ?? data.file_name, folder: named?.folder })
     } catch (error) {
       return { answer: {}, note: `The data file was not made (${error instanceof Error ? error.message : String(error)}).` }
     }
   }
-  const dataFile = { item_id: file.item.id, link: file.link, reused: file.reused }
-  if (!isAppCheckAvailable()) return { answer: { data_file: dataFile } }
-  try {
-    const { next: _next, pictures, ...check } = await run({ action: 'check', tab_kind: tab.tab_kind, chat_id: file.item.chat_id, item_id: file.item.id }) as { ok?: boolean; next?: string; pictures?: unknown }
-    // Return pictures at top level so the tool registrar renders images instead of putting base64 in the agent’s context.
-    return { answer: { data_file: dataFile, check, ...(pictures ? { pictures } : {}) }, check }
-  } catch (error) {
-    return { answer: { data_file: dataFile }, note: `The App was not checked (${error instanceof Error ? error.message : String(error)}).` }
-  }
+  return { answer: { data_file: { file: groupFileLink(file.item.id), reused: file.reused } } }
 }

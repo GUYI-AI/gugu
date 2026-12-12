@@ -13,7 +13,7 @@ import { Button } from '../ui/Button'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { ChatManagementActions } from './ChatManagementActions'
 import { GroupMembersBlock } from './GroupInfoRows'
-import { GroupNameInlineEdit } from './GroupNameInlineEdit'
+import { TopicNameEdit } from './TopicNameEdit'
 import { groupRoleRevision, useGroupChatSettings } from './useGroupChatSettings'
 import { TopicMark } from './TopicMark'
 import { useUnifiedMembers } from './useUnifiedMembers'
@@ -37,7 +37,7 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onSetNotifi
   const { chats } = useChatStore('chats')
   const source = sourceChatId ? chats.find((row) => row.id === sourceChatId) : undefined
   const { snapshot, authorityRevision } = useRoomCollab(chat.id, 'topic', sourceChatId)
-  const { settings, update } = useGroupChatSettings(chat.id, snapshot ? groupRoleRevision(snapshot) : undefined, authorityRevision)
+  const { settings } = useGroupChatSettings(chat.id, snapshot ? groupRoleRevision(snapshot) : undefined, authorityRevision)
   const [page, setPage] = useState<'main' | 'members'>('main')
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [leaving, setLeaving] = useState(false)
@@ -75,13 +75,11 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onSetNotifi
     <DetailsPage testId="topic-details">
       <DetailsHero
         avatar={<TopicMark size={64} glyph={30} />}
-        name={<GroupNameInlineEdit hero name={name} canEdit={settings?.can_manage === true}
-          labels={{ editHint: t('group.editName'), placeholder: t('topic.untitled') }}
-          onCommit={async (next) => { if (!(await update({ name: next }))) throw new Error('topic rename failed') }} />}
+        name={<TopicNameEdit hero chatId={chat.id} name={name} canEdit={settings?.can_manage === true} />}
         sub={source ? t('groupDetails.topicSource', { name: chatDisplayName(source, null) }) : null}
       />
       <GroupMembersBlock topic={chat} chatId={chat.id} settings={settings} memberIds={memberIds} total={total} people={null} agents={null} onOpen={() => setPage('members')} />
-      <ChatDetailsQuickActions chatId={chat.id} isGroup={false} sourceChatId={sourceChatId ?? undefined} />
+      <ChatDetailsQuickActions chatId={chat.id} kind={chat.kind} sourceChatId={sourceChatId ?? undefined} />
       <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>
       <ChatManagementActions activeChat={chat} appearance="details"
         onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned} />

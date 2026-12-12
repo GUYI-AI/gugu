@@ -14,7 +14,7 @@ export async function prepareManagedCodexHistory(
     import('./agent-spawn-env'),
   ]);
   const [cli, env] = await Promise.all([
-    resolveLocalAgentCli('codex', 'primary'), resolveLocalAgentSpawnEnv('codex', 'version-probe'),
+    resolveLocalAgentCli('codex'), resolveLocalAgentSpawnEnv('codex', 'version-probe'),
   ]);
   await prepareCodexHistory({ cli, env: { ...env, CODEX_HOME: home.configRoot } }, { signal, onProgress, verifyThreads });
   signal.throwIfAborted();

@@ -46,7 +46,7 @@ export type BuiltInTabDescriptor =
       status?: GitChangeStatus;
     };
 
-export type AppTabDescriptor = {
+type AppTabDescriptor = {
   kind: 'extension';
   extensionKind: string;
   tabId: string;

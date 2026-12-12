@@ -15,6 +15,7 @@ import { sessionRegistry } from '@renderer/features/sessions/stores/session-regi
 import type { SessionPageStore } from '@renderer/features/sessions/stores/session-store';
 import { SidebarStore } from '@renderer/features/sidebar/sidebar-store';
 import { CommandPaletteModal } from './command-palette-modal';
+import type { FoundItem } from './palette-chats';
 
 type ProjectManager = ConstructorParameters<typeof SidebarStore>[0];
 const fixture = vi.hoisted(() => ({
@@ -27,6 +28,8 @@ const fixture = vi.hoisted(() => ({
   focusTab: vi.fn<(id: string) => void>(),
   markOpened: vi.fn(),
   search: vi.fn(),
+  named: { conversations: [], people: [] } as { conversations: FoundItem[]; people: FoundItem[] },
+  inSidebar: new Set<string>(),
 }));
 
 // Keep the actual opener, account publication, task registry, Palette, ranking and
@@ -77,7 +80,7 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => 
 vi.mock('@renderer/lib/components/agent-status-indicator', () => ({ AgentStatusIndicator: () => null }));
 vi.mock('@renderer/features/global-search/search-session', () => ({ openGlobalSearch: vi.fn() }));
 vi.mock('@/lib/guguLinks', () => ({ followLink: vi.fn() }));
-vi.mock('./palette-chats', () => ({ useNameMatches: () => ({ chats: [], people: [] }), openConversation: vi.fn(), openIdentity: vi.fn() }));
+vi.mock('./palette-chats', () => ({ useNamedItems: () => fixture.named, useSidebarConversations: () => fixture.inSidebar }));
 
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
 Element.prototype.scrollIntoView ??= () => {};
@@ -110,6 +113,8 @@ beforeEach(() => {
   fixture.focusTab.mockClear();
   paneEntries.clear();
   fixture.markOpened.mockClear();
+  fixture.named = { conversations: [], people: [] };
+  fixture.inSidebar = new Set();
   fixture.search.mockReset().mockImplementation(async () => fixture.results);
   generation = 0;
   pages = new Map();
@@ -290,6 +295,19 @@ describe('palette search reading', () => {
       unregister();
       trigger.remove();
     }
+  });
+
+  it('with nothing typed: the recent tasks, then the conversations the sidebar lists; people and the rest only for typed words', async () => {
+    const found = (id: string, over: Partial<FoundItem> = {}): FoundItem => ({ id, name: `fresh ${id}`, face: () => null, open: () => {}, ...over });
+    fixture.named = { conversations: [...Array.from({ length: 22 }, (_, index) => found(`g${index}`)), found('quiet'), found('topic', { parentId: 'g0' })], people: [found('lin')] };
+    fixture.inSidebar = new Set(Array.from({ length: 22 }, (_, index) => `g${index}`));
+    const sections = () => [...host.querySelectorAll('[data-pick-section]')].map(el => [el.getAttribute('data-pick-section'), el.querySelectorAll('[data-testid="go-to-row"]').length]);
+    await emptyPalette();
+    expect(sections()).toEqual([['tasks', 10], ['chats', 20]]);
+    await act(async () => { (host.querySelector('[data-pick-more="chats"]') as HTMLButtonElement).click(); });
+    expect(sections()).toEqual([['tasks', 10], ['chats', 22]]);
+    await typed('fresh');
+    await vi.waitFor(() => expect(sections()).toEqual([['tasks', 10], ['chats', 20], ['topics', 1], ['contacts', 1], ['search', 1]]));
   });
 
   it('holds the result rows while the words are being searched, never "no results" first', async () => {

@@ -1,0 +1,28 @@
+{
+  "id": "5abbe4b7ddc1b351ef961440",
+  "name": "Fix login bug",
+  "desc": "Steps to reproduce...",
+  "url": "https://trello.com/c/aBcD1234/1-fix-login-bug",
+  "shortLink": "aBcD1234",
+  "dateLastActivity": "2026-05-20T10:00:00.000Z",
+  "board": { "id": "5abbe4b7ddc1b351ef961414", "name": "Sprint Board" },
+  "actions": [
+    {
+      "id": "5abbe4b7ddc1b351ef961450",
+      "type": "commentCard",
+      "date": "2026-05-19T09:00:00.000Z",
+      "data": { "text": "Started investigating the auth flow." },
+      "memberCreator": { "id": "5abbe4b7ddc1b351ef961460", "fullName": "Jan", "username": "jan" }
+    }
+  ],
+  "checklists": [
+    {
+      "id": "5abbe4b7ddc1b351ef961470",
+      "name": "Steps",
+      "checkItems": [
+        { "id": "5abbe4b7ddc1b351ef961471", "name": "Write regression test", "state": "incomplete", "pos": 2 },
+        { "id": "5abbe4b7ddc1b351ef961472", "name": "Reproduce locally", "state": "complete", "pos": 1 }
+      ]
+    }
+  ]
+}

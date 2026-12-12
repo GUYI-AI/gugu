@@ -1,6 +1,5 @@
 import { guguLinkScheme, guguLink, type GuguLinkTarget, type OpenTarget } from '@gugu/core/shared/ui/guguLink';
-import type { MessageItem } from '@gugu/core/shared/types/chat';
-import type { AppHostAction, AppHostActionResult } from '@shared/extensions/host-actions';
+import type { AppHostAction, AppHostActionResult, LinkClickSource } from '@shared/extensions/host-actions';
 import { openLinkWith, type LinkOpenOutcome } from '@shared/extensions/open-link';
 import { appSessionPane, sessionHostLocale } from '../session-extension-services';
 
@@ -29,7 +28,7 @@ export function setSessionOpening(next: SessionOpening | null): void {
  * The live path: main.ts hands every URL the OS gives it to this, and every click that opens a session comes here.
  * `asker`: an App page's link goes to that page's window as its own action, so it opens where the page is.
  */
-export async function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: { message?: MessageItem }, asker?: (action: AppHostAction) => Promise<AppHostActionResult>): Promise<LinkOpenOutcome> {
+export async function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: LinkClickSource, asker?: (action: AppHostAction) => Promise<AppHostActionResult>): Promise<LinkOpenOutcome> {
   const [{ appsService }, surfaceEvents, { sessionHere }, { actInWindow, listedSessionProject }] = await Promise.all([
     import('./apps-root'),
     import('./app-surface-events'),

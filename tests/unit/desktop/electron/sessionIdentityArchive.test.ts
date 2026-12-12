@@ -13,7 +13,7 @@ const auth = { accessToken: 'test-token', refreshToken: '', userId: 'owner' }
 type HostDeps = Parameters<typeof createSessionpageIdentityHost>[0]
 const host = (env: NodeJS.ProcessEnv, beforeIdentityRemoval?: HostDeps['beforeIdentityRemoval'], overrides?: Partial<HostDeps>) => createSessionpageIdentityHost({
   beforeIdentityRemoval,
-  env, getAuth: async () => auth, resolveDeviceId: async () => 'device',
+  env, getAuth: async () => auth, resolveDeviceId: async () => 'device', privateFolderOf: async () => null,
   sessionFacts: async () => null, listSessionFacts: async () => [],
   ...overrides,
 })

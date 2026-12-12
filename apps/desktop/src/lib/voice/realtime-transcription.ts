@@ -1,4 +1,5 @@
-import { VoiceAccessError } from './voice-access'
+import { DeviceFreeCreditsFullError, VoiceAccessError } from './voice-access'
+import type { TranscriptionLanguage } from './voice-language'
 /** OpenAI transcription protocol; audio and credentials never enter application logs. */
 export interface VoiceSocket {
   readyState: number
@@ -8,16 +9,18 @@ export interface VoiceSocket {
   send(data: string): void
   close(): void
 }
-export interface VoiceConnection { socket: VoiceSocket; release(): void }
+export interface VoiceConnection { socket: VoiceSocket; /** The model the ticket was issued for; the session must name the same. */ model: string; release(): void }
 export interface VoiceJournal {
   save(id: string, audio: Uint8Array): Promise<void>
   remove(id: string): Promise<void>
   clear(): Promise<void>
 }
-export type VoiceFailure = 'transcription' | 'storage' | 'offline-timeout'
+export type VoiceFailure = 'transcription' | 'storage' | 'offline-timeout' | 'device-free-credits-full'
 export interface VoiceState { recording: boolean; pending: boolean; offline: boolean }
 interface Dependencies {
   connect(): Promise<VoiceConnection>
+  /** Read once per recording from Settings → General → Voice input language. */
+  language: TranscriptionLanguage
   journal: VoiceJournal
   append(text: string): void
   partial(text: string): void
@@ -64,7 +67,7 @@ function ends(turn: Turn, quiet: number) {
 function joined(head: Uint8Array, tail: Uint8Array) {
   const next = new Uint8Array(head.length + tail.length); next.set(head); next.set(tail, head.length); return next
 }
-export const OFFLINE_LIMIT_MS = 120000
+const OFFLINE_LIMIT_MS = 120000
 const isTranscriptText = (event: Record<string, unknown>) => event.content_index === 0 && typeof event.item_id === 'string'
   && (event.type === 'conversation.item.input_audio_transcription.delta' || event.type === 'conversation.item.input_audio_transcription.completed')
 
@@ -192,7 +195,7 @@ export class RealtimeTranscription {
       socket.onopen = () => {
         if (generation !== this.generation) return
         try { socket.send(JSON.stringify({ type: 'session.update', session: { type: 'transcription', audio: { input: {
-          format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'gpt-4o-transcribe' }, turn_detection: null,
+          format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: connection.model, ...this.deps.language }, turn_detection: null,
         } } } })) } catch { this.disconnected() }
       }
       socket.onmessage = event => {
@@ -210,7 +213,8 @@ export class RealtimeTranscription {
     } catch (error) {
       if (!this.active || generation !== this.generation) return
       if (error instanceof VoiceAccessError && !error.retryable) {
-        this.deps.failure('transcription', error.reason); this.dispose(); this.publish()
+        const kind = error instanceof DeviceFreeCreditsFullError ? 'device-free-credits-full' : 'transcription'
+        this.deps.failure(kind, error.reason); this.dispose(); this.publish()
       } else this.disconnected()
     } finally { this.connecting = false }
   }
@@ -239,8 +243,9 @@ export class RealtimeTranscription {
       case 'conversation.item.input_audio_transcription.completed':
         if (!flight || flight.item !== event.item_id || event.content_index !== 0 || typeof event.transcript !== 'string') break
         clearTimeout(this.responseTimer)
-        this.deps.partial(''); this.partial = ''
+        // Final text replaces the editor's provisional marker; clear it only after insertion.
         this.deps.append(event.transcript)
+        this.deps.partial(''); this.partial = ''
         this.turns.shift(); this.inFlight = undefined; this.earlyTranscription = []
         this.write(() => this.deps.journal.remove(flight.turn.id))
         this.publish(); this.pump(); this.completeIfDrained(); break

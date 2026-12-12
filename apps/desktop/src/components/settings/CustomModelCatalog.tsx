@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
 import { contextTierChoice } from '@gugu/session-core/models/context-threshold';
 import { INPUT_LIMITS, OUTPUT_LIMITS, capMaxContext, contextPresets, formatTokenLimit, leftForSave, maxContextOf, parseTokenLimit, type LimitKey } from './token-limits';
 import { CUSTOM_MODEL_EFFORT_LEVELS, customModelAcceptsImages, customModelCatalogLevels, customModelThinks, type CustomModelEffortLevel, type CustomModelEntry } from '@gugu/session-core/models/custom-model';
@@ -186,11 +186,10 @@ export function ModelTokenLimits({ input, field, choose, settle, adjusted, catal
   </>;
 }
 
-export function CatalogModelFields({ entries, onChange, protocolControl, fastSupported, limitDrafts, onLimitDraft }: {
+export function CatalogModelFields({ entries, onChange, fastSupported, limitDrafts, onLimitDraft }: {
   entries: readonly (ModelSettings | undefined)[];
   /** Fast is a request field of the OpenAI protocols: off and disabled when the address speaks neither (as in one model's form). */
   fastSupported: boolean;
-  protocolControl: ReactNode;
   onChange: (patch: ModelSettings | ModelSettingsUpdate) => void;
   /** What the person has typed into a limit field, until it is saved; the dialog refuses to save one it cannot read. */
   limitDrafts: Partial<Record<LimitKey, string>>;
@@ -257,7 +256,6 @@ export function CatalogModelFields({ entries, onChange, protocolControl, fastSup
       {(({ value, differs }) => <label className="gg-model-check" data-testid="custom-model-fast" data-disabled={fastSupported ? undefined : ''}>
         <Checkbox checked={fastSupported && (value ?? false)} indeterminate={fastSupported && differs} disabled={!fastSupported}
           onCheckedChange={fast => onChange({ fast })} />{translate('customModels.fast')}</label>)(sameValue(entry => entry?.fast ?? false))}
-      {protocolControl}
     </div>
     {thinking.value !== false && <div className="gg-model-thinking" data-testid="custom-model-thinking-levels">
       {/* As one model's form says it: no level checked on any of them means a thinking switch without a level choice. */}

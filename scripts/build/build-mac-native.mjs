@@ -53,3 +53,6 @@ fs.chmodSync(path.join(out, 'gugu-mac-helper'), 0o755)
 if (!archsOf(path.join(out, 'gugu-mac-helper')).includes(machArch)) throw new Error(`[build-mac-native] gugu-mac-helper 不是 ${machArch}`)
 
 console.log(`[build-mac-native] ✓ ${out}: gugu-mac-helper (${machArch})`)
+
+run(process.execPath, [path.join(root, 'scripts/build/build-mac-window-controls.mjs'), '--arch', arch])
+if (!archsOf(path.join(out, 'window-controls.node')).includes(machArch)) throw new Error(`window-controls.node must be ${machArch}`)

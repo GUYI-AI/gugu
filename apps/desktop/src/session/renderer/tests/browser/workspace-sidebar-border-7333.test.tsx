@@ -27,7 +27,7 @@ vi.mock('@renderer/features/sidebar/sidebar-one-list', () => ({ SidebarOneList: 
 vi.mock('@renderer/features/sidebar/sidebar-one-list-empty', () => ({ SidebarOneListEmpty: () => null }));
 vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
   const { observable } = await import('mobx');
-  return { innerSidebarChat: observable.box(null, { deep: false }), innerSidebarShownFor: observable.box(null) };
+  return { innerSidebarChat: observable.box(null, { deep: false }) };
 });
 vi.mock('@renderer/features/sidebar/sidebar-search-trigger', () => ({ SidebarSearchTrigger: () => null }));
 vi.mock('@renderer/features/sidebar/sidebar-space', () => ({ SidebarSpace: () => null }));
@@ -64,6 +64,6 @@ it('the actual project sidebar has no full-height border behind the inset readin
   expect(sidebar.getBoundingClientRect().bottom - surface.getBoundingClientRect().bottom).toBe(5);
   const resize = harness.container.querySelector<HTMLElement>('[data-panel-resize-handle]')!;
   expect(resize.getAttribute('role')).toBe('separator');
-  expect(resize.getBoundingClientRect().width).toBe(4);
+  expect(resize.getBoundingClientRect().width).toBe(16);
   expect(resize.tabIndex).toBe(0);
 });

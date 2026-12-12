@@ -8,7 +8,8 @@ import type { SshSignInState } from '../../shared/server-ssh-machines'
 import type { SshTarget } from './ssh-install/logic'
 import { parseStatusJson, type StatusReport } from './server-status'
 import { sshBatchArgs } from './ssh-batch'
-import { desktopServerChannel, remoteServerPaths } from './server-names'
+import { remoteServerPaths } from './server-names'
+import { desktopServerChannel } from '../foundation/server-channel'
 
 function signInStateFrom(report: StatusReport | null, userId: string): SshSignInState {
   if (!report) return { state: 'unknown' }

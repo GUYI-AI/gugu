@@ -1,4 +1,4 @@
-import type { AttachmentRef, PromptAttachment, ProviderPermissionModeMap } from '@gugu/session-core/acp';
+import type { AttachmentRef, GuguPermissionMode, PromptAttachment, ProviderPermissionModeMap } from '@gugu/session-core/acp';
 import type {
   AcpAgentApi,
   AcpRevert,
@@ -58,7 +58,6 @@ export type LiveSettingApplyResult =
        */
       substituted?: string;
     }
-  | { status: 'pending_next_turn'; requestedValue: string; channel: LiveSettingCapability['channel'] }
   | { status: 'restart_required'; requestedValue: string; channel: LiveSettingCapability['channel'] };
 
 export interface SessionCellDeps {
@@ -81,6 +80,7 @@ export interface SessionCellDeps {
   sessionModes?: 'permission' | 'none';
   /** Provider-declared replay evidence and native/original prompt binding. */
   historyRecovery?: IAcpBehavior['historyRecovery'];
+  withheldCommands?: IAcpBehavior['withheldCommands'];
   /**
    * 会话开出来时用户选的档是不是完全访问(`isAutoApproveIntent(input)`)。
    * 是 ⇒ `session/request_permission` 由 cell 当场替用户作答,不进待决、不带状态。
@@ -89,6 +89,8 @@ export interface SessionCellDeps {
   autoApprovePermissions?: boolean;
   /** 该家声明的原生档位 ↔ 咕咕四档对应表;会话中改档时据它判新档是不是完全访问。 */
   permissionModeMap?: ProviderPermissionModeMap;
+  /** The tier this process was launched in; with the map's `atLaunch` tier it says whether that argument is on. */
+  launchedPermissionMode?: GuguPermissionMode;
   resolveAttachment: ResolvePromptAttachment;
   /**
    * 这条会话的 agent 收不收 image 块(连接期 `initialize` 报的)。缺省 false = 协议默认。

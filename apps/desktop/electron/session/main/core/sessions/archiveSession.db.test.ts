@@ -2,7 +2,6 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { drainSessionMessageOutbox } from './sendMessage';
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
@@ -40,7 +39,6 @@ vi.mock('electron', () => ({ app: { getPath: () => mocks.userData }, clipboard: 
 // Only the assistant ownership UI helper is replaced; close/delete/archive below are real.
 vi.mock('@/lib/retiredAssistant', async (original) => ({ ...(await original<object>()), retiredAssistant: { peek: () => ({ state: 'unknown' }), fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => undefined } }));
 
-vi.mock('./sendMessage', () => ({ drainSessionMessageOutbox: vi.fn(async () => undefined) }));
 vi.mock('./session-life', async importOriginal => ({
   ...await importOriginal<typeof import('./session-life')>(),
   sessionLife: () => mocks.owner ?? mocks.life,
@@ -64,6 +62,7 @@ vi.mock('@main/core/acp/controller', () => ({
 vi.mock('@main/core/projects/project-manager', () => ({ projectManager: { getProject: mocks.getProject } }));
 // The folder guard below exercises real session preparation/commit; engines and
 // account group bindings are external to directory membership and stay isolated.
+vi.mock('@main/core/agents/agent-run-context', () => ({ resolveLocalAgentRunContext: async () => undefined }));
 vi.mock('@main/core/sessions/impl/harness-availability', () => ({ checkLocalHarnessAvailable: async () => null }));
 vi.mock('@main/core/mcp-library/service', () => ({ mcpLibraryService: { list: async () => [] } }));
 vi.mock('@main/core/pty/tmux-session-name', () => ({
@@ -245,40 +244,6 @@ describe('archiveSession', () => {
     await expect(restoreSession('p1', 'late-task')).resolves.toMatchObject({ id: 'late-task', archivedAt: null });
     expect(fixture.sqlite.prepare("SELECT session_id, content FROM messages WHERE id='late-message'").get()).toEqual({ session_id: 'late-task', content: 'Keep the original message' });
     if (boundary === 'task archival') expect(archivedAt('original-task')).not.toBeNull();
-  });
-
-  it('project removal retains real tasks through the actual reaper; only a genuine missing task is marked', async () => {
-    const home = await mkdtemp(join(tmpdir(), 'gugu-archive-roster-'));
-    const env = { GUGU_HOME: home };
-    const { createAgent, updateAgent, listAgents } = await import('@gugu/core');
-    const { reconcileSessionpageAgents } = await import('../../../../sessionpage/sessionpage-agent-reaper');
-    const bind = async (id: string, sessionId: string) => {
-      await createAgent({ name: id, gugu_user_id: id, agent_type: 'codex' }, env);
-      await updateAgent({ guguUserId: id }, { cache: { emdash_session_id: sessionId, sessionpage_owner_user_id: 'owner' } }, env);
-    };
-    const deps = {
-      env, getAuth: async () => ({ userId: 'owner', accessToken: 'unused', refreshToken: 'unused' }),
-      resolveDeviceId: async () => 'device',
-      getInventory: async () => ({
-        sessionIds: (fixture.sqlite.prepare('SELECT id FROM sessions').all() as { id: string }[]).map(row => row.id), projectIds: ['p1'],
-      }),
-    };
-    try {
-      insertSession('incident');
-      await bind('kept-identity', 'incident');
-      fixture.sqlite.exec("INSERT INTO workspaces (id,type,kind,location,path,key) VALUES ('incident-root','local','project-root','local','/repo','incident-root'); UPDATE projects SET repository_workspace_id='incident-root' WHERE id='p1';");
-      await (await import('../projects/operations/deleteProject')).deleteProject('p1');
-      expect(await reconcileSessionpageAgents(deps)).toEqual({ reapedAgents: 0, archivedGroups: 0 });
-      expect(archivedAt('incident')).not.toBeNull();
-      await bind('orphan-identity', 'legacy-missing');
-      expect(await reconcileSessionpageAgents(deps)).toEqual({ reapedAgents: 1, archivedGroups: 0 });
-      const roster = await listAgents(env);
-      expect(roster.find(row => row.gugu_user_id === 'orphan-identity')?.status).toBe('archived');
-      expect(roster.find(row => row.gugu_user_id === 'kept-identity')?.status).not.toBe('archived');
-      await restoreSession('p1', 'incident');
-      expect(archivedAt('incident')).toBeNull();
-      expect(fixture.sqlite.prepare("SELECT id FROM sessions WHERE id='incident'").get()).toEqual({ id: 'incident' });
-    } finally { await rm(home, { recursive: true }); }
   });
 
   it('restores every original project folder, including an unused one, without reattaching or changing identities', async () => {
@@ -481,13 +446,13 @@ describe('archiveSession', () => {
     expect(archivedAt('acp-refused')).toBeNull();
   });
 
-  it('非 ACP 会话不经 session-life 归档', async () => {
-    fixture.sqlite.prepare(`INSERT INTO sessions (id, project_id, title, runtime) VALUES ('pty-task', 'p1', 'pty-task', NULL)`).run();
+  it('终端会话同样先经 session-life 归档', async () => {
+    fixture.sqlite.prepare(`INSERT INTO sessions (id, project_id, title, runtime, provider) VALUES ('claude-tui', 'p1', 'claude-tui', 'pty', 'claude')`).run();
 
-    await archiveSession('p1', 'pty-task');
+    await archiveSession('p1', 'claude-tui');
 
-    expect(archivedAt('pty-task')).not.toBeNull();
-    expect(mocks.life.interrupt).not.toHaveBeenCalled();
+    expect(archivedByLife()).toEqual(['claude-tui']);
+    expect(archivedAt('claude-tui')).not.toBeNull();
   });
 
   it('已经归档过的会话再归档是空动作,不会二次停 runtime', async () => {
@@ -536,7 +501,7 @@ describe('archiveSession', () => {
         ],
         unreached: [{ deviceId: 'dev-d', label: 'dev-d', detail: 'offline' }],
       }));
-      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, appSpawn: vi.fn(), sessionHome: vi.fn(),
+      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
         sessions,
         archive: async (_deviceId, sessionId) => {
           archivedThere.push(sessionId);
@@ -566,7 +531,7 @@ describe('archiveSession', () => {
     it('那台机器收不动的那一条说出来,别的照收;问不到别的机器也说出来', async () => {
       insertSession('parent');
       insertSession('child', { parent: 'parent' });
-      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, appSpawn: vi.fn(), sessionHome: vi.fn(),
+      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
         sessions: async () => ({ sessions: [remote('b-child', 'dev-b', 'parent')], unreached: [] }),
         archive: async () => {
           throw new Error('on "dev-b" (device:dev-b): failed to stop ACP conversation');
@@ -583,7 +548,7 @@ describe('archiveSession', () => {
       });
 
       insertSession('second');
-      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, appSpawn: vi.fn(), sessionHome: vi.fn(),
+      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
         sessions: async () => {
           throw new Error('not signed in');
         },
@@ -600,7 +565,7 @@ describe('archiveSession', () => {
     it('不勾「连同子会话」就只动点名的这一条,别的机器一台都不问', async () => {
       insertSession('only');
       const sessions = vi.fn();
-      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, appSpawn: vi.fn(), sessionHome: vi.fn(), sessions, archive: vi.fn(), appMessage, appCall });
+      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(), sessions, archive: vi.fn(), appMessage, appCall });
       await archiveSession('p1', 'only');
       expect(sessions).not.toHaveBeenCalled();
     });
@@ -645,7 +610,7 @@ describe('restoreSession(内部接口,UI 上没有入口)', () => {
     const owner = new SessionLife({
       sessions: () => ['restore-real'], store: () => store, adapter,
       forks: () => [], allForks: () => [], parentOf: () => null,
-      ownedBy: async () => true, markRead: async () => {}, reportFailure: async () => {},
+      ownedBy: async () => true, markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {},
       publish, removed: () => {}, failed: (_id, error) => { throw error; },
       logger: { info: () => {} }, now: Date.now,
     });
@@ -838,29 +803,22 @@ describe('restoreSession(内部接口,UI 上没有入口)', () => {
       session: expect.objectContaining({ id: 'a', archivedAt: null }),
     });
   });
-  // Retargeted to PTY (runtime null): the legacy outbox drain on restore now applies only to non-ACP sessions.
-  it('drains only the restored task once after releasing its archival lock', async () => {
-    insert('restore-owner', null); insert('other-owner', null);
-    await archiveSession('p1', 'restore-owner');
-    vi.mocked(drainSessionMessageOutbox).mockClear();
-    vi.mocked(drainSessionMessageOutbox).mockImplementationOnce(async () => {
-      const { serializeSessionArchival } = await import('./session-archival');
-      await serializeSessionArchival('restore-owner', async () => undefined);
-    });
-    await restoreSession('p1', 'restore-owner');
-    expect(drainSessionMessageOutbox).toHaveBeenCalledExactlyOnceWith({ projectId: 'p1', sessionId: 'restore-owner' });
-    expect(mocks.life.restore).not.toHaveBeenCalled();
+  it('a terminal session is restored by session-life', async () => {
+    fixture.sqlite.prepare(`INSERT INTO sessions (id, project_id, title, runtime, provider, config) VALUES ('tui-restore', 'p1', 'tui-restore', 'pty', 'claude', json_object('version', '1', 'type', 'pty', 'agentDisplayName', 'tui-restore'))`).run();
+    await archiveSession('p1', 'tui-restore');
+
+    await expect(restoreSession('p1', 'tui-restore')).resolves.toMatchObject({ id: 'tui-restore', archivedAt: null });
+
+    expect(mocks.life.restore).toHaveBeenCalledExactlyOnceWith('tui-restore', expect.any(Function));
   });
 
-  it('ACP restore hands the session back to session-life (dormant, not started) and never drains the legacy outbox', async () => {
+  it('ACP restore hands the session back to session-life (dormant, not started)', async () => {
     insert('acp-restore'); insert('acp-other');
     await archiveSession('p1', 'acp-restore');
-    vi.mocked(drainSessionMessageOutbox).mockClear();
 
     await expect(restoreSession('p1', 'acp-restore')).resolves.toMatchObject({ id: 'acp-restore', archivedAt: null });
 
     expect(mocks.life.restore).toHaveBeenCalledExactlyOnceWith('acp-restore', expect.any(Function));
-    expect(drainSessionMessageOutbox).not.toHaveBeenCalled();
   });
 
 });

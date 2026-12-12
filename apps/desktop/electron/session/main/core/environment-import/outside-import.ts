@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type {
-  EnvironmentImportSelection, OutsideImportCategory, OutsideImportSource,
+  EnvironmentImportSelection, OutsideImportCategory, EnvironmentImportSource,
 } from '@shared/core/session-import/environment-import';
 import { importedSkillsRoot } from '../skill-library/plan';
 import { publishImportedSkill } from '../skill-library/publish';
@@ -19,7 +19,7 @@ import { readWorkBuddy } from './workbuddy';
  *   connectors  one reconnect guide per app in Downloads: names and safe connection facts, nothing that connects.
  * Nothing else of the app is imported.
  */
-const SOURCES: Record<OutsideImportSource, { label: string; read: () => Promise<OutsideRead | null> }> = {
+const SOURCES: Record<EnvironmentImportSource, { label: string; read: () => Promise<OutsideRead | null> }> = {
   'grok-bot': { label: 'Grok Bot', read: () => readGrokBot() },
   workbuddy: { label: 'WorkBuddy', read: () => readWorkBuddy() },
 };
@@ -46,7 +46,7 @@ async function readTarget(dir: string): Promise<Map<string, Buffer>> {
   return files;
 }
 
-async function skillItems(source: OutsideImportSource, skills: readonly OutsideSkill[]): Promise<SkillItem[]> {
+async function skillItems(source: EnvironmentImportSource, skills: readonly OutsideSkill[]): Promise<SkillItem[]> {
   const root = importedSkillsRoot();
   return Promise.all(skills.map(async (skill): Promise<SkillItem> => {
     const localSourceId = `${source}:skill:${skill.key}`;
@@ -59,13 +59,13 @@ async function skillItems(source: OutsideImportSource, skills: readonly OutsideS
   }));
 }
 
-function guidePath(source: OutsideImportSource): string {
+function guidePath(source: EnvironmentImportSource): string {
   return join(homedir(), 'Downloads', `${SOURCES[source].label} connectors to reconnect.md`);
 }
 const guideLine = (connector: OutsideConnector) =>
   `- **${connector.name}**: ${connector.where}${connector.fill.length ? `. To fill in again: ${connector.fill.join(', ')}` : ''}`;
 
-function guide(source: OutsideImportSource, connectors: readonly OutsideConnector[]): string {
+function guide(source: EnvironmentImportSource, connectors: readonly OutsideConnector[]): string {
   const { label } = SOURCES[source];
   const owners = [...new Set(connectors.map((connector) => connector.owner))];
   return [`# ${label} connectors to reconnect`, '',
@@ -74,7 +74,7 @@ function guide(source: OutsideImportSource, connectors: readonly OutsideConnecto
   ].join('\n').trimEnd() + '\n';
 }
 
-async function connectorItems(source: OutsideImportSource, connectors: readonly OutsideConnector[]): Promise<Item[]> {
+async function connectorItems(source: EnvironmentImportSource, connectors: readonly OutsideConnector[]): Promise<Item[]> {
   const written = await fs.readFile(guidePath(source), 'utf8').catch((error: unknown) => missingOrThrow(error, guidePath(source)));
   return connectors.map((connector) => {
     const line = guideLine(connector);
@@ -84,7 +84,7 @@ async function connectorItems(source: OutsideImportSource, connectors: readonly 
   });
 }
 
-async function inspect(source: OutsideImportSource, category: OutsideImportCategory) {
+async function inspect(source: EnvironmentImportSource, category: OutsideImportCategory) {
   const read = await SOURCES[source].read();
   if (!read) return null;
   const refused: Item[] = read.refused.map((reason) => ({ localSourceId: `${source}:refused:${reason}`,
@@ -93,7 +93,7 @@ async function inspect(source: OutsideImportSource, category: OutsideImportCateg
   return { read, items, refused };
 }
 
-export async function scanOutsideImport(source: OutsideImportSource, category: OutsideImportCategory): Promise<OutsideScan> {
+export async function scanOutsideImport(source: EnvironmentImportSource, category: OutsideImportCategory): Promise<OutsideScan> {
   const found = await inspect(source, category);
   if (!found) return { count: 0, items: [], absent: true };
   const items = [...found.items.map(({ localSourceId, name, fingerprint, status, reason }) =>
@@ -101,7 +101,7 @@ export async function scanOutsideImport(source: OutsideImportSource, category: O
   return { count: items.filter((item) => item.status === 'ready').length, items };
 }
 
-async function publishSkill(source: OutsideImportSource, item: SkillItem): Promise<void> {
+async function publishSkill(source: EnvironmentImportSource, item: SkillItem): Promise<void> {
   await publishImportedSkill(item.target, async (temporary) => {
     for (const [path, content] of item.skill.files) {
       await fs.mkdir(dirname(join(temporary, path)), { recursive: true, mode: 0o700 });
@@ -111,7 +111,7 @@ async function publishSkill(source: OutsideImportSource, item: SkillItem): Promi
   });
 }
 
-async function writeGuide(source: OutsideImportSource, connectors: readonly OutsideConnector[]): Promise<void> {
+async function writeGuide(source: EnvironmentImportSource, connectors: readonly OutsideConnector[]): Promise<void> {
   const path = guidePath(source);
   await fs.mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${randomUUID()}.tmp`;
@@ -122,7 +122,7 @@ async function writeGuide(source: OutsideImportSource, connectors: readonly Outs
 }
 
 /** Imports each chosen item that is still as scanned. Selection never carries a path from the renderer. */
-export async function importOutside(source: OutsideImportSource, category: OutsideImportCategory,
+export async function importOutside(source: EnvironmentImportSource, category: OutsideImportCategory,
   selection: readonly EnvironmentImportSelection[], signal: AbortSignal): Promise<{ items: Item[] }> {
   const found = await inspect(source, category);
   const byId = new Map((found?.items ?? []).map((item) => [item.localSourceId, item]));

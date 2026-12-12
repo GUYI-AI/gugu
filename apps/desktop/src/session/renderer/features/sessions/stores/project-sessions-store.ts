@@ -44,6 +44,7 @@ import {
   isUnregistered,
   type SessionPageStore,
 } from './session-store';
+import { hasWorkspaceFailure } from './session-page-guards';
 import { terminalRegistry } from './terminal-registry';
 import { workspaceRegistry } from './workspace-registry';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -77,6 +78,7 @@ function createSessionFailure(error: CreateSessionError): SessionFailure {
       providerId: e.providerId,
       harnessName: e.harnessName,
       detail: e.detail,
+      ...(e.installError && { installError: e.installError }),
     }))
     .with({ type: 'provision-failed' }, (e) => ({ kind: 'raw' as const, detail: e.message }))
     .with({ type: 'provision-timeout' }, (e) => ({
@@ -90,11 +92,11 @@ function provisionWorkspaceFailure(error: ProvisionWorkspaceError): SessionFailu
   return match<ProvisionWorkspaceError, SessionFailure>(error)
     .with({ type: 'no-intent' }, () => ({ kind: 'workspace-no-intent' }))
     .with({ type: 'missing-workspace' }, () => ({ kind: 'workspace-missing' }))
+    .with({ type: 'workspace-folder-missing' }, ({ path }) => ({ kind: 'workspace-folder-missing', path }))
     .with({ type: 'setup-failed' }, (e) => ({
       kind: 'setup-step-failed',
       stepKind: e.stepKind,
       stepErrorType: e.stepErrorType,
-      ...(e.message ? { detail: e.message } : {}),
     }))
     .exhaustive();
 }
@@ -114,6 +116,17 @@ function formatErrorMessage(error: unknown): string {
  * 一个项目里的会话在会话页的那一份(按会话 id 记)。会话出现、消失跟着会话自己的事件走:
  * session:created(新建、派生、分叉、从历史恢复)放进来,归档拿出去。
  */
+/**
+ * A session this page created, now that the host has its row: registered, its workspace being prepared. The one step
+ * from creating, whichever comes first (the host's session:created or the creation call's answer). Conversation and
+ * terminal registries were already acquired in the optimistic phase.
+ */
+function registerCreated(store: SessionPageStore): void {
+  const workspaceId = store.data.workspaceId;
+  store.transitionToUnprovisioned('provision');
+  if (workspaceId) store.workspaceId = workspaceId;
+}
+
 export class ProjectSessionsStore {
   private readonly projectId: string;
   private readonly _repository: GitRepositoryStore;
@@ -188,6 +201,9 @@ export class ProjectSessionsStore {
       // double-transition if the renderer-driven RPC already completed first.
       onMachineEvent(machine, sessionProvisionedChannel, ({ sessionId, projectId: evtProjectId, path, workspaceId }) => {
         if (evtProjectId !== this.projectId) return;
+        // A local retry gets its answer after the host has resumed the held start. The earlier mount event alone
+        // would open the transcript with the previous attempt's failed rows.
+        if (this._provisionPromises.has(sessionId) && hasWorkspaceFailure(this.sessions.get(sessionId))) return;
         void this._doHandleProvisioned(sessionId, path, workspaceId);
       }),
       // spec idle-reclaim:回收停的是会话**进程**,界面原样留着 —— 会话挂起成「没准备」,视图模型(页签、聊天那份
@@ -239,8 +255,19 @@ export class ProjectSessionsStore {
   }
 
   acceptCreatedSession(session: Session): void {
-    if (session.projectId !== this.projectId || this.sessions.has(session.id)) return;
+    if (session.projectId !== this.projectId) return;
+    const held = this.sessions.get(session.id);
+    // This page's own optimistic session: the host has its row now, so creating is over (every create failure returns
+    // before the row is written; only preparing its workspace is left, which the creation call goes on to do). It is drawn
+    // as a session from here, ❌ held as "creating" until that whole call returns.
+    if (held && isUnregistered(held) && held.phase === 'creating') {
+      runInAction(() => registerCreated(held));
+      return;
+    }
+    // Losing the create reply can leave a failed optimistic row even though the host committed it.
+    if (held && held.phase !== 'create-error') return;
     runInAction(() => {
+      held?.dispose();
       this.sessions.set(session.id, createUnprovisionedSession(session));
       // Acquire conversation/terminal managers inside the same action so the
       // WorkspaceViewModel's reaction on `sessions.size` registers the
@@ -305,11 +332,13 @@ export class ProjectSessionsStore {
     const { sessions, gitByWorkspace } = await this._readProject();
     runInAction(() => {
       for (const session of sessions) {
-        if (!this.sessions.has(session.id)) {
+        const held = this.sessions.get(session.id);
+        if (!held) {
           this._adopt(session, session.workspaceId ? gitByWorkspace.get(session.workspaceId) : undefined);
           continue;
         }
-        sessionRegistry.get(session.id)?.reconcile([session]);
+        if (held.phase === 'create-error') this.acceptCreatedSession(session);
+        else sessionRegistry.get(session.id)?.reconcile([session]);
       }
     });
   }
@@ -342,6 +371,7 @@ export class ProjectSessionsStore {
     const initialHooksKind = await agentHooksKind(ic.provider);
     const workspace = params.workspaceConfig.workspace;
     const firstUtterance = firstUtteranceOf(ic);
+    const now = new Date().toISOString();
     const optimistic: Session = {
       id,
       projectId: this.projectId,
@@ -351,7 +381,9 @@ export class ProjectSessionsStore {
       ...(params.automationRunId && { automationRunId: params.automationRunId }),
       providerId: ic.provider as AgentProviderId,
       title: ic.title ?? '',
-      lastInteractedAt: new Date().toISOString(),
+      // Born now: its row says it is being named (agentNamingUntil) until the host's name arrives.
+      createdAt: now,
+      lastInteractedAt: now,
       ...(ic.permissionMode !== undefined && { permissionMode: ic.permissionMode }),
       model: subscriptionModelRefFromOption(ic.model) ? ic.model : runtimeModelId(ic.model),
       customModel: customModelRefFromOption(ic.model) ?? undefined,
@@ -377,17 +409,27 @@ export class ProjectSessionsStore {
       agentStatus: initialAgentStatus(ic, { runtime: ic.type ?? 'pty', hooksKind: initialHooksKind }),
       agentStatusSeen: true,
     };
-    runInAction(() => {
-      this.sessions.set(id, createUnregisteredSession(optimistic));
-      sessionRegistry.acquire(id, this.projectId, [optimistic]);
-      terminalRegistry.acquire(id, this.projectId);
-    });
+    // The session is created on its project's machine: it is that machine's from now on. Its page opens before the machine
+    // answers the creation (onOptimistic), and what the page reads then (its history, whether it runs) must go there.
+    const machine = machineRegistry.machineOf(this.projectId);
+    if (machine) machineRegistry.propose(machine, [id]);
+    // A chat its creator saw full is asked before anything is created (gugu-dev#2565), drawn rows included: nothing shows
+    // until it admits the agent, and then the host's session:created draws the row (acceptCreatedSession).
+    const drawn = !params.birthGroup?.seenFull;
+    if (drawn) {
+      runInAction(() => {
+        this.sessions.set(id, createUnregisteredSession(optimistic));
+        sessionRegistry.acquire(id, this.projectId, [optimistic]);
+        terminalRegistry.acquire(id, this.projectId);
+      });
+    }
 
     const pending = this._completeCreateSession(params, optimistic);
     this._provisionPromises.set(id, pending);
     try {
-      options?.onOptimistic?.();
+      if (drawn) options?.onOptimistic?.();
       await pending;
+      if (!drawn) options?.onOptimistic?.();
     } finally {
       if (this._provisionPromises.get(id) === pending) this._provisionPromises.delete(id);
     }
@@ -402,6 +444,12 @@ export class ProjectSessionsStore {
         const message = e instanceof Error ? e.message : String(e);
         runInAction(() => {
           const current = this.sessions.get(id);
+          // The host had already made its row (session:created): the session exists, only preparing it failed.
+          if (current && isUnprovisioned(current) && current.phase === 'provision') {
+            current.phase = 'provision-error';
+            current.failure = { kind: 'raw', detail: message };
+            return;
+          }
           if (current && isUnregistered(current)) {
             current.phase = 'create-error';
             current.failure = { kind: 'raw', detail: message };
@@ -439,11 +487,8 @@ export class ProjectSessionsStore {
 
     runInAction(() => {
       const current = this.sessions.get(id);
-      if (current && isUnregistered(current)) {
-        current.transitionToUnprovisioned('provision');
-        if (optimistic.workspaceId) current.workspaceId = optimistic.workspaceId;
-        // Conversation and terminal registries already acquired in the optimistic phase.
-      }
+      // Already registered when the host's session:created came first (acceptCreatedSession).
+      if (current && isUnregistered(current)) registerCreated(current);
     });
 
     this._settingsStore.pageData.invalidate();

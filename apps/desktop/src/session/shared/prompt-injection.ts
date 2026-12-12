@@ -20,6 +20,8 @@ export type SessionpageChatContext = {
    * `member`. Anything else is `unconfirmed`: the block never claims it.
    */
   membership: 'member' | 'unconfirmed'
+  /** Why joining the chat failed, when it did (the roster keeps it); a join still pending approval has none. */
+  joinFailure?: string
 }
 
 function escapeXml(value: string): string {
@@ -38,7 +40,7 @@ export function buildSessionpageChatContextBlock(input?: SessionpageChatContext)
   // machine; for them session_spawn's message_route is session_message.
   return `<gugu_chat_context>
 <chat chat_id="${escapeXml(chatId)}" />
-${input!.membership === 'member' ? MEMBER_CHAT_TEXT : UNCONFIRMED_CHAT_TEXT}
+${input!.membership === 'member' ? MEMBER_CHAT_TEXT : UNCONFIRMED_CHAT_TEXT}${input!.membership !== 'member' && input!.joinFailure ? `\nJoining it failed: ${escapeXml(input!.joinFailure)}. You are not a member; your owner can retry the join from this session's page.` : ''}
 session_message reaches one session point-to-point and appears in no chat. Use it only for a session outside this chat, and for content this chat must not see, such as a credential.
 </gugu_chat_context>
 `

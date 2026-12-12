@@ -644,9 +644,14 @@ function handle(msg) {
     if (state.kind !== 'auth-required') return
     expect(state.authMethods).toEqual([])
   })
-  it('起不来 → not-installed（而不是笼统的失败）', async () => {
-    setAcpSpawnResolver(async () => ({ command: '/nonexistent/agent-binary', args: [], env: {} }))
-    expect((await probeHarnessModelCatalog('ghost', 'acp')).kind).toBe('not-installed')
+  it.each(['binary', 'cwd'])('a missing %s at spawn does not prove the harness is absent', async missing => {
+    setAcpSpawnResolver(async (_plugin, _leg, cwd) => {
+      if (missing === 'cwd') await rm(cwd, { recursive: true })
+      return { command: missing === 'cwd' ? process.execPath : join(cwd, 'missing'), args: ['--version'], env: {} }
+    })
+    const state = await probeHarnessModelCatalog(missing === 'cwd' ? 'codex' : 'ghost', 'acp')
+    expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'spawn', reason: expect.stringContaining('ENOENT') })
+    expect(state).not.toHaveProperty('startupReason', 'missing')
   })
   it('没有这个插件 → not-installed', async () => {
     setAcpSpawnResolver(async () => 'not-found')
@@ -692,6 +697,16 @@ function handle(msg) {
     const state = await probeHarnessModelCatalog('opencode', 'acp')
     expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'runtime-version' })
     if (state.kind === 'unavailable') expect(state.reason).toContain('1.18.0 or newer; found unknown')
+  })
+  it('a version read below the floor → runtime-outdated with both versions', async () => {
+    setAcpSpawnResolver(async () => {
+      throw new SessionRuntimeCompatibilityError({
+        code: 'runtime-version-unsupported', providerId: 'kilocode', surface: 'acp', installedVersion: '7.5.6', supportedFloor: '7.8.27',
+      })
+    })
+    expect(await probeHarnessModelCatalog('kilocode', 'acp')).toMatchObject({
+      kind: 'unavailable', reasonCode: 'runtime-outdated', upgrade: { installedVersion: '7.5.6', supportedFloor: '7.8.27' },
+    })
   })
   it('Python SDK 的 -32603 把原因放在 data.details → unavailable 的原因是那句话,不是 Internal error', async () => {
     // hermes 0.21.5 没配 provider 时 session/new 的逐字形状(2026-09-28 mac1)。
@@ -839,7 +854,7 @@ describe('模型目录缓存', () => {
       env: {},
     }))
     const state = await getHarnessModelCatalog('claude', { leg: 'acp',  harnessVersion: '1' })
-    expect(state.kind).toBe('not-installed')
+    expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'spawn' })
     expect(Object.keys(disk.raw)).toEqual([])
   })
   it('a removed or expired Codex account loses its saved directory, and a probe already running cannot restore it', async () => {

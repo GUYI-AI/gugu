@@ -62,7 +62,7 @@ describe('iOS local exit through the actual SDK storage and coordinator', () => 
       getPersistedSessionState: () => mainAuthSessionStorage.getState(),
       commitPersistedSession: (value, signal) => mainAuthSessionStorage.commit(value, signal),
       clearPersistedSession: (value, signal) => mainAuthSessionStorage.remove(value, signal),
-      subscribeAppForeground: () => () => {},
+      subscribeResume: () => () => {},
     })
     stop = coordinator.start()
     await vi.advanceTimersByTimeAsync(30)

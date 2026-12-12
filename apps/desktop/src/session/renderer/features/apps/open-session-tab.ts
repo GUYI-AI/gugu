@@ -16,6 +16,7 @@ export function openHostRequestedAppInSessionWhenReady({
   reveal = false,
   tabId,
   ifAbsent = false,
+  phone = false,
   onResult,
   timeout = 10_000,
 }: {
@@ -26,6 +27,7 @@ export function openHostRequestedAppInSessionWhenReady({
   reveal?: boolean;
   tabId?: string;
   ifAbsent?: boolean;
+  phone?: boolean;
   onResult: (result: { success: boolean; error?: string }) => void;
   timeout?: number;
 }): () => void {
@@ -36,11 +38,6 @@ export function openHostRequestedAppInSessionWhenReady({
         const session = asProvisioned(getSessionPageStore(projectId, sessionId));
         try {
           if (!session?.viewModel) throw new Error('target session pane is unavailable');
-          if (ifAbsent && tabKind === 'computer-use.preview') {
-            const { revealLiveWindow } = await import('../live-window/reveal-live-window');
-            await revealLiveWindow(projectId, sessionId, 'computer');
-            onResult({ success: true }); return;
-          }
           // Settings registers its own installs. An install in main may reach this window first, so register again if needed.
           // Import the tab UI only here: its telemetry side effects otherwise fail store tests.
           if (!session.viewModel.activePane.registry.has(tabKind)) {
@@ -70,7 +67,7 @@ export function openHostRequestedAppInSessionWhenReady({
             }
           }
           // paneLayout accepts runtime App kinds; activePane accepts built-ins. Apps open beside the conversation, and host requests leave focus alone.
-          layout.open(tabKind, {}, {
+          layout.open(tabKind, phone ? { phone } : {}, {
             from: sessionConversationTabId(layout, sessionId), intent: reveal ? intent : 'beside', activate: reveal,
           });
           onResult({ success: true });

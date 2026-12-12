@@ -1,7 +1,7 @@
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import type { AcpClient } from '@gugu/session-core/agents/plugins';
 import type { AcpPlatformInjection, AdapterExit, AgentRunContext } from '@gugu/session-core/acp';
-import { acpErr } from '@gugu/session-core/acp';
+import { acpErr, withGuguToolNames } from '@gugu/session-core/acp';
 import type { AcpProcessHost } from '@gugu/session-core/acp/node';
 import type {
   AcpAgentApi,
@@ -9,7 +9,7 @@ import type {
   AgentPluginHost,
   IAcpBehavior,
 } from '@gugu/session-core/agents/plugins';
-import { SessionRuntimeCompatibilityError } from '@gugu/session-core/agents/plugins';
+import { mcpToolNamesOn, SessionRuntimeCompatibilityError } from '@gugu/session-core/agents/plugins';
 import { isErr, toSerializedError } from '@gugu/session-shared';
 import type { Logger } from '@gugu/session-shared/logger';
 import { createManagedSource, type ManagedSource, type Scope } from '@gugu/session-wire/util';
@@ -57,7 +57,6 @@ interface CreateAcpConnectionSourceDeps {
 
 export interface AcquireAcpConnectionInput {
   providerId: string;
-  sessionProgram?: string | null;
   workspaceId: string;
   cwd: string;
   behavior: IAcpBehavior;
@@ -136,7 +135,6 @@ async function provisionAcpConnection(
   );
   const spawn = await deps.agentHost.buildAcpSpawn(input.providerId, {
     cwd: input.cwd,
-    sessionProgram: input.sessionProgram,
     runContext: input.runContext,
     platform: input.platform,
     capabilitySpawnEnv: input.capabilitySpawnEnv,
@@ -144,7 +142,7 @@ async function provisionAcpConnection(
     signal: started.signal,
   });
   if (!spawn.success) {
-    const original = toSerializedError(new Error(agentHostErrorMessage(spawn.error)));
+    const original = serializeSpawnResolutionFailure(spawn.error, input.runContext.cli);
     const failure = input.providerId === 'codex' ? { ...original, data: { codexStartupKind: codexStartupKind(spawn.error, true) ?? 'unknown' } } : original;
     // 版本低于下界:两个数原样带过边界,界面才说得出「需要 X,现在是 Y」(与终端腿 #6341 同一份提示)。
     const versionBlock = spawn.error instanceof SessionRuntimeCompatibilityError
@@ -160,8 +158,6 @@ async function provisionAcpConnection(
           data: {
             installedVersion: versionBlock.installedVersion!,
             supportedFloor: versionBlock.supportedFloor!,
-            ...(versionBlock.unsupportedFrom ? { unsupportedFrom: versionBlock.unsupportedFrom } : {}),
-            ...(versionBlock.unsupportedHint ? { unsupportedHint: versionBlock.unsupportedHint } : {}),
             ...(versionBlock.probe?.executable ? { executable: versionBlock.probe.executable } : {}),
           },
         }
@@ -185,6 +181,8 @@ async function provisionAcpConnection(
     });
 
   input.onStage?.('starting-engine', spawn.data.command);
+  // How this harness spells Gugu's tools on this leg: every event and approval enters under the canonical name.
+  const toolNames = mcpToolNamesOn(deps.agentHost.get(input.providerId)?.capabilities.mcp ?? { kind: 'none' }, 'acp');
   const connection = await createAcpAgentConnection(
     {
       host: deps.host,
@@ -197,13 +195,13 @@ async function provisionAcpConnection(
       spawn: spawn.data,
       scope,
       buildClient: (agent, process) =>
-        input.buildClient(agent, {
+        withGuguToolNames(input.buildClient(agent, {
           key,
           providerId: input.providerId,
           workspaceId: input.workspaceId,
           cwd: input.cwd,
           process,
-        }),
+        }), toolNames),
       onClosed: (exit) => deps.onClosed(key, exit),
       ...(input.onStderrLine ? { onStderrLine: input.onStderrLine } : {}),
     }
@@ -229,6 +227,8 @@ async function provisionAcpConnection(
   };
 }
 
-function agentHostErrorMessage(error: AgentHostError): string {
-  return 'message' in error ? error.message : error.type;
+function serializeSpawnResolutionFailure(error: AgentHostError, cli: AgentRunContext['cli']) {
+  const message = 'message' in error ? error.message : error.type;
+  const code = 'type' in error && error.type === 'cli-not-found' && cli.kind === 'unresolved' ? cli.code : undefined;
+  return toSerializedError(Object.assign(new Error(message), { code }));
 }

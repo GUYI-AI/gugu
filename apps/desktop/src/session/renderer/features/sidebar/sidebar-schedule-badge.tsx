@@ -2,7 +2,6 @@ import { metadataSeparator } from '@/i18n/format'
 import { Clock } from '@/lib/icons';
 import type { SessionpageScheduleDigest } from '@gugu/session-core/session-record/contract';
 import { formatScheduleWhen } from '@renderer/features/automations/session-schedule-format';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
 
@@ -13,7 +12,7 @@ import { cn } from '@renderer/utils/utils';
  * 不写时间:那一格窄,写字挤标题(owner 10-19:「有定时标志的时候就不用具体时间了」)。几点、做什么、几条在 tooltip 里。
  *
  * 那一格一 hover 就让给置顶 / 归档(pointer-events-none 加淡出),所以 tooltip 不挂在这里,挂在 hover 层里接过来的那一枚
- * (`SidebarScheduleHoverMark`)上。这一枚只带读屏的整句。
+ * (sidebar-session-row 的 RowMarkTip,@@@one-row-mark)上。这一枚只带读屏的整句。
  */
 export function SidebarScheduleMark({ digest, emphasized }: { digest: SessionpageScheduleDigest; emphasized: boolean }) {
   const lines = useScheduleLines(digest);
@@ -31,38 +30,12 @@ export function SidebarScheduleMark({ digest, emphasized }: { digest: Sessionpag
   );
 }
 
-/**
- * hover 层里排在置顶 / 归档左边的那一枚:指针停在它上面出 tooltip。与那两枚钮同样 24px 的目标、同样 4px 的间距,
- * 不是按钮(点它没有动作 —— 要动去任务里那条托盘),读屏已经从静止那一枚读到整句,这里 aria-hidden。
- */
-export function SidebarScheduleHoverMark({ digest }: { digest: SessionpageScheduleDigest }) {
-  const lines = useScheduleLines(digest);
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            aria-hidden
-            data-session-schedule-hover="pending"
-            className="flex size-6 items-center justify-center rounded-sm text-foreground-tertiary-passive"
-          >
-            <Clock className="size-3.5" />
-          </span>
-        }
-      />
-      <TooltipContent className="max-w-80 whitespace-pre-line" data-testid="session-schedule-tooltip">
-        {lines.join('\n')}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** 下一个几点回来做什么、几条。 */
-function useScheduleLines(digest: SessionpageScheduleDigest): string[] {
+/** 下一个几点回来做什么、几条;没有定时 = 空。 */
+export function useScheduleLines(digest: SessionpageScheduleDigest | null): string[] {
   const { locale, translate } = useSessionMessages();
-  const nextAt = digest.nextAt ? Date.parse(digest.nextAt) : null;
+  const nextAt = digest?.nextAt ? Date.parse(digest.nextAt) : null;
   const lines: string[] = [];
-  if (nextAt != null) {
+  if (digest && nextAt != null) {
     const when = formatScheduleWhen(nextAt, locale, translate);
     lines.push(
       digest.count > 1

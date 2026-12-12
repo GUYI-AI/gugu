@@ -46,7 +46,7 @@ async function exact(source: FileBytes, offset: number, length: number): Promise
   return bytes
 }
 
-/** Historical objects keep exact length and private staging; committed digests are always checked. */
+/** Managed bytes use the same digest check and private staging as local or decrypted bytes. */
 export async function copyVerifiedFile(revision: FileRevision, source: FileBytes, sink: FileSink, signal?: AbortSignal): Promise<FileBytes> {
   const hash = fileSha256.create()
   try {
@@ -60,7 +60,7 @@ export async function copyVerifiedFile(revision: FileRevision, source: FileBytes
     }
     signal?.throwIfAborted()
     const actual = hex(hash.digest())
-    if (revision.sha256 !== null && actual !== revision.sha256) throw new FileIntegrityError()
+    if (actual !== revision.sha256) throw new FileIntegrityError()
     return await sink.commit()
   } catch (error) { await sink.abort(); throw error } finally { hash.destroy() }
 }

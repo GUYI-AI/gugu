@@ -11,7 +11,7 @@ export function requiredSessionpageLeg(value: unknown): 'acp' | 'tui' {
 
 export function requiredSessionpageAgentId(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) {
-    throw new Error('Agent id 无效，无法解析任务会话')
+    throw new Error('智能体 ID 无效，无法解析任务会话')
   }
   return value.trim()
 }

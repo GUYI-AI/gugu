@@ -2,7 +2,7 @@ import { err, ok } from '@gugu/session-shared';
 import { toIntegrationError } from '../../../integrations/helpers/error';
 import type { ConnectedIntegrationHostContext } from '../../../integrations/host';
 import {
-  createFeaturebaseClient,
+  listFeaturebasePosts,
   readFeaturebaseCredentials,
 } from '../../../integrations/impl/featurebase/client';
 import { clampIssueLimit, normalizeSearchTerm } from '../../helpers/provider-inputs';
@@ -20,10 +20,8 @@ async function searchIssues(
   const parsedCredentials = readFeaturebaseCredentials(host.credentials);
   if (!parsedCredentials.success) return err(parsedCredentials.error);
 
-  const client = await createFeaturebaseClient(parsedCredentials.data);
-
   try {
-    const result = await client.feedback.posts.list({
+    const result = await listFeaturebasePosts(parsedCredentials.data, {
       limit: clampIssueLimit(opts.limit, 20, 100),
       sortBy: 'recent',
       sortOrder: 'desc',

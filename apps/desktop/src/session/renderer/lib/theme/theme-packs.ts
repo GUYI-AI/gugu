@@ -6,7 +6,7 @@
  * 边框、悬停、选中由 --fg 混出),所以一套主题只覆盖这十来个变量,整个 app 跟着走。
  *
  * 一条路:上游配色(VS Code 的 colors / Obsidian 的变量)→ RawPalette → resolvePalette(补齐 + 表面阶梯 + 对比度兜底)
- * → paletteDeclarations → `:root[data-theme=…] { … }`。内置的七族是同一个 paletteFromVSCode 跑上游文件生成的数据,
+ * → paletteDeclarations → `:root[data-theme=…] { … }`。内置的各族是同一个 paletteFromVSCode 跑上游文件生成的数据,
  * 导入的走同一条路,只是数据当场算。
  */
 import Color from 'colorjs.io';
@@ -406,13 +406,19 @@ export const OBSIDIAN_VARIABLES = [
   '--interactive-accent', '--color-accent', '--text-error', '--color-red', '--color-orange', '--color-yellow',
 ] as const;
 
-export type ThemeSwatch = Pick<ResolvedPalette, 'ground' | 'bg' | 'card' | 'fg' | 'mutedFg' | 'live'>;
+export type ThemeSwatch = Pick<ResolvedPalette, 'ground' | 'bg' | 'card' | 'fg' | 'mutedFg' | 'live' | 'ansi'>;
 
 /**
  * 「咕咕默认」那张卡的预览色:tokens.css 里两套默认值的原样副本。❌ 读 var(--bg):主题生效时根上的变量已经是那一族的了,
  * 默认卡会画成当下的主题。themePacks.test.ts 逐字对齐 tokens.css,那边改了这里跟不上会红。
  */
 export const GUGU_DEFAULT_SWATCH: Record<ThemeMode, ThemeSwatch> = {
-  dark: { ground: ['#0a0a0a'], bg: '#0f0f0f', card: '#191919', fg: '#fafafa', mutedFg: '#a1a1a1', live: 'oklch(0.714 0.143 255)' },
-  light: { ground: ['#eee6dd', '#f1ece4', '#f6f2ec'], bg: '#ffffff', card: '#ffffff', fg: '#0a0a0a', mutedFg: '#68696b', live: 'oklch(0.623 0.188 260)' },
+  dark: {
+    ground: ['#0a0a0a'], bg: '#0f0f0f', card: '#191919', fg: '#fafafa', mutedFg: '#a1a1a1', live: 'oklch(0.714 0.143 255)',
+    ansi: { red: '#cd3131', yellow: '#e5e510', green: '#0dbc79', cyan: '#11a8cd', blue: '#2472c8', magenta: '#bc3fbc' },
+  },
+  light: {
+    ground: ['#eee6dd', '#f1ece4', '#f6f2ec'], bg: '#ffffff', card: '#ffffff', fg: '#0a0a0a', mutedFg: '#68696b', live: 'oklch(0.623 0.188 260)',
+    ansi: { red: '#cd3131', yellow: '#949800', green: '#107c10', cyan: '#0598bc', blue: '#0451a5', magenta: '#bc05bc' },
+  },
 };

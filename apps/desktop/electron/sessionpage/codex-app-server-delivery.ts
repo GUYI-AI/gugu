@@ -1153,7 +1153,7 @@ export class CodexAppServerSession {
   /**
    * 这条会话服务的**产品** conversation(会话页那条会话的 id),没声明就是 null。
    * @@@4629 它与上面那个的区别是 fail-loud 的分界:`boundSessionIdByAgent` 只认这一格 ——
-   * 退化成 agentKey 的那个**不是** conversation id,拿它去查按 conversation 键控的本机 outbox
+   * 退化成 agentKey 的那个**不是** conversation id,拿它去查按 conversation 键控的东西
    * 会稳定查空,而那正是本次修的那类静默空手。
    */
   readonly productSessionId: string | null
@@ -2431,8 +2431,7 @@ export class CodexAppServerRegistry implements SessionpageDeliveryTarget {
    * @@@4629 报的是 conversation,❌ 不是 threadId —— 接口(`SessionpageDeliveryTarget`)写的就是这个意思,
    * claude / opencode / droid / local-session 四家也都照它实现。这一格曾经报 threadId,于是任何按
    * 「agentUserId → 产品 conversation」解析的消费者到了 codex 腿就拿到一个**根本不是 conversation 的 id**:
-   * `session_spawn` 的启动委托是一条按 conversation 键控的本机 outbox 行,取不到它,pty child 就永远等不到
-   * 首轮投递,在 `settle` 挂满 `waitForNextInjectedTurnLive` 的 90s 后被补偿删除。
+   * 投递按 conversation 找收件会话,拿到一个不是 conversation 的 id 就投不进去。
    * conversation → provider session 的那把钥匙在 `sessionIdForConversation`,两个方向各归各的。
    */
   boundSessionIdByAgent(guguAgentUserId: string): string | null {

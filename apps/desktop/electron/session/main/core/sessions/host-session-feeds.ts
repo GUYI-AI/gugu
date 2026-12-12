@@ -98,7 +98,7 @@ let sessionsGoneFeedInstalled = false
 export function installSessionsGoneFeed(): void {
   if (sessionsGoneFeedInstalled) return
   sessionsGoneFeedInstalled = true
-  // 与 onEmdashSessionpageReapTrigger 同一个防护:打包产物里 lazy 段的单例可能还没求值,一条订阅失败不能带崩后端。
+  // 与 onEmdashSessionpageArchivalTrigger 同一个防护:打包产物里 lazy 段的单例可能还没求值,一条订阅失败不能带崩后端。
   const sub = (label: string, attach: () => void): void => {
     try {
       attach()

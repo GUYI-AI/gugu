@@ -1,9 +1,12 @@
+import { markdownPlainText, type PreviewLinkName } from '@/lib/markdownPlainText'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { memo, type KeyboardEventHandler } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BellOff, PanelLeft } from '@/lib/icons'
 import { ListRow } from '../../ui/ListRow'
-import { useChatStore } from '../../../store/chatContext'
+import { useAuth } from '../../../store/auth'
+import { previewLinkName } from '../composerLinkNamesModel'
+import { useChatStore, useChatStoreReader } from '../../../store/chatContext'
 import { ChatRowContextMenu } from '../ChatRowContextMenu'
 import { warmRowAuthority } from '../useGroupChatSettings'
 import { chatPreviewText } from '../../../lib/systemNoticeText'
@@ -69,6 +72,8 @@ interface ChatRowProps {
 export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, pinnedHome, pinnedSessionId }: ChatRowProps) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
+  const account = useAuth().user?.id, getStore = useChatStoreReader()
+  const resolveLink: PreviewLinkName = link => previewLinkName(account, getStore, link)
   const menu = useRowContextMenu()
   const longPress = useLongPress(at => { if (mobile) menu.openMenu(at) })
   const peerIdentity = identitiesById[chat.peer_user_id ?? '']
@@ -80,7 +85,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const peerName = isRoom ? '' : resolveOrLoud(peerIdentity?.display_name, `chat-list peer ${chat.peer_user_id ?? 'missing'} for chat ${chat.id}`)
   const displayName = chatDisplayName(chat, peerName)
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
-  const preview = latestCall?.preview ?? chatPreviewText(chat)
+  const preview = chatPreviewText(chat, latestCall, resolveLink) || (!latestCall && !isRoom && !chat.last_message_at && peerIdentity?.type === 'human' ? t('chatPreview.empty') : '')
   const newsDot = chatLineNews(chat, unreadCount)
 
   return (
@@ -88,6 +93,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
       <ListRow
         data-chat-id={chat.id}
         data-chat-row={chat.id}
+        data-chat-kind={chat.kind}
         data-join={joinPos}
         data-join-on={joinOnScreen || undefined}
         data-unread-message-id={chat.first_unread?.message_id ?? undefined}
@@ -130,13 +136,13 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
             <>
               {pinnedHome !== undefined && `${pinnedHome} · `}
               <span style={{ color: 'var(--color-draft)' }}>{t('chatList.draft')}</span>
-              {' '}{draft}
+              {' '}{markdownPlainText(draft, { resolveLink, chatId: chat.id })}
             </>
           ) : pinnedHome !== undefined ? [pinnedHome, preview].filter(Boolean).join(' · ') : preview
         }
         // owner 10-28:agent 行不再标它在哪台机器上(「本机」/ 设备名);机器只在悬停卡与对话标题栏里说。未读在头像右上(AvatarUnread)。
         trailing={chat.is_muted ? (
-          <span className="gg-chat-row-muted" aria-label={t('chatList.muted')} title={t('chatList.muted')} style={{ color: 'var(--text-tertiary)' }}>
+          <span className="gg-chat-row-muted" aria-label={t('chatList.muted')} title={t('chatList.muted')} style={{ color: 'var(--faint-fg)' }}>
             <BellOff size={13} strokeWidth={1.8} aria-hidden="true" />
           </span>
         ) : undefined}

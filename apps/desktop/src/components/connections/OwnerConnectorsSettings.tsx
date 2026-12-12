@@ -15,7 +15,6 @@ import { useSessionMessages } from '@/session/renderer/localization/use-session-
 import { IntegrationIcon } from '@/session/renderer/features/integrations/integration-icon'
 import { IntegrationsProvider,useIntegrationsContext } from '@/session/renderer/features/integrations/integrations-provider'
 import { LibraryHostProvider,type LibraryHost } from '@/session/renderer/features/library/library-host'
-import { settingsDeviceStore,LOCAL_DEVICE_SCOPE } from '@/session/renderer/features/remote-hosts/device-scope-store'
 import { connectorState } from '@/components/connections/connector-status'
 import { connectorOrder } from '@/components/connections/connector-order'
 import { Button } from '@/components/ui/Button'
@@ -36,21 +35,20 @@ export type PhoneConnectorPresentation = {
 }
 
 /** Both settings shells use the same controller without resolving an assistant. */
-export const OwnerConnectorsSettings = observer(function OwnerConnectorsSettings({ panelNavigation = false,deviceId,route,initialConnectorId,marketQuery,phoneCatalog,connectOnly }: { panelNavigation?: boolean; deviceId?: string | null; route: ConnectionRoute; initialConnectorId?: string; marketQuery?: string; phoneCatalog?: PhoneConnectorPresentation; connectOnly?: boolean }) {
+export const OwnerConnectorsSettings = observer(function OwnerConnectorsSettings({ panelNavigation = false,deviceId,route,initialConnectorId,marketQuery,phoneCatalog,connectOnly }: { panelNavigation?: boolean; deviceId: string | null; route: ConnectionRoute; initialConnectorId?: string; marketQuery?: string; phoneCatalog?: PhoneConnectorPresentation; connectOnly?: boolean }) {
   const devices = useDevicesStore()
-  const selectedId = deviceId === undefined ? settingsDeviceStore.selected : deviceId
   const endpoints = [...devices.devices, ...(devices.phones ?? [])]
-  const device = endpoints.find(row => selectedId === LOCAL_DEVICE_SCOPE ? row.is_current_device : row.device_id === selectedId) ?? null
+  const device = endpoints.find(row => row.device_id === deviceId) ?? null
   const host = useOwnerLibraryHost(device,route)
   return <LibraryHostProvider value={host} key={host.key}><IntegrationsProvider>
-    <OwnerConnectorList host={host} selectedDeviceId={device?.device_id ?? null} panelNavigation={panelNavigation} showDevicePicker={deviceId === undefined} initialConnectorId={initialConnectorId} marketQuery={marketQuery} route={route} phoneCatalog={phoneCatalog} connectOnly={connectOnly} />
+    <OwnerConnectorList host={host} selectedDeviceId={device?.device_id ?? null} panelNavigation={panelNavigation} initialConnectorId={initialConnectorId} marketQuery={marketQuery} route={route} phoneCatalog={phoneCatalog} connectOnly={connectOnly} />
   </IntegrationsProvider></LibraryHostProvider>
 })
 
-function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,showDevicePicker,initialConnectorId,marketQuery,route,phoneCatalog,connectOnly }: { host: LibraryHost; selectedDeviceId: string | null; panelNavigation: boolean; showDevicePicker: boolean; initialConnectorId?: string; marketQuery?: string; route: ConnectionRoute; phoneCatalog?: PhoneConnectorPresentation; connectOnly?: boolean }) {
+function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,initialConnectorId,marketQuery,route,phoneCatalog,connectOnly }: { host: LibraryHost; selectedDeviceId: string | null; panelNavigation: boolean; initialConnectorId?: string; marketQuery?: string; route: ConnectionRoute; phoneCatalog?: PhoneConnectorPresentation; connectOnly?: boolean }) {
   const { translate } = useSessionMessages()
   const { t,i18n } = useTranslation('connections'),settings = useTranslation('settings').t
-  const mobile = useMobileShell(),devices = useDevicesStore(),channels = useReplica(chatChannels,[])
+  const mobile = useMobileShell(),channels = useReplica(chatChannels,[])
   const data = useIntegrationsContext()
   const [openId,setOpenId] = useState<string | null>(initialConnectorId ?? null)
   const allowed = useConnectionMutationAllowed()
@@ -99,13 +97,6 @@ function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,showDevicePi
     </>
   }
   return <SettingsPage data-testid="owner-connectors">
-    {showDevicePicker ? <label className="flex items-center justify-between gap-3 text-sm">{t('device')}
-      <select aria-label={t('device')} value={selectedDeviceId ?? 'connections:all'}
-        onChange={event => settingsDeviceStore.select(event.target.value)} className="rounded-md border border-border bg-background px-2 py-1 text-foreground">
-        <option value="connections:all">{t('allDevices')}</option>
-        {devices.devices.map(device => <option key={device.device_id} value={device.device_id}>{device.label || device.hostname}</option>)}
-      </select>
-    </label> : null}
     {/* The snapshot read before, its read again failing: rows keep its statuses, the failure said with a retry (an unread
         snapshot is said by the provider's connection notice). */}
     {snapshot.state === 'value' ? <RefreshFailed reading={snapshot} /> : null}

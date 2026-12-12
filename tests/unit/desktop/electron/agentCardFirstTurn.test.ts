@@ -1,8 +1,7 @@
 // gugu-dev#181「派任务」:派出去的任务首句落成那个对话里的一张Agent 卡(宿主以主人身份写、不叫醒人),
 // agent 拿到的第一轮按落点不同:群 = 这个群的投递信封(回群、引用卡);还没进群 = 信封里多一句「回在你自己的会话里」;
 // 和人的私聊 = 原话(agent 进不去私聊)。项目群与普通群同一套:卡在群里、agent 的座位不动、不开话题。
-// 群里的首轮总带派活说明(卡不点名,不说就是一条没 @ 它的群消息)。群规不由首轮带:agent 入群时后端写的 group-rules 通知随它下一轮进去
-// (GUYI-AI/gugu-dev#1992),首轮不另读群规。
+// 群里的首轮总带派活说明(卡不点名,不说就是一条没 @ 它的群消息)。群规不由首轮带:agent 用 message_rules 自己读,首轮不另读群规。
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseComposerCard } from '../../../../packages/core/src/shared/ui/agentCardModels'
 import { readFileLinkLines, withFileLinkLines } from '../../../../packages/core/src/shared/ui/fileLinkLines'
@@ -126,7 +125,7 @@ describe('Agent card first turn (gugu-dev#181)', () => {
     // The card names nobody, so the envelope itself says it is the agent's task and where the answer goes.
     expect(rendered.text).toContain(`<message_context><![CDATA[${AGENT_CARD_DISPATCH}\n在本群回复并引用这张卡（reply_to_message_id = ${CARD}）。]]></message_context>`)
     expect(rendered.text).not.toContain(AGENT_CARD_NOT_MEMBER_HINT)
-    // The rules reach it through its inbox (a group-rules notice), not through this turn: no rules read, none carried.
+    // The rules are not carried by this turn: no rules read, none carried.
     expect(rendered.text).not.toContain('<group_rules')
     expect(rendered.text).not.toContain('rules="')
     expect(factReads).toEqual([])
@@ -183,7 +182,7 @@ describe('Agent card first turn (gugu-dev#181)', () => {
     chats.set(chatId, { kind: 'dm', public_id: null, name: null, members: ['owner-1', 'friend-1'] })
     const files = [{ itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'preview.png' }, { itemId: 'b1f6e0c2-5a3e-4a1d-9c0e-2f4b7c9d8e11', name: 'notes.txt' }]
     await land(chatId, withFileLinkLines('Read the attached files', files))
-    expect(readFileLinkLines(parseComposerCard(writes[0]?.p_content as string)!.text)).toEqual({ text: 'Read the attached files', files })
+    expect(readFileLinkLines(parseComposerCard(writes[0]?.p_content as string)!.text)).toEqual({ text: 'Read the attached files', files, lines: files })
   })
 
   it('surfaces a rejected card write', async () => {

@@ -3,6 +3,7 @@ import { agentReport, agentViewOf, type ListedSession } from '../../session/shar
 import type { ExtensionAgentView } from '../../session/shared/extensions/bridge-protocol'
 import { rendererLogger } from '../../lib/log'
 import { isCloudComputer } from '../../lib/cloudComputerDevice'
+import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
 import { readCachedDevices } from '../../store/devicesCache'
 import { appDeviceId } from '../../session/shared/extensions/machine-call'
 import { directoryRows, liveDeviceSessions, rowOpens } from '../../session/renderer/lib/remote-sessions/session-directory'
@@ -25,7 +26,7 @@ export function phoneDispatch(app: { extensionId: string; extensionName: string 
       && !listed.cached && !listed.loading && !listed.error && rowOpens(session) && session.agent
       ? [`user:${session.agent.userId}`] : []
   })
-  const computers = visibleMachines(devices, (device) => isCloudComputer(device, null)).filter((device) => device.is_online)
+  const computers = visibleMachines(devices, (device) => isCloudComputer(device, null)).filter(deviceAcceptsWork)
     .sort((a, b) => b.last_seen_at.localeCompare(a.last_seen_at))
   const inGroup = (deviceId: string) => rows.some(({ deviceId: id, session }) => id === deviceId &&
     ((context.chatId && session.chatId === context.chatId) || (session.agent && context.agents?.includes(`user:${session.agent.userId}`))))

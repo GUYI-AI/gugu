@@ -1,6 +1,6 @@
 import type { Hold, Receipt, Seq } from '@gugu/core/local/session-life/types';
 import type { LifeStore } from './session-life';
-import type { PendingRow } from './session-life-adapter';
+import { pendingView, revisedDelivery, stoppedDelivery, type PendingRow } from './session-life-adapter';
 import type { EnqueuePending } from './session-pending';
 
 /**
@@ -65,11 +65,7 @@ export function runtimeForksOf(parentId: string): readonly string[] {
 export const forkStore: LifeStore = {
   // A side chat always branches from its parent's native session.
   read(forkId) { return { archived: false, hold: record(forkId).hold, resumes: true }; },
-  pending(forkId) {
-    const rows = rowsOf(forkId);
-    return { queued: rows.filter(row => row.state === 'queued').map(row => row.seq),
-      dispatching: rows.filter(row => row.state === 'dispatching').map(row => row.seq) };
-  },
+  pending: forkId => pendingView(rowsOf(forkId)),
   row: (forkId, seq) => entry(forkId, seq).row,
   unaccepted: forkId => rowsOf(forkId).filter(row => row.state !== 'accepted'),
   enqueue(input: EnqueuePending) {
@@ -87,6 +83,26 @@ export const forkStore: LifeStore = {
       sources: [], turn: input.turn ?? { kind: 'prompt' } } });
     return { inserted: true, seq, state: 'queued' as const };
   },
+  reviseQueued(forkId, revision) {
+    const fork = record(forkId);
+    const ids = revision.kind === 'order' ? revision.messageIds : [revision.messageId];
+    const rows = rowsOf(forkId).filter(row => row.state === 'queued' && ids.includes(row.message.id));
+    if (rows.length !== ids.length) return false;
+    if (revision.kind === 'order') {
+      const slots = rows.map(row => row.seq).sort((a, b) => a - b);
+      const moved = revision.messageIds.map((id, index) => ({ ...rows.find(row => row.message.id === id)!, seq: slots[index]! }));
+      for (const row of moved) fork.rows.set(row.seq, { readSettled: false, row });
+      // The map's order is the queue's: put every row back in seq order.
+      const sorted = [...fork.rows.entries()].sort(([a], [b]) => a - b);
+      fork.rows.clear();
+      for (const [seq, value] of sorted) fork.rows.set(seq, value);
+      return true;
+    }
+    const found = entry(forkId, rows[0]!.seq);
+    found.row = { ...found.row, message: { ...found.row.message, ...(revision.kind === 'text' ? { text: revision.text } : {}),
+      delivery: revisedDelivery(found.row.message.delivery, revision) } };
+    return true;
+  },
   commit(forkId, effects) {
     const fork = record(forkId);
     for (const effect of effects) {
@@ -96,9 +112,12 @@ export const forkStore: LifeStore = {
         const found = entry(forkId, effect.seq);
         const receipt: Receipt = effect.receipt;
         // A dispatching row keeps the loss it went back to the queue with (#552: its second loss fails it).
-        found.row = { ...found.row, state: receipt.state, failure: receipt.state === 'dispatching' ? found.row.failure
+        found.row = { ...found.row, state: receipt.state,
+          ...(receipt.state === 'queued' && receipt.disarmInsert ? { message: { ...found.row.message, delivery: stoppedDelivery(found.row.message.delivery) } } : {}),
+          failure: receipt.state === 'dispatching' ? found.row.failure
           : receipt.state === 'failed' ? receipt.cause : receipt.state === 'unknown' ? receipt.cause ?? null
-          : receipt.state === 'queued' ? receipt.channelLost ?? null : null };
+          : receipt.state === 'queued' ? receipt.channelLost ?? null : null,
+          ...(effect.resentAt ? { sentAt: Date.parse(effect.resentAt) } : {}) };
       }
     }
   },

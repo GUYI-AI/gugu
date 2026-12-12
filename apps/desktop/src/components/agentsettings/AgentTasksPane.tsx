@@ -1,7 +1,11 @@
 // #987 定时任务 pane — data-pane="tasks"。设计稿只给空态；列表/建表单按 gg-as 设计系统补。
 // 给 agent 配周期 prompt（间隔 + 内容），到点经设备运行时 tick → ACP deliver 触发 agent 回合（owner↔agent 私聊里）。
+import { messageForUser } from '@/lib/userFacingError'
 import { useState } from 'react'
 import { refreshFailure, replica, useEntry, useReplica } from '../../lib/replica'
+import { SquarePlus, Trash2 } from '@/lib/icons'
+import { Button } from '../ui/Button'
+import { IconButton } from '../ui/IconButton'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -78,7 +82,7 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
       setShowForm(false)
       await reload()
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('settings.tasks.createFailed'))
+      setError(messageForUser(e, { fallback: t('settings.tasks.createFailed'), scope: 'agents/tasks-createFailed' }))
     } finally {
       setBusy(false)
     }
@@ -92,7 +96,7 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
       await reload()
     } catch (error) {
       updateEnabled(task.enabled)
-      setError(error instanceof Error ? error.message : t('settings.tasks.operationFailed'))
+      setError(messageForUser(error, { fallback: t('settings.tasks.operationFailed'), scope: 'agents/tasks-operationFailed' }))
     }
   }
 
@@ -101,7 +105,7 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
       await agentScheduledTaskService.remove(task.id)
       setTasks((prev) => prev.filter((t) => t.id !== task.id))
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('settings.tasks.deleteFailed'))
+      setError(messageForUser(e, { fallback: t('settings.tasks.deleteFailed'), scope: 'agents/tasks-deleteFailed' }))
     }
   }
 
@@ -110,15 +114,10 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
       <div className={asClass.tasksHead}>
         {/* Not read yet: the count's place is a placeholder, ❌「（0）」. */}
         <div className={asClass.tasksHeading}>{reading.state === 'value' ? t('settings.tasks.title', { count: reading.value.length }) : <>{t('settings.tasks.titleLabel')} <Unknown className="w-[2ch]" /></>}</div>
-        <button className={asClass.tasksAddButton} onClick={() => setShowForm((v) => !v)} data-testid="agent-task-add">
-          <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24">
-            <g fill="none" stroke="currentColor" strokeWidth="1.5">
-              <path d="M2 12c0-4.714 0-7.071 1.464-8.536C4.93 2 7.286 2 12 2s7.071 0 8.535 1.464C22 4.93 22 7.286 22 12s0 7.071-1.465 8.535C19.072 22 16.714 22 12 22s-7.071 0-8.536-1.465C2 19.072 2 16.714 2 12Z" />
-              <path strokeLinecap="round" d="M15 12h-3m0 0H9m3 0V9m0 3v3" />
-            </g>
-          </svg>
+        <Button size="sm" variant="primary" onClick={() => setShowForm((v) => !v)} data-testid="agent-task-add">
+          <SquarePlus size={13} />
           {showForm ? t('common.collapse') : t('common.add')}
-        </button>
+        </Button>
       </div>
 
       {showForm && (
@@ -159,9 +158,9 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
               ))}
             </select>
           </div>
-          <button className={asClass.tasksSave} disabled={!canSubmit} onClick={handleCreate} data-testid="agent-task-save">
+          <Button variant="primary" size="xl" disabled={!canSubmit} onClick={handleCreate} data-testid="agent-task-save">
             {busy ? t('settings.tasks.creating') : t('settings.tasks.create')}
-          </button>
+          </Button>
         </div>
       )}
 
@@ -200,58 +199,19 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
               }}
             >
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 'var(--font-body)', color: 'var(--text-primary)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                <div style={{ fontSize: 'var(--font-body)', color: 'var(--fg)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
                   {task.title || task.prompt}
                 </div>
-                <div style={{ fontSize: 'var(--font-caption)', color: 'var(--text-tertiary)', marginTop: 4 }}>
+                <div style={{ fontSize: 'var(--font-caption)', color: 'var(--text-secondary)', marginTop: 4 }}>
                   {intervalLabel(task.intervalSeconds, t)}  {nextRunLabel(task.nextRunAt, task.enabled, t)}
                 </div>
               </div>
-              <button
-                onClick={() => handleToggle(task)}
-                data-testid="agent-task-toggle"
-                style={{
-                  flexShrink: 0,
-                  height: 26,
-                  padding: '0 10px',
-                  borderRadius: 'var(--radius-control)',
-                  border: '1px solid var(--border-subtle)',
-                  background: 'var(--bg-elevated)',
-                  color: task.enabled ? 'var(--text-secondary)' : 'var(--accent)',
-                  fontSize: 'var(--font-body)',
-                  cursor: 'pointer',
-                }}
-              >
+              <Button size="sm" className="shrink-0" onClick={() => handleToggle(task)} data-testid="agent-task-toggle">
                 {task.enabled ? t('settings.tasks.pause') : t('settings.tasks.enable')}
-              </button>
-              <button
-                onClick={() => handleRemove(task)}
-                data-testid="agent-task-delete"
-                aria-label={t('settings.tasks.delete')}
-                style={{
-                  flexShrink: 0,
-                  height: 26,
-                  width: 26,
-                  borderRadius: 'var(--radius-control)',
-                  border: '1px solid var(--border-subtle)',
-                  background: 'var(--bg-elevated)',
-                  color: 'var(--danger-fg)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24">
-                  <path
-                    fill="none"
-                    stroke="currentColor"
-                    strokeLinecap="round"
-                    strokeWidth="1.5"
-                    d="M9.17 4a3.001 3.001 0 0 1 5.66 0m5.67 2h-17m15.333 2.5l-.46 6.9c-.177 2.654-.265 3.981-1.13 4.79s-2.196.81-4.856.81h-.774c-2.66 0-3.991 0-4.856-.81c-.865-.809-.954-2.136-1.13-4.79l-.46-6.9M9.5 11l.5 5m4.5-5l-.5 5"
-                  />
-                </svg>
-              </button>
+              </Button>
+              <IconButton onClick={() => handleRemove(task)} data-testid="agent-task-delete" aria-label={t('settings.tasks.delete')}>
+                <Trash2 className="text-[var(--danger-fg)]" />
+              </IconButton>
             </div>
           ))}
         </div>

@@ -1,0 +1,14 @@
+{
+  "options": { "terms": [{ "text": "login" }], "modelTypes": ["cards"], "partial": true },
+  "cards": [
+    {
+      "id": "5abbe4b7ddc1b351ef961440",
+      "name": "Fix login bug",
+      "desc": "Steps to reproduce...",
+      "url": "https://trello.com/c/aBcD1234/1-fix-login-bug",
+      "shortLink": "aBcD1234",
+      "dateLastActivity": "2026-05-20T10:00:00.000Z",
+      "board": { "id": "5abbe4b7ddc1b351ef961414", "name": "Sprint Board" }
+    }
+  ]
+}

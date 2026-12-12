@@ -70,16 +70,18 @@ it('keeps single and double-line conversation headers compact when system text s
     const text = title.querySelector<HTMLElement>('button .truncate')!
     const copy = header.querySelector<HTMLElement>('.gg-pane-heading-copy')!.getBoundingClientRect()
     const subtitle = header.querySelector<HTMLElement>('.gg-pane-heading-subtitle')
-    expect(rect.height).toBe(52)
+    // The phone head is 44 tall with a hairline under it (#4704): the copy centres above the hairline.
+    expect(rect.height).toBe(44)
     expect([getComputedStyle(text).fontSize, getComputedStyle(text).lineHeight, text.getBoundingClientRect().height]).toEqual(['16px', '24px', 24])
     expect(copy.height).toBe(index ? 42 : 24)
-    expect(copy.top - rect.top).toBe(index ? 5 : 14)
+    const hairline = parseFloat(getComputedStyle(header).borderBottomWidth)
+    expect(Math.abs(copy.top - rect.top - (rect.height - hairline - copy.height) / 2)).toBeLessThanOrEqual(0.5)
     if (subtitle) expect([getComputedStyle(subtitle).fontSize, getComputedStyle(subtitle).lineHeight]).toEqual(['12px', '18px'])
     const buttons = [...header.querySelectorAll('button')].filter(button => !title.contains(button))
     expect(buttons).toHaveLength(2)
     for (const button of buttons) {
       const hit = button.getBoundingClientRect()
-      expect([hit.width, hit.height, hit.top - rect.top]).toEqual([44, 44, 4])
+      expect([hit.width, hit.height, hit.top - rect.top]).toEqual([44, 44, 0])
     }
   }
 })

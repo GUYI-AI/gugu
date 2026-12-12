@@ -23,15 +23,6 @@ const initialQueuePromptSchema = z.preprocess((stored) => typeof (stored as { te
   kind: z.literal('session-direct').optional(),
 }));
 
-const sessionMessageSchema = z.object({
-  id: z.string().min(1),
-  text: z.string().min(1),
-  kind: z.enum(['ordinary', 'session-direct']).optional(),
-  state: z.enum(['pending', 'dispatching']).optional(),
-});
-
-const spawnStartupStateSchema = z.enum(['starting', 'ready']);
-
 /**
  * 由**另一台机器**上的会话派出来的(agent 的 session_* 跨机器,owner 2026-09-30 拍板)。
  * `parent_session_id` / `spawned_by_session_id` 是本机库的外键,装不下别的机器上的会话,所以记在这里;
@@ -146,10 +137,8 @@ const sessionLaunchFields = {
   /** Its join there was announced (an App's agent, an ordinary seat); absent = a task seat, joined quietly. */
   birthJoinAnnounced: z.literal(true).optional(),
   birthFolder: z.object({ deviceId: z.string(), path: z.string() }).optional(),
-  /** Typed session messages queued through sessions.sendMessage before the process is ready. */
-  messageOutbox: z.array(sessionMessageSchema).optional(),
-  /** Provider-neutral spawn lifecycle. Present only while a gugu_session spawn is starting. */
-  spawnStartupState: spawnStartupStateSchema.optional(),
+  /** The expert its agent was created carrying (create-session BirthExpert): put on at its first mint. */
+  birthExpert: z.object({ expertId: z.string(), teamId: z.string().optional() }).optional(),
   /** 由另一台机器上的会话派出来的(见 spawnedByRemoteSchema)。Additive optional。 */
   spawnedByRemote: spawnedByRemoteSchema.optional(),
   /** Original requests for delegated work, including reuse of this agent. No chat content is copied. */
@@ -160,8 +149,6 @@ const sessionLaunchFields = {
    * from another one (in-app fork or externally captured TUI fork). Additive optional. */
   // The parent's name is read live from the parent; rows written before carry a `title` copy, stripped on parse.
   forkedFrom: z.object({ sessionId: z.string() }).optional(),
-  /** Host-owned provider control endpoint for native session-TUI sessions. */
-  providerSessionEndpoint: z.string().url().optional(),
 };
 
 const libraryMcpFields = {
@@ -187,6 +174,8 @@ const ptyConfigV1 = z.object({
   /** Initial prompt to deliver on first spawn (delivered once, gated on sessionId === null). */
   initialPrompt: z.string().optional(),
   ...sessionLaunchFields,
+  /** The provider session a fork's first spawn forks (the same fact as the ACP field): Life starts it later than birth. */
+  forkFromProviderSessionId: z.string().optional(),
   /** 换计费路的重开留下的待办,与 ACP 那份同义(见 ACP 配置的同名字段)。 */
   forkOnStartProviderSessionId: z.string().optional(),
   ...libraryMcpFields,

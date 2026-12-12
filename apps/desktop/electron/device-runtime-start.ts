@@ -23,8 +23,6 @@ import { platformWebSearchForSession } from './sessionpage/sessionpage-platform-
 import {
   setSessionIntegrationBridge,
   setSessionIntegrationSkillBridge,
-  browserUseAppInstalled,
-  setBrowserUseApp,
   setSessionWebSearchBridge,
 } from './capability-bundle'
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
@@ -49,7 +47,6 @@ interface DeviceRuntimeStartDeps {
   integrationMcpServersFor: (grantKey: string, subjectId: string) => Promise<AcpMcpServer[]>
   /** main.ts `const integrationMcpLogger`. */
   integrationMcpLogger: ReturnType<typeof createLogger>
-  loadEmdashBridge: () => EmdashBridgeModule | null
   /** main.ts `let deviceRuntimeHost`: created here when still empty, then started now or when the window has loaded. */
   deviceRuntimeHost: () => DeviceRuntimeHost | null
   setDeviceRuntimeHost: (host: DeviceRuntimeHost) => void
@@ -69,6 +66,8 @@ interface DeviceRuntimeStartDeps {
   /** main.ts `const deviceLabelOption`. */
   deviceLabelOption: { label?: () => string }
   localCapabilitiesOnce: () => Promise<DeviceCapabilities>
+  /** device-heartbeat-host's per-owner resolver: the host asks it for this computer's device id. */
+  localDeviceId: HostLoopOptions['resolveDeviceId']
   createDeviceSessionpageBridge: () => NonNullable<HostLoopOptions['runtimeBridge']>
   onLocalAgentRosterRemoved: NonNullable<HostLoopOptions['onAgentRosterRemoved']>
   claimFreeCreditsForOwner: (provider: RuntimeAuthProvider, ownerUserId: string) => Promise<void>
@@ -83,9 +82,9 @@ interface DeviceRuntimeStartDeps {
 function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
   const {
     SERVER_MODE, mainWindow, desktopAuthProvider, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
-    integrationMcpServersFor, integrationMcpLogger, loadEmdashBridge, deviceRuntimeHost, setDeviceRuntimeHost,
+    integrationMcpServersFor, integrationMcpLogger, deviceRuntimeHost, setDeviceRuntimeHost,
     ensureServerTunnelEndpoint, watchOwnerConnections, desktopClosureBootReady, desktopClosureHost, adoptCloudSessionNames,
-    createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilitiesOnce,
+    createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilitiesOnce, localDeviceId,
     createDeviceSessionpageBridge, onLocalAgentRosterRemoved, claimFreeCreditsForOwner, emdashBridge,
     showAuthExpiredNotification, serverAuth, serverDeviceRemovedHandler,
   } = deps
@@ -104,15 +103,6 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
       return []
     }),
   )
-  // #7199 浏览器只有 Browser Use App 一条路:会话开场读这台机器装没装它(Codex 的浏览器插件;server 上还有开场提示,见 setBrowserUseApp)。
-  setBrowserUseApp({
-    server: SERVER_MODE,
-    installed: () => {
-      const emdash = loadEmdashBridge()
-      if (!emdash) throw new Error('the session page is unavailable, so the installed Apps cannot be read')
-      return browserUseAppInstalled(emdash.emdashAppPrograms())
-    },
-  })
   if (deviceRuntimeHost() == null) setDeviceRuntimeHost(createDeviceRuntimeHostLoop({
     env: process.env,
     // 续上租约 = 这一轮认出了设备 id、写上了心跳:开机时没起成的远程隧道(那时还没有设备 id)在这里起。
@@ -156,6 +146,7 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     // 心跳带的终端 / 运行时清单用这份一次探测的结果:不传的话每 30 秒的心跳都在主进程里再起十来个子进程
     // 探一遍(which tmux / codex …),每次 spawn 都同步卡住 PTY 所在的事件循环。
     capabilities: localCapabilitiesOnce,
+    resolveDeviceId: localDeviceId,
     runtimeBridge: createDeviceSessionpageBridge(),
     onAgentRosterRemoved: onLocalAgentRosterRemoved,
     // #4277 日志按账号分文件:owner 一确立,主进程与会话页两份日志都切到 logs/users/<id>/。

@@ -2,7 +2,7 @@
  * 任务输入框里那一排附件 chip(图片与文件同一条,P3):每一件放进这个 agent 私聊的文件夹(不发消息,和「文件」
  * 上传同一个放法 `placeFolderFile`),这一轮的话里带着它们的链接发出去(`composerTurnText`)。
  * product spec:**贴上来就开始放**,进度写在 chip 上;× 掉 = 取消(已经放进文件夹的那份留着也无妨);
- * 失败在 chip 上说、能重试;发送时还没放完就等(`waitForUploads`),有一件没成就不发。
+ * 失败在 chip 上说、能重试,有一件失败就不发;发送时还没放完 ❌ 等:交给这一轮带着走(`handOver`)。
  */
 import { metadataSeparator } from '@/i18n/format'
 import type { ComposerAttachment } from '@gugu/session-ui/react/components';
@@ -10,7 +10,8 @@ import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi';
 import { useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import { placeFolderFile, type FolderFileTarget } from '@/lib/attachmentsEndpoint';
-import { selectedScreenshot, screenshotQuality, toggleScreenshotQuality, retryScreenshot, screenshotPreview } from '@/lib/pastedScreenshot';
+import { holdTurnFile } from '@/lib/outbox/kinds/sessionInput';
+import { selectedScreenshot, isPastedScreenshot, screenshotPreview } from '@/lib/pastedScreenshot';
 import { formatBytes } from '@renderer/utils/formatBytes';
 import { log } from '@renderer/utils/logger';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
@@ -29,8 +30,6 @@ type ComposerFileUploadArgs = {
   to: () => Promise<FolderFileTarget>;
   setAttachments: Dispatch<SetStateAction<ComposerAttachment[]>>;
   translate: Translate;
-  /** A pasted screenshot offers its original or a compressed copy (an existing session's composer). */
-  screenshots?: boolean;
 };
 
 function readFileAsDataUrl(file: File): Promise<string | undefined> {
@@ -57,15 +56,16 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
     const upload: Upload = { file, controller, settled: Promise.resolve(false), placed: null, status: 'running' };
     uploads.set(chipId, upload);
     const active = () => !controller.signal.aborted && uploads.get(chipId) === upload;
-    const quality = readArgs().screenshots ? screenshotQuality(file) : undefined;
-    patch(chipId, { imageQuality: quality, state: 'uploading', progress: quality === 'compressed' ? undefined : 0, cancelable: true, retryable: undefined,
-      meta: quality === 'compressed' ? readArgs().translate('composer.screenshotPreparing') : progressMeta(0, file.size) });
+    // A pasted screenshot (registerPastedScreenshot, wherever the paste landed) goes as its compressed copy.
+    const screenshot = isPastedScreenshot(file);
+    patch(chipId, { state: 'uploading', progress: screenshot ? undefined : 0, cancelable: true, retryable: undefined,
+      meta: screenshot ? readArgs().translate('composer.screenshotPreparing') : progressMeta(0, file.size) });
     const to = (target.current ??= readArgs().to().catch((error: unknown) => { target.current = null; throw error; }));
     let selected = file;
-    upload.settled = Promise.all([readArgs().screenshots ? selectedScreenshot(file) : Promise.resolve(file), to]).then(async ([source, destination]) => {
+    upload.settled = Promise.all([screenshot ? selectedScreenshot(file) : Promise.resolve(file), to]).then(async ([source, destination]) => {
       controller.signal.throwIfAborted();
       selected = source;
-      const previewUrl = quality ? await screenshotPreview(source) : undefined;
+      const previewUrl = screenshot ? await screenshotPreview(source) : undefined;
       controller.signal.throwIfAborted();
       if (active()) patch(chipId, { name: source.name, mimeType: source.type, progress: 0, meta: progressMeta(0, source.size), ...(previewUrl ? { previewUrl } : {}) });
       return placeFolderFile(source, destination, { signal: controller.signal, onProgress: (sent, total) => {
@@ -75,7 +75,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
       if (!active()) return false;
       upload.placed = placed;
       upload.status = 'done';
-      patch(chipId, { state: 'done', progress: undefined, cancelable: undefined, meta: formatBytes(selected.size) + (quality ? ` (${readArgs().translate(selected === file ? 'composer.screenshotOriginal' : 'composer.screenshotCompressed')})` : '') });
+      patch(chipId, { state: 'done', progress: undefined, cancelable: undefined, meta: formatBytes(selected.size) + (selected !== file ? ` (${readArgs().translate('composer.screenshotCompressed')})` : '') });
       return true;
     }, (error: unknown) => {
       upload.status = 'failed';
@@ -84,22 +84,12 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
       const tooLarge = error instanceof AttachmentsError && error.code === 'too_large';
       const code = (error as { code?: string })?.code;
       const key = code === 'task_identity_missing' ? 'composer.attachmentIdentityRequired'
-        : code === 'screenshot_processing_failed' ? 'composer.screenshotFailed'
         : tooLarge ? 'composer.attachmentTooLarge' : 'composer.attachmentUploadFailed';
       patch(chipId, { state: 'error', progress: undefined, cancelable: undefined,
         meta: readArgs().translate(key), retryable: !tooLarge && code !== 'task_identity_missing' });
       return false;
     });
     return upload.settled;
-  };
-
-  const toggleQuality = (chipId: string) => {
-    const upload = uploads.get(chipId);
-    if (!upload || !readArgs().screenshots || !screenshotQuality(upload.file)) return;
-    upload.controller.abort();
-    uploads.delete(chipId);
-    toggleScreenshotQuality(upload.file);
-    void start(chipId, upload.file);
   };
 
   /** 上一枚 chip(已经在条上的就地接着用)并立刻开始放。 */
@@ -111,7 +101,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
         : [...prev, placing]);
       const settled = start(chip.id, file);
       // 粘贴的截图由 start 按选中的那份出预览;其余还没有预览的图片在这里读一份缩略图。
-      if (chip.kind === 'image' && !chip.previewUrl && !screenshotQuality(file)) {
+      if (chip.kind === 'image' && !chip.previewUrl && !isPastedScreenshot(file)) {
         void readFileAsDataUrl(file).then((previewUrl) => {
           if (previewUrl && uploads.get(chip.id)?.file === file) patch(chip.id, { previewUrl });
         });
@@ -123,7 +113,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
   const retry = (
     (chipId: string) => {
       const upload = uploads.get(chipId);
-      if (upload?.status === 'failed') { retryScreenshot(upload.file); void start(chipId, upload.file); }
+      if (upload?.status === 'failed') void start(chipId, upload.file);
     }
   );
 
@@ -141,17 +131,6 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
     const results = await Promise.all([...uploads.values()].map((upload) => upload.settled));
     return results.every(Boolean);
   });
-
-  /** 有没有还没放成的(放着的、失败的)—— 没有就不必等,直接发。 */
-  const unsettled = (() => [...uploads.values()].some((upload) => upload.status !== 'done'));
-
-  /** 这几枚 chip 放好的文件,按给的顺序(这一轮的话里链着的就是它们)。 */
-  const files = (
-    (chipIds: readonly string[]): LinkedFolderFile[] => chipIds.flatMap((id) => {
-      const placed = uploads.get(id)?.placed;
-      return placed ? [placed] : [];
-    })
-  );
 
   /** 这一枚发出去了 / 不要了:不再管(还在放就取消)。 */
   const forget = ((chipId: string) => {
@@ -180,6 +159,29 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
     return entries.every(({ file }) => placed.has(file)) ? entries.map(({ file }) => placed.get(file)!) : null;
   });
 
+  /** 有没有放失败的:那一件的 chip 上写着为什么、能重试,这一轮不发。 */
+  const failed = (chipIds: readonly string[]) => chipIds.some((id) => uploads.get(id)?.status === 'failed');
+
+  /**
+   * 发送时把这几枚 chip 的文件交给这一轮(❌ 等它们放完):已经放进文件夹的按文件夹文件走;还在放的就地停下,
+   * 文件跟着这一轮走,发出去时再放(`holdTurnFile`)。两种都从本机画,第一帧就有图。答每枚 chip 的文件。
+   */
+  const handOver = async (chipIds: readonly string[]): Promise<Map<string, LinkedFolderFile>> => {
+    const fileOf = new Map<string, LinkedFolderFile>();
+    let folderChatId: string | undefined;
+    for (const id of chipIds) {
+      const upload = uploads.get(id);
+      if (!upload) continue;
+      const file = await selectedScreenshot(upload.file);
+      if (upload.placed) { fileOf.set(id, await holdTurnFile(file, { inFolder: upload.placed })); continue; }
+      upload.controller.abort();
+      uploads.delete(id);
+      folderChatId ??= (await (target.current ??= readArgs().to().catch((error: unknown) => { target.current = null; throw error; }))).chatId;
+      fileOf.set(id, await holdTurnFile(file, { folderChatId }));
+    }
+    return fileOf;
+  };
+
   const replaceImage = (chipId: string, original: File, edited: File, hasLocalPreview?: boolean) => {
     if (uploads.get(chipId)?.file !== original) throw new Error(readArgs().translate('attachmentViewer.unavailable'));
     // Keep the editor's attachment ID at its inline position. The new bytes start a new placement.
@@ -197,7 +199,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
     target.current = null;
   });
 
-  return { add, replaceImage, retry, toggleQuality, keepOnly, waitForUploads, placeEach, unsettled, files, has, forget, clear,
+  return { add, replaceImage, retry, keepOnly, failed, handOver, placeEach, has, forget, clear,
     draftFile: (chipId: string) => uploads.get(chipId)?.file };
 }
 

@@ -2,7 +2,7 @@ import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import type { AgentInstallProgress } from '@gugu/session-core/workspace-server';
 import { useMutation, useMutationState } from '@tanstack/react-query';
 import { messageForUser } from '@/lib/userFacingError';
-import { refreshFailure, refreshTag } from '@/lib/replica';
+import { refreshFailure, refreshTag, replicaAccount } from '@/lib/replica';
 import { createElement, type ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -58,6 +58,9 @@ type AgentUninstallResult =
 
 type OpVars = { id: AgentProviderId; method?: InstallMethod; registry?: string };
 
+// The running commands a composer can join, not a second installation reading or progress store.
+const runningInstalls = new Map<string, Set<Promise<AgentInstallResult>>>();
+
 /**
  * @@@task-fusion (#2802) — 当前正在安装的 agent 集合。
  *
@@ -101,6 +104,34 @@ export function useBusyInstallAgents(): ReadonlySet<string> {
     .sort();
   const key = [...installing].sort().concat(updatingIds).join(',');
   return useMemo(() => new Set<string>(key ? key.split(',') : []), [key]);
+}
+
+/** The notice key of one agent's install / update: its update notice, and the failure that takes that notice's place. */
+export function agentOperationNoticeKey(id: string): string {
+  return `agent-operation:${id}`;
+}
+
+/**
+ * Each agent's last install or update failure on this host, until its next attempt — the same reading the agent's own
+ * source list shows (`pickLastInstallError` / `pickLastUpdateError`), for the agents that have one.
+ */
+export function useAgentOperationFailures(): ReadonlyMap<string, AgentInstallErrorPresentation> {
+  const host = useLibraryHost();
+  const { translate } = useSessionMessages();
+  const busy = useBusyInstallAgents();
+  const installs = useMutationState({ filters: { mutationKey: opKey('install', host.key) }, select: selectOpState });
+  const updates = useMutationState({ filters: { mutationKey: opKey('update', host.key) }, select: selectOpState });
+  const failures = new Map<string, AgentInstallErrorPresentation>();
+  for (const id of new Set([...installs, ...updates].flatMap((entry) => entry.vars ? [entry.vars.id] : []))) {
+    // The later of the two attempts is the one that counts: an update that succeeded after a failed install is not failed.
+    const lastInstall = Math.max(0, ...installs.filter((entry) => entry.vars?.id === id).map((entry) => entry.submittedAt));
+    const lastUpdate = Math.max(0, ...updates.filter((entry) => entry.vars?.id === id).map((entry) => entry.submittedAt));
+    const failure = lastInstall > lastUpdate
+      ? pickLastInstallError(installs, id, busy.has(id), { translate })
+      : pickLastUpdateError(updates, id, busy.has(id), { translate });
+    if (failure) failures.set(id, failure);
+  }
+  return failures;
 }
 
 export function useUninstallingAgents(): ReadonlySet<string> {
@@ -179,7 +210,7 @@ export function useAgentInstallProgress(
  * Also subscribes to `agentInstallationStatusUpdatedChannel` to keep the cache
  * live-patched when the main process emits status changes.
  */
-export function useAgentInstallationStatuses() {
+export function useAgentInstallationStatuses({ inline = false } = {}) {
   const host = useLibraryHost();
   const agentsRpc = host.agents;
   const { machine } = useHostMachine();
@@ -196,7 +227,7 @@ export function useAgentInstallationStatuses() {
   const nameOf = (id: string) => agentNameMap.get(id) ?? id;
 
   // #6264 资源库 / 会话 / 新建框在别的机器上:问那台机器;它离线时不问,手上有上次的就照旧画。
-  const reading = useHostReplica(agentInstallationStatus, []);
+  const reading = useHostReplica(agentInstallationStatus, inline ? null : []);
 
   /**
    * 装完 / 卸完 / 重新检测之后,从安装状态派生的那一族读数一起重读。
@@ -216,8 +247,9 @@ export function useAgentInstallationStatuses() {
    * 什么都不知道(既不知道是没有安装命令、还是命令跑挂了、还是装完探测不到)。
    * 文案由 `getAgentInstallErrorPresentation` 按错误类型写,这里把它接上。
    */
-  const failureToast = (title: string, description: ReactNode) =>
-    toast({ title, description, variant: 'destructive' });
+  // Under the agent's operation key: where that agent's update notice is up, the notice shows the failure in place of it.
+  const failureToast = (id: string, title: string, description: ReactNode) =>
+    toast({ key: agentOperationNoticeKey(id), title, description, variant: 'destructive' });
 
   const diagnosticToastDescription = (presentation: AgentInstallErrorPresentation): ReactNode =>
     createElement(
@@ -237,11 +269,13 @@ export function useAgentInstallationStatuses() {
       agentsRpc.install(id, method, registry) as Promise<AgentInstallResult>,
     onSuccess: (result, vars) => {
       invalidate(vars.id);
+      if (inline) return;
       const name = nameOf(vars.id);
       if (result.success) {
         toast({ title: translate('agentsPage.installSucceeded', { name }) });
       } else {
         failureToast(
+          vars.id,
           translate('agentsPage.installFailedTitle', { name }),
           diagnosticToastDescription(
             getAgentInstallErrorPresentation(result.error, { translate }),
@@ -250,7 +284,9 @@ export function useAgentInstallationStatuses() {
       }
     },
     onError: (error, vars) => {
+      if (inline) return;
       failureToast(
+        vars.id,
         translate('agentsPage.installFailedTitle', { name: nameOf(vars.id) }),
         error.message,
       );
@@ -276,23 +312,22 @@ export function useAgentInstallationStatuses() {
           const statuses = await agentInstallationStatus.fetch(machine);
           const status = statuses.find((entry) => entry.id === vars.id);
           const managed = status?.installations.find((entry) => entry.provenance.ours);
-          const remaining = (status?.programs ?? []).slice(1)
-            .filter((program) => program.managedUpdateAvailable).map((program) => program.name);
-          if (managed?.updateAvailable) remaining.unshift(managed.latestVersion ? `${name} v${managed.latestVersion}` : name);
-          if (remaining.length) {
-            toast({ title: translate('agentsPage.updateRemaining', { programs: remaining.join(', ') }) });
+          if (managed?.updateAvailable) {
+            const remaining = managed.latestVersion ? `${name} v${managed.latestVersion}` : name;
+            toast({ title: translate('agentsPage.updateRemaining', { programs: remaining }) });
           } else if (managed?.version) {
             toast({ title: translate('agentsPage.updateSucceeded', { name, version: managed.version }) });
           } else {
             toast({ title: translate('agentsPage.updateUnverified', { name }) });
           }
         } catch (error) {
-          failureToast(translate('agentsPage.updateUnverified', { name }), messageForUser(error));
+          failureToast(vars.id, translate('agentsPage.updateUnverified', { name }), messageForUser(error));
         }
       } else if (result.error.type === 'cancelled') {
         toast({ title: translate('agentsPage.updateCancelled') });
       } else {
         failureToast(
+          vars.id,
           translate('agentsPage.updateFailedTitle', { name }),
           diagnosticToastDescription(
             getAgentUpdateErrorPresentation(result.error, { translate }),
@@ -302,6 +337,7 @@ export function useAgentInstallationStatuses() {
     },
     onError: (error, vars) => {
       failureToast(
+        vars.id,
         translate('agentsPage.updateFailedTitle', { name: nameOf(vars.id) }),
         error.message,
       );
@@ -347,10 +383,30 @@ export function useAgentInstallationStatuses() {
     }
   }, [uninstallMutation.mutateAsync]);
 
+  const mutateInstall = installMutation.mutateAsync;
+  const installAsync: typeof mutateInstall = useCallback((vars, options) => {
+    const key = JSON.stringify([replicaAccount().id, host.key, vars.id]);
+    const running = runningInstalls.get(key) ?? new Set<Promise<AgentInstallResult>>();
+    // A composer joins the first install on its selected device rather than starting a second one.
+    const pending = inline ? running.values().next().value : undefined;
+    if (pending) return pending;
+    const operation = mutateInstall(vars, options).finally(() => {
+      running.delete(operation);
+      if (running.size === 0) runningInstalls.delete(key);
+    });
+    running.add(operation);
+    runningInstalls.set(key, running);
+    return operation;
+  }, [host.key, inline, mutateInstall]);
+  // Like mutate(), report failures through the mutation handlers; callers that need the result use installAsync.
+  const install = useCallback((...args: Parameters<typeof installAsync>) => {
+    void installAsync(...args).catch(() => {});
+  }, [installAsync]);
+
   return {
     reading,
-    install: installMutation.mutate,
-    installAsync: installMutation.mutateAsync,
+    install,
+    installAsync,
     update: updateMutation.mutate,
     updateAsync: updateMutation.mutateAsync,
     uninstall: uninstallMutation.mutate,

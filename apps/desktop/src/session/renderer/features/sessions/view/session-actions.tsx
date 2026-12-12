@@ -124,7 +124,7 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
           icon: menuTableIcon(item.icon),
           group: 'edit',
           ...(item.fold ? { fold: true as const } : {}),
-          ...(item.id === 'rename' ? { shortcut: 'session.tabRename' as const } : {}),
+          ...(item.command ? { shortcut: item.command } : {}),
           ...(item.id === 'legacy-history' ? legacyHistory : {}),
           ...(item.disabled ? { isEnabled: () => false } : {}),
           run: run[item.id]!,

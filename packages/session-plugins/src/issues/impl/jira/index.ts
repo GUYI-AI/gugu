@@ -1,8 +1,8 @@
 import { err, ok } from '@gugu/session-shared';
 import { toIntegrationError } from '../../../integrations/helpers/error';
 import type { ConnectedIntegrationHostContext } from '../../../integrations/host';
-import { createJiraClient, readJiraCredentials } from '../../../integrations/impl/jira/client';
-import type { JiraClient, JiraIssue } from '../../../integrations/impl/jira/types';
+import { jiraRequest, readJiraCredentials } from '../../../integrations/impl/jira/client';
+import type { JiraCredentials, JiraIssue } from '../../../integrations/impl/jira/types';
 import { clampIssueLimit, normalizeSearchTerm } from '../../helpers/provider-inputs';
 import { defineIssuesPlugin, registerIssuesPluginBehavior } from '../../plugin';
 import type { IssueListResult, IssueSearchOpts } from '../../types';
@@ -21,14 +21,12 @@ async function searchIssues(
   const parsedCredentials = readJiraCredentials(host.credentials);
   if (!parsedCredentials.success) return err(parsedCredentials.error);
 
-  const client = await createJiraClient(parsedCredentials.data);
-
   try {
     const escapedTerm = term.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     const jql = JIRA_KEY_PATTERN.test(term)
       ? `(key = "${escapedTerm}" OR text ~ "${escapedTerm}") ORDER BY updated DESC`
       : `text ~ "${escapedTerm}" ORDER BY updated DESC`;
-    const issues = await searchJql(client, jql, clampIssueLimit(opts.limit, 20, 500));
+    const issues = await searchJql(parsedCredentials.data, jql, clampIssueLimit(opts.limit, 20, 500));
 
     return ok(issues.map((issue) => toIssueData(issue, parsedCredentials.data.siteUrl)));
   } catch (error) {
@@ -37,11 +35,14 @@ async function searchIssues(
   }
 }
 
-async function searchJql(client: JiraClient, jql: string, limit: number): Promise<JiraIssue[]> {
-  const response = await client.issueSearch.searchForIssuesUsingJqlEnhancedSearchPost({
-    jql,
-    maxResults: limit,
-    fields: SEARCH_FIELDS,
+async function searchJql(
+  credentials: JiraCredentials,
+  jql: string,
+  limit: number
+): Promise<JiraIssue[]> {
+  const response = await jiraRequest<{ issues?: JiraIssue[] }>(credentials, '/search/jql', {
+    method: 'POST',
+    body: { jql, maxResults: limit, fields: SEARCH_FIELDS },
   });
   return response.issues ?? [];
 }

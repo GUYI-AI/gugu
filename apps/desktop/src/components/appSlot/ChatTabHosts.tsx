@@ -3,7 +3,7 @@ import { Fragment, useEffect, useSyncExternalStore, type ComponentProps, type Re
 import { chatTabSlotKey, readShellSlots } from '../../lib/shellSlots'
 import { portalToPaneSlot } from './paneSlotPortal'
 import { chatLayoutOf, chatPaneOf, chatTabOf, focusedChatTab, infoTabOf, panelTabOf, panelTabsOf, type ChatPanelTab } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
-import { PaneContext } from '@renderer/features/tabs/pane-context'
+import { PaneValueProvider } from '@renderer/features/tabs/pane-context'
 import { makesPaneCurrent } from '@renderer/features/tabs/pane-activation'
 
 const EMPTY: ReadonlyMap<string, HTMLElement> = new Map()
@@ -24,7 +24,7 @@ export const ChatPaneContent = observer(function ChatPaneContent({ chatId, tabId
   const layout = chatLayoutOf(chatId)
   const id = tabId ?? chatTabOf(layout)
   const owner = [...layout.groups, ...layout.windowPanes.values()].find(({ pane }) => id && pane.entries.has(id))
-  return owner ? <PaneContext.Provider value={{ pane: owner.pane, paneId: owner.paneId, isFocusedPane: layout.activePaneId === owner.paneId }}>{content}</PaneContext.Provider> : content
+  return owner ? <PaneValueProvider pane={owner.pane} paneId={owner.paneId} isFocusedPane={layout.activePaneId === owner.paneId}>{content}</PaneValueProvider> : content
 })
 
 
@@ -51,7 +51,7 @@ export const ChatTabPortals = observer(function ChatTabPortals({ chatId, panel, 
         const layout = chatLayoutOf(chatId)
         const owner = [...layout.groups, ...layout.windowPanes.values()].find(({ pane }) => pane.entries.has(tab.tabId))
         // A portal inherits the shell's React context, not the pane around its DOM slot.
-        return element && owner ? portalToPaneSlot(<PaneContext.Provider value={{ pane: owner.pane, paneId: owner.paneId, isFocusedPane: tab.focused && tab.shown }}><ChatPaneContent chatId={chatId} tabId={tab.tabId} className="contents">{panel(tab)}</ChatPaneContent></PaneContext.Provider>, element, tab.tabId) : null
+        return element && owner ? portalToPaneSlot(<PaneValueProvider pane={owner.pane} paneId={owner.paneId} isFocusedPane={tab.focused && tab.shown}><ChatPaneContent chatId={chatId} tabId={tab.tabId} className="contents">{panel(tab)}</ChatPaneContent></PaneValueProvider>, element, tab.tabId) : null
       })}
       {infoTab && infoSlot ? portalToPaneSlot(<ChatPaneContent chatId={chatId} tabId={infoTab.tabId} className="contents">{info()}</ChatPaneContent>, infoSlot, infoTab.tabId) : null}
     </>

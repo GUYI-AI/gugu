@@ -1,10 +1,8 @@
 import { err, ok } from '@gugu/session-shared';
 import { toIntegrationError } from '../../../integrations/helpers/error';
 import type { ConnectedIntegrationHostContext } from '../../../integrations/host';
-import {
-  createTrelloClient,
-  readTrelloCredentials,
-} from '../../../integrations/impl/trello/client';
+import { readTrelloCredentials, trelloGet } from '../../../integrations/impl/trello/client';
+import type { TrelloCard, TrelloCardWithContext } from '../../../integrations/impl/trello/types';
 import { clampIssueLimit, normalizeSearchTerm } from '../../helpers/provider-inputs';
 import { sortByUpdatedAtDesc } from '../../helpers/sort-by-updated-at-desc';
 import { defineIssuesPlugin, registerIssuesPluginBehavior } from '../../plugin';
@@ -30,21 +28,20 @@ async function searchIssues(
   const parsedCredentials = readTrelloCredentials(host.credentials);
   if (!parsedCredentials.success) return err(parsedCredentials.error);
 
-  const client = await createTrelloClient(parsedCredentials.data);
   const sanitizedLimit = clampIssueLimit(opts.limit, 20, 200);
 
   try {
-    const boards = await resolveTrelloBoards(client);
+    const boards = await resolveTrelloBoards(parsedCredentials.data);
     if (!boards.length) return ok([]);
 
-    const result = await client.search.search({
+    const result = await trelloGet<{ cards?: TrelloCard[] }>(parsedCredentials.data, '/search', {
       query: term,
       idBoards: boards.map((board) => board.id).join(','),
       modelTypes: 'cards',
-      cardFields: TRELLO_CARD_FIELDS,
-      cardsLimit: sanitizedLimit,
-      cardBoard: true,
-      boardFields: ['name'],
+      board_fields: 'name',
+      card_fields: TRELLO_CARD_FIELDS,
+      cards_limit: sanitizedLimit,
+      card_board: true,
       partial: true,
     });
     const issues = sortByUpdatedAtDesc((result.cards ?? []).map((card) => toIssueData(card)));
@@ -62,17 +59,18 @@ async function getIssue(
   const parsedCredentials = readTrelloCredentials(host.credentials);
   if (!parsedCredentials.success) return err(parsedCredentials.error);
 
-  const client = await createTrelloClient(parsedCredentials.data);
-
   try {
-    const card = await client.cards.getCard({
-      id: opts.identifier,
-      fields: TRELLO_CARD_FIELDS,
-      board: true,
-      boardFields: ['name'],
-      actions: 'commentCard',
-      checklists: 'all',
-    });
+    const card = await trelloGet<TrelloCardWithContext>(
+      parsedCredentials.data,
+      `/cards/${encodeURIComponent(opts.identifier)}`,
+      {
+        fields: TRELLO_CARD_FIELDS,
+        actions: 'commentCard',
+        checklists: 'all',
+        board: true,
+        board_fields: 'name',
+      }
+    );
     return ok({ ...toIssueData(card), context: formatTrelloContext(card) });
   } catch (error) {
     host.log.warn('Trello getIssue failed', { error });

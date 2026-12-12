@@ -13,6 +13,10 @@ const turn = (id: string, text: string, endedAt?: number): TranscriptTurn => ({
   items: [{ kind: 'message', id: `${id}:message:m`, seq: 0, role: 'user', text }],
 });
 
+async function* pages(...list: TranscriptTurn[][]): AsyncIterable<TranscriptTurn[]> {
+  yield* list;
+}
+
 beforeEach(async () => {
   fixture = await openFixture('empty');
   fixture.sqlite.exec(`INSERT INTO projects (id, name, path) VALUES ('p', 'P', '/repo');
@@ -42,20 +46,22 @@ it('migrates an existing archived index without reopening its record or changing
   expect(index.prepare('SELECT count(*) AS n FROM turn_text_rows').get()).toEqual({ n: 1 });
 });
 
-it('writes only changed projections, prunes removed turns and records incomplete reads separately', () => {
+it('writes only changed projections, prunes removed turns and records incomplete reads separately', async () => {
   index = openSessionIndex(fixture.sqlite.name);
   const store = createSessionIndexStore(index);
   store.failed('s', 123);
   expect(readIndexState(index, 's')).toMatchObject({ retry_at: 123 });
   const first = turn('one', 'some searchable text');
-  store.replace('s', [first, turn('two', 'more history')], 'first');
+  store.finish('s', await store.replace('s', pages([first], [turn('two', 'more history')])), 'first');
   expect(readIndexState(index, 's')).toEqual({ stamp: 'first', retry_at: null });
   const rowId = index.prepare('SELECT id FROM turn_text_rows WHERE turn_id = ?').pluck();
   const before = rowId.get('one');
   store.update('s', [first], []);
   expect(rowId.get('one')).toBe(before);
   expect(readIndexState(index, 's')?.stamp).toBe('first');
-  store.replace('s', [first, turn('three', 'third result')], 'second');
+  const reading = store.replace('s', pages([first, turn('three', 'third result')]));
+  expect(readIndexState(index, 's')?.stamp).toBeNull();
+  store.finish('s', await reading, 'second');
   expect(rowId.get('one')).toBe(before);
   expect(rowId.get('two')).toBeUndefined();
   store.failed('s', 999);

@@ -1,69 +1,110 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { observer } from 'mobx-react-lite';
-import { queryClient, refreshFailure, useReplica, valueOf } from '@/lib/replica';
-import { myMounts, mountsOf } from '@/lib/groups/groupMounts';
+import { queryClient, refreshFailure, valueOf } from '@/lib/replica';
+import { mountFolder, myMounts, useAgentCreationMounts } from '@/lib/groups/groupMounts';
 import { useThisDeviceId } from '@/store/thisDevice';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
-import { machineLibraryHost } from '@renderer/features/library/library-host';
+import { LibraryHostProvider, machineLibraryHost } from '@renderer/features/library/library-host';
 import { useEnsureMounted } from '@renderer/features/projects/hooks/use-ensure-mounted';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
+import { hostAcceptsWork } from '@shared/remote-hosts';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { implicitSessionHome } from './implicit-session-home-project';
-import { ComposerEmptyHero, NewSessionComposer } from './new-session-composer';
+import { NewSessionComposer } from './new-session-composer';
+import { composerDrafts } from './composer-drafts';
+import { AgentCreationBody } from './agent-creation-body';
+import { readComposerVerbChat } from '@/lib/composerVerbBridge';
 import { ComposerTray } from './composer-tray';
-import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName } from './session-composer-styles';
-import { ComposerDevicePicker, ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolder, type ComposerFolderPlace } from './composer-device-folder-pickers';
-import { describeImplicitProjectFailure, machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
-import { defaultGroupMount, sameFolder } from './agent-folder-default';
+import { ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolderPlace } from './composer-device-folder-pickers';
+import { machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
+import { agentFolderPlaces, defaultFolder, sameFolder, usableFirst } from './agent-folder-default';
 import { openFolderProject } from './open-folder-project';
 import { rememberGroupFolder, retryGroupFolderMemory, useGroupFolderMemory } from './group-agent-folder';
+import { getRendererSession } from '@/lib/sessionPublication';
+import type { Expert } from '@/lib/experts';
+import { openAppsLocation } from '@renderer/features/apps/apps-location';
+import { openChatOnScreen } from '@renderer/features/chats/open-chat';
+import { useNavigate } from '@renderer/lib/layout/navigation-provider';
+import type { CreatedSession, ExpertCreation } from './create-session-modal/use-create-session-callback';
+import { ComposerExpertPicker, useExpertCatalog } from './composer-expert-picker';
+import { expertChoices } from './expert-choice';
+import { handTeamToNewGroup } from './expert-team-handoff';
 
-const folderPrompts = ['groupAgent.explainFolder', 'groupAgent.fixTest', 'groupAgent.summarizeFile'] as const;
-const generalPrompts = ['groupAgent.research', 'groupAgent.releaseNotes', 'groupAgent.brainstormNames'] as const;
 
-type Selection = { deviceId: string | null; folder: ComposerFolder | null };
 type ComposerExtras = Omit<Parameters<typeof NewSessionComposer>[0], 'draftKey' | 'workspaceId' | 'onSessionCreated' | 'projectId'>;
-type Created = { projectId: string; sessionId: string };
 
 const openFolder = async (machine: string | null, path: string) => (await openFolderProject(machine, path)).folder;
 
-/** Group creation requires a live mount or an explicit choice. Ungrouped Agents can use the device's task workspace. */
-function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: { memoryKey: string; chatId: string | null; required?: boolean; initial?: Selection }) {
-  const { translate } = useSessionMessages();
-  const [selection, setSelection] = useState<Selection | undefined>(initial);
+/**
+ * 「添加新设备…」 from the folder menu: the computers listed when it was pressed. The first one added after that is picked as
+ * soon as it can take work — the computer, with no folder yet (a send then asks for a folder there) — as the computer picker
+ * did before it became part of this menu. A computer added anywhere else leaves the choice alone.
+ */
+function useAddedComputerPick(ids: readonly (string | null)[], usable: (id: string) => boolean, pick: (id: string) => void) {
+  const addingFrom = useRef<ReadonlySet<string | null> | null>(null);
+  const key = ids.map((id) => `${id}:${id && usable(id) ? 1 : 0}`).join('\u0000');
+  useEffect(() => {
+    const before = addingFrom.current;
+    const added = before ? ids.find((id): id is string => id !== null && !before.has(id) && usable(id)) : undefined;
+    if (!added) return;
+    addingFrom.current = null;
+    pick(added);
+  }, [key]);
+  return () => { addingFrom.current = new Set(ids); };
+}
+
+/**
+ * Every Agent is born with a folder (owner 12-04): there is no 「不用文件夹」. One folder picker says the computer too, in a
+ * group and outside one (owner 12-06: one component). In a group (`required`) the folders are the group's mounts; outside
+ * one, the folders mounted on my Agents’ private chats are offered, with the last used one first. The default is the first that
+ * can be used (on `initialDeviceId` when a computer was asked for). With none, nothing is asked until send is pressed
+ * (design review 12-10): then the same folder menu, including when the list is empty (askFolder).
+ */
+function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, initialDeviceId }: { memoryKey: string; draftKey: string; chatId: string | null; required?: boolean; initialDeviceId?: string }) {
+  const { translate, locale } = useSessionMessages();
+  // In the draft, not here: a send that fails comes back to a remounted box, which keeps the folder picked like the words.
+  const draft = composerDrafts.forKey(draftKey);
+  const selection = draft.folderSelection;
   const { userId, memory } = useGroupFolderMemory(memoryKey, required);
   const localDeviceId = useThisDeviceId();
-  const mountsReading = useReplica(myMounts, chatId ? [] : null);
+  const mountsReading = useAgentCreationMounts(chatId);
   useEffect(() => remoteHostsStore.start(), []);
 
   const remembered = memory.state === 'value' && !memory.error ? memory.value : undefined;
-  const mounts = chatId ? mountsOf(valueOf(mountsReading) ?? [], chatId) : [];
-  const ownedIds = composerDeviceIds(localDeviceId);
-  const rememberedDevice = remembered?.deviceId;
-  const preferredDevice = rememberedDevice && ownedIds.includes(rememberedDevice) ? rememberedDevice : localDeviceId;
-  const legacyDevice = selection ? selection.deviceId : preferredDevice;
-  const places: ComposerFolderPlace[] = required ? mounts : [
-    ...(remembered?.path && remembered.deviceId === legacyDevice ? [{ deviceId: legacyDevice, path: remembered.path }] : []),
-    ...mounts.filter((mount) => mount.deviceId === legacyDevice && !sameFolder(mount, remembered)),
-  ];
+  const mounts = valueOf(mountsReading) ?? [];
+  const ownedIds = composerDeviceIds(localDeviceId, locale);
+  const places = chatId ? mounts : agentFolderPlaces(mounts, {
+    remembered, owned: (id) => ownedIds.includes(id), first: localDeviceId,
+  });
   const [unavailable, setUnavailable] = useState<ComposerFolderPlace[]>([]);
   const available = (mount: ComposerFolderPlace) => mount.deviceId === localDeviceId ||
-    (ownedIds.includes(mount.deviceId) && remoteHostsStore.device(mount.deviceId)?.isOnline === true);
-  const defaultPlace = required
-    ? defaultGroupMount(places, remembered, (mount) => available(mount) && !unavailable.some((failed) => sameFolder(failed, mount)))
-    : remembered === null || (remembered && !remembered.path) ? undefined : places[0];
-  const waitingForDevices = required && mounts.some((mount) => mount.deviceId !== localDeviceId) && !remoteHostsStore.hasReadDevices;
-  const waiting = !selection && (memory.state === 'unknown' || !localDeviceId || (chatId && mountsReading.state === 'unknown') || waitingForDevices);
-  const readFailed = !selection && Boolean(refreshFailure(memory) || (chatId && refreshFailure(mountsReading)));
-  const missing = !required && !selection && Boolean(remembered && !ownedIds.includes(remembered.deviceId));
-  const deviceId = selection ? selection.deviceId : required ? defaultPlace?.deviceId ?? localDeviceId : preferredDevice;
+    (ownedIds.includes(mount.deviceId) && hostAcceptsWork(remoteHostsStore.device(mount.deviceId)));
+  const defaultPlace = defaultFolder(initialDeviceId ? places.filter((place) => place.deviceId === initialDeviceId) : places, remembered,
+    (mount) => available(mount) && !unavailable.some((failed) => sameFolder(failed, mount)));
+  const waitingForDevices = places.some((mount) => mount.deviceId !== localDeviceId) && !remoteHostsStore.hasReadDevices;
+  const waiting = !selection && (memory.state === 'unknown' || !localDeviceId || mountsReading.state === 'unknown' || waitingForDevices);
+  const readFailed = !selection && Boolean(refreshFailure(memory) || refreshFailure(mountsReading));
+  const missing = !chatId && !selection && !defaultPlace && Boolean(remembered && mounts.some(mount => sameFolder(mount, remembered)) && !ownedIds.includes(remembered.deviceId));
+  const deviceId = selection ? selection.deviceId : defaultPlace?.deviceId ?? initialDeviceId ?? localDeviceId;
   const remote = deviceId && deviceId !== localDeviceId ? deviceId : null;
-  const browse = useComposerFolderBrowse(openFolder, (picked) => setSelection({ deviceId: picked.deviceId, folder: picked }));
+  const [mountFailed, setMountFailed] = useState(false);
+  const browse = useComposerFolderBrowse(openFolder, async (picked) => {
+    setMountFailed(false);
+    // In a group the agent works only in the group's folders (owner 12-04): another folder becomes one before it is chosen.
+    if (required && chatId && !mounts.some((mount) => sameFolder(mount, picked))) {
+      try {
+        await mountFolder({ chatId, deviceId: picked.deviceId, path: picked.path });
+      } catch (error) {
+        setMountFailed(true);
+        throw error;
+      }
+    }
+    draft.setFolderSelection({ deviceId: picked.deviceId, folder: picked });
+  });
   const path = !selection && !waiting && !readFailed && !missing ? defaultPlace?.path : undefined;
-  const connecting = Boolean(required && path && remote && remoteHostsStore.connectionState(remote) === 'connecting');
+  const connecting = Boolean(path && remote && remoteHostsStore.connectionState(remote) === 'connecting');
   // Opening can create the workspace. Execute that command once for the chosen host/path.
   const opening = useMutation({
     mutationFn: async (place: ComposerFolderPlace & { machine: string | null }) => ({
@@ -71,7 +112,7 @@ function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: 
     }),
     onError: (error, place) => {
       log.warn('[agent-creation] could not open the default folder', { error });
-      if (required) setUnavailable(previous => [...previous, place]);
+      setUnavailable(previous => [...previous, place]);
     },
   }, queryClient);
   const openDefault = opening.mutate;
@@ -79,72 +120,133 @@ function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: 
     if (deviceId && path && !connecting) openDefault({ deviceId, path, machine: remote });
   }, [deviceId, path, remote, connecting, openDefault]);
   const opened = opening.data;
-  const defaultFailed = opening.isError && sameFolder(opening.variables, defaultPlace);
   const choice = selection ? selection.folder : path && sameFolder(opened, defaultPlace) ? opened : null;
-  const prompted = useRef(false);
-  useEffect(() => {
-    if (required && !selection && !waiting && !readFailed && !defaultPlace && localDeviceId && !prompted.current) {
-      prompted.current = true;
-      void browse.browse(null);
-    }
-  }, [required, selection, waiting, readFailed, defaultPlace, localDeviceId, browse]);
   const target = choice?.projectId;
   useEnsureMounted(target ? [target] : []);
-  const context = useMachineCreateContext(remote ? { deviceId: remote, projectId: target } : null);
-  const pending = Boolean(waiting || readFailed || browse.browsing || (path && !choice && !defaultFailed) || (required && !choice));
-  const home = useReplica(implicitSessionHome, !required && !remote && !choice && !pending && !missing ? [] : null);
-  const homeFailure = home.state === 'error' ? describeImplicitProjectFailure(home.error, translate) : null;
+  const context = useMachineCreateContext(remote ? { deviceId: remote, projectId: target, draftKey } : null);
+  // No folder yet is not pending: the person may write and press send, and is asked then (askFolder).
+  const pending = Boolean(waiting || readFailed || browse.browsing || (path && !choice));
+  // A send with no folder opens the existing menu, even with no usable folders or a newly added computer.
+  // It answers whether one was chosen; the send waits for it (NewSessionComposer), and a cancel leaves the words as they are.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const composerRef = useRef<HTMLDivElement>(null);
+  const asking = useRef<((chosen: boolean) => void) | null>(null);
+  const answer = (chosen: Promise<boolean> | boolean) => {
+    const reply = asking.current;
+    asking.current = null;
+    void Promise.resolve(chosen).then((value) => reply?.(value));
+  };
+  const askFolder = () => new Promise<boolean>((resolve) => {
+    answer(false);
+    asking.current = resolve;
+    setMenuOpen(true);
+  });
 
-  const pickFolder = (folder: ComposerFolderPlace | null) => {
-    if (folder) void browse.pick(folder);
-    else {
-      setSelection({ deviceId, folder: null });
-      browse.clearFailed();
-    }
-  };
-  const pickDevice = (nextId: string | null) => {
-    setSelection({ deviceId: nextId, folder: null });
+  const pickFolder = (folder: ComposerFolderPlace) => { answer(browse.pick(folder)); };
+  const addingMachine = useAddedComputerPick(ownedIds, (id) => hostAcceptsWork(remoteHostsStore.device(id)), (id) => {
+    draft.setFolderSelection({ deviceId: id, folder: null });
     browse.clearFailed();
-  };
+    setMountFailed(false);
+  });
   return {
     choice,
     remote,
     host: context?.host ?? machineLibraryHost(null),
     readFailed,
     retryReads: () => { void retryGroupFolderMemory(required ? memoryKey : undefined); void myMounts.refresh(); },
-    // In a group the folder menu says the computer too: no computer picker beside it (owner 12-03).
-    devicePicker: required ? null : <ComposerDevicePicker deviceId={deviceId} onPick={pickDevice} disabled={browse.browsing} />,
     folderPicker: (lastUsedLabel?: string) => (
       <ComposerFolderPicker
-        deviceId={deviceId}
-        folders={places}
+        folders={usableFirst(places, available)}
         choice={choice}
+        machine={selection && !selection.folder ? selection.deviceId : null}
         lastUsed={remembered?.path ? { deviceId: remembered.deviceId, path: remembered.path } : undefined}
-        required={required}
         available={available}
         lastUsedLabel={lastUsedLabel}
         onPick={pickFolder}
-        onBrowse={(machine) => void browse.browse(machine)}
+        onBrowse={(machine) => answer(browse.browse(machine))}
+        onAddMachine={addingMachine}
+        open={menuOpen}
+        needsFolder={!choice && !pending && !menuOpen && composerDrafts.hasInput(draftKey)}
+        // Runs after the closing animation, when the next menu may already be open and own the focus.
+        finalFocus={() => { if (composerRef.current && document.activeElement === document.body) focusSessionComposer(composerRef.current); return false; }}
+        onOpenChange={(open) => { setMenuOpen(open); if (!open) answer(false); }}
         canBrowse={browse.canBrowse}
         disabled={browse.browsing}
       />
     ),
     composerProps: {
+      composerRef,
       workspaceId: choice?.workspaceId ?? null,
       ...(required && choice && { birthFolder: { deviceId: choice.deviceId, path: choice.path } }),
       ...machineComposerProps(context, {
-        projectId: target ?? (home.state === 'value' ? home.value : undefined),
-        blockReason: browse.failed || defaultFailed ? translate('groupAgent.folderFailed') : missing ? translate('groupAgent.folderMissing') : homeFailure,
+        projectId: target,
+        blockReason: mountFailed ? translate('groupAgent.folderMountFailed') : browse.failed ? translate('groupAgent.folderFailed')
+          : missing ? translate('groupAgent.folderMissing') : null,
         isContextPending: pending,
       }),
+      ...(!choice && !pending && { askFolder }),
     },
     remember: () => {
       if (required || !userId) return;
-      const saved = choice ? { deviceId: choice.deviceId, path: choice.path } : deviceId ? { deviceId } : null;
+      if (!choice) return;
+      const saved = { deviceId: choice.deviceId, path: choice.path };
       void rememberGroupFolder(userId, memoryKey, saved).catch((error: unknown) => {
         log.warn('[agent-creation] could not remember the folder', { error });
         toast({ title: translate('session.newSessionMemoryNotSaved'), tier: 'warning' });
       });
+    },
+  };
+}
+
+/**
+ * The expert or team a new agent is created carrying (dev management msg:2fdb9cd1): the chip after the folder picker,
+ * kept with the draft (`expertChoices`). A team in a group is its lead plus members, created by this composer; a team
+ * picked on a private page is handed to a new group named after it (`handTeamToNewGroup`), whose box creates them.
+ */
+function useAgentExpert(draftKey: string, chatId: string | null, folder: { deviceId: string; path: string } | null | undefined) {
+  const { translate } = useSessionMessages();
+  const { navigate } = useNavigate();
+  const catalog = useExpertCatalog();
+  // The pick as the catalog has it now: in the UI language of this moment, not the one it was picked in.
+  const picked = expertChoices.get(draftKey);
+  const expert = picked ? catalog?.byId[picked.id] ?? picked : null;
+  const [handing, setHanding] = useState(false);
+  const lead = expert?.teamLeadId ? catalog?.byId[expert.teamLeadId] ?? null : null;
+  const creation: ExpertCreation | null = expert && catalog ? {
+    expert,
+    lead,
+    members: expert.teamMemberIds.flatMap((id) => catalog.byId[id] ?? []),
+    memberFirstTurn: (member: Expert) => translate('expert.memberFirstTurn', { team: expert.name, lead: lead?.name ?? member.name }),
+  } : null;
+  const handTeam = expert?.kind === 'team' && !chatId ? (input: Parameters<typeof handTeamToNewGroup>[0]['input']) => {
+    const userId = getRendererSession()?.user.id;
+    if (!folder || !userId || handing) return;
+    setHanding(true);
+    void handTeamToNewGroup({ draftKey, input, team: expert, folder: { deviceId: folder.deviceId, path: folder.path }, userId })
+      .catch((error: unknown) => {
+        log.error('[agent-creation] hand a team to its new group failed', { team: expert.id, error: error instanceof Error ? error.message : String(error) });
+        toast({ title: translate('expert.teamGroupFailed'), tier: 'error' });
+      })
+      .finally(() => setHanding(false));
+  } : undefined;
+  return {
+    expert,
+    picker: (
+      <ComposerExpertPicker
+        choice={expert}
+        onPick={(next) => expertChoices.set(draftKey, next)}
+        disabled={handing}
+        onOpenMarket={() => {
+          expertChoices.openedMarketFrom({ draftKey, reopen: chatId ? () => openChatOnScreen(chatId, false) : () => navigate('new-session') });
+          openAppsLocation({ tab: 'experts' });
+        }}
+      />
+    ),
+    composerProps: {
+      expert: creation,
+      ...(handTeam && { sendWithoutProject: handTeam }),
+      // The catalog is read before an expert's agent can be created: its team's members come from it.
+      ...(expert && !catalog && { isContextPending: true }),
     },
   };
 }
@@ -166,58 +268,48 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   title,
   hint,
   lastUsedLabel,
-  initial,
+  initialDeviceId,
   onCreated,
   composer,
   testId,
 }: {
   /** Where the last device and folder are remembered (group: its chat id). */
   memoryKey: string;
-  /** The group whose mounts are offered and lead the default; none = only the remembered folder. */
+  /** The group whose mounts are offered and lead the default; none = folders mounted for standalone tasks. */
   chatId?: string | null;
   draftKey: string;
   title: string;
   hint: string;
   lastUsedLabel: string;
-  /** A computer asked for before the block opened. */
-  initial?: Selection;
-  onCreated?: (result: Created) => void;
+  /** A computer asked for before the block opened: the default folder is one on it. */
+  initialDeviceId?: string;
+  onCreated?: (result: CreatedSession) => void;
   composer?: ComposerExtras;
   testId: string;
 }) {
-  const { translate } = useSessionMessages();
-  const dock = useRef<HTMLDivElement>(null);
-  const place = useAgentFolderChoice({ memoryKey, chatId, initial, required: Boolean(chatId) });
+  const place = useAgentFolderChoice({ memoryKey, draftKey, chatId, initialDeviceId, required: Boolean(chatId) });
+  const team = useAgentExpert(draftKey, chatId, place.choice);
   return (
-    <section data-testid={testId} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex min-h-0 flex-1 items-center justify-center px-4">
-        <ComposerEmptyHero
-          title={title}
-          hint={hint}
-          starters={(place.choice ? folderPrompts : generalPrompts).map((key) => ({ label: translate(key), prompt: translate(key) }))}
+    <AgentCreationBody testId={testId} title={title} hint={hint} draftKey={draftKey}
+      groupName={chatId ? readComposerVerbChat(chatId)?.name : undefined}
+      folderChosen={Boolean(place.choice)} prompts={team.expert?.quickPrompts}
+      notice={<MemoryReadFailed shown={place.readFailed} retry={place.retryReads} />}
+      controls={<>{place.folderPicker(lastUsedLabel)}{team.picker}</>}>
+      <LibraryHostProvider value={place.host}>
+        <NewSessionComposer
+          // A different computer is a different create target: its agents and models, not the last one's.
+          key={place.remote ?? 'local'}
+          {...composer}
           draftKey={draftKey}
-          onStarter={() => { if (dock.current) focusSessionComposer(dock.current); }}
+          {...place.composerProps}
+          {...team.composerProps}
+          onSessionCreated={(result) => {
+            place.remember();
+            onCreated?.(result);
+          }}
         />
-      </div>
-      <div className={sessionComposerDockBandClassName}>
-        <div ref={dock} className={sessionComposerDockedWidthClassName} data-testid={`${testId}-composer`}>
-          <MemoryReadFailed shown={place.readFailed} retry={place.retryReads} />
-          <ComposerTray bare projectPicker={null} devicePicker={place.devicePicker} folderPicker={place.folderPicker(lastUsedLabel)} host={place.host}>
-            <NewSessionComposer
-              // A different computer is a different create target: its agents and models, not the last one's.
-              key={place.remote ?? 'local'}
-              {...composer}
-              draftKey={draftKey}
-              {...place.composerProps}
-              onSessionCreated={(result) => {
-                place.remember();
-                onCreated?.(result);
-              }}
-            />
-          </ComposerTray>
-        </div>
-      </div>
-    </section>
+      </LibraryHostProvider>
+    </AgentCreationBody>
   );
 });
 
@@ -232,13 +324,13 @@ export const AgentDispatchTray = observer(function AgentDispatchTray({ chatId, g
   draftKey: string;
   trailing: ReactNode;
   composer: ComposerExtras;
-  onCreated: (result: Created) => void;
+  onCreated: (result: CreatedSession) => void;
 }) {
-  const place = useAgentFolderChoice({ memoryKey: chatId, chatId: groupId, required: Boolean(groupId && groupId === composer.birthChatId) });
+  const place = useAgentFolderChoice({ memoryKey: chatId, draftKey, chatId: groupId, required: Boolean(groupId && groupId === composer.birthChatId) });
   return (
     <>
       <MemoryReadFailed shown={place.readFailed} retry={place.retryReads} />
-      <ComposerTray projectPicker={null} devicePicker={place.devicePicker} folderPicker={<>{place.folderPicker()}{trailing}</>} host={place.host}>
+      <ComposerTray projectPicker={null} devicePicker={null} folderPicker={<>{place.folderPicker()}{trailing}</>} host={place.host}>
         <NewSessionComposer
           key={place.remote ?? 'local'}
           {...composer}

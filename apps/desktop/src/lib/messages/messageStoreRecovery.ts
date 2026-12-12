@@ -1,4 +1,4 @@
-import { isRevisionGap, RESNAPSHOT_AFTER_ROWS, validatePage, type AccountRevisionPage, type AccountRevisionSource } from '../accountRevisionRuntime'
+import { isRevisionGap, RESNAPSHOT_AFTER_ROWS, REVISION_PAGE_SIZE, validatePage, type AccountRevisionPage, type AccountRevisionSource } from '../accountRevisionRuntime'
 import { ingestMessages, localMessageQueries } from '../messageIngest'
 import { messageRevisionWrites } from '../messageRevisionWrites'
 import { initializeMessageWindows, messageWindow } from '../messageWindows'
@@ -21,7 +21,7 @@ export async function alignMessageStore(accountId: string, target: string,
   let cursor = initial
   while (BigInt(cursor) < BigInt(target)) {
     signal.throwIfAborted()
-    const page: AccountRevisionPage | null = await source.syncSince(cursor, 100, signal).catch(async (error: unknown) => {
+    const page: AccountRevisionPage | null = await source.syncSince(cursor, REVISION_PAGE_SIZE, signal).catch(async (error: unknown) => {
       if (!isRevisionGap(error)) throw error
       await startOver()
       return null

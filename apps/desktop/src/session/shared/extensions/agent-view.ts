@@ -1,5 +1,7 @@
 import type { SessionFailure, SessionSummary } from '@gugu/session-core/acp';
 import type { SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
+import { parseAgentStatusView } from '@gugu/core/shared/agentStatus';
+import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation';
 import type { ExtensionAgentView } from './bridge-protocol';
 
 export type ListedSession = { session: SessionpageSessionSummary; deviceId: string | null; deviceLabel: string | null };
@@ -56,8 +58,18 @@ export function agentViewOf(
     spawnedByThisExtension: session.spawnedByExtensionId === appId,
     status: session.status?.status ?? null,
     detail: session.status?.detail ?? null,
+    presentation: presentationOf(session),
     ...activityFieldsOf(summary, session),
   };
+}
+
+/**
+ * The row's status as the person sees it, by the one function every surface draws with: its host listed it, so it is
+ * reachable, and a finished turn its owner has not seen is `done`, as in their sidebar.
+ */
+function presentationOf(session: SessionpageSessionSummary): ExtensionAgentView['presentation'] {
+  const { tone, label } = presentAgentStatus({ reading: parseAgentStatusView(session.status ?? null), unseen: session.unseen === true });
+  return { tone, label };
 }
 
 function activityFieldsOf(summary: SessionSummary | undefined, session: SessionpageSessionSummary) {

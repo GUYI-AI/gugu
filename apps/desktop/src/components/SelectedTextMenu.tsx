@@ -4,7 +4,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } fr
 import { useUiPortalContainer, useUiPopupZIndex, OpenLayer } from '@gugu/session-ui/react/primitives'
 import { cn } from '@/lib/cn'
 import type { ContentMenuItem } from '@/session/shared/content-context-menu'
-import { menuRowClassName, menuRowLabelClassName, menuSurfaceClassName } from './ui/Menu'
+import { menuButtonRowClassName, menuRowLabelClassName, menuSurfaceClassName } from './ui/Menu'
 import { useBackLayer } from './ui/sheetStack'
 import './selected-text-menu.css'
 
@@ -67,8 +67,8 @@ export function SelectedTextMenu({ range, item, onClose, onCopy }: {
     >
       <OpenLayer />
       <Popover.Popup ref={popup} role="menu" aria-label={item.label} initialFocus={false} finalFocus={false}
-        data-occludes-browser-page className={cn(menuSurfaceClassName, 'min-w-40 p-[var(--gg-menu-padding,4px)]')}>
-        <ButtonPrimitive role="menuitem" className={cn(menuRowClassName, 'p-[var(--gg-menu-item-padding,6px_10px)] [&:hover:not([data-disabled])]:bg-[var(--menu-item-hover)] [&:focus-visible:not([data-pointer-focus]):not([data-disabled])]:bg-[var(--menu-item-hover)]')}
+        data-occludes-browser-page className={cn(menuSurfaceClassName, 'min-w-40')}>
+        <ButtonPrimitive role="menuitem" className={menuButtonRowClassName}
           disabled={item.enabled === false}
           onPointerDown={event => event.preventDefault()} onClick={onCopy}>
           <span className={menuRowLabelClassName}>{item.label}</span>

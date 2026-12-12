@@ -1,5 +1,4 @@
 import { observe } from 'mobx';
-import type { Readable } from '@/lib/selectStore';
 import { subscribeToHostTheme } from '../theme/host-theme';
 import { decodeTypedId } from '@gugu/core/shared/typedId.mjs';
 import { faceImageUrl, identityFace } from '@/lib/identityFace';
@@ -68,10 +67,3 @@ export function subscribeSenderAvatars(listener: () => void): () => void {
     offTheme();
   };
 }
-
-let avatarsSeen = 0;
-/** A count that moves whenever an avatar should be read again (❌ a reducer tick bumped from an effect). */
-export const senderAvatarChanges: Readable<number> = {
-  get: () => avatarsSeen,
-  subscribe: (listener) => subscribeSenderAvatars(() => { avatarsSeen += 1; listener(); }),
-};

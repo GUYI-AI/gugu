@@ -1,5 +1,10 @@
 import { useState, useSyncExternalStore } from 'react';
 import { ChatPickSheet } from '@/components/chat/ChatPickSheet';
+import { chatAvatar } from '@/components/chat/forwardMessageUtils';
+import { Check } from '@/lib/icons';
+import { pickSections } from '@/lib/pick/pickSections';
+import { avatarFace } from '@/lib/pick/sources';
+import { useChatStore } from '@/store/chatContext';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
@@ -20,7 +25,7 @@ function UnreadBindingChooser({ extensionId: appId, name, api, translate, disabl
   extensionId: string; name: string; api: UnreadBindingApi; translate: SessionTranslate; disabled: boolean; ownerId: string;
 }) {
   const [choices, setChoices] = useState<Choices | null>(null);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const { chats, identitiesById } = useChatStore('chats', 'identitiesById');
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -30,7 +35,6 @@ function UnreadBindingChooser({ extensionId: appId, name, api, translate, disabl
       const result = await api.unreadBindingChoices({ extensionId: appId, name });
       if (!result.success || !result.data || result.data.ownerId !== ownerId || accountId() !== ownerId) throw new Error('Conversation selection is unavailable');
       setChoices(result.data);
-      setSelected(new Set(result.data.selected ? [result.data.selected] : []));
       setQuery(''); setError('');
     } catch (cause) {
       log.error('Could not read App unread binding choices', cause);
@@ -58,13 +62,15 @@ function UnreadBindingChooser({ extensionId: appId, name, api, translate, disabl
       title={translate('apps.unreadBindingTitle')}
       testId="app-unread-binding-sheet"
       onClose={() => { if (!busy) setChoices(null); }}
-      rows={choices.chats.filter(chat => chat.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(chat => ({
-        id: chat.id, name: chat.name, avatar: { name: chat.name, seed: chat.id, ...(chat.kind === 'group' || chat.kind === 'topic' ? { variant: 'group' as const } : {}) },
-      }))}
-      selected={selected} onToggle={id => { if (!busy) setSelected(new Set([id])); }}
+      // One conversation: a tap binds it. Rows are drawn as every chat pick draws them; the bound one carries the menu's tick.
+      single sections={pickSections([{ id: 'chats', items: choices.chats.filter(chat => chat.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(choice => {
+        const chat = chats.find(({ id }) => id === choice.id);
+        return { id: choice.id, name: choice.name, face: avatarFace(chat ? chatAvatar(chat, choice.name, identitiesById) : { name: choice.name, seed: choice.id }),
+          badge: choice.id === choices.selected ? <Check size={14} aria-label={translate('apps.unreadBindingCurrent')} /> : undefined };
+      }) }])}
+      selected={new Set()} onToggle={id => { if (!busy) void save(id); }}
       query={query} onQuery={setQuery} placeholder={translate('apps.unreadBindingSearch')} empty={translate('apps.unreadBindingEmpty')}
-      actionLabel={translate('apps.unreadBindingSave')} actionDisabled={busy || selected.size !== 1}
-      onAction={() => void save([...selected][0]!)} error={error}
+      actionLabel="" onAction={() => {}} error={error}
       above={choices.selected ? <button type="button" className="mk-link" disabled={busy} onClick={() => void save(null)}>{translate('apps.unreadBindingRemove')}</button> : undefined}
     /> : null}
   </>;

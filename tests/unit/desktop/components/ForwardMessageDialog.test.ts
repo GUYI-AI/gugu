@@ -3,10 +3,13 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ForwardMessageDialog } from '../../../../apps/desktop/src/components/chat/ForwardMessageDialog'
-import { forwardPreview, sendableConversations, sendablePeople, sendablePickRows } from '../../../../apps/desktop/src/components/chat/forwardMessageUtils'
+import { forwardPreview, sendableConversations, sendablePeople } from '../../../../apps/desktop/src/components/chat/forwardMessageUtils'
+import { pickSections } from '../../../../apps/desktop/src/lib/pick/pickSections'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import messagingZhCN from '../../../../apps/desktop/src/i18n/locales/zh-CN/messaging'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import * as shell from '@/hooks/useMobileShell'
+import { DevicesContext } from '@/store/devicesContext'
 import { unread } from '../../../support/testHarness'
 
 // The note's editor and @ are the composer's (ForwardNoteEditor); here it is a plain field saying which chat it may @ in.
@@ -67,8 +70,10 @@ describe('forward helpers', () => {
     expect(forwardPreview({ content: '{}', content_type: 'card' }, labels)).toBe('[card]')
     expect(forwardPreview({ content: '   ', content_type: 'text' }, labels)).toBe('[empty message]')
   })
+  type Query = Omit<Parameters<typeof sendableConversations>[1], 'empty'>
+  const rows = (chats: ChatItem[], q: Query, query = '') => pickSections([{ id: 'chats', items: sendableConversations(chats, { ...q, empty: query !== '' }) }], query).flatMap((s) => s.rows)
   const ids = (chats: ChatItem[], query = '', sourceChatId = 'src', displayName = (item: ChatItem) => item.name ?? '') =>
-    sendableConversations(chats, { ownerId: 'me', sourceChatId, query, displayName, identitiesById: {} }).chats.map((c) => c.id)
+    rows(chats, { ownerId: 'me', sourceChatId, displayName, identitiesById: {} }, query).map((row) => row.item.id)
   it('searches by the current canonical name: a peer renamed is found by the new name only', () => {
     const identities: Record<string, string> = { 'user-a': 'Alpha' }
     const chats = [
@@ -92,11 +97,22 @@ describe('forward helpers', () => {
       chat({ id: 'pinned', name: 'Pinned', last_message_at: '2026-08-01T00:00:00Z', is_pinned: true }),
     ]
     const q = { ownerId: 'me', sourceChatId: '', displayName: (item: ChatItem) => item.name ?? '', identitiesById: {} }
-    expect(sendableConversations(chats, { ...q, query: '' }).chats.map((c) => c.id)).toEqual(['pinned', 'new', 'old'])
-    expect(sendableConversations(chats, { ...q, query: 'never' }).chats.map((c) => c.id)).toEqual(['empty'])
-    expect(sendableConversations(chats, { ...q, query: '', drafts: { empty: 'half' } }).chats.map((c) => c.id)).toContain('empty')
+    expect(rows(chats, q).map((row) => row.item.id)).toEqual(['pinned', 'new', 'old'])
+    expect(rows(chats, q, 'never').map((row) => row.item.id)).toEqual(['empty'])
+    expect(rows(chats, { ...q, drafts: { empty: 'half' } }).map((row) => row.item.id)).toContain('empty')
   })
-  it('nests topics under their group; a search for a topic brings its group; a topic of the source stands alone, its group named', () => {
+  it('offers an empty known human DM, not an empty agent DM or an unresolved peer', () => {
+    const peer = { type: 'human' as const, avatar: null, display_name: 'Friend' }
+    const chats = [
+      chat({ id: 'human', peer_user_id: 'friend' }),
+      chat({ id: 'agent', peer_user_id: 'bot' }),
+      chat({ id: 'unknown', peer_user_id: 'unknown' }),
+    ]
+    const q = { ownerId: 'me', displayName: (item: ChatItem) => item.id,
+      identitiesById: { friend: peer, bot: { ...peer, type: 'agent' as const } } }
+    expect(sendableConversations(chats, q).map((item) => item.id)).toEqual(['human'])
+  })
+  it('nests topics under their group; a search lists a topic on its own, its group named; a topic of the source stands alone', () => {
     const chats = [
       chat({ id: 'src', kind: 'group', name: 'Source' }),
       chat({ id: 'g', kind: 'group', name: 'Design' }),
@@ -105,30 +121,14 @@ describe('forward helpers', () => {
       chat({ id: 'd', kind: 'dm', name: '', peer_user_id: 'u-a', last_message_at: '2025-01-01T00:00:00Z' }),
     ]
     const name = (item: ChatItem) => item.kind === 'dm' ? 'Alpha' : item.name ?? ''
-    const rows = (query: string) => sendablePickRows(sendableConversations(chats, { ownerId: 'me', sourceChatId: 'src', query, displayName: name, identitiesById: {} }), name, {}, { searching: query !== '' })
-    const shape = (query: string) => rows(query).map((row) => ({ id: row.id, hint: row.hint, topics: row.topics?.map((topic) => topic.id) }))
+    const shape = (query: string) => rows(chats, { ownerId: 'me', sourceChatId: 'src', displayName: name, identitiesById: {} }, query)
+      .map(({ item, topics }) => ({ id: item.id, hint: item.hint, topics: topics.map((topic) => topic.id) }))
     expect(shape('')).toEqual([
       { id: 'g', hint: undefined, topics: ['g-t'] },
-      { id: 'src-t', hint: 'Source', topics: undefined },
-      { id: 'd', hint: undefined, topics: undefined },
+      { id: 'src-t', hint: undefined, topics: [] },
+      { id: 'd', hint: undefined, topics: [] },
     ])
-    expect(shape('icon')).toEqual([{ id: 'g', hint: undefined, topics: ['g-t'] }])
-    expect(rows('')[0].topics?.[0].avatar).toBeUndefined()
-  })
-  it('folds a group\'s topics past the latest few behind 「更多话题」, opened by the group; a search shows every topic it finds', () => {
-    const topics = Array.from({ length: 6 }, (_, i) => chat({ id: `t${i}`, kind: 'topic', name: `Topic ${i}`, source_chat_id: 'g', last_message_at: `2026-09-0${i + 1}T00:00:00Z` }))
-    const chats = [chat({ id: 'g', kind: 'group', name: 'Group' }), ...topics, chat({ id: 't-unread', kind: 'topic', name: 'Unread', source_chat_id: 'g', ...unread(2) })]
-    const name = (item: ChatItem) => item.name ?? ''
-    const sendable = (query: string) => sendableConversations(chats, { ownerId: 'me', query, displayName: name, identitiesById: {} })
-    const [group] = sendablePickRows(sendable(''), name, {})
-    expect(group.topics?.map((t) => t.id)).toEqual(['t5', 't4', 't3', 't-unread'])
-    expect(group.moreTopics).toBe(3)
-    const [open] = sendablePickRows(sendable(''), name, {}, { expanded: new Set(['g']) })
-    expect(open.topics).toHaveLength(7)
-    expect(open.moreTopics).toBeUndefined()
-    const [found] = sendablePickRows(sendable('topic'), name, {}, { searching: true })
-    expect(found.topics).toHaveLength(6)
-    expect(found.moreTopics).toBeUndefined()
+    expect(shape('icon')).toEqual([{ id: 'g-t', hint: 'Design', topics: [] }])
   })
   it('offers friends and own agents with no conversation listed; not someone else\'s agent, a removed one, or oneself', () => {
     const contact = (patch: Partial<ContactUser>): ContactUser => ({ id: 'x', display_name: 'X', avatar: null, bio: null, type: 'human', ...patch })
@@ -140,10 +140,13 @@ describe('forward helpers', () => {
       contact({ id: 'theirs', display_name: 'Their bot', type: 'agent', owner_user_id: 'other' }),
       contact({ id: 'left', display_name: 'Left', removed_at: '2026-10-01T00:00:00Z' }),
     ]
-    const shown = [chat({ id: 'c', peer_user_id: 'talked', last_message_at: '2026-01-01T00:00:00Z' })]
-    expect(sendablePeople(contacts, shown, { ownerId: 'me', query: '' }).map((c) => c.id)).toEqual(['quiet', 'mine'])
-    expect(sendablePeople(contacts, shown, { ownerId: 'me', query: 'q' }).map((c) => c.id)).toEqual(['quiet'])
-    expect(sendablePeople(contacts, shown, { ownerId: 'me', query: '', source: chat({ id: 'from', peer_user_id: 'quiet' }) }).map((c) => c.id)).toEqual(['mine'])
+    const people = (query = '') => pickSections([
+      { id: 'chats', items: sendableConversations([chat({ id: 'c', peer_user_id: 'talked', last_message_at: '2026-01-01T00:00:00Z' })], { ownerId: 'me', displayName: () => 'Talked', identitiesById: {} }) },
+      { id: 'people', items: sendablePeople(contacts, { ownerId: 'me' }) },
+    ], query).filter((s) => s.id === 'people').flatMap((s) => s.rows.map((row) => row.item.id))
+    expect(people()).toEqual(['person:quiet', 'person:mine'])
+    expect(people('q')).toEqual(['person:quiet'])
+    expect(people('quiet'), 'by the name under the remark too').toEqual(['person:quiet'])
   })
 })
 let container: HTMLDivElement
@@ -166,14 +169,19 @@ afterEach(() => {
 })
 const click = (el: Element | null) => act(async () => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve() })
 const $ = (selector: string) => document.body.querySelector(selector)
-async function open(props: { messages?: MessageItem[]; preview?: string; chats?: ChatItem[]; contacts?: ContactUser[]; onForward: (...args: never[]) => Promise<void>; onClose?: () => void }) {
+async function open(props: { desktopDevice?: boolean; messages?: MessageItem[]; preview?: string; chats?: ChatItem[]; contacts?: ContactUser[]; onForward: (...args: never[]) => Promise<void>; onClose?: () => void }) {
   await act(async () => {
-    root.render(createElement(ForwardMessageDialog, {
+    const dialog = createElement(ForwardMessageDialog, {
       messages: props.messages ?? [message({ chat_id: 'src' })],
       preview: props.preview,
       chats: props.chats ?? [chat({ id: 'src', name: 'Source' }), chat({ id: 'a', name: 'Alpha', last_message_at: '2026-06-02T00:00:00Z' }), chat({ id: 'b', name: 'Beta', last_message_at: '2026-06-01T00:00:00Z' })],
       contacts: props.contacts, ownerId: 'me', sourceChatId: 'src', onForward: props.onForward as never, onClose: props.onClose ?? vi.fn(),
-    }))
+    })
+    const device = {
+      device_id: 'desk', machine_id: 'system', label: 'Studio Mac', hostname: 'Studio Mac', platform: 'darwin',
+      status: 'online', last_seen_at: '', is_online: true, is_current_device: true, capabilities: { terminals: [], runtimes: [] },
+    }
+    root.render(props.desktopDevice ? createElement(DevicesContext.Provider, { value: { devices: [device] } as never }, dialog) : dialog)
   })
   await flush()
 }
@@ -202,10 +210,10 @@ describe('ForwardMessageDialog: whom, then the send', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('offers a friend with no conversation under 联系人; sending reaches the private chat it opens, and unticks the friend', async () => {
+  it('offers a friend with no conversation under 个人; sending reaches the private chat it opens, and unticks the friend', async () => {
     const onForward = vi.fn(async (_ids: string[], _note: unknown, sent: (chatId: string) => void) => { sent('dm-u9') })
     await open({ onForward, contacts: [{ id: 'u9', display_name: 'Nine', avatar: null, bio: null, type: 'human' }] })
-    expect($('[data-pick-section="people"]')!.textContent).toContain('联系人')
+    expect($('[data-pick-section="people"]')!.textContent).toContain('个人')
     await click($('[data-pick-row="person:u9"]'))
     expect(sentTo()).toEqual(['person:u9'])
     expect($('[data-testid="forward-confirm"]')!.textContent).toContain('Nine')
@@ -217,11 +225,120 @@ describe('ForwardMessageDialog: whom, then the send', () => {
   it('draws a group\'s latest topics and 「更多话题」 for the rest; pressing it draws them all', async () => {
     const topics = Array.from({ length: 5 }, (_, i) => chat({ id: `t${i}`, kind: 'topic', name: `T${i}`, source_chat_id: 'g', last_message_at: `2026-06-0${i + 1}T00:00:00Z` }))
     await open({ onForward: vi.fn(async () => {}), chats: [chat({ id: 'g', kind: 'group', name: 'G' }), ...topics] })
+    expect($('[data-pick-row="t4"]')).toBeNull()
+    await click($('[data-pick-disclosure="g"]'))
     expect(['t4', 't3', 't2', 't1'].map((id) => !!$(`[data-pick-row="${id}"]`))).toEqual([true, true, true, false])
     expect($('[data-pick-more-topics="g"]')!.textContent).toBe('更多话题（2）')
     await click($('[data-pick-more-topics="g"]'))
     expect($('[data-pick-row="t0"]')).not.toBeNull()
     expect($('[data-pick-more-topics="g"]')).toBeNull()
+  })
+
+  const typeSearch = (text: string) => act(async () => {
+    const field = $('[data-testid="forward-message-dialog"] input') as HTMLInputElement
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const key = (name: string) => act(async () => { $('[data-testid="forward-message-dialog"] input')!.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })) })
+  const shown = () => [...document.body.querySelectorAll('[data-pick-section]')].map((el) => [el.getAttribute('data-pick-section'), ...[...el.querySelectorAll('[data-pick-row]')].map((row) => row.getAttribute('data-pick-row'))])
+  const inGroup = [chat({ id: 'src', kind: 'group', name: 'Team' }), chat({ id: 'src-a', kind: 'topic', name: 'Alpha plan', source_chat_id: 'src' }), chat({ id: 'src-b', kind: 'topic', name: 'Beta plan', source_chat_id: 'src' }),
+    chat({ id: 'g', kind: 'group', name: 'Alpha group', last_message_at: '2026-06-02T00:00:00Z' }), chat({ id: 'g-a', kind: 'topic', name: 'Alpha notes', source_chat_id: 'g' })]
+
+  it('keeps mobile multi-select in one column', async () => {
+    vi.spyOn(shell, 'useMobileShell').mockReturnValue(true)
+    await open({ onForward: vi.fn(async () => {}), chats: inGroup })
+    await click($('[data-testid="forward-several"]'))
+    expect($('[data-picker-source]')).toBeNull()
+    expect($('[data-pick-row="g"]')).not.toBeNull()
+  })
+
+  it('does not pick a second copy of an empty DM after clearing the search', async () => {
+    const contacts: ContactUser[] = [{ id: 'bot', type: 'agent', owner_user_id: 'me', display_name: 'North', avatar: null, bio: null }]
+    const chats = [chat({ id: 'src', kind: 'group' }), chat({ id: 'empty', peer_user_id: 'bot', peer_alias: 'North' })]
+    await open({ chats, contacts, onForward: vi.fn(async () => {}) })
+    await click($('[data-testid="forward-several"]'))
+    await typeSearch('North')
+    await click($('[data-pick-row="empty"]'))
+    await typeSearch('')
+    expect($('[data-pick-row="empty"]')?.getAttribute('aria-selected')).toBe('true')
+    expect($('[data-pick-row="person:bot"]')).toBeNull()
+    await click($('[data-pick-row="empty"]'))
+    expect($('[data-pick-row="person:bot"]')?.getAttribute('aria-selected')).toBe('false')
+  })
+
+  it('only adds the sources to desktop multi-select and keeps checked topics across filters and searches', async () => {
+    await open({ onForward: vi.fn(async () => {}), chats: inGroup })
+    expect($('[data-picker-source]')).toBeNull()
+    await click($('[data-testid="forward-several"]'))
+    expect($('[role="radiogroup"] [role="separator"]')).toBeNull()
+    await click($('[data-picker-source="topics"]'))
+    expect(shown()).toEqual([['topics', 'src-a', 'src-b', 'g-a']])
+    await click($('[data-pick-row="src-a"]'))
+    await typeSearch('Alpha group')
+    expect(shown()).toEqual([['topics', 'g-a']])
+    expect($('[data-picker-source="topics"]')?.textContent).toContain('✓1')
+    await click($('[data-picker-source="groups"]'))
+    expect(shown()).toEqual([['groups', 'g']])
+    await key('Enter')
+    await click($('[data-testid="forward-message-dialog-action"]'))
+    expect(sentTo().sort()).toEqual(['g', 'src-a'])
+    await click($('[data-testid="forward-cancel"]'))
+    await click($('[data-testid="forward-several"]'))
+    expect($('[data-picker-source]')).toBeNull()
+  })
+
+  it('uses the member device and groups as search fields without adding recipients or duplicating a DM', async () => {
+    const contacts: ContactUser[] = ['agent-a', 'agent-b'].map(id => ({
+      id, type: 'agent', display_name: id, avatar: null, bio: null, owner_user_id: id === 'agent-a' ? 'me' : 'someone', device_id: 'desk',
+    }))
+    const chats = [chat({ id: 'src', kind: 'group', name: 'Launch', member_user_ids: ['agent-a', 'agent-b'] }),
+      chat({ id: 'talk', peer_user_id: 'agent-a', peer_alias: 'Assistant', last_message_at: '2026-10-01T00:00:00Z' })]
+    await open({ chats, contacts, onForward: vi.fn(async () => {}), desktopDevice: true })
+    await click($('[data-testid="forward-several"]'))
+    expect($('[data-picker-source="people"]')?.textContent).toContain('个人')
+    expect($('[data-picker-source="agents"]')?.nextElementSibling?.getAttribute('role')).toBe('separator')
+    expect($('[data-picker-source="device:local"]')?.textContent).toContain('Studio Mac（本机）')
+    await typeSearch('Studio Mac')
+    expect(shown()).toEqual([['chats', 'talk']])
+    await click($('[data-pick-row="talk"]'))
+    await click($('[data-picker-source^="device:"]'))
+    await typeSearch('Launch')
+    expect(document.querySelectorAll('[data-pick-row]')).toHaveLength(1)
+    expect($('[data-pick-row="talk"]')?.getAttribute('aria-selected')).toBe('true')
+    await typeSearch('')
+    await click($('[data-picker-source="agents"]'))
+    expect(shown()).toEqual([['agents', 'talk']])
+    expect($('[data-pick-row="talk"]')?.textContent).toContain('Studio Mac')
+    expect($('[data-pick-row="talk"]')?.textContent).toContain('Launch')
+  })
+
+  it('from a group: its topics first, under its name; from one of its topics: the others, and the group itself among the conversations', async () => {
+    await open({ onForward: vi.fn(async () => {}), chats: inGroup })
+    expect(shown()).toEqual([['here', 'src-a', 'src-b'], ['chats', 'g']])
+    expect($('[data-pick-section="here"]')!.textContent).toContain('当前群「Team」的话题')
+    await act(async () => { root.render(createElement(ForwardMessageDialog, { key: 'topic', messages: [message()], chats: inGroup, ownerId: 'me', sourceChatId: 'src-a', onForward: vi.fn(async () => {}), onClose: vi.fn() })) })
+    expect(shown()).toEqual([['here', 'src-b'], ['chats', 'g', 'src']])
+  })
+
+  it('a search splits topics from conversations; the first match is Enter\'s, the arrows move it', async () => {
+    await open({ onForward: vi.fn(async () => {}), chats: inGroup })
+    await key('Enter')
+    expect(sentTo(), 'nothing typed or moved to: Enter picks nothing').toEqual([])
+    await typeSearch('alpha')
+    expect(shown()).toEqual([['here', 'src-a'], ['chats', 'g'], ['topics', 'g-a']])
+    expect($('[data-pick-row="g-a"]')!.textContent).toContain('Alpha group')
+    await key('ArrowDown')
+    expect($('[data-pick-row][data-selected]')!.getAttribute('data-pick-row')).toBe('g')
+    await key('Enter')
+    expect(sentTo()).toEqual(['g'])
+  })
+
+  it('rows stay where they were when it opened, whatever arrives meanwhile', async () => {
+    const at = (id: string, time: string) => chat({ id, kind: 'group', name: id, last_message_at: time })
+    const draw = (chats: ChatItem[]) => act(async () => { root.render(createElement(ForwardMessageDialog, { messages: [message()], chats, ownerId: 'me', sourceChatId: 'src', onForward: vi.fn(async () => {}), onClose: vi.fn() })) })
+    await draw([at('a', '2026-06-03T00:00:00Z'), at('b', '2026-06-02T00:00:00Z')])
+    await draw([at('a', '2026-06-03T00:00:00Z'), at('b', '2026-06-04T00:00:00Z'), at('c', '2026-06-05T00:00:00Z')])
+    expect(shown()).toEqual([['chats', 'a', 'b', 'c']])
   })
 
   it('goes back to the pick on 取消, nothing picked, nothing sent', async () => {
@@ -261,7 +378,8 @@ describe('ForwardMessageDialog: whom, then the send', () => {
   })
 
   it('after a failure part-way, stays on the send with only the chats still missing it', async () => {
-    const onForward = vi.fn(async (_ids: string[], _note: unknown, sent: (chatId: string) => void): Promise<void> => { sent('a'); throw new Error('outbox refused') })
+    using warnings = vi.spyOn(console, 'warn')
+    const onForward = vi.fn(async (_ids: string[], _note: unknown, sent: (chatId: string) => void): Promise<void> => { sent('a'); throw Object.assign(new Error('outbox refused'), { code: 'ECONNRESET' }) })
     const onClose = vi.fn()
     await open({ onForward, onClose })
     await click($('[data-testid="forward-several"]'))
@@ -271,7 +389,9 @@ describe('ForwardMessageDialog: whom, then the send', () => {
     await click($('[data-testid="forward-send"]'))
     await flush()
     expect(onClose).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('outbox refused')
+    expect(document.body.textContent).toContain('转发失败')
+    expect(document.body.textContent).not.toContain('outbox refused')
+    expect(warnings).toHaveBeenCalledWith('[chat/forward] operation failed', { name: 'Error', code: 'ECONNRESET' })
     expect(sentTo()).toEqual(['b'])
     onForward.mockImplementation(async () => {})
     await click($('[data-testid="forward-send"]'))

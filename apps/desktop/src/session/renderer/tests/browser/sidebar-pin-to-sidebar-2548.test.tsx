@@ -116,14 +116,19 @@ async function openMenu(): Promise<HTMLElement[]> {
   await until('context menu items render', () => document.querySelectorAll('[role="menuitem"]').length > 0)
   return Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
 }
-const labels = (items: HTMLElement[]) => items.map((item) => item.textContent?.trim() ?? '')
+/** A row's name, without the key some rows draw at their end (aria-hidden). */
+const labels = (items: HTMLElement[]) => items.map((item) => {
+  const named = item.cloneNode(true) as HTMLElement
+  named.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove())
+  return named.textContent?.trim() ?? ''
+})
 const sidebarItem = (items: HTMLElement[]) => items.find((item) => /左侧栏|sidebar/i.test(item.textContent ?? ''))
 
-it('固定到左侧栏 comes right after 归档 Agent, first of the rows folded into 更多, and clicking it pins this session', async () => {
+it('固定到左侧栏 comes right after 归档智能体, first of the rows folded into 更多, and clicking it pins this session', async () => {
   // This harness draws the menu flat (the phone shell's layout), in the one order every renderer shares.
   const items = await openMenu()
   const shown = labels(items)
-  const archiveAt = shown.findIndex((label) => /^(归档 Agent|Archive agent)$/.test(label))
+  const archiveAt = shown.findIndex((label) => /^(归档智能体|Archive agent)$/.test(label))
   expect(archiveAt, `menu: ${shown.join(' | ')}`).toBeGreaterThanOrEqual(0)
   expect(shown[archiveAt + 1], `menu: ${shown.join(' | ')}`).toMatch(/^(固定到左侧栏|Pin to sidebar)$/)
   await page.screenshot({ path: '__screenshots__/sidebar-pin-to-sidebar-2548/menu-pin.png' })

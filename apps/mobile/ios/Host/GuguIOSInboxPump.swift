@@ -107,15 +107,6 @@ final class GuguIOSInboxPump {
                                         throw Self.failure(response["code"] as? String ?? "delivery_invalid", response["message"] as? String ?? "Native delivery projection failed")
                                     }
                                     let delivery = try GuguIOSInboxDelivery(row: row, projection: response)
-                                    if let key = delivery.deferKey {
-                                        // GUYI-AI/gugu-dev#1992 kept for the agent's next turn, then read: it starts no turn.
-                                        try self.scheduler.keep(agent: agent, key: key, text: delivery.prompt)
-                                        self.broker.perform(.markRead(agentId: agentId, chatId: chat, messageId: source), binding: self.store.binding) { ack in self.queue.async {
-                                            do { _ = try ack.get(); try self.require(agent, id: agentId); completion(.success(())) }
-                                            catch { completion(.failure(error)) }
-                                        } }
-                                        return
-                                    }
                                     let jobId = try self.store.inboxJobID(agentId: agentId, sourceMessageId: source)
                                     self.scheduler.admit(agent: agent, text: delivery.prompt, id: jobId, delivery: delivery) { result in self.queue.async {
                                         do {

@@ -14,7 +14,7 @@ import type { DesktopMarketShelf } from '@renderer/features/apps/panel/desktop-a
 import type { InstalledRowNotice } from '@renderer/features/apps/panel/installed-app-row';
 import type { LibraryRemoteDevice } from '@renderer/features/library/library-host';
 import type { SessionTranslate } from '@renderer/localization/use-session-messages';
-import { matchesAppQuery } from '@shared/extensions/catalog';
+import { localizedReleaseNotes, matchesAppQuery } from '@shared/extensions/catalog';
 import type { MarketListItem, MarketUpdatesSummary } from '@shared/extensions/market';
 import { compareExtensionVersions, type ExtensionManifest } from '@shared/extensions/manifest';
 import type { AppOrigin } from '@shared/extensions/upgrade';
@@ -124,7 +124,7 @@ export function isOnRail(
 }
 
 /** What the market says of one installed App on its row: withdrawn, deprecated, behind its upstream, an update, or gone. */
-export function noticeOf(updates: MarketUpdatesSummary | null, manifest: ExtensionManifest): InstalledRowNotice | undefined {
+export function noticeOf(updates: MarketUpdatesSummary | null, manifest: ExtensionManifest, locale: string): InstalledRowNotice | undefined {
   if (!updates) return undefined;
   const yanked = updates.yanked[manifest.id];
   if (yanked) return { kind: 'yanked', reason: yanked.reason, installable: yanked.installable };
@@ -135,7 +135,7 @@ export function noticeOf(updates: MarketUpdatesSummary | null, manifest: Extensi
   const behind = updates.forkBehind?.[manifest.id];
   if (behind) return { kind: 'forkBehind', ...behind };
   const update = updates.updates[manifest.id];
-  if (update && compareExtensionVersions(update.version, manifest.version) > 0) return { kind: 'update', version: update.version, releaseNotes: update.releaseNotes };
+  if (update && compareExtensionVersions(update.version, manifest.version) > 0) return { kind: 'update', version: update.version, releaseNotes: localizedReleaseNotes(update, locale) };
   // No longer in the market: said on its row, not counted as something to do (there is nothing to do).
   if (updates.gone?.includes(manifest.id)) return { kind: 'gone' };
   return undefined;
@@ -194,10 +194,11 @@ export function marketRowsOf(shelf: ShelfState): MarketListItem[] {
   return shelf.status === 'ready' ? shelf.items : [];
 }
 
-/** The search box's placeholder for the tab. */
-export function searchPlaceholderOf(tab: AppsTab, translate: SessionTranslate): string {
+/** The search box's placeholder for the tab (the experts tab: for the kind it shows). */
+export function searchPlaceholderOf(tab: AppsTab, translate: SessionTranslate, expertKind: 'expert' | 'team' = 'expert'): string {
   return translate(tab === 'agents' ? 'apps.searchAgents'
-    : tab === 'connectors' ? 'apps.searchConnectors' : 'apps.searchApps');
+    : tab === 'connectors' ? 'apps.searchConnectors'
+    : tab === 'experts' ? (expertKind === 'team' ? 'expert.searchTeams' : 'expert.searchExperts') : 'apps.searchApps');
 }
 
 /** One App's permission switches in flight, from the `<extensionId>\u0000<permission>` keys. */

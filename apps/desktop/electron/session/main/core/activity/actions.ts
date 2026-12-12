@@ -45,16 +45,21 @@ const UNANCHORED_NOTE = 'Source records are read now and may have changed; a tur
  * that differently) = undefined, and the latest turns are read unanchored instead.
  */
 async function eventTurnContext(event: ActivityEvent, sessionId: string, key: string) {
-  const { recordTurns } = await import('@main/core/session-timeline/service');
+  const { readTurnPages } = await import('@main/core/session-timeline/service');
+  let turn: TranscriptTurn | undefined;
+  let older = false;
   // Unreadable is reported by the unanchored read that follows.
-  const turns = await recordTurns(sessionId).catch(() => 'no-record' as const);
-  if (turns === 'no-record') return undefined;
-  const at = turns.findIndex(turn => identityKeys(turn).has(key));
-  if (at < 0) return undefined;
-  const turn = turns[at]!;
+  const read = await readTurnPages(sessionId, (turns) => {
+    const at = turns.findIndex(one => identityKeys(one).has(key));
+    if (at < 0) { older ||= turns.length > 0; return true; }
+    turn = turns[at];
+    older ||= at > 0;
+    return false;
+  }, { record: true }).catch(() => 'no-record' as const);
+  if (read === 'no-record' || !turn) return undefined;
   return { event, context_available: true, source: 'provider_record', scope: 'event_turn', event_anchored: true,
     note: 'The turn this event recorded, as the record holds it now. Claims of completion require verification.',
-    has_older: at > 0, next_before_seq: at > 0 ? turn.seq : null, context: [contextTurn(turn)] };
+    has_older: older, next_before_seq: older ? turn.seq : null, context: [contextTurn(turn)] };
 }
 
 function contextTurn(turn: TranscriptTurn) {

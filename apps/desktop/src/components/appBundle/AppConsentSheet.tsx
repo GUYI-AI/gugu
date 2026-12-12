@@ -18,6 +18,7 @@ import { remoteHostsStore } from '../../session/renderer/features/remote-hosts/r
 import { translateSessionMessage } from '../../session/renderer/localization/locale-store'
 import { Check } from '../../lib/icons'
 import { DispatchSheet } from '../chat/DispatchSheet'
+import { AppDevicePickerLayer } from '../../session/renderer/features/apps/app-device-picker'
 import { SelectionLineLayer } from '../../session/renderer/features/sessions/annotations/selection-line'
 
 type Ask = Extract<AppConsentEventDetail, { type: 'ask' }>
@@ -59,6 +60,7 @@ export function AppConsentSheet() {
       <InstallConsentSheet />
       <DispatchSheet />
       <SelectionLineLayer />
+      <AppDevicePickerLayer />
     </>
   )
 }
@@ -129,7 +131,7 @@ function InstallConsentSheet() {
       <div className="flex min-h-0 flex-1 flex-col gap-3 !p-5">
         <div className="flex items-center gap-2">
           {ask.requester ? <RequesterFace requester={ask.requester} /> : null}
-          <div id={titleId} className="min-w-0 text-[length:var(--font-title)] font-semibold text-[var(--text-primary)]">
+          <div id={titleId} className="min-w-0 text-[length:var(--font-title)] font-semibold text-[var(--fg)]">
             {ask.title}
           </div>
         </div>
@@ -141,12 +143,12 @@ function InstallConsentSheet() {
             // installed on too (owner 10-16). Offline ones are listed, greyed, as everywhere a machine is picked. With no other
             // computer there is nothing to choose: no list (the title and the band say which computer).
             <fieldset className="!mt-3 flex flex-col" data-testid="app-consent-devices">
-              <legend className="pb-1 text-[length:var(--font-body)] font-semibold text-[var(--text-primary)]">{t('chatArea.appEnable.devices')}</legend>
+              <legend className="pb-1 text-[length:var(--font-body)] font-semibold text-[var(--fg)]">{t('chatArea.appEnable.devices')}</legend>
               {[{ id: '', choice: targetChoice(ask.machine, t('chatArea.appEnable.machine')), disabledReason: undefined as string | undefined },
                 ...ask.alsoOn.map((machine) => ({ id: machine.id, choice: hostChoice(machine.id, machine.label), disabledReason: machine.disabledReason }))].map(({ id, choice, disabledReason }) => consentDeviceRow(id, choice, disabledReason))}
             </fieldset>
           ) : null}
-          {ask.given ? <div data-testid="app-consent-grant" className={`!mt-2 ${ask.alsoOn?.length ? 'px-2' : ''} text-[length:var(--font-caption)] leading-normal text-[var(--text-tertiary)]`}>{ask.given.first ? t('chatArea.appEnable.devicesHint') : t('chatArea.appEnable.addsChat', { name: ask.given.chat.name })}</div> : null}
+          {ask.given ? <div data-testid="app-consent-grant" className={`!mt-2 ${ask.alsoOn?.length ? 'px-2' : ''} text-[length:var(--font-caption)] leading-normal text-[var(--text-secondary)]`}>{ask.given.first ? t('chatArea.appEnable.devicesHint') : t('chatArea.appEnable.addsChat', { name: ask.given.chat.name })}</div> : null}
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" data-testid="app-consent-cancel" onClick={() => answer('declined')}>

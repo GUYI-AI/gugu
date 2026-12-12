@@ -2,16 +2,22 @@ import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protoco
 import { chatForCapabilities } from '@shared/extensions/bridge-protocol';
 import { appStateOf } from '@shared/extensions/app-state';
 import { sameWidgetIdentity, widgetContext } from '@shared/extensions/widget-context';
-import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
+import { redactAll } from '@gugu/session-shared/logger';
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { clipboard, ipcMain, shell, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { BrowserWindow, clipboard, ipcMain, session, shell, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { endPictures, pictureOf } from './app-look-picture';
+import { resolveAppBridgePreload } from '../app-pages/webview';
+import { setupAppProtocol, teardownAppProtocol } from './app-protocol';
 import { appIdForSession } from '../app-pages/partitions';
 import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/apps/app-background-registry';
 import { appsService } from '@main/core/apps/apps-root';
 import { AppModalSessions } from '@shared/extensions/app-modal';
 import { localizedManifestText } from '@shared/extensions/catalog';
-import { appPartition, appResourceUrl } from '@shared/extensions/partition';
+import { appIdFromUrl, appPartition, appResourceUrl } from '@shared/extensions/partition';
 import { onAppProgramNotification } from '@main/core/apps/app-programs';
 import { appProjections } from './app-projection-bridge';
 import { closeAppPageResources, layoutAppPageResources } from './app-page-resources';
@@ -22,6 +28,10 @@ import { appProgramNotifiedChannel } from '@shared/extensions/marketEvents';
 import { knownSessionMachine, type SessionMachine } from './app-programs-elsewhere';
 import {
   bridgeFailure,
+  type AppScript,
+  type ChooseDeviceArgs,
+  SCRIPT_MAX_CHARS,
+  SCRIPTS_PER_ASK,
   EXTENSION_API_VERSION,
   pageArgument,
   EXTENSION_BRIDGE_CHANNEL,
@@ -34,20 +44,17 @@ import {
   type ExtensionHostContext,
   type ExtensionHostEvent,
   type ExtensionContextOperator,
+  type ExtensionDevice,
   type ExtensionOperator,
   type ExtensionPageFrom,
   type ExtensionWorkspace,
   type ExtensionSurfaceMetrics,
   type ExtensionBridgeMethod,
   type MachineVerb,
-  type CheckReadings,
-  type PageCounts,
-  verbFacts,
-  needsGesture,
   callRefusal,
   type CallRefusalCaller,
 } from '@shared/extensions/bridge-protocol';
-import type { AppHostActionResult } from '@shared/extensions/host-actions';
+import { APP_APPROVE_SCRIPTS_METHOD, APP_CHOOSE_DEVICE_METHOD, APP_FOLDER_TERMINAL_OFFER_METHOD, type AppApproveScriptsAsk, type AppChooseDeviceAsk, type AppHostActionResult } from '@shared/extensions/host-actions';
 import { requireHost } from '../app-pages/bridge-host';
 import { appContextMenuOf } from '@shared/extensions/app-context-menu';
 import { APP_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
@@ -196,51 +203,6 @@ function backgroundCaller(appId: string, webContentsId: number): BridgeCaller {
 }
 
 /**
- * A page an agent works (owner 10-14; `app_check`'s): its counts (the runtime reports them, 摩擦单 F69), and what reached
- * no one's screen but was handed back to the agent (`VerbFacts.toAgent`).
- */
-interface AgentPage {
-  counts: PageCounts | null;
-  shown: CheckReadings['shown'];
-}
-const agentPages = new Map<number, AgentPage>();
-
-/** What the check's page did (摩擦单 F69): null when it opened nothing and handed back nothing. */
-export function checkReadingsOf(webContentsId: number): CheckReadings | null {
-  const page = agentPages.get(webContentsId);
-  if (!page || (!page.counts && page.shown.length === 0)) return null;
-  const counts = page.counts ?? { writes: 0, writesPerSecond: 0, presenceSets: 0, presencePerSecond: 0, opens: 0, opensSettled: 0 };
-  return { ...counts, shown: [...page.shown] };
-}
-
-/**
- * One thing handed back to the agent, in words it can follow: the verb and its arguments, shortened — a chat file to save
- * as its link, however the page named it (an entry, its id, its name), found as the agent finds it — the agent reads it
- * with its own tools (owner 10-14). One it cannot open is refused, as the save would be.
- */
-async function handToAgent(caller: BridgeCaller, page: AgentPage, verb: string, args: Record<string, unknown>): Promise<void> {
-  if (verb === 'filesDownload' && args.ref !== undefined && !isWorkspace(fileRefOf(args.ref))) {
-    const files = await import('@main/core/apps/app-files');
-    const found = await files.openWithTarget(caller.filePage(args), { ref: args.ref });
-    if (found.kind === 'chat') {
-      page.shown.push({ verb, detail: groupFileLink(found.target.itemId) });
-      return;
-    }
-  }
-  let detail: string;
-  try {
-    detail = JSON.stringify(args ?? {});
-  } catch {
-    detail = String(args);
-  }
-  page.shown.push({ verb, detail: detail.length > 200 ? `${detail.slice(0, 199)}…` : detail });
-}
-
-function countOf(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : 0;
-}
-
-/**
  * A reload, or the App moving to another of its pages (`location.href`, a reader back to its shelf), is a new document:
  * what the old one said about itself goes, and the slot starts from the manifest's title — as the old one's open files
  * end there (file-sync.ts). Main hears the commit (`did-navigate`) ahead of the new document's first call.
@@ -252,6 +214,7 @@ function newDocument(webContentsId: number): void {
   stopPageWatches(webContentsId);
   const binding = bindings.get(webContentsId);
   if (!binding) return;
+  binding.reports = [];
   void sayAboutPage(binding, { kind: 'newDocument' }).catch((error: unknown) => {
     log.warn('A page\'s new document was not told to its window', { webContentsId, error: String(error) });
   });
@@ -465,7 +428,7 @@ type BindAppSurfaceInput = {
   /** The host opened `filePath` for an App (`files.openWith`, an App's link), not a person or an agent of theirs. */
   byHost?: boolean;
   itemId?: string;
-  /** Who works it: the person unless main binds it for an agent (`app_check`); never the renderer's to say. */
+  /** Who works it: the person unless main binds it for an agent; never the renderer's to say. */
   operator?: ExtensionOperator;
   modal?: { id: string; data?: unknown };
   surface?: { id: string; data?: unknown; decorative?: boolean };
@@ -490,7 +453,6 @@ export async function bindAppSurface(input: BindAppSurfaceInput): Promise<void> 
   }
   bindings.set(input.webContentsId, createSurfaceBinding(input, identity, workspace, filePath, resourceChat, surface));
   preloadFolder(bindings.get(input.webContentsId)!, input.webContentsId);
-  if (input.operator?.kind === 'agent') agentPages.set(input.webContentsId, { counts: null, shown: [] });
   // Which machine its session is on, found once now: whose program's notifications it hears is read from that
   // (`knownSessionMachine`), never asked of every machine per notification.
   const sessionId = workspace ? workspaceSession({ workspace }) : null;
@@ -584,7 +546,7 @@ function createSurfaceBinding(
     // Zero until the pane reports its box. Stated rather than guessed: a made-up
     // size would be indistinguishable from a measured one.
     metrics: { visible: true, width: 0, height: 0 },
-    themeMode: null,
+    reports: bindings.get(input.webContentsId)?.reports ?? [],
   };
 }
 
@@ -711,7 +673,6 @@ export function unbindAppSurface(webContentsId: number): void {
   appProjections.closePage(webContentsId);
   void appModals.pageGone(webContentsId);
   bindings.delete(webContentsId);
-  agentPages.delete(webContentsId);
   // Its open files rested on the binding — but only a page that lives on (uninstall, disable) loses
   // them here. A page that is gone is the relay's to finish: it writes out what the page handed
   // over and keeps its will. Revoking here first would throw the will away (measured: an offline
@@ -741,8 +702,7 @@ export function hasOpenPage(appId: string): boolean {
   return false;
 }
 
-/** Only the visible person's bound widget can enter the local picture cache.
- * Hidden app_check pages have an agent operator and are excluded. */
+/** Only the visible person's bound widget can enter the local picture cache. */
 export async function captureWidgetSurface(webContentsId: number, widgetId: string): Promise<string> {
   const binding = bindings.get(webContentsId);
   if (!binding?.widget || binding.widget.id !== widgetId || binding.operator?.kind === 'agent' || !binding.metrics.visible) {
@@ -938,13 +898,15 @@ function resourceChatFor(caller: BridgeCaller, chat: string): Promise<string> {
   return !asAgent && caller.binding?.resourceChat === chat ? Promise.resolve(chat) : resourceChatOf(chat, { asAgent });
 }
 
-/** A person's live chat context already names its resource container. Agent membership is checked as that agent. */
+/**
+ * The page's folder: the one the host renderer resolved (`agentFolderChat`), else its chat's. The person and an agent
+ * working the page read the same one; the agent's membership is checked as that agent.
+ */
 async function surfaceResourceChat(chatId: string | undefined, operator?: ExtensionOperator, resourceChat?: string): Promise<string | null> {
   if (!chatId) return null;
   const asAgent = operator?.kind === 'agent' ? operator.id.replace(/^user:/, '') : null;
-  if (!asAgent && resourceChat) return resourceChat;
-  const chat = asAgent ? undefined : chatsDrawnIn.get(chatId)?.chat;
-  return chat?.id ?? resourceChatOf(chatId, { asAgent });
+  if (asAgent) return resourceChatOf(resourceChat ?? chatId, { asAgent });
+  return resourceChat ?? chatsDrawnIn.get(chatId)?.chat?.id ?? resourceChatOf(chatId, { asAgent });
 }
 
 async function readChatMembers(chatId: string, includeMembers = true): Promise<void> {
@@ -975,7 +937,7 @@ function chatRead(chatId: string, includeMembers = true): Promise<void> {
 const unread = (chatId: string) => (error: unknown) =>
   log.warn('The chat could not be read', { chatId, message: error instanceof Error ? error.message : String(error) });
 
-/** The account's mounts moved (group_folder_add / _remove): a group's or private chat's pages read its folders again and are told. */
+/** The account's mounts moved (the window heard `device_changed`, kind mounts, whoever mounted): a group's or private chat's pages read its folders again and are told. */
 export function groupMountsChanged(): void {
   for (const chatId of chatsWithPages()) {
     const drawn = chatsDrawnIn.get(chatId);
@@ -1107,11 +1069,29 @@ function personOperator(): ExtensionContextOperator {
   return guguNumber === undefined ? { kind: 'person' } : { kind: 'person', guguNumber };
 }
 
+const scriptDigest = (script: string) => createHash('sha256').update(script).digest('hex');
+
+/** API 81 The computer picked in each App's `<gugu-device-picker>`, as the window reports it; none: this computer. */
+let pickedDevices: Readonly<Record<string, ExtensionDevice>> = {};
+export function setPickedDevices(next: Readonly<Record<string, ExtensionDevice>>): void {
+  const previous = pickedDevices;
+  pickedDevices = next;
+  for (const [id, { extensionId }] of bindings) if (!isDeepStrictEqual(previous[extensionId], next[extensionId])) pushContext(id);
+}
+
+/** The person's pick is for the pages they work; a page an agent works stays on this computer (`callOnSessionMachine`). */
+function pickedDevice({ extensionId, operator }: SurfaceBinding): Pick<ExtensionHostContext, 'device'> {
+  const device = pickedDevices[extensionId];
+  return device && operator.kind === 'person' ? { device } : {};
+}
+
 function contextFor(binding: SurfaceBinding, workspace: ExtensionWorkspace | undefined): ExtensionHostContext {
   const capabilities = appsService().grantedCapabilities(binding.extensionId);
   const { locale, themeMode, themeColors, fullscreen } = requireHost().presentation();
   const drawnIn = binding.resourceChat ? chatsDrawnIn.get(binding.resourceChat) : undefined;
-  const file = handedFileOf(binding);
+  const handed = handedFileOf(binding);
+  // Still absolute once bound (`workspaceRelativeFile`): outside the working copy, only read (`@@@outside-file`). The page is told so.
+  const file = handed && 'workspace' in handed && path.isAbsolute(handed.id) ? { ...handed, readOnly: true as const } : handed;
   return {
     apiVersion: EXTENSION_API_VERSION,
     ...(binding.navigation ? { navigation: binding.navigation } : {}),
@@ -1124,11 +1104,11 @@ function contextFor(binding: SurfaceBinding, workspace: ExtensionWorkspace | und
     // Absent stays absent: a tab opened from the entry rail has no file.
     ...(file ? { file } : {}),
     ...(binding.widget ? { widget: widgetContext(binding.widget, appsService().get(binding.extensionId).manifest.apiVersion) } : {}),
+    ...pickedDevice(binding),
     operator: binding.operator.kind === 'person' ? personOperator() : binding.operator,
     locale,
-    themeMode: binding.themeMode ?? themeMode,
-    // A page shown in a theme of its own (`showAgentPageInTheme`) is a picture of that palette, not of the person's.
-    ...(themeColors && !binding.themeMode ? { themeColors } : {}),
+    themeMode,
+    ...(themeColors ? { themeColors } : {}),
     capabilities,
     // `occluded` only tells native views to step aside; to the App a page partly under a toast is still on screen.
     layout: { ...withoutOcclusion(binding.metrics), fullscreen },
@@ -1139,26 +1119,6 @@ function contextFor(binding: SurfaceBinding, workspace: ExtensionWorkspace | und
 function contextOutside(appId: string): ExtensionHostContext {
   const { locale, themeMode } = requireHost().presentation();
   return { apiVersion: EXTENSION_API_VERSION, locale, themeMode, capabilities: appsService().grantedCapabilities(appId) };
-}
-
-/**
- * `app_check`'s pictures: its page in light, then dark, through the same context every page gets (ui.js picks the
- * palette from `themeMode`). Only a page an agent works may be shown in a theme of its own: no host shows it.
- */
-export function showAgentPageInTheme(webContentsId: number, themeMode: 'light' | 'dark' | null): void {
-  const binding = bindings.get(webContentsId);
-  if (binding?.operator.kind !== 'agent') throw new Error('only a page an agent works is shown in a theme of its own');
-  binding.themeMode = themeMode;
-  pushContext(webContentsId);
-}
-
-/** How wide this App's tab is shown in `sessionId` now, as its pane reported it — what `app_check` lays it out at (owner 10-13). */
-export function shownTabWidth(appId: string, tabName: string, sessionId: string): number | null {
-  for (const binding of bindings.values()) {
-    const shown = binding.operator.kind === 'person' && binding.metrics.visible && binding.metrics.width > 0;
-    if (shown && binding.extensionId === appId && binding.tabName === tabName && sessionOfBinding(binding) === sessionId) return binding.metrics.width;
-  }
-  return null;
 }
 
 /** Pushes the current context to one surface. Silent if it has gone away. */
@@ -1423,15 +1383,7 @@ export async function answerCall(caller: BridgeCaller, method: string, args: Rec
   const refusal = callRefusal(method, args, caller.kind === 'page' ? { kind: 'page', has, gesture: caller.gesture === true,
     widget: Boolean(caller.binding?.widget), decorative: caller.binding?.surface?.decorative === true } : { kind: caller.kind, has });
   if (refusal) return { ok: false, ...refusal };
-  const facts = verbFacts(method)!;
-  // A page an agent works (owner 10-14): what would reach the person's screen is handed back to the agent instead — after
-  // the capability, so a verb the App may not use is refused there as anywhere.
-  const agentPage = caller.binding?.operator.kind === 'agent' ? agentPages.get(caller.pageId) : undefined;
   try {
-    if (agentPage && facts.toAgent && (facts.gesture === undefined || needsGesture(method, args))) {
-      await handToAgent(caller, agentPage, method, args);
-      return { ok: true, value: facts.toAgent.answer };
-    }
     return { ok: true, value: await dispatch(caller, method as ExtensionBridgeMethod, args) };
   } catch (error) {
     return failure(caller.extensionId, method, error);
@@ -1641,20 +1593,6 @@ const pageDispatchHandlers = {
     await reportFrom(caller, String(args.message ?? '').slice(0, 500), args.level === 'hint' ? 'hint' : 'error');
     return undefined;
   },
-  async checkCounts(caller, args) {
-    const page = agentPages.get(caller.pageId);
-    // Only a page an agent works is heard: any other that calls it changes nothing.
-    if (!page) return undefined;
-    page.counts = {
-      writes: countOf(args.writes),
-      writesPerSecond: countOf(args.writesPerSecond),
-      presenceSets: countOf(args.presenceSets),
-      presencePerSecond: countOf(args.presencePerSecond),
-      opens: countOf(args.opens),
-      opensSettled: countOf(args.opensSettled),
-    };
-    return undefined;
-  },
   async sendToBackground(caller, args) {
     const { extensionId: appId } = caller;
     const backgroundId = appBackgroundWebContentsId(appId);
@@ -1702,6 +1640,40 @@ const pageDispatchHandlers = {
     // API 68: the host's file menu for the page's own file, its quotes into the page's conversation (as 60's Cite).
     const page = thePage(caller);
     return showAppContextMenu(caller.pageId, menu, { ...await pageFile(page, menu.file.ref), embedderId: page.embedderId });
+  },
+  async chooseDevice(caller, args) {
+    const page = thePage(caller);
+    if (page.operator.kind === 'agent') throw Object.assign(new Error('A computer is picked only on a page the person works'), { code: 'unavailable' });
+    const { x, y, width, height, viewport } = args as Partial<ChooseDeviceArgs>;
+    const box = [x, y, width, height, viewport].map(Number);
+    if (!box.every(Number.isFinite) || box[4]! <= 0) throw Object.assign(new Error("chooseDevice takes the element's box and the page's width"), { code: 'invalid' });
+    const ask: AppChooseDeviceAsk = { x: box[0]!, y: box[1]!, width: box[2]!, height: box[3]!, viewport: box[4]!, extensionId: caller.extensionId, webContentsId: caller.pageId };
+    const { invokeInEmbedder } = await import('./app-bridge-relay');
+    await invokeInEmbedder(page.embedderId, APP_CHOOSE_DEVICE_METHOD, ask);
+    return undefined;
+  },
+  /** API 82 The person's yes in the shell's sheet, which shows each script's text, is all that makes a script runnable. */
+  async approveScripts(caller, args) {
+    const page = thePage(caller);
+    if (page.operator.kind === 'agent') throw Object.assign(new Error('Scripts are approved only on a page the person works'), { code: 'unavailable' });
+    const scripts = Array.isArray(args.scripts) ? args.scripts as AppScript[] : [];
+    if (!scripts.length || scripts.length > SCRIPTS_PER_ASK || !scripts.every((one) => typeof one?.name === 'string' && one.name.trim() && typeof one.script === 'string' && one.script.trim() && one.script.length <= SCRIPT_MAX_CHARS)) {
+      throw Object.assign(new Error(`approveScripts takes 1 to ${SCRIPTS_PER_ASK} of { name, script }, each script at most ${SCRIPT_MAX_CHARS} characters`), { code: 'invalid' });
+    }
+    const ask: AppApproveScriptsAsk = { extensionId: caller.extensionId, scripts: scripts.map(({ name, script }) => ({ name, script })) };
+    const { invokeInEmbedder } = await import('./app-bridge-relay');
+    const approved = await invokeInEmbedder(page.embedderId, APP_APPROVE_SCRIPTS_METHOD, ask) === true;
+    if (approved) appsService().approveScripts(caller.extensionId, ask.scripts.map(({ script }) => scriptDigest(script)));
+    return { approved };
+  },
+  /** API 82 Only a text they approved, to the character. Where it runs is theirs to pick (`on`), never the script's to say. */
+  async runScript(caller, args) {
+    const { script, on } = args;
+    if (typeof script !== 'string' || !appsService().approvedScripts(caller.extensionId).includes(scriptDigest(script))) {
+      throw Object.assign(new Error('Not approved: the person has not let this App run this script (gugu.approveScripts)'), { code: 'denied' });
+    }
+    if (on !== undefined && typeof on !== 'string') throw Object.assign(new Error('runScript: on is "device:<id>" or "ssh:<name>"'), { code: 'invalid' });
+    return await (await remoteMachines())().runScript(on ?? null, script);
   },
   async clipboardWriteText(_caller, args) {
     // The gesture was judged at the door (`callRefusal`, on what the preload read).
@@ -1960,6 +1932,8 @@ async function dispatchFileOperation(
     | 'filesRename'
     | 'filesKeep'
     | 'filesMkdir'
+    | 'filesRules'
+    | 'filesSetRules'
     | 'filesMove'
     | 'filesWriteChunk'
     | 'filesReveal'
@@ -1998,6 +1972,8 @@ async function dispatchFileOperation(
     filesRename: 'renameAppFile',
     filesKeep: 'keepAppFile',
     filesMkdir: 'makeAppFolder',
+    filesRules: 'appFolderRules',
+    filesSetRules: 'setAppFolderRules',
     filesMove: 'moveAppFile',
     filesWriteChunk: 'writeAppFileChunk',
     filesReveal: 'revealAppFile',
@@ -2171,6 +2147,17 @@ async function dispatchFilePresentation(
   return undefined;
 }
 
+// API 80: a folder the page's context lists; the machine that has it then checks it is that group's folder there.
+function pageGroupFolder(caller: BridgeCaller, args: Record<string, unknown>) {
+  const page = thePage(caller);
+  const chatId = page.resourceChat;
+  const folder = chatId ? chatsDrawnIn.get(chatId)?.chat?.folders?.find((one) => one.workspace === args.workspace) : undefined;
+  const at = folder ? workspaceFolder(folder) : null;
+  if (!chatId || !folder || !at) throw Object.assign(new Error("Say one of this chat's folders, as getContext().chat.folders lists it"), { code: 'invalid' });
+  const base = at.path.split(/[\\/]/).filter(Boolean).pop() ?? at.path;
+  return { page, chatId, deviceId: folder.thisMachine ? null : at.deviceId, path: at.path, name: folder.thisMachine ? base : `${folder.machine}: ${base}` };
+}
+
 const fileDispatchHandlers = {
   async filesSelectionAction(caller, args) {
     // 60 Cite or Send pressed on the menu the runtime drew (file-selection.ts), in the person's gesture: a draft, or the
@@ -2205,11 +2192,22 @@ const fileDispatchHandlers = {
   filesRename(caller, args) { return dispatchFileOperation(caller, 'filesRename', args); },
   filesKeep(caller, args) { return dispatchFileOperation(caller, 'filesKeep', args); },
   filesMkdir(caller, args) { return dispatchFileOperation(caller, 'filesMkdir', args); },
+  filesRules(caller, args) { return dispatchFileOperation(caller, 'filesRules', args); },
+  filesSetRules(caller, args) { return dispatchFileOperation(caller, 'filesSetRules', args); },
   filesMove(caller, args) { return dispatchFileOperation(caller, 'filesMove', args); },
   filesWriteChunk(caller, args) { return dispatchFileOperation(caller, 'filesWriteChunk', args); },
   filesReveal(caller, args) { return dispatchFileOperation(caller, 'filesReveal', args); },
   filesOpenIn(caller, args) { return dispatchFileOperation(caller, 'filesOpenIn', args); },
   filesOpenInApps(caller, args) { return dispatchFileOperation(caller, 'filesOpenInApps', args); },
+  async filesTerminalOffer(caller, args) {
+    const folder = pageGroupFolder(caller, args);
+    const { invokeInEmbedder } = await import('@main/core/apps/app-bridge-relay');
+    return await invokeInEmbedder(folder.page.embedderId, APP_FOLDER_TERMINAL_OFFER_METHOD, { deviceId: folder.deviceId });
+  },
+  async filesOpenTerminal(caller, args) {
+    const { page, ...place } = pageGroupFolder(caller, args);
+    await deliver(page, { kind: 'openFolderTerminal', ...place });
+  },
   filesDownloadStop(caller, args) { return dispatchFileOperation(caller, 'filesDownloadStop', args); },
   async filesWatch(caller, args) {
     if (typeof args.watchId !== 'string' || !args.watchId) throw Object.assign(new Error('A file watch needs its subscription id'), { code: 'invalid' });
@@ -2337,7 +2335,7 @@ const surfaceDispatchHandlers = {
   },
   async taskPageRelease(caller, args) {
     const { appSessionAppPages: appTaskPages } = await import('./session-app-page-host');
-    return appTaskPages.release(caller, args.id);
+    return appTaskPages.release(caller, args.id, args.close ?? false);
   },
   async taskPageMount(caller, args) {
     const { appSessionAppPages: appTaskPages } = await import('./session-app-page-host');
@@ -2463,14 +2461,164 @@ export function registerAppBridge(): void {
   // loading, so it may not be bound yet — then the host's theme, which is what its context says too.
   ipcMain.on(EXTENSION_THEME_CHANNEL, (event) => {
     const { themeMode, themeColors } = requireHost().presentation();
-    const own = bindings.get(event.sender.id)?.themeMode;
+    const own = cardPreviews.get(event.sender)?.context.themeMode;
     event.returnValue = { theme: own ?? themeMode, ...(themeColors && !own ? { themeColors } : {}) };
   });
+}
+
+type CardPreviewScope = (chatId: string, itemId: string) => Promise<{ chatId: string; itemId: string }>;
+let cardPreviewQueue = Promise.resolve();
+export function renderAppCardPreview(...args: Parameters<typeof drawAppCardPreview>) {
+  const next = cardPreviewQueue.then(() => drawAppCardPreview(...args));
+  cardPreviewQueue = next.then(() => undefined, () => undefined);
+  return next;
+}
+
+async function drawAppCardPreview(
+  { card, width, appearance }: { card: { app: string; view: string; data?: Record<string, unknown> }; width: number; appearance: 'light' | 'dark' },
+  agentId: string, backgroundColor: string, signal: AbortSignal, checkScope: CardPreviewScope
+) {
+  signal.throwIfAborted()
+  const service = appsService()
+  const installed = service.get(card.app)
+  const view = installed.manifest.contributes.tabs.find(tab => tab.name === card.view && tab.widget)
+  const entry = view?.entry ?? installed.manifest.entry
+  if (!view?.widget || !entry || !service.isEnabled(card.app)) throw new Error('App card unavailable')
+  const preload = resolveAppBridgePreload(__dirname)
+  if (!preload) throw new Error('App card preview bridge is unavailable')
+  const height = view.widget.height
+  const id = randomUUID()
+  const isolated = session.fromPartition('app-card-preview', { cache: false })
+  const clear = async () => { await isolated.clearStorageData(); await isolated.clearCache() }
+  await clear()
+  teardownAppProtocol(isolated)
+  signal.throwIfAborted()
+  const consoleMessages: { level: string; text: string }[] = []
+  let picture: Awaited<ReturnType<typeof pictureOf>>, cleanupFailed = false
+  let win: BrowserWindow | undefined
+  const abort = () => { if (win && !win.isDestroyed()) win.destroy() }
+  const timeout = setTimeout(abort, 20_000)
+  signal.addEventListener('abort', abort, { once: true })
+  try {
+    isolated.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+    isolated.setPermissionCheckHandler(() => false)
+    isolated.on('will-download', cancelNavigation)
+    isolated.webRequest.onBeforeRequest((details, reply) => reply({
+      cancel: details.method !== 'GET' || appIdFromUrl(details.url) !== card.app,
+    }))
+    setupAppProtocol(isolated, () => ({
+      extensionId: card.app, apiVersion: installed.manifest.apiVersion,
+      rootDir: installed.rootDir, networkHosts: [], declaredHosts: [],
+    }))
+    win = new BrowserWindow({
+      show: false, width, height, useContentSize: true,
+      backgroundColor,
+      webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, session: isolated },
+    })
+    const contents = win.webContents
+    bindAppCardPreview(contents, { agentId, id, data: card.data ?? {}, themeMode: appearance, read: { app: card.app, signal, checkScope } })
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    contents.on('will-navigate', cancelNavigation)
+    contents.on('will-frame-navigate', cancelNavigation)
+    contents.on('will-redirect', cancelNavigation)
+    contents.on('will-attach-webview', cancelNavigation)
+    contents.on('console-message', event => {
+      if (consoleMessages.length < 20) consoleMessages.push({ level: event.level, text: event.message.slice(0, 500) })
+    })
+    await win.loadURL(appResourceUrl(card.app, entry))
+    const size = { width, height, touch: false, says: 'the App card slot' }
+    signal.throwIfAborted()
+    picture = await pictureOf(contents, size, 'App card preview')
+    signal.throwIfAborted()
+  } finally {
+    clearTimeout(timeout)
+    signal.removeEventListener('abort', abort)
+    try {
+      try { if (win && !win.isDestroyed()) endPictures(win.webContents) } finally { abort() }
+      teardownAppProtocol(isolated)
+      isolated.webRequest.onBeforeRequest(null)
+      isolated.removeListener('will-download', cancelNavigation)
+      await clear()
+    } catch (error) {
+      log.warn('App card preview partition cleanup failed', { error: redactAll(String(error)) })
+      cleanupFailed = true
+    }
+  }
+  if (cleanupFailed) throw new Error('App card preview partition cleanup failed')
+  return { width, contentHeight: height, height, consoleMessages, picture }
+}
+
+function cancelNavigation(event: { preventDefault(): void }): void {
+  event.preventDefault()
+}
+
+// Preview pages are never registered as ordinary Apps or given a workspace/chat binding.
+type CardPreviewRead = { app: string; signal: AbortSignal; checkScope: CardPreviewScope };
+const cardPreviews = new WeakMap<Electron.WebContents, {
+  context: Readonly<ExtensionHostContext>; read?: CardPreviewRead;
+}>();
+
+/** One immutable binding, supplied by main before the isolated window starts loading. */
+export function bindAppCardPreview(contents: Electron.WebContents, input: {
+  agentId: string; data: Record<string, unknown>; themeMode: 'light' | 'dark'; id: string; read?: CardPreviewRead;
+}): void {
+  if (cardPreviews.has(contents)) throw new Error('Cannot rebind an App card preview');
+  cardPreviews.set(contents, { read: input.read, context: Object.freeze({
+    apiVersion: EXTENSION_API_VERSION,
+    locale: requireHost().presentation().locale,
+    themeMode: input.themeMode,
+    capabilities: [],
+    operator: { kind: 'agent' as const, id: input.agentId },
+    widget: { messageId: input.id, data: structuredClone(input.data), sender: input.agentId },
+  }) });
+}
+
+// Fail closed before any ordinary App routing, including shell controls and writes.
+async function readCardPreviewFile(contents: Electron.WebContents, agentId: string, read: CardPreviewRead, args: Record<string, unknown>): Promise<ExtensionBridgeResponse> {
+  try {
+    read.signal.throwIfAborted();
+    if (!args.ref || typeof args.ref !== 'object' || 'workspace' in args.ref) return denied('App card preview needs an explicit group and file');
+    const ref = fileRefOf(args.ref);
+    if (!('chat' in ref) || !ref.chat || !('id' in ref) || !ref.id) return denied('App card preview needs an explicit group and file');
+    const scope = await read.checkScope(ref.chat, ref.id).catch(() => null);
+    if (!scope) return denied('App card preview could not verify that this agent can read the file in that group');
+    read.signal.throwIfAborted();
+    const { readAppFile } = await import('@main/core/apps/app-files');
+    const page = { pageId: contents.id, extensionId: read.app, asAgent: agentId, handed: null, signal: read.signal };
+    const canonical = { ...args, ref: { chat: scope.chatId, id: scope.itemId, updatedAt: (args.ref as { updatedAt?: unknown }).updatedAt } };
+    const value = await readAppFile(page, canonical);
+    read.signal.throwIfAborted();
+    return contents.isDestroyed() ? denied('App card preview has closed') : { ok: true, value };
+  } catch (error) {
+    const { code } = bridgeFailure(error);
+    return { ok: false, code, message: code === 'content-changed'
+      ? 'The group file changed since the card data was prepared'
+      : 'App card preview could not read that group file' };
+  }
+}
+
+function answerCardPreview(event: IpcMainInvokeEvent, method: string, args: unknown): ExtensionBridgeResponse | Promise<ExtensionBridgeResponse> | undefined {
+  const preview = cardPreviews.get(event.sender);
+  if (!preview) return;
+  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return denied('App card preview only serves its main frame');
+  switch (method) {
+    case 'getContext': return { ok: true, value: structuredClone(preview.context) };
+    case 'ready': return { ok: true, value: undefined };
+    case 'filesRead': return preview.read && preview.context.operator?.kind === 'agent'
+      ? readCardPreviewFile(event.sender, preview.context.operator.id, preview.read, (args ?? {}) as Record<string, unknown>)
+      : denied('App card preview has no group file scope');
+    case 'readData': return denied('App previews do not read App data saved on this computer; pass what the card needs in data');
+    default: return denied('App card preview is read-only');
+  }
 }
 
 async function handleAppBridgeCall(event: IpcMainInvokeEvent, raw: unknown): Promise<ExtensionBridgeResponse> {
   const request = (raw ?? {}) as ExtensionBridgeRequest;
   const method = typeof request.method === 'string' ? request.method : '';
+  return answerCardPreview(event, method, request.args) ?? await handleOrdinaryAppBridgeCall(event, request, method);
+}
+
+async function handleOrdinaryAppBridgeCall(event: IpcMainInvokeEvent, request: ExtensionBridgeRequest, method: string): Promise<ExtensionBridgeResponse> {
   const args = (request.args ?? {}) as Record<string, unknown>;
 
   // Shell controls share the App request channel, restricted to the renderer drawing the owning window.

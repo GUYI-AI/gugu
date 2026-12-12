@@ -92,6 +92,13 @@ describe('task name renames', () => {
     expect(nameOf('default')).toBe('Pinned');
   });
 
+  it('a name given now is capped at 40 characters, a typed one and a harness title alike', async () => {
+    await renameSession('named', '名'.repeat(45));
+    expect(nameOf('named')).toBe('名'.repeat(40));
+    expect(await applyHarnessTitle('default', 'x'.repeat(45))).toBe(true);
+    expect(nameOf('default')).toBe('x'.repeat(40));
+  });
+
   it('a "name" that only echoes the first prompt, or repeats the current one, writes nothing', async () => {
     expect(await applyHarnessTitle('default', 'In one sentence, without reading any files, what is gugu?')).toBe(false);
     expect(await applyHarnessTitle('default', '<gugu_delivery from="x">hi')).toBe(false);
