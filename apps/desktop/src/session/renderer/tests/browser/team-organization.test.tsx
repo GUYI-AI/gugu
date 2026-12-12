@@ -10,7 +10,7 @@ vi.mock('@/features/team/runtime', async () => (await import('../../../../../../
 import { SettingsPanel } from '@/components/SettingsPanel'
 import { pressBack } from '@/components/ui/sheetStack'
 import { queryClient } from '@/lib/replica'
-import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { createReactHarness, deferred, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
@@ -84,11 +84,34 @@ it('opens a person from the sky, and takes a searched department into view', asy
   await expect.element(group.getByPlaceholder('搜索智能体')).toBeVisible()
   await expect.element(group.getByText('测试智能体').first()).toBeVisible()
   if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: '__screenshots__/5134-sky-group.png' })
-  await userEvent.click(page.getByRole('navigation', { name: '组织图' }).getByRole('button', { name: '林晓' }))
+  const path = page.getByRole('navigation', { name: '组织图' })
+  const currentGroup = path.getByRole('button', { name: '测试群' })
+  await userEvent.click(currentGroup)
+  expect(group.query()).not.toBeNull()
+  expect(currentGroup.element().getAttribute('aria-current')).toBe('page')
+  await userEvent.click(path.getByRole('button', { name: '林晓' }))
   await expect.element(person).toBeVisible()
   await userEvent.click(page.getByRole('navigation', { name: '组织图' }).getByRole('button', { name: '移动小队' }))
   await expect.element(person).not.toBeInTheDocument()
   await expect.element(word('林晓')).toBeVisible()
+})
+
+it('keeps one person heading while loading and when agents have no group rows', async () => {
+  const base = spied(), pending = deferred<Awaited<ReturnType<TeamApi['memberBirthGroups']>>>()
+  const empty = { ...await base.memberBirthGroups('member-xu', 1, false), total_count: 0, rows: [], others: [] }
+  await mount({ ...base, memberBirthGroups: () => pending.promise })
+  await userEvent.click(word('设计组'))
+  await settled()
+  await userEvent.click(word('许澄'))
+  const person = page.getByRole('complementary', { name: '许澄' })
+  try {
+    await expect.element(person.getByText('许澄的智能体', { exact: true })).toBeVisible()
+    expect(person.element().querySelectorAll('header')).toHaveLength(1)
+  } finally { pending.resolve(empty) }
+  await expect.element(person.getByPlaceholder('搜索智能体')).toBeVisible()
+  expect(person.element().querySelectorAll('header')).toHaveLength(1)
+  expect(person.getByText('许澄的智能体', { exact: true }).elements()).toHaveLength(1)
+  await expect.element(person.getByText('测试智能体').first()).toBeVisible()
 })
 
 it('keeps the longer desktop department list on the map and pages and searches within the department', async () => {
