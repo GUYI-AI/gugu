@@ -51,19 +51,22 @@ export function installServerNodeDependencies(directory, args = [], { run = runN
   const manifestPath = resolve(directory, 'package.json')
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
   if (manifest.dependencies?.['better-sqlite3'] !== sqliteVersion) throw new Error('Server SQLite version differs from the reviewed pin')
-  manifest.dependencies['better-sqlite3'] = 'file:./.sqlite-node-deps/node_modules/better-sqlite3'
+  // npm links file: dependencies with a junction that Windows tar cannot reconstruct.
+  // Resolve the exact registry version on Windows and verify every byte against the SRI-locked copy.
+  if (process.platform !== 'win32') manifest.dependencies['better-sqlite3'] = 'file:./.sqlite-node-deps/node_modules/better-sqlite3'
   // node-pty needs node-addon-api 7, while SQLite's committed lock contains 8. Without an
   // explicit root binding npm hoists 7 and writes a nested 8 into the verified SQLite payload.
   // Pin the committed-lock version at the app root; npm can nest 7 under node-pty.
   manifest.dependencies['node-addon-api'] = reviewedLock.packages['node_modules/node-addon-api'].version
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
-  // Windows tar cannot restore npm's directory link. Materialize the locked package before verifying it.
-  run(directory, ['install', ...args, '--ignore-scripts', ...(process.platform === 'win32' ? ['--install-links'] : [])])
+  run(directory, ['install', ...args, '--ignore-scripts'])
   const entry = assertSqlitePayload(directory, expected, expectedEntry)
   verifySqliteNodeDependency(directory, entry)
   // SQLite has no lifecycle (including npm's implicit binding.gyp hook). Other packages still need
   // theirs: notably node-pty's install/postinstall produce its native module and spawn helper.
-  run(directory, ['rebuild', '--ignore-scripts=false', '--workspaces=false', '--no-audit', '--no-fund'])
+  // Only the native modules require Windows hooks. The adapter's optional shell notification is POSIX-only.
+  const native = process.platform === 'win32' ? ['node-pty', '@parcel/watcher'] : []
+  run(directory, ['rebuild', ...native, '--ignore-scripts=false', '--workspaces=false', '--no-audit', '--no-fund'])
   assertSqlitePayload(directory, expected, expectedEntry)
 }
 

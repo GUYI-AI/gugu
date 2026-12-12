@@ -21,7 +21,7 @@ if ($Version -and $Version -notmatch '^[0-9][0-9a-zA-Z.-]{0,63}$') { throw 'Inva
 if ($Package -and (!$Version -or !$Sha256)) { throw 'Local installation requires -Package, -Version and -Sha256' }
 $base = 'https://download.gugu.nextmind.space/releases/server'
 if ($env:GUGU_SERVER_DOWNLOAD_BASE) { $base = $env:GUGU_SERVER_DOWNLOAD_BASE.TrimEnd('/') }
-if ($base -notmatch '^https://[^/]+/' -and $base -notmatch '^http://(localhost|127\.0\.0\.1)(:\d+)?(/|$)') { throw 'Invalid download origin' }
+if ($base -notmatch '^https://[^/]+(/|$)' -and $base -notmatch '^http://(localhost|127\.0\.0\.1)(:\d+)?(/|$)') { throw 'Invalid download origin' }
 $command = if ($Channel -eq 'stable') { 'gugu-server' } else { "gugu-server-$Channel" }
 $root = Join-Path $env:USERPROFILE ".$command"
 if ($env:GUGU_SERVER_HOME) { $root = [IO.Path]::GetFullPath($env:GUGU_SERVER_HOME) }
