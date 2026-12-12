@@ -1,12 +1,15 @@
 import { useEffect, useState, type InputHTMLAttributes } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isImeComposing } from '@/lib/ime'
+import { rendererLogger } from '@/lib/log'
+import { messageForUser } from '@/lib/userFacingError'
 
 type Owned = 'value' | 'onChange' | 'onBlur' | 'onKeyDown' | 'disabled' | 'maxLength' | 'placeholder'
 
 /**
  * The private alias field (#5645, WeChat-style) for a person, an agent or a group: type straight into it,
- * Enter or blur saves, Esc restores, 80 characters (the database limit), empty clears it.
+ * Enter or blur saves, Esc restores, 80 characters (the database limit), empty clears it. A failed save stays in the
+ * box, marked invalid with the reason as its title, like a failed rename (InlineNameInput).
  */
 export function AliasInput({ alias, onSave, ...input }: {
   alias: string | null | undefined
@@ -16,14 +19,23 @@ export function AliasInput({ alias, onSave, ...input }: {
   const saved = alias?.trim() ?? ''
   const [draft, setDraft] = useState(saved)
   const [saving, setSaving] = useState(false)
+  const [failed, setFailed] = useState('')
 
-  useEffect(() => { setDraft(saved) }, [saved])
+  useEffect(() => { setDraft(saved); setFailed('') }, [saved])
 
   const save = async () => {
     const next = draft.trim()
     if (next === saved || saving) return
     setSaving(true)
-    try { await onSave(next) } finally { setSaving(false) }
+    setFailed('')
+    try {
+      await onSave(next)
+    } catch (error) {
+      rendererLogger('actions/AliasInput').error({ error }, 'alias save failed')
+      setFailed(messageForUser(error))
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -33,12 +45,14 @@ export function AliasInput({ alias, onSave, ...input }: {
       disabled={saving}
       maxLength={80}
       placeholder={t('profile.notSet')}
+      aria-invalid={!!failed || undefined}
+      title={failed || input.title}
       onChange={(event) => setDraft(event.target.value)}
-      onBlur={save}
+      onBlur={() => void save()}
       onKeyDown={(event) => {
         if (isImeComposing(event)) return
         if (event.key === 'Enter') event.currentTarget.blur()
-        if (event.key === 'Escape') setDraft(saved)
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setDraft(saved); setFailed('') }
       }}
     />
   )

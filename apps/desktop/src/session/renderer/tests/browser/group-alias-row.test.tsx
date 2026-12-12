@@ -1,0 +1,74 @@
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+import type { ChatItem } from '@gugu/core/shared/types/chat'
+import { GroupAliasRow } from '@/components/chat/GroupAliasRow'
+import { updateDisplayAlias } from '@/lib/displayOverrides'
+import '@gugu/session-ui/styles/global'
+import '@gugu/session-ui/theme/theme.css'
+import '@gugu/session-ui/theme/semantic.css'
+import '@gugu/session-ui/styles/base.css'
+import '@/styles/tokens.css'
+import '@renderer/index.css'
+
+const patchChat = vi.fn()
+vi.mock('react-i18next', async (original) => ({ ...(await original<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => ({ 'profile.alias': 'Alias', 'profile.notSet': 'Not set' } as Record<string, string>)[key] ?? key }) }))
+vi.mock('@/lib/userFacingError', () => ({ messageForUser: (error: unknown) => String(error) }))
+vi.mock('@/store/auth', () => ({ useAuth: () => ({ user: { id: 'viewer' } }) }))
+vi.mock('@/store/chatContext', () => ({ useChatStore: () => ({ patchChat }) }))
+vi.mock('@/lib/displayOverrides', () => ({ updateDisplayAlias: vi.fn() }))
+
+// The group's private alias is a field row of its details, the same field as a person's or agent's card.
+describe('group alias row', () => {
+  let container: HTMLDivElement
+  let root: Root
+  const chat = (alias: string | null) => ({ id: 'g1', alias } as ChatItem)
+  beforeEach(async () => {
+    await page.viewport(720, 480)
+    vi.mocked(updateDisplayAlias).mockReset().mockResolvedValue(undefined)
+    patchChat.mockReset()
+    container = document.createElement('div')
+    container.style.width = '420px'
+    document.body.append(container)
+    root = createRoot(container)
+  })
+  afterEach(() => {
+    root.unmount()
+    container.remove()
+  })
+  const input = () => page.getByTestId('group-alias-input')
+
+  it('saves on Enter, clears with an empty value, and restores on Esc', async () => {
+    root.render(<GroupAliasRow chat={chat(null)} />)
+    await expect.element(input()).toHaveAttribute('placeholder', 'Not set')
+    const row = container.querySelector<HTMLElement>('[data-testid="group-alias-row"]')!
+    const field = container.querySelector<HTMLInputElement>('[data-testid="group-alias-input"]')!
+    expect(field.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 0.5)
+
+    await input().fill(' Ops ')
+    await userEvent.keyboard('{Enter}')
+    await vi.waitFor(() => expect(updateDisplayAlias).toHaveBeenCalledExactlyOnceWith('viewer', { kind: 'group', id: 'g1' }, 'Ops'))
+    expect(patchChat).toHaveBeenCalledWith('g1', { alias: 'Ops' })
+
+    root.render(<GroupAliasRow chat={chat('Ops')} />)
+    await expect.element(input()).toHaveValue('Ops')
+    await input().fill('Other')
+    await userEvent.keyboard('{Escape}')
+    await expect.element(input()).toHaveValue('Ops')
+
+    await input().fill('')
+    await userEvent.keyboard('{Enter}')
+    await vi.waitFor(() => expect(updateDisplayAlias).toHaveBeenLastCalledWith('viewer', { kind: 'group', id: 'g1' }, ''))
+    expect(patchChat).toHaveBeenLastCalledWith('g1', { alias: null })
+  })
+
+  it('keeps a failed save in the box and marks it', async () => {
+    vi.mocked(updateDisplayAlias).mockRejectedValue(new Error('offline'))
+    root.render(<GroupAliasRow chat={chat(null)} />)
+    await input().fill('Ops')
+    await userEvent.keyboard('{Enter}')
+    await expect.element(input()).toHaveAttribute('aria-invalid', 'true')
+    await expect.element(input()).toHaveValue('Ops')
+    expect(patchChat).not.toHaveBeenCalled()
+  })
+})

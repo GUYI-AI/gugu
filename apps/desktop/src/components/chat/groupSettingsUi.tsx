@@ -102,8 +102,7 @@ export function SettingsPageHead({ title, onBack, onClose, action, mobile }: {
   )
 }
 
-/** 进入下一层的行:标题 + 右侧摘要 + chevron。 */
-/** Without onClick it is a field row: its value is a control of its own (the alias input), no chevron. */
+/** 进入下一层的行:标题 + 右侧摘要 + chevron。没有 onClick 时是字段行:值本身是控件(备注输入框),不带 chevron。 */
 export function SettingsNavRow({ title, value, onClick, testId }: {
   title: string
   value?: ReactNode
