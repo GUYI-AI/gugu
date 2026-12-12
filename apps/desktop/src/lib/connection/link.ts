@@ -52,7 +52,7 @@ export function createLink(at: { online: boolean; expired: () => boolean; onCred
   let writes: Promise<unknown>[] | null = null
   /** Who may be waiting for the link: the person looking, what they wrote. */
   const waiting = new Set<() => boolean>()
-  const changed = signal(), up = signal(), back = signal(), readAgain = signal(), look = signal(), returned = signal(), served = signal(), acted = signal(), read = signal()
+  const changed = signal(), up = signal(), back = signal(), readAgain = signal(), look = signal(), returned = signal(), served = signal(), acted = signal(), read = signal(), onlineAgain = signal()
 
   function settle(): void {
     if (!owed || state !== 'up' || at.expired()) return
@@ -72,14 +72,17 @@ export function createLink(at: { online: boolean; expired: () => boolean; onCred
   }
   function proved(by: Source): void {
     proofs += 1
+    const wasOffline = !online
     online = true // whatever the OS said before: some machines say offline while requests are answered
-    if (state === 'up') return
-    log.info({ was: state, by }, 'link up')
-    state = 'up'
-    owed = true
-    changed.say()
-    up.say()
-    settle()
+    if (state !== 'up') {
+      log.info({ was: state, by }, 'link up')
+      state = 'up'
+      owed = true
+      changed.say()
+      up.say()
+      settle()
+    }
+    if (wasOffline) onlineAgain.say()
   }
   function broke(to: 'down' | 'unknown', by: Source): void {
     if (state === to) return
@@ -94,6 +97,8 @@ export function createLink(at: { online: boolean; expired: () => boolean; onCred
   return {
     state: (): LinkState => state,
     online: (): boolean => online,
+    /** `online` is true again. */
+    onOnline: onlineAgain.on,
     os(now: boolean): void {
       if (now) { proved('os'); return }
       online = false

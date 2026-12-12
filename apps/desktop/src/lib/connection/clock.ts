@@ -1,4 +1,4 @@
-import { link } from './link'
+import { link, type Link } from './link'
 import { tellEach } from './tellEach'
 
 /**
@@ -6,22 +6,28 @@ import { tellEach } from './tellEach'
  * every 30 s. A key is one thing that can fail on its own (the whole list, one conversation, the socket), so a bad one
  * holds back no other. A key starts over only when it succeeds (`done`) or when the link came back (`wake`); a push, or a
  * channel standing again, does neither.
+ *
+ * @@@parked - a try whose turn came while it might not run waits. It goes as soon as it may: `watch` says when what
+ * `mayRun` reads has changed, and what waits goes then, whoever else says or does not say that the link is back.
  */
 export const READ_STEPS_MS: readonly number[] = [1_000, 2_000, 5_000, 10_000, 30_000]
 
 export type Clock = ReturnType<typeof createClock>
 
-/** `mayRun`: whether a try that is due may go now. One that may not waits for `wake`. */
-export function createClock(mayRun: () => boolean, steps: readonly number[] = READ_STEPS_MS) {
+/** `mayRun`: whether a try that is due may go now; `watch`: told each time that may have changed. */
+export function createClock(mayRun: () => boolean, steps: readonly number[] = READ_STEPS_MS, watch?: (changed: () => void) => void) {
   /** `run` null: its last try is out. */
   type Key = { failures: number; run: (() => void) | null; timer: ReturnType<typeof setTimeout> | undefined }
   const keys = new Map<string, Key>()
   const fire = (key: Key): void => {
+    key.timer = undefined
     const { run } = key
     if (!run || !mayRun()) return
     key.run = null
     run()
   }
+  // After what told it is over: a link that comes back sets `writing` in the same moment it says it is up.
+  watch?.(() => queueMicrotask(() => { if (mayRun()) tellEach([...keys.values()].filter(key => key.run && key.timer === undefined), fire) }))
   const drop = (name: string): void => { clearTimeout(keys.get(name)?.timer); keys.delete(name) }
   return {
     /** It failed: `run` tries again when its turn comes, in `most` at the latest. Failing again before that does not move the turn. */
@@ -56,5 +62,7 @@ export function createClock(mayRun: () => boolean, steps: readonly number[] = RE
 }
 
 /** The clock of everything that is read from, or written to, the backend. */
-export const requests: Clock = createClock(() => link.state() === 'up' && !link.writing())
+/** What `requests` may run on changes: the link's state, and `writing` ending. */
+export const readsMayChange = (at: Pick<Link, 'onChange' | 'onRead'>) => (changed: () => void): void => { at.onChange(changed); at.onRead(changed) }
+export const requests: Clock = createClock(() => link.state() === 'up' && !link.writing(), READ_STEPS_MS, readsMayChange(link))
 link.onReadAgain(requests.wake)

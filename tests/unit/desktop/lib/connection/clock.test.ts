@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createClock } from '../../../../../apps/desktop/src/lib/connection/clock'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createClock, readsMayChange } from '../../../../../apps/desktop/src/lib/connection/clock'
+import { createLink } from '../../../../../apps/desktop/src/lib/connection/link'
 
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
@@ -78,4 +79,76 @@ it('what is due while the link is not up goes once it is', () => {
   expect(run).toHaveBeenCalledTimes(1)
   clock.when('renew', run)
   expect(run).toHaveBeenCalledTimes(2)
+})
+
+describe('@@@parked: a try whose turn came while it might not run goes once it may, whoever says the link is back (统筹 12-12)', () => {
+  it('the condition comes back without a wake: it goes then, and keeps its steps', async () => {
+    let up = true
+    const said = new Set<() => void>()
+    const clock = createClock(() => up, undefined, changed => { said.add(changed) })
+    const at = failing(clock)
+    vi.advanceTimersByTime(1_500)
+    up = false
+    vi.advanceTimersByTime(60_000) // its turn at 3 s came and passed
+    expect(at).toEqual([0, 1])
+    up = true
+    for (const changed of said) changed()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(at).toEqual([0, 1, 61.5])
+    await vi.advanceTimersByTimeAsync(5_000) // the next step after it, not a new start
+    expect(at).toEqual([0, 1, 61.5, 66.5])
+  })
+
+  it('reads: the link up again while the sign-in looks expired (no back is said): what waited goes', async () => {
+    const sign = { expired: false }
+    const link = createLink({ online: true, expired: () => sign.expired, onCredential: () => {} })
+    const back = vi.fn()
+    link.onBack(back)
+    const clock = createClock(() => link.state() === 'up' && !link.writing(), undefined, readsMayChange(link))
+    link.onReadAgain(clock.wake)
+    const run = vi.fn()
+    link.socketOpened()
+    link.socketEnded(true, link.proofs()) // the socket fell: unknown
+    clock.failed('roster', run)
+    vi.advanceTimersByTime(1_000) // its turn comes while it may not run
+    expect(run).not.toHaveBeenCalled()
+    sign.expired = true
+    link.request()('answered') // up again; back is not said while the sign-in looks expired
+    await vi.advanceTimersByTimeAsync(0)
+    expect({ back: back.mock.calls.length, run: run.mock.calls.length }).toEqual({ back: 0, run: 1 })
+  })
+
+  it('the socket: online again (the OS had said offline) without a back: its try goes', async () => {
+    const link = createLink({ online: true, expired: () => true, onCredential: () => {} })
+    const back = vi.fn()
+    link.onBack(back)
+    const clock = createClock(link.online, [1_000, 2_000, 5_000, 10_000], link.onOnline)
+    const connect = vi.fn()
+    link.os(false)
+    clock.failed('socket', connect)
+    vi.advanceTimersByTime(60_000)
+    expect(connect).not.toHaveBeenCalled()
+    link.request()('answered')
+    await vi.advanceTimersByTimeAsync(0)
+    expect({ back: back.mock.calls.length, connect: connect.mock.calls.length }).toEqual({ back: 0, connect: 1 })
+  })
+
+  it('a back still holds the reads for what was written first (@@@writes-first)', async () => {
+    const link = createLink({ online: true, expired: () => false, onCredential: () => {} })
+    const clock = createClock(() => link.state() === 'up' && !link.writing(), undefined, readsMayChange(link))
+    link.onReadAgain(clock.wake)
+    let written!: () => void
+    link.onBack(() => link.first(new Promise<void>((resolve) => { written = resolve })))
+    const run = vi.fn()
+    link.socketOpened()
+    link.socketEnded(true, link.proofs())
+    clock.failed('roster', run)
+    vi.advanceTimersByTime(1_000)
+    link.request()('answered') // back: the write goes first
+    await vi.advanceTimersByTimeAsync(0)
+    expect(run).not.toHaveBeenCalled()
+    written()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(run).toHaveBeenCalledTimes(1)
+  })
 })
