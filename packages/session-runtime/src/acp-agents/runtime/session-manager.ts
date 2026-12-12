@@ -1617,9 +1617,7 @@ export class SessionManager implements InboundRouter {
       this.processingProcessClose.add(sessionId);
       record.cell.processClosed(exit, { abnormal: !intentional });
       this.processingProcessClose.delete(sessionId);
-      // A prompt failure can settle the turn before the provider's process-close
-      // callback arrives. Preserve that errored terminal summary just like an
-      // active turn, while intentional stop/delete keeps the normal cleanup path.
+      // A prompt can fail before process-close. These flags are diagnostics; only an intentional close removes the record.
       const errored = record.cell.sessionState.lastTurnOutcome === 'errored';
       const queued = record.cell.sessionState.queuedPrompts.length > 0;
       if (!intentional) {
