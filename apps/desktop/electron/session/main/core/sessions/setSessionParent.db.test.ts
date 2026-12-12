@@ -64,6 +64,17 @@ describe('setSessionParent asks other machines only when this one cannot answer'
     expect(sessions).toHaveBeenCalledTimes(2);
   });
 
+  it('rejects a cycle after another machine reparents a session inside the five-second list cache window', async () => {
+    insert('child');
+    // The cached list still shows b-parent at the top; the other machine just moved it under child.
+    sessions.mockImplementation(async (_since, options) => ({
+      sessions: [remote('b-parent', options?.fresh ? 'child' : null)], unreached: [],
+    }));
+    await expect(setSessionParent('child', 'b-parent')).rejects.toThrow('session:b-parent is under session:child');
+    expect(sessions).toHaveBeenCalledExactlyOnceWith(null, { fresh: true });
+    expect(fixture.sqlite.prepare("SELECT json_extract(config, '$.parentRemote') AS parent FROM sessions WHERE id = 'child'").get()).toEqual({ parent: null });
+  });
+
   it('a parent found nowhere still names the machines that were not reached', async () => {
     insert('child');
     await expect(setSessionParent('child', 'missing')).rejects.toThrow('parent session not found on any of your machines (not reached: Silent Mac)');
