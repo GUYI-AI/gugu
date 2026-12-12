@@ -1,6 +1,7 @@
 import type { RuntimeAuth } from '@gugu/core'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
-import { mkdir, stat } from 'node:fs/promises'
+import { lstat, mkdir, stat } from 'node:fs/promises'
+import { platform } from 'node:os'
 import { createReadStream } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { extname, isAbsolute, join, relative } from 'node:path'
@@ -9,7 +10,7 @@ import { accountAttachmentsEndpoint, attachmentRequest, offerImagePreviewOf, set
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
 import { cloudFileProviders } from '@gugu/core/cloud/fileProviders'
-import { createFileCache, createFileChunkCache, createFileSink, createFileSaver, fileCacheDirectory, fileOriginPath, forgetFileRevisions, knownFileRevision, localCopy, recordFileOrigin, recordFileRevision, storeFileBytes, writeFileAt, writeFileBytes, writeFileHandle } from '@gugu/core/local/files/fileSnapshots'
+import { createFileCache, createFileChunkCache, createFileSink, createFileSaver, fileCacheDirectory, fileOriginPath, forgetFileOrigin, forgetFileRevisions, knownFileRevision, localCopy, recordFileOrigin, recordFileRevision, storeFileBytes, writeFileAt, writeFileBytes, writeFileHandle, type AlternateAfterRenameFailure } from '@gugu/core/local/files/fileSnapshots'
 import { createFileResolver, requireFileRevision, type FileActor, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileProviders, type FileRef, type FileRevision, type ResolvedFile } from '@gugu/core/shared/fileResolver'
 import type { ChatFileRef, FilesPlatform } from '@shared/extensions/app-files-core'
 import { coreLogger } from '@gugu/core/log'
@@ -127,12 +128,12 @@ function createDesktopFileDownload(
    * anything else written as bytes. The clone is hashed again, as the store's is: a file this machine holds (an original
    * it sent) may change between the lookup and the clone, and changed bytes are not that revision.
    */
-  const save = (copy: FileBytes & { path?: string }, target: string, sha256: string) => copy.path
+  const save = (copy: FileBytes & { path?: string }, target: string, sha256: string, alternate?: AlternateAfterRenameFailure) => copy.path
     ? writeFileAt(target, 0o644, async partial => {
       await copySnapshot(copy.path!, partial)
       if (await fileSha256(partial) !== sha256) throw new Error('This machine\'s copy changed while it was saved')
-    })
-    : writeFileBytes(copy, target, 0o644)
+    }, alternate)
+    : writeFileBytes(copy, target, 0o644, alternate)
   /**
    * A file saved where the person says (`pick`: the save dialog, or where it opens in its system app, given the sha being
    * saved when it is known; `null` saves nothing). The bytes are this machine's.
@@ -142,10 +143,10 @@ function createDesktopFileDownload(
    * saved, for the window to know next time.
    */
   const download = async (
-    ref: FileRef, actor: FileActor, pick: (sha256?: string) => Promise<string | null>, known: { bytes: FileBytes & { path?: string }; sha256: string } | null, signal?: AbortSignal,
+    ref: FileRef, actor: FileActor, pick: (sha256?: string) => Promise<string | null>, known: { bytes: FileBytes & { path?: string }; sha256: string } | null, signal?: AbortSignal, alternate?: AlternateAfterRenameFailure,
   ): Promise<{ saved: boolean; revision?: FileRevision } | { status: Exclude<FileMetadata['status'], 'ready'> }> => {
     if (known) {
-      try { const target = await pick(known.sha256); if (target) await save(known.bytes, target, known.sha256); return { saved: !!target } }
+      try { const target = await pick(known.sha256); if (target) await save(known.bytes, target, known.sha256, alternate); return { saved: !!target } }
       finally { await known.bytes.dispose() }
     }
     const file = await resolve(ref, actor, signal ? { signal } : {})
@@ -158,7 +159,7 @@ function createDesktopFileDownload(
       else {
         const copy = await here(revision.sha256)
           ?? (await cache.read(revision.sha256, () => saveTo(revision, context, cache.directory, revision.file_name, true)))!
-        try { await save(copy, target, revision.sha256) } finally { await copy.dispose() }
+        try { await save(copy, target, revision.sha256, alternate) } finally { await copy.dispose() }
       }
       return { saved: true, revision }
     } finally { await file.dispose() }
@@ -167,21 +168,43 @@ function createDesktopFileDownload(
    * A chat file opened in its system app is the person's own copy, a normal writable file in
    * `<Downloads>/咕咕/<group>/`. The copy written for a revision is recorded as that revision's origin (`file-origins`):
    * opening the revision again opens that file as it is, edited or not, and this machine reads the revision there while
-   * it still holds its bytes. A name that holds other bytes (an edited copy, an earlier revision, a file of the person's
-   * own) is never written over: the revision goes to the next free 「name (n).ext」. A file this machine sent is opened
-   * the same way, as a copy: its original stays the person's, untouched.
+   * it still holds its bytes. A copy nobody edited (it still holds the revision it was written for) follows the revision
+   * opened: a newer one replaces it there. A name that holds other bytes (an edited copy, a file of the person's own) is
+   * never written over, and an unedited copy still in use can't be replaced: the revision goes to the next free 「name (n).ext」. A file this machine sent is opened the same
+   * way, as a copy: its original stays the person's, untouched.
    */
   const openWith = async (ref: FileRef, actor: FileActor, name: string, known: { bytes: FileBytes & { path?: string }; sha256: string } | null, folder?: string, signal?: AbortSignal) => {
     const directory = folder ? join(downloadsRoot, sanitizeRemoteFileName(folder)) : downloadsRoot
-    let target: string | null = null, opened: string | null = null
+    const filename = sanitizeRemoteFileName(name)
+    let target: string | null = null, opened: string | null = null, replaced: string | null = null
+    let next = 1
     const saved = await download(ref, actor, async sha => {
       if (!sha) throw new Error('A file opened in its app needs its sha256')
       opened = sha
-      target = await openedCopy(sha) ?? await freeName(directory, sanitizeRemoteFileName(name), sha)
-      return await exists(target) ? null : target
-    }, known, signal)
+      target = await openedCopy(sha)
+      if (target) return null
+      const free = await freeName(directory, filename, sha)
+      target = free.path
+      if (free.held === sha) return null
+      replaced = free.held
+      next = free.n + 1
+      return target
+    }, known, signal, async error => {
+      const code = (error as NodeJS.ErrnoException | null)?.code
+      const busy = code === 'EBUSY' || (code === 'EPERM' || code === 'EACCES') && platform() === 'win32'
+      if (!target || !replaced || !busy) return null
+      const dest = await lstat(target)
+      // Windows also uses EPERM/EACCES for permission errors. Never treat a missing or read-only object as a busy copy.
+      if (!dest.isFile() || !(dest.mode & 0o200)) return null
+      const free = await freeName(directory, filename, null, next)
+      target = free.path
+      replaced = null
+      return target
+    })
     if ('status' in saved) return saved
     await recordFileOrigin(home, opened!, target!)
+    // The revision it held is no longer there: opening that one writes it again.
+    if (saved.saved && replaced) await forgetFileOrigin(home, replaced, target!)
     return { ...saved, path: target! }
   }
   /** The copy opened before for `sha256`, where it still is: the person may have changed it since, and it opens as it is. */
@@ -190,23 +213,35 @@ function createDesktopFileDownload(
     if (!path || relative(downloadsRoot, path).startsWith('..') || isAbsolute(relative(downloadsRoot, path))) return null
     return await exists(path) ? path : null
   }
+  /**
+   * `name` in `directory`, else 「name (2).ext」, 「name (3).ext」…: the first that is free, holds `sha256`, or is an unedited
+   * copy (it holds the revision an open wrote there, so `file-origins` names it for its bytes). After a replacement fails,
+   * start after that name and only consider empty names. `held`: what is there now.
+   */
+  const freeName = async (directory: string, name: string, sha256: string | null, start = 1) => {
+    const extension = extname(name), stem = name.slice(0, name.length - extension.length)
+    for (let n = start; n <= 1000; n++) {
+      const path = join(directory, n === 1 ? name : `${stem} (${n})${extension}`)
+      if (sha256 === null) {
+        const present = await lstat(path).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error })
+        if (!present) return { path, held: null, n }
+      } else {
+        const held = await heldAt(path)
+        if (held === null || held === sha256 || await fileOriginPath(home, held) === path) return { path, held, n }
+      }
+    }
+    throw new Error(`No free name for ${name} in ${directory}`)
+  }
   return { download, openWith }
 }
 
 const exists = (path: string) => stat(path).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error })
+/** The sha256 of the file at `path`, or null when there is none. */
+const heldAt = async (path: string) => await exists(path) ? await fileSha256(path) : null
 async function fileSha256(path: string): Promise<string> {
   const hash = createHash('sha256')
   for await (const bytes of createReadStream(path)) hash.update(bytes)
   return hash.digest('hex')
-}
-/** `name` in `directory`, else 「name (2).ext」, 「name (3).ext」…: the first that is free or already holds `sha256`. */
-async function freeName(directory: string, name: string, sha256: string): Promise<string> {
-  const extension = extname(name), stem = name.slice(0, name.length - extension.length)
-  for (let n = 1; n <= 1000; n++) {
-    const path = join(directory, n === 1 ? name : `${stem} (${n})${extension}`)
-    if (!await exists(path) || await fileSha256(path) === sha256) return path
-  }
-  throw new Error(`No free name for ${name} in ${directory}`)
 }
 
 type DesktopFileAccessDependencies = {
