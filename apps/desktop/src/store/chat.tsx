@@ -548,9 +548,10 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     const account = await openAccount()
     const kind = chatsRef.current.find((chat) => chat.id === chatId)?.kind
     const listV = await (kind === 'topic' ? topicService.archiveTopic(chatId) : chatService.archiveChat(chatId))
+    if (imRepositoryScope.disposed) return // an answer for the account this was, not for whoever comes next
     if (kind === 'group') noteGroupArchived(chatId, true)
     account.left(chatId, 'archived', listV)
-  }, [openAccount])
+  }, [openAccount, imRepositoryScope])
   // #901 退出群聊:共同 RPC 确认移除本人席位后,这一行才离开列表。
   const leaveGroup = useCallback(async (chatId: string) => {
     if (!userId) throw new Error('Not authenticated')

@@ -416,6 +416,22 @@ describe('打开会话的第一帧', () => {
     } finally { harness.cleanup() }
   })
 
+  // From the merge review (Q871), as written: an archive answer that comes after this account's provider went away writes
+  // nothing for whoever comes next.
+  it('Q871 a successful archive answer after disposal does not write the next account',async()=>{
+    network.resolve();forgetArchivedGroups()
+    list.rows=[{...chatA,kind:'group'},chatB]
+    const harness=await mount()
+    const ack=deferred<string>(),sent=deferred<void>()
+    vi.mocked(chatService.archiveChat).mockImplementationOnce(async()=>{sent.resolve();return ack.promise})
+    const p=listActions.deleteChat('chatA')
+    await sent.promise
+    harness.cleanup()
+    forgetArchivedGroups()
+    try { ack.resolve('1'); await p;expect(readArchivedGroups().has('chatA')).toBe(false) }
+    finally{forgetArchivedGroups()}
+  })
+
   it('keeps group deletion on the group archival route', async () => {
     network.resolve()
     list.rows = [{ ...chatA, kind: 'group' }, chatB]

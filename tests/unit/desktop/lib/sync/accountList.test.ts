@@ -833,3 +833,26 @@ describe('a first sign-in: the list after the channels it brought (@@@first-whol
     expect(lists()).toEqual([null, null])
   })
 })
+
+// From the merge review (Q871), as written: a dissolution told by my list marks the group for the one list, a leave does
+// not, and a stopped account leaves no mark.
+it('Q871 archive from another device tells the sidebar, without telling it about a mere leave', async () => {
+ const { readArchivedGroups, forgetArchivedGroups }=await import('../../../../../apps/desktop/src/lib/archivedGroupsRead')
+ forgetArchivedGroups()
+ const a=await start()
+ await wait(1_000)
+ expect(a.names()).toContain('g1')
+ push(backend.server.leave('g2','left'))
+ push(backend.server.archive('g1'))
+ await wait()
+ expect(a.names()).not.toContain('g1')
+ expect(a.removed).toContain('g1')
+ expect(readArchivedGroups().has('g2')).toBe(false)
+ expect(readArchivedGroups().has('g1')).toBe(true)
+})
+it('Q871 a stopped account leaves no archived group marker',async()=>{
+ const { readArchivedGroups, forgetArchivedGroups, noteGroupArchived }=await import('../../../../../apps/desktop/src/lib/archivedGroupsRead')
+ const a=await start(); await wait(1000);noteGroupArchived('fixture-group',true)
+ try { await a.stop(); at=null;expect(readArchivedGroups().has('fixture-group')).toBe(false) }
+ finally{forgetArchivedGroups()}
+})

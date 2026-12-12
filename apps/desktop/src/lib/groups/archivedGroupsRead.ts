@@ -3,9 +3,9 @@
 // asks here, so it does not show the group as a row that is merely not a conversation yet. The one list's project rows
 // come from the account project list, which reads the dissolve on its own a moment later (or never, if that read fails).
 //
-// Only read facts are written: the chat projection's read of the group's row (status archived, or no longer), and the
-// group admin's answer to this account archiving it. One per account: the projection clears it
-// when it is reset for another account.
+// Only facts told are written: my list's word on the group (the server's out 'archived', or the group listed again;
+// sync/accountList), and the group admin's answer to this account archiving it. One per account: the account list clears
+// it when it stops.
 
 // Shell and session UI are separate bundles in one document. Share the account's existing read, not a second cache.
 type GroupReads = { read: ReadonlySet<string>; listeners: Set<() => void> }

@@ -37,6 +37,7 @@ import { arrivalOf, notify, type AlertSettings } from './alerts'
 import { createCellTable } from './cells'
 import { isListed, type Conversation, type ListRow, type Preview, type Setting } from './conversation'
 import { createInView } from './inView'
+import { forgetArchivedGroups, noteGroupArchived } from '../groups/archivedGroupsRead'
 import { aliasKey } from './listAnswers'
 import { rosterKey } from './listEvents'
 import { createListRead, type Announced, type ListNotice } from './listRead'
@@ -186,6 +187,9 @@ export function createAccountList(at: {
     for (const id of keys) {
       const c = table.get(id)
       if (!c) continue
+      // #2548 A group the server said is archived (dissolved, here or elsewhere) is told before it leaves; listed again,
+      // it is not. Nothing else says so: leaving, being removed, a topic or a list that lacks it are no dissolution.
+      if (c.chat?.value.kind === 'group' && (isListed(c) || c.listed?.out === 'archived')) noteGroupArchived(id, !isListed(c))
       if (isListed(c)) gone.delete(id)
       else if (leftForGood(c)) left.push(id)
     }
@@ -361,6 +365,7 @@ export function createAccountList(at: {
       stopped = true
       requests.done(PEOPLE)
       clearChatRemovalFacts()
+      forgetArchivedGroups()
       for (const stop of [...stops, accountLog.stop, rosters.stop, list.stop, view.stop]) stop()
     },
   }
