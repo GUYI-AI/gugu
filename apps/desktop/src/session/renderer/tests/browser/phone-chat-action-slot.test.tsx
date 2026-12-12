@@ -650,11 +650,16 @@ it.each([
   expect(photos.contains(document.elementFromPoint(x + hitWidth / 2, y + hitHeight / 2))).toBe(true)
 })
 
-it.each([347, 390])('keeps the actual chat input fixed when the keyboard slot becomes either picker at %i px', async width => {
+it.each([
+  { width: 347, ime: 'first' }, { width: 390, ime: 'first' },
+  { width: 375, ime: 'late' }, { width: 375, ime: 'absent' },
+])('keeps the actual chat input fixed when the keyboard slot becomes either picker at $width px (IME $ime)', async ({ width, ime }) => {
   const { root } = await mount('im', 'light', true)
   const native = cdp()
   const safeArea = (bottom: number) => native.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom, left: 0, right: 0 } })
-  const keyboard = async (visible: boolean) => act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible })) })
+  const keyboard = async (visible: boolean) => {
+    if (ime !== 'absent') await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible })) })
+  }
   try {
     await page.viewport(width, 808)
     await safeArea(24)
@@ -682,9 +687,12 @@ it.each([347, 390])('keeps the actual chat input fixed when the keyboard slot be
     expect(top()).toBe(keyboardTop)
     await page.elementLocator(u.attach()).click()
     await until('original editor regains focus', () => document.activeElement === u.editor)
-    await keyboard(true)
+    if (ime === 'first') await keyboard(true)
     await page.viewport(width, 488)
     await safeArea(0)
+    await until('the shell already lost the keyboard height', () => root.querySelector('.gg-phone-viewport-shell')!.getBoundingClientRect().height === 488)
+    expect(top(), 'the tray must not reserve the same 320px again before the IME event').toBe(keyboardTop)
+    if (ime === 'late') await keyboard(true)
     await until('keyboard owns the slot again', () => !panel())
     expect(top()).toBe(keyboardTop)
     expect(root.querySelector('[contenteditable]')).toBe(u.editor)
@@ -692,6 +700,19 @@ it.each([347, 390])('keeps the actual chat input fixed when the keyboard slot be
     await safeArea(0)
     await keyboard(false)
   }
+})
+
+it('returns focus and releases the attachment tray even without a resize', async () => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(375, 808)
+  const u = view(root)
+  const panel = () => root.querySelector('[data-testid="chat-composer-phone-panel"]')
+  await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false })) })
+  await page.elementLocator(u.attach()).click()
+  await until('attachment tray is up', () => panel()?.getBoundingClientRect().height === 296)
+  await page.elementLocator(u.attach()).click()
+  await until('hardware keyboard releases the tray', () => !panel())
+  expect(document.activeElement).toBe(u.editor)
 })
 
 
