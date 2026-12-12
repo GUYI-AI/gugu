@@ -7,8 +7,8 @@ import { useAnnotateCanvas, type ViewerPicture } from '../../../../apps/desktop/
 
 let editor: ReturnType<typeof useAnnotateCanvas>
 let harness: ReturnType<typeof createReactHarness>
-function Probe({ viewerPicture }: { viewerPicture?: () => ViewerPicture | undefined }) {
-  editor = useAnnotateCanvas(newDocument(800, 600), viewerPicture)
+function Probe({ viewerPicture, size = [800, 600] }: { viewerPicture?: () => ViewerPicture | undefined; size?: [number, number] }) {
+  editor = useAnnotateCanvas(newDocument(...size), viewerPicture)
   const text = editor.doc.shapes.find(shape => shape.id === editor.editingText && shape.kind === 'text')
   return <div className="ia-editor" tabIndex={0}><div ref={editor.stage} onPointerDown={editor.onPointerDown} onPointerMove={editor.onPointerMove}
     onPointerUp={editor.onPointerUp} onPointerCancel={editor.onPointerCancel}><canvas ref={editor.vectors} /></div><input aria-label="Words" />
@@ -50,6 +50,21 @@ describe('annotation canvas interaction', () => {
     expect(editor.scale * 600).toBeCloseTo(324, 5)
     expect(editor.view.x).toBeCloseTo(432 - 216 - 800 * editor.scale / 2, 5)
     expect(editor.view.y).toBeCloseTo(332 - 166 - 600 * editor.scale / 2, 5)
+  })
+
+  it('keeps an unzoomed picture whose height exactly fits inside the stage despite float rounding', async () => {
+    // A 1170×3513 screenshot drawn 584 high from the top: 584 × (332 / 584) is a hair over 332, and the fit must still hold.
+    const rect = new DOMRect(0, 0, 584 * 1170 / 3513, 584)
+    await harness.render(createNode(Probe, { key: 'exact-height', size: [1170, 3513], viewerPicture: () => ({ rect, zoom: 1 }) }))
+    const height = 3513 * editor.scale, top = 166 + editor.view.y - height / 2
+    expect(height).toBeCloseTo(332, 5)
+    expect(top).toBeGreaterThanOrEqual(-1e-6)
+    expect(top + height).toBeLessThanOrEqual(332 + 1e-6)
+  })
+  it('keeps the zoom the person gave that picture in the viewer', async () => {
+    const rect = new DOMRect(0, 0, 1168 * 1170 / 3513, 1168)
+    await harness.render(createNode(Probe, { key: 'zoomed-tall', size: [1170, 3513], viewerPicture: () => ({ rect, zoom: 2 }) }))
+    expect(3513 * editor.scale).toBeCloseTo(664, 5)
   })
 
   it('creates one editable rectangle per drag, moves it, recolors it, and undoes the changes', async () => {

@@ -99,8 +99,9 @@ export function useAnnotateCanvas(initial: AnnotateDocument, viewerPicture?: () 
       const { rect, zoom } = picture, stageBox = element.getBoundingClientRect(), width = element.clientWidth, height = element.clientHeight
       const shrink = Math.min(1, width * zoom / rect.width, height * zoom / rect.height)
       const place = (center: number, size: number, start: number, extent: number) => {
-        const middle = start + extent / 2, at = middle + (center - middle) * shrink
-        return (size * shrink <= extent ? Math.min(Math.max(at, start + size * shrink / 2), start + extent - size * shrink / 2) : at) - middle
+        // Fit is decided on the ratio shrink was taken from: multiplying back (size * shrink) can land a hair over extent.
+        const middle = start + extent / 2, at = middle + (center - middle) * shrink, half = size * shrink / 2
+        return (shrink <= extent / size ? Math.min(Math.max(at, start + half), start + extent - half) : at) - middle
       }
       setView({
         zoom: rect.width * shrink / initialWidth / fitFor({ width, height }, { width: initialWidth, height: initialHeight }),
