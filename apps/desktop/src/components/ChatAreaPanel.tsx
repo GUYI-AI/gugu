@@ -429,7 +429,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
   // 手机输入框上的话题条:群里是群的话题,话题里是来源线的话题(当前这条选中;选「群」= 回到群)。
   const roomId = isTopic ? activeChat.source_chat_id : activeChat.id
-  const phoneRoomControls = mobile && roomId && (isTopic || viewAnchor({ kind: 'chat', chatId: activeChat.id, chatKind: activeChat.kind })) && !chrome && !blockHost ? <PhoneRoomComposerControls keepVisibleWhileEditing key={roomId} chatId={roomId} topics={topicSurface.topics} topicsReady={topicSurface.topicsReady} current={isTopic ? { chatId: activeChat.id, name: activeChat.name ?? '' } : null} onPick={topic => openTopicChat(topic?.chat_id ?? roomId)} members={drawerMemberProfiles} roster={{ ready: groupCollabSnapshot !== null, failed: groupCollabError !== null, retry: () => { void loadGroupCollab() } }} userId={user?.id ?? null} profileOpener={messageProfile.mainOpener} onOpenAgent={onOpenUserChat} /> : null
+  const phoneRoomControls = mobile && roomId && (isTopic || viewAnchor({ kind: 'chat', chatId: activeChat.id, chatKind: activeChat.kind })) && !chrome && !blockHost ? <PhoneRoomComposerControls belowDraft={signedPhoneGroup} keepVisibleWhileEditing key={roomId} chatId={roomId} topics={topicSurface.topics} topicsReady={topicSurface.topicsReady} current={isTopic ? { chatId: activeChat.id, name: activeChat.name ?? '' } : null} onPick={topic => openTopicChat(topic?.chat_id ?? roomId)} members={drawerMemberProfiles} roster={{ ready: groupCollabSnapshot !== null, failed: groupCollabError !== null, retry: () => { void loadGroupCollab() } }} userId={user?.id ?? null} profileOpener={messageProfile.mainOpener} onOpenAgent={onOpenUserChat} /> : null
 
   return (
     <AgentCardMentionScope chatId={activeChat.id} candidates={composerGroupMembers}
@@ -617,9 +617,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       )}
       {/* 多选态只把输入框藏起来(和切走的面同一个 hidden),不卸载:卸载 = 编辑器拆掉再建,点「多选」/「取消」都卡一下。 */}
         <div data-chat-composer="" hidden={selectMode} className={mobile && blockHost ? `${sessionComposerDockBandClassName} pt-3` : undefined} style={{ padding: mobile ? (blockHost ? undefined : '8px var(--phone-composer-inline-pad, 16px) var(--phone-composer-bottom-pad, max(8px, env(safe-area-inset-bottom)))') : 0, flexShrink: 0 }}>
-        {chrome?.composerHeader}{phoneRoomControls}
+        {chrome?.composerHeader}{!signedPhoneGroup && phoneRoomControls}
         <ChatMessageComposer
-          signedPhoneGroup={signedPhoneGroup}
+          signedPhoneGroup={signedPhoneGroup} roomControls={signedPhoneGroup && phoneRoomControls}
           mobileDismissRef={mobile ? dismissMobileComposer : undefined}
           onPhonePanelOpenChange={mobile ? setPhonePickerOpen : undefined}
           onSend={async (content, opts) => {

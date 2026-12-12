@@ -114,7 +114,7 @@ it.each([false, true])(
       expect(harness.container.querySelector('button[aria-label="停止生成"]')).not.toBeNull()
     } else {
       expect(attachment).not.toBeNull()
-      expect(attachment.getBoundingClientRect().left).toBeGreaterThanOrEqual(editor.getBoundingClientRect().right)
+      expect(attachment.getBoundingClientRect().top).toBeGreaterThanOrEqual(editor.getBoundingClientRect().bottom)
       expect(harness.container.querySelector('button[aria-label="发送消息"]')).toBeNull()
       const chooseFile = vi.spyOn(harness.container.querySelector<HTMLInputElement>('input[type="file"]')!, 'click').mockImplementation(() => {})
       await userEvent.click(attachment)
