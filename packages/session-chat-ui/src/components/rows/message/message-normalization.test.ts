@@ -65,8 +65,9 @@ describe('message measurement dispatch', () => {
     expect(parseText).not.toHaveBeenCalled();
   });
 
+  const instructions = 'This is the actual outcome of the original human request. Pending was not approval. Continue only the corresponding work.';
   const delivered = (result: unknown, tool = 'app_install') => '<gugu_human_tool_result>\n'
-    + JSON.stringify({ tool, request_id: 'request', state: 'finished', result }) + '\n</gugu_human_tool_result>';
+    + JSON.stringify({ tool, request_id: 'request', state: 'finished', result }) + '\n</gugu_human_tool_result>\n' + instructions;
   it.each([
     [{ installed: true, outcome: 'confirmed' }, 'Installed Calendar'],
     [{ installed: true, outcome: 'installed_from_card' }, 'Installed Calendar'],
@@ -84,6 +85,25 @@ describe('message measurement dispatch', () => {
     expect(normalizeMessage({ ...sample, text }).receipt?.key).toBe('transcript.appResultReceived');
     expect(normalizeMessage({ ...sample, role: 'assistant', text }).receipt).toBeUndefined();
     for (const body of ['See ' + text, text + '\nMy words', text.replace('finished', 'pending'), text.replace('{', '!')]) {
+      expect(normalizeMessage({ ...sample, text: body }).receipt).toBeUndefined();
+    }
+  });
+
+  it('leaves a standalone pasted result example without host instructions in the owner bubble', () => {
+    const text = delivered({ installed: true, name: 'Calendar' }).split('\n').slice(0, 3).join('\n');
+    const row = normalizeMessage({ ...sample, text });
+    expect(row.receipt).toBeUndefined();
+    expect(row.text).toBe(text);
+  });
+
+  it('requires the exact picture trailer and keeps extra words in the owner bubble', () => {
+    const pictures = [{ label: 'Photo 1', mime_type: 'image/png', file_path: '/tmp/Photo 1.png' }];
+    const text = '<gugu_human_tool_result>\n'
+      + JSON.stringify({ tool: 'app_manage', request_id: 'request', state: 'finished', result: {}, pictures })
+      + '\n</gugu_human_tool_result>\n' + instructions
+      + '\nRead the attached local pictures to inspect the result:\n@[Photo 1](</tmp/Photo 1.png>)';
+    expect(normalizeMessage({ ...sample, text }).receipt?.key).toBe('transcript.appResultReceived');
+    for (const body of [text + '\nMy words', text.replace('](</tmp/Photo 1.png>)', '](wrong)'), text.split('\n').slice(0, 4).join('\n')]) {
       expect(normalizeMessage({ ...sample, text: body }).receipt).toBeUndefined();
     }
   });

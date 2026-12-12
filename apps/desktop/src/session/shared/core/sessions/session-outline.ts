@@ -1,3 +1,4 @@
+import { isHumanToolResultPreview } from '@gugu/core/shared/humanToolResult';
 import { readDeliveryEnvelope, type DeliveryReadFacts } from '@gugu/core/local/agent/deliveryEnvelope';
 import { timelineRailCandidates, timelineRailPreviewText } from '@gugu/core/shared/timelineRail';
 import { messageReferenceId } from '@gugu/session-core/acp/client';
@@ -22,7 +23,7 @@ export type SessionOutlineInput = {
   first: boolean;
   /** How many deliveries the message holds, or null for typed text. A reply to a mixed batch is nobody's. */
   segments: number | null;
-  candidates: { text: string; sender: SessionOutlineSender | null }[];
+  candidates: { text: string; sender: SessionOutlineSender | null; literal?: true }[];
   /** The first thing the agent said before the next input, cut to a preview. */
   reply: string;
 };
@@ -71,9 +72,12 @@ export function outlineOfMessages(rows: readonly OutlineMessageRow[]): SessionOu
       first = false;
       const delivery = readDeliveryEnvelope(text);
       if (row.initiator !== 'user' && !delivery) continue;
-      const candidates = timelineRailCandidates(text).map(candidate => ({
-        text: preview(candidate.text, OUTLINE_PROMPT_CHARS), sender: candidate.sender ? senderOf(candidate.sender) : null,
-      }));
+      const candidates = timelineRailCandidates(text).map(candidate => {
+        const snippet = preview(candidate.text, OUTLINE_PROMPT_CHARS);
+        // The full input was already checked. A cut example must not be mistaken for an older host's receipt.
+        const literal = !candidate.sender && isHumanToolResultPreview(snippet, OUTLINE_PROMPT_CHARS);
+        return { text: snippet, sender: candidate.sender ? senderOf(candidate.sender) : null, ...(literal ? { literal: true as const } : {}) };
+      });
       if (!candidates.length) continue;
       const identity = { id: row.turnId, ...(row.referenceId ? { referenceId: row.referenceId } : {}) };
       input = { itemId: row.itemId, reference: messageReferenceId(identity, row.itemId) ?? row.itemId, first: firstInput,

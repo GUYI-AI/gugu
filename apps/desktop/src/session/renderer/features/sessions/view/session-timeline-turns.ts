@@ -130,7 +130,7 @@ export function timelineTurnsFromOutline(
   for (const turn of outline) for (const input of turn.inputs) {
     const humans = input.candidates.filter((candidate) => candidate.sender
       ? timelineRailAdmits({ sender: candidate.sender as DeliveryReadFacts }, admit)
-      : !isHumanToolResultPreview(candidate.text, OUTLINE_PROMPT_CHARS));
+      : candidate.literal || !isHumanToolResultPreview(candidate.text, OUTLINE_PROMPT_CHARS));
     // A reply to a mixed batch cannot be attributed to any one human.
     const attributed = input.segments === null || input.segments === humans.length;
     for (const [index, human] of humans.entries()) {

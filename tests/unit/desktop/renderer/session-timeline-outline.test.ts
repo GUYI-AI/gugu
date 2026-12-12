@@ -79,10 +79,15 @@ describe('the rail reads the same entries off an outline as off the turns', () =
   });
 
   it('excludes a delayed App receipt from both rails without attributing its reply to a person', () => {
-    const receipt = '<gugu_human_tool_result>\n' + JSON.stringify({
+    const example = '<gugu_human_tool_result>\n' + JSON.stringify({
       tool: 'app_install', request_id: 'test-request', state: 'finished',
       result: { installed: false, outcome: 'declined', name: 'Calendar', next: 'internal'.repeat(50) },
     }) + '\n</gugu_human_tool_result>';
+    const receipt = example + '\nThis is the actual outcome of the original human request. Pending was not approval. Continue only the corresponding work.';
+    const pasted = [turn(1, 'user', [msg('example', 'user', example)])];
+    expect(timelineTurnsFromTranscript(pasted, self).map(row => row.prompt)).toEqual([example]);
+    expect(timelineTurnsFromOutline(outlineOfMessages(rowsOf(pasted)), self).map(row => row.prompt))
+      .toEqual([example.slice(0, OUTLINE_PROMPT_CHARS)]);
     const turns = [turn(0, 'user', [
       msg('first', 'user', 'first input'), msg('status', 'user', receipt), msg('after', 'assistant', 'status follow-up'),
       msg('last', 'user', 'I saw <gugu_human_tool_result>'), msg('reply', 'assistant', 'answer'),

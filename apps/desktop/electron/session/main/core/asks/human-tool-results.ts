@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import { log } from '@main/lib/logger';
 import { encodeResult, withPictures } from '../../../../../shared/mcp/sessionpage-tool-result';
-import { stringifyMention } from '@gugu/session-shared/markdown';
+import { humanToolResultText } from '@gugu/core/shared/humanToolResult';
 
 export type HumanToolKind = `app_${string}`;
 type HumanToolPicture = { label: string; mime_type: string; file_path: string };
@@ -106,9 +106,8 @@ function deliverHumanToolResult(record: HumanToolRecord, projectId?: string): Pr
     const payload = JSON.stringify({ tool: record.tool, request_id: record.requestId, state: 'finished', result: record.result,
       ...(record.picturesError ? { pictures_error: record.picturesError } : {}),
       ...(record.pictures ? { pictures: record.pictures } : {}) }).replaceAll('<', '\\u003c');
-    const pictures = record.pictures?.map(picture => stringifyMention({ kind: 'file', label: picture.label, target: picture.file_path })).join('\n');
     await sendMessage({ sessionId: record.sessionId, projectId: project, clientMessageId: record.messageId,
-      kind: 'session-direct', text: `<gugu_human_tool_result>\n${payload}\n</gugu_human_tool_result>\nThis is the actual outcome of the original human request. Pending was not approval. Continue only the corresponding work.${pictures ? `\nRead the attached local pictures to inspect the result:\n${pictures}` : ''}`,
+      kind: 'session-direct', text: humanToolResultText(payload, record.pictures),
     });
     write(record.sessionId, readHumanToolRecords(record.sessionId).filter(item => item.id !== record.id));
   })();
