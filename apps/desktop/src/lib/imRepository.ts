@@ -1,6 +1,6 @@
 import { replaceEqualDeep } from '@tanstack/react-query'
 import { memoizeByReference } from './memoizeByReference'
-import type { CommitArgs } from '@gugu/core/cloud/attachmentsApi'
+import type { CommitArgs, DeclaredCommitArgs } from '@gugu/core/cloud/attachmentsApi'
 import type { CreateTopicInput } from './topics'
 import type { DiskFile } from './attachmentsEndpoint'
 import type {
@@ -54,7 +54,8 @@ export type OutboxOperation =
   | { kind: 'nativeAttachment'; commit: Omit<CommitArgs, 'staging_key'>; file?: DiskFile }
   /** `copies`: a task card's files, each sent ahead of it as its own forward (the file, and that send's message). */
   | { kind: 'forward'; source: { kind: 'message'; id: string; copies?: ForwardedCopy[] } | { kind: 'file'; id: string } }
-  | { kind: 'attachment'; commit: CommitArgs }
+  /** A batch or a file queued by an older build already holds its upload key. A single file asks at commit. */
+  | { kind: 'attachment'; commit: DeclaredCommitArgs | CommitArgs }
   | { kind: 'topic'; input: CreateTopicInput & { topicId: string } }
 
 export interface OutboxRecord {

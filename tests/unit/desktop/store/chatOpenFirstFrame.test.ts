@@ -132,7 +132,7 @@ vi.mock('../../../../apps/desktop/src/lib/readWriter', async (original) => ({
 const uploads = vi.hoisted(() => ({ declare: vi.fn(), commit: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/attachmentsEndpoint', async original => ({ ...await original<typeof import('../../../../apps/desktop/src/lib/attachmentsEndpoint')>(), attachmentsEndpoint: async () => ({}) }))
 vi.mock('../../../../apps/desktop/src/lib/attachmentServer', () => ({ attachmentsEndpoint: async () => ({}) }))
-vi.mock('@gugu/core/cloud/attachmentsApi', async original => ({ ...await original<typeof import('@gugu/core/cloud/attachmentsApi')>(), declareAttachment: uploads.declare, commitAttachment: uploads.commit,
+vi.mock('@gugu/core/cloud/attachmentsApi', async original => ({ ...await original<typeof import('@gugu/core/cloud/attachmentsApi')>(), prepareDeclaredAttachment: uploads.declare, commitDeclaredAttachment: uploads.commit,
   // A send is its files in order, each committed as one.
   sendAttachments: async (endpoint: unknown, _route: 'commit', files: unknown[]) => { const rows = []; for (const file of files) rows.push(await uploads.commit(endpoint, file)); return rows } }))
 const { ChatProvider } = await import('../../../../apps/desktop/src/store/chat')
@@ -578,7 +578,7 @@ describe('打开会话的第一帧', () => {
       await act(async () => { send = scopedLines.get('chatA')!.sendAttachments([new File(['body'], 'topic.txt')]) })
       await vi.waitFor(() => expect(scopedLines.get('chatA')!.messageWindow.messages.some((row) => row.seq < 0 && row.content_type === 'attachment')).toBe(true), WAIT)
       expect(scopedLines.get('chatA')!.messageWindow.hasNewer).toBe(false)
-      // The file is a row once the send returns, before it is declared: the composer is free again.
+      // The file is a row once the send returns, before it is prepared: the composer is free again.
       const rowId = await send
       expect(scopedLines.get('chatA')!.messageWindow.messages.find((row) => row.seq < 0)?.id).toBe(rowId)
       await act(async () => { upload.reject(new Error('declaration refused')) })

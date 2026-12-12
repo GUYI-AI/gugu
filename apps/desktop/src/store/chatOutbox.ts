@@ -10,6 +10,7 @@ import type { OutboxRecord } from '../lib/imRepository'
 import { i18n } from '@/i18n'
 import { OUTBOX_TIMEOUT_MS, OutboxRejected, OutboxTimeout, failureOf, type Outbox, type OutboxFailure, type OutboxItem } from '../lib/outbox'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
+import { chatSendFailureReason } from '../components/chat/chatSendFailureNotice'
 import { folderRuleSendRefusal } from '../lib/files/folderRuleRefusal'
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 
@@ -164,6 +165,10 @@ function registerChatMessageKind(outbox: Outbox, deps: ChatOutboxDeps): () => vo
       if (refused) return { ...failureOf(error), message: refused, code: FOLDER_RULE }
       // A folder file forwarded after it was deleted: said in words, as a forwarded message whose file is gone is.
       if (error instanceof AttachmentsError && error.code === 'workspace_item_not_found') return { ...failureOf(error), message: i18n.t('forward.fileGone', { ns: 'messaging' }) }
+      // A single file asks for its upload permit at commit. Show the same refusal as for a file in a batch.
+      if (error instanceof AttachmentsError && error.route === 'commit' && [401, 403, 413, 429].includes(error.status)) {
+        return { ...failureOf(error), message: chatSendFailureReason(error, i18n.getFixedT(null, 'messaging')) }
+      }
       return failureOf(error)
     },
     blocked: (item, source) => i18n.t(source.failure?.reason === 'dependency' ? 'outbox.sourceDiscarded' : item.payload.operation?.kind === 'forward' ? 'outbox.sourceNotSent' : 'outbox.followedNotSent', { ns: 'messaging' }),

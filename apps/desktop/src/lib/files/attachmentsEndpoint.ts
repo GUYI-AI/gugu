@@ -1,9 +1,9 @@
 import { rememberPictureSize } from './pictureSizes'
 import { filePictureKey } from '../../components/markdown/pictureBox'
 // 渲染层调 attachments 函数(core 的那一份客户端,packages/core/src/cloud/attachmentsApi.ts):这个构建的服务器,登录的人现在的令牌。
-import { AttachmentsError, commitAttachment, declareAttachment, drawImagePreviews, placeAttachment, withUploadedAttachment, type AttachmentsEndpoint, type CommitArgs, type DeclaredAttachment } from '@gugu/core/cloud/attachmentsApi'
+import { AttachmentsError, commitAttachment, commitDeclaredAttachment, prepareDeclaredAttachment, declareAttachment, type DeclaredCommitArgs, drawImagePreviews, placeAttachment, withUploadedAttachment, type AttachmentsEndpoint, type CommitArgs, type DeclaredAttachment } from '@gugu/core/cloud/attachmentsApi'
 import { attachmentsEndpoint } from '../attachmentServer'
-import { beginAttachmentUpload } from '../attachmentUploads'
+import { beginAttachmentUpload, beginBatchUpload, holdAttachmentUpload } from '../attachmentUploads'
 import { imagePreview, imageSize } from '../imagePreview'
 import { resolveFileMimeType, sniffFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { WORKSPACE_TEXT_MAX_BYTES, workspaceUploadKind } from '@gugu/core/shared/workspaceUpload.mjs'
@@ -23,7 +23,8 @@ export { attachmentsEndpoint }
  * setting) the file is `local`: published by the ordered commit with the same publisher as Apps and agents; its bytes
  * stay on this device. A whisper always carries its bytes.
  */
-export type PreparedChatAttachment = { staging_key: string; sha256: string; size_bytes: number } | { local: File }
+type PreparedCloudFile = { sha256: string; size_bytes: number }
+export type PreparedChatAttachment = PreparedCloudFile | (PreparedCloudFile & { staging_key: string }) | { local: File }
 async function publishNative(args: Record<string, unknown>) {
   let answer: unknown
   try { answer = await window.electronAPI!.invoke('files:publish', args) }
@@ -42,37 +43,56 @@ function refusedOrAnswer<T>(answer: T | { refused: NativeRefusal }): T {
   }
   return answer as T
 }
-async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, scope: { chat_id: string; as: string; message_id: string }, signal?: AbortSignal): Promise<PreparedChatAttachment> {
+async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, scope: { chat_id: string; as: string; message_id: string; batch?: boolean }, signal?: AbortSignal): Promise<PreparedChatAttachment> {
   const name = file.name || 'file', contentType = resolveFileMimeType(file)
   const native = globalThis.window?.electronAPI
   const path = native ? pathOfFile(file) : ''
   signal?.throwIfAborted()
   const drop = () => { void native?.invoke('attachments:drop', { messageId: scope.message_id }).catch(error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Attachment upload cancellation failed')) }
   signal?.addEventListener('abort', drop, { once: true })
-  let declared: DeclaredAttachment
+  let prepared: PreparedCloudFile & Partial<DeclaredAttachment>
   try {
-    declared = native
-      ? refusedOrAnswer(await native.invoke('attachments:declare', { file: { name, path, size: file.size, contentType, ...(!path ? { data: await file.arrayBuffer() } : {}) },
-        chatId: scope.chat_id, as: scope.as, messageId: scope.message_id }) as DeclaredAttachment | { refused: NativeRefusal })
-      : await declareAttachment(endpoint, { bytes: file, contentType }, { chat_id: scope.chat_id, as: scope.as, request_id: scope.message_id }, signal)
+    if (native) {
+      const request = { file: { name, path, size: file.size, contentType, ...(!path ? { data: await file.arrayBuffer() } : {}) },
+        chatId: scope.chat_id, as: scope.as, messageId: scope.message_id }
+      prepared = scope.batch
+        ? refusedOrAnswer(await native.invoke('attachments:declare', request) as DeclaredAttachment | { refused: NativeRefusal })
+        : await native.invoke('attachments:prepare', request) as PreparedCloudFile
+    } else {
+      prepared = scope.batch
+        ? await declareAttachment(endpoint, { bytes: file, contentType }, { chat_id: scope.chat_id, as: scope.as, request_id: scope.message_id }, signal)
+        : await prepareDeclaredAttachment({ bytes: file, contentType })
+    }
     signal?.throwIfAborted()
   } finally { signal?.removeEventListener('abort', drop) }
-  // On desktop the native host knows where these bytes are (localAttachmentCopy asks it); elsewhere the renderer keeps them.
   if (!native) {
-    try { await (await import('../attachmentLocalCopies')).keepSentAttachment(file, declared.sha256) }
-    catch (error) { drop(); throw error }
+    await (await import('../attachmentLocalCopies')).keepSentAttachment(file, prepared.sha256)
+    signal?.throwIfAborted()
+    const task = { sha256: prepared.sha256, messageId: scope.message_id, chatId: scope.chat_id, as: scope.as, name, contentType, size: file.size }
+    if (prepared.staging_key !== undefined) void beginBatchUpload({ ...task, pendingKey: prepared.staging_key }, file, prepared.plan ?? null)
+    else holdAttachmentUpload(task, file)
   }
-  if (signal?.aborted) { drop(); signal.throwIfAborted() }
-  if (!native) void beginAttachmentUpload({ sha256: declared.sha256, messageId: scope.message_id, chatId: scope.chat_id, as: scope.as, pendingKey: declared.staging_key, name, contentType, size: file.size }, file, declared.plan ?? null)
-  return { staging_key: declared.staging_key, sha256: declared.sha256, size_bytes: declared.size_bytes }
+  const { sha256, size_bytes } = prepared
+  return prepared.staging_key !== undefined ? { staging_key: prepared.staging_key, sha256, size_bytes } : { sha256, size_bytes }
 }
-export async function prepareChatAttachment(endpoint: AttachmentsEndpoint, file: File, scope: { chat_id: string; as: string; is_whisper?: boolean; message_id: string }, signal?: AbortSignal): Promise<PreparedChatAttachment> {
+/**
+ * A cloud file's ordered commit: the message and its upload plan in one request, then its bytes go up behind it. The
+ * uploader on desktop is main, which sends signed part PUTs; a page cannot.
+ */
+export async function commitCloudChatAttachment(endpoint: AttachmentsEndpoint, commit: DeclaredCommitArgs): Promise<Record<string, unknown>> {
+  const { message, staging_key, plan } = await commitDeclaredAttachment(endpoint, commit, { parts: !!window.electronAPI })
+  void beginAttachmentUpload(commit.message_id, staging_key, plan)
+    .catch(error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Attachment upload did not begin'))
+  return message
+}
+export async function prepareChatAttachment(endpoint: AttachmentsEndpoint, file: File, scope: { chat_id: string; as: string; is_whisper?: boolean; message_id: string; batch?: boolean }, signal?: AbortSignal): Promise<PreparedChatAttachment> {
   const native = globalThis.window?.electronAPI
   if (native && !scope.is_whisper && await publishNative({ chatId: scope.chat_id }) === true) return { local: file }
   return cloudChatAttachment(endpoint, file, scope, signal)
 }
 export async function commitPreparedChatAttachment(endpoint: AttachmentsEndpoint, prepared: PreparedChatAttachment, args: Omit<CommitArgs, 'staging_key'>): Promise<Record<string, unknown>> {
   if ('staging_key' in prepared) return commitAttachment(endpoint, { ...args, staging_key: prepared.staging_key, sha256: prepared.sha256, size_bytes: prepared.size_bytes })
+  if ('sha256' in prepared) return commitCloudChatAttachment(endpoint, { ...args, ...prepared })
   const file = prepared.local
   // A pasted file is memory-backed and has no disk path: hand main its bytes instead.
   const path = pathOfFile(file), data = path ? undefined : await file.arrayBuffer()

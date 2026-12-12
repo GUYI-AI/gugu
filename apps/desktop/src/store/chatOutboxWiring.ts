@@ -2,9 +2,9 @@ import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { messageForUser, serverDenial } from '../lib/userFacingError'
 import { openTopicChat } from '../hooks/useTopicSurface'
 import type { AppForwardFilesDetail } from '../session/shared/extensions/app-runtime-protocol'
-import { AttachmentsError, sendAttachments, type CommitArgs, type ForwardArgs, type ShareArgs } from '@gugu/core/cloud/attachmentsApi'
+import { AttachmentsError, sendAttachments, type CommitArgs, type DeclaredCommitArgs, type ForwardArgs, type ShareArgs } from '@gugu/core/cloud/attachmentsApi'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
-import { attachmentsEndpoint, commitPreparedChatAttachment, diskFileOf, publishDiskFile, publishKeptSend, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
+import { attachmentsEndpoint, commitCloudChatAttachment, commitPreparedChatAttachment, diskFileOf, publishDiskFile, publishKeptSend, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { readFileLinkLines, withFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
 import { attachmentEnvelope, resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
@@ -21,7 +21,7 @@ import type { ToastType } from '../components/toastContext'
 import type { ChatItem, MessageContentType, MessageItem } from '@gugu/core/shared/types/chat'
 import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
 import { attachmentAttemptEndpoint, attachmentSendTiming, type AttachmentSendTiming } from '../lib/attachmentSendTiming'
-import { dropAttachmentUpload, resumeAttachmentUploads } from '../lib/attachmentUploads'
+import { beginAttachmentUpload, dropAttachmentUpload, resumeAttachmentUploads } from '../lib/attachmentUploads'
 import { chatService } from '../lib/chat'
 import { messageFileItems } from '../lib/messages/messageFileItems'
 import {
@@ -230,7 +230,7 @@ function sendRouteOf(record: OutboxRecord): 'commit' | 'forward' | 'share' {
 }
 
 /** A record's file message as its route takes it. */
-function fileSendArgs(record: OutboxRecord): CommitArgs | ForwardArgs | ShareArgs {
+function fileSendArgs(record: OutboxRecord): CommitArgs | DeclaredCommitArgs | ForwardArgs | ShareArgs {
   const operation = record.operation!
   if (operation.kind === 'attachment') return operation.commit
   if (operation.kind !== 'forward') throw new Error(`no file send for ${operation.kind}`)
@@ -449,6 +449,19 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       if (together) { sentTogether.delete(record.clientMessageId); return together }
       if (operation?.kind === 'attachment') {
         const timing = attachmentTimings.get(record.clientMessageId) ?? attachmentSendTiming(record.clientMessageId, record.chatId)
+        const commit = operation.commit
+        if (!('staging_key' in commit)) {
+          // A lost receipt must not make a new permit for a message that already exists.
+          const sent = record.attempts > 0 ? await readBack(record, timing) : null
+          if (sent) {
+            void beginAttachmentUpload(record.clientMessageId, null, null)
+              .catch(error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Attachment upload did not resume'))
+            return sent
+          }
+          const message = await timing.stage('commit', record.attempts + 1, async attempt =>
+            commitCloudChatAttachment(attachmentAttemptEndpoint(await attachmentsEndpoint(), attempt), commit), signal)
+          return authoritativeAttachment(record, messageItemFromRow(message, record.senderUserId))
+        }
         raw = await timing.stage('commit', record.attempts + 1, async () => sendTogether(record, signal), signal).catch((error: unknown) => {
           if (!(error instanceof AttachmentsError) || error.route !== 'commit' || error.code !== 'expired') throw error
           // The upload's permit lapsed (a resend long after the first try): its bytes must go up again. If this run still
@@ -488,12 +501,20 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     onDiscarded: removeRow,
   })
 
+  /** The row's message as the server has it, when an earlier attempt made it. */
+  async function readBack(record: OutboxRecord, timing: AttachmentSendTiming): Promise<MessageItem | null> {
+    const row = await chatService.getMessageById(record.clientMessageId, record.senderUserId)
+    if (!row || row.seq <= 0 || row.chat_id !== record.chatId || row.sender_user_id !== record.senderUserId) return null
+    timing.finish('success', 'readback')
+    return { ...row, local_send_state: null, local_send_error: null }
+  }
+
   /**
    * A file this account just sent, once its message is confirmed, opens offline from the bytes it was sent from (main's
    * record). The file lives in its chat's folder, which for a topic is the folder of the chat it came from; a chat not
    * in the list says neither, so nothing is recorded.
    */
-  function recordSent(record: OutboxRecord, sent: MessageItem, commit: CommitArgs): void {
+  function recordSent(record: OutboxRecord, sent: MessageItem, commit: Omit<CommitArgs, 'staging_key'>): void {
     const itemId = sent.file_item_id
     const chat = io.chats().find(item => item.id === record.chatId)
     if (!itemId || !chat || !commit.sha256 || commit.size_bytes === undefined || record.senderUserId !== io.user()?.id) return
@@ -510,14 +531,8 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   async function publishNativeAttachment(record: OutboxRecord, { commit, file: onDisk }: Extract<OutboxOperation, { kind: 'nativeAttachment' }>): Promise<MessageItem> {
     const file = nativeFiles.get(record.clientMessageId)
     const timing = attachmentTimings.get(record.clientMessageId) ?? attachmentSendTiming(record.clientMessageId, record.chatId)
-    const readBack = async (): Promise<MessageItem | null> => {
-      const row = await chatService.getMessageById(record.clientMessageId, record.senderUserId)
-      if (!row || row.seq <= 0 || row.chat_id !== record.chatId || row.sender_user_id !== record.senderUserId) return null
-      timing.finish('success', 'readback')
-      return { ...row, local_send_state: null, local_send_error: null }
-    }
     if (record.attempts > 0 || !file) {
-      const sent = await readBack()
+      const sent = await readBack(record, timing)
       if (sent) return sent
       if (!file && !onDisk) throw new UploadAgainError(false)
     }
@@ -550,7 +565,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       timing.finish('success', 'commit')
       return row
     } catch (error) {
-      const sent = await readBack().catch(() => null)
+      const sent = await readBack(record, timing).catch(() => null)
       if (sent) return sent
       throw error
     }
@@ -585,8 +600,8 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       // The bytes stay in hand until the row is sent: a commit that finds its upload gone sends them again.
       if (uploadAgainWith) uploadRetries.set(message.id, uploadAgainWith)
       attachmentTimings.set(message.id, timing)
-      const operation: OutboxOperation = 'staging_key' in prepared
-        ? { kind: 'attachment', commit: { ...commit, staging_key: prepared.staging_key, sha256: prepared.sha256, size_bytes: prepared.size_bytes, ...message.image_dimensions } }
+      const operation: OutboxOperation = 'sha256' in prepared
+        ? { kind: 'attachment', commit: { ...commit, ...prepared, ...message.image_dimensions } }
         : { kind: 'nativeAttachment', commit, file: diskFileOf(prepared.local) }
       if ('local' in prepared) nativeFiles.set(message.id, prepared.local)
       if (!await outbox.commitUpload(outboxRecordForMessage(message, operation, dependsOn))) nativeFiles.delete(message.id)

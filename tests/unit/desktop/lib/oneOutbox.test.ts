@@ -23,7 +23,7 @@ const files = sources(SRC).map((path) => ({ path: relative(ROOT, path), text: re
 /** pattern → the only files allowed to contain it. */
 const WRITES: { what: string; pattern: RegExp; allowed: string[] }[] = [
   { what: 'a chat message send', pattern: /chatService\.sendMessage\(/, allowed: ['apps/desktop/src/store/chatOutboxWiring.ts'] },
-  { what: 'an attachment commit / share / forward', pattern: /(?<![.\w])(commitAttachment|shareAttachment|forwardAttachment|commitPreparedChatAttachment)\(/,
+  { what: 'an attachment commit / share / forward', pattern: /(?<![.\w])(commitAttachment|commitDeclaredAttachment|commitCloudChatAttachment|shareAttachment|forwardAttachment|commitPreparedChatAttachment)\(/,
     allowed: ['apps/desktop/src/store/chatOutboxWiring.ts', 'apps/desktop/src/lib/files/attachmentsEndpoint.ts'] },
   { what: 'a read position or read receipt', pattern: /rpc\(\s*'(mark_stream_read|mark_message_read|mark_read)'/, allowed: ['apps/desktop/src/lib/outbox/kinds/read.ts'] },
   { what: 'a reaction write', pattern: /from\(\s*'message_reactions'\s*\)\s*\.(insert|upsert|delete|update)\(/, allowed: ['apps/desktop/src/lib/outbox/kinds/reaction.ts'] },

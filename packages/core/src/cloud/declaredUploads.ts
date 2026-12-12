@@ -1,5 +1,5 @@
 // The server lists the upload duties and their original keys; this device keeps the bytes and caches the live plan.
-import { AttachmentsError, declaredUploadState, finishDeclaredAttachment, pendingAttachmentUploads, retryableAttachmentError, type AttachmentsEndpoint, type AttachmentUploadPlan, type DeclaredUploadState } from './attachmentsApi'
+import { AttachmentsError, offerImagePreviewOf, declaredUploadState, finishDeclaredAttachment, pendingAttachmentUploads, retryableAttachmentError, type AttachmentsEndpoint, type AttachmentUploadPlan, type DeclaredUploadState } from './attachmentsApi'
 
 export type AttachmentUploadTask = { messageId: string; chatId: string; as: string; pendingKey: string; sha256: string; name: string; contentType: string; size: number }
 export type DeclaredUploadProgress = { sha256: string; chatId?: string; loaded: number; total: number; attempt: number; failed?: boolean; final?: boolean; reason?: string }
@@ -34,13 +34,14 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
     retryDelay = Math.min(retryDelay ? retryDelay * 2 : RETRY_FIRST_MS, RETRY_MAX_MS)
     askAgain = setTimeout(() => { askAgain = null; void resume().catch(() => undefined) }, retryDelay)
   }
-  function begin(session: AttachmentUploadTask, file: Blob, plan: AttachmentUploadPlan | null): Promise<void> {
+  /** `beforeCommit`: the bytes go up while the message's commit may still be on its way (an agent's file is declared first). */
+  function begin(session: AttachmentUploadTask, file: Blob, plan: AttachmentUploadPlan | null, beforeCommit = false): Promise<void> {
     if (closed) return Promise.reject(new Error('Attachment upload host stopped'))
     if (dropped.has(session.messageId)) { dropped.set(session.messageId, true); return Promise.resolve() }
     const current = running.get(session.messageId)
     if (current) return current
     authWaiting.delete(session.messageId)
-    const run = upload(session, file, plan).finally(() => {
+    const run = upload(session, file, plan, beforeCommit).finally(() => {
       running.delete(session.messageId)
       if (dropped.has(session.messageId)) dropped.set(session.messageId, true)
       const woken = wakeAfterRun.delete(session.messageId)
@@ -110,7 +111,7 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
       throw error
     }
   }
-  async function upload(session: AttachmentUploadTask, file: Blob, first: AttachmentUploadPlan | null) {
+  async function upload(session: AttachmentUploadTask, file: Blob, first: AttachmentUploadPlan | null, beforeCommit: boolean) {
     let progress: DeclaredUploadProgress = { sha256: session.sha256, chatId: session.chatId, loaded: 0, total: session.size, attempt: 1 }
     host.progress(session.messageId, progress)
     const controller = new AbortController()
@@ -120,6 +121,8 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
     permits.set(session.messageId, { pendingKey: session.pendingKey, upload })
     try {
       const endpoint = await host.endpoint()
+      // The direct commit has just granted the permit. Predeclared files already offered their previews.
+      if (first && !beforeCommit) offerImagePreviewOf(endpoint, file, session.contentType, session.sha256, session.as)
       const finished = await finishDeclaredAttachment(endpoint, { staging_key: session.pendingKey, sha256: session.sha256, size_bytes: session.size, ...(first ? { plan: first } : {}) },
         { bytes: file.slice(0, file.size, session.contentType), name: session.name, contentType: session.contentType }, { id: session.messageId, chat_id: session.chatId, as: session.as }, {
           signal: controller.signal,
@@ -128,7 +131,8 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
             progress = { sha256: session.sha256, chatId: session.chatId, loaded: transfer.loaded, total: transfer.total ?? session.size, attempt }
             host.progress(session.messageId, progress)
           },
-          declarationWaitMs: FINISH_WAIT_MS,
+          // Only a commit still on its way makes the declaration worth waiting for.
+          declarationWaitMs: beforeCommit ? FINISH_WAIT_MS : 0,
           stopped: () => closed || dropped.has(session.messageId),
         })
       if (!finished || closed) return
@@ -137,8 +141,9 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
       host.progress(session.messageId)
     } catch (error) {
       if (closed || dropped.has(session.messageId)) return
-      // A missing pending row is not a terminal receipt: its commit may still be in flight.
-      const missing = error instanceof AttachmentsError && error.code === 'upload_not_found'
+      // A missing pending row is not a terminal receipt while its commit may still be in flight. Once the message is
+      // committed it is: the server no longer owes these bytes (its receipt passed its hold), and asking again changes nothing.
+      const missing = beforeCommit && error instanceof AttachmentsError && error.code === 'upload_not_found'
       const changed = originChanged(error)
       const signIn = error instanceof AttachmentsError && error.status === 401
       // Only a refusal from the attachment service, or an original that no longer holds these bytes, ends the upload

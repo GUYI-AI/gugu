@@ -12,9 +12,9 @@ import { holdSentFile, dropSentFile } from '../../lib/sentFileCopies'
 import { chatSendFailureReason } from './chatSendFailureNotice'
 import { i18n } from '@/i18n'
 
-// A file is declared (its sha256, a plan) before its row commits; its bytes go up behind the message (attachmentUploads).
+// Only a batch needs permits up front: a refused file must not take the other files or their caption with it.
 // The composer lets go as soon as the rows are on screen: sending belongs to the rows, never to the composer.
-function prepareAll(files: File[], endpoint: Promise<AttachmentsEndpoint>, scope: { chat_id: string; as: string; is_whisper?: boolean }, timings: AttachmentSendTiming[]): Promise<PreparedChatAttachment>[] {
+function prepareAll(files: File[], endpoint: Promise<AttachmentsEndpoint>, scope: { chat_id: string; as: string; is_whisper?: boolean; batch: boolean }, timings: AttachmentSendTiming[]): Promise<PreparedChatAttachment>[] {
   return files.map((file, index) => {
     const prepared = retryAttachmentUpload(attempt => timings[index].stage('prepare', attempt, signal => endpoint.then(endpoint =>
       prepareChatAttachment(attachmentAttemptEndpoint(endpoint, signal), file, { ...scope, message_id: timings[index].clientId }, signal))))
@@ -137,7 +137,7 @@ export async function sendAttachmentBatch(args: BatchArgs): Promise<string | und
   const endpoint = attachmentsEndpoint()
   endpoint.catch(() => undefined) // each row reports it through its own upload
   const timings = rows.map(row => attachmentSendTiming(row.message.id, args.chatId))
-  const prepared = prepareAll(args.files, endpoint, { chat_id: args.chatId, as: args.senderId, is_whisper: args.isWhisper }, timings)
+  const prepared = prepareAll(args.files, endpoint, { chat_id: args.chatId, as: args.senderId, is_whisper: args.isWhisper, batch: args.files.length > 1 }, timings)
   // The words go with the files that are sent: a file the server refuses fails on its own row and goes later on its own,
   // so the words ride on the last file of the last send that the server took (its own row, if it took none).
   const lastSend = args.files.length - (sendGroups.at(-1)?.size ?? 1)
@@ -163,7 +163,7 @@ async function commitWhenPrepared(args: BatchArgs, file: File, row: StagedRow, p
   // or after the commit found the upload's permit lapsed.
   const uploadAgain = () => {
     const again = attachmentSendTiming(row.message.id, args.chatId)
-    const [retried] = prepareAll([file], attachmentsEndpoint(), { chat_id: args.chatId, as: args.senderId, is_whisper: args.isWhisper }, [again])
+    const [retried] = prepareAll([file], attachmentsEndpoint(), { chat_id: args.chatId, as: args.senderId, is_whisper: args.isWhisper, batch: args.files.length > 1 }, [again])
     void commitWhenPrepared(args, file, row, retried, again, words, sendGroup)
       .catch((failure: unknown) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(failure) }, 'attachment failure not recorded'))
   }
