@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { GroupMembersSection } from '@/components/chat/GroupMembersSection'
+import { SettingsNavRow } from '@/components/chat/groupSettingsUi'
 import type { GroupChatSettingsState } from '@/components/chat/useGroupChatSettings'
 import { i18n } from '@/i18n'
 import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
@@ -58,7 +59,7 @@ function textRects(element: HTMLElement) {
 it.each([
   ['light', 'en-US', 1.25], ['dark', 'en-US', 1.25],
   ['light', 'zh-CN', 1], ['dark', 'zh-CN', 1],
-] as const)('%s %s keeps the group title spaced and both summaries readable', async (theme, locale, scale) => {
+] as const)('%s %s keeps the title spaced, caps long summaries at two lines, and keeps the member add target', async (theme, locale, scale) => {
   await page.viewport(375, 720)
   expect(window.innerWidth).toBe(375)
   await i18n.changeLanguage(locale)
@@ -88,7 +89,7 @@ it.each([
   const title = harness.container.querySelector<HTMLElement>('[data-testid="group-name-display"] span')!
   await until('the group title is laid out', () => title?.getBoundingClientRect().height > 0)
   const phase = import.meta.env.VITE_Q_CAPTURE
-  if (phase) await page.screenshot({ path: `__screenshots__/Q705-${locale}-${theme}-${phase}.png`, animations: 'disabled' })
+  if (phase && locale === 'en-US' && theme === 'light') await page.screenshot({ path: `__screenshots__/Q708-${locale}-${theme}-${phase}.png`, animations: 'disabled' })
   const titleLines = textRects(title)
   expect(titleLines.length).toBeGreaterThan(1)
   expect.soft(titleLines[1].top - titleLines[0].top, 'spacing between group name lines').toBeCloseTo(28 * scale)
@@ -97,8 +98,39 @@ it.each([
     const value = [...row.querySelectorAll('span')].findLast(span => span.textContent === summary)!
     const box = value.getBoundingClientRect()
     const lines = textRects(value)
-    expect.soft(lines.length, id).toBeGreaterThan(1)
-    expect.soft(Math.max(...lines.map(line => line.right)) - box.right, `${id} text beyond its summary box`).toBeLessThanOrEqual(1)
-    expect.soft(box.right).toBeLessThanOrEqual(375)
+    const lineHeight = lines[1].top - lines[0].top
+    expect.soft(lines.length, id).toBeGreaterThan(2)
+    expect.soft(box.height, `${id} visible height`).toBeCloseTo(2 * lineHeight, 0)
+    expect.soft(value.scrollHeight, `${id} hides the remainder`).toBeGreaterThan(value.clientHeight)
+    const style = getComputedStyle(value)
+    expect.soft(style.webkitLineClamp).toBe('2')
+    expect.soft(style.textAlign, 'Chromium paints the clamp ellipsis for start-aligned text').toBe('start')
+    expect.soft(style.overflowY).toBe('hidden')
   }
+  const add = harness.container.querySelector<HTMLElement>('[data-testid="group-settings-members"] [data-group-add-menu]')!
+  const hit = add.getBoundingClientRect()
+  expect(hit.height).toBe(28)
+  for (const y of [hit.top - 7, hit.bottom + 7]) {
+    expect(add.contains(document.elementFromPoint(hit.x + hit.width / 2, y))).toBe(true)
+  }
+  await userEvent.click(add)
+  await until('the member add menu opens', () => !!document.querySelector('[data-testid="group-add-members"]'))
+  await userEvent.keyboard('{Escape}')
+  await userEvent.click(harness.container.querySelector<HTMLElement>('[data-testid="group-settings-rules"]')!)
+  await until('the full rules open on their own page', () => {
+    const field = harness.container.querySelector<HTMLTextAreaElement>('[data-group-settings-page="rules"] textarea')
+    return field?.value === rules || harness.container.querySelector('[data-group-settings-page="rules"]')?.textContent?.includes(rules) === true
+  })
+})
+
+it('a short summary still takes just one line', async () => {
+  await page.viewport(375, 720)
+  root.setProperty('--text-scale', '1.25')
+  harness = createReactHarness()
+  await harness.render(<SettingsNavRow title="Group description" value="Notes" testId="short-summary" onClick={noOp} />)
+  const value = [...harness.container.querySelectorAll<HTMLElement>('[data-testid="short-summary"] span')].findLast(span => span.textContent === 'Notes')!
+  const rects = textRects(value)
+  expect(rects).toHaveLength(1)
+  expect(value.getBoundingClientRect().height).toBeLessThan(rects[0].height * 2)
+  expect(value.scrollHeight).toBe(value.clientHeight)
 })

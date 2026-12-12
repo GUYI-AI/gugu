@@ -40,7 +40,7 @@ const navTitleStyle: CSSProperties = { ...settingsRowTitleStyle, flexShrink: 0 }
 const navValueStyle: CSSProperties = {
   flex: 1, minWidth: 0, display: 'flex', justifyContent: 'flex-end', alignItems: 'center',
   // 行尾的值(「未设置协作规则」、成员数)是信息:可读次级字;❌ text-tertiary(= faint,3.35 / 3.12)。
-  // Not clipped: text wraps, and a control in the value (the members row's 「+」) keeps the touch area it draws past its box.
+  // Keep controls unclipped: the members row's 「+」 draws its touch area past this box.
   fontSize: 'var(--font-body)', color: 'var(--muted-fg)', textAlign: 'end', overflowWrap: 'anywhere',
 }
 const chevronStyle: CSSProperties = { color: 'var(--faint-fg)', flexShrink: 0 }
@@ -112,7 +112,7 @@ export function SettingsNavRow({ title, value, onClick, testId }: {
     <div className="gg-row" role="button" tabIndex={0} data-testid={testId} style={navRowStyle} onClick={onClick}
       onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick() } }}>
       <span style={navTitleStyle}>{title}</span>
-      <span style={navValueStyle}>{value}</span>
+      <span style={navValueStyle}>{typeof value === 'string' ? <span className="min-w-0 line-clamp-2 text-start">{value}</span> : value}</span>
       <ChevronRight size={16} style={chevronStyle} />
     </div>
   )
