@@ -2,16 +2,30 @@ import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
 import { isWebLink } from '@/session/shared/link-menu'
 import { openWebLink } from '@renderer/lib/open-web-link'
 import { openPathWithFailureToast, revealPathWithFailureToast } from '@renderer/lib/local-file-actions'
+import { platform } from '@/platform'
+import { allDirectoryRows, directoryDevices } from '@renderer/lib/remote-sessions/session-directory'
+import { isAbsolutePath } from '@renderer/features/sessions/stores/workspace-path'
 import type { MessageActionTarget } from './messageActionItems'
 export { selectLinkForMenu } from '@/lib/selectLinkForMenu'
 
 /** Where the files a message names by path are: `local` only when they are on this computer (its session runs here). */
 export type LinkFilePlace = {
   local: boolean
-  /** The path a link names, relative ones read against the working copy. */
+  /** The path a link names, relative ones read against the working copy where it is known; only an absolute one goes to Finder. */
   path: (named: string) => string
   /** The working copy the files are in: the default app may then open them outside home too. */
   workspace?: { projectId: string; workspaceId: string }
+}
+
+/**
+ * A group message's files are its sender's: on this computer only when that agent of mine has a task here. A relative
+ * path is read in the task's working copy, which this menu does not load: only an absolute one is offered to Finder.
+ */
+export function senderFilePlace(senderId: string | null | undefined): LinkFilePlace | null {
+  const here = directoryDevices().find(device => device.is_current_device)?.device_id
+  if (!senderId || !here || platform.kind !== 'electron') return null
+  const local = allDirectoryRows().some(row => row.deviceId === here && row.session.agent?.userId === senderId)
+  return { local, path: named => named }
 }
 
 type LinkActions = Pick<MessageActionTarget, 'linkKind' | 'onOpenLink' | 'onOpenLinkSystem' | 'onOpenLinkWithApp' | 'onRevealLink' | 'onCopyLink'>
@@ -33,7 +47,7 @@ export function messageLinkActions(link: HTMLAnchorElement | null, place: LinkFi
   const path = place ? place.path(file.path) : file.path
   return {
     linkKind: 'path', onOpenLink: open,
-    ...(place?.local ? { onOpenLinkWithApp: act(() => void openPathWithFailureToast(path, place.workspace)), onRevealLink: act(() => void revealPathWithFailureToast(path)) } : {}),
+    ...(place?.local && isAbsolutePath(path) ? { onOpenLinkWithApp: act(() => void openPathWithFailureToast(path, place.workspace)), onRevealLink: act(() => void revealPathWithFailureToast(path)) } : {}),
     onCopyLink: act(() => copy(path)),
   }
 }

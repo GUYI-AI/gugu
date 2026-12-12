@@ -15,7 +15,7 @@ vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessag
 vi.mock('@renderer/lib/local-file-actions', async original => ({ ...(await original<object>()), revealPathWithFailureToast: vi.fn(async () => {}), openPathWithFailureToast: vi.fn(async () => {}) }));
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>();
-  return { ...actual, platform: { ...actual.platform, writeClipboardText: vi.fn(async () => {}) } };
+  return { ...actual, platform: { ...actual.platform, kind: 'electron', writeClipboardText: vi.fn(async () => {}) } };
 });
 
 type Store = NonNullable<Parameters<typeof useSessionMessageQuotes>[0]>;

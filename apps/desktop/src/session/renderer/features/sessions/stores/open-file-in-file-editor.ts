@@ -16,6 +16,7 @@ import { rpc } from '@renderer/lib/ipc';
 import { openPathWithFailureToast } from '@renderer/lib/local-file-actions';
 import type { LinkFilePlace } from '@/components/chat/messageLink';
 import { machineRegistry } from '@renderer/lib/machine-routing';
+import { platform } from '@/platform';
 import { homeDirectory } from '@renderer/lib/machine-paths';
 import type { OpenedOutput } from '@gugu/session-chat-ui/opened-outputs';
 import { rendererLogger } from '../../../../../lib/log';
@@ -68,7 +69,7 @@ export function sessionFilePlace(projectId: string, sessionId: string): LinkFile
   const workspaceId = asProvisioned(getSessionPageStore(projectId, sessionId))?.workspaceId;
   const root = workspaceId ? workspaceRegistry.get(projectId, workspaceId)?.path : undefined;
   return {
-    local: machineRegistry.machineOf(projectId) === null,
+    local: platform.kind === 'electron' && machineRegistry.machineOf(projectId) === null,
     path: (named) => resolveWorkspacePath(root, named),
     ...(workspaceId ? { workspace: { projectId, workspaceId } } : {}),
   };
