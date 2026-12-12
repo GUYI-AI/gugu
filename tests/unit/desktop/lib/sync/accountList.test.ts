@@ -666,3 +666,44 @@ describe('a saved screen', () => {
     stop()
   })
 })
+
+describe('a read refused, then the socket closed by the server (r1, 统筹 12-12)', () => {
+  const seats = (v: number, ...ids: string[]) => backend.rosters.set('g1', { v, seats: ids.map(id => [id, 'member', 'human', null]) })
+
+  it('the seats refused once: read again 1 s later, and drawn', async () => {
+    seats(0, 'me', 'ann')
+    await start()
+    await wait(1_000)
+    counts()
+    backend.refusing.add('list_rosters')
+    const stop = lookAtRosters(['g1'])
+    await wait()
+    expect(counts()).toEqual({ list_rosters: 1 })
+    backend.refusing.clear()
+    await wait(1_500)
+    expect(counts()).toEqual({ list_rosters: 1 })
+    expect(heldRoster('me', 'g1')?.seats).toHaveLength(2)
+    stop()
+  })
+
+  it.each([['as it is', false], ['the OS said offline at the start', true]] as const)('started with an expired sign-in (%s), the seats refused, renewed, then the socket closed: it connects again and the seats are read', async (_case, offline) => {
+    seats(0, 'me', 'ann')
+    if (offline) link.os(false)
+    publishRendererSession('SIGNED_IN', { access_token: 't0', user: { id: 'me' }, expires_at: Math.floor(Date.now() / 1_000) - 3_600 } as never)
+    backend.refusing.add('list_rosters')
+    const stop = lookAtRosters(['g1'])
+    await start()
+    await wait(300)
+    const refused = counts().list_rosters
+    backend.refusing.clear()
+    await wait(1_200) // its turn on the clock comes while the sign-in is still the expired one
+    publishRendererSession('TOKEN_REFRESHED', { access_token: 't1', user: { id: 'me' }, expires_at: Math.floor(Date.now() / 1_000) + 3_600 } as never)
+    await wait(5_000)
+    const before = sockets.sockets.length, probes = sockets.probes
+    sockets.sockets.at(-1)!.drop() // the server closes it
+    await wait(10_000)
+    expect({ refused, socketsOrProbes: sockets.sockets.length - before + sockets.probes - probes > 0, seats: heldRoster('me', 'g1')?.seats.length })
+      .toEqual({ refused: 1, socketsOrProbes: true, seats: 2 })
+    stop()
+  })
+})

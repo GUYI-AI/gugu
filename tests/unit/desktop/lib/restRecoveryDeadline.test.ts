@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
-import { authBoundedFetch, isLifecycleCancellation, setRejectedAccessTokenRecovery } from '../../../../apps/desktop/src/lib/authBoundedFetch'
+import { authBoundedFetch, isLifecycleCancellation, setAccessTokenOwner } from '../../../../apps/desktop/src/lib/authBoundedFetch'
 import { abortAuthSessionBoundary, resetAuthSessionBoundary } from '../../../../apps/desktop/src/lib/authSessionLoss'
+/** The sign-in's owner as these cases need it: every pass goes as it is, a refused one is renewed by `rejected`. */
+const renewOnRefusal = (rejected: (sent: string) => Promise<string | null>) => setAccessTokenOwner({ usable: async sent => sent, rejected })
 
 const token = 'fixture.' + Buffer.from(JSON.stringify({ sub: 'test-user', role: 'authenticated' })).toString('base64url') + '.synthetic'
-afterEach(() => { setRejectedAccessTokenRecovery(null); resetAuthSessionBoundary(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { setAccessTokenOwner(null); resetAuthSessionBoundary(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 describe('a REST read waiting for the single session recovery', () => {
   function fixture() {
@@ -14,7 +16,7 @@ describe('a REST read waiting for the single session recovery', () => {
     let finish!: (next: string | null) => void
     const recovering = new Promise<string | null>(resolve => { finish = resolve })
     const recovery = vi.fn(() => recovering)
-    setRejectedAccessTokenRecovery(recovery)
+    renewOnRefusal(recovery)
     const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({ message: 'JWT expired' }), { status: 401 }))
     vi.stubGlobal('fetch', fetch)
     const client = createGuguSupabaseClient({ url: 'https://db.example.test', anonKey: 'anon', accessToken: async () => token, wrapFetch: () => authBoundedFetch })

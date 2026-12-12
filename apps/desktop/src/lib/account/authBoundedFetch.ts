@@ -62,15 +62,26 @@ async function fetchWithSignals(
   })
 }
 
-// @@@rejected-token-recovery (#6338) — 服务端不认这张登录通行证时(换了签名章、被提前作废),数据面请求
-// 以前只会原样把 401 交回去,续期只按到期时间排程 ⇒ 在线用户要卡到通行证自然到期(最长一小时),重启也不好。
-// 现在:带着**用户通行证**的数据面请求被拒,就请会话协调器换证(与到期续期共用一条单飞),换到新证后用它
-// 把这一个请求重发一次。只重发一次;访客 key(anon)被拒不在此列 —— 那不是换证能解决的。
-// 协调器在 supabase.ts 之后才构造,所以用注册而不是 import,避免循环依赖。
-type RejectedAccessTokenRecovery = (rejected: string) => Promise<string | null>
-let recoverRejectedAccessToken: RejectedAccessTokenRecovery | null = null
-export function setRejectedAccessTokenRecovery(recovery: RejectedAccessTokenRecovery | null): void {
-  recoverRejectedAccessToken = recovery
+// The sign-in's one owner (the session coordinator) is asked twice about a data request that carries a **user** pass;
+// a guest key (anon) is no business of it. It is registered, not imported: it is built after supabase.ts.
+//   - @@@credential-first: before it goes. A pass being renewed, or known expired, waits for that renewal and the
+//     request goes with the new one: nothing is sent to be refused (SPEC 2.2「凭证有效(过期先换)→ 读」).
+//   - @@@rejected-token-recovery (#6338): after a refusal all the same (the server no longer takes it: a new signing key,
+//     revoked early), it is renewed on the same single flight and the request sent again with the new pass, once.
+type AccessTokenOwner = {
+  /** The pass to send with; null: it could not be renewed now. */
+  usable: (sent: string) => Promise<string | null>
+  /** A new pass for the refused one; null: none. */
+  rejected: (rejected: string) => Promise<string | null>
+}
+let accessTokenOwner: AccessTokenOwner | null = null
+export function setAccessTokenOwner(owner: AccessTokenOwner | null): void {
+  accessTokenOwner = owner
+}
+const withBearer = (init: RequestInit | undefined, token: string): RequestInit => {
+  const headers = new Headers(init?.headers)
+  headers.set('Authorization', `Bearer ${token}`)
+  return { ...init, headers }
 }
 
 function bearerOf(headers: HeadersInit | undefined): string | null {
@@ -132,14 +143,7 @@ async function waitForRecovery(recovery: Promise<string | null>, signals: AbortS
 export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestInit, transport: typeof globalThis.fetch = egress.fetch,
   dispatch: 'normal' | 'once' = 'normal'): Promise<Response> {
   const path = requestPath(input)
-  if (path.startsWith('/auth/v1/')) {
-    const timeout = AbortSignal.timeout(AUTH_NETWORK_TIMEOUT_MS)
-    return observeLoginOtpFetch(input, init, () =>
-      fetchWithSignals(input, init, [init?.signal, timeout], transport).catch((error: unknown) => {
-        throw timeout.aborted && !init?.signal?.aborted
-          ? Object.assign(new Error('Auth request timed out'), { name: 'TimeoutError' }) : error
-      }).then(withLocalClockExpiry))
-  }
+  if (path.startsWith('/auth/v1/')) return authServiceFetch(input, init, transport)
   const boundary = currentAuthSessionSignal()
   const callerSignal = init?.signal && init.signal !== boundary ? init.signal : null
   // @@@rest-deadline — PostgREST 请求都是有界读写,连接悄悄断了(手机切后台/换网)就永远等不到回包:
@@ -155,30 +159,51 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
       .catch((error: unknown) => {
         throw deadline?.aborted && !sessionBoundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error
       })
+  const carried = bearerOf(init?.headers)
+  const owner = ownerOf(input, carried)
+  // The renewal is waited for within this request's own signals and deadline; the session ended meanwhile ends it too.
+  const waitFor = (renewal: Promise<string | null>) => waitForRecovery(renewal, [callerSignal, boundary, deadline].filter(signal => signal !== null))
+    .then((token) => { if (boundary.aborted) throw sessionEnded(); return token },
+      (error: unknown) => { throw deadline?.aborted && !boundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error })
+  const sent = owner ? usableOrThrow(await waitFor(owner.usable(carried!))) : carried
+  if (sent !== carried) init = withBearer(init, sent!)
   const response = await send(dispatch === 'once' ? { ...init, redirect: 'error' } : init, boundary)
 
-  const sent = bearerOf(init?.headers)
-  if (!recoverRejectedAccessToken || !sent || !isUserAccessToken(sent) || input instanceof Request) return response
-  if (!(await isRejectedTokenResponse(input, response))) return response
+  if (!owner || !sent || !(await isRejectedTokenResponse(input, response))) return response
   // A command acknowledgement can be lost after commit. This opt-in path may
   // renew credentials for later reads, but it never dispatches that body again.
-  if (dispatch === 'once') {
-    if (!boundary.aborted) void recoverRejectedAccessToken(sent).catch(() => {})
-    return response
-  }
-  const next = await waitForRecovery(recoverRejectedAccessToken(sent),
-    [...(callerSignal ? [callerSignal] : []), boundary, ...(deadline ? [deadline] : [])]).catch((error: unknown) => {
-    throw deadline?.aborted && !boundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error
-  })
-  // 换证期间会话没了(永久错误转登录页、登出):这条请求属于已结束的那一代,按边界的生命周期取消收场,
-  // ❌ 不把 401 当数据失败交给登录页去报错(#7172)。
-  if (boundary.aborted) throw new DOMException('Auth session ended during token recovery', 'AbortError')
-  if (!next || next === sent) return response
-  const headers = new Headers(init?.headers)
-  headers.set('Authorization', `Bearer ${next}`)
+  if (dispatch === 'once') return renewingLater(owner, sent, boundary, response)
+  const next = await waitFor(owner.rejected(sent))
   // 重发绑此刻的边界(同一个人换证不重建边界,#7408,这里就是原来那个;换了人的证上面已经拒了)。
-  const retryBoundary = currentAuthSessionSignal()
-  return send({ ...init, headers }, retryBoundary)
+  return !next || next === sent ? response : send(withBearer(init, next), currentAuthSessionSignal())
+}
+
+/** The sign-in service: the boundary's own control channel, crossing generations (no session boundary, its own deadline). */
+function authServiceFetch(input: RequestInfo | URL, init: RequestInit | undefined, transport: typeof globalThis.fetch): Promise<Response> {
+  const timeout = AbortSignal.timeout(AUTH_NETWORK_TIMEOUT_MS)
+  return observeLoginOtpFetch(input, init, () =>
+    fetchWithSignals(input, init, [init?.signal, timeout], transport).catch((error: unknown) => {
+      throw timeout.aborted && !init?.signal?.aborted
+        ? Object.assign(new Error('Auth request timed out'), { name: 'TimeoutError' }) : error
+    }).then(withLocalClockExpiry))
+}
+/** Whose business the pass a request carries is: the sign-in's owner for a user's pass, nobody's for a guest key. */
+function ownerOf(input: RequestInfo | URL, carried: string | null): AccessTokenOwner | null {
+  return carried && isUserAccessToken(carried) && !(input instanceof Request) ? accessTokenOwner : null
+}
+
+/** A refused command is never sent again: the pass is renewed for what comes after it, and its refusal is its answer. */
+function renewingLater(owner: AccessTokenOwner, sent: string, boundary: AbortSignal, response: Response): Response {
+  if (!boundary.aborted) void owner.rejected(sent).catch(() => {})
+  return response
+}
+// 换证期间会话没了(永久错误转登录页、登出):这条请求属于已结束的那一代,按边界的生命周期取消收场,
+// ❌ 不把 401 当数据失败交给登录页去报错(#7172)。
+const sessionEnded = () => new DOMException('Auth session ended during token recovery', 'AbortError')
+/** The pass a request goes with after @@@credential-first; none: it fails here, ❌ goes to be refused. */
+function usableOrThrow(usable: string | null): string {
+  if (!usable) throw Object.assign(new Error('The sign-in is being renewed and could not be renewed now'), { name: 'AuthRenewalError' })
+  return usable
 }
 
 // 渲染层的 postgrest-js 自带重试已关(withoutLibraryRetry),重试只在上层那一个钟。code 仍是 ABORT_ERR:没套 withoutLibraryRetry 的

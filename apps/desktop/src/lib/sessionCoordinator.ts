@@ -3,7 +3,7 @@ import type { HumanAuthSession } from '@gugu/core'
 import { isAuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js'
 import { hydrateIdentityAuthUser } from './auth'
 import { accountKindFromMetadata } from '@/features/team/accountKind'
-import { setRejectedAccessTokenRecovery } from './authBoundedFetch'
+import { setAccessTokenOwner } from './authBoundedFetch'
 import { createClock, READ_STEPS_MS, requests } from './connection/clock'
 import { link } from './connection/link'
 import { refreshSessionOnce } from './account/refreshSessionOnce'
@@ -121,6 +121,8 @@ export class SessionCoordinator {
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
   private readonly recoveredAccessTokens = new Set<string>()
   private refreshFlight: { accessToken: string; settled: Promise<void> } | null = null
+  /** A session being stored before it is handed out (acceptSession); the last one started hands out the sign-in. */
+  private accepting: Promise<void> | null = null
   private validationFlight: { kind: 'automatic' | 'automatic-with-trailing-foreground' | 'foreground'; work: Work; promise: Promise<void> } | null = null
   private recoveryFlight: Promise<void> | null = null
   /** The restore in flight; `accessToken` is the candidate it shows, once one is shown. Cleared with the generation. */
@@ -316,23 +318,53 @@ export class SessionCoordinator {
    * 就直接交出当前证,不再换第二次。`validate` 用于启动验证路径:换证后按新证把身份补齐。
    */
   async recoverRejectedAccessToken(rejected: string, validate = false): Promise<string | null> {
-    // 只替同一个人换证:请求发出后换了账号,A 的请求绝不能带着 B 的证重发。refresh 要一次网络往返,
-    // 期间可能换号,所以换证前后各核一次。
-    const owner = subjectOf(rejected)
+    // 只替同一个人换证:请求发出后换了账号,A 的请求绝不能带着 B 的证重发。
     const current = this.snapshot.session
-    if (!current || !owner || current.user.id !== owner) return null
+    if (!current || current.user.id !== subjectOf(rejected)) return null
     if (current.access_token !== rejected) return current.access_token
     // 刚换来的证又被拒:再换也不会好(比如服务端时钟/签名配置本身错了),交回常规的降级重试,别换证风暴。
     if (this.recoveredAccessTokens.has(rejected)) return null
-    // 上一次刷新(或启动恢复)失败、重试已经排上(退避中):被拒的请求不另起一次 —— 刷新吃 429 时那会变成每个数据请求刷一次,
-    // 绕过 1/2/5/10/30 s 的退避(#6723 的风暴)。交回原响应,等协调器自己的重试。
-    if (requests.waiting('auth refresh') || requests.waiting('auth restore')) return null
-    await this.refresh()
-    const next = this.snapshot.session
-    if (!next || next.user.id !== owner || next.access_token === rejected) return null
-    this.recoveredAccessTokens.add(next.access_token)
-    if (validate) await this.validateSession(next, this.generation)
-    return next.access_token
+    const next = await this.renewedFrom(rejected)
+    if (next === null) return null
+    this.recoveredAccessTokens.add(next)
+    if (validate && this.snapshot.session) await this.validateSession(this.snapshot.session, this.generation)
+    return next
+  }
+
+  /**
+   * @@@credential-first (SPEC 2.2「凭证有效(过期先换)→ 读」) — the pass a data request goes out with. One being renewed
+   * (the start's restore, a refresh, the new one still being stored) or known expired waits for that renewal and goes
+   * with the new pass, in the order it came; null: it could not be renewed now (the request fails, ❌ goes refused).
+   * A pass that is not the current sign-in's is no business of this one and goes as it is.
+   */
+  async usableAccessToken(sent: string): Promise<string | null> {
+    const current = this.snapshot.session
+    if (!current || current.user.id !== subjectOf(sent)) return sent
+    if (current.access_token !== sent) return current.access_token
+    const renewing = this.restoreFlight?.accessToken === sent || this.refreshFlight?.accessToken === sent
+    if (!renewing && (current.expires_at ?? Infinity) * 1_000 > Date.now()) return sent
+    return this.renewedFrom(sent)
+  }
+
+  /** This sign-in's pass after the one renewal of `sent` (joined if it is out, started if not); null if there is none now. */
+  private async renewedFrom(sent: string): Promise<string | null> {
+    const owner = subjectOf(sent)
+    // The flight joined may end with this very pass: the start's restore handing back the stored session as it is. Then
+    // the next turn is a refresh of its own.
+    for (let turn = 0; turn < 2; turn += 1) {
+      // 上一次刷新(或启动恢复)失败、重试已经排上(退避中):不另起一次 —— 刷新吃 429 时那会变成每个数据请求刷一次,
+      // 绕过 1/2/5/10/30 s 的退避(#6723 的风暴)。等协调器自己的重试。
+      if (requests.waiting('auth refresh') || requests.waiting('auth restore')) return null
+      await this.refresh()
+      // The new session may be handed out by another acceptance than this refresh's own (auth-js says TOKEN_REFRESHED
+      // of the same call, and the later acceptance supersedes the earlier): the renewal is over when the last one is.
+      while (this.accepting) await this.accepting
+      // refresh 要一次网络往返,期间可能换号:换证后再核一次是不是同一个人。
+      const next = this.snapshot.session
+      if (!next || next.user.id !== owner) return null
+      if (next.access_token !== sent) return next.access_token
+    }
+    return null
   }
 
   refresh(): Promise<void> {
@@ -462,6 +494,8 @@ export class SessionCoordinator {
     const release = this.beginAuthHandoff()
     const generation = this.nextGeneration()
     const work = sessionWork(generation, session)
+    let accepted!: () => void
+    const accepting = this.accepting = new Promise<void>((resolve) => { accepted = resolve })
     try {
       try { await this.deps.commitPersistedSession(session, this.generationAbort.signal) }
       catch (error) { if (this.generationIsCurrent(generation)) this.degrade(errorOf(error, 'Session persistence failed')); throw error }
@@ -477,7 +511,7 @@ export class SessionCoordinator {
       const warning = this.deps.getPersistedSessionState().warning
       this.setSnapshot({ status: warning ? 'degraded' : 'authenticated', session, user: previous ?? userFromSession(session), error: warning })
       this.scheduleRefresh(session)
-    } finally { release(); onPublished?.() }
+    } finally { release(); onPublished?.(); accepted(); if (this.accepting === accepting) this.accepting = null }
     await this.setMirrorDesired(session, work)
     if (validate) await this.validateSession(session, generation)
   }
@@ -726,5 +760,8 @@ export const sessionCoordinator = new SessionCoordinator({
   clearClosedOwnerMemory: forgetClosedPhoneHostSession,
   subscribeResume: link.onUp,
 })
-setRejectedAccessTokenRecovery((rejected) => sessionCoordinator.recoverRejectedAccessToken(rejected))
+setAccessTokenOwner({
+  usable: sent => sessionCoordinator.usableAccessToken(sent),
+  rejected: rejected => sessionCoordinator.recoverRejectedAccessToken(rejected),
+})
 setPhoneHostAuthHandoffBarrier(sessionCoordinator.captureAuthHandoff)

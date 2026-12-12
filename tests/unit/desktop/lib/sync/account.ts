@@ -29,6 +29,8 @@ export const backend = {
   said: new Map<string, object>(),
   /** The client has no network: requests fail, and what the server says reaches nobody. */
   offline: false,
+  /** These reads are answered with a refusal of the sign-in (401 JWT expired). */
+  refusing: new Set<string>(),
 }
 const EVENTS = `gugu:user:${ME}:events`
 
@@ -52,6 +54,11 @@ type Answer = { data: unknown; error: null | { message: string } }
 /** Each request tells the link what became of it, as the product's do (authBoundedFetch). */
 async function answer(name: string, args: Record<string, unknown>): Promise<Answer> {
   const said = link.request()
+  if (backend.refusing.has(name) && !backend.offline) {
+    asked.push({ name, ids: (args.p_chat_ids as string[] | undefined) ?? null })
+    said('answered')
+    return { data: null, error: { message: 'JWT expired' } }
+  }
   const answered = await answerOf(name, args)
   said(backend.offline ? 'failed' : 'served')
   return answered
@@ -147,7 +154,7 @@ export function goOnline(): void { backend.offline = false; socketServer.reachab
 export function resetBackend(): void {
   resetServer()
   asked.length = 0
-  Object.assign(backend, { server: createServer(), log: 0, logged: [], rosters: new Map(), model: 'before', people: new Map(), said: new Map(), myAgents: new Set(), refuses: false, without: new Set(), held: null, heldReads: null, offline: false })
+  Object.assign(backend, { server: createServer(), log: 0, logged: [], rosters: new Map(), model: 'before', people: new Map(), said: new Map(), myAgents: new Set(), refuses: false, without: new Set(), held: null, heldReads: null, offline: false, refusing: new Set() })
 }
 
 /** Starts the account on this disk, as the app does when it is signed in or started again. */

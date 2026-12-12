@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-// SPEC scene 17: the sign-in has expired, when the app starts or while it runs. It is renewed once, and every read is
-// answered: one refused with the old sign-in goes again with the new one, once. The renewed sign-in is stored before it
-// is handed out (measured about 1.5 s on a cold start); a refusal in between joins that renewal, it does not start
-// another with the spent refresh token.
+// SPEC scene 17: the sign-in has expired, when the app starts or while it runs. It is renewed once, before anything is read
+// with it: a read that comes meanwhile waits and goes with the new one, so none is refused (@@@credential-first). One the
+// server refuses all the same (revoked early) goes again with the new one, once. The renewed sign-in is stored before it
+// is handed out (measured about 1.5 s on a cold start); what comes in between joins that renewal, it does not start
+// another with the spent refresh token. A renewal that cannot be had ends the sign-in: the reads waiting end with it.
 // Same assembly as the product: the real auth client (supabase.ts), the real coordinator, the data client's transport.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -22,6 +23,8 @@ const LIVE = jwt(Math.floor(NOW / 1000) + 3_600, 'live')
 let seen: Array<{ path: string; at: number; old: boolean; status: number }> = []
 /** The sign-ins the server refuses, and from when on. */
 let refused = new Map<string, number>()
+/** Whether the refresh token is still taken. */
+let renewal: 'ok' | 'revoked' = 'ok'
 let stopCoordinator = () => {}
 
 beforeEach(() => {
@@ -29,6 +32,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(NOW)
   seen = []
+  renewal = 'ok'
   window.localStorage.clear()
   const later = <T>(ms: number, value: () => T) => new Promise<T>(resolve => setTimeout(() => resolve(value()), ms))
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -38,6 +42,7 @@ beforeEach(() => {
     const note = (status: number) => { seen.push({ path: url.pathname, at: Date.now() - NOW, old, status }); return status }
     if (url.pathname === '/auth/v1/token') {
       return later(300, () => {
+        if (renewal === 'revoked') return Response.json({ code: 'refresh_token_not_found', error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token: Refresh Token Not Found' }, { status: note(400) })
         note(200)
         const exp = Math.floor(Date.now() / 1000) + 3600
         return Response.json({ access_token: jwt(exp, 'new'), refresh_token: 'refresh-b', token_type: 'bearer', expires_in: 3600, expires_at: exp, user })
@@ -62,7 +67,7 @@ async function start(stored: string) {
   const { SessionCoordinator } = await import('../../../../apps/desktop/src/lib/sessionCoordinator')
   const { refreshSessionOnce } = await import('../../../../apps/desktop/src/lib/account/refreshSessionOnce')
   const { publishRendererSession } = await import('../../../../apps/desktop/src/lib/sessionPublication')
-  const { setRejectedAccessTokenRecovery } = await import('../../../../apps/desktop/src/lib/account/authBoundedFetch')
+  const { setAccessTokenOwner } = await import('../../../../apps/desktop/src/lib/account/authBoundedFetch')
   const coordinator = new SessionCoordinator({
     getSession: () => supabase.auth.getSession(),
     getUser: (accessToken) => supabase.auth.getUser(accessToken),
@@ -80,9 +85,9 @@ async function start(stored: string) {
     clearPersistedSession: (value, signal) => mainAuthSessionStorage.remove(value, signal),
     subscribeResume: () => () => {},
   })
-  setRejectedAccessTokenRecovery((rejected) => coordinator.recoverRejectedAccessToken(rejected))
+  setAccessTokenOwner({ usable: sent => coordinator.usableAccessToken(sent), rejected: rejected => coordinator.recoverRejectedAccessToken(rejected) })
   stopCoordinator = coordinator.start()
-  return { chatDb }
+  return { chatDb, coordinator }
 }
 
 /** Reads what a screen asks for at these moments (ms from start), then lets every one settle. */
@@ -96,23 +101,46 @@ async function readAt(chatDb: Awaited<ReturnType<typeof start>>['chatDb'], momen
   return Promise.all(reads)
 }
 
-function expectRenewedOnceAndAllAnswered(answers: Array<{ error: unknown }>) {
-  expect(seen.filter(request => request.path === '/auth/v1/token')).toHaveLength(1)
-  expect(answers.map(answer => answer.error)).toEqual(answers.map(() => null))
-  // A read refused with the old sign-in went again once, with the new one: each read has exactly one answer with it.
-  expect(seen.filter(request => request.path.startsWith('/rest/') && !request.old && request.status === 200)).toHaveLength(answers.length)
-}
+const renewals = () => seen.filter(request => request.path === '/auth/v1/token').length
+const rest = () => seen.filter(request => request.path.startsWith('/rest/'))
 
-it('started with an expired sign-in: renewed once, every read answered', async () => {
+it('started with an expired sign-in: renewed once, then read; none refused, every read answered', async () => {
   refused = new Map([[EXPIRED, 0]])
   const { chatDb } = await start(EXPIRED)
   // Before the renewal is out, while it is, after it came but before it is stored, and after.
-  expectRenewedOnceAndAllAnswered(await readAt(chatDb, [10, 200, 350, 500, 900, 1_400, 1_900, 2_300]))
+  const answers = await readAt(chatDb, [10, 200, 350, 500, 900, 1_400, 1_900, 2_300])
+  expect({ renewals: renewals(), errors: answers.filter(answer => answer.error).length, refused: rest().filter(request => request.status === 401).length, answered: rest().length })
+    .toEqual({ renewals: 1, errors: 0, refused: 0, answered: answers.length })
 })
 
-it('the sign-in expires while the app runs: renewed once, every read answered', async () => {
+it('the sign-in expired while the machine slept: renewed once on the way back, then read; none refused', async () => {
+  const SHORT = jwt(Math.floor(NOW / 1000) + 600, 'short')
+  refused = new Map([[SHORT, 600_000]])
+  const { chatDb } = await start(SHORT)
+  await vi.advanceTimersByTimeAsync(1_000)
+  vi.setSystemTime(NOW + 3_600_000) // asleep for an hour: no timer ran meanwhile
+  const back = Date.now() - NOW
+  const answers = await readAt(chatDb, [back + 10, back + 200, back + 500])
+  expect({ renewals: renewals(), errors: answers.filter(answer => answer.error).length, refused: rest().filter(request => request.status === 401).length, answered: rest().length })
+    .toEqual({ renewals: 1, errors: 0, refused: 0, answered: answers.length })
+})
+
+it('refused by the server before this machine\'s clock says so (revoked early): renewed once, every read answered with the new one', async () => {
   refused = new Map([[LIVE, 60_000]])
   const { chatDb } = await start(LIVE)
-  // Back after a long idle the server refuses it, before this machine's clock says so.
-  expectRenewedOnceAndAllAnswered(await readAt(chatDb, [60_010, 60_100, 60_300, 60_500, 61_000, 61_500, 62_000]))
+  const answers = await readAt(chatDb, [60_010, 60_100, 60_300, 60_500, 61_000, 61_500, 62_000])
+  expect(renewals()).toBe(1)
+  expect(answers.map(answer => answer.error)).toEqual(answers.map(() => null))
+  // A read refused with the old sign-in went again once, with the new one: each read has exactly one answer with it.
+  expect(rest().filter(request => !request.old && request.status === 200)).toHaveLength(answers.length)
+})
+
+it('started with an expired sign-in whose renewal is refused: the waiting reads end with the sign-in, nothing sent with it', async () => {
+  refused = new Map([[EXPIRED, 0]])
+  renewal = 'revoked'
+  const { chatDb, coordinator } = await start(EXPIRED)
+  const answers = await readAt(chatDb, [10, 200, 500])
+  expect({ renewals: renewals(), sent: rest().length, status: coordinator.getSnapshot().status, settled: answers.length,
+    ended: answers.every(answer => /AbortError/.test(String((answer.error as { message?: string } | null)?.message))) })
+    .toEqual({ renewals: 1, sent: 0, status: 'expired', settled: 3, ended: true })
 })
