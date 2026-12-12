@@ -1,81 +1,217 @@
 package app.gugu.chat;
 
-import android.app.Activity;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
-import android.os.Environment;
-import android.provider.Settings;
+import android.provider.DocumentsContract;
+import android.util.Base64;
 import androidx.core.app.NotificationManagerCompat;
 import com.getcapacitor.JSObject;
-import java.io.File;
+import android.os.ParcelFileDescriptor;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.HashSet;
+import java.util.UUID;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 final class GuguRecordingSync {
-    private static final String RECORDINGS = "Recordings";
-    private static final String CALL_RECORDINGS = "Call Recordings";
+    static final String STORAGE = "gugu-recording-sync";
+    private static final String PROVIDER = "com.android.externalstorage.documents";
+    private static final int MAX_BYTES = 96 * 1024;
 
     private GuguRecordingSync() {}
 
-    private static SharedPreferences preferences(Context context) {
-        return context.getSharedPreferences("gugu-recording-sync", Context.MODE_PRIVATE);
+    private static SharedPreferences prefs(Context context) { return context.getSharedPreferences(STORAGE, Context.MODE_PRIVATE); }
+
+    private static boolean userMatches(Context context, String owner) {
+        try {
+            synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
+                return owner.equals(new AccountClosureAuthSlot(context).owner());
+            }
+        } catch (Exception unavailable) { return false; }
     }
 
-    private static String key(String owner, String field) {
-        return GuguAgentHostPolicy.owner(owner) + ":" + field;
+    static boolean hasLiveGrant(Context context, Uri uri) {
+        return uri != null && context.getContentResolver().getPersistedUriPermissions().stream()
+            .anyMatch(grant -> grant.isReadPermission() && uri.equals(grant.getUri()));
     }
 
-    private static boolean permission() {
-        return Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager();
+    private static boolean notificationsAllowed(Context context) {
+        return GuguRecordingSyncApi.ifSupported(Build.VERSION.SDK_INT, () -> {
+            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false;
+            var channel = context.getSystemService(NotificationManager.class).getNotificationChannel("phone-agent-host");
+            return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
+        });
     }
 
-    private static boolean canNotify(Context context) {
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false;
-        var manager = context.getSystemService(NotificationManager.class);
-        var channel = manager.getNotificationChannel("phone-agent-host");
-        return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    static String folder(String value) {
+        if (!"Recordings".equals(value) && !"Call Recordings".equals(value)) throw new IllegalArgumentException("Invalid recording directory");
+        return value;
     }
 
-    static void requestPermission(Activity activity) {
-        if (Build.VERSION.SDK_INT < 30) throw new IllegalStateException("录音同步需要 Android 11 或更新版本");
-        activity.startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-            Uri.fromParts("package", activity.getPackageName(), null)));
+    private static Uri scopedUri(SharedPreferences prefs) {
+        String value = prefs.getString("uri", "");
+        return value.isEmpty() ? null : Uri.parse(value);
     }
 
-    static void set(Context context, String owner, String target, String folder) {
-        var edit = preferences(context).edit();
-        if (target == null) {
-            edit.remove(key(owner, "target")).remove(key(owner, "folder")).remove(key(owner, "enabledAt"));
-        } else {
-            if (!permission() || !canNotify(context))
-                throw new SecurityException("请先允许所有文件访问并打开宿主通知");
-            if (!target.matches("[A-Za-z0-9_-]{1,200}") || (!RECORDINGS.equals(folder) && !CALL_RECORDINGS.equals(folder)))
-                throw new IllegalArgumentException("请选择录音目录和目标电脑");
-            edit.putString(key(owner, "target"), target).putString(key(owner, "folder"), folder)
-                .putLong(key(owner, "enabledAt"), System.currentTimeMillis());
+    private static boolean owned(SharedPreferences prefs, String owner) { return owner.equals(prefs.getString("owner", "")); }
+
+    static Intent picker(String folder) {
+        return new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            .putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri(PROVIDER, "primary:Music/" + folder(folder)));
+    }
+
+    static void grant(Context context, String owner, Uri uri, String folder) {
+        if (Build.VERSION.SDK_INT < 30 || !userMatches(context, owner) || uri == null || !PROVIDER.equals(uri.getAuthority())
+            || !DocumentsContract.isTreeUri(uri) || !("primary:Music/" + folder(folder)).equals(DocumentsContract.getTreeDocumentId(uri)))
+            throw new SecurityException("Choose the specified recording directory");
+        var values = prefs(context);
+        if (values.contains("epoch")) throw new SecurityException("Stop the current recording sync before selecting another folder");
+        var prior = scopedUri(values);
+        context.getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        var editor = values.edit().clear().putString("owner", owner).putString("uri", uri.toString()).putString("folder", folder);
+        synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
+            if (!userMatches(context, owner) || !editor.commit()) {
+                if (!uri.equals(prior)) release(context, uri);
+                throw new SecurityException("Unable to save recording directory permission");
+            }
         }
-        if (!edit.commit()) throw new IllegalStateException("录音同步设置未保存");
+        if (!uri.equals(prior)) release(context, prior);
+    }
+
+    static void begin(Context context, String owner, String target) throws Exception {
+        var values = prefs(context);
+        var uri = scopedUri(values);
+        if (!userMatches(context, owner) || !owned(values, owner) || !hasLiveGrant(context, uri) || !notificationsAllowed(context)
+            || !target.matches("[A-Za-z0-9_-]{1,200}") || values.contains("epoch")) throw new SecurityException("Recording sync is not authorized");
+        var baseline = new HashSet<String>();
+        var files = list(context, uri);
+        for (int index = 0; index < files.length(); index++) baseline.add(files.getJSONObject(index).getString("id"));
+        synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
+            if (!userMatches(context, owner) || !owned(values, owner) || !uri.equals(scopedUri(values))
+                || !values.edit().putString("epoch", UUID.randomUUID().toString()).putString("target", target)
+                    .putLong("enabledAt", System.currentTimeMillis()).putStringSet("baseline", baseline).remove("failure").commit())
+                throw new SecurityException("Recording consent changed while selecting files");
+        }
+    }
+
+    private static void release(Context context, Uri uri) {
+        if (uri == null) return;
+        try { context.getContentResolver().releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+        catch (SecurityException alreadyRevoked) { /* The OS already withdrew the grant. */ }
+    }
+
+    static void revoke(Context context, String owner) {
+        var values = prefs(context);
+        synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
+            if (!owned(values, owner)) return;
+            var uri = scopedUri(values);
+            if (!values.edit().clear().commit()) throw new SecurityException("Unable to withdraw recording consent");
+            release(context, uri);
+        }
+    }
+
+    static void report(Context context, String owner, String code) {
+        var values = prefs(context);
+        if (!owned(values, owner) || !values.contains("epoch") || code.equals(values.getString("failure", ""))) return;
+        values.edit().putString("failure", code).apply();
     }
 
     static boolean enabled(Context context, String owner) {
-        return permission() && canNotify(context) && preferences(context).contains(key(owner, "target"));
+        var values = prefs(context);
+        if (Build.VERSION.SDK_INT < 30 || !owned(values, owner) || !userMatches(context, owner) || !values.contains("epoch")) return false;
+        if (!hasLiveGrant(context, scopedUri(values))) { revoke(context, owner); return false; }
+        return notificationsAllowed(context);
+    }
+
+    static JSObject status(Context context, String owner) throws Exception {
+        var reply = new JSObject().put("supported", Build.VERSION.SDK_INT >= 30).put("folder", "Recordings");
+        if (Build.VERSION.SDK_INT < 30) return reply.put("permission", false).put("notifications", false).put("enabled", false).put("configured", false);
+        var values = prefs(context);
+        boolean mine = owned(values, owner) && userMatches(context, owner);
+        return reply.put("folder", mine ? values.getString("folder", "Recordings") : "Recordings")
+            .put("permission", mine && hasLiveGrant(context, scopedUri(values))).put("notifications", notificationsAllowed(context))
+            .put("enabled", mine && enabled(context, owner) && GuguAgentHostService.readState(context, owner).optBoolean("ready"))
+            .put("configured", mine && values.contains("epoch")).put("target", mine ? values.getString("target", "") : "")
+            .put("failure", mine ? values.getString("failure", "") : "");
     }
 
     static JSObject configuration(Context context, String owner) {
-        var prefs = preferences(context);
-        boolean enabled = enabled(context, owner);
-        String folder = prefs.getString(key(owner, "folder"), RECORDINGS);
-        var reply = new JSObject().put("supported", Build.VERSION.SDK_INT >= 30)
-            .put("permission", permission()).put("notifications", canNotify(context))
-            .put("enabled", enabled).put("configured", prefs.contains(key(owner, "target"))).put("folder", folder);
-        if (prefs.contains(key(owner, "target"))) reply.put("target", prefs.getString(key(owner, "target"), ""));
-        if (enabled) {
-            var directory = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), folder);
-            reply.put("directory", directory.getPath())
-                .put("enabledAt", prefs.getLong(key(owner, "enabledAt"), 0));
+        var values = prefs(context);
+        if (!enabled(context, owner)) return new JSObject().put("enabled", false);
+        return new JSObject().put("enabled", true).put("ownerId", owner)
+            .put("epoch", values.getString("epoch", "")).put("target", values.getString("target", ""))
+            .put("enabledAt", values.getLong("enabledAt", 0));
+    }
+
+    private static Uri authorizedUri(Context context, String owner, String epoch) {
+        var values = prefs(context);
+        if (!enabled(context, owner) || epoch.isEmpty() || !epoch.equals(values.getString("epoch", ""))) throw new SecurityException("Recording consent is no longer active");
+        return scopedUri(values);
+    }
+
+    private static JSONArray list(Context context, Uri uri) throws Exception {
+        String[] columns = { DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED };
+        var treeId = DocumentsContract.getTreeDocumentId(uri);
+        var document = DocumentsContract.buildDocumentUriUsingTree(uri, treeId);
+        try (var cursor = context.getContentResolver().query(document, new String[] { DocumentsContract.Document.COLUMN_MIME_TYPE }, null, null, null)) {
+            if (cursor == null || !cursor.moveToFirst() || !DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(0)))
+                throw new IOException("Recording directory unavailable");
         }
-        return reply;
+        var children = DocumentsContract.buildChildDocumentsUriUsingTree(uri, treeId);
+        var response = new JSONArray();
+        try (var cursor = context.getContentResolver().query(children, columns, null, null, null)) {
+            if (cursor == null) throw new IOException("Recording directory unavailable");
+            while (cursor.moveToNext()) {
+                String id = cursor.getString(0);
+                if (childMP3(uri, id) && !DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(1)) && !cursor.isNull(2)) response.put(new JSONObject().put("id", id)
+                    .put("size", cursor.getLong(2)).put("time", cursor.getLong(3)));
+            }
+        }
+        return response;
+    }
+
+    private static boolean childMP3(Uri uri, String id) {
+        String prefix = DocumentsContract.getTreeDocumentId(uri) + "/";
+        if (id == null || !id.startsWith(prefix)) return false;
+        String name = id.substring(prefix.length());
+        return !name.contains("/") && !name.contains("\\") && name.toLowerCase(java.util.Locale.ROOT).endsWith(".mp3");
+    }
+
+    static JSObject files(Context context, String owner, String epoch) throws Exception {
+        var uri = authorizedUri(context, owner, epoch);
+        var entries = list(context, uri);
+        authorizedUri(context, owner, epoch);
+        var baseline = prefs(context).getStringSet("baseline", java.util.Collections.emptySet());
+        var result = new JSONArray();
+        for (int index = 0; index < entries.length(); index++) {
+            JSONObject entry = entries.getJSONObject(index);
+            if (!baseline.contains(entry.getString("id"))) result.put(entry);
+        }
+        return new JSObject().put("files", result);
+    }
+
+    static JSObject read(Context context, String owner, String epoch, JSONObject args) throws Exception {
+        var uri = authorizedUri(context, owner, epoch);
+        String id = args.getString("id");
+        long offset = args.getLong("offset");
+        int length = args.getInt("length");
+        if (!childMP3(uri, id) || prefs(context).getStringSet("baseline", java.util.Collections.emptySet()).contains(id)
+            || offset < 0 || length < 1 || length > MAX_BYTES) throw new SecurityException("Invalid recording read");
+        var document = DocumentsContract.buildDocumentUriUsingTree(uri, id);
+        var chunk = ByteBuffer.allocate(length);
+        var fd = context.getContentResolver().openFileDescriptor(document, "r");
+        if (fd == null) throw new IOException("Recording unavailable");
+        try (var input = new ParcelFileDescriptor.AutoCloseInputStream(fd)) {
+            var channel = input.getChannel().position(offset);
+            while (chunk.hasRemaining() && channel.read(chunk) > 0) { /* Read to EOF or chunk boundary. */ }
+        }
+        authorizedUri(context, owner, epoch);
+        return new JSObject().put("data", Base64.encodeToString(chunk.array(), 0, chunk.position(), Base64.NO_WRAP));
     }
 }

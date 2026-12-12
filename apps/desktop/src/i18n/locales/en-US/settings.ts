@@ -394,17 +394,19 @@ export default {
     "phoneActions": {
       "recordingSync": {
         "title": "Send recordings to a computer",
-        "description": "Send new MP3 data in the selected folder to your computer as it is written. Gugu does not record or turn on speakerphone.",
+        "description": "Send new recordings from the Android folder you choose to your computer as they grow. Gugu does not record or turn on speakerphone.",
         "chooseDesktop": "Choose a receiving computer",
         "folder": "Recording folder",
-        "permission": "Allow all files access",
+        "permission": "Choose recording folder",
         "needNotifications": "Enable the phone host notification to see when recording sync is active.",
         "needHost": "Enable the phone host first.",
         "start": "Start syncing",
         "stop": "Stop syncing",
         "on": "Recording sync is on",
-        "paused": "Recording sync is paused because a permission is missing",
-        "failed": "Could not update recording sync settings"
+        "paused": "Recording sync is paused",
+        "failed": "Could not update recording sync settings",
+        "directoryUnavailable": "The recording folder is unavailable. Progress is saved.",
+        "transferFailed": "A recording could not be sent or saved. Other recordings can still sync."
       },
       "setupLater": "Use Gugu first",
       "setupUnavailable": "Could not open phone settings",

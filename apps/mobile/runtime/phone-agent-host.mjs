@@ -27,6 +27,8 @@ import { phoneChatReadTools } from './phone-agent-chat.mjs'
 import { phoneFileTools } from './phone-agent-files.mjs'
 import { phoneWebTool } from './phone-agent-web.mjs'
 import { startRecordingStream } from './recording-stream.mjs'
+import { recordingCheckpoints } from './recording-checkpoints.mjs'
+import { recordingDirectorySource } from './recording-directory-source.mjs'
 import { cleanupStaleRemoteFileDirectories } from '../../../packages/core/src/local/files/remoteFileOpen.ts'
 import { phoneMemoryTools } from './phone-agent-memory.mjs'
 import { createPhoneSessionTools } from './phone-agent-sessions.mjs'
@@ -297,17 +299,32 @@ function setRecordingStream(host, enabled) {
   if (!enabled) { host.recordingStream?.stop(); host.recordingStream = null; return }
   if (host.recordingStream) return
   const { ownerId, deviceId, nativeCall, emit } = host
+  const scope = { ownerId, sessionId: stableId('recording-stream', deviceId) }
+  const request = async (method, args, signal) => {
+    const result = await nativeCall(`recording_sync.${method}`, args, signal, scope)
+    if (!result.ok) throw Object.assign(new Error('Recording directory is unavailable'), { code: result.code === 'os_permission' ? 'recording_permission' : 'recording_directory_unavailable' })
+    return result.data
+  }
+  const checkpointDirectory = join(host.store.directory, 'recording-checkpoints')
   host.recordingStream = startRecordingStream({
+    ownerId,
     signal: host.abort.signal,
     config: async () => {
       if (host.signingOut) return null
-      const reply = await nativeCall('recording_sync.configuration', {}, host.abort.signal, { ownerId, sessionId: stableId('recording-stream', deviceId) })
-      return reply.ok && reply.data?.enabled ? reply.data : null
+      const state = await request('configuration', {}, host.abort.signal)
+      return state?.enabled ? state : null
     },
-    send: async (target, part, signal) => {
-      const reply = await host.rpcHost.requester.call(target, 'recording-stream.chunk', part, { timeoutMs: 6_000, signal })
+    recordings: recordingDirectorySource({
+      checkpoint: recordingCheckpoints(join(checkpointDirectory, 'observations')),
+      list: async (proof, signal) => (await request('files', { epoch: proof.epoch }, signal)).files,
+      read: async (proof, id, offset, length, signal) => Buffer.from(
+        (await request('read', { epoch: proof.epoch, id, offset, length }, signal)).data, 'base64'),
+    }),
+    checkpoint: recordingCheckpoints(join(checkpointDirectory, 'transfers')),
+    remote: async (target, method, part, signal, beforeSend) => {
+      const reply = await host.rpcHost.requester.call(target, `recording-stream.${method}`, part, { timeoutMs: 6_000, signal, beforeSend })
       if (reply.error) throw Object.assign(new Error('Desktop refused recording chunk'), { code: reply.error.code })
-      return reply.result?.offset
+      return reply.result
     },
     report: event => emit({ type: 'recording_sync_log', ownerId, ...event }),
   })
@@ -1153,7 +1170,10 @@ async function handlePhoneHostCommand(host, command) {
   }
   if (command.type === 'configure' || command.type === 'host_start') {
     const next = command.config ?? command
-    if (next.deviceId !== deviceId || next.ownerId !== ownerId) throw new Error('不能在当前手机宿主上切换账号或设备')
+    if (next.deviceId !== deviceId || next.ownerId !== ownerId) {
+      setRecordingStream(host, false)
+      throw new Error('不能在当前手机宿主上切换账号或设备')
+    }
     await host.cloud.configure(next); host.config = { ...next }; await host.heartbeat(); host.publish(); return
   }
   if (command.type === 'recording_sync_enabled') {
@@ -1179,6 +1199,7 @@ async function completePhoneAuthRequest(host, command) {
   try {
     if (command.action === 'sign_out') {
       host.signingOut = true
+      setRecordingStream(host, false)
       host.updateReadiness()
       const session = await host.cloud.signOut()
       emit({ type: 'auth_result', ownerId, id: command.id, session, signedOut: true })

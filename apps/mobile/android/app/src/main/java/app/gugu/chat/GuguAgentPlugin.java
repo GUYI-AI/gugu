@@ -1,11 +1,14 @@
 package app.gugu.chat;
 
+import android.app.Activity;
 import android.content.Intent;
+import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.lang.ref.WeakReference;
 import java.util.UUID;
@@ -73,22 +76,35 @@ public class GuguAgentPlugin extends Plugin {
             String action = call.getString("action", "status");
             if (!"status".equals(action)) {
                 var activity = foregroundActivity();
-                if (activity == null || !activity.hasWindowFocus()) throw new SecurityException("请在前台操作录音同步");
-                if ("permission".equals(action)) GuguRecordingSync.requestPermission(activity);
-                else if ("start".equals(action) || "stop".equals(action)) {
-                    boolean start = "start".equals(action);
-                    if (start && !GuguAgentHostService.readState(getContext(), owner).optBoolean("ready"))
-                        throw new IllegalStateException("请先启动本机的手机宿主");
-                    GuguRecordingSync.set(getContext(), owner, start ? call.getString("target", "") : null, call.getString("folder", ""));
-                    GuguAgentHostService.refreshRecordingSync(owner);
-                } else throw new IllegalArgumentException("不支持的录音同步操作");
+                if (activity == null || !activity.hasWindowFocus()) throw new SecurityException("Recording settings need a foreground window");
+                switch (action) {
+                    case "permission":
+                        if (android.os.Build.VERSION.SDK_INT < 30) throw new SecurityException("Recording sync requires Android 11");
+                        startActivityForResult(call, GuguRecordingSync.picker(call.getString("folder", "Recordings")), "recordingDirectoryPicked");
+                        return;
+                    case "start":
+                        if (!GuguAgentHostService.readState(getContext(), owner).optBoolean("ready"))
+                            throw new IllegalStateException("Enable the phone host first");
+                        GuguRecordingSync.begin(getContext(), owner, call.getString("target", ""));
+                        break;
+                    case "stop": GuguRecordingSync.revoke(getContext(), owner); break;
+                    default: throw new IllegalArgumentException("Unsupported recording settings action");
+                }
+                GuguAgentHostService.refreshRecordingSync(owner);
             }
-            var status = GuguRecordingSync.configuration(getContext(), owner);
-            status.remove("directory");
-            status.remove("enabledAt");
-            call.resolve(status);
+            call.resolve(GuguRecordingSync.status(getContext(), owner));
         } catch (Exception error) { call.reject(error.getMessage(), "recording_sync_failed"); }
     }
+    @ActivityCallback private void recordingDirectoryPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        try {
+            String owner = owner(call);
+            if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null)
+                GuguRecordingSync.grant(getContext(), owner, result.getData().getData(), call.getString("folder", "Recordings"));
+            call.resolve(GuguRecordingSync.status(getContext(), owner));
+        } catch (Exception error) { call.reject(error.getMessage(), "recording_sync_failed"); }
+    }
+
     @PluginMethod public void hostState(PluginCall call) {
         try { call.resolve(GuguAgentHostService.readState(getContext(), owner(call))); }
         catch (Exception error) { call.reject(error.getMessage(), "failed"); }

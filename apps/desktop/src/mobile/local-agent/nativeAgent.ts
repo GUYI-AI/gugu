@@ -71,6 +71,7 @@ export interface RecordingSyncStatus {
   configured: boolean
   folder: RecordingFolder
   target?: string
+  failure?: string
 }
 
 export interface PhoneAgentWebAction {
