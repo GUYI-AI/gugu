@@ -22,6 +22,8 @@ import { aliasKey, readMyList, readPeople } from './listAnswers'
 import { doubtOf, readHeadEvent, readUserEvent, type ListEvent } from './listEvents'
 
 const WHOLE = 'list'
+/** What the table owes, read on the list's own account: one key on the reads' clock. */
+const OWED = 'list:owed'
 /** chat.my_list answers at most this many conversations by id. */
 const BATCH = 200
 const log = rendererLogger('sync/list')
@@ -136,8 +138,14 @@ export function createListRead(at: ListReadPorts) {
     setTimeout(() => { soon = false; pay() }, 0)
   }
 
-  /** Reads what the table owes, except what is being read or waits for its turn. */
+  /** Reads what the table owes, except what is being read or waits for its turn. What the list reads on its own goes when
+   * its clock may run (the link up, what was written gone first); held till then, and worked out again when it goes. */
   function pay(): void {
+    if (stopped) return
+    keys.add(OWED)
+    clock.when(OWED, payNow)
+  }
+  function payNow(): void {
     if (stopped) return
     const owed = table.owed()
     if (owed === 'all') {

@@ -479,3 +479,32 @@ describe('one I just opened, then read by id (冷审 12-12)', () => {
     expect(at.listeners.has(HEAD('g3'))).toBe(false)
   })
 })
+
+describe('what the list reads on its own waits for the link (冷审 12-12)', () => {
+  it('a row a push left in doubt, the OS offline before its read goes: nothing is sent; back, it is read once', async () => {
+    await standing()
+    at.push(at.server.message('g1', 'bo', false)); await at.wait()
+    at.push(at.server.remove('g1', 0))
+    at.link.os(false)
+    await at.wait(1_000)
+    expect(at.asked).toEqual([])
+    at.link.os(true)
+    await at.wait(1_000)
+    expect(at.asked.filter(ids => ids?.includes('g1'))).toHaveLength(1)
+  })
+
+  it('one to be read by id while the link is down: not sent until it is back', async () => {
+    await standing()
+    at.link.os(false)
+    at.table.write([{ kind: 'sought', ids: ['g1'] }]); at.list.pay()
+    await at.wait(1_000)
+    expect(at.asked).toEqual([])
+  })
+
+  it('what the person asks for goes while the link is down, once', async () => {
+    await standing()
+    at.link.os(false)
+    await at.list.readNow(['g1']).catch(() => undefined)
+    expect(at.asked).toEqual([['g1']])
+  })
+})
