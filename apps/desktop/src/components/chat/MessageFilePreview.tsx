@@ -7,7 +7,8 @@ import { readOnce, refreshFailure, useReplica, useReplicaFetching, valueOf } fro
 import { chatFileMetadata } from '../../lib/fileMetadataReplica'
 import { bindFileViewerMenu } from '../preview/file-viewer-menu'
 import { quoteChatFile, selectedTextQuote } from '../preview/quote-preview-file'
-import { isMpegTsVideo, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
+import { isTransientNetworkError } from '@gugu/core/shared/networkError'
+import { formatAttachmentSize, isMpegTsVideo, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { downloadBlob } from '../../lib/download'
@@ -34,7 +35,7 @@ import { serverNow } from '@gugu/core/shared/serverClock'
 
 const fileOpenLog = rendererLogger('chat/file-open')
 /**
- * "Reading file…" is said once a read has taken this long, or as soon as its bytes are coming over the network (progress):
+ * Show progress once a read has taken this long, or as soon as its bytes are coming over the network (progress):
  * bytes already on this machine (@@@local-first) are shown without it.
  */
 const READING_SAID_AFTER_MS = 500
@@ -50,7 +51,7 @@ export interface HostedPreviewSource {
   kind: 'hosted'
   /** The bytes' identity: changing it reads them again. */
   key: string
-  read: () => Promise<Blob>
+  read: (progress?: FileProgress) => Promise<Blob>
   registerHtml?: (documentHtml: string) => Promise<HtmlPreviewRegistration>
   quote?: (selection: FileViewerSelection | null) => Promise<void>
   /** Its text's selection menu (FileSelectionMenu). */
@@ -76,7 +77,7 @@ export type HostedPreviewFile = Omit<PreviewFile, 'source' | 'document'> & { sou
  * shown:先显示、后核验,`acknowledged` 失败时由显示它的预览撤下;下载不走这条。progress:读到哪了(预览的进度条)。
  */
 async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { shown?: true; progress?: FileProgress } = {}): Promise<{ blob: Blob; acknowledged?: Promise<void>; updatedAt?: string }> {
-  if (file.source.kind === 'hosted') return { blob: await file.source.read() }
+  if (file.source.kind === 'hosted') return { blob: await file.source.read(options.progress) }
   // A file this device sent this run is read from here: while it uploads, and after, without downloading it back.
   const sent = file.document ? null : sentFileCopy(file.source, revisionSha(file.fileMetadata))
   if (sent) return { blob: sent }
@@ -100,6 +101,35 @@ type PreviewRead = { content: string | ArrayBuffer | null; file?: PreviewFile | 
 class OfflinePreviewRead extends Error {
   constructor(readonly holder: NonNullable<Awaited<ReturnType<typeof unreadableHolder>>>, cause: unknown) { super(holderText(holder), { cause }) }
 }
+type ReadProgress = { done: number; total: number; stalled?: true } | 'retrying'
+
+/** Only the provider knows the bytes received. A signed video address, for instance, is not a whole-file download. */
+function progressOf(read: ReadProgress | undefined, size: number, t: TFunction<'messaging'>) {
+  if (read === 'retrying') return { loadingLabel: t('chatArea.filePreview.retrying') }
+  if (!read) {
+    const label = t('chatArea.filePreview.preparing')
+    return { loadingLabel: size > 0 ? label + ' ' + formatAttachmentSize(size) : label }
+  }
+  const { done, total, stalled } = read
+  // The line carrying them is stuck: said in place of "reading" until bytes flow again.
+  const label = t(stalled ? 'chatArea.filePreview.stalled' : 'chatArea.filePreview.loading')
+  const bytes = formatAttachmentSize(done)
+  return total > 0
+    ? { loadingLabel: label + ' ' + bytes + ' / ' + formatAttachmentSize(total), loadingFraction: done / total }
+    : { loadingLabel: label + ' ' + bytes }
+}
+
+const previewErrorKey = {
+  gone: 'attachmentView.fileGone', expired: 'attachmentView.fileExpired',
+  missing: 'attachmentView.fileMissing', failed: 'attachmentView.fileUnavailable',
+} as const
+
+function unavailableReason(error: unknown, status: number | undefined, t: TFunction<'messaging'>) {
+  if (status !== undefined && status >= 500 && status < 600) return t('chatArea.filePreview.serviceUnavailable')
+  if (status === 408 || isTransientNetworkError(error) || error instanceof Error && error.name === 'TimeoutError') return t('chatArea.filePreview.interrupted')
+  return t(previewErrorKey.failed)
+}
+
 function previewFailure(error: unknown, t: TFunction<'messaging'>): PreviewRead {
   if (error instanceof FileReadRevokedError && (error.reason === 'access' || error.reason === 'revision')) return { content: null, errorStatus: 'failed', error: t(error.reason === 'access' ? 'attachmentView.fileNoAccess' : 'attachmentView.fileUpdated') }
   // The same bytes come again on a retry: not retryable.
@@ -109,7 +139,8 @@ function previewFailure(error: unknown, t: TFunction<'messaging'>): PreviewRead 
   const errorStatus = error instanceof Error && (error.message === 'gone' || error.message === 'expired' || error.message === 'missing') ? error.message : 'failed'
   const status = (error as { status?: number } | null)?.status
   const retryable = errorStatus === 'failed' && !(status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429)
-  return { content: null, errorStatus, retryable, error: t(errorStatus === 'gone' ? 'attachmentView.fileGone' : errorStatus === 'expired' ? 'attachmentView.fileExpired' : errorStatus === 'missing' ? 'attachmentView.fileMissing' : 'attachmentView.fileUnavailable') }
+  const reason = retryable ? unavailableReason(error, status, t) : t(previewErrorKey[errorStatus])
+  return { content: null, errorStatus, retryable, error: reason }
 }
 /** Only a server refusal takes already shown bytes down; a network/5xx failure says nothing about them. */
 function previewRefusal(error: unknown): Error | null {
@@ -153,12 +184,14 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const currentId = openedFile.source.kind === 'item' ? openedFile.source.itemId : null
   const resource = openedFile.source.kind === 'hosted' ? openedFile.source.key : sourceKeyOf(openedFile.source)
   const shownResource = useRef(resource)
-  const [read, setRead] = useState<PreviewRead | null>(null)
+  // A retry has no result to show, but unlike the first read it must keep following the current revision.
+  const [result, setRead] = useState<PreviewRead | 'rereading' | null>(null)
+  const read = result === 'rereading' ? null : result
   const latest = useReplica(chatFileMetadata, currentId ? [currentId] : null)
   const fetchingMetadata = useReplicaFetching(chatFileMetadata, currentId ? [currentId] : null)
   const metadata = valueOf(latest)
   // Always start with the opener's bytes (local-first), even if a newer metadata read is already available.
-  const revision = read !== null && shownResource.current === resource && metadata?.status === 'ready' ? metadata.revision : null
+  const revision = result !== null && shownResource.current === resource && metadata?.status === 'ready' ? metadata.revision : null
   const latestFailure = refreshFailure(latest)
   const refusal = useMemo(() => metadataRefusal(metadata, latestFailure), [latestFailure, metadata])
   const readingFile = currentId && revision ? { ...openedFile, fileName: revision.file_name, mimeType: revision.content_type, sizeBytes: revision.size_bytes, fileMetadata: metadata,
@@ -212,10 +245,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     }), (error) => toast(messageForUser(error, { fallback: t('linkPill.fileUnavailable'), scope: 'file-preview/menu' }), 'error'))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- source identity retains the menu snapshot across unrelated renders
   }, [key, file.fileName, message?.id, kind, mobile, toast, canQuote, attempt])
-  /** How far the bytes being read have come (0–1); unknown until the provider carrying them says. */
-  const [fraction, setFraction] = useState<number | undefined>(undefined)
-  /** The line carrying them is stuck: said in place of "reading" until bytes flow again. */
-  const [stalled, setStalled] = useState(false)
+  const [progress, setProgress] = useState<ReadProgress>()
   /** The read has taken long enough to say so (READING_SAID_AFTER_MS); bytes already on this machine come before it. */
   const [slow, setSlow] = useState(false)
   // A chat folder's HTML document is given its folder: the files its page names beside it are shown (preview-protocol).
@@ -248,24 +278,32 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     if (!currentId || shownResource.current !== resource) {
       setRead(null)
       void shownRelease.current?.(); shownRelease.current = undefined
-    }
+    } else if (read?.error) setRead('rereading')
     shownResource.current = resource
-    setFraction(undefined)
-    setStalled(false)
+    setProgress(undefined)
     setSlow(false)
     const saying = setTimeout(() => { if (live) setSlow(true) }, READING_SAID_AFTER_MS)
     const source = readingFile.source
     // A read that lands after the preview closed is released below; a failure then is not read again.
     if (refusal) { void shownRelease.current?.(); shownRelease.current = undefined; setRead(previewFailure(refusal, t)) }
     else if (readingKind !== 'unsupported' || readsUnknown) void readOnce(async () => {
-      try { return await readPreview(readingFile, readingKind, (done, total, stuck) => { if (!live) return; setStalled(stuck === true); if (total > 0) setFraction(done / total) }) }
-      catch (error) {
+      // Sibling chunks can finish after a failed attempt, even while its replacement is reading.
+      let reading = true
+      try {
+        return await readPreview(readingFile, readingKind, (done, total, stalled) => {
+          if (live && reading) setProgress({ done, total, stalled })
+        }).finally(() => { reading = false })
+      } catch (error) {
         if (!live) throw error
         const holder = source.kind === 'item' ? await unreadableHolder(source.itemId) : null
         if (holder) throw new OfflinePreviewRead(holder, error)
         throw error
       }
-    }, { retry: (failures, error) => live && failures < 3 && !(error instanceof OfflinePreviewRead) && previewFailure(error, t).retryable === true }).then(
+    }, { retry: (failures, error) => {
+      if (!live || failures >= 3 || error instanceof OfflinePreviewRead || !previewFailure(error, t).retryable) return false
+      setProgress('retrying')
+      return true
+    } }).then(
       (done) => {
         // Shown before the server acknowledged the read: a refusal takes it down and says why. Offline or a timeout says
         // nothing about the bytes: they stay.
@@ -363,5 +401,5 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       sends: true,
     }
   }, [readOnly, hostedSelectable, itemId, conversationChat, file.fileName])
-  return <MessageFilePreviewPanel selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && fraction === undefined && !stalled} {...(fraction === undefined ? {} : { loadingFraction: fraction })} {...(stalled ? { loadingLabel: t('chatArea.filePreview.stalled') } : {})} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported' || !platform.capabilities.externalFileOpen) ? undefined : openExternal} />
+  return <MessageFilePreviewPanel selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && !progress} {...progressOf(progress, file.sizeBytes, t)} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported' || !platform.capabilities.externalFileOpen) ? undefined : openExternal} />
 }
