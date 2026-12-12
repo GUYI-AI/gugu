@@ -180,7 +180,7 @@ const browserSettingsSchema = z
     defaultProfileId: z.union([browserProfileIdSchema, z.literal(BROWSER_ISOLATED_PROFILE_ID)]),
     relaxCorsForLocalhost: z.boolean(),
     /** The engine new browser tabs use; a tab keeps the one it opened with. */
-    kernel: z.enum(['builtin', 'standalone']).optional(),
+    kernel: z.enum(['builtin', 'standalone']),
     profiles: z
       .array(
         z.object({

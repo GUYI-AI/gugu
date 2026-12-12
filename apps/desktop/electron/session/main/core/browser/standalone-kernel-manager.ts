@@ -1,4 +1,4 @@
-import type { BrowserKernelKind, BrowserKernelProvider, BrowserKernelStatus } from '@shared/browser-kernel';
+import type { BrowserKernelError, BrowserKernelKind, BrowserKernelProvider, BrowserKernelStatus } from '@shared/browser-kernel';
 import type { StandaloneKernelAsset, StandaloneKernelInstallation, StandaloneKernelProgress } from './standalone-kernel-installer';
 
 type Dependencies = {
@@ -9,7 +9,8 @@ type Dependencies = {
   installation(): Promise<StandaloneKernelInstallation | null>;
   install(input: { asset: StandaloneKernelAsset; signal: AbortSignal; progress(value: StandaloneKernelProgress): void }): Promise<StandaloneKernelInstallation>;
   remove(): Promise<void>;
-  inUse(): boolean;
+  /** Which failure the person is told about; the full error is the caller's to log. */
+  failure(error: unknown): BrowserKernelError;
 };
 type Operation = { cancellation: AbortController; previous: BrowserKernelKind; progress: StandaloneKernelProgress; done: Promise<void> };
 
@@ -17,7 +18,7 @@ type Operation = { cancellation: AbortController; previous: BrowserKernelKind; p
 export class StandaloneKernelManager {
   private active: Operation | null = null;
   private writes: Promise<unknown> = Promise.resolve();
-  private error: string | null = null;
+  private error: BrowserKernelError | null = null;
 
   constructor(private readonly dependencies: Dependencies) {}
 
@@ -71,7 +72,7 @@ export class StandaloneKernelManager {
           if (this.active === operation && !operation.cancellation.signal.aborted) await this.dependencies.select('standalone');
         });
       }).catch(error => {
-        if (!operation.cancellation.signal.aborted) this.error = error instanceof Error ? error.message : String(error);
+        if (!operation.cancellation.signal.aborted) this.error = this.dependencies.failure(error);
       }).finally(() => { if (this.active === operation) this.active = null; });
     });
   }
@@ -85,7 +86,7 @@ export class StandaloneKernelManager {
 
   async remove(): Promise<void> {
     await this.write(async () => {
-      if (this.active || this.dependencies.inUse()) throw new Error('The standalone browser is still in use');
+      if (this.active) throw new Error('The standalone browser is still being installed');
       // Preferences change before removal; profiles and existing built-in tabs are never removed here.
       await this.dependencies.select('builtin');
       await this.dependencies.remove();

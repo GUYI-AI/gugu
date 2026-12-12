@@ -72,6 +72,13 @@ describe('standalone browser consent', () => {
     }
   });
 
+  it('tells the person which failure happened, in their language, never the installer\'s own sentence', async () => {
+    for (const [error, key] of [['download', 'kernelDownloadFailed'], ['verify', 'kernelVerifyFailed'], ['failed', 'kernelInstallFailed']] as const) {
+      await harness.render(<BrowserKernelSettings key={error} status={{ ...initial, error }} action={vi.fn()} openBrowserUse={vi.fn()} onError={vi.fn()} />);
+      expect(text()).toContain(`browserSettings.${key}`);
+    }
+  });
+
   it('draws nothing on a computer Chrome for Testing has no build for', async () => {
     await harness.render(<BrowserKernelSettings status={{ ...initial, supported: false, asset: null }} action={vi.fn()} openBrowserUse={vi.fn()} onError={vi.fn()} />);
     expect(container.textContent).toBe('');

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { messageForUser } from '@/lib/userFacingError';
 import { SettingsRow, SettingsNote } from '@/components/settings/SettingsPrimitives';
 import { Button } from '@renderer/lib/ui/button';
 import { Popover as PopoverParts } from '@/components/ui/Popover';
@@ -9,6 +8,12 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import type { BrowserKernelAction, BrowserKernelStatus } from '@shared/browser-kernel';
 
 type Props = { status: BrowserKernelStatus; action(value: BrowserKernelAction): Promise<void>; openBrowserUse(): void; onError(error: unknown): void };
+
+const KERNEL_ERRORS = {
+  download: 'browserSettings.kernelDownloadFailed',
+  verify: 'browserSettings.kernelVerifyFailed',
+  failed: 'browserSettings.kernelInstallFailed',
+} as const;
 
 export function browserKernelSize(bytes: number): string {
   return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(bytes / 1_000_000)} MB`;
@@ -40,7 +45,7 @@ export function BrowserKernelSettings({ status, action, openBrowserUse, onError 
     : status.phase === 'cancelling' ? translate('browserSettings.kernelCancelling')
     : status.installation ? translate('browserSettings.kernelInstalled', {
       version: status.installation.version, size: browserKernelSize(status.installation.installedBytes),
-    }) : messageForUser(status.error);
+    }) : status.error ? translate(KERNEL_ERRORS[status.error]) : null;
 
   return <>
     <SettingsRow title={translate('browserSettings.kernel')} control={
@@ -94,6 +99,6 @@ export function BrowserKernelSettings({ status, action, openBrowserUse, onError 
           <Button variant="outline" size="sm" disabled={saving} onClick={() => perform('remove')}>{translate('browserSettings.delete')}</Button>
         </> : null}
       </div>} />}
-    {status.error && status.installation && <SettingsNote tone="danger">{messageForUser(status.error)}</SettingsNote>}
+    {status.error && status.installation && <SettingsNote tone="danger">{translate(KERNEL_ERRORS[status.error])}</SettingsNote>}
   </>;
 }

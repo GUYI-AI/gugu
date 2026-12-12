@@ -7,6 +7,8 @@ export type BrowserKernelAction = 'builtin' | 'download-and-switch' | 'cancel' |
  */
 export type BrowserKernelProvider = 'ready' | 'missing' | 'disabled' | 'outdated';
 
+export type BrowserKernelError = 'download' | 'verify' | 'failed';
+
 /** Download state describes real bytes; an installed browser is reported only after archive verification. */
 export type BrowserKernelStatus = {
   provider: BrowserKernelProvider;
@@ -18,5 +20,6 @@ export type BrowserKernelStatus = {
   installation: { version: string; installedBytes: number } | null;
   receivedBytes: number;
   totalBytes: number;
-  error: string | null;
+  /** Why the last install failed: the installer's archive check (`verify`), its download, or anything else. */
+  error: BrowserKernelError | null;
 };

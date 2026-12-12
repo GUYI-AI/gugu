@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline';
 import { execFile, spawn, windowsSystemProgram } from '@gugu/core/local/childProcess';
 import type { BrowserKernelProvider } from '@shared/browser-kernel';
 import { installerEnvironment } from '../../../../foundation/egress/installer';
+import { log } from '@main/lib/logger';
 import { appsService } from '../apps/apps-root';
 
 /**
@@ -48,7 +49,11 @@ export function browserUseInstaller(): { provider: BrowserKernelProvider; progra
 /** Windows: the installer forks a download child, so its whole tree ends; elsewhere it stops the child itself. */
 function stopInstaller(pid: number | undefined): void {
   if (pid === undefined) return;
-  if (process.platform === 'win32') execFile(windowsSystemProgram('taskkill.exe'), ['/PID', String(pid), '/T', '/F'], () => {});
+  if (process.platform === 'win32') {
+    execFile(windowsSystemProgram('taskkill.exe'), ['/PID', String(pid), '/T', '/F'], (error) => {
+      if (error) log.warn('Could not stop the Browser Use installer', { pid, error: String(error) });
+    });
+  }
   else process.kill(pid, 'SIGTERM');
 }
 

@@ -22,13 +22,13 @@ function fixture(source: { provider: BrowserKernelProvider; asset: StandaloneKer
   });
   const select = vi.fn(async (value: BrowserKernelKind) => { selection = value; });
   const remove = vi.fn(async () => { installed = null; });
-  const inUse = vi.fn(() => false);
   const manager = new StandaloneKernelManager({
     source: async () => source,
     selection: async () => selection,
-    select, installation: async () => installed, install, remove, inUse,
+    select, installation: async () => installed, install, remove,
+    failure: (error: unknown) => (String(error).includes('checksum') ? 'verify' as const : 'failed' as const),
   });
-  return { manager, install, select, completion, remove, inUse, selected: () => selection };
+  return { manager, install, select, completion, remove, selected: () => selection };
 }
 
 describe('standalone kernel consent and cancellation', () => {
@@ -76,7 +76,7 @@ describe('standalone kernel consent and cancellation', () => {
     const f = fixture();
     await f.manager.downloadAndSwitch();
     f.completion.reject(new Error('checksum mismatch'));
-    await vi.waitFor(async () => expect((await f.manager.status()).error).toBe('checksum mismatch'));
+    await vi.waitFor(async () => expect((await f.manager.status()).error).toBe('verify'));
     expect(f.selected()).toBe('builtin');
     expect((await f.manager.status()).installation).toBeNull();
   });
@@ -96,15 +96,15 @@ describe('standalone kernel consent and cancellation', () => {
     expect(ready.install.mock.calls[0]![0].asset).toBe(asset);
   });
 
-  it('does not delete a browser while any tab or profile shutdown is still using it', async () => {
+  it('does not delete a browser while it is being installed', async () => {
     const f = fixture();
-    f.inUse.mockReturnValue(true);
-    await expect(f.manager.remove()).rejects.toThrow('still in use');
+    await f.manager.downloadAndSwitch();
+    await expect(f.manager.remove()).rejects.toThrow('still being installed');
     expect(f.remove).not.toHaveBeenCalled();
-    expect(f.select).not.toHaveBeenCalled();
-    f.inUse.mockReturnValue(false);
+    f.completion.resolve(installation);
+    await vi.waitFor(async () => expect((await f.manager.status()).phase).toBe('idle'));
     await f.manager.remove();
-    expect(f.select).toHaveBeenCalledWith('builtin');
+    expect(f.select).toHaveBeenLastCalledWith('builtin');
     expect(f.remove).toHaveBeenCalledOnce();
   });
 });
