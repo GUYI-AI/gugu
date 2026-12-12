@@ -326,7 +326,7 @@ export default {
     "deleteChatConfirm": "删除和「{{name}}」的这条聊天？聊天记录将一并删除。",
     "deleteTopic": "删除话题",
     "closeTopic": "关闭话题",
-    "deleteTopicConfirm": "删除话题「{{name}}」？它会从所有成员的列表里收起。",
+    "deleteTopicConfirm": "删除话题「{{name}}」？所有成员的列表中都将不再显示该话题。",
     "leaveGroup": "退出群聊",
     "markTopicsRead": "本群话题全部标为已读",
     "draft": "[草稿]",
