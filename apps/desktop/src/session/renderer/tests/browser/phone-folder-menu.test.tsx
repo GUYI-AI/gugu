@@ -17,7 +17,6 @@ import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
-import '@/mobile/chat/phone-new-session.css'
 
 // The real New agent page and folder tree at phone widths; only devices, mounts, the remembered folder and the host answer.
 type Last = { deviceId: string; path: string } | undefined

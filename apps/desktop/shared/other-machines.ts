@@ -1,3 +1,4 @@
+import type { AppScriptRun } from '@shared/extensions/bridge-protocol';
 import type { AppCallAction, AppMessageOptions, AppMessageReceipt, AppSpawnAction, SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
 
 /**
@@ -27,4 +28,6 @@ export type OtherMachines = {
   appMessage(app: { extensionId: string; extensionName: string }, deviceId: string, sessionId: string, text: string, how: AppMessageOptions): Promise<AppMessageReceipt>;
   /** 这台机器上一个 App 的页面让别的机器做它的一个跟着会话机器的动词(页面所在的会话在那台机器上)。 */
   appCall(app: { extensionId: string; extensionName: string }, deviceId: string, action: AppCallAction): Promise<unknown>;
+  /** API 82 One script the person approved, fed to `bash -s`: here (`null`), on a `device:<id>` reached over SSH, or on `ssh:<name>`. */
+  runScript(on: string | null, script: string): Promise<AppScriptRun>;
 };

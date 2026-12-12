@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import type { CSSProperties, ReactNode } from 'react'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import type { ChatItem, GroupCollabSnapshot, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { GroupChatFolderRow, GroupMembersRow } from './GroupInfoRows'
@@ -13,6 +12,7 @@ import { GroupTextSettings } from './GroupTextSettings'
 import { Button } from '../ui/Button'
 import { useUnifiedMembers } from './useUnifiedMembers'
 import { chatService } from '../../lib/chat'
+import { messageForUser } from '@/lib/userFacingError'
 import { ChatManagementActions } from './ChatManagementActions'
 import { GroupManagePages } from './GroupManagePages'
 import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
@@ -119,7 +119,7 @@ export function GroupMembersSection({
       }
       setConfirmExit(false)
     } catch (err) {
-      setActionError(String((err as Error)?.message ?? err))
+      setActionError(messageForUser(err))
     } finally {
       setBusy(false)
     }

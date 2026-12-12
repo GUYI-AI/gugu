@@ -88,3 +88,16 @@ it('rolls back an optimistic pause that the service refused', async () => {
   expect(harness.container.textContent).not.toContain('Could not save task')
   expect(warnings).toHaveBeenCalledWith('[agents/tasks-operationFailed] operation failed', { name: 'Error', code: 'EIO' })
 })
+
+it('keeps task controls from submitting an enclosing form and removes only the selected row', async () => {
+  const id = 'remove-test-agent'
+  service.list.mockResolvedValue([session(id), { ...session(id), id: 'other', prompt: 'Keep this one' }])
+  service.remove.mockResolvedValue(undefined)
+  await renderWithAppProviders(harness, <AgentTasksPane agent={agent(id)} />, { auth: { id: owner } })
+  await settled(() => expect(element('row')).not.toBeNull())
+  await clickElement(element('add')!)
+  expect(['add', 'save', 'toggle', 'delete'].map(name => element<HTMLButtonElement>(name)?.type)).toEqual(Array(4).fill('button'))
+  await clickElement(element('delete')!)
+  expect(service.remove).toHaveBeenCalledExactlyOnceWith('scheduled-task')
+  await settled(() => expect(element('row')?.textContent).toContain('Keep this one'))
+})

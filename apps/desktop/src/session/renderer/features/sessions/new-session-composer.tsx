@@ -1,3 +1,5 @@
+import { deepActiveElement } from '@renderer/features/sidebar/session-navigation-focus';
+import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
 import { getRegisteredSessionData } from './stores/session-selectors';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { readProductTourTask, setProductTourCreation, type ProductTourTask } from '@/lib/productTourTask';
@@ -163,6 +165,13 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   );
   const { autoApproveByDefault, includeIssueContextByDefault } = sessionSettings;
   const draft = useMemo(() => draftKey ? composerDrafts.forKey(draftKey) : undefined, [draftKey]);
+  // Only the group whose create button still has focus should receive the first composition.
+  useLayoutEffect(() => {
+    if (!agentCardChatId || !composerRef?.current || readProductTourTask(agentCardChatId)) return;
+    if (deepActiveElement()?.matches(`[data-inner-head="${CSS.escape(agentCardChatId)}"] [data-inner-head-create]`)) {
+      focusSessionComposer(composerRef.current);
+    }
+  }, [agentCardChatId, composerRef]);
   const seededTourTask = useRef<ProductTourTask | undefined>(undefined);
   // Seed before paint; repeated renders, edits, and an intentionally cleared field never refill it.
   useLayoutEffect(() => {

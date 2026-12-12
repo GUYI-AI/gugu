@@ -3,7 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { SessionpageSessionCreateModels, SessionpageSessionCreateOptions } from '@gugu/session-core/session-record/contract'
-import { CreateSessionPage, CreateSessionSheet } from '../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage'
+import { CreateSessionPage } from '../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage'
 import { composerDrafts } from '../../../apps/desktop/src/session/renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '../../../apps/desktop/src/mobile/agent-watch/create-session-draft'
 import { clickElement, createNode, createReactHarness, deferred } from '../../support/testHarness'
@@ -111,7 +111,7 @@ afterEach(() => {
 function folderFile(file: File) {
   return { itemId: file.name, name: file.name }
 }
-const form = () => document.querySelector('[data-testid="phone-group-agent-sheet"]') ?? harness.container
+const form = () => harness.container
 const input = () => form().querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
 const send = () => form().querySelector<HTMLButtonElement>(`button[aria-label="${translateSessionMessage('composer.sendMessage')}"]`)!
 async function write(text: string) {
@@ -235,7 +235,7 @@ describe('phone first-send host readiness', () => {
   it('sends the first message to the selected group without a destination hint', async () => {
     prepareCodex()
     store.devices = [remote]
-    await harness.render(createNode(CreateSessionSheet, { group: { chatId: 'group-1', name: 'Group' }, onClose: vi.fn(), onCreated: vi.fn() }))
+    await harness.render(createNode(CreateSessionPage, { agentCardGroup: { chatId: 'group-1', name: 'Group' }, onBack: vi.fn(), onCreated: vi.fn() }))
     await pickCodex()
     await write('Look at the build')
     expect(form().textContent).not.toContain('它会加入这个群')
@@ -250,13 +250,13 @@ describe('phone first-send host readiness', () => {
     const second = new File(['second bytes'], 'second.txt', { type: 'text/plain' })
     const keyOf = (chatId: string) => mobileCreationDraftKey('create-gate-owner', chatId)
     const chips = () => form().querySelectorAll('[data-slot="composer-attachment"]')
-    /** Opens the group's New task sheet with both files already in its draft, and the words written. */
+    /** Opens the group's New task page with both files already in its draft, and the words written. */
     async function openWithFiles(chatId: string) {
       composerDrafts.forKey(keyOf(chatId)).setPending([
         { chip: { id: 'first-chip', name: first.name, kind: 'file' }, file: first },
         { chip: { id: 'second-chip', name: second.name, kind: 'file' }, file: second },
       ])
-      await harness.render(createNode(CreateSessionSheet, { group: { chatId, name: chatId }, onClose: vi.fn(), onCreated: vi.fn() }))
+      await harness.render(createNode(CreateSessionPage, { agentCardGroup: { chatId, name: chatId }, onBack: vi.fn(), onCreated: vi.fn() }))
       await pickCodex()
       await write('Look at these files')
       await until('both files are in the composer', () => chips().length === 2)

@@ -491,7 +491,7 @@ const failures = [
   ['certificate', 'Cannot verify this address’s certificate.', '无法验证这个地址的证书。'],
   ['connection-refused', 'The connection was refused.', '连接被拒绝。'],
   ['redirect', 'This address redirects; enter the final one.', '这个地址会跳转，请填最终地址。'],
-  ['proxy', 'The proxy cannot be used.', '代理用不了。'],
+  ['proxy', 'The proxy cannot be used.', '无法通过代理连接。'],
 ] as const;
 for (const locale of ['en-US', 'zh-CN'] as const) {
   it.each(failures)(`${locale} shows the specific %s diagnosis without collapsing it into unreachable`, async (reason, en, zh) => {
@@ -517,7 +517,7 @@ it.each(failures)('the saved connection’s Test connection action preserves %s'
 });
 const found = (): CustomModelConnection => ({ ...record(), id: 'found', name: 'OpenAI', preset: 'openai', keySaved: true, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1' }], discovered: { source: 'shell-env', keyLast4: 'abcd' } });
 // A platform preset has no address field: 「check this address」 sends the person to a field that is not there (B7-F03).
-for (const [locale, text] of [['en-US', 'Could not read the model list.'], ['zh-CN', '读不到模型列表。']] as const) {
+for (const [locale, text] of [['en-US', 'Could not read the model list.'], ['zh-CN', '无法读取模型列表。']] as const) {
   it(`${locale} says a preset's unread model list as what is known, not as an address to check`, async () => {
     setLocalePreference(locale);
     state.testResult = { kind: 'unlisted', reason: 'unreachable' };
@@ -533,6 +533,12 @@ it('the saved preset connection’s Test connection action says the unread list 
   await userEvent.click(page.getByRole('button', { name: 'More', exact: true }));
   await userEvent.click(page.getByRole('menuitem', { name: 'Test connection', exact: true }));
   await expect.element(page.getByRole('status')).toHaveTextContent('Could not read the model list.');
+});
+it('identifies the address that refused the saved key in Chinese', async () => {
+  setLocalePreference('zh-CN');
+  state.testResult = { kind: 'unlisted', reason: 'unauthorized' };
+  render(<CustomModelDialog machine={null} group="api" connection={found()} onClose={() => {}} />);
+  await expect.element(page.getByTestId('custom-model-key-problem')).toHaveTextContent('该地址拒绝了此 Key，请输入新的 Key。');
 });
 const keyField = () => document.querySelector<HTMLInputElement>('[data-testid=custom-model-key]')!;
 it('shows the key this computer holds when the eye is pressed, and reads with it until a new one is typed', async () => {

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { readChromeStorageKeys, STORAGE_LAYOUT_CHECKED_FOR, type OpenSqlite } from './standalone-chrome-storage';
@@ -21,6 +21,7 @@ const open: OpenSqlite = file => {
   const db = new DatabaseSync(file);
   return { prepare: sql => ({ all: () => db.prepare(sql).all() }), close: () => db.close() };
 };
+const checked = { open, version: STORAGE_LAYOUT_CHECKED_FOR };
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
 async function chromeProfile(options: { local?: string[] | null; quota?: string[] | null } = {}) {
@@ -48,8 +49,22 @@ async function chromeProfile(options: { local?: string[] | null; quota?: string[
 const digest = async (file: string) => createHash('sha256').update(await readFile(file)).digest('hex');
 
 describe('storage keys Chrome keeps for sites', () => {
-  it('is pinned to the Chrome the layout was checked against', () => {
-    expect(STORAGE_LAYOUT_CHECKED_FOR).toBe('158.0.8127.36');
+  it('rejects the installed Chrome 155 LevelDB profile without omitting local-only sites', async () => {
+    const f = await chromeProfile({ local: null, quota: ['https://quota-only.test/'] });
+    const leveldb = path.join(f.profile, 'Default', 'Local Storage', 'leveldb');
+    try {
+      // CfT 155.0.8059.12 writes this LevelDB directory, not Default/LocalStorage.
+      await mkdir(leveldb, { recursive: true });
+      await writeFile(path.join(leveldb, 'CURRENT'), 'MANIFEST-000001\n');
+      expect(() => readChromeStorageKeys(f.profile, { ...checked, version: '155.0.8059.12', scratch: f.root })).toThrow(/Local Storage.*LevelDB/);
+    } finally { f.close(); }
+  });
+
+  it('refuses an unverified installed version even when a profile looks like SQLite', async () => {
+    const f = await chromeProfile({ quota: ['https://quota.test/'] });
+    try {
+      expect(() => readChromeStorageKeys(f.profile, { ...checked, version: '155.0.8059.12', scratch: f.root })).toThrow(/layout is not verified/);
+    } finally { f.close(); }
   });
 
   it('lists local storage and quota-managed sites, web only, without duplicates', async () => {
@@ -58,7 +73,7 @@ describe('storage keys Chrome keeps for sites', () => {
       quota: ['https://sw-only.test/', 'https://both.test/', 'http://127.0.0.1:8080/', 'https://a.test/^0https://top.test', 'chrome://x/', 'file:///tmp/'],
     });
     try {
-      expect(readChromeStorageKeys(f.profile, { open, scratch: f.root }).sort()).toEqual([
+      expect(readChromeStorageKeys(f.profile, { ...checked, scratch: f.root }).sort()).toEqual([
         'http://127.0.0.1:8080/', 'https://a.test/^0https://top.test', 'https://both.test/', 'https://only-local.test/', 'https://sw-only.test/',
       ]);
     } finally { f.close(); }
@@ -70,7 +85,7 @@ describe('storage keys Chrome keeps for sites', () => {
       // The live file cannot be opened by anyone else; only a copy can.
       expect(() => open(path.join(f.profile, 'Default', 'LocalStorage')).prepare('SELECT * FROM maps').all()).toThrow(/locked/);
       const before = await Promise.all(['LocalStorage', 'WebStorage/QuotaManager'].map(name => digest(path.join(f.profile, 'Default', name))));
-      expect(readChromeStorageKeys(f.profile, { open, scratch: f.root })).toEqual(expect.arrayContaining(['https://pending.test/', 'https://x.test/']));
+      expect(readChromeStorageKeys(f.profile, { ...checked, scratch: f.root })).toEqual(expect.arrayContaining(['https://pending.test/', 'https://x.test/']));
       const after = await Promise.all(['LocalStorage', 'WebStorage/QuotaManager'].map(name => digest(path.join(f.profile, 'Default', name))));
       expect(after).toEqual(before);
       expect(await readdir(f.root)).toEqual(['profile']);
@@ -79,9 +94,9 @@ describe('storage keys Chrome keeps for sites', () => {
 
   it('treats a profile with no local storage yet as having none, but needs the quota database', async () => {
     const noLocal = await chromeProfile({ local: null, quota: ['https://x.test/'] });
-    try { expect(readChromeStorageKeys(noLocal.profile, { open, scratch: noLocal.root })).toEqual(['https://x.test/']); } finally { noLocal.close(); }
+    try { expect(readChromeStorageKeys(noLocal.profile, { ...checked, scratch: noLocal.root })).toEqual(['https://x.test/']); } finally { noLocal.close(); }
     const noQuota = await chromeProfile({ local: ['https://x.test/'], quota: null });
-    try { expect(() => readChromeStorageKeys(noQuota.profile, { open, scratch: noQuota.root })).toThrow(/QuotaManager/); } finally { noQuota.close(); }
+    try { expect(() => readChromeStorageKeys(noQuota.profile, { ...checked, scratch: noQuota.root })).toThrow(/QuotaManager/); } finally { noQuota.close(); }
   });
 
   it('refuses a layout it does not know instead of listing fewer sites', async () => {
@@ -90,11 +105,11 @@ describe('storage keys Chrome keeps for sites', () => {
       const database = new DatabaseSync(path.join(f.profile, 'Default', 'WebStorage', 'QuotaManager'));
       database.exec('DROP TABLE buckets; CREATE TABLE buckets(id INTEGER PRIMARY KEY, origin TEXT)');
       database.close();
-      expect(() => readChromeStorageKeys(f.profile, { open, scratch: f.root })).toThrow(/buckets.*storage_key/);
+      expect(() => readChromeStorageKeys(f.profile, { ...checked, scratch: f.root })).toThrow(/buckets.*storage_key/);
       const other = new DatabaseSync(path.join(f.profile, 'Default', 'WebStorage', 'QuotaManager'));
       other.exec('DROP TABLE buckets');
       other.close();
-      expect(() => readChromeStorageKeys(f.profile, { open, scratch: f.root })).toThrow(/buckets.*storage_key/);
+      expect(() => readChromeStorageKeys(f.profile, { ...checked, scratch: f.root })).toThrow(/buckets.*storage_key/);
     } finally { f.close(); }
   });
 
@@ -102,7 +117,7 @@ describe('storage keys Chrome keeps for sites', () => {
     const f = await chromeProfile({ local: [], quota: [] });
     try {
       const busy: OpenSqlite = file => { throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY', file }); };
-      expect(() => readChromeStorageKeys(f.profile, { open: busy, scratch: f.root })).toThrow(/LocalStorage.*database is locked/);
+      expect(() => readChromeStorageKeys(f.profile, { ...checked, open: busy, scratch: f.root })).toThrow(/LocalStorage.*database is locked/);
       expect(await readdir(f.root)).toEqual(['profile']);
     } finally { f.close(); }
   });

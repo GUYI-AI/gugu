@@ -74,11 +74,12 @@ const rowOf = (timeZone) => async (entry) => ({
   metadata: entry.metadata ?? {},
 })
 
-/** `rows`, as every listing tool takes it: "20" is the first 20, "21-40" rows 21 to 40; default the first 20. */
+const SAVE_ALL = 'For all matches, set save: true and omit rows.'
+/** `rows`: "20" is the first 20, "21-40" rows 21 to 40; default the first 20. */
 function windowOf(rows) {
   const spec = String(rows ?? '20').trim()
   const range = /^(\d+)(?:-(\d+))?$/.exec(spec)
-  if (!range) throw new Error(`rows takes "20" or "21-40", not ${JSON.stringify(spec)}`)
+  if (!range) throw new Error(`rows takes "20" or "21-40", not ${JSON.stringify(spec)}. ${SAVE_ALL}`)
   const from = range[2] === undefined ? 1 : Number(range[1])
   const to = range[2] === undefined ? Number(range[1]) : Number(range[2])
   if (from < 1 || to < from) throw new Error(`rows ${spec} is no window: count from 1, the end not before the start`)
@@ -117,7 +118,7 @@ export const list = {
         enum: ['document', 'file', 'folder'],
         description: 'document = a text or JSON file; file = stored bytes (an image, a PDF, a .pptx…); folder = a subfolder.',
       },
-      rows: { type: 'string', description: 'Which rows: "20" the first 20 (default), "21-40" the next.' },
+      rows: { type: 'string', description: `"20" for the first 20 (default), "21-40" for the next. ${SAVE_ALL}` },
       save: { type: 'boolean', description: 'Save every row that matches (no rows window) as JSON on this computer and answer with its path and count: pick files there (by, updated_at, path) for files.' },
     },
   },

@@ -1,3 +1,5 @@
+import { HomeColumnBody } from '@renderer/features/sidebar/inner-sidebar';
+import { FoldThisColumn } from '@renderer/features/sidebar/inner-sidebar-fold';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, type ReactNode } from 'react';
@@ -14,7 +16,7 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@/i18n/registerMessagingCatalog';
 import { setComposerVerb, takeComposerCarry } from '@/lib/composerVerbBridge';
 import { TOUR_STEPS } from '@/lib/productTour';
-import { readProductTourTask, setProductTourCreation } from '@/lib/productTourTask';
+import { prepareProductTourTask, readProductTourTask, setProductTourCreation } from '@/lib/productTourTask';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { GROUP_BUILD_STEPS, GROUP_INSIDE_STEPS } from '@/lib/groupTour';
 import { followRendererSession, queryClient } from '@/lib/replica';
@@ -350,4 +352,35 @@ describe('step 5 keeps only user-owned drafts', () => {
     expect(sidebarText()).toContain('[草稿] my ordinary chat draft');
     expect(onSend).not.toHaveBeenCalled();
   });
+});
+async function openFromDesktopGroupHead() {
+  followRendererSession('SIGNED_IN', user.id);
+  agentInstallationStatus.set([null], []);
+  harness.container.className = 'gugu-skin';
+  harness.container.style.cssText = 'display:flex;width:1000px;height:760px;';
+  await renderWithAppProviders(harness, <SessionLocalizationProvider><QueryClientProvider client={queryClient}>
+    <div style={{ width: 220 }}><FoldThisColumn.Provider value={vi.fn()}>
+      <HomeColumnBody home={{ kind: 'group', chatId: TOUR_GROUP }} active place="group" />
+    </FoldThisColumn.Provider></div>
+    <GroupAgentChatBody chatId={TOUR_GROUP}><div>Tour group</div></GroupAgentChatBody>
+  </QueryClientProvider></SessionLocalizationProvider>, { auth: user, contacts: {} });
+  await userEvent.click(page.getByRole('button', { name: translateSessionMessage('sidebar.createAgent') }));
+  const editor = page.getByTestId('group-agent-creation-composer').getByTestId('prompt-editor');
+  await expect.element(editor).toBeVisible();
+  return editor.element();
+}
+
+it.each(['', 'ab'])('focuses a new group agent before composition (prefix "%s")', async prefix => {
+  const editor = await openFromDesktopGroupHead();
+  expect.soft(editor).toHaveFocus();
+  // Send to the current focus, never click or type into the editor by locator.
+  if (prefix) await userEvent.keyboard(prefix);
+  await cdp().send('Input.imeSetComposition', { text: '夜测', selectionStart: 2, selectionEnd: 2 });
+  await cdp().send('Input.insertText', { text: '夜测' });
+  expect(editor).toHaveTextContent(prefix + '夜测');
+});
+
+it('leaves the group tour in charge of focus', async () => {
+  onTestFinished(prepareProductTourTask({ chatId: TOUR_GROUP, prompt: 'tour' }));
+  expect(await openFromDesktopGroupHead()).not.toHaveFocus();
 });
