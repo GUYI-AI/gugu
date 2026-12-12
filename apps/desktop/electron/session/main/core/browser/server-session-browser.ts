@@ -16,6 +16,9 @@ import { SessionAppPageViewport } from './session-page-viewport';
 import { CHROME_ERROR_PAGE_URL, READ_CHROME_ERROR_SCRIPT, sessionAppPageLoadFailure } from './session-page-load-error';
 import { READ_FAVICONS_SCRIPT } from './session-page-favicons';
 import { standaloneBrowserLaunchFlags, type StandaloneBrowserLaunchPolicy } from './standalone-browser-launch-policy';
+import { PageWindows } from './standalone-browser-window-targets';
+import { windowPauser } from './session-window-pause';
+import type { MenuFrame } from './standalone-context-menu-hit';
 
 /**
  * #1607 node 4b — a Gugu server's task pages (owner decision 11-08): one headless Chromium ("new" headless) per
@@ -38,6 +41,7 @@ export type SessionAppPageScreenFrame = { data: string; width: number; height: n
 export interface SessionAppPageContents {
   /** Host-owned connection, independent of the restricted Agent debugger lease. Never exposed as an RPC. */
   hostCommand?(method: string, params: Record<string, unknown>): Promise<unknown>;
+  hostFrame?(frameId: string): Promise<MenuFrame | null>;
   /** Host layout zoom, never part of the restricted page protocol. */
   setZoomFactor?(factor: number): Promise<void>;
   sized?(): Promise<void>;
@@ -54,7 +58,8 @@ export interface SessionAppPageContents {
    * Windows this page opens (window.open, target=_blank) are reported as 'window-open' ({ url }, plus `popup` when Chrome created a page
    * for it). The tab opened for it names the target by that id (`pageFor`), or is closed.
    */
-  reportNewWindows?(): void;
+  reportNewWindows?(): Promise<void>;
+  keepWindow?(popup: string, login: boolean): Promise<void>;
   /** Close an announced target the host did not adopt. */
   closeWindow?(popup: string): Promise<void>;
   /** This page is a window another page opened, shown in a tab: it was adopted, not loaded by Gugu. */
@@ -284,6 +289,18 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
     if (method === 'Page.reload') this.reloadAsked = true;
     return this.connection.send(method, params, this.watchSession);
   }
+  async hostFrame(frameId: string): Promise<MenuFrame | null> {
+    if (!this.standalone || this.destroyed) return null;
+    const { targetInfos } = await this.connection.send('Target.getTargets') as {
+      targetInfos: { targetId: string; type: string }[];
+    };
+    if (!targetInfos.some(info => info.targetId === frameId && info.type === 'iframe')) return null;
+    const { sessionId } = await this.connection.send('Target.attachToTarget', { targetId: frameId, flatten: true }) as { sessionId: string };
+    return {
+      send: (method, params) => this.connection.send(method, params, sessionId),
+      close: async () => { await this.connection.send('Target.detachFromTarget', { sessionId }).catch(() => {}); },
+    };
+  }
   private readonly viewport = new SessionAppPageViewport((method, params) => {
     if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
     return this.connection.send(method, params, this.watchSession);
@@ -323,7 +340,7 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
   private agentPage = false;
   /** The agent's session took the file chooser over, so the person is not asked as well. */
   private agentIntercept = false;
-  private windowsReported = false;
+  private readonly windows: PageWindows;
   /** Set when a tab adopted this page as the window another page opened for it. */
   adoptedWindow = false;
   /** Gugu is closing this page itself, so Chrome closing it is not the page's doing. */
@@ -352,6 +369,7 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
 
   constructor(private readonly connection: PipeConnection, readonly targetId: string, private readonly standalone = false) {
     super();
+    this.windows = new PageWindows(connection, targetId, event => this.emit('window-open', event), error => this.emit('screen-error', error));
     connection.on('event', this.onEvent);
   }
 
@@ -369,10 +387,6 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
 
   private onTarget(message: CdpMessage): boolean {
     switch (message.method) {
-      case 'Target.targetCreated':
-        if (!this.standalone) return false;
-        this.announceWindow(message.params?.targetInfo);
-        return true;
       case 'Target.targetDestroyed':
         if (message.params?.targetId !== this.targetId) return false;
         if (!this.closing && this.standalone) this.emit('closed-by-page');
@@ -392,12 +406,6 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
         return true;
       default: return false;
     }
-  }
-
-  private announceWindow(targetInfo: unknown): void {
-    const info = targetInfo as { targetId?: string; type?: string; openerId?: string; url?: string; canAccessOpener?: boolean } | undefined;
-    if (!this.windowsReported || info?.type !== 'page' || info.openerId !== this.targetId || !info.targetId) return;
-    this.emit('window-open', { url: info.url || 'about:blank', popup: info.targetId, opener: info.canAccessOpener !== false });
   }
 
   readonly debugger = {
@@ -503,7 +511,10 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
 
   private forwardPageEvent(method: string | undefined, params: Record<string, unknown>): void {
     switch (method) {
-      case 'Page.windowOpen': this.emit('window-requested', params); break;
+      case 'Page.windowOpen':
+        this.windows.request({ url: String(params.url || 'about:blank'),
+          features: Array.isArray(params.windowFeatures) ? params.windowFeatures.map(String) : undefined });
+        break;
       case 'Page.fileChooserOpened':
         if (!this.agentIntercept) this.emit('file-chooser', { multiple: params.mode === 'selectMultiple', backendNodeId: Number(params.backendNodeId) });
         break;
@@ -531,11 +542,13 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
     this.emit('did-fail-load', { ...sessionAppPageLoadFailure(line), validatedURL });
   }
 
-  reportNewWindows(): void { this.windowsReported = true; }
-
-  async closeWindow(popup: string): Promise<void> {
-    await this.connection.send('Target.closeTarget', { targetId: popup });
+  async reportNewWindows(): Promise<void> {
+    if (this.standalone) await this.windows.enable();
   }
+
+  keepWindow(popup: string, login: boolean): Promise<void> { return this.windows.keep(popup, login); }
+
+  closeWindow(popup: string): Promise<void> { return this.windows.close(popup); }
 
   /** Gugu is about to close this page: Chrome reporting it closed is no news. */
   expectClose(): void { this.closing = true; }
@@ -724,6 +737,7 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
     if (this.destroyed) return;
     this.destroyed = true;
     this.capture.stop();
+    this.windows.dispose();
     this.screening = false;
     this.captureDocument.controller.abort(new Error('The page closed'));
     this.connection.off('event', this.onEvent);
@@ -946,7 +960,10 @@ export function createServerSessionBrowser(options: {
     target.on('capture-timeout', details => options.log.warn('Task browser frame capture timed out', details));
     try {
       await target.watch();
-      if (popup) { await target.adopted(); target.adoptedWindow = true; }
+      if (popup) {
+        target.adoptedWindow = windowPauser(connection, options.log).takeLoginPopup(popup);
+        await target.adopted();
+      }
     } catch (error) {
       target.destroy();
       if (!popup && standalone) void connection.send('Target.closeTarget', { targetId }).catch(() => {});

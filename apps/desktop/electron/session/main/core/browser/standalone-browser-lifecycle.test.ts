@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
 import { createServerSessionBrowser, PageTarget, PipeConnection } from './server-session-browser';
 import { connectSessionAppPageScreen } from './session-app-page-screen';
+import { wireStandalonePageDialogs } from './standalone-page-dialogs';
+import { wireStandalonePageFeatures, type FeatureHost } from './standalone-page-features';
 
 vi.mock('@gugu/core/local/state/agentFileBoundary', () => ({ requireAgentFileTreeAccess: async () => {} }));
 
@@ -22,13 +24,18 @@ function fakeChrome(hold: (command: Command) => boolean, respond?: (command: Com
     pid: 42, exitCode: null as number | null, signalCode: null, kill: vi.fn(() => true),
   });
   let nextTarget = 0;
+  const watched = new Set<unknown>();
   write.on('data', (data: Buffer) => {
     const command = JSON.parse(data.toString().slice(0, -1)) as Command;
     commands.push(command);
     if (hold(command)) return;
     let result: object = {};
     if (command.method === 'Target.createTarget') result = { targetId: `T${++nextTarget}` };
-    if (command.method === 'Target.attachToTarget') result = { sessionId: `watch-${command.params.targetId}` };
+    if (command.method === 'Target.attachToTarget') {
+      const target = command.params.targetId;
+      result = { sessionId: `${watched.has(target) ? 'agent' : 'watch'}-${target}` };
+      watched.add(target);
+    }
     if (command.method === 'Page.getFrameTree') result = { frameTree: { frame: { id: 'main', url: 'about:blank' } } };
     if (command.method === 'Page.getNavigationHistory') result = { currentIndex: 0, entries: [{ id: 1, url: 'about:blank' }] };
     queueMicrotask(() => reply(command, respond?.(command) ?? result));
@@ -253,5 +260,105 @@ describe('Standalone Chrome lifecycle over the real pipe adapter', () => {
     await primary.done;
     expect(primary.value()).toEqual({ alive: true });
     chrome.exit();
+  });
+});
+
+
+const TAB = ['menubar', 'toolbar', 'status', 'scrollbars'];
+const POPUP = ['width=480', 'height=640'];
+
+function windowRequest(targetId: string, url: string, windowFeatures: string[]) {
+  return { method: 'Page.windowOpen', sessionId: `watch-${targetId}`, params: { url, windowFeatures } };
+}
+
+function pausedWindow(openerId: string, popup: string, url: string, canAccessOpener = true) {
+  return { method: 'Target.attachedToTarget', params: {
+    waitingForDebugger: true, sessionId: `held-${popup}`,
+    targetInfo: { targetId: popup, type: 'page', openerId, canAccessOpener, url },
+  } };
+}
+
+function pageFeatureHost() {
+  return {
+    openInNewTab: vi.fn(), closeTab: vi.fn(), report: vi.fn(), loadFailed: vi.fn(),
+    faviconsUpdated: vi.fn(), chooseFiles: vi.fn(async () => null),
+  } satisfies FeatureHost;
+}
+
+describe('standalone Chrome pipe joined to the desktop policy', () => {
+  it('resumes the original GitHub sign-in target with its opener and receives its simulated OAuth return', async () => {
+    const f = fixture(() => false);
+    const opener = await f.open('opener') as PageTarget;
+    const chrome = f.chromes[0]!;
+    const host = pageFeatureHost();
+    await wireStandalonePageFeatures(opener, host);
+    const oauth = 'https://github.com/login/oauth/authorize';
+    chrome.deliver(windowRequest(opener.targetId, oauth, POPUP), pausedWindow(opener.targetId, 'login', 'about:blank'));
+    await vi.waitFor(() => expect(host.openInNewTab).toHaveBeenCalledExactlyOnceWith(oauth, 'login'));
+    const page = await f.browser.pageFor('claimed', oauth, AbortSignal.timeout(1_000), 'login') as PageTarget;
+    expect(page.targetId).toBe('login');
+    expect(page.adoptedWindow).toBe(true);
+    const onMessage = vi.fn();
+    opener.debugger.attach();
+    await opener.debugger.sendCommand('Runtime.enable');
+    opener.debugger.on('message', onMessage);
+    chrome.deliver({ method: 'Runtime.bindingCalled', sessionId: `agent-${opener.targetId}`, params: { name: 'oauthReturn', payload: 'accepted' } });
+    expect(onMessage).toHaveBeenCalledWith({}, 'Runtime.bindingCalled', { name: 'oauthReturn', payload: 'accepted' }, '');
+    expect(chrome.commands.filter(command => command.method === 'Runtime.runIfWaitingForDebugger').map(command => command.sessionId)).toEqual(['held-login']);
+    expect(chrome.commands.filter(command => command.method === 'Target.createTarget')).toHaveLength(1);
+    expect(chrome.commands.some(command => command.method === 'Page.navigate')).toBe(false);
+  });
+
+  it('claims an ordinary opener popup and three ordinary targets without a second navigation or login-only restrictions', async () => {
+    const f = fixture(() => false);
+    let page = await f.open('opener') as PageTarget;
+    const chrome = f.chromes[0]!;
+    for (const index of [0, 1, 2, 3]) {
+      const host = pageFeatureHost();
+      await wireStandalonePageFeatures(page, host);
+      const url = `https://fixture.test/path/${index}`;
+      const id = `child-${index}`;
+      chrome.deliver(pausedWindow(page.targetId, id, url, index === 0), windowRequest(page.targetId, url, index === 0 ? POPUP : TAB));
+      await vi.waitFor(() => expect(host.openInNewTab).toHaveBeenCalledExactlyOnceWith(url, id));
+      page = await f.browser.pageFor(id, url, AbortSignal.timeout(1_000), id) as PageTarget;
+      expect(page.adoptedWindow).toBe(false);
+    }
+    expect(chrome.commands.filter(command => command.method === 'Runtime.runIfWaitingForDebugger')).toHaveLength(4);
+    expect(chrome.commands.filter(command => command.method === 'Target.createTarget')).toHaveLength(1);
+    expect(chrome.commands.some(command => command.method === 'Page.navigate')).toBe(false);
+  });
+
+  it.each([false, true])('settles a self-closed popup quietly but reports another close failure (%s)', async failed => {
+    const f = fixture(command => command.method === 'Target.closeTarget');
+    const page = await f.open('opener') as PageTarget;
+    const chrome = f.chromes[0]!;
+    const host = pageFeatureHost();
+    await wireStandalonePageFeatures(page, host);
+    const url = 'about:blank';
+    chrome.deliver(windowRequest(page.targetId, url, TAB), pausedWindow(page.targetId, 'gone', url));
+    await vi.waitFor(() => expect(chrome.commands.some(command => command.method === 'Target.closeTarget')).toBe(true));
+    const close = chrome.commands.find(command => command.method === 'Target.closeTarget')!;
+    if (failed) chrome.deliver({ id: close.id, error: { message: 'Cannot close this target' } });
+    else chrome.deliver({ method: 'Target.targetDestroyed', params: { targetId: 'gone' } });
+    await turn();
+    expect(host.openInNewTab).not.toHaveBeenCalled();
+    expect(host.report).toHaveBeenCalledTimes(failed ? 1 : 0);
+  });
+
+  it('keeps a deferred alert after Chrome acknowledges the host answer and does not answer again when shown', async () => {
+    const f = fixture(() => false);
+    const page = await f.open('page') as PageTarget;
+    const chrome = f.chromes[0]!;
+    const ask = vi.fn(async () => true);
+    wireStandalonePageDialogs(page, ask);
+    const deliver = (method: string, params: object) => chrome.deliver({ method, params, sessionId: `watch-${page.targetId}` });
+    deliver('Page.javascriptDialogOpening', { type: 'alert', message: 'finished' });
+    await turn();
+    expect(ask).not.toHaveBeenCalled();
+    deliver('Page.javascriptDialogClosed', { result: true });
+    await page.startScreen(() => {});
+    page.stopScreen();
+    expect(ask).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'alert', message: 'finished' }));
+    expect(chrome.commands.filter(command => command.method === 'Page.handleJavaScriptDialog').map(command => command.params)).toEqual([{ accept: true }]);
   });
 });

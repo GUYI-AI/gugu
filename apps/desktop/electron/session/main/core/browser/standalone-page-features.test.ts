@@ -2,11 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { wireStandalonePageFeatures, type FeatureHost } from './standalone-page-features';
 
-function fixture(options: { chosen?: string[] | null; interceptFails?: boolean; adoptedWindow?: boolean; sharesBrowser?: boolean | Error } = {}) {
+function fixture(options: { chosen?: string[] | null; interceptFails?: boolean; adoptedWindow?: boolean } = {}) {
   const page = Object.assign(new EventEmitter(), {
-    reportNewWindows: vi.fn(),
-    keepWindow: vi.fn(),
-    closeWindow: vi.fn(),
+    reportNewWindows: vi.fn(async () => undefined),
+    keepWindow: vi.fn(async () => undefined),
+    closeWindow: vi.fn(async () => undefined),
     adoptedWindow: options.adoptedWindow ?? false,
     announceFavicons: vi.fn(async () => undefined),
     interceptFileChoosers: vi.fn(async () => { if (options.interceptFails) throw new Error('page closed'); }),
@@ -14,7 +14,6 @@ function fixture(options: { chosen?: string[] | null; interceptFails?: boolean; 
   });
   const host = {
     openInNewTab: vi.fn(),
-    newTabSharesBrowser: vi.fn(async () => { if (options.sharesBrowser instanceof Error) throw options.sharesBrowser; return options.sharesBrowser ?? true; }),
     chooseFiles: vi.fn(async (_options: { multiple: boolean }) => options.chosen === undefined ? ['/chosen/a.txt'] : options.chosen),
     closeTab: vi.fn(),
     faviconsUpdated: vi.fn(),
@@ -40,66 +39,20 @@ describe('a standalone page in the Gugu window', () => {
     expect(f.host.openInNewTab.mock.calls.map(call => call[0])).toEqual(['https://site.test/a', 'http://localhost:3000/b']);
   });
 
-  it('gives a sign-in address the window Chrome created for it, so the page keeps window.opener, when it asked for a popup window', async () => {
+  it('claims existing targets, marking just a sign-in popup as a login window', async () => {
     const f = fixture();
     await f.ready;
-    f.page.emit('window-open', { url: 'https://accounts.google.com/o/oauth2/v2/auth', popup: 'P1', features: asPopup, opener: true });
-    f.page.emit('window-open', { url: 'https://github.com/login/oauth/authorize', popup: 'P2', features: asPopup, opener: true });
-    expect(f.host.openInNewTab.mock.calls).toEqual([['https://accounts.google.com/o/oauth2/v2/auth', 'P1'], ['https://github.com/login/oauth/authorize', 'P2']]);
-    expect(f.page.keepWindow.mock.calls).toEqual([['P1'], ['P2']]); // Chrome may start loading them: the tab takes them over.
+    f.page.emit('window-open', { url: 'https://github.com/login/oauth/authorize', popup: 'P1', features: asPopup });
+    f.page.emit('window-open', { url: 'https://site.test/oauth/return', popup: 'P2', features: asPopup });
+    f.page.emit('window-open', { url: 'https://site.test/link', popup: 'P3', features: asTab });
+    await f.settle();
+    expect(f.host.openInNewTab.mock.calls).toEqual([
+      ['https://github.com/login/oauth/authorize', 'P1'],
+      ['https://site.test/oauth/return', 'P2'],
+      ['https://site.test/link', 'P3'],
+    ]);
+    expect(f.page.keepWindow.mock.calls).toEqual([['P1', true], ['P2', false], ['P3', false]]);
     expect(f.page.closeWindow).not.toHaveBeenCalled();
-  });
-
-  it('gives any other address a tab that loads it on its own, with no window.opener, and closes the window Chrome created', async () => {
-    const f = fixture();
-    await f.ready;
-    f.page.emit('window-open', { url: 'http://localhost:3000/p/auth', popup: 'P1', features: asPopup, opener: true }); // a popup, but not a sign-in address
-    f.page.emit('window-open', { url: 'https://accounts.google.com/o/oauth2/v2/auth', popup: 'P2', features: asTab, opener: true }); // a sign-in address, but not a popup
-    expect(f.host.openInNewTab.mock.calls).toEqual([['http://localhost:3000/p/auth'], ['https://accounts.google.com/o/oauth2/v2/auth']]); // No window named: the tab loads it itself.
-    expect(f.page.closeWindow.mock.calls).toEqual([['P1'], ['P2']]);
-    expect(f.page.keepWindow).not.toHaveBeenCalled();
-  });
-
-  it('lets a tab take the window of a link that has no window.opener anyway, when the tab is in this Chrome: the address loads once', async () => {
-    const f = fixture({ sharesBrowser: true });
-    await f.ready;
-    f.page.emit('window-open', { url: 'https://site.test/link', popup: 'P1', features: [...asTab, 'noopener'], opener: false });
-    await f.settle();
-    expect(f.host.openInNewTab.mock.calls).toEqual([['https://site.test/link', 'P1']]);
-    expect(f.page.keepWindow.mock.calls).toEqual([['P1']]);
-    expect(f.page.closeWindow).not.toHaveBeenCalled();
-  });
-
-  it('does not keep the window of a link when its tab opens in another Chrome (another profile, or another engine): the window goes unloaded, the tab loads the address', async () => {
-    const f = fixture({ sharesBrowser: false });
-    await f.ready;
-    f.page.emit('window-open', { url: 'https://site.test/link', popup: 'P1', features: asTab, opener: false });
-    f.page.emit('window-open', { url: 'https://site.test/quiet', popup: 'P2', features: [...asTab, 'noopener'], opener: false });
-    await f.settle();
-    expect(f.page.keepWindow).not.toHaveBeenCalled();
-    expect(f.page.closeWindow.mock.calls).toEqual([['P1'], ['P2']]);
-    expect(f.host.openInNewTab.mock.calls).toEqual([['https://site.test/link'], ['https://site.test/quiet']]); // No window named: the tab loads it itself.
-  });
-
-  it('treats a tab it cannot place like a tab in another Chrome, and says so', async () => {
-    const f = fixture({ sharesBrowser: new Error('settings unavailable') });
-    await f.ready;
-    f.page.emit('window-open', { url: 'https://site.test/link', popup: 'P1', features: asTab, opener: false });
-    await f.settle();
-    expect(f.page.keepWindow).not.toHaveBeenCalled();
-    expect(f.page.closeWindow.mock.calls).toEqual([['P1']]);
-    expect(f.host.openInNewTab.mock.calls).toEqual([['https://site.test/link']]);
-    expect(f.host.report).toHaveBeenCalledOnce();
-  });
-
-  it('asks nothing about where the tab opens for a sign-in window (its tab takes the page\'s own Chrome) or a window with an opener', async () => {
-    const f = fixture({ sharesBrowser: false });
-    await f.ready;
-    f.page.emit('window-open', { url: 'https://github.com/login', popup: 'P1', features: asPopup, opener: true });
-    f.page.emit('window-open', { url: 'https://site.test/x', popup: 'P2', features: asTab, opener: true });
-    expect(f.host.newTabSharesBrowser).not.toHaveBeenCalled();
-    expect(f.page.keepWindow.mock.calls).toEqual([['P1']]);
-    expect(f.page.closeWindow.mock.calls).toEqual([['P2']]);
   });
 
   it('opens nothing for an empty window or an address that is no web page, and closes the window Chrome created', async () => {
@@ -116,6 +69,7 @@ describe('a standalone page in the Gugu window', () => {
     await f.ready;
     f.page.emit('window-open', { url: 'https://site.test/', popup: 'P1', features: asTab, opener: true });
     f.page.emit('window-open', { url: 'https://github.com/login', popup: 'P2', features: asPopup, opener: true });
+    await f.settle();
     expect(f.host.openInNewTab.mock.calls).toEqual([['https://github.com/login', 'P2']]);
     expect(f.page.closeWindow.mock.calls).toEqual([['P1']]);
   });
@@ -125,7 +79,7 @@ describe('a standalone page in the Gugu window', () => {
     await f.ready;
     f.page.emit('window-open', { url: 'https://ads.test/' });
     f.page.emit('window-open', { url: 'https://github.com/login', features: asPopup });
-    expect(f.host.openInNewTab.mock.calls).toEqual([['https://ads.test/'], ['https://github.com/login', undefined]]);
+    expect(f.host.openInNewTab.mock.calls).toEqual([['https://ads.test/', undefined], ['https://github.com/login', undefined]]);
     expect(f.page.closeWindow).not.toHaveBeenCalled();
   });
 

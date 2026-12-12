@@ -1,4 +1,6 @@
-import { clipboard } from 'electron';
+import { clipboard, shell } from 'electron';
+import { sessionHostCopy } from '@main/core/host-copy';
+import { linkMenuEntries } from '@shared/link-menu';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import type { ContentMenuEntry } from '@shared/content-context-menu';
@@ -22,32 +24,33 @@ export function copyTextThenNotify(text: string, onCopied?: () => void): void {
 export function browserContextMenuItems(context: BrowserMenuContext, actions: {
   open(url: string): void | Promise<void>;
   openTab(url: string): void | Promise<void>;
+  openSystem(url: string): void | Promise<void>;
   reload(): void | Promise<void>;
 }): ContentMenuEntry[] {
   const selected = context.selectionText?.trim();
   const image = context.mediaType === 'image' && isExternalHttpUrl(context.srcURL);
   const target = image ? { kind: 'image' as const, url: context.srcURL }
     : isExternalHttpUrl(context.linkURL) ? { kind: 'link' as const, url: context.linkURL } : null;
+  const copyTarget = (value: NonNullable<typeof target>) => copyTextThenNotify(value.url,
+    () => events.emit(browserLinkCopiedChannel, value));
+  const targetItems: ContentMenuEntry[] = target?.kind === 'link'
+    ? linkMenuEntries(sessionHostCopy().linkMenu, action => {
+      if (action === 'copy-link') return copyTarget(target);
+      if (action === 'open-link-system') return actions.openSystem(target.url);
+      return actions.openTab(target.url);
+    })
+    : target ? [
+      { id: 'copy-link', label: 'Copy Image URL', click: () => copyTarget(target) },
+      { id: 'open-link', label: 'Open Image', click: () => actions.open(target.url) },
+      { id: 'open-tab', label: 'Open Image in New Tab', click: () => actions.openTab(target.url) },
+    ] : [];
   return [
-    ...(selected ? [
-      { id: 'copy', label: 'Copy', click: () => copyTextThenNotify(selected) },
-      { type: 'separator' as const },
-    ] : []),
-    {
-      id: 'copy-link', label: image ? 'Copy Image URL' : 'Copy Link', enabled: target !== null,
-      click: () => {
-        if (target) copyTextThenNotify(target.url, () => events.emit(browserLinkCopiedChannel, target));
-      },
-    },
-    {
-      id: 'open-link', label: image ? 'Open Image' : 'Open Link', enabled: target !== null,
-      click: () => { if (target) return actions.open(target.url); },
-    },
-    {
-      id: 'open-tab', label: image ? 'Open Image in New Tab' : 'Open Link in New Tab', enabled: target !== null,
-      click: () => { if (target) return actions.openTab(target.url); },
-    },
-    { type: 'separator' },
+    ...(selected ? [{ id: 'copy', label: 'Copy', click: () => copyTextThenNotify(selected) }] : []),
+    ...(selected && targetItems.length ? [{ type: 'separator' as const }] : []),
+    ...targetItems,
+    ...(selected || targetItems.length ? [{ type: 'separator' as const }] : []),
     { id: 'reload', label: 'Reload', click: actions.reload },
   ];
 }
+
+export function openBrowserLinkInSystem(url: string): Promise<void> { return shell.openExternal(url); }

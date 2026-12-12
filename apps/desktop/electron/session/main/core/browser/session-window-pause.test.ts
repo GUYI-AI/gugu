@@ -23,16 +23,47 @@ describe('window holds use the owner target identity', () => {
       filter: [{ type: 'page', exclude: false }, { exclude: true }],
     });
     f.attach('owner');
-    expect(f.paused).toHaveBeenCalledExactlyOnceWith('popup', 'held');
+    expect(f.paused).toHaveBeenCalledExactlyOnceWith('popup', 'held', { url: 'about:blank', opener: true });
   });
 
   it('resumes and detaches unrelated valid page targets', async () => {
     const f = fixture();
     f.attach('other');
-    await Promise.resolve();
-    expect(f.connection.send).toHaveBeenCalledWith('Runtime.runIfWaitingForDebugger', {}, 'held');
-    expect(f.connection.send).toHaveBeenCalledWith('Target.detachFromTarget', { sessionId: 'held' });
+    await vi.waitFor(() => expect(f.connection.send).toHaveBeenCalledWith(
+      'Target.detachFromTarget', { sessionId: 'held' }, undefined, expect.objectContaining({ timeoutMs: 2_000 }),
+    ));
+    expect(f.connection.send).toHaveBeenCalledWith('Runtime.runIfWaitingForDebugger', {}, 'held', expect.any(Object));
     expect(f.paused).not.toHaveBeenCalled();
+  });
+
+  it('settles a held session at its two-second deadline without a CDP reply', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture();
+      f.connection.send.mockImplementation(() => new Promise(() => {}));
+      f.attach('owner');
+      const keep = f.pauser.keep('popup', true).catch(error => error);
+      const duplicate = f.pauser.close('popup');
+      await vi.advanceTimersByTimeAsync(2_000);
+      await expect(keep).resolves.toMatchObject({ message: expect.stringContaining('two seconds') });
+      await duplicate;
+      await f.pauser.keep('popup', true);
+      const methods = f.connection.send.mock.calls.map(call => call[0]);
+      expect(methods.filter(method => method === 'Runtime.runIfWaitingForDebugger')).toHaveLength(1);
+      expect(methods).not.toContain('Target.closeTarget');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('discards a hold on target destruction without resuming its former session', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture();
+      f.attach('owner');
+      f.connection.emit('event', { method: 'Target.targetDestroyed', params: { targetId: 'popup' } });
+      await f.pauser.close('popup');
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(f.connection.send).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
   });
 
   it('does not command a malformed debugger session', () => {
