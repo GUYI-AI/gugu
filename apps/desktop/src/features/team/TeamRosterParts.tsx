@@ -92,7 +92,7 @@ export function AgentStatusBar({ counts, legend = false }: { counts: AgentCounts
       })}
     </svg>
     {legend && <div className="gg-team-agent-legend">{STATES.map((state, index) => legend === 'counts'
-      ? <span key={state} title={label(state)}>{index > 0 && '· '}{t(state)} {fmt.format(counts[state])}</span>
+      ? <span key={state} title={label(state)}>{index > 0 && ' · '}{t(state)} {fmt.format(counts[state])}</span>
       : <span key={state}><i data-state={state} />{label(state)}</span>)}</div>}
   </div>
 }

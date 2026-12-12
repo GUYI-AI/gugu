@@ -86,7 +86,7 @@ it('opens a person from the sky, and takes a searched department into view', asy
   // The cached group summary says two. The page currently reports one, including the status split.
   expect(group.getByText('全部 1 个', { exact: true }).elements()).toHaveLength(1)
   expect(group.element().querySelector('footer')?.textContent).toContain('共 1 个')
-  expect(group.element().querySelector('.gg-team-agent-legend')?.textContent).toBe('工作中 1· 等人 0· 空闲 0')
+  expect(group.element().querySelector('.gg-team-agent-legend')?.textContent).toBe('工作中 1 · 等人 0 · 空闲 0')
   expect(group.element().querySelector('.gg-team-agent-legend span')?.getAttribute('title')).toContain('100%')
   if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: '__screenshots__/5134-sky-group.png' })
   const path = page.getByRole('navigation', { name: '组织图' })

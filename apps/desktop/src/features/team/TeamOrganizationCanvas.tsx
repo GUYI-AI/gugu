@@ -27,10 +27,18 @@ function revealColumn(box: HTMLDivElement, width: number, placement: Placement, 
   const first = placement.get(column[0].key)!, last = placement.get(column[column.length - 1].key)!
   const more = column.find(card => card.kind === 'more')
   const w = more ? box.querySelector<HTMLElement>(`[data-card="${CSS.escape(more.key)}"]`)!.offsetWidth : CARD.width
-  const h = last.y + CARD.height - first.y
-  const z = Math.max(ZOOM.min, Math.min(old.z, (box.clientHeight - INSET.top - INSET.bottom) / h, (width - INSET.right * 2) / w))
-  const x = Math.max(INSET.right - first.x * z, Math.min(old.x, width - INSET.right - (first.x + w) * z))
-  const y = Math.max(INSET.top - first.y * z, Math.min(old.y, box.clientHeight - INSET.bottom - (last.y + CARD.height) * z))
+  const height = box.clientHeight, h = last.y + CARD.height - first.y
+  const whole = Math.max(...Array.from(placement.values(), p => p.y)) + CARD.height
+  const fitAll = (height - INSET.right * 2) / whole
+  const z = Math.max(ZOOM.min, Math.min(old.z, Math.max(ZOOM.readable, fitAll),
+    (height - INSET.top - INSET.bottom) / h, (width - INSET.right * 2) / w))
+  const full = z <= fitAll
+  const origin = first.x === CARD.column ? INSET.left : old.x
+  const search = box.querySelector<HTMLElement>('.gg-team-organization-search')!
+  const preferred = full && first.x > CARD.column && (height - whole * z) / 2 < INSET.top
+    ? Math.max(origin, search.offsetLeft + search.offsetWidth + 12 - CARD.column * z) : origin
+  const x = Math.max(INSET.right - first.x * z, Math.min(preferred, width - INSET.right - (first.x + w) * z))
+  const y = Math.max(INSET.top - first.y * z, Math.min(full ? (height - whole * z) / 2 : old.y, height - INSET.bottom - (last.y + CARD.height) * z))
   return { x, y, z }
 }
 
@@ -76,8 +84,8 @@ function CanvasStage({ placement, cards, drawerOpen, ref, overlay, children }: {
     expanding.current = null
     if (!column.length) return
     const box = stage.current!, width = box.clientWidth - (drawerOpen ? DRAWER : 0)
-    setView(old => revealColumn(box, width, placement, column, old))
-  }, [cards, placement, drawerOpen])
+    setView(revealColumn(box, width, placement, column, view))
+  }, [cards, placement, drawerOpen, view])
   useEffect(() => {
     const box = stage.current!
     const wheel = (event: WheelEvent) => {

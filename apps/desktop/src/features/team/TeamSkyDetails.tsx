@@ -64,7 +64,7 @@ function Pages({ page, size, total, more, estimate, change, unit, departments = 
 }) {
   const { t } = useTranslation('team')
   const summary = { people: 'pageTotal', groups: 'groupPageTotal', agents: 'agentPageTotal', hits: 'skyHits' } as const
-  return <footer>{!total ? t('noResults') : estimate ? t('skyPage', { page })
+  return <footer>{!total ? t('noResults') : estimate ? t('skyEstimatedHits', { page, count: total })
     : t(departments ? 'skyDirectory' : summary[unit], { start: (page - 1) * size + 1, end: Math.min(page * size, total), count: total, departments, people: total - departments })}
     <Button variant="ghost" size="sm" aria-label={t('pagePrevious')} disabled={page === 1} onClick={() => change(page - 1)}><ChevronLeft /></Button>
     {!estimate && <span>{page} / {Math.max(1, Math.ceil(total / size))}</span>}
