@@ -172,7 +172,7 @@ function GroupAgents({ context, seat, group }: MemberProps & Pick<GroupProps, 'g
 }
 
 export function SkyPerson({ context, seat, group, openGroup }: MemberProps & GroupProps) {
-  const { t } = useTranslation('team'), agents = usePersonAgents()
+  const agents = usePersonAgents()
   if (group && typeof seat.agents !== 'string') return <GroupAgents context={context} seat={seat} group={group} />
   return <DetailFrame name={seat.name} seat={seat} caption={<span>{agents(seat.agents)}</span>}>
     {typeof seat.agents === 'string' || !seat.agents.agent_count ? <strong>{agents(seat.agents)}</strong>

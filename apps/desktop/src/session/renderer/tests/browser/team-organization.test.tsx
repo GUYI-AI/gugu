@@ -83,6 +83,11 @@ it('opens a person from the sky, and takes a searched department into view', asy
   const group = page.getByRole('complementary', { name: '测试群' })
   await expect.element(group.getByPlaceholder('搜索智能体')).toBeVisible()
   await expect.element(group.getByText('测试智能体').first()).toBeVisible()
+  // The cached group summary says two. The page currently reports one, including the status split.
+  expect(group.getByText('全部 1 个', { exact: true }).elements()).toHaveLength(1)
+  expect(group.element().querySelector('footer')?.textContent).toContain('共 1 个')
+  expect(group.element().querySelector('.gg-team-agent-legend')?.textContent).toBe('工作中 1· 等人 0· 空闲 0')
+  expect(group.element().querySelector('.gg-team-agent-legend span')?.getAttribute('title')).toContain('100%')
   if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: '__screenshots__/5134-sky-group.png' })
   const path = page.getByRole('navigation', { name: '组织图' })
   const currentGroup = path.getByRole('button', { name: '测试群' })
@@ -94,6 +99,34 @@ it('opens a person from the sky, and takes a searched department into view', asy
   await userEvent.click(page.getByRole('navigation', { name: '组织图' }).getByRole('button', { name: '移动小队' }))
   await expect.element(person).not.toBeInTheDocument()
   await expect.element(word('林晓')).toBeVisible()
+})
+
+it('distinguishes a group total from search results across pages', async () => {
+  const base = spied()
+  const memberAgents = vi.fn<TeamApi['memberAgents']>(async (id, group, page, size, signal, query) => {
+    const data = await base.memberAgents(id, group, page, size, signal)
+    if (!group) return data
+    const total = query ? 1 : 9, start = (page - 1) * size
+    const counts = query ? undefined : { agent_count: total, working: 1, waiting: 3, idle: 5 }
+    const rows = Array.from({ length: Math.min(total - start, size) }, (_, index) => ({ ...data.rows[0], id: String(start + index),
+      name: query || 'Agent ' + (start + index) }))
+    return { ...data, rows, counts, total_count: total, has_next: start + size < total }
+  })
+  await mount({ ...base, memberAgents })
+  await userEvent.click(word('设计组')); await settled()
+  await userEvent.click(word('许澄'))
+  await userEvent.click(page.getByRole('button', { name: /测试群/ }))
+  const panel = page.getByRole('complementary', { name: '测试群' })
+  await expect.element(panel.getByText('全部 9 个')).toBeVisible()
+  await userEvent.click(panel.getByRole('button', { name: '下一页' }))
+  await expect.element(panel.getByText('Agent 8', { exact: true })).toBeVisible()
+  expect(panel.element().querySelector('footer')?.textContent).toContain('8–9，共 9 个')
+  await userEvent.fill(panel.getByPlaceholder('搜索智能体'), '唯一匹配')
+  await expect.element(panel.getByText('唯一匹配', { exact: true })).toBeVisible()
+  expect(panel.element().querySelector('footer')?.textContent).toContain('命中 1 个')
+  await expect.element(panel.getByText('全部 9 个')).toBeVisible()
+  await userEvent.clear(panel.getByPlaceholder('搜索智能体'))
+  await until('the unfiltered count returns', () => panel.element().querySelector('footer')?.textContent?.includes('共 9 个') === true)
 })
 
 it('keeps one person heading while loading and when agents have no group rows', async () => {
@@ -137,6 +170,7 @@ it('keeps the longer desktop department list on the map and pages and searches w
   await userEvent.click(page.getByRole('button', { name: /还有 8 人/ }))
   const list = page.getByRole('complementary', { name: '设计组' })
   await expect.element(list.getByText('设计师 9', { exact: true })).toBeVisible()
+  expect(list.element().querySelector('footer')?.textContent).toContain('共 14 人')
   if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: '__screenshots__/5134-sky-department.png' })
   await userEvent.click(list.getByRole('button', { name: '下一页' }))
   await expect.element(list.getByText('设计师 13')).toBeVisible()
@@ -161,6 +195,9 @@ it('shows the tree with sizes and leaders, and unfolds a department into its dep
   await mountTree(spied())
   expect(names()).toEqual(['明川研究院', '设计组', '研发部', '未分组'].sort((a, b) => names().indexOf(a) - names().indexOf(b)))
   await expect.element(card('设计组').getByText('没有负责人')).toBeVisible()
+  const canvas = document.querySelector('.gg-team-canvas')!.getBoundingClientRect()
+  const root = card('明川研究院').element().getBoundingClientRect()
+  expect(root.left - canvas.left).toBeLessThan(50)
   await expect.element(card('明川研究院').getByText('3 人，9 个智能体')).toBeVisible()
   await userEvent.click(card('研发部'))
   await expect.element(card('移动小队')).toBeVisible()
@@ -299,6 +336,18 @@ it('shows eight cards and opens the list of the rest in the roster, filtered to 
   await expect.element(page.getByText('1.2 万个智能体，点开看名单')).toBeVisible()
   expect(names().filter(name => name?.startsWith('设计师'))).toHaveLength(7)
   await settled()
+  const stage = document.querySelector('.gg-team-canvas')!.getBoundingClientRect()
+  const search = document.querySelector('.gg-team-organization-search')!.getBoundingClientRect()
+  const legend = document.querySelector('.gg-team-canvas-legend')!.getBoundingClientRect()
+  const column = [...document.querySelectorAll('[data-card^="unit-design/"]')]
+  expect(column).toHaveLength(8)
+  for (const card of column) {
+    const box = card.getBoundingClientRect()
+    expect(box.left).toBeGreaterThanOrEqual(stage.left)
+    expect(box.right).toBeLessThanOrEqual(stage.right)
+    expect(box.top).toBeGreaterThanOrEqual(search.bottom)
+    expect(box.bottom).toBeLessThanOrEqual(legend.top)
+  }
   await userEvent.click(page.getByText('还有 1,493 人'))
   await expect.element(page.getByRole('button', { name: '部门筛选' })).toHaveTextContent('设计组')
   await until('the roster asked for that department', () => roster.mock.calls.some(([input]) => !input.directOnly && input.filter.unit_ids?.[0] === 'unit-design' && input.pageSize === 10))

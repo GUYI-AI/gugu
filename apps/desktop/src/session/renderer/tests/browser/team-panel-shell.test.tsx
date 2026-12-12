@@ -228,6 +228,15 @@ it('sends the same department and role filters with the exact all-matching count
   await userEvent.click(page.getByRole('checkbox', { name: '选择成员 0', exact: true }))
   await click('选中筛出来的全部 22 人')
   await click('调部门')
+  const picker = document.querySelector('.gg-team-bulk-departments')!
+  const choices = () => [...picker.querySelectorAll('.gg-team-filter-choice')]
+  expect(choices()[0].textContent).toContain('未分组1 人')
+  const rowLeft = (row: Element) => row.querySelector('span')!.getBoundingClientRect().left
+  await Promise.all(document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => undefined)))
+  expect(new Set(choices().map(rowLeft)).size).toBe(1)
+  expect(choices().every(row => row.getBoundingClientRect().height >= 32)).toBe(true)
+  await userEvent.click(picker.querySelector('.gg-team-dept-toggle')!)
+  expect(rowLeft(choices()[2]) - rowLeft(choices()[1])).toBeCloseTo(16)
   await userEvent.click(page.getByRole('button', { name: /^设计组/ }))
   await until('the notice says what happened', () => notify.mock.calls.length === 1)
   expect(notify).toHaveBeenCalledWith({ title: '22 人移到了设计组，其中 4 人同时退出了别的部门', tier: 'success' })
