@@ -1,6 +1,6 @@
 // 单聊和群聊共用一行运行条，状态词供读屏，放不下的头像进 +N。
 // @@@1696 Owner 11-24 replaced visible “running” text with a glyph; keep the state in accessible labels. Owner 10-30 chose one row, with +N for overflow.
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -17,7 +17,6 @@ import { RowHoverCard } from '../ui/RowHoverCard'
 import { RowHoverCardController, useRowHoverCardOpen, useRowHoverCardTrigger } from '../ui/rowHoverCardController'
 import { Chip } from '../ui/Chip'
 import { MessagePreviewCard } from '../MessagePreviewCard'
-import { useAgentCardMention } from '../chat/agentCardMention'
 import type { MemberProfileChatTarget } from '../MemberProfileCard'
 import { useAgentSessionEntry } from '../session-watch/useAgentSessionRow'
 import { useRowFit } from '../../hooks/useRowFit'
@@ -27,7 +26,7 @@ export type { RunningToken } from '../../lib/runningToken'
 interface RunningTokenBarProps {
   tokens: RunningToken[]
   onTokenClick?: (id: string) => void
-  /** The card's action opens the session through the existing own-agent entry. */
+  /** The card's top line opens the agent's session, through the same entry as its profile card's 发消息 (own agents only). */
   onTokenOpen?: (target: MemberProfileChatTarget) => void
   /** 兼容既有 e2e/testid：DM 传 'agent-running-status'，群聊传 'group-agent-running-status'。 */
   testId?: string
@@ -38,10 +37,12 @@ interface RunningTokenBarProps {
 // 自包含样式（:hover 卡 + 流光 + 展开卡入场需 CSS，注入一次；同时只有一个运行条实例=DM 或群聊，不重复）。
 const STYLE = `
 .rtb-bar{position:relative;display:flex;align-items:center;gap:8px;padding:var(--spacing-sm) 0;font-size:var(--font-caption);color:var(--muted-fg);white-space:nowrap;flex-shrink:0}
-.rtb-tok{display:inline-flex;align-items:center;gap:7px;flex-shrink:0;min-width:0;border:0;padding:0;background:transparent;color:inherit;font:inherit;white-space:nowrap;cursor:default}
+.rtb-tok{display:inline-flex;align-items:center;gap:7px;flex-shrink:0;min-width:0;max-width:100%;border:0;padding:0;background:transparent;color:inherit;font:inherit;white-space:nowrap;cursor:default}
 .rtb-tok[data-clickable=true]{cursor:pointer}
 .rtb-tok[data-folded]{position:absolute;left:0;top:0;visibility:hidden}
-.rtb-pill{height:auto;gap:7px;padding:4px 8px;max-width:168px;min-width:0;background:var(--card);box-shadow:var(--shadow-lift);color:inherit;font-weight:inherit}
+/* Keep the first full-width pill and the overflow count on the same row. */
+.rtb-tok:first-child:has(+ .rtb-tok[data-folded]){flex-shrink:1}
+.rtb-pill{height:auto;gap:7px;padding:4px 8px;min-width:0;background:var(--card);box-shadow:var(--shadow-lift);color:inherit;font-weight:inherit}
 .rtb-tok:focus-visible:not([data-pointer-focus]),.rtb-more:focus-visible:not([data-pointer-focus]),.rtb-otok:focus-visible:not([data-pointer-focus]){outline:none}
 .rtb-nm{color:var(--muted-fg);min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* Three static 220%-wide repeats cover the original 160% → -60% sweep.
@@ -99,10 +100,8 @@ function RunningTokenItem({
   const key = overflow ? `more:${token.id}` : token.id
   const mobile = useMobileShell()
   const pill = useRef<HTMLButtonElement | null>(null)
-  const preview = useRef<HTMLDivElement>(null)
   const { dismiss, ...hover } = useRowHoverCardTrigger(card, key, !mobile && previewChatId !== null)
   const open = useRowHoverCardOpen(card, key)
-  const mention = useAgentCardMention(previewChatId, token.id, dismiss)
   const longPress = useLongPress(() => card.open(key))
   const session = useAgentSessionEntry(onTokenOpen && token.mine ? token.id : null)
   const openSession = onTokenOpen && session ? () => {
@@ -118,12 +117,7 @@ function RunningTokenItem({
     : {
         ...hover,
         onFocus: (event: FocusEvent<HTMLButtonElement>) => { if (previewChatId !== null && event.currentTarget.matches(':focus-visible')) card.open(key) },
-        onBlur: (event: FocusEvent<HTMLButtonElement>) => { if (!preview.current?.contains(event.relatedTarget)) dismiss() },
-        onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
-          if (event.key !== 'Tab' || event.shiftKey) return
-          const action = preview.current?.querySelector<HTMLButtonElement>('[data-agent-card-actions] button')
-          if (action) { event.preventDefault(); action.focus() }
-        },
+        onBlur: dismiss,
       }
   return (
     <>
@@ -148,7 +142,7 @@ function RunningTokenItem({
       </ButtonPrimitive>
       {open && previewChatId ? (
         <RowHoverCard card={card} rowKey={key} anchor={() => pill.current} side="top" align={pillStyle.align} label={displayName}>
-          <MessagePreviewCard ref={preview} chatId={previewChatId} token={token} displayName={previewName} open onMention={mention} onOpenSession={openSession} />
+          <MessagePreviewCard chatId={previewChatId} token={token} displayName={previewName} open onOpenSession={openSession} />
         </RowHoverCard>
       ) : null}
     </>

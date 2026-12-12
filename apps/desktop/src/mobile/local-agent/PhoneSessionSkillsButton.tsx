@@ -14,7 +14,9 @@ import { thisPhoneDeviceId } from '../phone-device/phoneDeviceSettings'
 import { PhoneSkillFields } from './PhoneSkillFields'
 import { PhoneSheetHandle } from '../PhoneSheetHandle'
 import { useReplica, useReplicaFetching } from '@/lib/replica'
-import { importPhoneSessionSkill, phoneSessionSkills, savePhoneSessionSkills, validatePhoneSessionSkills, type PhoneSessionSkill, type PhoneSessionSkillsSnapshot } from './phoneSessionSkills'
+import { messageForUser, safeErrorDiagnostic } from '@/lib/userFacingError'
+import { rendererLogger } from '@/lib/log'
+import { PhoneSkillInputError, importPhoneSessionSkill, phoneSessionSkills, savePhoneSessionSkills, validatePhoneSessionSkills, type PhoneSessionSkill, type PhoneSessionSkillsSnapshot } from './phoneSessionSkills'
 import './phone-session-skills.css'
 import { PhoneComposerControl } from '../composer/PhoneComposerControls'
 import { useTranslation } from 'react-i18next'
@@ -53,7 +55,11 @@ export function PhoneSkillsManager({ deviceId, sessionId, busy, onClose }: { dev
   const [saving, setSaving] = useState(false)
   const [importing, setImporting] = useState(false)
   const [actionError, setError] = useState<string | null>(null)
-  const error = actionError ?? (loading ? null : reading.error && reading.error.message)
+  const readError = actionError !== null || loading ? null : reading.error
+  useEffect(() => {
+    if (readError) rendererLogger('phone/skills-load').warn(safeErrorDiagnostic(readError), 'operation failed')
+  }, [readError])
+  const error = actionError ?? (readError && messageForUser(readError, { fallback: t('failedSkills') }))
   const [discard, setDiscard] = useState<'close' | 'reload' | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const alive = useRef(true)
@@ -80,7 +86,7 @@ export function PhoneSkillsManager({ deviceId, sessionId, busy, onClose }: { dev
       entry.set(await savePhoneSessionSkills(deviceId, sessionId, edited?.base ?? loaded.revision, draft))
       if (!alive.current) return
       setEdited(null); onClose()
-    } catch (cause) { if (alive.current) setError(cause instanceof Error ? cause.message : String(cause)) }
+    } catch (cause) { if (alive.current) setError(messageForUser(cause, { fallback: t('phoneSkills.errors.unreadable'), scope: 'phone/skills-save' })) }
     finally { if (alive.current) setSaving(false) }
   }
   const importFile = async (file: File) => {
@@ -91,8 +97,10 @@ export function PhoneSkillsManager({ deviceId, sessionId, busy, onClose }: { dev
       if (!alive.current) return
       validatePhoneSessionSkills([...draft, skill], loaded.limits)
       setDraft((items) => [...items, skill]); setEditId(skill.id); setError(null)
-    } catch (cause) { if (alive.current) setError(cause instanceof Error ? cause.message : String(cause)) }
-    finally { if (alive.current) setImporting(false) }
+    } catch (cause) {
+      if (alive.current) setError(cause instanceof PhoneSkillInputError ? cause.message
+        : messageForUser(cause, { fallback: t('phoneSkills.errors.frontmatterParse'), scope: 'phone/skills-import' }))
+    } finally { if (alive.current) setImporting(false) }
   }
 
   return (

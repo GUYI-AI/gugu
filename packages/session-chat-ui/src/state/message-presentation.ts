@@ -6,7 +6,6 @@ import type { SegmentCtx } from '@session-chat/core/units';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { attachmentEnvelope } from '@gugu/core/shared/ui/attachmentModels';
 import { sentChatMessage } from '@gugu/session-core/session-record/sent-message';
-import { annotationTargetName } from '@gugu/session-core/acp/client';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { sessionProtocolText } from '@gugu/core/shared/ui/taskProtocolText';
 import { parseHookNotice } from '@session-chat/lib/hook-notice';
@@ -116,10 +115,7 @@ function normalizeUserMessageAttachments(normalized: ChatMessage, folderFileSize
     .filter((file, at, all) => all.findIndex(each => each.itemId === file.itemId) === at);
   if (sent.length) normalized.text = withoutFileImages(linked.text, () => true);
   const files = sent.map(file => sentFileAttachment(file, folderFileSize));
-  // Each comment sent with the words is a row of its own: what it points at, and the comment.
-  const annotations = (normalized.annotations ?? []).map(annotation => ({ id: `annotation:${annotation.number}`, kind: 'annotation' as const,
-    name: `${annotation.number} · ${annotationTargetName(annotation.target)}`, title: annotation.target, detail: annotation.comment }));
-  if (files.length || annotations.length) normalized.attachments = [...(normalized.attachments ?? []), ...files, ...annotations];
+  if (files.length) normalized.attachments = [...(normalized.attachments ?? []), ...files];
 }
 
 export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: string) => DeliveryMessagePresentation | undefined,

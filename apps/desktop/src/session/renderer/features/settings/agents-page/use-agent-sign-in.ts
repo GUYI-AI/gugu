@@ -66,10 +66,9 @@ export function useAgentSignIn(
       void refreshAuth();
       if (remote) void refreshAgentReadings(machine);
       refreshTag(SUBSCRIPTIONS, machine, agent.id);
-      // #5605 本机登录后强制重探目录、凭据。目录 TTL 否则会继续显示「需要先登录」，让人再登一次。
-      if (remote) return;
-      void forceRefreshHarnessModelCatalog(agent.id);
-      void harnessModelCredential.refresh(undefined, agent.id);
+      // #5605 登录后强制重探那台的目录；本机凭据照旧刷新。
+      void forceRefreshHarnessModelCatalog(agent.id, 'acp', machine);
+      if (!remote) void harnessModelCredential.refresh(undefined, agent.id);
     };
     const signIn = {
       providerId: agent.id,

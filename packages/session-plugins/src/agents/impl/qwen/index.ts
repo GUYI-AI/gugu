@@ -194,6 +194,7 @@ export const provider = registerPluginBehavior(plugin, {
         autoApproveFlag: `--approval-mode=${QWEN_PERMISSION_MODES['full-access'].id}`,
         planFlag: `--approval-mode=${QWEN_PERMISSION_MODES.plan.id}`,
         readOnlyFlag: `--approval-mode=${QWEN_PERMISSION_MODES['read-only'].id}`,
+        nativeModelFlags: ['--model', '-m'],
         initialPromptFlag: '-i',
         resumeFlag: '--resume',
         cliSessionIdFlag: '--resume',

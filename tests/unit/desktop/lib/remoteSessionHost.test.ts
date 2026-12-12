@@ -8,6 +8,7 @@ import { applyUpgradeEvent, sshLinkProblems } from '@/lib/sshLinkChannel'
 import { MIN_SERVER_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '@gugu/core/cloud/deviceRpcRequester'
 import { HEARTBEAT_REPLY_TIMEOUT_MS, openRemoteSessionHostPipe, SessionHostTooOldError, type DeviceRpcDeps } from '@/lib/remoteSessionHost'
+import { createSessionHostClient, SessionHostReplyLost } from '@/session/shared/lib/ipc/session-host-client'
 import { SESSION_HOST_FRAME_EVENT, SESSION_HOST_READY_EVENT } from '@/session/shared/lib/ipc/session-host-device-frames'
 
 type Call = { type: string; payload: Record<string, unknown> }
@@ -65,6 +66,23 @@ describe('remote task host pipe over device RPC', () => {
     const pipe = await openRemoteSessionHostPipe(id, device.deps)({ onFrame: () => undefined, onClose: () => undefined })
     expect(sshLinkProblems.get().get(id)).toBeNull()
     pipe.close()
+  })
+
+  it.each([false, true])('distinguishes a refused batch from losing the reply to an acknowledged call (%s)', async acknowledged => {
+    const device = fakeDevice(call => call.type === 'taskhost.frame' && !acknowledged
+      ? { error: { code: 'not_connected', message: 'window closed before admission' } }
+      : { result: { protocol: REMOTE_PROTOCOL_VERSION } })
+    const client = createSessionHostClient(openRemoteSessionHostPipe('dev', device.deps))
+    try {
+      await client.connect()
+      const outcome = client.api.invoke('agents.install', 'fixture').catch((error: unknown) => error)
+      await flush()
+      expect(device.calls.filter(call => call.type === 'taskhost.frame')).toHaveLength(1)
+      if (acknowledged) device.resubscribe()
+      const error = await outcome
+      expect(error).toMatchObject({ code: 'unreachable' })
+      expect(error instanceof SessionHostReplyLost).toBe(acknowledged)
+    } finally { client.close() }
   })
 
   it('waits for the tunnel event before subscribing or starting the taskhost.open RPC budget', async () => {

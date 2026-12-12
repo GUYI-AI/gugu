@@ -181,7 +181,7 @@ function outboxRecordForMessage(message: MessageItem, operation: OutboxOperation
   return {
     clientMessageId: message.id, chatId: message.chat_id, senderUserId: message.sender_user_id,
     preview: { file_item_id: message.file_item_id, file_blob_id: message.file_blob_id,
-      file_metadata: message.file_metadata, image_dimensions: message.image_dimensions,
+      file_metadata: message.file_metadata, image_dimensions: message.image_dimensions, ...(message.is_sticker ? { is_sticker: true } : {}),
       send_group_id: message.send_group_id, send_group_size: message.send_group_size, local_send_index: message.local_send_index, annotations: message.annotations },
     operation, dependsOn: dependsOn ?? (operation.kind === 'forward' && operation.source.kind === 'message' ? operation.source.id : message.reply_to_message_id ?? undefined),
     payload: { content: message.content ?? '', contentType: message.content_type, toUserIds: message.to_user_ids ?? null,

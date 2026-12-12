@@ -9,11 +9,13 @@ import { SessionLocalizationProvider } from '@renderer/localization/localization
 import { subscriptionUsage } from '@renderer/features/settings/subscriptions/subscription-queries'
 import { SubscriptionModelQuota } from '@/components/settings/SubscriptionModelQuota'
 import { SettingsRow } from '@/components/settings/SettingsPrimitives'
+import { Hint } from '@/components/ui/Tooltip'
 import { Sheet } from '@/components/ui/Sheet'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
+const upcoming = vi.hoisted(() => ({ short: Date.now() + 3_600_000, week: Date.now() + 86_400_000 }))
 const control = vi.hoisted(() => ({ fiveHours: true, unavailable: false, monthOnly: false, reads: [] as string[], reading: null as unknown }))
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: async () => ({
@@ -23,8 +25,8 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
         ? { kind: 'unavailable', reason: 'not-signed-in', readAt: 1_790_000_000_000 }
         : control.monthOnly ? { kind: 'windows', readAt: 1_790_000_000_000, windows: [{ windowMinutes: 43_200, usedPercent: 1 }] }
         : { kind: 'windows', readAt: 1_790_000_000_000, windows: [
-          ...(control.fiveHours ? [{ windowMinutes: 300, usedPercent: 20, resetsAt: 1_790_003_600_000 }] : []),
-          { windowMinutes: 10_080, usedPercent: 40, resetsAt: 1_790_086_400_000 },
+          ...(control.fiveHours ? [{ windowMinutes: 300, usedPercent: 20, resetsAt: upcoming.short }] : []),
+          { windowMinutes: 10_080, usedPercent: 40, resetsAt: upcoming.week },
         ] } }
     },
   }),
@@ -50,6 +52,19 @@ function render(enabled = true, provider: 'claude' | 'codex' | 'antigravity' = '
   </SessionLocalizationProvider></QueryClientProvider>)
 }
 
+it.each(['light', 'dark'])('keeps the quota card padding separate from plain hints in %s mode', async theme => {
+  document.documentElement.dataset.theme = theme
+  root.render(<Hint label="Details"><button>Help</button></Hint>)
+  const popup = () => document.querySelector<HTMLElement>('[data-slot="tooltip-popup"][data-open]')
+  await userEvent.hover(page.getByRole('button', { name: 'Help' }))
+  await until('the plain hint opens', () => popup()?.textContent === 'Details')
+  expect(getComputedStyle(popup()!).padding).toBe('6px 8px')
+  render(true, 'codex')
+  await userEvent.hover(page.getByTestId('model-quota-saved-account'))
+  await until('the quota card opens', () => popup()?.classList.contains('gg-model-quota-popup') === true)
+  expect(getComputedStyle(popup()!).padding).toBe('16px')
+})
+
 it('shows real independent windows and their original update/reset times on hover', async () => {
   render()
   await until('both real quota windows are shown', () => host.querySelectorAll('[role="meter"]').length === 2)
@@ -66,8 +81,8 @@ it('shows real independent windows and their original update/reset times on hove
     label: window.querySelector('[role="meter"]')?.getAttribute('aria-label'),
     reset: window.querySelector('.gg-model-quota-reset')?.textContent,
   }))).toEqual([
-    { label: '5 小时', reset: `${resetDate.format(1_790_003_600_000)} 重置` },
-    { label: '每周', reset: `${resetDate.format(1_790_086_400_000)} 重置` },
+    { label: '5 小时', reset: `${resetDate.format(upcoming.short)} 重置` },
+    { label: '每周', reset: `${resetDate.format(upcoming.week)} 重置` },
   ])
   const updated = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' }).format(1_790_000_000_000)
   expect(details.querySelector('.gg-model-quota-updated')?.textContent).toBe(`${updated} 更新`)

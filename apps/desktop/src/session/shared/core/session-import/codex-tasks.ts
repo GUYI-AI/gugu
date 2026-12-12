@@ -23,7 +23,7 @@ export type CodexTaskScan = {
   indexed: number;
   missing: number;
   invalid: number;
-  blocked: { id: string; reason: 'missing-original' | 'missing-history' | 'invalid-history' }[];
+  blocked: { id: string; title: string; reason: 'missing-original' | 'missing-history' | 'invalid-history' }[];
   rows: CodexTaskSourceRow[];
 };
 export type ImportCodexTaskParams = { id: string; revision: string };

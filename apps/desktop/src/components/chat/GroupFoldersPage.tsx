@@ -7,6 +7,7 @@ import { countGroupFolderAgents, folderName, folderPath, groupFolderMachines, gr
 import { mountFolder, unmountFolder, type GroupMount } from '@/lib/groups/groupMounts'
 import { useReplica, valueOf, type Reading } from '@/lib/replica'
 import { useContactList } from '@/store/contactsContext'
+import { devicesModel } from '@/store/devicesCache'
 import { useDevicesStore } from '@/store/devicesContext'
 import { useThisDeviceId } from '@/store/thisDevice'
 import { rpc } from '@renderer/lib/ipc'
@@ -16,6 +17,7 @@ import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, searchableMenuClassName, useMenuSearch } from '../ui/Menu'
 import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
+import { MachineConnectionNotice } from '../connection/MachineConnectionNotice'
 import { Unknown } from '../ui/Unknown'
 
 export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, onError }: {
@@ -28,7 +30,7 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
 }) {
   const { t, i18n } = useTranslation('messaging')
   const localId = useThisDeviceId()
-  const { devices } = useDevicesStore()
+  const { devices, refresh } = useDevicesStore()
   const contacts = useContactList()
   const home = valueOf(useReplica(homeDirectory, readOnly ? null : []))
   const [busy, setBusy] = useState(false)
@@ -77,17 +79,24 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
           {addMenu(true)}
         </div>
       )}
+      <MachineConnectionNotice content="folders" issues={groups.filter(group => !group.online).map(group => ({
+        id: group.key, name: group.label, offline: group.offline, cached: true,
+      }))} onRetry={async ids => {
+        await refresh()
+        const reading = devicesModel.peek()
+        if (reading.state !== 'value' || reading.error) return false
+        const current = groupFolderMachines(reading.value, localId)
+        return ids.every(id => groups.find(group => group.key === id)?.folders.some(folder =>
+          current.endpoint(folder.deviceId)?.device.is_online === true))
+      }} />
       {groups.map(group => (
         <section key={group.key} className="mt-1" data-testid="group-folder-machine">
           <div className="flex min-h-9 items-center gap-2">
             <Monitor size={16} aria-hidden className="shrink-0 text-[var(--muted-fg)]" />
             <h3 className="min-w-0 truncate text-[length:var(--font-body)] font-medium" title={group.label}>{group.label}</h3>
-            {group.online
-              ? <span role="img" aria-label={t('group.folders.online')} className="size-1.5 shrink-0 rounded-full bg-[var(--ok)]" />
-              : <span className="shrink-0 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.offline')}</span>}
+            {group.online && <span role="img" aria-label={t('group.folders.online')} className="size-1.5 shrink-0 rounded-full bg-[var(--ok)]" />}
             <span className="ms-auto shrink-0 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.folderCount', { count: group.folders.length })}</span>
           </div>
-          {!group.online && <p className="mb-1 ps-6 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.offlineHint', { device: group.label })}</p>}
           {group.folders.map(mount => {
             const count = countAgents(group.key, mount.path)
             return (

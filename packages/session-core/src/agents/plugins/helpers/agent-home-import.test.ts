@@ -169,8 +169,8 @@ it('combines first-import settings with unrelated defaults already initialized b
 it('requires an explicit conflict decision after Skip', async () => {
   const { home, source } = await fixture();
   await source('settings.json', '{"theme":"terminal","hooks":{"Stop":[]}}');
-  const skipped = await importAgentHome(home, { groups: new Set(), skip: true });
-  expect(skipped.marker).toMatchObject({ groups: [], skipped: true });
+  const skipped = await importAgentHome(home, { groups: new Set(), skip: true, signInSource: 'gugu' });
+  expect(skipped.marker).toMatchObject({ groups: [], skipped: true, signInSource: 'gugu' });
   await writeFile(join(home.configRoot, 'settings.json'), '{"theme":"generated","hooks":{"Stop":[{"command":"managed"}]}}');
 
   await expect(importAgentHome(home, { groups: new Set(['settings']) })).rejects.toThrow('Managed configuration already differs');
@@ -181,6 +181,8 @@ it('requires an explicit conflict decision after Skip', async () => {
   await reimportAgentHome(home, new Set([entry.id]), new Map([[entry.id, entry.revision]]));
   expect(await readAgentHomeMarker(home)).toMatchObject({ groups: ['settings'] });
   expect((await readAgentHomeMarker(home))?.skipped).toBeUndefined();
+  // Importing the files later from Settings does not change which sign-in first run chose.
+  expect((await readAgentHomeMarker(home))?.signInSource).toBe('gugu');
   expect(JSON.parse(await readFile(join(home.configRoot, 'settings.json'), 'utf8'))).toEqual({
     theme: 'terminal', hooks: { Stop: [{ command: 'managed' }] },
   });

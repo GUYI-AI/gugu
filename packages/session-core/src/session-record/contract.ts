@@ -644,7 +644,7 @@ export const AGENT_SESSION_ACTIONS = [
   'get', 'get_many', 'stop', 'archive', 'set_parent', 'schedule_list', 'schedule_cancel', 'app_install', 'app_manage', 'app_call',
 ] as const;
 
-/** An explicit session_spawn chat_id that leaves the child outside any chat. */
+/** An App spawn's `chat` that leaves the agent outside any chat (session_spawn has no such value: spawnTreeHome). */
 export const NOT_IN_ANY_CHAT = 'not_in_any_chat';
 
 export type AgentSessionActionName = (typeof AGENT_SESSION_ACTIONS)[number];
@@ -695,7 +695,7 @@ export type AppMessageOptions = { delivery?: 'queue' | 'defer'; key?: string };
 export type AppMessageReceipt = { id: string; deferred?: true };
 /**
  * An App starts an agent (here or on another computer) through the same App spawn core. `chat`: the group it joins, or
- * NOT_IN_ANY_CHAT; the spawn core refuses one without it. `cwd`: one of that group's folders on the computer it runs on.
+ * NOT_IN_ANY_CHAT; the spawn core refuses one without it. `cwd`: in one of that group's folders on the computer it runs on.
  */
 export type AppSpawnAction = { action: 'spawn'; prompt: string; spawn: {
   title?: string; harness?: string; model?: string; transport?: 'acp' | 'pty'; cwd?: string; chat?: string; device?: string;
@@ -756,18 +756,24 @@ export type SessionOptionGroup = {
   available: SessionOptionChoice[];
 };
 
+export type SessionpageAdvertisedCommand = { name: string; token: string; description: string; inputHint?: string };
+
 export type SessionpageSessionOptions = {
   /** 权限档（plan / 只读 / 可改 / 全放开，各家声明的那几档）。 */
   mode: SessionOptionGroup | null;
   model: SessionOptionGroup | null;
   effort: SessionOptionGroup | null;
   fast?: SessionOptionGroup | null;
+  /** Only when requested and reported by the provider. An explicit empty list is meaningful. */
+  advertisedCommands?: SessionpageAdvertisedCommand[];
 };
 
 export type SessionpageSessionOptionsRequest = {
   conversationId: string;
   /** The model menu opened; include the host catalog for a running BYOK session. */
   includeOwnModelCatalog?: true;
+  /** Read the existing live command advertisement, without starting the session. */
+  includeAdvertisedCommands?: true;
 };
 
 export const SESSION_OPTION_DIMENSIONS = ['mode', 'model', 'effort', 'fast'] as const;
@@ -1103,6 +1109,8 @@ export type GuguCatalogReason =
   | 'team-credits-exhausted'
   /** #3939 The address of a custom model refused the key the person typed (401/403): change the key in Settings → Models. */
   | 'key-rejected'
+  /** The provider says the selected route has no API key. */
+  | 'key-missing'
   /** 认不出的串(老版本宿主送来的原文):与 `service-unavailable` 同一句,❌ 原样显示。 */
   | 'unknown';
 
@@ -1126,7 +1134,7 @@ const GUGU_CATALOG_REASONS = new Set<GuguCatalogReason>([
   'not-routable', 'no-identity-chat', 'no-identity-terminal', 'runtime-not-connected', 'host-not-ready',
   'none-for-agent', 'signed-out', 'service-unavailable', 'unreachable', 'membership-required', 'model-unavailable',
   'conversion-add-provider-timeout', 'conversion-switch-provider-timeout', 'conversion-listen-timeout', 'conversion-start-failed',
-  'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected',
+  'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing',
 ]);
 
 /** 读一格 `catalogError` / `guguReason`:null = 没有要说的;其余一定落在某个码上。 */

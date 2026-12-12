@@ -91,6 +91,48 @@ async function mountWorkspace(rename?: (name: string) => void, card?: boolean) {
   return { inside, width, mode, chat, tool, neighbour, workspace, openWindow, draw };
 }
 
+// Observe the track's real width animation before sending the input. Waiting for
+// Playwright's click or the rendered mode first can miss the entire move.
+async function observePanelMove(
+  slot: () => Element | null | undefined, count: number, readFrame: () => void,
+  action: () => Promise<unknown>, name: string,
+) {
+  const animate = Element.prototype.animate;
+  let started = false;
+  let frame = 0;
+  let raf = 0;
+  let complete: () => void = () => {};
+  const sampled = new Promise<void>(resolve => { complete = resolve; });
+  let frameError: unknown;
+  const sample = () => {
+    try {
+      readFrame();
+      if (++frame === count) complete();
+      else raf = requestAnimationFrame(sample);
+    } catch (error) {
+      frameError = error;
+      complete();
+    }
+  };
+  const observe = vi.spyOn(Element.prototype, 'animate').mockImplementation(function (this: Element, frames, options) {
+    const animation = animate.call(this, frames, options);
+    if (!started && this === slot() && frames && Object.hasOwn(frames, 'width')) {
+      started = true;
+      raf = requestAnimationFrame(sample);
+    }
+    return animation;
+  });
+  try {
+    await action();
+    expect(started, `${name}: animation did not start`).toBe(true);
+    await sampled;
+    if (frameError !== undefined) throw frameError;
+  } finally {
+    cancelAnimationFrame(raf);
+    observe.mockRestore();
+  }
+}
+
 it('renames the standalone chat title on double-click only, and cancels with Escape', async () => {
   const rename = vi.fn();
   const { mode, inside } = await mountWorkspace(rename);
@@ -160,7 +202,7 @@ it('opens the first tool into a split, hides/restores it and expands only its ow
   const firstTool = tool();
   const chatWidth = width(chat());
 
-  await userEvent.click(page.getByRole('button', { name: '隐藏标签页' }));
+  const chatSlot = () => chat()?.closest('[data-panel-slot]');
   // The tool goes out on the track — live, ❌ blank at once or a picture of it — sliding with the edge, and the chat beside
   // it is laid out at every width it is drawn at. Its tabs above move with it on the same edge (@@@strip-on-track).
   const toolLefts = new Set<number>();
@@ -175,16 +217,17 @@ it('opens the first tool into a split, hides/restores it and expands only its ow
     const edge = chat()?.getBoundingClientRect().right ?? 0;
     if (column && tools && edge < header - 100 && Math.abs(column.getBoundingClientRect().right - edge) > 2) strayStrip.push(`chat ${Math.round(column.getBoundingClientRect().right)}≠${Math.round(edge)}`);
   };
-  for (let frame = 0; frame < 40; frame += 1) {
-    await new Promise(requestAnimationFrame);
+  await observePanelMove(chatSlot, 40, () => {
     if (firstTool && !firstTool.closest('[inert]')) toolLefts.add(Math.round(firstTool.getBoundingClientRect().left));
     chatWidths.add(Math.round(width(chat())));
     stripOnEdge();
-  }
-  expect(toolLefts.size, [...toolLefts].join(' ')).toBeGreaterThan(2);
-  expect(chatWidths.size, [...chatWidths].join(' ')).toBeGreaterThan(2);
+  }, async () => {
+    await userEvent.click(page.getByRole('button', { name: '隐藏标签页' }));
+    await mode('hidden');
+  }, 'hide tool');
+  expect(toolLefts.size, `hide tool: animation started, sampled too few positions: ${[...toolLefts].join(' ')}`).toBeGreaterThan(2);
+  expect(chatWidths.size, `hide tool: animation started, sampled too few chat widths: ${[...chatWidths].join(' ')}`).toBeGreaterThan(2);
   expect(strayStrip, 'the strip and the pages share the edge in every frame').toEqual([]);
-  await mode('hidden');
   const showButton = inside('button[aria-label="显示标签页"]')!;
   expect(showButton.getAttribute('aria-pressed')).toBe('false');
   expect(showButton.querySelector('svg')?.innerHTML).toBe(panelIcon);
@@ -196,17 +239,17 @@ it('opens the first tool into a split, hides/restores it and expands only its ow
   await until('the chat uses the full width of its own block', () => width(chat()), (size) => size === 800);
   // The tool goes out on the track and is out of reach once it lands.
   await until('the hidden tool is out of reach', () => !!firstTool?.closest('[inert]'));
-  await userEvent.click(page.getByRole('button', { name: '显示标签页' }));
-  await mode('split');
   // Shown again, the tool comes in on the track like a new one, ❌ in one frame, its tabs on the same edge.
   const shownLefts = new Set<number>();
-  for (let frame = 0; frame < 20; frame += 1) {
-    await new Promise(requestAnimationFrame);
+  await observePanelMove(chatSlot, 20, () => {
     shownLefts.add(Math.round(tool()?.getBoundingClientRect().left ?? -1));
     stripOnEdge();
-  }
+  }, async () => {
+    await userEvent.click(page.getByRole('button', { name: '显示标签页' }));
+    await mode('split');
+  }, 'restore tool');
   // Over several frames (how many a runner catches is the machine's).
-  expect(shownLefts.size, [...shownLefts].join(' ')).toBeGreaterThan(2);
+  expect(shownLefts.size, `restore tool: animation started, sampled too few positions: ${[...shownLefts].join(' ')}`).toBeGreaterThan(2);
   expect(strayStrip, 'the strip and the pages share the edge in every frame').toEqual([]);
   await until('the original split width is restored', () => width(chat()), (size) => size === chatWidth);
 

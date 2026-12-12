@@ -29,7 +29,10 @@ import { TooltipContent, TooltipRoot, TooltipTrigger } from './Tooltip'
 const menuPopup = cn('gg-menu', menu.menuSurface)
 // Ordinary popup widths do not depend on the current rows. Both retain Base UI's collision allowance.
 const viewportMenuWidth = 'max-w-[calc(100vw-16px)]'
-const mainMenuWidth = 'w-[240px]'
+// A phone has no hover to show a cut label's tooltip (MenuTextLabel): there a menu takes its rows' width, 240 at least.
+const mainMenuWidth = 'w-[240px] [:root[data-phone-root]_&]:w-max [:root[data-phone-root]_&]:min-w-[240px]'
+// The long-press message list (PhoneMessageMenu) is shown only on a phone, so these same classes give it the phone width.
+export const phoneMenuListWidth = cn(mainMenuWidth, viewportMenuWidth)
 const submenuWidth = 'w-[200px]'
 const mainMenuPopup = cn(menuPopup, mainMenuWidth, viewportMenuWidth)
 const submenuPopup = cn(menuPopup, submenuWidth, viewportMenuWidth)
@@ -283,10 +286,13 @@ export function MenuSearch({ value, onChange, placeholder, noResults, empty, cla
   /** Adjusts the field's place (the recipe puts it across the full width of a menu's padded surface, at its top). */
   className?: string
 }) {
+  const mobile = useMobileShell()
   return (<>
     <div className={cn('gg-menu-search', menu.menuSearch, className)}>
       <Search size={14} aria-hidden />
       <input
+        // A menu focuses its first tabbable element as it opens; on a phone that would raise the keyboard over the rows.
+        tabIndex={mobile ? -1 : undefined}
         value={value}
         onChange={event => onChange(event.target.value)}
         onKeyDown={event => { if (!MENU_KEYS.has(event.key)) event.stopPropagation() }}

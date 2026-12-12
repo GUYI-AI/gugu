@@ -14,7 +14,7 @@ import { messageUnitDef, normalizeMessage } from './message.def';
 
 vi.mock('../readable-label', async (importOriginal) => ({
   ...await importOriginal<typeof import('../readable-label')>(),
-  readableLabel: (text: string) => ({ text, width: text.length * 8, height: 18, size: 12, lineHeight: 18 }),
+  conversationLabel: (text: string) => ({ text, width: text.length * 8, height: 18, size: 12, lineHeight: 18 }),
 }));
 
 function mount(message: ChatMessage, commands: ChatCommands) {

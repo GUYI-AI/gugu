@@ -17,7 +17,7 @@ export function useDeadlineClock(deadline: number | null): number {
     let timer: number | undefined
     const check = () => {
       const left = deadline - serverNow()
-      if (left > 0) timer = window.setTimeout(check, left)
+      if (left > 0) timer = window.setTimeout(check, Math.min(left, 0x7fffffff))
       else setNow(serverNow())
     }
     check()

@@ -4,6 +4,7 @@
 import type { SshLinkState } from '../../../../../shared/ssh-link';
 import type { RemoteHostDevice } from '../../../shared/remote-hosts';
 import { formatBytes, type ServerMachineNotice } from '@gugu/core/cloud/serverMachineHealth';
+import { creditExhaustionPrompt } from '@/lib/billing/creditExhaustion';
 import { cloudComputerFailureKindOf } from '@gugu/core/cloud/cloudComputer';
 import type { CloudComputerPresence, DeviceServerUpdate } from '@gugu/core/shared/types/deviceHost';
 import type { DirectTerminalReason } from '@shared/direct-terminal-link';
@@ -92,14 +93,14 @@ export function hostConnectionState(input: {
   if (input.cloudComputer === 'waking') return 'waking';
   if (input.wake === 'waking' && input.cloudComputer !== 'awake') return 'waking';
   if (input.cloudComputer === 'asleep') return 'asleep';
-  if (!input.online) return 'offline';
+  if (input.online === false) return 'offline';
   if (input.unreachable) return 'reconnecting';
   if (input.loading) return 'connecting';
   return 'connected';
 }
 
 export function hostStatusLabel(
-  state: HostConnectionState,
+  state: HostConnectionState | null,
   device: string,
   lastSeenAt: string | null | undefined,
   now: number,
@@ -133,6 +134,8 @@ export function hostStatusLabel(
       return translate('remoteHost.status.connected', { device });
     case 'reconnecting':
       return translate('remoteHost.status.reconnecting', { device });
+    case null:
+      return translate('remoteHost.status.unreachable', { device });
     case 'offline': {
       const ago = formatAgo(lastSeenAt, now, translate);
       return ago
@@ -182,7 +185,7 @@ export function machineUnavailableReason(
   /** 离线的原因是登录没了(见 RemoteHostDevice.signInExpiredAt)。 */
   signInExpiredAt?: string | null
 ): string {
-  const device = label ?? translate('session.deviceOffline');
+  const device = label ?? translate('session.remoteDevice');
   if (connection === 'offline' && signInExpiredAt !== undefined) return translate('remoteHost.status.signedOut', { device });
   if (isSshAttention(connection)) return translate(`remoteHost.ssh.${connection}`);
   switch (connection) {
@@ -203,10 +206,10 @@ export function machineUnavailableReason(
       return translate('session.remoteDeviceTooOld', { device });
     case 'connecting':
       return translate('remoteHost.status.connecting', { device });
-    case 'reconnecting':
-      return translate('remoteHost.status.reconnecting', { device });
-    default:
+    case 'offline':
       return translate('session.remoteDeviceOffline', { device });
+    default:
+      return translate('remoteHost.status.unreachable', { device });
   }
 }
 
@@ -221,7 +224,7 @@ export function cloudWakeFailureText(
 ): string {
   switch (cloudComputerFailureKindOf(failure)) {
     case 'credits_exhausted':
-      return translate('remoteHost.wake.creditsExhausted', { device });
+      return creditExhaustionPrompt(translate).text;
     case 'membership_expired':
       return translate('remoteHost.wake.membershipExpired', { device });
     case 'timeout':

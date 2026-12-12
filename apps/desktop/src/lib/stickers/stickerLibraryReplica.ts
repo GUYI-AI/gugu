@@ -1,4 +1,4 @@
-import { readSignal, replica, replicaAccount } from '../replica'
+import { replica, replicaAccount } from '../replica'
 import { StickerLibraryError, type StickerLibraryCursor, type StickerLibraryItem } from './stickerLibraryModels'
 import { listStickerPage } from './stickerLibraryRepository'
 
@@ -15,13 +15,13 @@ function cursorOf(key: string | null): StickerLibraryCursor | null {
  *  last and is read again behind it; searches and later pages leave with the open view. */
 export const stickerLibraryPage = replica({
   name: 'personalStickerPage', scope: 'account', keep: (_owner: string, _view: 'recent' | 'all', query: string, cursor: string | null) => query || cursor ? 0 : Infinity, fresh: 0, networkMode: 'always',
-  read: async (owner, expected: string, view: 'recent' | 'all', query: string, cursor: string | null) => {
+  networkRead: async ({ signal }, owner, expected: string, view: 'recent' | 'all', query: string, cursor: string | null) => {
     if (owner !== expected) throw new StickerLibraryError('revoked')
-    return listStickerPage(owner, { view, collectionId: null, query }, cursorOf(cursor), readSignal())
+    return listStickerPage(owner, { view, collectionId: null, query }, cursorOf(cursor), signal)
   },
 })
 
-/** The shelf's first page, read while the person is still on another tab, unless it is already held. */
+/** The shelf's first page, read once a composer that offers it is on screen, unless it is already held. */
 export function warmStickerLibrary(owner: string) {
   for (const view of ['all', 'recent'] as const)
     if (stickerLibraryPage.peek(owner, view, '', null).state === 'unknown') void stickerLibraryPage.prefetch(owner, view, '', null)

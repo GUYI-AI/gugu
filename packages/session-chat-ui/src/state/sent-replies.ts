@@ -1,4 +1,4 @@
-import { agentSendOf, replyItems, replySend, replySource, sentMessageId, successfulMessageSend, successfulSessionSend } from '@gugu/session-core/session-record/reply-process';
+import { agentSendOf, replySend, replySource, rowItems, sentMessageId, successfulMessageSend, successfulSessionSend, turnInputs } from '@gugu/session-core/session-record/reply-process';
 import { sentAttachmentsOf } from '@gugu/session-core/session-record/sent-attachment';
 import { sentFileGroups } from '@gugu/session-core/session-record/sent-file-groups';
 import { sendAddressesOf } from '@gugu/session-core/session-record/send-addresses';
@@ -13,8 +13,7 @@ export function sentMessagesOf(item: TranscriptItem): { sentMessages?: MessageIt
 }
 
 /** A group of file sends is one bubble: drawn by MessageBody only when every file in it can be. */
-function sentFileMessages(items: readonly TranscriptItem[], messageIds: readonly string[]): { sentMessages?: MessageItem[] } {
-  const byId = new Map(items.flatMap(item => sentChatMessagesOf(item).map(message => [message.id, message] as const)));
+function sentFileMessages(byId: ReadonlyMap<string, MessageItem>, messageIds: readonly string[]): { sentMessages?: MessageItem[] } {
   const messages = messageIds.map(id => byId.get(id));
   return messages.every(Boolean) ? { sentMessages: messages as MessageItem[] } : {};
 }
@@ -41,9 +40,13 @@ function deliveredText(item: SendCall, file: FileGroup | undefined, source: Retu
 /** Keep delivered replies visible even when the process that sent them is folded. */
 export function withSentReplies(turn: TranscriptTurn, { allDestinations = false }: ReplyOptions = {}): TranscriptTurn {
   const source = replySource(turn, undefined, { includeThreads: true });
-  const files = sentFileGroups(turn);
+  const inputs = turnInputs(turn), { items } = inputs;
+  const files = sentFileGroups(turn, inputs);
   if (!source && !allDestinations && !files.length) return turn;
-  const items = replyItems(turn);
+  const fileOf = new Map(files.map(group => [group.first, group]));
+  const sentById = new Map(files.length ? items.flatMap(item => sentChatMessagesOf(item).map(message => [message.id, message] as const)) : []);
+  // Each item's row: a send's bubble goes after the row that holds its call.
+  const rowOf = new Map(allDestinations || files.length ? turn.items.flatMap(row => rowItems(row).map(child => [child.id, row] as const)) : []);
   const messages = items.filter(item => item.kind === 'message');
   const texts = new Set(messages.filter(item => item.role === 'assistant').map(item => item.text.trim()));
   const seen = new Set(messages.flatMap(item => [
@@ -53,10 +56,10 @@ export function withSentReplies(turn: TranscriptTurn, { allDestinations = false 
   const unplaced: TranscriptTurn['items'] = [];
 
   function project(item: SendCall, send: NonNullable<ReturnType<typeof deliveredText>>, id: string, file: FileGroup | undefined) {
-    const to = file?.to ?? (allDestinations ? agentSendOf(item, turn)?.to : undefined);
-    const addresses = sendAddressesOf(item, turn);
+    const to = file?.to ?? (allDestinations ? agentSendOf(item, inputs)?.to : undefined);
+    const addresses = sendAddressesOf(item, inputs);
     return { kind: 'message' as const, id: `${item.id}:sent:${id}`, seq: item.seq, role: 'assistant' as const, text: send.text,
-      ...(file ? { sentAttachment: file.attachments[0], sentAttachments: file.attachments, ...sentFileMessages(items, file.attachments.map(attachment => attachment.messageId)) } : sentMessagesOf(item)),
+      ...(file ? { sentAttachment: file.attachments[0], sentAttachments: file.attachments, ...sentFileMessages(sentById, file.attachments.map(attachment => attachment.messageId)) } : sentMessagesOf(item)),
       ...(item.completedAt !== undefined ? { at: item.completedAt } : {}),
       ...('replyTo' in send && send.replyTo ? { sentReplyTo: send.replyTo } : {}),
       ...('chat' in send && send.chat ? { sentChat: send.chat } : {}),
@@ -65,7 +68,7 @@ export function withSentReplies(turn: TranscriptTurn, { allDestinations = false 
 
   items.forEach(item => {
     if (item.kind !== 'mcp-tool-call' || item.status !== 'done') return;
-    const file = files.find(group => group.first === item);
+    const file = fileOf.get(item);
     const send = !file && sentAttachmentsOf(item).length ? null : deliveredText(item, file, source, allDestinations);
     if (!send) return;
     const id = 'id' in send ? send.id : sentMessageId(item), text = send.text.trim();
@@ -75,8 +78,7 @@ export function withSentReplies(turn: TranscriptTurn, { allDestinations = false 
     seen.add(id);
     const reply = project(item, send, id, file);
     const lastId = (file?.last ?? item).id;
-    const parent = allDestinations || file ? turn.items.find(row =>
-      row.id === lastId || (row.kind === 'tool-group' && replyItems({ ...turn, items: [row] }).some(child => child.id === lastId))) : undefined;
+    const parent = allDestinations || file ? rowOf.get(lastId) : undefined;
     if (parent) after.set(parent.id, [...(after.get(parent.id) ?? []), reply]);
     else unplaced.push(reply);
   });

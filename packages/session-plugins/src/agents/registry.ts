@@ -3,6 +3,7 @@ import {
   type CLIAgentPluginProvider,
   type NativeHome,
   type HarnessSessionSurface,
+  type ModelConfigDialect,
   matchesRuntimeCompatibility,
   mcpToolNamesOn,
   promptBlocksReplayedEverySpawn,
@@ -456,16 +457,17 @@ export function resolveSessionTuiHostAdapter(
 }
 
 /**
- * 终端腿启动时宿主要做的两个决定,都从声明里读(❌ 调用点按 provider 名字分支):
+ * 终端腿启动时宿主要做的几个决定,都从声明里读(❌ 调用点按 provider 名字分支):
  *  · `replayPromptBlocksOnResume`:续跑也要递身份块(提示块通道每次调用现插、不进历史,见
  *    `promptBlocksReplayedEverySpawn`);
  *  · `startupTurnViaLocalSession`:首句不进启动参数,由宿主在会话就绪之后经 local-session 注入
- *    (见 `providerStartupTurnViaLocalSession`)—— 宿主要为它给出启动门。
+ *    (见 `providerStartupTurnViaLocalSession`)—— 宿主要为它给出启动门;
+ *  · `configDialect`:有值 = 权限档与自己账号选的模型经会话包、按这个写法写进配置(见 `tuiConfigDialect`)。
  */
 export function resolveSessionTuiStartupPolicy(
   providerId: string,
   registry: ReturnType<typeof createAgentPluginRegistry> = pluginRegistry
-): { replayPromptBlocksOnResume: boolean; startupTurnViaLocalSession: boolean } {
+): { replayPromptBlocksOnResume: boolean; startupTurnViaLocalSession: boolean; configDialect: ModelConfigDialect | null } {
   const provider = registry.get(providerId);
   if (!provider) throw new Error(`Unknown agent plugin '${providerId}'`);
   const descriptor = provider.capabilities.sessionBundle;
@@ -475,6 +477,7 @@ export function resolveSessionTuiStartupPolicy(
       provider.capabilities.prompt,
       descriptor.sessionpage['tui']?.messageTransport,
     ),
+    configDialect: provider.behavior.sessionBundle?.tuiConfigDialect ?? null,
   };
 }
 

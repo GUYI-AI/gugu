@@ -445,7 +445,7 @@ async function probeOnce(
       // 一条 unhandled rejection。挂个空 catch 把它收掉（结果已经不重要了）。
       processFailed.catch(() => {});
 
-      const rpc = new AcpProbeClient(child);
+      const rpc = new AcpProbeClient(child, spec.withheldCommands);
       // 三条**真实**终止条件,一条墙钟都不参与判「快慢」:
       //  · adapter 答了 → 有读数;
       //  · adapter 退了 → `processFailed`(进程自己给的事实);
@@ -456,7 +456,7 @@ async function probeOnce(
         const state = await Promise.race([
           rpc.readCatalog(cwd, sessionMeta, model, spec.modelsInConfigUpdate, spec.authenticateWhenAdvertised,
             // Own route only: a placeholder or connection pass runs on credentials that are not this account.
-            probeCredentials ? undefined : spec.readSignIn, spec.modelSource, spec.reviewPermission, spec.effortConfigId),
+            probeCredentials ? undefined : spec.readSignIn, spec.modelSource, spec.reviewPermission, spec.liveSettings),
           processFailed,
           watchdog.stalled,
         ]);

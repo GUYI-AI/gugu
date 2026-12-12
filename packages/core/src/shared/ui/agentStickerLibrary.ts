@@ -1,5 +1,5 @@
 // The host owns RPC authentication. These operations never accept an owner or a gallery ID from a tool caller.
-type StickerRpc = (op: 'list_my_sticker_page' | 'read_my_sticker', body: Record<string, unknown>) => Promise<unknown>
+export type StickerRpc = (op: string, body: Record<string, unknown>) => Promise<unknown>
 type ObjectRow = Record<string, unknown>
 const record = (value: unknown): ObjectRow => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid personal sticker response')
@@ -81,4 +81,28 @@ export function stickerNameForSend(args: Record<string, unknown>) {
     throw new Error('message_send: use sticker_name by itself as an ordinary group image, without whisper or file options')
   }
   return args.sticker_name
+}
+
+export async function searchAgentStickers(rpc: StickerRpc, query = '') {
+  if (typeof query !== 'string' || [...query].length > 240) throw new Error('Sticker query is too long')
+  const terms = [...new Set(query.trim().split(/\s+/u).filter(Boolean))]
+  if (!terms.length) {
+    const page = record(await rpc('list_my_sticker_page', { p_view: 'all', p_query: '', p_before_at: null, p_before_id: null }))
+    if (!Array.isArray(page.items) || page.items.length > 24) throw new Error('Invalid sticker page')
+    return { candidates: page.items.map(raw => {
+      const row = record(raw)
+      if (typeof row.id !== 'string' || !idPattern.test(row.id) || !stickerLabel(row.name) || !Number.isSafeInteger(row.revision) || (row.revision as number) < 1) throw new Error('Invalid sticker candidate')
+      return { id: row.id, name: row.name, usage_scenarios: [], revision: row.revision }
+    }), more: page.next !== null }
+  }
+  if (terms.length > 12 || terms.some(term => [...term].length > 80)) throw new Error('Use up to 12 search terms of 80 characters')
+  const rows = await rpc('search_my_stickers', { p_terms: terms, p_limit: 6 })
+  if (!Array.isArray(rows) || rows.length > 6) throw new Error('Invalid sticker search response')
+  return { candidates: rows.map(value => {
+    const row = record(value)
+    if (typeof row.id !== 'string' || !idPattern.test(row.id) || !stickerLabel(row.name) ||
+      typeof row.description !== 'string' || [...row.description].length > 512 || !Array.isArray(row.usage_scenarios) ||
+      !Number.isSafeInteger(row.revision) || (row.revision as number) < 1 || row.usage_scenarios.length > 8 || row.usage_scenarios.some(x => typeof x !== 'string' || [...x].length > 80)) throw new Error('Invalid sticker candidate')
+    return { id: row.id, name: row.name, description: row.description, usage_scenarios: row.usage_scenarios, revision: row.revision }
+  }), more: false }
 }
