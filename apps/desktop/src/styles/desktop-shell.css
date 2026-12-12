@@ -70,9 +70,6 @@
 .gugu-skin [data-inner-column] [data-testid='session-chat-panel'] {
   padding-inline-start: var(--spacing-lg);
 }
-.gugu-skin [data-testid='session-chat-panel'] {
-  transition: padding-inline-start var(--transition-slow);
-}
 
 /* @@@inner-fold-motion (owner 11-26) — folding, the column narrows from its right edge: its card face is clipped at the drawn
  * edge, the line rides that edge (inner-sidebar-head.css), and the head and modules stay where they are and fade out over the
