@@ -105,7 +105,7 @@ export function useEffectiveProvider(
     sessionpageProviderIds,
     // Install state still on its way: the selection keeps the chosen agent (`availabilityKnown`), ❌ drops it.
     installedProviderIds: installedProviderIds ?? [],
-    installOnCreateProviderIds: installOnCreateProviderIds ?? [],
+    installOnCreateProviderIds,
     availabilityKnown: statuses !== null,
     rememberedProviderId,
   });
