@@ -175,7 +175,7 @@ async function verifyQuotaBuckets(store: string, quota: Map<string, string>): Pr
   }
 }
 
-/** The only accepted layout is the checksum-pinned Browser Use Chrome 155, with its process already exited. */
+/** The only accepted layout is the checksum-pinned Computer Use Chrome 155, with its process already exited. */
 export async function readChrome155ProfileKeys(profile: string, version: string, scratch: string): Promise<string[]> {
   if (version !== CHROME155_LAYOUT) throw invalidLayout();
   const root = path.join(profile, 'Default');

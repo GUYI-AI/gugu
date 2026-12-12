@@ -4,8 +4,8 @@ export type BrowserKernelAction = 'builtin' | 'cancel' | 'remove'
   | { type: 'download-and-switch'; pin: string };
 
 /**
- * The Browser Use App ships the installer: `missing` (not installed), `disabled` (turned off) or `outdated` (a version
- * without the installer) cannot install the standalone engine; an installed one keeps working without the App.
+ * The Computer Use App ships the installer: `missing` (not installed), `disabled` (turned off) or `outdated` (a version
+ * before 0.6.0, without the installer) cannot install the standalone engine; an installed one keeps working without the App.
  */
 export type BrowserKernelProvider = 'ready' | 'missing' | 'disabled' | 'outdated' | 'unavailable';
 

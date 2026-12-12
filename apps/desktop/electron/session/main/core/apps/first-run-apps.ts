@@ -1,5 +1,5 @@
 import { app } from 'electron';
-import { firstRunRunner, type FirstRunDeps } from '@shared/extensions/first-run';
+import { firstRunRunner, type FirstRunDeps, type FirstRunRecord } from '@shared/extensions/first-run';
 import { log } from '@main/lib/logger';
 import { appsService } from './apps-root';
 import { noteFirstRunProfile, readFirstRunRecord, writeFirstRunRecord } from './first-run-record';
@@ -10,17 +10,25 @@ import { noteFirstRunProfile, readFirstRunRecord, writeFirstRunRecord } from './
  * (以前预装时 server 包里也带着它们;server 在一个账号连上来时才为它起宿主,所以是「账号连上就装」)。
  */
 
+// Agents work web pages with `js` now; the market still marks Browser Use for older gugu.
+const RETIRED = ['browser-use'];
+
+/** A set noted before an App retired still names it; it never goes in now, so it leaves the set rather than keep it pending. */
+export function withoutRetired(record: FirstRunRecord): FirstRunRecord {
+  if (record.state !== 'pending' || !record.apps) return record;
+  return { ...record, apps: record.apps.filter((id) => !RETIRED.includes(id)) };
+}
+
 function deviceDeps(): FirstRunDeps {
   const userData = app.getPath('userData');
   return {
-    record: async () => readFirstRunRecord(userData),
+    record: async () => withoutRetired(readFirstRunRecord(userData)),
     save: async (record) => writeFirstRunRecord(userData, record),
     offers: async () =>
       (await (await import('./market-catalog-root')).cloudAppMarket().offers()).map((entry) => ({
         manifest: entry.manifest,
         version: entry.version,
-        // Agents work web pages with `js` now; the market still marks Browser Use for older gugu.
-        firstRun: entry.firstRun && entry.manifest.id !== 'browser-use',
+        firstRun: entry.firstRun && !RETIRED.includes(entry.manifest.id),
         source: entry.source,
       })),
     // An App whose files landed but whose record did not (the start ended in between) is not whole: put in again.
