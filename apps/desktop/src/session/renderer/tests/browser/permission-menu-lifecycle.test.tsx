@@ -81,31 +81,31 @@ afterEach(() => {
   active.store = null; active.source = null; active.agents = []; active.read.mockReset(); active.knownConnection = true;
 });
 
-it.each(['running', 'stopped', 'disconnected'].flatMap(lifecycle =>
-  ['allowed', 'native-denied', 'unreadable', 'failed', 'connection-unknown'].map(qualification => ({ lifecycle, qualification }))
-))('the real ACP panel keeps the complete menu for $lifecycle / $qualification', async ({ lifecycle, qualification }) => {
+async function mountPanel(lifecycle: string, qualification: string, reported?: string[]) {
+  const providerId = reported ? 'opencode' : 'claude';
+  const modes = reported ? { 'read-only': { id: 'build' }, 'full-access': { id: 'full-access' } } : modeMap;
   registerSessionLocaleResources();
   setLocalePreference('zh-CN');
   await page.viewport(1100, 740);
   const id = 'permission-menu-' + lifecycle + '-' + qualification;
   active.knownConnection = qualification !== 'connection-unknown';
   active.agents = [{
-    id: 'claude', name: 'Claude', status: 'available', reading: 'installed', command: 'claude',
+    id: providerId, name: reported ? 'OpenCode' : 'Claude', status: 'available', reading: 'installed', command: providerId,
     capabilities: {
       acp: { kind: 'supported', liveSettings: { permission: { channel: 'acp-config-option' } } },
-      autoApprove: { kind: 'supported', modes: modeMap }, models: { kind: 'none' }, effort: { kind: 'none' },
+      autoApprove: { kind: 'supported', modes }, models: { kind: 'none' }, effort: { kind: 'none' },
       sessions: {}, sessionpage: { acp: { identity: 'addressable', messageTransport: 'router' } },
       auth: { kind: 'none' },
     },
   } as unknown as AgentPayload];
   active.source = { sessions: new Map([[id, {
     status: lifecycle === 'running' ? 'idle' : 'closed', markSeen: async () => {},
-    data: { id, providerId: 'claude', model: 'opus', permissionMode: 'full-access', platformModel: null },
+    data: { id, providerId, model: 'opus', permissionMode: reported ? 'read-only' : 'full-access', platformModel: null },
   }]]) };
   if (qualification === 'unreadable') active.read.mockRejectedValue(new Error('Native catalog unavailable'));
   else if (qualification === 'failed') active.read.mockResolvedValue({ ok: false, error: { code: 'create_models_failed', message: 'Secure secret storage is unavailable on this system.' } });
   else active.read.mockResolvedValue({
-    ok: true, value: { permissionOptions: buildSessionPermissionOptions({ modeMap, native, review: { allowed: qualification === 'allowed', reason: 'taskConfig.reviewNativeUnavailable' } }) },
+    ok: true, value: { permissionOptions: buildSessionPermissionOptions({ modeMap: modes, native: reported ? undefined : native, review: { allowed: qualification === 'allowed', reason: 'taskConfig.reviewNativeUnavailable' } }) },
   });
   store = new AcpChatStore(id, 'project');
   active.store = store;
@@ -117,7 +117,8 @@ it.each(['running', 'stopped', 'disconnected'].flatMap(lifecycle =>
     if (lifecycle === 'running') current.session = {
       config: { current: () => ({
         modelOptions: { selected: 'opus', available: [{ id: 'opus', name: 'Opus 5.5' }] },
-        modeOptions: { selected: 'bypassPermissions', available: native }, efforts: null, fastMode: null,
+        modeOptions: reported ? { selected: 'build', available: reported.map(id => ({ id, name: id })) }
+          : { selected: 'bypassPermissions', available: native }, efforts: null, fastMode: null,
         availableCommands: [], acceptsImagePrompts: false,
       }) },
       sessionState: { current: () => ({
@@ -135,6 +136,13 @@ it.each(['running', 'stopped', 'disconnected'].flatMap(lifecycle =>
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   root = createRoot(container);
   root.render(<LocalizationProvider><QueryClientProvider client={client}><MessageProvider locale="zh-CN" translate={translateSessionMessage}><AcpChatPanel /></MessageProvider></QueryClientProvider></LocalizationProvider>);
+  return { current, submit };
+}
+
+it.each(['running', 'stopped', 'disconnected'].flatMap(lifecycle =>
+  ['allowed', 'native-denied', 'unreadable', 'failed', 'connection-unknown'].map(qualification => ({ lifecycle, qualification }))
+))('the real ACP panel keeps the complete menu for $lifecycle / $qualification', async ({ lifecycle, qualification }) => {
+  const { current, submit } = await mountPanel(lifecycle, qualification);
   if (active.knownConnection) await until('native qualification read', () => active.read.mock.calls.length > 0);
   await page.getByText('完全访问', { exact: true }).click();
   await until('permission menu appears', () => document.querySelector('[data-slot=combobox-content]') !== null);
@@ -153,4 +161,19 @@ it.each(['running', 'stopped', 'disconnected'].flatMap(lifecycle =>
   else expect(active.read).not.toHaveBeenCalled();
   expect(current.session !== null).toBe(lifecycle === 'running');
   expect(submit).not.toHaveBeenCalled();
+});
+
+// Real OpenCode ACP session/new, configOptions[category=mode]: clean homes vs Gugu's full-access primary agent.
+it.each([
+  { version: '1.19.6', modes: ['build', 'plan'] },
+  { version: '2.4.3', modes: ['build', 'plan'] },
+  { version: '1.19.6', modes: ['build', 'full-access', 'plan'] },
+  { version: '2.4.3', modes: ['build', 'plan', 'full-access'] },
+])('OpenCode $version offers Full only when reported by this session: $modes', async ({ modes }) => {
+  await mountPanel('running', 'allowed', modes);
+  await page.getByText('每次询问', { exact: true }).click();
+  await until('permission menu appears', () => document.querySelector('[role=option]') !== null);
+  const rows = Array.from(document.querySelectorAll('[role=option] [data-permission-mode-id]'));
+  expect(rows.map(row => row.getAttribute('data-permission-mode-id'))).toEqual(modes.filter(id => id !== 'plan'));
+  expect(rows.map(row => row.textContent)).toEqual(modes.includes('full-access') ? ['每次询问', '完全访问'] : ['每次询问']);
 });
