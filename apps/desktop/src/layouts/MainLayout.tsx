@@ -74,8 +74,6 @@ import { PhoneMessageSearch } from '../mobile/chat/PhoneMessageSearch'
 import { ShellIdentityHost } from '../components/ShellIdentityHost'
 import { OwnedAgentResourcesHost } from '../components/appSlot/OwnedAgentResourcesHost'
 import { ChatSlotHost } from '../components/ChatSlotHost'
-import { AppConversationSurfaceHost } from '../components/appSlot/AppConversationSurfaceHost'
-import { appConversationSurfaceShows } from '../lib/appConversationSurfaceBridge'
 import { ChatListSlotHost } from '../components/ChatListSlotHost'
 import { FeedbackHost } from '../components/FeedbackHost'
 import { useBackgroundUsageSync } from '../components/usage/useBackgroundUsageSync'
@@ -197,10 +195,8 @@ function composeFromApp(
 ): void {
   const detail = (event as CustomEvent<AppComposeDetail>).detail
   if (!detail) return
-  // #1925 Drawn beside an App's page right now: its composer there takes the draft, nothing else comes up.
-  const besideApp = appConversationSurfaceShows(detail.chatId)
   const text = draftWithPills(detail.text, (detail.refs ?? []).map(filePillText).join('\n'))
-  if (!besideApp && openOwnedAgent(detail.chatId, undefined, {
+  if (openOwnedAgent(detail.chatId, undefined, {
     text,
     files: detail.images?.map(image => new File([image.bytes], image.name, { type: image.type })), append: true,
   })) { setDraftQuote(detail.chatId, null); return }
@@ -216,7 +212,6 @@ function composeFromApp(
       setDraftAttachments(chatId, [...(readChats().draftAttachments[chatId] ?? []), ...images])
     }
   }
-  if (besideApp) { placed(detail.chatId); return }
   if (bringUp(detail.chatId, placed)) focusComposerForUserEntry('quote-attached', detail.chatId)
 }
 
@@ -1120,7 +1115,7 @@ function renderMainShell(view: ShellView) {
   const {
     mobile, shellRootRef, effectsActive, selectTab, pendingRequestCount, settingsModalOpen,
     settingsSection, setSettingsSection, addCustomModel, setAddCustomModel, setSettingsModalOpen, cameraPermissionSheetOpen,
-    setCameraPermissionSheetOpen, sessionHostAvailable, openSettingsSection, screenTab, user, slotOpenProfileChat,
+    setCameraPermissionSheetOpen, sessionHostAvailable, openSettingsSection, user, slotOpenProfileChat,
     handleOpenSessionpageAgentFile, openContactRequests,
   } = view
   const { height, position, left, background, paddingTop } = shellViewportGeometry(mobile)
@@ -1201,10 +1196,6 @@ function renderMainShell(view: ShellView) {
           onOpenUserChat={slotOpenProfileChat}
           onOpenSessionpageAgentFile={handleOpenSessionpageAgentFile}
         />
-      )}
-      {/* #1925 An App's main page beside its bound conversation: the session page leaves the column, the native conversation is drawn here. */}
-      {desktopSessionHost && (
-        <AppConversationSurfaceHost visible={screenTab === 'tasks'} onOpenUserChat={slotOpenProfileChat} onOpenSessionpageAgentFile={handleOpenSessionpageAgentFile} />
       )}
       {!sessionHostAvailable && <SessionModalHost />}
 

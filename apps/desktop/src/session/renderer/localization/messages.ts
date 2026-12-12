@@ -324,16 +324,9 @@ const enUSCoreMessages = {
   // #1927: the same conversation as `chat:unread`'s, never another.
   'apps.permissionsChatFiles': 'Read only the files of the conversation you select, without changing them',
   'apps.permissionsChatDraft': 'Put a draft into the conversation you select; only you can send it',
-  // #1925: gugu draws that conversation beside the App's page; the App sees none of it.
-  'apps.permissionsChatSurface': 'Show its page beside the conversation you select; the App cannot see that conversation',
-  // #1927 (42): your personal assistant, when that conversation is your private one with it. {kinds}: only what this App
-  // lists (`extensions.resourceKind.*`).
   // #1928: only when that conversation is your private one with an agent of yours.
   'apps.permissionsChatSchedules': 'See only the schedules of your agent in the conversation you select, without changing them',
   'apps.permissionsChatSchedulesControl': 'Add, change, pause or remove the schedules of your agent in the conversation you select',
-  // #1925: that conversation's assistant, only when it is the person's own.
-  // #1925 (46): only when that conversation is the person's chat with their own assistant; a task's conversation is drawn by gugu.
-  // #1927 (47): the host records; the App starts and stops it and draws the bar.
   'apps.unreadBindingChoose': 'Choose conversation',
   'apps.unreadBindingSearch': 'Search conversations',
   'apps.unreadBindingEmpty': 'No available conversations',
@@ -1221,6 +1214,7 @@ const enUSCoreMessages = {
   'transcript.sessionNotice.modelSubstitutedUnknown': 'The engine is not running the model picked',
   'transcript.sessionNotice.effortUnavailable':
     'The reasoning level picked is not accepted by this model. Running {running} instead',
+  'transcript.sessionNotice.effortNotOffered': 'This model does not offer {effort}.',
   'transcript.sessionNotice.modelLeaksToolMarkers':
     '{running} may show raw tool-call markers in its replies. The tools still run; another model avoids them',
   'transcript.sessionNotice.autoReviewUnavailable':
@@ -1732,7 +1726,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'apps.permissionsChatUnread': '仅获取你选定的一条会话是否有未读消息',
   'apps.permissionsChatFiles': '仅读取你选定的会话中的文件，不做修改',
   'apps.permissionsChatDraft': '仅在你选定的会话输入框中放入草稿，是否发送由你决定',
-  'apps.permissionsChatSurface': '在你选定的会话旁显示它的页面，应用无法查看该会话',
   'apps.permissionsChatSchedules': '仅查看你选定的会话中你的智能体的已安排，不做修改',
   'apps.permissionsChatSchedulesControl': '添加、修改、暂停或删除你选定的会话中你的智能体的已安排',
   'apps.unreadBindingChoose': '选择会话',
@@ -2570,6 +2563,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'transcript.sessionNotice.modelUnavailableDefault': '此智能体原先选择的模型在此不可用，已改用引擎的默认模型',
   'transcript.sessionNotice.modelSubstitutedUnknown': '引擎运行的不是所选模型',
   'transcript.sessionNotice.effortUnavailable': '此模型不支持所选推理档位，当前使用的是 {running}',
+  'transcript.sessionNotice.effortNotOffered': '此模型不提供「{effort}」这一档。',
   'transcript.sessionNotice.modelLeaksToolMarkers': '{running} 的回复中可能出现工具调用标记。工具照常执行，更换模型可避免此问题',
   'transcript.sessionNotice.autoReviewUnavailable': '这个模型不支持 Auto（AI 审查），本会话暂用其他权限档。请换一个权限档',
   'transcript.sessionNotice.changePermission': '更换权限',

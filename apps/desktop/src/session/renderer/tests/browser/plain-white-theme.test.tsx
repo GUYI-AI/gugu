@@ -92,9 +92,10 @@ function surfaces() {
   layer.setAttribute('data-phone-layer', '')
   shell.appendChild(layer)
   const desktop = document.createElement('div')
-  desktop.className = 'ta-app'
+  desktop.setAttribute('data-ta-scope', '')
+  desktop.style.background = 'var(--ta-app-bg)'
   const panel = document.createElement('div')
-  panel.className = 'ta-panel'
+  panel.style.background = 'var(--ta-panel-bg)'
   desktop.appendChild(panel)
   const menu = document.createElement('div')
   menu.setAttribute('data-ta-menu', '')

@@ -58,7 +58,8 @@ export function phoneMarket(
   trust: ReleaseTrustTable = SHIPPED_RELEASE_TRUST,
 ): PhoneMarket {
   const readText = async (path: string) => new TextDecoder().decode(await read(path))
-  const snapshot = marketSnapshotSource({ readIndex: () => readText('index.json'), store, onFailure: onRefreshFailure })
+  // The page's own fetch revalidates index.json through the WebView's HTTP cache: no ETag of ours to carry.
+  const snapshot = marketSnapshotSource({ readIndex: async () => ({ text: await readText('index.json'), etag: null }), store, onFailure: onRefreshFailure })
   const index = async (fresh: boolean) => (await (fresh ? snapshot.fresh() : snapshot.current())).index
   const download = (appId: string, row: MarketIndexVersion) =>
     downloadPhoneMarketPackage(read, host, trust, appId, row)

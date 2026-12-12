@@ -185,17 +185,12 @@ function perform(sessionId: string | null, tabId: string, action: AppHostAction,
     case 'compose':
       return performCompose(action);
     default:
-      return performPageContentAction(sessionId, tabId, action, appId, pageId, chatId);
+      return performPageContentAction(sessionId, tabId, action, pageId, chatId);
   }
 }
 
-function performPageContentAction(sessionId: string | null, tabId: string, action: AppHostAction, appId: string, pageId: number | null, chatId: string | null): AppHostActionResult | Promise<AppHostActionResult> {
+function performPageContentAction(sessionId: string | null, tabId: string, action: AppHostAction, pageId: number | null, chatId: string | null): AppHostActionResult | Promise<AppHostActionResult> {
   switch (action.kind) {
-    // #1925 main checked the page is drawn beside its bound conversation: its own panel there, collapsed or expanded.
-    case 'conversationPanel':
-      return import('@renderer/features/apps/app-conversation-panel').then(({ setAppConversationPanelCollapsed }) => {
-        setAppConversationPanelCollapsed(appId, action.collapsed);
-      });
     // The chat shell takes them (MainLayout: another chat comes up first), as the phone's page gives them.
     case 'showMessage':
       return openLinkTarget({ kind: 'chat', chatId: action.detail.chatId, messageId: action.detail.messageId });
