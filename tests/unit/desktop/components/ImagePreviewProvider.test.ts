@@ -532,7 +532,10 @@ describe('ImagePreviewProvider', () => {
   })
 
   // shuxue 12-12: a click on the blank band under the picture closed the image window, though it was inside the window.
-  it.each([false, true])('a click beside the picture closes the viewer only over the app (own window: %s)', async (ownWindow) => {
+  const taps = [false, true].flatMap(ownWindow => ['mouse', 'touch', 'pen'].flatMap(pointerType =>
+    ['backdrop', 'unloaded', 'loaded'].map(surface => ({ ownWindow, pointerType, surface }))))
+  it.each(taps)('$pointerType on $surface (own window: $ownWindow)', async ({ ownWindow, pointerType, surface }) => {
+    const instances = await capturePhotoSwipe()
     const frame = document.createElement('iframe')
     document.body.append(frame)
     const view = frame.contentWindow as Window & typeof globalThis
@@ -546,20 +549,23 @@ describe('ImagePreviewProvider', () => {
       await act(async () => openImageViewer([{ ...IMAGES[0], thumb }], 0))
       const backdrop = () => view.document.querySelector<HTMLElement>('.pswp__item')
       await waitForCondition(() => backdrop() !== null, 'viewer did not open')
-      // A mouse press and release on the backdrop, as PhotoSwipe's gestures read it.
-      const press = (type: 'down' | 'up') => view.PointerEvent
-        ? new view.PointerEvent(`pointer${type}`, { bubbles: true, cancelable: true, button: 0, clientX: 40, clientY: 40, pointerId: 1, pointerType: 'mouse', isPrimary: true })
-        : new view.MouseEvent(`mouse${type}`, { bubbles: true, cancelable: true, button: 0, clientX: 40, clientY: 40 })
+      const image = view.document.querySelector<HTMLImageElement>('img.pswp__img:not(.pswp__img--placeholder)')!
+      const target = surface === 'backdrop' ? backdrop()! : image
+      if (surface === 'loaded') Object.defineProperty(image, 'naturalWidth', { value: 400 })
+      const handled = vi.fn()
+      const mouse = pointerType === 'mouse'
+      instances[0].on(mouse ? surface === 'backdrop' ? 'bgClickAction' : 'imageClickAction' : 'tapAction', handled)
       await act(async () => {
-        backdrop()!.dispatchEvent(press('down'))
-        backdrop()!.dispatchEvent(press('up'))
+        for (const type of ['pointerdown', 'pointerup']) {
+          target.dispatchEvent(new view.PointerEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 40, clientY: 40, pointerId: 1, pointerType, isPrimary: true }))
+        }
+        // Wait for PhotoSwipe to resolve the single tap after its double-tap window.
+        await waitForCondition(() => handled.mock.calls.length === 1, 'PhotoSwipe did not handle the gesture')
       })
-      if (ownWindow) {
-        expect(backdrop()).not.toBeNull()
-        expect(close).not.toHaveBeenCalled()
-      } else {
-        await waitForCondition(() => backdrop() === null, 'a click on the backdrop did not close the overlay')
-      }
+      const dismiss = surface === 'loaded' ? !mouse : !ownWindow
+      if (dismiss) await waitForCondition(() => backdrop() === null, 'the viewer did not close')
+      else expect(backdrop()).not.toBeNull()
+      expect(close).toHaveBeenCalledTimes(ownWindow && dismiss ? 1 : 0)
     } finally {
       frame.remove()
     }
