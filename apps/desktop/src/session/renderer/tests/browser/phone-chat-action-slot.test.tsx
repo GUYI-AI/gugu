@@ -729,3 +729,46 @@ it.each(['light', 'dark'] as const)('keeps the signed image removal contrast and
   await until('only the selected attachment is removed', () => !root.querySelector('[data-slot="composer-attachment"]'))
   expect(root.querySelector('[data-slot="composer-input"] [contenteditable]')).not.toBeNull()
 })
+
+it.each(['edit', 'send', 'reverse'])('keeps the draft slot and last message in place through every closing frame: %s', async action => {
+  const { root, onImSend } = await mount('im', 'light', true)
+  await page.viewport(375, 488)
+  const u = view(root)
+  const composer = u.get('[data-slot="composer"]')
+  const bar = u.get('[data-slot="composer-bar"]')
+  const last = page.getByText('辛苦，等绿了一起合。').element()
+  const tail = () => last.getBoundingClientRect().bottom
+  await setText(u.editor, '第一行<br>第二行')
+  await waitForEntranceSettled(bar)
+  const toggle = u.get('[data-phone-editor-toggle]')
+  await act(async () => { toggle.click() })
+  if (action === 'reverse') {
+    const [opening] = bar.getAnimations()
+    opening.pause()
+    opening.currentTime = Number(opening.effect!.getTiming().duration) / 2
+  } else await waitForEntranceSettled(bar)
+  if (action === 'edit') await setText(u.editor, '第一行<br>第二行<br>第三行<br>第四行')
+
+  const close = action === 'send' ? u.send() : toggle
+  const start = tail()
+  close.click()
+  let maxBottom = start
+  let minHeight = composer.offsetHeight
+  // Include the first compact frame: checking only the settled layout misses the one-frame jump.
+  const compact: number[] = []
+  while (compact.length < 2) {
+    await new Promise(requestAnimationFrame)
+    minHeight = Math.min(minHeight, composer.offsetHeight)
+    const bottom = tail()
+    maxBottom = Math.max(maxBottom, bottom)
+    if (!composer.hasAttribute('data-phone-expanded')) compact.push(bottom)
+  }
+  if (action === 'send') {
+    expect(onImSend).toHaveBeenCalledOnce()
+    expect(u.editor.textContent).toBe('')
+  }
+  expect(composer.style.minHeight).toBe('')
+  expect.soft(minHeight).toBeGreaterThan(0)
+  expect.soft(maxBottom).toBeLessThanOrEqual(Math.max(start, compact[1]))
+  expect(compact[0]).toBeLessThanOrEqual(compact[1])
+})

@@ -29,7 +29,6 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     if (!mobile) {
       expandedRef.current = false;
       setExpanded(false);
-      root.current?.style.removeProperty('min-height');
       return;
     }
     const node = root.current;
@@ -67,9 +66,13 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
   }, [mobile, root, hasText, chatDraft]);
 
   useLayoutEffect(() => {
-    if (!mobile || !expanded) return;
     const node = root.current;
     if (!node) return;
+    // Release the slot only once React has put the fixed card back in flow.
+    if (!mobile || !expanded) {
+      node.style.removeProperty('min-height');
+      return;
+    }
     const viewport = window.visualViewport;
     const measure = () => {
       node.style.setProperty('--phone-editor-viewport-top', `${viewport?.offsetTop ?? 0}px`);
@@ -104,7 +107,6 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
       if (expandedRef.current) return;
       setFolding(false);
       setExpanded(false);
-      node?.style.removeProperty('min-height');
     };
     if (!node || !chatDraft || !wasExpanded) { settle(); return; }
     setFolding(true);
