@@ -1567,10 +1567,6 @@ body.barcode-scanner-active #root {
   --ta-bubble-other: var(--muted);
 }
 
-/* 语音笔记的说话人圆点:每位说话人一种颜色,是身份色,两套主题同值。 */
-:root {
-}
-
 /* ══════════════════════════════════════════════════════════════════════════
    @@@2322 交互状态与动效地基(P1) —— 规范全文(活样例)docs/design/ui-states-motion-spec.html,
    行为预期 product spec。六态:rest/hover/press/selected/focus/disabled,
