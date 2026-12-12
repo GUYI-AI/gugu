@@ -33,7 +33,9 @@ function dockRule(doc: Document, column: string): { sheet: CSSStyleSheet; rule: 
  * reserve:没有消息流可让(空态、骨架)时,在列底占一格同高的位置,空态的内容不被盖住。
  * A phone picker instead puts the dock in the column flow so the transcript ends above its visible bounds.
  */
-export function ChatBottomDock({ reserve, inFlow, above, running = false, children }: { reserve: boolean; inFlow?: boolean; above?: ReactNode; running?: boolean; children: ReactNode }) {
+export function ChatBottomDock({ reserve, inFlow, above, running = false, mentionJump, children }: {
+  reserve: boolean; inFlow?: boolean; above?: ReactNode; running?: boolean; mentionJump?: ReactNode; children: ReactNode
+}) {
   const mobile = useMobileShell()
   const ref = useRef<HTMLDivElement | null>(null)
   const columnId = useId()
@@ -75,7 +77,10 @@ export function ChatBottomDock({ reserve, inFlow, above, running = false, childr
       {reserve && !inFlow && <div aria-hidden data-chat-dock-reads="" className="h-[var(--chat-dock-h,0px)] shrink-0" />}
       <div ref={ref} data-chat-bottom-dock="" data-phone-composer-flow={inFlow || undefined} data-running-status={running || undefined} className={`${composerSlotClass} ${inFlow ? 'relative! shrink-0' : 'absolute!'}${mobile ? ' gg-phone-chat-dock' : ''}`}>
         <div className={`${composerSlotInnerClass} pb-0! pointer-events-none!`}>{above}</div>
-        <div className={composerSlotInnerClass}>{children}</div>
+        <div className={`${composerSlotInnerClass}${mentionJump ? ' relative' : ''}`}>
+          {mentionJump}
+          {children}
+        </div>
       </div>
     </>
   )

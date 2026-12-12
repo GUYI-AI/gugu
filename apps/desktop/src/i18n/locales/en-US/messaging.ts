@@ -233,6 +233,7 @@ export default {
     "newMessages_one": "{{count}} new message ↓",
     "newMessages_other": "{{count}} new messages ↓",
     "unreadAbove": "↑ New messages",
+    "jumpOldestMention": "Jump to the oldest mention, {{count}} unhandled",
     "noMessages": "No messages yet. Send one to start chatting.",
     "mobileEmpty": { "title": "No messages yet", "hint": "Messages will appear here after they are sent" },
     "notificationLevel": {

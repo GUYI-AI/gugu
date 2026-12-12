@@ -1,3 +1,4 @@
+import { mentionPage } from './messages/mentionWindow'
 import type { ImMessageBatch, ImMessageRange } from '../session/shared/core/im-messages'
 import { chatDb } from './supabase'
 import { messageFromChannelRow } from './channelMessageRow'
@@ -23,7 +24,7 @@ function rows(value: unknown, what: string): unknown[] {
   return value
 }
 
-export type OpenedConversation = { ev: number; latestSeq: number; viewV: number; room: RoomVersions; reads: Record<string, number> }
+export type OpenedConversation = { mentions?: ReturnType<typeof mentionPage.parse>; ev: number; latestSeq: number; viewV: number; room: RoomVersions; reads: Record<string, number> }
 
 /** What open_chat answered, as the store writes it: every row it gave, the ranges it confirmed, the tail it read. */
 export function openedBatch(chatId: string, viewerId: string, answer: unknown, sent: readonly ImMessageRange[]):
@@ -52,7 +53,7 @@ export function openedBatch(chatId: string, viewerId: string, answer: unknown, s
   return {
     batch: { writes: [{ type: 'chatAccess', access: { chatId, viewV } }, ...[...changed, ...latest ?? []].map(channelMessageWrite)], revisions: [],
       verified: sent.map(range => ({ ...range, ev })), ranges: tail },
-    opened: { ev, latestSeq, viewV, room, reads },
+    opened: { ev, latestSeq, viewV, room, reads, mentions: mentionPage.nullish().parse(raw.mentions) ?? undefined },
   }
 }
 

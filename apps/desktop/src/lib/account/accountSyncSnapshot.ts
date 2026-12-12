@@ -1,3 +1,4 @@
+import { mentionsFor } from '../messages/mentionWindow'
 import { z } from 'zod'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { assemble, entityKey, membershipId, missingDependencies, type Cell, type EntityValue, type ProjectionCache } from '../chatProjectionAlgebra'
@@ -58,6 +59,7 @@ export function decodeAccountSnapshot(value: unknown, accountId: string) {
     if (chat.kind === 'group') put('override', `group/${chat.id}`, overrides.get(`group/${chat.id}`) ?? null)
   }
   if (missingDependencies(cells, accountId).length > 0) throw new Error('account snapshot has incomplete identity or conversation closure')
+  for (const row of snapshot.attention) mentionsFor(accountId, String(row.chat_id))?.check(row.mentions)
   return { revision: snapshot.revision, cells: cells as ProjectionCache, presence: snapshot.presence }
 }
 

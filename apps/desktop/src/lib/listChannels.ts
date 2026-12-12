@@ -12,6 +12,7 @@
  *   re-read that line.
  * Once a channel is subscribed (first time and after every reconnect) the rows it covers are read once (contract §5.2).
  */
+import { mentionsFor } from './messages/mentionWindow'
 import type { MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import { headChannel, userChannel } from './chatChannelNames'
 import { rendererLogger } from './log'
@@ -143,6 +144,10 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
       return [{ kind: 'sent', chat_id: chatId, seq: count(raw, 'seq', what), message_id: text(raw, 'message_id', what),
         preview: record(raw.preview, `${what} preview`) }]
     case 'self':
+      if (raw.kind === 'read' && raw.mentions) {
+        mentionsFor(viewerId, chatId)?.read(raw.mentions)
+        if (raw.only_mentions === true) return []
+      }
       if (raw.kind === 'read') return [{ kind: 'read', chat_id: chatId, last_read_seq: count(raw, 'value', what), version: count(raw, 'version', what) }]
       if (raw.kind === 'pin') {
         if (typeof raw.value !== 'boolean') throw new Error(`${what} pin requires a boolean value`)

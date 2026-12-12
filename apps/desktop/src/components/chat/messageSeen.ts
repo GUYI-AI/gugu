@@ -16,3 +16,13 @@ export function messageSeen(entry: SeenEntry): boolean {
   const view = entry.rootBounds?.height ?? 0
   return view > 0 && entry.intersectionRect.height >= view * SEEN_SHARE
 }
+
+/** Recheck live layout before consuming an @ reported by a queued observer callback. */
+export function rowIntersectsViewport(node: HTMLElement, root: HTMLElement): boolean {
+  const doc = root.ownerDocument
+  if (!root.contains(node) || !node.isConnected || doc.visibilityState === 'hidden'
+    || node.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) return false
+  const row = node.getBoundingClientRect(), view = root.getBoundingClientRect()
+  return Math.min(row.right, view.right, doc.documentElement.clientWidth) > Math.max(row.left, view.left, 0)
+    && Math.min(row.bottom, view.bottom, doc.documentElement.clientHeight) > Math.max(row.top, view.top, 0)
+}

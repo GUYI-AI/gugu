@@ -12,6 +12,7 @@
 // 会话列表的云端取数只有这一条路(I7):从前冷启另走 `chatListLoader` 的 8 波串行链,
 // 那就是第二个属主在原地 —— #3271 的病只治了增量那一半。
 
+import { mentionsFor } from './mentionWindow'
 import { readListMemberships } from './readListMemberships'
 import { readCallPreview } from '../listCallPreview'
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
@@ -396,6 +397,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         byChat.set(value.chat_id, value)
         // The same row's conversation and my seat in it: one read for the whole row.
         alongside('chat', value.chat_id, row.chat)
+        mentionsFor(viewerId, value.chat_id)?.check((row.membership as Record<string, unknown> | null)?.mentions)
         if (row.membership) alongside('membership', membershipId(value.chat_id, viewerId), membershipValue(row.membership as Record<string, unknown>))
       }
       return indexExact(ids, byChat)

@@ -1,3 +1,4 @@
+import type { MentionBatch } from '../messages/mentionWindow'
 import { platform } from '@/platform'
 import { enqueueRead } from '../outbox/kinds/read'
 
@@ -21,7 +22,7 @@ export function nativeItemId(value: string): NativeItemId {
  * 本机会话写宿主 journal(桌面与手机共用)。
  */
 export type ReadTarget =
-  | { kind: 'main'; chatId: string; seq: ChatSeq }
+  | { kind: 'main'; chatId: string; seq: ChatSeq | null; mentions?: MentionBatch; viewer?: string }
   | { kind: 'thread'; chatId: string; rootId: string; seq: ChatSeq }
   | { kind: 'native'; deviceId: string | null; conversationId: string; itemIds: readonly NativeItemId[] }
   /** 发给你的一条消息你看到了:发送方那边的逐条已读(chat.message_deliveries),与读位是两件事。 */

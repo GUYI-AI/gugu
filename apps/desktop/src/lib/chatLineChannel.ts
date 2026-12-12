@@ -1,6 +1,8 @@
 // @@@6470 「线」= 屏幕上正在显示的一条会话时间线(话题也是一条真的 chat)。线上的一切 —— 新消息、改动、删除、表情、送达/已读回执、
 // 成员已读水位、成员进出 —— **只在这里**接一次:每条线交出同一个 ChatLine 端口,attachChatLine 订这条会话自己的频道
 // chat:<id>(conversationChannel)并落地。端口字段全部必填,哪条线少接一个 sink 就编译不过。
+import { attachMentions } from './messages/mentionWindow'
+import { pendingMentions } from './outbox/kinds/read'
 import type { Dispatch, SetStateAction } from 'react'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { advanceMemberReadSeq } from '@gugu/core/shared/ui/messageState'
@@ -52,14 +54,20 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
   const { chatId, userId } = line
   const readMembers = () => chatService.getOtherMembersReadSeqs(chatId, userId)
     .then(seqs => reconcileMemberReadSeqs(chatId, seqs, line))
+  const mentions = attachMentions(userId, chatId, () => channel.reopen())
   const channel = attachConversationChannel(chatId, userId, topics, {
     open: async () => {
       const opened = await line.open()
+      const pending = opened.mentions && await pendingMentions(userId, chatId)
+      mentions.open(opened.mentions, opened.latestSeq, pending)
       const others = Object.fromEntries(Object.entries(opened.reads).filter(([member]) => member !== userId))
       reconcileMemberReadSeqs(chatId, others, line)
       return opened
     },
-    land: span => land(line, span),
+    land: async span => {
+      await land(line, span)
+      mentions.land(span.events.flatMap(e => e.kind === 'message' ? [e.message] : []))
+    },
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),
     read: (member, seq) => line.setMemberReadSeqs(prev => advanceMemberReadSeq(prev, member, seq)),
     room: (kind: RoomKind) => {
@@ -84,7 +92,7 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
     void readMembers().catch(error => log.error({ error }, 'Member identity invalidation failed'))
   }
   window.addEventListener(UI_EVENTS.identityInvalidated, invalidateMembers)
-  return () => { window.removeEventListener(UI_EVENTS.identityInvalidated, invalidateMembers); topics.unsubscribe(mine); channel.stop() }
+  return () => { window.removeEventListener(UI_EVENTS.identityInvalidated, invalidateMembers); topics.unsubscribe(mine); channel.stop(); mentions.close() }
 }
 
 /**
