@@ -68,8 +68,8 @@ export type Conversation = {
   mine: Mine
   base: Base | null
   tail: readonly TailMessage[]
-  /** @@@announced - the messages a push announced to me, by id: their seq. Only a push adds one; read past, or more than
-   * the tail holds, they are let go (`announcedOnce`). */
+  /** @@@announced - the messages a push announced to me, by id: their seq. Only a push adds one; beyond the tail's length
+   * the oldest are let go (`announcedOnce`). */
   announced: Readonly<Record<string, number>>
   /** Table clock: when the last read that answered it was sent; when a whole row was pushed; from when it is in doubt. */
   readAt: number
@@ -195,12 +195,12 @@ function folded(c: Conversation): Conversation {
 
 /**
  * @@@announced - whether a push of this message is the first: then it is noted. In any order: a later message announced
- * first does not silence an earlier one. What is noted is let go once read past, and beyond the tail's length, the oldest.
+ * first does not silence an earlier one. One already read (on another device) is announced too, once: an App package
+ * shared in it is still taken in. Beyond the tail's length the oldest noted are let go.
  */
 export function announcedOnce(c: Conversation, m: NewMessage): Conversation | null {
   if (c.announced[m.id] !== undefined) return null
-  const read = readTo(c)
-  const kept = Object.entries({ ...c.announced, [m.id]: m.seq }).filter(([, seq]) => seq > read).sort((a, b) => b[1] - a[1]).slice(0, TAIL)
+  const kept = Object.entries({ ...c.announced, [m.id]: m.seq }).sort((a, b) => b[1] - a[1]).slice(0, TAIL)
   return { ...c, announced: Object.fromEntries(kept) }
 }
 

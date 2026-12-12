@@ -378,6 +378,14 @@ describe('announced once, by a push only', () => {
     expect(table.write(push)).toHaveLength(0)
   })
 
+  it('one already read elsewhere when its push comes is announced once, however often it is said', () => {
+    const server = world(), table = readyTable(server), push = message(server, 'g1')
+    const seq = push.flatMap(change => change.kind === 'message' ? [change.message.seq] : [])[0]!
+    table.write([{ kind: 'read-here', id: 'g1', seq }])
+    expect(table.write(push)).toHaveLength(1)
+    expect(table.write(push)).toHaveLength(0)
+  })
+
   it('a read that brings the message first does not silence its push', () => {
     const server = world(), table = readyTable(server), push = message(server)
     table.write([ask(server, table, null)()])
