@@ -27,7 +27,7 @@ function hold(sessionId: string): InsertPlaces | null {
 }
 
 /** The session's inserts now, each where it stands. */
-export function sessionInserts(sessionId: string): HeldInsert[] {
+export function sessionInserts(sessionId: string): readonly HeldInsert[] {
   return hold(sessionId)?.list() ?? [];
 }
 
