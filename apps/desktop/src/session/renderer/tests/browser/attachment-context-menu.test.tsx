@@ -113,7 +113,7 @@ async function at(target: HTMLElement | null, phone = false) {
 
 it('shows only the five photo actions in the requested order', async () => {
   const host = await mount([image('image', CAPTION)]);
-  await until('photo drawn', () => !!host.querySelector('img[alt="harbor.png"]'));
+  await until('photo drawn', () => (host.querySelector<HTMLImageElement>('img[alt="harbor.png"]')?.naturalWidth ?? 0) > 0);
   await at(host.querySelector('img[alt="harbor.png"]'));
   expect(order()).toEqual(LIST);
 });
@@ -172,16 +172,27 @@ it('preserves a full text context menu with Favorite and Delete', async () => {
   await expect.element(action('delete')).toBeVisible();
 });
 
-it('preserves the full toolbar overflow on an image message', async () => {
-  const host = await mount([image('image', CAPTION)]);
+async function toolbarMenu(host: HTMLElement) {
   await userEvent.hover(page.getByTestId('message-bubble-action-target'));
   expect(host.querySelector('[data-testid="message-hover-actions"] [data-action="more"]')).not.toBeNull();
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await until('real overflow menu opens', () => !!menu());
-  expect(order()).toEqual(['reply', 'copy', 'forward', 'star', 'openTopic', 'download', 'saveSticker', 'more']);
-  await userEvent.hover(action('more'));
-  await expect.element(action('select')).toBeVisible();
-  await expect.element(action('delete')).toBeVisible();
+  return order();
+}
+
+const MESSAGE = ['reply', 'copy', 'forward', 'star', 'openTopic', 'more'];
+
+it.each([
+  ['captioned', CAPTION, '.gg-md p', MESSAGE],
+  ['wordless', undefined, 'img[alt="harbor.png"]', LIST],
+] as const)('the toolbar overflow of a %s picture is the message menu', async (_kind, caption, on, pressed) => {
+  const host = await mount([image('image', caption)]);
+  await until('photo drawn', () => (host.querySelector<HTMLImageElement>('img[alt="harbor.png"]')?.naturalWidth ?? 0) > 0);
+  await at(host.querySelector<HTMLElement>(on));
+  expect(order()).toEqual(pressed);
+  await userEvent.keyboard('{Escape}');
+  await until('context menu closes', () => !menu());
+  expect(await toolbarMenu(host)).toEqual(MESSAGE);
 });
 
 it.each([

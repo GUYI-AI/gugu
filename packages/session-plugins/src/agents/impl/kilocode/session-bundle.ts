@@ -157,9 +157,9 @@ const KILO_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
 
 const KILO_MODES = KILOCODE_PERMISSION_MODES;
 /** Kilo's guard re-applies `<server>_*: ask` after the top-level `permission` rules in these modes. */
-const KILO_GUARDED_AGENTS = [KILO_MODES.plan.id, KILO_MODES['read-only'].id];
-/** The modes that follow the approval rules. Set per agent so that they still ask in a full-access spawn. */
-const KILO_APPROVAL_AGENTS = [KILO_MODES.edit.id, ...KILO_MODES.edit.aliases.filter((id) => id === 'debug')];
+const KILO_GUARDED_AGENTS = ['plan', KILO_MODES['read-only'].id];
+/** Native Kilo agents outside the tier picker still ask in a full-access spawn. */
+const KILO_APPROVAL_AGENTS = ['code', 'debug'];
 
 function permissionConfig(
   autonomy: SessionCapabilityBundle['autonomy'],
@@ -193,7 +193,7 @@ function permissionConfig(
   return {
     permission: fullAccess ? 'allow' : approvalRules,
     agent: {
-      ...Object.fromEntries(KILO_GUARDED_AGENTS.map((id) => [id, { permission: guguTools }])),
+      ...Object.fromEntries(KILO_GUARDED_AGENTS.map((id) => [id, { permission: { ...guguTools, edit: 'deny', notebook_edit: 'deny' } }])),
       // Left for one of these, a full-access chat starts no subagent: it would follow the top-level `allow` (measured 7.8.27).
       ...Object.fromEntries(KILO_APPROVAL_AGENTS.map((id) => [id, { permission: fullAccess && surface === 'acp' ? { ...approvalRules, task: 'deny' } : approvalRules }])),
       // A real mode, so the pill shows full access and leaving it really brings approvals back.
@@ -205,7 +205,8 @@ function permissionConfig(
 
 function sessionCreatePatch(autonomy: SessionCapabilityBundle['autonomy']): Readonly<{ agent?: string }> | undefined {
   const mode = autonomy?.permissionMode;
-  return mode === 'plan' || mode === 'read-only' || mode === 'full-access' ? { agent: KILO_MODES[mode].id } : undefined;
+  if (mode === 'plan' || mode === 'edit') return { agent: KILO_MODES['read-only'].id };
+  return mode === 'read-only' || mode === 'full-access' ? { agent: KILO_MODES[mode].id } : undefined;
 }
 
 const KILO_SESSION_BRAND: OpenCodeFamilySessionBrand = {

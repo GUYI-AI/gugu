@@ -105,7 +105,7 @@ globalStyle(`${desktopComposerColumn} > [data-composer-band]::before`, {
 // The phone's menu row (Work / Skills / Agents) sits above the card and is transparent: messages run on behind it.
 // Its top is not the card's, so a fade hung off the layer would cut a faded line and then let the rest show again
 // between the menu buttons.
-globalStyle(`${bottomComposer}:is([data-phone-shell] *) [data-slot="composer"]:not([data-phone-expanded]) > [data-slot="composer-bar"]::after`, {
+globalStyle(`${bottomComposer}:is([data-phone-shell] *) [data-slot="composer"]:not([data-phone-expanded]) > :where([data-slot="composer-inputs"]) > [data-slot="composer-bar"]::after`, {
   ...composerEdgeFade,
   left: '50%',
   right: 'auto',

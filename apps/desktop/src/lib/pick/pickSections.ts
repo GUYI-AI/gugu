@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { rankPaletteMatches } from '@renderer/features/command-palette/palette-rank'
+import { rankPickMatches } from '@/lib/pick/rankMatches'
 import type { AvatarProps } from '@/components/Avatar'
 
 /** One thing to pick: a conversation, a topic, a person, a task. The lists (lib/pick/sources) make them in the order they stand in. */
@@ -54,7 +54,7 @@ export function pickSections<T extends PickItem>(sections: readonly PickSection<
   const taken = new Set<string>()
   const key = (item: T) => item.sameAs ?? item.id
   return sections.flatMap(({ id, title, items, show = Infinity, recalled }) => {
-    const found = (recalled ? items : rankPaletteMatches(items, query, (item) => [item.name, ...(item.also ?? [])], { recentAt: (item) => item.recentAt ?? 0 })).filter((item) => !taken.has(key(item)))
+    const found = (recalled ? items : rankPickMatches(items, query, (item) => [item.name, ...(item.also ?? [])], { recentAt: (item) => item.recentAt ?? 0 })).filter((item) => !taken.has(key(item)))
     for (const item of found) taken.add(key(item))
     const ids = new Set(found.map((item) => item.id))
     const under = Map.groupBy(found, (item) => (!typed && item.parentId && ids.has(item.parentId) ? item.parentId : null))

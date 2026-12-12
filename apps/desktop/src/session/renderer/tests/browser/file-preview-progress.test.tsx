@@ -4,10 +4,18 @@ import { page } from 'vitest/browser'
 import type { FileProgress } from '@gugu/core/shared/fileResolver'
 import { MessageFilePreview } from '@/components/chat/MessageFilePreview'
 import { getLocaleSnapshot, setLocalePreference } from '@/i18n'
+import { iosPlatform } from '@/platform/ios'
+import { webPlatform } from '@/platform/web'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
+
+const externalFileOpen = vi.hoisted(() => ({ value: true }))
+vi.mock('@/platform', async original => {
+  const { platform } = await original<typeof import('@/platform')>()
+  return { platform: { ...platform, capabilities: { ...platform.capabilities, get externalFileOpen() { return externalFileOpen.value } } } }
+})
 
 const resolve = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/fileAccess', async original => ({ ...await original<object>(), mainKeepsFiles: true, fileReader: () => ({ accountId: 'test' }), resolveFile: resolve }))
@@ -21,6 +29,7 @@ const size = 3_879_731
 afterEach(() => {
   host?.cleanup()
   resolve.mockReset()
+  externalFileOpen.value = webPlatform.capabilities.externalFileOpen
   setLocalePreference(locale)
 })
 
@@ -118,4 +127,19 @@ it('keeps signed video playback on the range path without reporting unobserved b
   expect(resolve).toHaveBeenCalledTimes(1)
   expect(waiting).toContain('Preparing')
   expect(waiting).not.toContain('0 B')
+})
+
+it.each(['web', 'ios'] as const)('keeps byte progress and honors external-open capability on %s', async device => {
+  // Keep the visible preview layout identical so the capability, not the layout, decides the action.
+  const canOpen = device === 'ios' ? iosPlatform.capabilities.externalFileOpen : webPlatform.capabilities.externalFileOpen
+  expect(canOpen).toBe(device === 'web')
+  externalFileOpen.value = canOpen
+  const receive = transfer(size)
+  await show(1100)
+  const external = page.getByRole('button', { name: 'Open externally', exact: true })
+  await until('slow read is visible', () => !!loading()?.textContent)
+  await receive(512 * 1024)
+  expect(bar()?.value).toBeCloseTo(512 * 1024 / size)
+  expect(loading()?.textContent).toContain('512.0 KB')
+  expect(external.elements()).toHaveLength(canOpen ? 1 : 0)
 })
