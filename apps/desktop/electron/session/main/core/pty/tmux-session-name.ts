@@ -183,14 +183,13 @@ export async function listTmuxSessionNames(
   return new Set(stdout.split('\n').map((line) => line.trim()).filter(Boolean));
 }
 
-export async function killTmuxSession(ctx: IExecutionContext, sessionName: string): Promise<void> {
+/** Teardown is best effort; a caller acknowledging Stop needs the command error if the session survives. */
+export async function killTmuxSession(ctx: IExecutionContext, sessionName: string): Promise<void | Error> {
   try {
     const { command, args } = tmuxExecArgs(ctx, ['kill-session', '-t', sessionName]);
     await ctx.exec(command, args);
   } catch (err) {
-    log.debug('killTmuxSession: tmux session not found or already dead', {
-      sessionName,
-      error: String(err),
-    });
+    log.debug('killTmuxSession: command failed', { sessionName, error: String(err) });
+    return err instanceof Error ? err : new Error(String(err));
   }
 }

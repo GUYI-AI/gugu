@@ -31,9 +31,11 @@ export async function stopSessionTransport(target: SessionRow, reason: SessionSt
  */
 async function stopUnattachedTmuxSession(target: SessionRow): Promise<void> {
   const ctx = new LocalExecutionContext();
-  if (!sessionsAliveInTmux(await listTmuxSessionNames(ctx)).has(target.id)) return;
-  await killTmuxSession(ctx, makeTmuxSessionName(makePtySessionId(target.projectId, target.id, target.id)));
-  await agentStatusWriter.settleSessionExited({ sessionId: target.id, projectId: target.projectId });
+  const alive = async () => sessionsAliveInTmux(await listTmuxSessionNames(ctx)).has(target.id);
+  if (!(await alive())) return;
+  const error = await killTmuxSession(ctx, makeTmuxSessionName(makePtySessionId(target.projectId, target.id, target.id)));
+  // The engine may exit between list and kill. Only a confirmed absence lets the caller record an exit.
+  if (await alive()) throw error ?? new Error('Terminal is still running after stop');
 }
 
 /** A person's stop from the task page: the one stop path, so the status writer hears it too. A side chat has no row: its entry only. */
