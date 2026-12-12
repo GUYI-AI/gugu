@@ -25,7 +25,7 @@ import { useLocale } from '@/i18n'
 import type { ExistingSessionModel } from './CreateTarget'
 import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands'
 import { useMobileSlashMenu } from './useMobileSlashMenu'
-import { matchesAdvertisedCommand } from './mobile-slash-menu'
+import { matchesAdvertisedCommand, workSlashCommand } from './mobile-slash-menu'
 import { useTheme } from '@/store/theme'
 import { useSessionConversationDraft } from './use-session-conversation-draft'
 import { useMobileShell } from '@/hooks/useMobileShell'
@@ -56,7 +56,7 @@ import { followConversationLink } from '@/lib/followConversationLink'
 import { openMessageSender } from '@/lib/openMessageSender'
 import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
 import { ComposerToolbarButton, ComposerAttachButton } from '@/components/chat/ComposerAttachButton'
-import { useSessionComposerExpressions } from '@/components/chat/useSessionComposerExpressions'
+import { sessionPhoneActions, useSessionComposerExpressions } from '@/components/chat/useSessionComposerExpressions'
 import { messageForUser } from '@/lib/userFacingError'
 import { messageFailureNotice, type MessageFailureAttempt } from '@/lib/messageFailureNotice'
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice'
@@ -141,6 +141,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     },
   }), [unseen, deviceId, local, phoneHost, sessionId]), visibility.shown)
   const view = useRef<ChatView | null>(null)
+  const workView: NonNullable<ExistingSessionModel['workView']> = useRef(null)
   // Loading and empty notes go over the messages, under the composer — as the desktop session page draws its loading.
   const [overlay, setOverlay] = useState<HTMLElement | null>(null)
   const [dismissals, setDismissals] = useState(0)
@@ -172,8 +173,14 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     draftKey, shown: visibility.shown, mobile }, editor, inFlight, setAttachments)
   const { addFiles, changeAttachments } = sessionAttachmentActions(attachmentState, uploads, mobile)
   useConversationComposerHandoff(sessionId, visibility.shown, editor, { addFiles, setDraftText, draftText })
-  const submit = sessionSubmit({ deviceId, sessionId, onSend, onBeforeSend, sending, stopping },
+  const send = sessionSubmit({ deviceId, sessionId, onSend, onBeforeSend, sending, stopping },
     { inFlight, submissionFailures, sendTarget, composerDraft, attachmentState, uploads, annotationDraft, quotes, resolvedLocale, view, slash })
+  const submit = async (value: string) => {
+    const command = slash.query && workSlashCommand(value)
+    if (!command || !workView.current) return send(value)
+    if (workSlashCommand(editor.current?.getText() ?? '')) editor.current?.clear()
+    workView.current(command)
+  }
   const recoveryComposer = useSessionDraftRecovery(composerDraft, attachments)
   const outputs = useSessionConversationOutputs(deviceId, sessionId, local, setDraftText)
   const { openFile, handlers: outputHandlers } = outputs
@@ -190,7 +197,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     { sessionId, deviceId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
       phoneHost, sending, stopping, harness, composerControls, agentWorking, onStop },
     { mobile, life, receiptHistory, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
-      workOwnsPermissions, slash, composerDraft, attachments, annotationItems,
+      workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
       receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, expressions: phoneExpressions.expressions },
   )
   return <SessionUiTheme theme={theme}><MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
@@ -618,9 +625,9 @@ function retrySessionConversationInput(id: string, { deviceId, sessionId, local 
 }
 
 function renderWorkComposerHeader(modelControl: ReactNode, composerControls: NonNullable<SessionConversationProps['composerControls']>,
-  options: ConversationOptions, workOwnsPermissions: boolean,
+  options: ConversationOptions, workOwnsPermissions: boolean, workView: ExistingSessionModel['workView'],
 ) {
-  return composerControls(modelControl, {
+  return composerControls(modelControl, { workView,
         options: options.props.modelOptions, selected: options.props.selectedModel, onPick: options.props.onModelChange, onOpen: options.props.onModelMenuOpen,
         effortOptions: options.props.effortOptions, selectedEffort: options.props.selectedEffort, defaultEffort: options.props.defaultEffort,
         onEffortChange: options.props.onEffortChange, fastMode: options.props.fastMode, onFastModeChange: options.props.onFastModeChange,
@@ -665,7 +672,7 @@ function renderSessionComposer(
     'sessionId' | 'deviceId' | 'timeline' | 'sessionRuntime' | 'machineLabel' | 'respondingItemId' | 'onRespond' | 'footerNotice'
     | 'sending' | 'stopping' | 'harness' | 'composerControls' | 'agentWorking' | 'onStop'> & { phoneHost: boolean },
   { mobile, life, receiptHistory, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
-    workOwnsPermissions, slash, composerDraft, attachments, annotationItems,
+    workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
     receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, expressions }: {
     mobile: boolean
     life: ReturnType<typeof useSessionLifeView>
@@ -678,6 +685,7 @@ function renderSessionComposer(
     quotes: SessionQuotes
     options: ConversationOptions
     workOwnsPermissions: boolean
+    workView: ExistingSessionModel['workView']
     slash: ReturnType<typeof useMobileSlashMenu>
     composerDraft: ConversationDraft
     attachments: ComposerAttachment[]
@@ -704,7 +712,7 @@ function renderSessionComposer(
     {quotes.composer.preview}
     <AgentConversationComposer {...options.props} {...queue.props} {...(composerControls ? {} : lockedHarness(harness))}
       permissionModeOptions={workOwnsPermissions ? null : options.props.permissionModeOptions}
-      renderPhoneHeader={composerControls ? modelControl => renderWorkComposerHeader(modelControl, composerControls, options, workOwnsPermissions) : undefined}
+      renderPhoneHeader={composerControls ? modelControl => renderWorkComposerHeader(modelControl, composerControls, options, workOwnsPermissions, workView) : undefined}
       queuedPrompts={sessionComposerPrompts(queue.props.queuedPrompts, life.view, timeline.turns.at(-1))} mobile phoneActions={mobile} isWorking={agentWorking} canSubmit={canSubmitSessionComposer(sending, stopping, composerDraft.text, attachments.length, annotationItems.length)}
       onStop={agentWorking ? onStop : undefined} editorApiRef={receiveEditor} queryCommands={slash.query} onCommand={slash.onCommand}
       editorOptions={{ clearOnSubmit: false, enterBehavior: 'newline', onCommandMenuOpenChange: slash.onOpenChange }}
@@ -714,8 +722,7 @@ function renderSessionComposer(
         { submit, editor, composerDraft, sending, stopping, quotes, inFlight, uploads, setAttachments })}
       attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')} onAttachmentsChange={changeAttachments} onViewAttachment={draftPreview.open}
       onRetryAttachment={uploads.retry} onFilesDropped={addFiles} onImageFilesDropped={addFiles}
-      onAttach={mobile ? () => input.current?.click() : undefined}
-      phoneChatActions={mobile ? { expressions } : undefined}
+      phoneChatActions={mobile ? sessionPhoneActions(expressions, { disabled: sending, onClick: () => input.current?.click() }) : undefined}
       voiceButton={mobile ? undefined : ComposerToolbarButton}
       toolbarExtra={mobile ? undefined : <ComposerAttachButton disabled={sending} mobile={false} onPickFile={() => input.current?.click()} />} />
   </>

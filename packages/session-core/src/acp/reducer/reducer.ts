@@ -189,7 +189,7 @@ function closeActive(
   if (!t.active) return t;
   const committed: TranscriptTurn = {
     ...t.active,
-    items: finalizeItems(t.active.items, at),
+    items: finalizeItems(t.active.items, at, outcome?.kind === 'cancelled'),
     ...(outcome !== undefined ? { outcome } : {}),
     ...(endedAt !== undefined ? { endedAt } : {}),
   };

@@ -1,7 +1,6 @@
 /** Product configuration for the input composer menu bar (输入框菜单栏). */
 const PHONE_COMPOSER_MENU_BAR = {
   direct: [],
-  attachmentOnly: ['attachments'],
   room: ['topics', 'agents'],
   agent: ['work', 'agents'],
   roomAgent: ['work', 'topics', 'agents'],

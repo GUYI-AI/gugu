@@ -906,12 +906,9 @@ function paneLayoutOfBlock(blockId: string) {
 }
 
 /** 落下:分出那一块(或挪过去);App 落进一格 = 放到那一格(从原处拿过来,和「+」里点它同一条路)。 */
-export function dropOnScreen(drop: BlockDrop, content: ScreenBlockContent): void {
+export function dropOnScreen(drop: BlockDrop, content: ScreenBlockContent): boolean | void {
   setBlockDropPreview(null);
-  if ('edge' in drop) {
-    placeOnScreen(content, drop.blockId, drop.edge);
-    return;
-  }
+  if ('edge' in drop) return placeOnScreen(content, drop.blockId, drop.edge);
   const paneLayout = paneLayoutOfBlock(drop.blockId);
   if (content.kind !== 'app' || !paneLayout) return;
   paneLayout.open(content.tabKind, {}, { from: null, intent: 'newTab' });

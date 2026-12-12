@@ -30,8 +30,7 @@ import { committedTurnsObserved, forgetRevertedTurns, observeCommittedTurn } fro
 import { openNativeConversationPreviews } from '@main/core/sessions/session-conversation-live';
 import { publishNativeMessagePreviewChanged } from '../../session-timeline/native-preview-events';
 import { createHistoryReverter } from './history-revert';
-import { commitLeftRunningTurns, journalCommittedTurn, revertJournal } from '@main/core/sessions/session-journal';
-import { turnAsDrawn } from '@main/core/sessions/session-inserts';
+import { commitLeftRunningTurns, revertJournal } from '@main/core/sessions/session-journal';
 import { watchRunningTurns } from '../running-turns';
 import { connectNativePromptPreparation } from './native-prompt-preparation';
 import { applyStartToAuthExpiry, applyTurnToAuthExpiry, type AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns';
@@ -269,9 +268,8 @@ const acpWorker = lazyWorker(
         onEvent: event => {
           void observeCommittedTurn(event).catch((error: unknown) => log.error('Committed turn: its effects failed', { sessionId: event.sessionId, error }));
           if (runtimePorts) void applyTurnToAuthExpiry(event, runtimePorts.authExpiryWriter);
-          // Written as drawn, with the messages sent into it where they stood (`session-inserts.ts`).
-          void journalCommittedTurn(event.source === 'replay' ? event : { ...event, turn: turnAsDrawn(event.sessionId, event.turn) });
-          if (event.source !== 'replay') runningTurns.committed(event.sessionId, event.turn);
+          void runningTurns.committed(event).catch((error: unknown) =>
+            log.error('Committed turn: could not finish saving it', { sessionId: event.sessionId, turnId: event.turn.id, error }));
         },
       }));
       const conversationPreviews = openNativeConversationPreviews(committedTurnsObserved);
@@ -767,6 +765,7 @@ export async function withHostResolvedCli<T extends { input: { providerId: strin
   command: T,
   /** What this start's platform launch armed for Claude's Auto mode; it replaces the catalog's verdict. */
   launchedReview?: ClaudeReviewRunContext,
+  signal?: AbortSignal,
 ): Promise<T & { input: T['input'] & { runContext: AgentRunContext } }> {
   const sessionId = command.input.sessionId;
   // 这一家配对的桥接还在下载(#6394,只在用户的 CLI 升级后第一次)就等它 —— 这时 worker 还没开始起会话,
@@ -777,6 +776,7 @@ export async function withHostResolvedCli<T extends { input: { providerId: strin
     sessionId,
     sourceSessionId: command.input.sourceSessionId,
     cwd: command.input.cwd,
+    startRuntime: { signal },
     bridgeWait: {
       onWaiting: (bridge) =>
         events.emit(sessionStartStageChannel, {
@@ -903,7 +903,7 @@ function personStops(client: AcpRuntimeClient): AcpRuntimeClient {
     cancelTurn: async (input, meta) => {
       const { sessionLife } = await import('@main/core/sessions/session-life');
       sessionLife().stopTurn(input.sessionId);
-      return client.cancelTurn(input, meta);
+      return client.cancelTurn({ ...input, personStop: true }, meta);
     },
   };
 }

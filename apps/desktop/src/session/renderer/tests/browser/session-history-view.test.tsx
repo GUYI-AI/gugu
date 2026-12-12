@@ -1,3 +1,4 @@
+import { waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { useRef, type ReactNode } from 'react';
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
 import { useFindBar } from '@renderer/lib/ui/use-find-bar';
@@ -553,8 +554,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     await expect.element(source).toBeVisible();
     if (locale === 'en-US') await expect.element(source).toHaveTextContent('Claude Code · Not imported');
     const popup = source.element().closest<HTMLElement>('[role="menu"]')!;
-    await vi.waitFor(() => expect(popup.hasAttribute('data-starting-style')).toBe(false));
-    await Promise.all(popup.getAnimations().map(animation => animation.finished));
+    await waitForEntranceSettled(popup);
     expect(popup.getBoundingClientRect().width).toBe(240);
     const label = source.element().querySelector<HTMLElement>('.gg-menu-item-label')!;
     expect(getComputedStyle(label).whiteSpace).toBe('nowrap');

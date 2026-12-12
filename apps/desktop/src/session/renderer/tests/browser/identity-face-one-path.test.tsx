@@ -9,6 +9,8 @@ import { installShellIdentityBridge, publishShellIdentity } from '@/lib/shellIde
 import { faceImageUrl, identityFace } from '@/lib/identityFace'
 import { installIdentityDirectoryBridge, publishIdentityDirectory, readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { memberFace } from '@/lib/memberFaces'
+import { AutomationAgentAvatar } from '@renderer/features/automations/components/AutomationAgentAvatar'
+import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings'
 import { senderAvatarUrl } from '@renderer/lib/chat/sender-avatar'
 import { displayIdentity } from '../../../../../../../tests/support/testHarness'
 import '@/styles/tokens.css'
@@ -70,6 +72,18 @@ describe('an ordinary agent', () => {
     const bridge = readIdentityDirectoryBridge()!
     expect(senderAvatarUrl('user:agent-plain', bridge)).toBe(face('agent-plain'))
     expect(senderAvatarUrl('session:s1', bridge, () => 'agent-plain')).toBe(face('agent-plain'))
+  })
+
+  it('a schedule waits for its owner, uses the same face, and recovers from a broken picture', async () => {
+    expect(await drawn(<AutomationAgentAvatar sessionId="scheduled" />)).toBeNull()
+    await act(async () => sessionAgentBindings.note('scheduled', 'agent-plain'))
+    const img = host.querySelector('img')!
+    expect(img.getAttribute('src')).toBe(face('agent-plain'))
+    expect(img.alt).toBe('')
+    await act(async () => { img.dispatchEvent(new Event('error')) })
+    expect(host.querySelector('[data-avatar-error]')?.getBoundingClientRect().width).toBe(16)
+    await act(async () => sessionAgentBindings.note('scheduled', 'agent-assistant'))
+    expect(host.querySelector('img')?.getAttribute('src')).toBe(face('agent-assistant'))
   })
 
   it('App page member, OS notification and phone tab (memberFace): the same string', async () => {

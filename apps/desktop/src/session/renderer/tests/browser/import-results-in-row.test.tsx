@@ -62,6 +62,8 @@ beforeEach(async () => {
 afterEach(async () => { harness.cleanup(); await i18n.changeLanguage(language) })
 
 async function open() {
+  // This checks the rows, not how quickly the settings pane's lazy chunk loads.
+  await import('@/components/settings/data-import/DesktopDataImportSection')
   await renderWithAppProviders(harness, <SettingsPanel initialSection="data-import" onClose={vi.fn()} />, { auth: { id: 'import-results', nickname: 'Fixture', avatarUrl: '' }, contacts: {} })
   await expect.poll(() => row('Claude Code')).toBeTruthy()
   await act(async () => { await Promise.allSettled([importSourceCounts.refresh(), importedSourceHistory.refresh(), agentHomeUpgradeResults.refresh(), agentConfigList.refresh(null)]) })

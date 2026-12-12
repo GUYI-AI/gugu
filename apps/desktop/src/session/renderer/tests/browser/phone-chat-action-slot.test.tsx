@@ -14,7 +14,7 @@ import { publishRendererSession } from '@/lib/sessionPublication'
 import { writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
 import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -29,6 +29,11 @@ import '@/i18n/registerMessagingCatalog'
 
 vi.mock('@/lib/chat', async original => ({
   ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble'),
+}))
+// With photos to show, the attachment tray takes the whole keyboard slot.
+vi.mock('@/mobile/phone-device/recentPhotos', () => ({
+  recentPhotosAvailable: () => true, askForRecentPhotosOnce: async () => {}, readRecentPhotoThumbnail: async () => null,
+  readRecentPhotos: async () => [{ id: '1', version: '1', name: 'photo-1.png', mime_type: 'image/png' }], readRecentPhotoFile: vi.fn(),
 }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@gugu/core/cloud/config', async original => ({
@@ -48,7 +53,6 @@ vi.mock('@/lib/attachmentsEndpoint', async original => ({
 const initialLocale = getLocaleSnapshot().preference
 const initialTheme = readThemePreference()
 const captureStage = import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE
-const multi = '帮我把登录页底部按钮被挡住的问题修一下，改完告诉我结果。'
 const one = '好的，先这样'
 const sessionId = 'wechat-fixture-session'
 const name = '咕咕项目组'
@@ -180,7 +184,7 @@ async function putPhoto(root: HTMLElement) {
   })
   await until('accepted, completed attachment tile', () => !!root.querySelector('[data-slot="composer-attachment"][data-state="done"]'))
   const tile = root.querySelector('[data-slot="composer-attachment"]')!
-  await Promise.all(tile.getAnimations().map(pop => pop.finished))
+  await waitForEntranceSettled(tile)
   await settle()
 }
 
@@ -188,61 +192,6 @@ const capture = (key: string) => captureStage && page.screenshot({ path: '__scre
 const variants = (['im', 'agent'] as const).flatMap(surface => (['light', 'dark'] as const).map(theme => ({ surface, theme })))
 /** A key with two meanings draws both glyphs; this is the one on show. */
 const shownGlyph = (key: Element) => key.querySelector(`[data-phone-glyphs='alt'] > :last-child svg, [data-phone-glyphs='main'] > :first-child svg`)!
-
-it.each(variants.filter(row => row.surface === 'agent'))('$surface/$theme: keeps three phone actions in place at 347px', async ({ surface, theme }) => {
-  const { root } = await mount(surface, theme, true)
-  const u = view(root)
-  expect(root.getBoundingClientRect().width).toBe(347)
-  expect(root.querySelector('.gg-phone-viewport-shell[data-phone-shell]')).not.toBeNull()
-  const prefix = surface + '-' + theme
-  const record = async (state: string) => {
-    if (captureStage) await capture(prefix + '-' + state)
-    const result = u.snapshot()
-    return result
-  }
-  const empty = await record('empty')
-  await setText(u.editor, one)
-  const single = await record('one')
-  await setText(u.editor, multi)
-  const long = await record('multi')
-  await setText(u.editor, '')
-  await putPhoto(root)
-  const file = await record('file')
-  const thumbnail = u.get<HTMLImageElement>('[data-slot="composer-attachment"][data-state="done"] img')
-  expect(Math.round(thumbnail.getBoundingClientRect().width)).toBe(surface === 'im' ? 47 : 45)
-  expect(getComputedStyle(u.get('[data-slot="composer-attachments"]')).paddingRight).toBe('40px')
-
-  const emoji = u.expression().querySelector('svg')!
-  const microphone = u.mic.querySelector('svg')!
-  if (surface === 'agent') {
-    expect(emoji.getBoundingClientRect().width).toBe(microphone.getBoundingClientRect().width)
-    expect(emoji.getBoundingClientRect().height).toBe(microphone.getBoundingClientRect().height)
-    expect(getComputedStyle(emoji).color).toBe(getComputedStyle(microphone).color)
-  } else {
-    expect(u.expression().hasAttribute('data-phone-session-expression')).toBe(false)
-  }
-  expect.soft(empty.send, 'no Send for empty').toBeNull()
-  expect.soft(empty.paperclip, 'empty right action is Attach').not.toBeNull()
-  expect.soft(single.paperclip, 'no distinct Attach once there is text').toBeNull()
-  expect.soft(long.paperclip, 'no Attach left in multiline').toBeNull()
-  expect.soft(file.paperclip, 'accepted file replaces the paperclip').toBeNull()
-  for (const row of [empty, single, long, file]) {
-    expect.soft(row.left).toBe('16px')
-    expect.soft(row.width).toBe(185)
-    expect.soft(row.expression?.x).toBe(empty.expression?.x)
-    expect.soft(row.mic?.x).toBe(empty.mic?.x)
-    expect.soft(row.mic?.width).toBe(44)
-    expect.soft(row.micTranslate).toBe('0px 1px')
-    expect.soft(row.editorLineHeight).toBe('24px')
-    expect.soft(row.mic?.bottom).toBe((row.paperclip ?? row.send)?.bottom)
-    expect.soft(row.expression?.bottom).toBe(row.mic?.bottom)
-  }
-  expect.soft(empty.expression?.x).toBe((empty.mic?.x ?? 0) + 42)
-  expect.soft(empty.paperclip?.x).toBe((empty.expression?.x ?? 0) + 42)
-  for (const row of [single, long, file]) expect.soft(row.send?.x).toBe(empty.paperclip?.x)
-  expect.soft(long.height - single.height, 'exactly two 24px lines, no former paperclip row').toBe(48)
-  expect(u.editor).toBe(u.get('[data-slot="composer-input"] [contenteditable]'))
-})
 
 it.each([
   { width: 347, theme: 'light' as const }, { width: 347, theme: 'dark' as const },
@@ -463,28 +412,46 @@ it.each([347, 390])('keeps one bottom gap when the safe area closes for the keyb
   }
 })
 
-it.each(['首页这版按你说的改', '首页这版按你说的改<br>其余的我自己定', '第一行<br>第二行<br>第三行'])('keeps every key of the signed chat in one row for %s', async (draft) => {
-  const { root } = await mount('im', 'light', true)
+// An agent session's input is the group chat's (designer 12-12): the same one row of keys.
+it.each((['im', 'agent'] as const).flatMap(surface => ['首页这版按你说的改', '首页这版按你说的改<br>其余的我自己定', '第一行<br>第二行<br>第三行'].map(draft => ({ surface, draft }))))('$surface: keeps every key of the signed chat in one row for $draft', async ({ surface, draft }) => {
+  const { root } = await mount(surface, 'light', true)
   await page.viewport(347, 704)
   const u = view(root)
   await setText(u.editor, draft)
   await until('the draft has its keys', () => !!u.send())
   const bar = u.get('[data-slot="composer-bar"]')
-  await Promise.all(bar.getAnimations({ subtree: true }).map(motion => motion.finished))
+  await waitForEntranceSettled(bar, { subtree: true })
   const bottom = bar.getBoundingClientRect().bottom
   for (const key of [u.mic, u.expression(), u.attach(), u.send()!]) expect(bottom - key.getBoundingClientRect().bottom).toBe(4)
 })
 
-it('ends the one-line field where its keys begin', async () => {
-  const { root } = await mount('im', 'light', true)
+it.each(['im', 'agent'] as const)('%s: ends the one-line field where its keys begin', async surface => {
+  const { root } = await mount(surface, 'light', true)
   await page.viewport(347, 704)
   const u = view(root)
   await setText(u.editor, '好的')
   await until('the draft has its keys', () => !!u.send())
-  await Promise.all(u.get('[data-slot="composer-bar"]').getAnimations({ subtree: true }).map(motion => motion.finished))
+  await waitForEntranceSettled(u.get('[data-slot="composer-bar"]'), { subtree: true })
   expect(u.input.getBoundingClientRect().right).toBe(u.mic.getBoundingClientRect().left)
   await setText(u.editor, '第一行<br>第二行')
   expect(u.input.getBoundingClientRect().right).toBe(u.get('[data-slot="composer-bar"]').getBoundingClientRect().right)
+})
+
+// The agent conversation hangs its edge fade on the bar's ::after; the one-line decision must not read that box.
+it.each(['im', 'agent'] as const)('%s: a line too wide beside the keys but not under them settles in two rows and shows all of it', async surface => {
+  const { root } = await mount(surface, 'light', true)
+  await page.viewport(347, 704)
+  const u = view(root)
+  const composer = u.get('[data-slot="composer"]')
+  await setText(u.editor, '好的，就按这个方向往下做吧')
+  await until('the draft has its keys', () => !!u.send())
+  await until('two rows', () => composer.hasAttribute('data-phone-multiline'))
+  for (let frame = 0; frame < 20; frame++) {
+    await new Promise(requestAnimationFrame)
+    expect(composer.hasAttribute('data-phone-multiline')).toBe(true)
+  }
+  expect(u.editor.firstElementChild!.getBoundingClientRect().height).toBeLessThan(2 * Number.parseFloat(getComputedStyle(u.editor).lineHeight))
+  expect(u.input.scrollHeight).toBeLessThanOrEqual(u.input.clientHeight + 1)
 })
 
 it('slides Send in from the right edge of the keys, cut off there until it has its room', async () => {
@@ -522,7 +489,7 @@ it('turns the card round where it is when a row leaves while the card is still g
   await until('the draft has its keys', () => !!u.send())
   const bar = u.get('[data-slot="composer-bar"]')
   const height = () => bar.getBoundingClientRect().height
-  await Promise.all(bar.getAnimations({ subtree: true }).map(motion => motion.finished))
+  await waitForEntranceSettled(bar, { subtree: true })
   await settle()
   expect(height()).toBe(48)
   // Both motions are held near standstill, so how fast this machine draws says nothing here.
@@ -651,7 +618,7 @@ it.each([
   const u = view(root)
   await page.elementLocator(u.expression()).click()
   await until('in-flow expression footer', () => !!root.querySelector('[data-phone-flow-expression-tabs] [data-expression-footer]'))
-  await Promise.all(u.get('.gg-phone-composer-panel').getAnimations().map(rise => rise.finished))
+  await waitForEntranceSettled(u.get('.gg-phone-composer-panel'))
   const footer = u.get('[data-phone-flow-expression-tabs] [data-expression-footer]')
   const panelBackground = () => getComputedStyle(u.get('[data-testid="chat-composer-phone-panel"]')).backgroundColor
   expect(getComputedStyle(footer).backgroundColor).toBe(panelBackground())
@@ -673,7 +640,7 @@ it.each([
   expect(document.activeElement).toBe(u.editor)
   await page.elementLocator(u.attach()).click()
   await until('in-flow attachment action row', () => !!root.querySelector('.gg-phone-attach-bar'))
-  await Promise.all(u.get('.gg-phone-composer-panel').getAnimations().map(rise => rise.finished))
+  await waitForEntranceSettled(u.get('.gg-phone-composer-panel'))
   const attachBar = u.get('.gg-phone-attach-bar')
   expect(getComputedStyle(attachBar).backgroundColor).toBe(panelBackground())
   expect(attachBar.getBoundingClientRect().width).toBe(width)
@@ -683,11 +650,16 @@ it.each([
   expect(photos.contains(document.elementFromPoint(x + hitWidth / 2, y + hitHeight / 2))).toBe(true)
 })
 
-it.each([347, 390])('keeps the actual chat input fixed when the keyboard slot becomes either picker at %i px', async width => {
+it.each([
+  { width: 347, ime: 'first' }, { width: 390, ime: 'first' },
+  { width: 375, ime: 'late' }, { width: 375, ime: 'absent' },
+])('keeps the actual chat input fixed when the keyboard slot becomes either picker at $width px (IME $ime)', async ({ width, ime }) => {
   const { root } = await mount('im', 'light', true)
   const native = cdp()
   const safeArea = (bottom: number) => native.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom, left: 0, right: 0 } })
-  const keyboard = async (visible: boolean) => act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible })) })
+  const keyboard = async (visible: boolean) => {
+    if (ime !== 'absent') await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible })) })
+  }
   try {
     await page.viewport(width, 808)
     await safeArea(24)
@@ -715,9 +687,12 @@ it.each([347, 390])('keeps the actual chat input fixed when the keyboard slot be
     expect(top()).toBe(keyboardTop)
     await page.elementLocator(u.attach()).click()
     await until('original editor regains focus', () => document.activeElement === u.editor)
-    await keyboard(true)
+    if (ime === 'first') await keyboard(true)
     await page.viewport(width, 488)
     await safeArea(0)
+    await until('the shell already lost the keyboard height', () => root.querySelector('.gg-phone-viewport-shell')!.getBoundingClientRect().height === 488)
+    expect(top(), 'the tray must not reserve the same 320px again before the IME event').toBe(keyboardTop)
+    if (ime === 'late') await keyboard(true)
     await until('keyboard owns the slot again', () => !panel())
     expect(top()).toBe(keyboardTop)
     expect(root.querySelector('[contenteditable]')).toBe(u.editor)
@@ -725,6 +700,19 @@ it.each([347, 390])('keeps the actual chat input fixed when the keyboard slot be
     await safeArea(0)
     await keyboard(false)
   }
+})
+
+it('returns focus and releases the attachment tray even without a resize', async () => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(375, 808)
+  const u = view(root)
+  const panel = () => root.querySelector('[data-testid="chat-composer-phone-panel"]')
+  await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false })) })
+  await page.elementLocator(u.attach()).click()
+  await until('attachment tray is up', () => panel()?.getBoundingClientRect().height === 296)
+  await page.elementLocator(u.attach()).click()
+  await until('hardware keyboard releases the tray', () => !panel())
+  expect(document.activeElement).toBe(u.editor)
 })
 
 
@@ -740,4 +728,119 @@ it.each(['light', 'dark'] as const)('keeps the signed image removal contrast and
   await page.elementLocator(remove).click()
   await until('only the selected attachment is removed', () => !root.querySelector('[data-slot="composer-attachment"]'))
   expect(root.querySelector('[data-slot="composer-input"] [contenteditable]')).not.toBeNull()
+})
+
+it.each(['edit', 'send', 'reverse'])('keeps the draft slot and last message in place through every closing frame: %s', async action => {
+  const { root, onImSend } = await mount('im', 'light', true)
+  await page.viewport(375, 488)
+  const u = view(root)
+  const composer = u.get('[data-slot="composer"]')
+  const bar = u.get('[data-slot="composer-bar"]')
+  const last = page.getByText('辛苦，等绿了一起合。').element()
+  const tail = () => last.getBoundingClientRect().bottom
+  await setText(u.editor, '第一行<br>第二行')
+  await waitForEntranceSettled(bar)
+  const toggle = u.get('[data-phone-editor-toggle]')
+  await act(async () => { toggle.click() })
+  if (action === 'reverse') {
+    const [opening] = bar.getAnimations()
+    opening.pause()
+    opening.currentTime = Number(opening.effect!.getTiming().duration) / 2
+  } else await waitForEntranceSettled(bar)
+  if (action === 'edit') await setText(u.editor, '第一行<br>第二行<br>第三行<br>第四行')
+
+  const close = action === 'send' ? u.send() : toggle
+  const start = tail()
+  close.click()
+  let maxBottom = start
+  let minHeight = composer.offsetHeight
+  // Include the first compact frame: checking only the settled layout misses the one-frame jump.
+  const compact: number[] = []
+  while (compact.length < 2) {
+    await new Promise(requestAnimationFrame)
+    minHeight = Math.min(minHeight, composer.offsetHeight)
+    const bottom = tail()
+    maxBottom = Math.max(maxBottom, bottom)
+    if (!composer.hasAttribute('data-phone-expanded')) compact.push(bottom)
+  }
+  if (action === 'send') {
+    expect(onImSend).toHaveBeenCalledOnce()
+    expect(u.editor.textContent).toBe('')
+  }
+  expect(composer.style.minHeight).toBe('')
+  expect.soft(minHeight).toBeGreaterThan(0)
+  expect.soft(maxBottom).toBeLessThanOrEqual(Math.max(start, compact[1]))
+  expect(compact[0]).toBeLessThanOrEqual(compact[1])
+})
+
+it.each([
+  { opening: true, from: 812, to: 492 }, { opening: true, from: 492, to: 812 },
+  { opening: false, from: 812, to: 492 }, { opening: false, from: 492, to: 812 },
+])('lands the editor, keys and fade on viewport $from → $to (opening: $opening)', async ({ opening, from, to }) => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(375, from)
+  const u = view(root)
+  await setText(u.editor, '第一行<br>第二行')
+  const bar = u.get('[data-slot="composer-bar"]')
+  const list = u.get('[data-phone-chat-list]')
+  const tools = u.get('[data-slot="composer-phone-chat-tools"]')
+  await waitForEntranceSettled(bar)
+  const inset = from - bar.getBoundingClientRect().bottom
+  const toggle = u.get('[data-phone-editor-toggle]')
+  await act(async () => { toggle.click() })
+  if (!opening) {
+    await waitForEntranceSettled(bar)
+    toggle.click()
+    await new Promise(requestAnimationFrame)
+  }
+  // Hold midway so a slow resize on CI cannot let the original motion finish by itself.
+  const parts = [bar, tools, list].map(node => node.getAnimations()[0])
+  for (const part of parts) {
+    part.playbackRate = 0.01
+    part.currentTime = Number(part.effect!.getTiming().duration) / 2
+  }
+  window.visualViewport!.dispatchEvent(new Event('resize'))
+  expect(parts.every(part => part.playState === 'running')).toBe(true)
+  const shell = u.get('.gg-phone-viewport-shell')
+  const landing = async () => {
+    while (shell.clientHeight !== to) await new Promise(requestAnimationFrame)
+    return { bottom: bar.getBoundingClientRect().bottom, opacity: getComputedStyle(list).opacity,
+      moving: parts.some(part => part.playState === 'running'), expanded: !!root.querySelector('[data-phone-expanded]') }
+  }
+  const first = landing()
+  await page.viewport(375, to)
+  expect(await first).toEqual({ bottom: opening ? to : to - inset, opacity: '1', moving: false, expanded: opening })
+})
+
+it('reverses the growing chat card, keys and messages in place on a second tap', async () => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(375, 812)
+  const u = view(root)
+  await setText(u.editor, '第一行<br>第二行')
+  const bar = u.get('[data-slot="composer-bar"]')
+  const tools = u.get('[data-slot="composer-phone-chat-tools"]')
+  const list = u.get('[data-phone-chat-list]')
+  const toggle = u.get('[data-phone-editor-toggle]')
+  await waitForEntranceSettled(bar)
+  const compact = bar.getBoundingClientRect().top
+  await act(async () => { toggle.click() })
+  const parts = [bar, tools, list].map(node => node.getAnimations()[0])
+  // Keep the second tap midway even on a busy worker.
+  for (const part of parts) {
+    part.playbackRate = 0.00001
+    part.currentTime = Number(part.effect!.getTiming().duration) / 3
+  }
+  const top = () => bar.getBoundingClientRect().top
+  const opacity = () => Number(getComputedStyle(list).opacity)
+  const before = { top: top(), opacity: opacity() }
+  await act(async () => { toggle.click() })
+  await settle()
+  expect(top()).toBeCloseTo(before.top, 0)
+  expect(opacity()).toBeCloseTo(before.opacity, 2)
+  await Promise.all(parts.map(part => part.ready))
+  expect(parts.every(part => part.playbackRate < 0)).toBe(true)
+  for (const part of parts) part.playbackRate = -1
+  await until('the reversal releases the full editor', () => !root.querySelector('[data-phone-expanded]'))
+  expect(top()).toBe(compact)
+  expect(opacity()).toBe(1)
 })

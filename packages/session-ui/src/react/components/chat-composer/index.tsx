@@ -120,7 +120,7 @@ export type ComposerQueuedPromptEdit = { id: string; text: string; originalDraft
 export interface ChatComposerProps {
   /** The host owns audio, credentials and draft lifetime; this package only draws controls. */
   voice?: ComposerVoice;
-  editorOptions?: Pick<import('../prompt-editor/types').PromptEditorProps, 'inputTestId' | 'inputRef' | 'enterBehavior' | 'clearOnSubmit' | 'emptyHint' | 'onMentionMenuOpenChange' | 'onCommandMenuOpenChange'>;
+  editorOptions?: Pick<import('../prompt-editor/types').PromptEditorProps, 'messageChat' | 'inputTestId' | 'inputRef' | 'enterBehavior' | 'clearOnSubmit' | 'emptyHint' | 'onMentionMenuOpenChange' | 'onCommandMenuOpenChange'>;
   mobile?: boolean;
   /** Scope phone action behavior separately from a compact desktop preview. */
   phoneActions?: boolean;
@@ -153,7 +153,7 @@ export interface ChatComposerProps {
   /** The model options are not read yet: the model trigger holds the name's place (see ComposerModelMenu). */
   modelUnknown?: boolean;
   /** `effortPicked`: the person picked `effortId` themselves while switching (gugu-dev#1579), not carried over. */
-  onModelChange?: (modelId: string, effortId?: string, effortPicked?: boolean) => void;
+  onModelChange?: (modelId: string, effortId?: string, effortPicked?: boolean, enableFast?: true) => void;
   effortOptionsForModel?: (modelId: string) => Record<string, ComposerEffortOption> | null;
   /** 宿主要把模型面板打开:每变一次开一次(见 `ComposerModelMenu.openRequest`)。 */
   modelMenuOpenRequest?: number;
@@ -314,7 +314,6 @@ function useComposerInteraction(props: ChatComposerProps) {
   const phoneEditor = usePhoneComposer(phoneCapsule, rootRef, signedPhoneDraft);
   usePhoneCardMotion(phoneCapsule && signedPhoneDraft, rootRef);
   const inlineImages = inlineImagesWanted && !phoneCapsule;
-  usePhoneAttachmentPresence(rootRef, phoneCapsule && !props.phoneChatActions);
   const editorRef = useRef<PromptEditorRef | null>(null);
   const inputRef = useRef<HTMLElement | null>(null);
   const [hasText, setHasText] = useState(false);
@@ -368,15 +367,6 @@ function useComposerInteraction(props: ChatComposerProps) {
     canSubmit, showStop, showPhoneAttach, handleSubmit, handlePastedText, handlePaste, handleDragOver, handleDragLeave,
     handleDrop, receiveEditor, setHasText,
   };
-}
-
-function usePhoneAttachmentPresence(rootRef: ComposerRootRef, phoneCapsule: boolean) {
-  // @@@phone-has-attachment - whether the capsule holds a paperclip (ours via onAttach, or a host's in toolbarExtra that
-  // carries data-phone-attachment). phone-composer.css reads this attribute instead of :has(), which WebView < 105 drops.
-  // Written on the element, not through state: no render follows (React does not own this attribute).
-  useLayoutEffect(() => {
-    rootRef.current?.toggleAttribute('data-phone-has-attachment', !!phoneCapsule && !!rootRef.current.querySelector('[data-phone-attachment]'));
-  });
 }
 
 function useComposerQueueEditing(props: ChatComposerProps, editorRef: EditorRef, queuedPrompts: ComposerQueuedPrompt[]) {
@@ -704,7 +694,7 @@ function renderComposerPromptEditor(props: ChatComposerProps, state: ComposerInt
     queryCommands, onCommand, getPromptHistory,
   } = props;
   const {
-    canSubmit, disabled, isWorking, inlineImages, phoneCapsule, phoneEditor, receiveEditor, receiveInput,
+    canSubmit, disabled, isWorking, inlineImages, receiveEditor, receiveInput,
     handlePastedText, handleSubmit,
   } = state;
   const { queueEdit } = state.queue;
@@ -719,7 +709,6 @@ function renderComposerPromptEditor(props: ChatComposerProps, state: ComposerInt
       placeholder={resolvedPlaceholder}
       disabled={disabled || !!queueEdit?.pending}
       onChange={(text) => applyComposerInputChange(text, state, onInputChange)}
-      onDocumentClear={phoneCapsule ? phoneEditor.onDocumentClear : undefined}
       onPasteText={queueEdit ? undefined : handlePastedText}
       clearOnSubmit={queueEdit ? false : (editorOptions?.clearOnSubmit ?? true)}
       hostDropTypes={onDataDropped ? dataDropTypes : undefined}

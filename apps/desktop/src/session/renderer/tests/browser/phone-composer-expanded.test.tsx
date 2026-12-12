@@ -1,11 +1,9 @@
-import { createRef } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { ChatComposer, MessageProvider, type PromptEditorRef } from '@gugu/session-ui/react/components'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider } from '@/i18n'
-import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
+import { until, untilStable, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
@@ -103,7 +101,7 @@ it.each(['dark', 'light'] as const)('%s: expand/collapse preserves editor identi
   expect(blur).not.toHaveBeenCalled()
   expect(compositionEnd).not.toHaveBeenCalled()
   const panel = host!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
-  await Promise.all(panel.getAnimations().map(animation => animation.finished))
+  await waitForEntranceSettled(panel)
   const expanded = panel.getBoundingClientRect()
   expect(expanded.left).toBe(0)
   expect(expanded.right).toBe(390)
@@ -136,7 +134,7 @@ it('grows and shrinks over 250 ms while the bottom keys stay put, from the first
   await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行')
   await until('expand control appears', () => !!host?.querySelector('[data-phone-editor-toggle]'))
   const bar = host!.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
-  await Promise.all(bar.getAnimations().map(motion => motion.finished))
+  await waitForEntranceSettled(bar)
   const key = (name: string) => host!.querySelector(`[data-phone-${name}]`)!.getBoundingClientRect().bottom
   const compact = bar.getBoundingClientRect().height
   for (const step of ['expand', 'collapse'] as const) {
@@ -205,40 +203,20 @@ it('sending a long group draft without compositionend restores the empty capsule
   expect(composer.querySelector('[contenteditable]')).toBe(editor)
 })
 
-it.each(['blur', 'clear'] as const)('%s releases a paused layout without compositionend', async (end) => {
-  await page.viewport(390, 844)
-  host = document.body.appendChild(document.createElement('div'))
-  host.dataset.phoneShell = ''
-  host.style.width = '370px'
-  const api = createRef<PromptEditorRef>()
-  root = createRoot(host)
-  root.render(<MessageProvider locale="zh-CN" translate={translateSessionMessage}>
-    <ChatComposer mobile editorApiRef={api} onSubmit={() => {}} />
-  </MessageProvider>)
-  await until('phone composer mounted', () => !!api.current && !!host!.querySelector('[contenteditable]'))
-  const composer = host.querySelector<HTMLElement>('[data-phone-capsule]')!
-  const editor = composer.querySelector<HTMLElement>('[contenteditable]')!
+it.each([false, true])('group chat %s: a long composition, as dictation is, grows the capsule to several lines before it is committed', async (isGroupChat) => {
+  const { editor } = await mount(390, isGroupChat)
+  const composer = host!.querySelector<HTMLElement>('[data-phone-capsule]')!
   const input = composer.querySelector<HTMLElement>('[data-slot="composer-input"]')!
-  const emptyHeight = input.getBoundingClientRect().height
-
-  await page.getByTestId('prompt-editor').fill('第一行\n第二行\n第三行')
-  await until('long draft is laid out', () => composer.hasAttribute('data-phone-attachment-row'))
-  const longHeight = input.getBoundingClientRect().height
+  const blur = vi.fn(), ended = vi.fn(); editor.addEventListener('blur', blur); editor.addEventListener('compositionend', ended)
+  editor.focus()
+  const oneLine = input.getBoundingClientRect().height
   editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
-  api.current!.setText('中文')
-  await untilStable('layout while composing', () => input.getBoundingClientRect().height)
-  expect(input.getBoundingClientRect().height).toBe(longHeight)
-  expect(document.activeElement).toBe(editor)
-
-  if (end === 'blur') editor.blur()
-  else api.current!.setText('')
-  await untilStable('layout after releasing composition', () => input.getBoundingClientRect().height)
-
-  expect(input.getBoundingClientRect().height).toBe(emptyHeight)
-  expect(composer.querySelector('[data-phone-editor-toggle]')).toBeNull()
+  const engine = (editor as HTMLElement & { editor: { commands: { setContent: (text: string) => void } } }).editor
+  const spoken = 'I dictate a long message by voice and the words keep coming while the keyboard still holds them as one composition'
+  engine.commands.setContent(spoken); editor.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, data: spoken }))
+  await until('multi-line layout while composing', () => composer.hasAttribute('data-phone-multiline') && input.getBoundingClientRect().height > oneLine * 2)
   expect(composer.querySelector('[contenteditable]')).toBe(editor)
-  expect(editor.textContent).toBe(end === 'blur' ? '中文' : '')
-  if (end === 'clear') expect(document.activeElement).toBe(editor)
+  expect(document.activeElement).toBe(editor); expect(blur).not.toHaveBeenCalled(); expect(ended).not.toHaveBeenCalled()
 })
 
 it('leaving the phone layout closes expanded editing without replacing the editor', async () => {

@@ -49,6 +49,7 @@ export { ComposerFastMode, type FastModeHintPlacement } from './chat-composer/co
 export { ComposerThinking, type ComposerThinkingProps } from './chat-composer/composer-thinking';
 /** The composer's editor alone, for a field that writes into a chat without the composer's chrome (a forward's note). */
 export { PromptEditor } from './prompt-editor/prompt-editor';
+export { PromptLinkResolverContext, type PromptLinkResolver, type DraftLinkName } from './prompt-editor/link-resolver';
 export { inlineImageParts, withoutInlineImages } from './prompt-editor/serialize';
 export { InlineImageChip } from './prompt-editor/inline-image-pill';
 export { QueuedPromptsBand } from './chat-composer/queued-prompts-band';
@@ -76,3 +77,4 @@ export {
 export type { ComposerContextThresholds } from './chat-composer/context-threshold';
 
 export { promptEditorShortcuts } from './prompt-editor/keyboard-shortcuts';
+export { LinkPillMark } from './prompt-editor/link-pill-mark';

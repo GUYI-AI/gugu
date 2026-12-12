@@ -17,6 +17,12 @@ import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import '@/i18n/registerMessagingCatalog'
 
+// With photos to show, the attachment tray takes the whole keyboard slot.
+vi.mock('@/mobile/phone-device/recentPhotos', () => ({
+  recentPhotosAvailable: () => true, askForRecentPhotosOnce: async () => {}, readRecentPhotoThumbnail: async () => null,
+  readRecentPhotos: async () => [{ id: '1', version: '1', name: 'photo-1.png', mime_type: 'image/png' }], readRecentPhotoFile: vi.fn(),
+}))
+
 let harness: ReturnType<typeof createReactHarness> | undefined
 afterEach(() => { harness?.cleanup(); document.documentElement.removeAttribute('data-phone-shell') })
 const keyboard = (visible: boolean) => window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible }))

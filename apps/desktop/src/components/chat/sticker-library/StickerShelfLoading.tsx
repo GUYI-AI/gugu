@@ -1,5 +1,3 @@
-import './stickerPicker.css'
-
 export function StickerShelfLoading({ label }: { label: string }) {
   return <div className="gg-sticker-grid-viewport" data-sticker-loading="">
     <span className="sr-only" role="status">{label}</span>

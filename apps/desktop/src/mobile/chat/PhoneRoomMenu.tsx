@@ -63,10 +63,11 @@ export function PhoneAgentMenuItem({ name, seed, avatar, status, row, onClick, o
 
 // @@@held-lift - a long press may close the menu under the finger, and then the row, with the touchend guard useLongPress
 // keeps on it, is gone when the finger lifts: the mouse events and the click of that lift would go to whatever the menu
-// covered and take the focus from the draft. They are dropped until the next press begins.
+// covered and take the focus from the draft, and the system's long press of the still-held finger would open the menu of
+// the message under it. They are dropped until the next press begins.
 function dropLiftEvents() {
   const drop = (event: Event) => { event.preventDefault(); event.stopPropagation() }
-  const lift = ['mousedown', 'click'] as const
+  const lift = ['mousedown', 'click', 'contextmenu'] as const
   for (const type of lift) window.addEventListener(type, drop, true)
   window.addEventListener('pointerdown', () => { for (const type of lift) window.removeEventListener(type, drop, true) }, { capture: true, once: true })
 }

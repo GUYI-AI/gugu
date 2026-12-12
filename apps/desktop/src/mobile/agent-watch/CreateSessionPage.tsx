@@ -20,7 +20,7 @@ import type {
   SessionpageSessionCreateResult,
 } from '@gugu/session-core/session-record/contract'
 import type { PromptEditorRef } from '@gugu/session-ui/react/components'
-import { Thread, ThreadComposer } from '@/components/assistant-ui/thread.aui'
+import { ThreadComposer } from '@/components/assistant-ui/thread.aui'
 import { ComposerExtrasProvider } from '@/components/assistant-ui/composer-extras'
 import { Button } from '@/components/ui/Button'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
@@ -54,9 +54,10 @@ import { bindCreationDraft, mobileCreationDraftKey } from './create-session-draf
 import { createAttachmentDraftAdapter } from './create-attachment-adapter'
 import { creationThinking } from '../../components/session-watch/creation-thinking'
 import { creationFailureDiagnostic } from './create-failure-diagnostic'
-import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
+import { Sheet } from '@/components/ui/Sheet'
 import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
-import { ComposerEmptyHero, starterKeys } from '@renderer/features/sessions/composer-empty-hero'
+import { useSessionComposerExpressions } from '@/components/chat/useSessionComposerExpressions'
+import { AgentCreationBody } from '@renderer/features/sessions/agent-creation-body'
 import '../../components/session-watch/session-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
 import {
@@ -72,7 +73,6 @@ import {
 } from '../../components/session-watch/create-session-form'
 
 const createLog = rendererLogger('mobile/agent-watch')
-const NO_STARTERS = [] as const
 /** Before the machine's options are read nothing is picked (the options pill is not drawn until they are). */
 const NO_SELECTION: CreateSelection = { harness: null, model: null, permissionMode: null, effort: null }
 
@@ -150,21 +150,13 @@ type CreateSessionPageProps = {
   onBack?: () => void
   onCreated: (device: Device, ...created: Parameters<CreatedHandler>) => void
 }
-type GroupSheet = { group: AgentCardGroup; onClose: () => void }
 
-export function CreateSessionPage(props: CreateSessionPageProps) {
-  return <CreateSessionForm {...props} />
-}
-
-export function CreateSessionSheet({ group, onClose, onCreated }: GroupSheet & Pick<CreateSessionPageProps, 'onCreated'>) {
-  const { t: tFlow } = useTranslation('mobileTaskFlow')
-  return <PhoneComposerSheet open onClose={onClose} title={translateSessionMessage('session.newTask')}
-    testId="phone-group-agent-sheet" className="gg-phone-group-agent-sheet" shadeClassName="gg-phone-group-agent-shade">
-    <div className="gg-phone-group-agent-destination" data-testid="phone-group-agent-destination">
-      <span>{tFlow('sendToGroup')}</span><span>{group.name}</span>
-    </div>
-    <CreateSessionForm agentCardGroup={group} onCreated={onCreated} />
-  </PhoneComposerSheet>
+export function GroupCreationPage({ group, onClose, onCreated }: { group: AgentCardGroup; onClose: () => void; onCreated: CreateSessionPageProps['onCreated'] }) {
+  // The microphone's permission notice stays actionable above this page, without dismissing the draft.
+  return <Sheet fullScreenMobile focusFrame backgroundInteractive closeOnBackdrop={false} zIndex="var(--z-non-modal-sheet-backdrop)"
+    onClose={onClose} ariaLabel={translateSessionMessage('session.newTask')} testId="phone-group-agent-sheet">
+    <CreateSessionPage agentCardGroup={group} onBack={onClose} onCreated={onCreated} />
+  </Sheet>
 }
 
 /** When the picked place is unavailable, keep a pending send on its original machine only. */
@@ -174,7 +166,7 @@ function editingMachineFor(place: Pick<ReturnType<typeof useNewTaskPlace>, 'mach
   return place.onlineComputer ?? kept
 }
 
-function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateSessionPageProps & { agentCardGroup?: AgentCardGroup | null }) {
+export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: CreateSessionPageProps & { agentCardGroup?: AgentCardGroup | null }) {
   const { t: tFlow } = useTranslation('mobileTaskFlow')
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones, loading, error } = useDevicesStore()
@@ -201,20 +193,15 @@ function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateS
   )
 
   if (!editingMachine) {
-    // Nothing to start in yet: the same form in a group's sheet and on the full page; only the frame around it differs.
-    const form = <div className={agentCardGroup ? 'gg-aw gg-phone-group-agent-form gg-aw-create-unavailable' : 'gg-aw gg-aw-create-unavailable'}>
-      {target(false)}{place.overlay}
-      {place.unavailable && !loading && !error && <>
-        <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup ? 'noGroupComputer' : 'noOnlineComputer')}</p>
-        <PhoneHostSetupEntry />
-      </>}
-    </div>
-    if (agentCardGroup) return form
     return <AgentWatchScreen title={translateSessionMessage('session.newTask')} onBack={onBack} testId="agent-watch-create-page" bodyFill>
-      <div className="gg-aw-create-empty">
-        <ComposerEmptyHero hint={tFlow('chooseRunLocation')} draftKey={draftKey ?? ''} starters={NO_STARTERS} />
-        {form}
-      </div>
+      <AgentCreationBody testId="agent-watch-create-empty" hint={tFlow('chooseRunLocation')} draftKey={draftKey ?? ''}
+        groupName={agentCardGroup?.name} prompts={[]} controls={<div className="gg-aw-create-unavailable">
+          {target(false)}{place.overlay}
+          {place.unavailable && !loading && !error && <>
+            <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup ? 'noGroupComputer' : 'noOnlineComputer')}</p>
+            <PhoneHostSetupEntry />
+          </>}
+        </div>} />
     </AgentWatchScreen>
   }
   return (
@@ -264,7 +251,6 @@ function CreateOnMachine({
   const { t } = useTranslation('main')
   const { t: tFlow } = useTranslation('mobileTaskFlow')
   const { t: tc } = useTranslation('common')
-  const inSheet = agentCardGroup !== null
   const { label: machineLabel } = useMachineLabel()
   const ownerId = useAuth().user?.id ?? null
   const phone = isPhoneDevice(device)
@@ -473,6 +459,8 @@ function CreateOnMachine({
   })
 
   const editorApi = useRef<PromptEditorRef | null>(null)
+  // The same one row of phone actions as a group chat (owner 12-06: one input in and outside groups).
+  const expressions = useSessionComposerExpressions(editorApi, !creating, JSON.stringify([device.device_id, draftKey]))
   const replaceAttachment = draftKey && attachmentAdapter && !createdAwaitingFiles.has(draftKey) && !creating
     ? async (id: string, file: File, caption: string) => {
         const composer = runtime.thread.composer
@@ -513,17 +501,6 @@ function CreateOnMachine({
     folder.askFolder()
     return false
   }
-
-  // The empty thread is the desktop New agent page's empty state (owner 12-05): its ink drawing, its hint and its
-  // starters, which put their sentence into the composer below (never send it). No composer (no folder yet), no starters.
-  const starters = online ? starterKeys(!!cwd) : NO_STARTERS
-  const Welcome = useMemo(() => function CreateWelcome() {
-    return <div className="aui-thread-welcome-root gg-aw-create-intro">
-      <ComposerEmptyHero hint={translateSessionMessage('session.newTaskHint')} draftKey={draftKey ?? ''} testId="agent-watch-create-hero"
-        starterTestId="agent-watch-create-starter" onStarter={(prompt) => composer.setText(prompt)}
-        starters={draftKey ? starters.map((key) => ({ label: translateSessionMessage(key), prompt: translateSessionMessage(key) })) : []} />
-    </div>
-  }, [composer, draftKey, starters])
 
   const errorNotice = createError ? (
     <div
@@ -621,7 +598,7 @@ function CreateOnMachine({
   ) : null
 
   const actions = <CloudWakeAction credit={wakeCredit} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
-  const controls = <div className="gg-aw-thread-extras">
+  const controls = <>
     {errorNotice}
     {optionsNotice}
     {online && harness && modelsReading.state === 'value'
@@ -639,25 +616,22 @@ function CreateOnMachine({
           ? { ...next, fastMode: false } : next)
       },
     })}
-  </div>
-  const form = <AssistantRuntimeProvider runtime={runtime}>
-    <div className={inSheet ? 'gg-aw gg-phone-group-agent-form gg-aw-create-host' : 'gg-aw-thread-host gg-aw-create-host'} data-testid="agent-watch-create-thread">
-      {inSheet && <>{subtitle && !optionsNotice && <div className="gg-phone-group-agent-status">{subtitle}{actions}</div>}{controls}</>}
-      {/* The folder menu, in a group's sheet and on the full page alike (outside a group a task is born with a folder too). */}
-      {overlay}
-      <ComposerExtrasProvider attachmentPlacement="input" editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}
-        placeholder={t('agentWatch.create.placeholder')} extras={null} above={inSheet ? undefined : controls}>
-        {inSheet
-          ? <ThreadComposer autoFocus={false} submitOnEnter={false} sendDisabled={folder.pickerOpen || (!canSubmit && !canAskForFolder)} />
-          : <Thread components={{ Welcome }} autoFocus={false} submitOnEnter={false} sendDisabled={folder.pickerOpen || (!canSubmit && !canAskForFolder)} />}
-      </ComposerExtrasProvider>
-    </div>
-  </AssistantRuntimeProvider>
-
-  return inSheet ? form : (
+  </>
+  return (
     <AgentWatchScreen title={translateSessionMessage('session.newTask')} subtitle={subtitle} actions={actions}
       onBack={onBack} testId="agent-watch-create-page" bodyFill>
-      {form}
+      <AssistantRuntimeProvider runtime={runtime}>
+        <AgentCreationBody testId="agent-watch-create-thread" hint={translateSessionMessage(agentCardGroup ? 'groupAgent.description' : 'session.newTaskHint')}
+          draftKey={draftKey ?? ''} groupName={agentCardGroup?.name} controls={controls} folderChosen={!!cwd}
+          prompts={online && draftKey ? undefined : []} onStarter={prompt => composer.setText(prompt)}>
+          {overlay}
+          <ComposerExtrasProvider phoneExpressions={expressions.expressions} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}
+            placeholder={t('agentWatch.create.placeholder')} extras={null}>
+            <ThreadComposer autoFocus={false} submitOnEnter={false} sendDisabled={folder.pickerOpen || (!canSubmit && !canAskForFolder)} />
+          </ComposerExtrasProvider>
+          {expressions.panel}
+        </AgentCreationBody>
+      </AssistantRuntimeProvider>
     </AgentWatchScreen>
   )
 }

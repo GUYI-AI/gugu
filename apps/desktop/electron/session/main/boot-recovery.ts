@@ -41,7 +41,7 @@ export async function recoverInterruptedSessionHostWork() {
   if (tmuxSessionNames !== null) {
     lastExit = takeLastExit(dataDir)
     updateInterrupted = await sessionBootTasks.run('status-sweep', '', () => agentStatusWriter.settleAfterRestart(tmuxSessionNames, lastExit.reason)) ?? []
-    // Save the prior host's streamed but unfinished turns as stopped before opening sessions.
+    // Recover interrupted turns before opening sessions. Already committed outcomes take precedence.
     await sessionBootTasks.run('running-turn-sweep', '', commitLeftRunningTurns)
     presenceReconciliation = reconcileSurvivorsWithPresence(tmuxSessionNames)
   }

@@ -12,7 +12,7 @@ import { oneListShows, useAgentHomes } from '@/lib/sidebarOneList';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { ChatFace, OtherDevice, PersonFace } from '@renderer/features/global-search/search-panel-parts';
 import type { ChatKind } from '@gugu/core/shared/types/chat';
-import { isChatListed } from '@gugu/core/shared/ui/chatModels';
+import { activityMs, isChatListed } from '@gugu/core/shared/ui/chatModels';
 import { conversationLink } from '@gugu/core/shared/ui/guguLink';
 
 const noSubscribe = () => () => {};
@@ -29,13 +29,22 @@ export function useNamedItems(): { conversations: FoundItem[]; people: FoundItem
   const summaries = useChatSummaries();
   const contacts = useContactSummaries();
   const identities = useIdentities();
+  const named = new Map(contacts.map(contact => [contact.id, contact]));
+  const recent = new Map<string, number>();
+  for (const chat of summaries.values()) {
+    const peer = chat.peerUserId;
+    if (chat.kind !== 'dm' || !peer) continue;
+    const name = chat.alias || chat.name;
+    if (name && !named.has(peer)) named.set(peer, { id: peer, name });
+    if (chat.hasMessages) recent.set(peer, Math.max(recent.get(peer) ?? 0, activityMs(chat.activityAt, null)));
+  }
   const person = (id?: string) => ({ agent: identities?.[id ?? '']?.type === 'agent', badge: id && <OtherDevice agentId={id} /> });
   return {
     conversations: conversationItems([...summaries].filter(([, chat]) => !!(chat.alias || chat.name)), (id, chat, name) => () =>
       <ChatFace chatId={id} name={name} topic={chat.kind === 'topic'} peerId={chat.kind === 'dm' ? chat.peerUserId : null} />)
       // My agent's conversation is its task.
       .map((item) => ({ ...item, ...person(item.sameAs), open: (beside) => item.sameAs && agentConversationOf('dm', item.sameAs) ? openIdentity(item.sameAs, beside) : openConversation(item.id, beside) })),
-    people: contacts.map(({ id, name }) => ({ id, name, sameAs: id, face: () => <PersonFace userId={id} name={name} />, ...person(id), open: (beside) => openIdentity(id, beside) })),
+    people: [...named.values()].map(({ id, name }) => ({ id, name, recentAt: recent.get(id), sameAs: id, face: () => <PersonFace userId={id} name={name} />, ...person(id), open: (beside) => openIdentity(id, beside) })),
   };
 }
 

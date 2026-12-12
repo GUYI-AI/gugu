@@ -6,6 +6,8 @@ import type { AvatarProps } from '@/components/Avatar'
 export interface PickItem {
   id: string
   name: string
+  /** Break equally good contact matches by last DM activity, never by empty chat creation. */
+  recentAt?: number
   /** Other names a search finds it by. */
   also?: readonly (string | null | undefined)[]
   face: (size?: AvatarProps['size']) => ReactNode
@@ -52,7 +54,7 @@ export function pickSections<T extends PickItem>(sections: readonly PickSection<
   const taken = new Set<string>()
   const key = (item: T) => item.sameAs ?? item.id
   return sections.flatMap(({ id, title, items, show = Infinity, recalled }) => {
-    const found = (recalled ? items : rankPaletteMatches(items, query, (item) => [item.name, ...(item.also ?? [])])).filter((item) => !taken.has(key(item)))
+    const found = (recalled ? items : rankPaletteMatches(items, query, (item) => [item.name, ...(item.also ?? [])], { recentAt: (item) => item.recentAt ?? 0 })).filter((item) => !taken.has(key(item)))
     for (const item of found) taken.add(key(item))
     const ids = new Set(found.map((item) => item.id))
     const under = Map.groupBy(found, (item) => (!typed && item.parentId && ids.has(item.parentId) ? item.parentId : null))

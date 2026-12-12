@@ -287,7 +287,9 @@ describe('RemoteFolderPicker', () => {
     const confirm = buttonByText('仍然使用', dialog)!
     expect(dialog.dataset.slot).toBe('dialog-popup')
     expect(dialog.style.getPropertyValue('background')).toBe('var(--card)')
-    expect(confirm.classList).toContain('bg-[var(--primary)]')
+    expect(buttonByText('换一个', dialog)!.classList).toContain('bg-[var(--primary)]')
+    expect(confirm.classList).toContain('border-[var(--border-strong)]')
+    expect(confirm.classList).not.toContain('bg-[var(--primary)]')
   })
 
   it.each([{ path: '/home/bob', warning: '主目录', compact: true }, { path: '/', warning: '根目录', compact: false }])(

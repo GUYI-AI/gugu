@@ -317,6 +317,13 @@ export const enUSSessionWorkflowMessages = {
   'pr.target': 'Target',
   'pr.baseBranch': 'Base Branch',
   'pr.baseBranchPlaceholder': 'Select a base branch',
+  'git.selectBranch': 'Select a branch',
+  'git.localBranches': 'Local',
+  'git.remoteBranches': 'Remote',
+  'git.searchBranches': 'Search branches',
+  'git.refreshBranches': 'Refresh branches',
+  'git.noBranches': 'No branches',
+  'git.noMatchingBranches': 'No matching branches',
   'pr.title': 'Title',
   'pr.titlePlaceholder': 'PR title',
   'pr.description': 'Description',
@@ -596,6 +603,7 @@ export const enUSSessionWorkflowMessages = {
     '{harnessName} is updating; the agent was not created. Try again later.',
   'sessionError.harnessMissing':
     '{harnessName} is not installed, so this agent was not created. Install it, then try again.',
+  'sessionError.harnessInstallFailed': '{harnessName} was not installed, so this agent was not created. {explanation}',
   'sessionError.provisionTimeout': 'Preparing the agent\'s folder timed out after {timeoutMs}ms.',
   // #7103 通用形态里一件事没做成时那条弹窗的标题(说没做成哪件事);正文按原因表说,原文只进日志。
   'acpFailure.sendMessage': 'Could not send the message',
@@ -639,7 +647,7 @@ export const enUSSessionWorkflowMessages = {
   'sessionError.openFileFailed': 'Could not open {path}',
   'sessionError.noIntent': 'This agent\'s folder is missing recoverable setup intent and cannot be prepared.',
   'sessionError.missingWorkspace': 'This agent does not have a files record and cannot be opened.',
-  'sessionError.setupStepFailed': "Setup step '{stepKind}' failed ({stepErrorType}){detail}.",
+  'sessionError.setupStepFailed': 'Could not get the folder ready. Try again.',
 
 
 
@@ -936,6 +944,13 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'pr.target': '目标',
   'pr.baseBranch': '基准分支',
   'pr.baseBranchPlaceholder': '选择基准分支',
+  'git.selectBranch': '选择分支',
+  'git.localBranches': '本地',
+  'git.remoteBranches': '远程',
+  'git.searchBranches': '搜索分支',
+  'git.refreshBranches': '刷新分支',
+  'git.noBranches': '暂无分支',
+  'git.noMatchingBranches': '未找到匹配的分支',
   'pr.title': '标题',
   'pr.titlePlaceholder': 'PR 标题',
   'pr.description': '描述',
@@ -1087,7 +1102,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'taskConfig.reviewCostPlatform': '由 Claude Haiku 5.5 审查，消耗咕咕积分',
   'taskConfig.reviewMainModelUnsupported': 'Claude 4.5 及更早的模型不支持自动模式',
   'taskConfig.reviewNoReviewer': '去设置里选一个审查模型',
-  'taskConfig.reviewPreferenceUnavailable': '你选的审查模型现在用不了，去设置里换一个',
+  'taskConfig.reviewPreferenceUnavailable': '所选审查模型不可用，请在设置中更换。',
   'taskConfig.reviewPlatformReviewerNeedsPlatformSession': '咕咕的审查模型只审查用咕咕模型的智能体，去设置里换成你连接里的模型',
   'taskConfig.reviewReviewerExcluded': '你的 ~/.claude/settings.json 里 availableModels 没有列出这个审查模型',
   'taskConfig.reviewCrossReviewerUnroutable': '这个连接经过协议转换，暂不支持自动模式',
@@ -1190,6 +1205,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionError.projectNotFound': '未找到该文件夹。',
   'sessionError.harnessUpdating': '{harnessName} 正在更新，智能体未创建。请稍后重试。',
   'sessionError.harnessMissing': '{harnessName} 尚未安装，智能体未创建。请安装后重试。',
+  'sessionError.harnessInstallFailed': '{harnessName} 没有装上，智能体未创建。{explanation}',
   'sessionError.provisionTimeout': '准备智能体的文件夹超时（{timeoutMs}ms）。',
   'acpFailure.sendMessage': '消息发送失败',
   'acpFailure.changeSetting': '设置更改失败',
@@ -1231,7 +1247,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionError.openFileFailed': '无法打开 {path}',
   'sessionError.noIntent': '这个智能体的文件夹缺少可恢复的准备意图，无法准备。',
   'sessionError.missingWorkspace': '此智能体没有文件记录，无法打开。',
-  'sessionError.setupStepFailed': '准备步骤「{stepKind}」失败（{stepErrorType}）{detail}。',
+  'sessionError.setupStepFailed': '没能准备好文件夹，请重试。',
 
 
 

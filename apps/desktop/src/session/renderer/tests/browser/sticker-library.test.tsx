@@ -2,6 +2,7 @@ import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import { createRoot } from 'react-dom/client'
+import { createPortal, flushSync } from 'react-dom'
 import { expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import type { Session } from '@supabase/supabase-js'
@@ -32,7 +33,7 @@ const { notices } = vi.hoisted(() => ({ notices: vi.fn() }))
 vi.mock('@/lib/notices', async original => ({ ...await original<object>(), notify: notices }))
 
 type Remote = { id: string; name: string; tags: string[]; collection_id: string | null; thumbnail_type: string
-  thumbnail_b64: string; picture_b64: string; picture_type: string; favorite: boolean; revision: number; last_picked_at: string | null; added_at: string }
+  thumbnail_b64: string; picture_b64: string; description?: string; search_terms?: string[]; usage_scenarios?: string[]; image_text?: string; picture_type: string; favorite: boolean; revision: number; last_picked_at: string | null; added_at: string }
 
 const reply = (data: unknown) => ({ data, error: null })
 function fakeLibrary() {
@@ -41,6 +42,7 @@ function fakeLibrary() {
   let dropAcknowledgement = false
   let releaseReads: (() => void) | undefined
   let readGate: Promise<void> | undefined
+  let importGate: Promise<void> | undefined
   rpc.mockReset().mockImplementation(async (name: string, args: Record<string, unknown>) => {
     switch (name) {
       case 'sticker_library_overview': return reply({ count: items.length, max_count: 240, bytes: 1000, max_bytes: 25165824,
@@ -51,13 +53,15 @@ function fakeLibrary() {
           .filter(row => args.p_view !== 'recent' || !!row.last_picked_at)
           .filter(row => args.p_collection == null || args.p_collection === row.collection_id)
           .filter(row => [row.name, ...row.tags].join(' ').includes(String(args.p_query ?? '')))
-        return reply({ items: matched, next: null })
+        return reply({ items: matched.slice(0, 24), next: null })
       }
       case 'import_my_sticker_batch': {
+        await importGate
         const input = args.p_items as Remote[]
         const output = input.map(row => {
           const exact = items.find(x => x.picture_b64 === row.picture_b64)
           if (exact) return { id: row.id, status: 'duplicate', existing_id: exact.id }
+          if (items.length >= 240) return { id: row.id, status: 'full', existing_id: null }
           items.push({ ...row, added_at: '2026-01-02T03:04:05.000Z', last_picked_at: null, favorite: false, revision: 1 })
           return { id: row.id, status: 'imported' }
         })
@@ -66,7 +70,10 @@ function fakeLibrary() {
         return reply(output)
       }
       case 'check_my_sticker_imports': return reply(receipts.filter(row => (args.p_ids as string[]).includes(row.id)))
-      case 'read_my_sticker': return reply(items.find(row => row.id === args.p_id) ?? null)
+      case 'read_my_sticker': {
+        const row = items.find(item => item.id === args.p_id)
+        return reply(row ? { description: '', search_terms: [], usage_scenarios: [], image_text: '', ...row } : null)
+      }
       case 'mark_my_sticker_picked': {
         const row = items.find(row => row.id === args.p_id)
         if (row) row.last_picked_at = '2026-01-02T03:05:05.000Z'
@@ -89,7 +96,11 @@ function fakeLibrary() {
       default: throw new Error('unsupported test path')
     }
   })
-  return { items, loseNextAck: () => { dropAcknowledgement = true },
+  return { items, holdImports: () => {
+    let release!: () => void
+    importGate = new Promise<void>(resolve => { release = resolve })
+    return () => { release(); importGate = undefined }
+  }, loseNextAck: () => { dropAcknowledgement = true },
     holdReads: () => {
       readGate = new Promise<void>(resolve => { releaseReads = resolve })
       return () => { releaseReads?.(); readGate = undefined }
@@ -121,10 +132,10 @@ async function mountLibrary() {
       root.remove()
       publishRendererSession('SIGNED_OUT', null)
     },
-    add: async (file: File) => {
+    add: async (file: File | File[]) => {
       await page.getByRole('button', { name: 'Add sticker', exact: true }).click()
       // Only the OS file selection is mocked. The change event drives actual normalize/read/write.
-      const transfer = new DataTransfer(); transfer.items.add(file)
+      const transfer = new DataTransfer(); (Array.isArray(file) ? file : [file]).forEach(file => transfer.items.add(file))
       const input = root.querySelector<HTMLInputElement>('[data-testid="sticker-file-picker"]')!
       input.files = transfer.files
       input.dispatchEvent(new Event('change', { bubbles: true }))
@@ -135,6 +146,7 @@ async function mountLibrary() {
 // First in the file on purpose: only the first picker of a page can still be waiting for its code.
 it('opens Favorites on its stickers the first time too: the composer reads the first page before the picker is opened', async () => {
   await page.viewport(1600, 900)
+  document.documentElement.removeAttribute('data-phone-shell')
   const remote = fakeLibrary(), userId = 'test-sticker-first-open'
   remote.items.push(...stickerFixtures(3))
   const host = document.body.appendChild(document.createElement('div')), root = createRoot(host)
@@ -184,15 +196,22 @@ it('adds immediately using local text, keeps one-tap send, renames in place and 
     await until('revisioned rename persisted', () => remote.items[0]?.name === 'Office cat')
     expect(page.getByRole('dialog').elements()).toHaveLength(0)
     const updated = page.getByRole('button', { name: 'Send Office cat' })
+    const metadata = { description: 'An office cat', search_terms: ['cat', 'office'], usage_scenarios: ['Greet a colleague'], image_text: 'Hello' }
+    Object.assign(remote.items[0]!, metadata)
     const before = { ...remote.items[0]! }
     await updated.click({ button: 'right' }); await menu.getByRole('menuitem', { name: 'Delete' }).click()
     await until('one-step delete persisted', () => remote.items.length === 0)
     expect(page.getByRole('dialog').elements()).toHaveLength(0)
-    const undo = notices.mock.calls.find(([notice]) => notice.title === 'Sticker deleted')?.[0].action
+    const toast = notices.mock.calls.find(([notice]) => notice.title === 'Sticker deleted')?.[0]
+    expect(toast.duration).toBe(8000)
+    const undo = toast.action
     expect(undo.label).toBe('Undo'); undo.onClick(); undo.onClick()
-    await until('original rendition and name restored', () => remote.items.length === 1)
-    expect(remote.items[0]).toMatchObject({ name: 'Office cat', picture_b64: before.picture_b64, thumbnail_b64: before.thumbnail_b64 })
+    await until('original rendition and name re-saved', () => remote.items.length === 1)
+    expect(remote.items[0]).toMatchObject({ name: 'Office cat', picture_b64: before.picture_b64, thumbnail_b64: before.thumbnail_b64, ...metadata })
     expect(remote.items[0]!.id).not.toBe(before.id)
+    const deletes = rpc.mock.calls.map(([operation]) => operation)
+    expect(deletes.lastIndexOf('read_my_sticker')).toBeLessThan(deletes.lastIndexOf('remove_my_sticker'))
+    expect(deletes.filter(operation => operation === 'import_my_sticker_batch')).toHaveLength(2)
     expect(fixture.picked).toHaveBeenCalledTimes(1)
   } finally { await fixture.close(); vi.unstubAllGlobals() }
 })
@@ -203,7 +222,7 @@ it('reconciles a one-click import without resending and rejects invalid input', 
   try {
     remote.loseNextAck()
     await fixture.add(await raster('Dog.png', 'navy'))
-    await until('receipt shows completed import', () => notices.mock.calls.some(([notice]) => /Saved to stickers/.test(notice.title)))
+    await until('receipt shows completed import', () => notices.mock.calls.some(([notice]) => /Saved 1/.test(notice.title)))
     expect(rpc.mock.calls.filter(([op]) => op === 'import_my_sticker_batch')).toHaveLength(1)
     expect(rpc.mock.calls.filter(([op]) => op === 'check_my_sticker_imports')).toHaveLength(1)
     expect(remote.items[0]?.name).toBe('Dog')
@@ -244,14 +263,15 @@ it('opens emoji by default, switches by keyboard and searches all saved stickers
     expect(dialog.getByRole('heading', { name: 'Recently used' }).elements()).toHaveLength(0)
     expect(dialog.getByRole('searchbox').elements()).toHaveLength(0)
     const searchField = dialog.getByRole('searchbox', { name: 'Search stickers' })
-    expect(dialog.getByRole('tab').elements()).toHaveLength(2)
+    const pigeon = dialog.getByRole('tab', { name: 'Pigeon stickers', exact: true })
+    expect(dialog.getByRole('tab').elements().map(tab => tab.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Pigeon stickers'])
     // Read while Emoji is still open, so Favorites opens drawn.
     await until('the first page is on its way', () => rpc.mock.calls.filter(([op]) => op === 'list_my_sticker_page').length === 2)
 
     const emojiButton = emoji.element() as HTMLButtonElement
     emojiButton.focus()
     await userEvent.keyboard('{End}')
-    await expect.element(favorites).toHaveFocus()
+    await expect.element(pigeon).toHaveFocus()
     await expect.element(emoji).toHaveAttribute('aria-selected', 'true')
     await userEvent.keyboard('{Home}')
     await expect.element(emoji).toHaveFocus()
@@ -436,10 +456,11 @@ it.each([[350, false], [320, true]] as const)('fits the dark favorites picker in
   const holder = document.body.appendChild(document.createElement('div')), root = createRoot(holder)
   holder.style.cssText = 'position:absolute;top:550px;width:100%'
   const userId = 'test-sticker-footer-narrow-' + width
+  const send = vi.fn<(files: File[]) => Promise<void>>(async () => {})
   publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
   try {
     root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-narrow" signedPhoneGroup currentUserId={userId}
-      personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
+      personalStickerShelf onSend={async () => {}} onSendAttachments={send} /></TooltipProvider></LocalizationProvider>)
     const trigger = page.getByTestId('chat-composer-expressions')
     await trigger.click()
     // Both are narrow web viewports, so the picker is in-flow even without the shell marker.
@@ -449,16 +470,16 @@ it.each([[350, false], [320, true]] as const)('fits the dark favorites picker in
     expect(page.getByRole('dialog', { name: 'Emoji & stickers', exact: true }).elements()).toHaveLength(0)
     const footer = picker.element().querySelector('[data-expression-footer]')!
     const buttons = [...footer.querySelectorAll('button')]
-    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites'])
-    expect(buttons.map(button => button.querySelectorAll('svg').length)).toEqual([1, 1])
+    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Pigeon stickers'])
+    expect(buttons.map(button => button.querySelectorAll('svg, img').length)).toEqual([1, 1, 1])
     const { left, right } = picker.element().getBoundingClientRect()
     expect(left).toBeGreaterThanOrEqual(0)
     expect(right).toBeLessThanOrEqual(width)
     expect(holder.querySelector('[data-phone-chat-draft]')).not.toBeNull()
     expect(footer.closest('[data-phone-flow-expression-tabs]')).not.toBeNull()
     // Signed in-flow tabs are 40×32. The full-shell test also checks the 49px footer.
-    expect(buttons.map(button => button.getBoundingClientRect().width)).toEqual([40, 40])
-    expect(buttons.map(button => button.getBoundingClientRect().height)).toEqual([32, 32])
+    expect(buttons.map(button => button.getBoundingClientRect().width)).toEqual([40, 40, 40])
+    expect(buttons.map(button => button.getBoundingClientRect().height)).toEqual([32, 32, 32])
     await expect.poll(() => getComputedStyle(buttons[0]!).backgroundColor).not.toBe(getComputedStyle(buttons[1]!).backgroundColor)
     await picker.getByRole('tab', { name: 'Favorites' }).click()
     await expect.element(picker.getByRole('button', { name: 'Send Fixture 4' })).toBeVisible()
@@ -471,6 +492,18 @@ it.each([[350, false], [320, true]] as const)('fits the dark favorites picker in
     expect(Math.abs(cells[3]!.right - search.right)).toBeLessThanOrEqual(0.03125)
     expect(cells[0]!.top - search.bottom).toBe(8)
     expect(cells[0]!.width).toBeGreaterThanOrEqual(44)
+
+    await picker.getByRole('tab', { name: 'Pigeon stickers' }).click()
+    const pack = picker.getByRole('toolbar', { name: 'Pigeon stickers' })
+    await expect.element(pack).toBeVisible()
+    const tile = pack.getByRole('button').first()
+    await expect.element(tile).toBeVisible()
+    expect(tile.element().getBoundingClientRect().width).toBeGreaterThanOrEqual(44)
+    expect(picker.getByRole('searchbox').elements()).toHaveLength(0)
+    await tile.click()
+    await until('same ordinary attachment path with Favorites available', () => send.mock.calls.length === 1)
+    expect(send.mock.calls[0]![0][0]?.type).toBe('image/png')
+    await expect.element(picker).not.toBeInTheDocument()
   } finally {
     root.unmount(); holder.remove(); publishRendererSession('SIGNED_OUT', null)
     if (theme === undefined) delete document.documentElement.dataset.theme
@@ -503,4 +536,188 @@ it('opens again on the stickers it showed last, without the loading tiles, while
     expect(loading).not.toContain(true)
     release()
   } finally { again.unmount(); host.remove(); await fixture.close() }
+})
+
+it('pastes several image/files only inside the active favorites panel, with one batch notice', async () => {
+  const remote = fakeLibrary(); notices.mockClear()
+  const fixture = await mountLibrary()
+  try {
+    const first = await raster('First.png', '#ef3251'), second = await raster('Second.png', '#14b0e1')
+    const data = new DataTransfer(); data.items.add(first); data.items.add(second)
+    data.items.add(new File(['not pixels'], 'broken.png', { type: 'image/png' }))
+    const add = fixture.root.querySelector<HTMLButtonElement>('button[aria-label="Add sticker"]')!
+    add.focus()
+    const paste = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })
+    add.dispatchEvent(paste)
+    expect(paste.defaultPrevented).toBe(true)
+    await until('two pasted images confirmed', () => remote.items.length === 2 && notices.mock.calls.length === 1)
+    expect(notices.mock.calls[0]![0].title).toMatch(/^Saved 2, Failed to save 1\. Unsupported/)
+    const outside = document.body.appendChild(document.createElement('textarea'))
+    outside.focus(); const composerPaste = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })
+    outside.dispatchEvent(composerPaste); expect(composerPaste.defaultPrevented).toBe(false); outside.remove()
+    const plain = new DataTransfer(); plain.setData('text/plain', 'search this')
+    add.focus(); const plainPaste = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: plain })
+    add.dispatchEvent(plainPaste); expect(plainPaste.defaultPrevented).toBe(false)
+    expect(fixture.picked).not.toHaveBeenCalled()
+  } finally { await fixture.close() }
+})
+
+it('multi-select uses the same batch path and undo re-saves just the deleted sticker', async () => {
+  const remote = fakeLibrary(); notices.mockClear()
+  const fixture = await mountLibrary()
+  try {
+    const image = await raster('Restart.png', '#008d92')
+    await fixture.add([image, image])
+    await until('single new image and duplicate reported', () => remote.items.length === 1 && notices.mock.calls.length === 1)
+    expect(notices.mock.calls[0]![0].title).toMatch(/^Saved 1, Already saved 1$/)
+    const id = remote.items[0]!.id
+    await page.getByRole('button', { name: 'Send Restart' }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+    await until('deleted server row', () => remote.items.length === 0)
+    const undo = notices.mock.calls.find(([notice]) => notice.title === 'Sticker deleted')?.[0].action
+    expect(undo.label).toBe('Undo'); undo.onClick()
+    await until('new row saved from the deleted original', () => remote.items.length === 1 && remote.items[0]!.id !== id)
+    expect(rpc.mock.calls.filter(([op]) => op === 'import_my_sticker_batch')).toHaveLength(3)
+  } finally { await fixture.close() }
+})
+
+
+it('queues a second paste behind the in-flight one; neither batch shows a zero count', async () => {
+  const remote = fakeLibrary(); notices.mockClear()
+  const fixture = await mountLibrary()
+  const release = remote.holdImports()
+  const paste = async (name: string, color: string) => {
+    const files = new DataTransfer()
+    files.items.add(await raster(name, color))
+    const add = fixture.root.querySelector<HTMLButtonElement>('button[aria-label="Add sticker"]')!
+    add.focus()
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: files })
+    add.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+  }
+  const writes = () => rpc.mock.calls.filter(([op]) => op === 'import_my_sticker_batch').length
+  try {
+    await paste('First.png', '#ef3251')
+    await until('first batch waits for receipt', () => writes() === 1)
+    await paste('Second.png', '#14b0e1')
+    expect(writes()).toBe(1)
+    release()
+    await until('both batches are saved in order', () => remote.items.length === 2 && notices.mock.calls.length === 2)
+    expect(remote.items.map(item => item.name)).toEqual(['First', 'Second'])
+    expect(notices.mock.calls.map(([notice]) => notice.title)).toEqual(['Saved 1', 'Saved 1'])
+  } finally { release(); await fixture.close() }
+})
+
+it.each(['light', 'dark'] as const)('routes real composer clipboard events to the focused %s destination', async theme => {
+  const remote = fakeLibrary(); notices.mockClear()
+  const html = document.documentElement
+  const previousTheme = html.dataset.theme
+  html.dataset.theme = theme
+  html.removeAttribute('data-phone-shell')
+  await page.viewport(1000, 720)
+  const holder = document.body.appendChild(document.createElement('div')), root = createRoot(holder)
+  holder.style.cssText = 'position:absolute;top:540px;left:180px;width:640px'
+  const userId = 'test-sticker-focus-' + theme
+  applyLocalePreference('en-US', false)
+  publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
+  const paste = (element: HTMLElement, clipboardData: DataTransfer) => {
+    element.focus()
+    expect(document.activeElement).toBe(element)
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData })
+    element.dispatchEvent(event)
+    return event
+  }
+  try {
+    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId={'sticker-focus-' + theme} currentUserId={userId}
+      personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
+    await page.getByTestId('chat-composer-expressions').click()
+    const picker = page.getByRole('dialog', { name: 'Emoji & stickers' })
+    const inactive = new DataTransfer()
+    inactive.items.add(await raster('Inactive tab.png', '#ed782a'))
+    paste(picker.getByRole('tab', { name: 'Emoji', exact: true }).element() as HTMLElement, inactive)
+    const images = new DataTransfer()
+    images.items.add(await raster('From clipboard.png', '#a24cb5'))
+    await picker.getByRole('tab', { name: 'Favorites', exact: true }).click()
+    await expect.element(picker.getByRole('button', { name: 'Add sticker', exact: true })).toBeVisible()
+    const search = picker.getByRole('searchbox', { name: 'Search stickers' }).element() as HTMLInputElement
+    const plain = new DataTransfer(); plain.setData('text/plain', 'this stays a native search paste')
+    expect(paste(search, plain).defaultPrevented).toBe(false)
+    expect(paste(search, images).defaultPrevented).toBe(true)
+    await expect.element(picker.getByRole('button', { name: 'Send From clipboard' })).toBeVisible()
+    expect(remote.items.map(item => item.name)).toEqual(['From clipboard'])
+    expect(rpc.mock.calls.filter(([op]) => op === 'import_my_sticker_batch')).toHaveLength(1)
+    expect(notices.mock.calls.map(([notice]) => notice.title)).toEqual(['Saved 1'])
+    const draftImages = () => holder.querySelectorAll('[data-inline-image-id], [data-slot="composer-attachment"]')
+    expect(draftImages()).toHaveLength(0)
+    if (import.meta.env.VITE_STICKER_B_EVIDENCE === '1') {
+      await page.screenshot({ element: picker.element() as HTMLElement, path: `__screenshots__/sticker-library-b/favorites-${theme}.png` })
+    }
+
+    const editor = holder.querySelector<HTMLElement>('[contenteditable="true"]')!
+    const messageImage = new DataTransfer()
+    messageImage.items.add(await raster('Draft only.png', '#136b53'))
+    paste(editor, messageImage)
+    await until('image goes into the real composer draft instead', () =>
+      editor.querySelector('[data-inline-image-id]')?.getAttribute('title') === 'Draft only.png')
+    expect(draftImages()).toHaveLength(1)
+    expect(remote.items.map(item => item.name)).toEqual(['From clipboard'])
+  } finally {
+    root.unmount(); holder.remove(); publishRendererSession('SIGNED_OUT', null)
+    if (previousTheme === undefined) delete html.dataset.theme
+    else html.dataset.theme = previousTheme
+    await page.viewport(1600, 900)
+  }
+}, 15_000)
+
+it('uses the focused detached chat window to save image clipboard data into Favorites', async () => {
+  const remote = fakeLibrary()
+  const detached = window.open('about:blank', 'sticker-detached-window', 'popup,width=1000,height=720')!
+  const owner = detached.document.defaultView!
+  const mount = owner.document.body.appendChild(owner.document.createElement('div'))
+  const anchor = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(anchor)
+  const userId = 'test-sticker-detached-focus'
+  applyLocalePreference('en-US', false)
+  publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
+  try {
+    flushSync(() => root.render(createPortal(<LocalizationProvider><textarea aria-label="Chat draft" /><div role="dialog" aria-label="Emoji & stickers">
+      <div role="tabpanel"><SearchField aria-label="Search stickers" />
+        <CustomStickerShelf userId={userId} query="" onPickSticker={async () => false} onSent={() => {}} />
+      </div>
+    </div></LocalizationProvider>, mount)))
+    const search = () => mount.querySelector<HTMLInputElement>('input[aria-label="Search stickers"]')
+    expect(mount.querySelector('[data-testid="sticker-file-picker"]')).not.toBeNull()
+    expect(search()?.ownerDocument).toBe(owner.document)
+
+    const data = new owner.DataTransfer()
+    data.items.add(await raster('Detached paste.png', '#a86dee'))
+    const paste = () => {
+      const event = new owner.ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })
+      search()!.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    const draft = mount.querySelector<HTMLTextAreaElement>('[aria-label="Chat draft"]')!
+    draft.focus()
+    expect(paste(), 'a paste outside the focused picker is not saved').toBe(false)
+
+    search()!.focus()
+    expect(owner.document.activeElement).toBe(search())
+    expect(document.activeElement).not.toBe(search())
+    expect(paste(), 'the focused detached Favorites panel receives the paste').toBe(true)
+    await until('exactly one image saved to Favorites', () => remote.items[0]?.name === 'Detached paste')
+    expect(rpc.mock.calls.filter(([op]) => op === 'import_my_sticker_batch')).toHaveLength(1)
+    expect(draft.value).toBe('')
+  } finally { root.unmount(); anchor.remove(); detached.close(); publishRendererSession('SIGNED_OUT', null) }
+}, 15_000)
+
+it('does not write past the existing 240-sticker capacity and reports the canonical full receipt', async () => {
+  const remote = fakeLibrary(); notices.mockClear()
+  remote.items.push(...stickerFixtures(240))
+  const fixture = await mountLibrary()
+  try {
+    await fixture.add(await raster('One more.png', 'purple'))
+    await until('a clear capacity notice', () => notices.mock.calls.some(([notice]) => /Failed to save 1.*library limit was reached/.test(notice.title)))
+    expect(remote.items).toHaveLength(240)
+    expect(notices.mock.calls.map(([notice]) => notice.action)).toEqual([undefined])
+  } finally { await fixture.close() }
 })

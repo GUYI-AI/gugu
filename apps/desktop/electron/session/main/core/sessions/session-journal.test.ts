@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -13,7 +13,7 @@ vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error:
 vi.mock('./native-prompt-receipts', () => ({ keepNativePromptReceipts: (sessionId: string, turn: unknown) => mocks.receipts.push({ sessionId, turn }) }));
 vi.mock('../session-timeline/locate', () => ({ sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
-const { commitLeftRunningTurns, dropRunningTurn, journalCommittedTurn, journalTurns, keepRunningTurn } = await import('./session-journal');
+const { commitLeftRunningTurns, journalCommittedTurn, journalTurns, keepRunningTurn } = await import('./session-journal');
 
 beforeEach(async () => { mocks.userData = await mkdtemp(join(tmpdir(), 'journal-')); mocks.receipts = []; });
 afterEach(async () => { await rm(mocks.userData, { recursive: true, force: true }); });
@@ -66,7 +66,8 @@ it('commits a running turn the last host left, as failed with its process closed
 
 it('leaves nothing to commit once the runtime committed the turn itself', async () => {
   await keepRunningTurn('S', 'codex', { ...committed(undefined), outcome: undefined, endedAt: undefined } as TranscriptTurn);
-  await dropRunningTurn('S');
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: committed(undefined) });
+  expect(await readdir(runningDir())).toEqual([]);
   expect(await commitLeftRunningTurns()).toEqual([]);
 });
 
@@ -107,4 +108,56 @@ it('keeps a recorded turn without its terminals, so a terminal exiting later wri
   await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'backfill', turn: { ...failed, terminals: [{ ...terminal, output: 'ready\nbye', exitStatus: { exitCode: 0, signal: null } }] } });
   expect(await ids()).toEqual(['S:turn:7@1000']);
   expect((await journalTurns('S'))[0]!.terminals).toBeUndefined();
+});
+
+const live = (startedAt: number): TranscriptTurn => ({ ...committed(undefined), startedAt, outcome: undefined, endedAt: undefined });
+const runningDir = () => join(mocks.userData, 'session-journal', 'running');
+
+it('does not replace a completed stop with a stale copy after an interrupted cleanup', async () => {
+  const stopped = { ...committed(undefined), outcome: { kind: 'cancelled', reason: 'cancelled' } } as TranscriptTurn;
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: stopped });
+  // The previous host used a single file named after the session.
+  await mkdir(runningDir(), { recursive: true });
+  await writeFile(join(runningDir(), 'S.json'), JSON.stringify({ providerId: 'codex', at: 2000, turn: live(1000) }));
+  vi.resetModules();
+  const fresh = await import('./session-journal');
+  expect(await fresh.commitLeftRunningTurns()).toEqual([]);
+  expect(await fresh.journalTurns('S')).toEqual([stopped]);
+  expect(await readdir(runningDir())).toEqual([]);
+  expect(mocks.receipts).toEqual([]);
+});
+
+it('leaves the running copy available when a commit cannot be written', async () => {
+  await keepRunningTurn('S', 'codex', live(1000));
+  await mkdir(journalFile());
+  await expect(journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: committed(undefined) })).rejects.toThrow();
+  await rmdir(journalFile());
+  expect(await commitLeftRunningTurns()).toEqual(['S']);
+  expect(await journalTurns('S')).toHaveLength(1);
+});
+
+it('retires only the copy of the exact committed turn even when the runtime reused a turn id', async () => {
+  await keepRunningTurn('S', 'codex', live(1000));
+  await keepRunningTurn('S', 'codex', live(6000));
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'revision', turn: committed(undefined) });
+  expect(await readdir(runningDir())).toHaveLength(1);
+  expect(await commitLeftRunningTurns()).toEqual(['S']);
+  expect((await journalTurns('S')).map(t => [t.startedAt, t.outcome?.kind])).toEqual([[1000, 'done'], [6000, 'error']]);
+});
+
+it('keeps the previous single-file format readable when no journal entry exists yet', async () => {
+  await mkdir(runningDir(), { recursive: true });
+  await writeFile(join(runningDir(), 'S.json'), JSON.stringify({ providerId: 'codex', at: 2000, turn: live(1000) }));
+  expect(await commitLeftRunningTurns()).toEqual(['S']);
+  expect(await journalTurns('S')).toEqual([{ ...live(1000), outcome: { kind: 'error', reason: 'process_closed' }, endedAt: 2000 }]);
+});
+
+it('does not discard another unfinished turn on the next write after a failed commit', async () => {
+  await keepRunningTurn('S', 'codex', live(1000));
+  await mkdir(journalFile());
+  await expect(journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: committed(undefined) })).rejects.toThrow();
+  await keepRunningTurn('S', 'codex', live(6000));
+  await rmdir(journalFile());
+  await commitLeftRunningTurns();
+  expect((await journalTurns('S')).map(t => t.startedAt).sort()).toEqual([1000, 6000]);
 });

@@ -69,7 +69,7 @@ export type ChatAttachment = {
    * ⚠️ 两种都长在**同一条附件条**上 —— owner 2026-09-10:「这里的逻辑和创建任务时候保持
    * 一致才对」。此前非图片附件是正文里一枚裸的文字 pill,同一条消息里两件附件长成两个样子。
    */
-  kind?: 'image' | 'file' | 'annotation';
+  kind?: 'image' | 'file';
   /** The row's second line: an annotation's comment. */
   detail?: string;
   /** Hover text when the row's name is a shortened form (an annotation's whole target). */
