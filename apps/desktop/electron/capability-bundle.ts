@@ -1206,6 +1206,7 @@ export const GUGU_APPS_SEARCH_LINE = [
   'An App not listed here may have been installed since, be switched off or be only in the market.',
   'Before you answer a message that names an App ("the budget App") or a game, look it up with catalog_call app_search { query } — even when a tool of your own could do it (a device\'s calendar, hosting the game yourself): the person asked for the App, and a game\'s App keeps the game for everyone in the chat.',
   'To install an App or change its version, use app_install. If an App cannot do what is asked, ask "Shall I fork a version?" before inspecting source or using shell (guide_read apps/publish/fork).',
+  'Need a market App here for work in a group or topic? Use catalog_call app_install with market and approval_chat_id set to that chat. The call asks your owner privately when needed. Keep the request and result private, even on a public task. Wait for the result. Never retry a refusal. chat_id shares an installer.',
   'For example, when someone asks to play a game, call catalog_call app_search with the game\'s name; an App row → use its tools, or do what its next says.',
 ].join('\n')
 

@@ -24,7 +24,7 @@ function setup(headless: boolean) {
   const runAppAgentAction = vi.fn(async (_action: unknown, options: ActionOptions) =>
     options.requestInstallConsent('install request'))
   const askInstallInSession = vi.fn<(
-    sessionId: string, request: unknown, requester: unknown, timeout: unknown, signal: AbortSignal,
+    sessionId: string, request: unknown, requester: unknown, dependencies: unknown, signal: AbortSignal, approval?: unknown,
   ) => Promise<string>>(async () => 'session decision')
   const requestAppInstallConsent = vi.fn(async () => 'window decision')
   const toolResults = {
@@ -93,12 +93,21 @@ describe('embedded session host extension wiring', () => {
     const signal = new AbortController().signal
     const action = { kind: 'install' }
     await expect(f.runEmdashExtensionAction(action, { sessionId: 'session-1', signal })).resolves.toBe('session decision')
-    expect(f.askInstallInSession).toHaveBeenCalledExactlyOnceWith('session-1', 'install request', { name: 'Agent Here', agentUserId: 'agent-1' }, undefined, expect.any(AbortSignal))
+    expect(f.askInstallInSession).toHaveBeenCalledExactlyOnceWith('session-1', 'install request', { name: 'Agent Here', agentUserId: 'agent-1' }, undefined, expect.any(AbortSignal), undefined)
     const [[, options]] = f.runAppAgentAction.mock.calls
     await expect(options.notifyInstalledChanged?.()).resolves.toBeUndefined()
     expect(f.requestAppInstallConsent).not.toHaveBeenCalled()
     await expect(f.runEmdashExtensionAction(action)).resolves.toBe('window decision')
     expect(f.askInstallInSession).toHaveBeenCalledOnce()
+  })
+
+  it('passes the private destination to the consent of its own session', async () => {
+    const f = setup(true)
+    const approval = { chatId: 'room', agentUserId: 'agent-1', post: vi.fn() }
+    await f.runEmdashExtensionAction({ action: 'install', market: 'day-calendar' }, { sessionId: 'session-1', approval })
+    expect(f.askInstallInSession).toHaveBeenCalledExactlyOnceWith('session-1', 'install request',
+      { name: 'Agent Here', agentUserId: 'agent-1' }, undefined, expect.any(AbortSignal), approval)
+    expect(approval.post).not.toHaveBeenCalled()
   })
 
   it('ends a pending App installation approval when the caller cancels', async () => {

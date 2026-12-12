@@ -5,7 +5,7 @@ import { log } from '@main/lib/logger';
 import {
   APP_INSTALL_DECLINE_OPTION,
   APP_INSTALL_OPTION,
-  appInstallAskOf,
+  type AppApprovalDestination,
   type AppInstallAsk,
   type AppConsentRequester,
   type AppInstallConsentRequest,
@@ -65,6 +65,7 @@ function sessionInstallItem(
   request: AppInstallConsentRequest,
   requester: AppConsentRequester,
   ask: AppInstallConsentRequest,
+  approvalChatId?: string,
 ): Parameters<SessionTimelineService['ask']>[1] {
   return {
     itemId: requestId,
@@ -75,7 +76,7 @@ function sessionInstallItem(
       { optionId: APP_INSTALL_OPTION, name: request.removeVariant ? 'Remove fork' : 'Install', kind: 'allow_once' },
       { optionId: APP_INSTALL_DECLINE_OPTION, name: request.removeVariant ? 'Keep fork' : 'Do not install', kind: 'reject_once' },
     ],
-    origin: { source: 'app-install', payload: { request: ask } satisfies AppInstallAsk },
+    origin: { source: 'app-install', payload: { request: ask, ...(approvalChatId ? { approvalChatId } : {}) } satisfies AppInstallAsk },
   };
 }
 
@@ -94,8 +95,12 @@ export async function askInstallInSession(
   request: AppInstallConsentRequest,
   requester: AppConsentRequester,
   dependencies: ConsentInSessionDependencies = defaults,
-  callSignal?: AbortSignal
+  callSignal?: AbortSignal,
+  approval?: AppApprovalDestination,
 ): Promise<AppInstallConsentResult> {
+  if (approval && (approval.agentUserId !== requester.agentUserId || request.removeVariant)) {
+    throw new Error('App approval requires the calling agent on its own host');
+  }
   const requestId = randomUUID();
   const ask: AppInstallConsentRequest = { ...request, requestId, requester };
   const raise = dependencies.idleSeconds() < IN_USE_IDLE_SECONDS;
@@ -103,9 +108,10 @@ export async function askInstallInSession(
   try {
     const answered = timeline.ask(
       sessionId,
-      sessionInstallItem(requestId, request, requester, ask),
+      sessionInstallItem(requestId, request, requester, ask, approval?.chatId),
       {
         signal: callSignal,
+        ...(approval ? { onOpened: () => approval.post(requestId, request.manifest.name, requester.name) } : {}),
         refuse: (answer) =>
           answer.optionId === APP_INSTALL_OPTION && answer.digest !== request.manifestDigest
             ? 'An App install is answered on the sheet that shows what it may do — this one did not show it (update Gugu here, or answer it on another of your screens)'
@@ -175,39 +181,15 @@ async function tellSession(sessionId: string, requestId: string, result: unknown
   reportHumanToolDelivery({ id: randomUUID(), requestId, sessionId, tool: 'app_install', messageId: randomUUID(), state: 'finished', result });
 }
 
-/**
- * The person installed an App from its card in a chat, on a sheet that showed this manifest (`installed.manifestDigest`).
- * An agent here may be waiting on them for the same install: `app_install { market, chat_id }` put that card in the chat
- * and asks in its session. Their yes on the card is the answer to that ask too — the same manifest, on this computer — so
- * it is settled the way every surface settles it (the session's `respond`, the first answer wins) and the agent's call goes
- * on as the market's install. An ask about another manifest (the market's version moved on since the card) stays asked.
- *
- * An ask that had already run out is not answered — it is gone. The agent that made it is told the App is here now
- * (owner 12-10: installing from the card it sent and having to tell it so by hand 「没啥道理」): a fact, never a late approval.
- */
+/** A shared installer has no Ask identity. Tell timed-out callers the App is here without answering any Ask. */
 export async function installedFromCard(
   installed: { manifestDigest: string; id: string; name: string; version: string },
-  dependencies: { timeline: ConsentInSessionDependencies['timeline']; tell: typeof tellSession; now: () => number } = { timeline: defaults.timeline, tell: tellSession, now: Date.now },
+  dependencies: { tell: typeof tellSession; now: () => number } = { tell: tellSession, now: Date.now },
 ): Promise<void> {
   const { manifestDigest } = installed;
-  const { hostAsks } = await import('../asks/host-asks');
-  const waiting = [...hostAsks].flatMap(([conversationId, asks]) =>
-    [...asks.values()].flatMap(({ request }) => {
-      const install = appInstallAskOf(request.origin)?.request;
-      return install && !install.removeVariant && install.manifestDigest === manifestDigest ? [{ conversationId, itemId: request.itemId }] : [];
-    })
-  );
-  if (waiting.length > 0) {
-    const { respond } = await dependencies.timeline();
-    for (const { conversationId, itemId } of waiting) {
-      const result = await respond({ conversationId, itemId, kind: 'permission', optionId: APP_INSTALL_OPTION, digest: manifestDigest, by: 'card' });
-      if (!result.ok) log.warn(`The install agreed to on the App's card did not answer the ask in session ${conversationId}: ${result.error.message}`);
-    }
-  }
   const ranOut = (unanswered.get(manifestDigest) ?? []).filter((request) => dependencies.now() - request.at < UNANSWERED_KEPT_MS);
   unanswered.delete(manifestDigest);
-  // A session answered just now has its own result; one asked again after running out is in `waiting`.
-  for (const { sessionId, requestId } of ranOut.filter((request) => !waiting.some((ask) => ask.conversationId === request.sessionId))) {
+  for (const { sessionId, requestId } of ranOut) {
     await dependencies.tell(sessionId, requestId, {
       installed: true,
       outcome: 'installed_from_card',
