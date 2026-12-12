@@ -31,7 +31,8 @@ const MESSAGE_BOX = '[data-testid="prompt-editor"], [data-testid="chat-composer"
 const COMPOSER = `${MESSAGE_BOX}, [data-region="session-terminal"] .xterm-helper-textarea`;
 /** What takes typing itself once focus is in it. */
 const SURFACE = `${COMPOSER}, .cm-content:not([contenteditable="false"]), .xterm-helper-textarea, textarea:not([readonly]), [data-browser-page], [contenteditable="true"]`;
-const OVERLAY = '[role="dialog"], [role="menu"], [role="listbox"], [cmdk-root]';
+// The conversation list is a permanent region. Other listboxes own the keys while open.
+const OVERLAY = '[role="dialog"], [role="menu"], [role="listbox"]:not([data-region="sidebar-chat-list"] [role="listbox"]), [cmdk-root]';
 const JUMP = 5;
 const LINE_PX = 40;
 
