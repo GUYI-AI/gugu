@@ -1,4 +1,4 @@
-import { act } from 'react'
+import { act, useSyncExternalStore } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
@@ -13,6 +13,7 @@ vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 
 import { ChatStoreProvider, useChatStore } from '@/store/chatContext'
+import { ChatHistoryWindow } from '@/store/chatHistoryWindow'
 import { useChatUnreadStreamNavigation } from '@/lib/chatUnreadStreamNavigation'
 import { announceLiveCalls, watchLiveCalls, liveCallsOf } from '@/lib/messages/liveCalls'
 import { readNextCalls } from '@/lib/messages/nextCalls'
@@ -174,4 +175,81 @@ it.each([1100,375])('a list refresh while reading the first mention cannot repla
   await settled()
   expect(pill()).toBeNull()
   expect(readNextCalls).not.toHaveBeenCalled()
+})
+
+const pagedMentions = Array.from({length:25}, (_,i)=>20+2*i)
+const pagedRows = Array.from({length:69}, (_,i)=>message({
+  id:'m'+(i+1), seq:i+1, chat_id:'group', sender_user_id:i%2?'sender':'other',
+  created_at:'2026-11-19T08:00:00Z', content:i===68?('A plain trailing message.\n\n'.repeat(36)):'Message '+(i+1),
+  to_user_ids:pagedMentions.includes(i+1)?[who]:[],
+}))
+const tailGap = () => viewport().scrollHeight - viewport().clientHeight - viewport().scrollTop
+
+async function openPagedMentions() {
+  await page.viewport(1280,900)
+  harness=createReactHarness()
+  const first={message_id:'m20',seq:20}
+  const group={...listed(25),next_message_seq:70,first_unread:first,first_call:first}
+  const history=new ChatHistoryWindow(who)
+  history.reset('group')
+  await history.restoreAnchor(async()=>({messages:pagedRows.slice(0,40),hasNewer:true}))
+  const release=Promise.withResolvers<void>()
+  const fetchPage=vi.fn(async()=>{await release.promise;return pagedRows.slice(40)})
+  const loadNewer=async()=>{await history.load('newer',fetchPage)}
+  function Content(){
+    const base=useChatStore()
+    const window=useSyncExternalStore(history.subscribe,history.getSnapshot)
+    return <ChatStoreProvider value={{...base,messages:window.messages,messageWindow:window,loadNewerMessages:loadNewer}}>
+      <div style={{height:900,display:'flex',flexDirection:'column'}}><ChatAreaPanel viewportKey="mention-paged-tail"/></div>
+    </ChatStoreProvider>
+  }
+  vi.mocked(readNextCalls).mockImplementation(async(_,after)=>pagedMentions.filter(n=>n>after).slice(0,20))
+  const consume=vi.fn()
+  const unreadEntry:CapturedUnreadEntry={chatId:'group',calls:25,
+    locator:{message_id:'m20',message_seq:20,first_call:first},consume}
+  await renderWithAppProviders(harness,<Content/>,{chat:{chats:[group],activeChat:group,activeChatId:'group',unreadEntry}})
+  await until('the opening mention pill is present',()=>!!pill() && !!rect(40))
+  await settled()
+  return {fetchPage,history,release,consume}
+}
+async function clickPagedMention(seq:number, remaining:number){
+  expect(pill()?.textContent ?? '', 'before jumping to m'+seq).toMatch(new RegExp(' '+remaining+' mentions? of you'))
+  await clickTo(seq)
+  expect(viewport().querySelector('[data-msg-id="m'+seq+'"].msg-src-flash')).not.toBeNull()
+}
+async function appendAfterEight(){
+  const opened=await openPagedMentions()
+  for(const [index,seq] of pagedMentions.slice(0,8).entries()) await clickPagedMention(seq,25-index)
+  expect(opened.history.getSnapshot().messages).toHaveLength(40)
+  viewport().scrollTop=viewport().scrollHeight
+  await until('the newer page is pending at the end of the old window',()=>opened.fetchPage.mock.calls.length===1 && tailGap()<=1)
+  await settled()
+  expect(opened.history.getSnapshot().hasNewer).toBe(true)
+  expect(pill()?.textContent).toContain('17 mentions')
+  const consumedBeforePage = opened.consume.mock.calls.length
+  await act(async()=>opened.release.resolve())
+  await until('29 newer rows have been appended',()=>opened.history.getSnapshot().messages.length===69 && !opened.history.getSnapshot().hasNewer)
+  await settled()
+  expect(tailGap()).toBeGreaterThan(80)
+  return {opened,consumedBeforePage}
+}
+
+it('keeps all remaining mentions when the 40-row history window grows to 69 during the eighth jump',async()=>{
+  const {opened,consumedBeforePage}=await appendAfterEight()
+  expect(pill()?.textContent).toContain('17 mentions')
+  expect(opened.consume).toHaveBeenCalledTimes(consumedBeforePage)
+  for(const [index,seq] of pagedMentions.slice(8).entries()) await clickPagedMention(seq,17-index)
+  expect(sees(pagedMentions[24]!)).toBe(true)
+  expect(pill()).toBeNull()
+})
+
+it('still dismisses the remaining mentions after the reader scrolls to the real tail',async()=>{
+  await appendAfterEight()
+  expect(pill()?.textContent).toContain('17 mentions')
+  await until('scroll reaches the real tail of the appended page',()=>{
+    if(tailGap()<=1 && sees(69) && !pill()) return true
+    viewport().scrollTop=viewport().scrollHeight
+    return false
+  })
+  expect(pill()).toBeNull()
 })

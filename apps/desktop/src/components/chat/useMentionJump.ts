@@ -77,7 +77,15 @@ export function useMentionJump(input: Input) {
     entry?.consume()
   }, [entry])
   const onAtBottomChange = useCallback((atBottom: boolean) => { if (!atBottom) leftBottomRef.current = true }, [])
-  useEffect(() => { if (atTail && leftBottomRef.current && remainingCallStops(cursorRef.current) > 0) dismiss() }, [atTail, dismiss])
+  useEffect(() => {
+    const viewport = scrollerRef.current
+    if (!atTail || !leftBottomRef.current || !remainingCallStops(cursorRef.current) || !viewport) return
+    // A newer page can reach the server tail before the viewport reports its new bottom.
+    const last = [...viewport.firstElementChild?.children ?? []].findLast(row => row.hasAttribute('aria-posinset'))
+    const position = last?.getAttribute('aria-posinset')
+    if (position && position === last?.getAttribute('aria-setsize')
+      && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 80) dismiss()
+  }, [atTail, dismiss, scrollerRef])
 
   // Which way the next stop is from what is on screen, kept as the reader scrolls.
   const stop = currentCallStop(cursor, messages, accountId)
