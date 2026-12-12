@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { requestGroupAgentCreation } from '@/lib/uiEvents'
-import { act, useLayoutEffect, useState } from 'react'
+import { act, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatMessageComposer } from '../../../../apps/desktop/src/components/chat/ChatMessageComposer'
+import { useChatDraftState } from '../../../../apps/desktop/src/components/chat/useChatDraft'
 import type { ChatMessageComposerProps } from '../../../../apps/desktop/src/components/chat/chatComposerModels'
 import { createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 import { readComposer, writeComposer } from '../../../support/composerEditor'
@@ -44,6 +45,28 @@ async function send() {
 }
 
 describe('chat editor draft writes', () => {
+  it('keeps the exact draft live without committing toolbar updates for more ordinary characters', async () => {
+    const commits: string[] = []
+    let draft!: ReturnType<typeof useChatDraftState>
+    function Toolbar() {
+      draft = useChatDraftState('chat')
+      const shape = useSyncExternalStore(draft.live.subscribe, draft.live.shape)
+      useLayoutEffect(() => { commits.push(shape) })
+      return null
+    }
+    await renderWithAppProviders(harness, <Toolbar />)
+    await act(async () => { draft.setText(' ') })
+    await act(async () => { draft.setText(' h') })
+    const atFirstWord = commits.length
+    await act(async () => { draft.setText(' he') })
+    await act(async () => { draft.setText(value => value + 'llo') })
+    expect(draft.live.read()).toBe(' hello')
+    expect(commits).toHaveLength(atFirstWord)
+    await act(async () => { draft.setText('') })
+    expect(commits).toContain('whitespace')
+    expect(commits.at(-1)).toBe('empty')
+  })
+
   it('keeps editor input that advances after React renders but before passive effects run', async () => {
     let advance!: () => void
     function LaterInput({ pending }: { pending: boolean }) {

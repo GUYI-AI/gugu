@@ -40,15 +40,30 @@ function namedRecipients(input: DeliveryInput, typed: string) {
   return { namedUsers, named }
 }
 
+function draftRoute(hasWords: boolean, hasFiles: boolean, hasAnnotations: boolean, needsAttachment: boolean, canAttach: boolean) {
+  return needsAttachment && !canAttach ? 'unavailable'
+    : hasFiles && canAttach ? 'attachments'
+      : hasWords || hasAnnotations ? 'text' : 'empty'
+}
+
+export function draftHasWords(text: string) {
+  return !!withoutInlineImages(text.trim()).trim()
+}
+
+/** The toolbar only needs readiness; use the same route rule without re-reading recipients on each render. */
+export function canSubmitDraft(hasWords: boolean, files: number, annotations: readonly SessionAnnotation[], canAttach: boolean) {
+  const browser = annotations.some(item => item.kind === 'browser')
+  const route = draftRoute(hasWords, files > 0 || browser, annotations.length > 0, browser, canAttach)
+  return route === 'attachments' || route === 'text'
+}
+
 /** One draft plan drives Send, dispatch and preview. The server still resolves reply inheritance and active listeners. */
 export function composeDraftDelivery(input: DeliveryInput) {
   const typed = input.text.trim()
   const words = withoutInlineImages(typed).trim()
   const { namedUsers, named } = namedRecipients(input, typed)
   const { files, citations, authors, needsAttachment } = annotationContents(input)
-  const route = needsAttachment && !input.canAttach ? 'unavailable'
-    : files.length && input.canAttach ? 'attachments'
-      : words || input.annotations.length ? 'text' : 'empty'
+  const route = draftRoute(!!words, files.length > 0, input.annotations.length > 0, needsAttachment, input.canAttach)
   const canSubmit = route === 'attachments' || route === 'text'
   const canCite = canSubmit && !named.length && input.group && !input.replyId && input.sender && input.chatId
   const fileIds = canCite ? citedGroupFileIds([...markdownMentionReferences(typed).map(ref => ref.target), ...citations]) : []

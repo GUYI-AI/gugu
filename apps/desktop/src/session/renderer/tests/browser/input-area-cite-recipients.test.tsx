@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { createRoot, type Root } from 'react-dom/client'
@@ -7,7 +7,7 @@ import { page, userEvent } from 'vitest/browser'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { ComposerLinkNames } from '@/components/chat/ComposerLinkNames'
 import { chatFileMetadata } from '@/lib/fileMetadataReplica'
-import { useChatStore } from '@/store/chatContext'
+import { ChatStoreProvider, useChatStore, useTextDraftStore, useDraftMentionsStore, useDraftAttachmentsStore } from '@/store/chatContext'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import '@/i18n/registerMessagingCatalog'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -217,4 +217,65 @@ it('uses the published startup identity and never borrows its file authors after
   await until('new draft sent to its own file author', () => onSend.mock.calls.length === 2)
   expect(onSend.mock.calls[1]?.[1]?.toUserIds).toEqual(['cite-peer'])
   expect(editors.actors).toEqual(['cite-me', 'cite-next'])
+})
+
+function StatefulDrafts({ children }: { children: ReactNode }) {
+  const base = useChatStore()
+  const text = useTextDraftStore()
+  const mentions = useDraftMentionsStore()
+  const attachments = useDraftAttachmentsStore()
+  return <ChatStoreProvider value={{ ...base, ...text, ...mentions, ...attachments }}>{children}</ChatStoreProvider>
+}
+
+function switchDraftRoom(chatId: string, seed?: string) {
+  root.render(<LocalizationProvider key="draft-switch"><StatefulDrafts><div data-draft-test-room={chatId}><ChatMessageComposer chatId={chatId} currentUserId="cite-me"
+    isGroupChat onSend={onSend} groupMembers={members} />
+    {seed && <Seed text={seed} />}</div></StatefulDrafts></LocalizationProvider>)
+}
+
+async function beginDelayedFileSend() {
+  editors.ids = ['cite-agent']
+  const read = Promise.withResolvers<void>()
+  editors.read = read.promise
+  switchDraftRoom('cite-room', `look @[notes.md](${FILE}) `)
+  const input = page.getByTestId('chat-composer')
+  await until('the A file cite has rendered', () => input.elements().length === 1 && input.element().querySelector('[data-mention-id]') !== null)
+  await appendDraftWords(input, 'context')
+  await page.getByRole('button', { name: 'Send message', exact: true }).click()
+  await until('the file authors request is pending', () => editors.actors.length > 0)
+  expect(onSend).not.toHaveBeenCalled()
+  return { input, release: read.resolve }
+}
+
+async function appendDraftWords(input: ReturnType<typeof page.getByTestId>, text: string) {
+  await input.click()
+  await userEvent.keyboard('{End}' + text)
+  await until('the words render in the editor', () => input.element().textContent?.includes(text) === true)
+}
+
+it('does not copy A words into B when a delayed file send in A completes', async () => {
+  const { input, release } = await beginDelayedFileSend()
+  await appendDraftWords(input, 'only for A')
+  switchDraftRoom('draft-room-b')
+  await until('B starts empty', () => input.element().textContent?.trim() === '')
+  release()
+  await until('A was sent once', () => onSend.mock.calls.length === 1)
+  expect(onSend.mock.calls[0]?.[0]).not.toContain('only for A')
+  expect(onSend.mock.calls[0]?.[1]?.toUserIds).toEqual(['cite-agent'])
+  expect(input.element().textContent?.trim()).toBe('')
+})
+
+it('preserves new A words after A to B to A during a delayed file send', async () => {
+  const { input, release } = await beginDelayedFileSend()
+  switchDraftRoom('draft-room-b-roundtrip')
+  await until('B starts empty', () => input.element().textContent?.trim() === '')
+  switchDraftRoom('cite-room')
+  await until('the A draft restored before the new typing', () => input.element().closest('[data-draft-test-room]')?.getAttribute('data-draft-test-room') === 'cite-room'
+    && input.element().textContent?.includes('context') === true)
+  await appendDraftWords(input, 'next thought')
+  release()
+  await until('the original draft was sent once', () => onSend.mock.calls.length === 1)
+  expect(onSend.mock.calls[0]?.[0]).not.toContain('next thought')
+  expect(onSend.mock.calls[0]?.[1]?.toUserIds).toEqual(['cite-agent'])
+  expect(input.element().textContent?.trim()).toBe('next thought')
 })
