@@ -71,6 +71,11 @@ export function createListRead(at: ListReadPorts) {
   let whole: { since: number | null; run: Promise<void> } | null = null
   /** Reads by id on their way that settle what is owed (the list's own, a caller's confirmation): each id to its read. */
   const reading = new Map<string, Promise<void>>()
+  /** A whole read has been answered since this started. */
+  let wholeTaken = false
+  /** The first whole read that listed anything has brought channels nobody had joined (@@@first-whole): one more whole
+   * read once they are answered, not a read by id for each as it stands. */
+  let firstChannels = false
   const keys = new Set<string>()
   const heads = new Map<string, () => void>()
   /** Groups whose channel refused me since it last stood: asked about once. */
@@ -92,9 +97,12 @@ export function createListRead(at: ListReadPorts) {
     // Without their names the rows are still right, so a store that refuses them does not hold up the list.
     await at.people(people, sentPeople).catch((error: unknown) => log.error({ error: String(error), people: people.length }, 'the people of my list could not be stored'))
     if (stopped) return
+    const nothingListed = table.listed().length === 0
     table.write([{ kind: 'read', asked, rows, sent },
       ...aliases.map((alias): Change => ({ kind: 'fact', key: aliasKey(alias), value: alias.alias, sent }))])
     at.unnamed(unnamed)
+    if (!asked && nothingListed && table.listed().length > 0) firstChannels = true
+    if (!asked) wholeTaken = true
     if (!asked) at.whole({ revision })
   }
 
@@ -182,10 +190,21 @@ export function createListRead(at: ListReadPorts) {
   }
   function payNow(): void {
     if (stopped) return
+    if (firstChannels) {
+      // The channels the first list brought are joining: nothing by id meanwhile; once they are answered, the list again.
+      if (whole || clock.waiting(WHOLE) || !at.connection.settled()) return
+      firstChannels = false
+      tryWhole()
+      return
+    }
     const owed = table.owed()
     if (owed === 'all') {
       // Not before the joins are answered: the channels that stand later would owe it again. One sent before that does not
       // hold it up: it may have gone out on a connection that died without a word, and ends only at its deadline.
+      // @@@first-whole - except while nothing is listed and no whole read has been answered yet (a first sign-in, or
+      // nothing kept here): that read is what tells which groups' channels to join; sent before it answers, this would be
+      // followed by a read by id for each of them as its channel stood. Its answer, and the joins it brought, come first.
+      if (!wholeTaken && table.listed().length === 0) return
       if (whole?.since !== at.link.breaks() && !clock.waiting(WHOLE) && at.connection.settled()) tryWhole()
       return
     }
