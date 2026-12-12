@@ -24,8 +24,9 @@ export function selectionKey(menu: HTMLElement | null, event: KeyboardEvent) {
   if (!menu || menu.hidden || event.isComposing || event.defaultPrevented) return;
   const buttons = [...menu.querySelectorAll('button')];
   const current = buttons.findIndex(button => button === menu.ownerDocument.activeElement);
+  if (event.metaKey || event.ctrlKey || event.shiftKey) return;
   const enter = event.altKey && event.key === 'F10';
-  if (!enter && current < 0) return;
+  if (!enter && (event.altKey || current < 0)) return;
   const index = enter ? 0 : ({ Home: 0, End: -1, ArrowLeft: current - 1, ArrowRight: (current + 1) % buttons.length } as Record<string, number>)[event.key];
   if (index === undefined) return;
   event.preventDefault();

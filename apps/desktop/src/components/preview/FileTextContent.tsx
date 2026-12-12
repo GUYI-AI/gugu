@@ -107,7 +107,7 @@ function renderFileSelectionMenu({ selection, root, close }: ReturnType<typeof u
   const places = [linesPlace(startLine, endLine)]
   const clearNative = () => root.current?.ownerDocument.getSelection()?.removeAllRanges()
   const cite = () => selectable.cite(selectionCite(conversation!, file!, { text, places, ...(kind === 'text' ? { code: true } : {}) }))
-  const words = range.toString()
+  const words = kind === 'markdown' ? text : range.toString()
   return <FileSelectionMenu items={items} text={words === text + '\n' ? text : words} container={container} onClose={close}
     agent={agent && words.trim() ? { label: agent.label, press: () => { agent.press(words); clearNative() } } : undefined}
     anchor={() => range.collapsed ? root.current!.querySelector(`[data-file-line="${startLine}"]`)!.parentElement!.getBoundingClientRect() : range.getBoundingClientRect()}

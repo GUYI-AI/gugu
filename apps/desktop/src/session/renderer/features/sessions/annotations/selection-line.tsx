@@ -1,5 +1,7 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { useBackLayer } from '@/components/ui/sheetStack';
+import { PhoneViewportContext } from '@/mobile/usePhoneViewport';
 import type { AnnotationConversation } from '@shared/browser-annotation';
 import { AnnotationEditor } from './annotation-editor';
 import { sessionAnnotations, type FileAnnotationSelection, type MessageAnnotationSelection } from './session-annotations';
@@ -40,6 +42,11 @@ function mark(range: Range): () => void {
   return () => { marks.delete(range); if (!marks.size) view.CSS.highlights.delete(MARK); };
 }
 
+/** A preview can change files or close without a pointer event. Drop just its editor, without refocusing a removed node. */
+export function dismissCommentLine(within: HTMLElement): void {
+  if (lines.some(line => line.within === within)) changed(lines.filter(line => line.within !== within));
+}
+
 function close(line: Line): void {
   changed(lines.filter((current) => current !== line));
   line.within.focus();
@@ -52,6 +59,9 @@ export function SelectionLineLayer() {
 }
 
 function SelectionLine({ line }: { line: Line }) {
+  const viewport = useContext(PhoneViewportContext);
+  const inset = viewport?.viewportHeight ? Math.max(0, window.innerHeight - viewport.viewportOffsetTop - viewport.viewportHeight) : 0;
+  useBackLayer(() => close(line), line.placement === 'bottom');
   useEffect(() => line.marked && mark(line.marked), [line]);
   useEffect(() => {
     const doc = line.within.ownerDocument;
@@ -63,7 +73,7 @@ function SelectionLine({ line }: { line: Line }) {
   const { box } = line, width = Math.min(320, Math.max(0, box.width - 16));
   return <div data-occludes-browser-page data-selection-line className="gugu-skin fixed" style={{
     zIndex: 'var(--z-popover)', width,
-    ...(line.placement === 'bottom' ? { left: (window.innerWidth - width) / 2, bottom: 'max(8px, env(safe-area-inset-bottom))' } : {
+    ...(line.placement === 'bottom' ? { left: (window.innerWidth - width) / 2, bottom: `calc(${inset}px + max(8px, env(safe-area-inset-bottom)))` } : {
       left: Math.max(box.left + 8, Math.min(line.at.left, box.right - width - 8)),
       top: Math.max(box.top + 8, Math.min(line.at.top - 48, box.bottom - 48)),
     }),

@@ -8,14 +8,14 @@ import { IconButton } from '../ui/IconButton'
 import { PaneHeader } from '../ui/Pane'
 import { useTranslation } from 'react-i18next'
 import { useReleaseMediaOnUnmount } from '@/hooks/useReleaseMediaOnUnmount'
-import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
+import { dismissCommentLine, openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
 import { FILE_VIEWER_MENU_EVENT, type FileViewerMenuRequest } from '@/session/shared/preview/file-viewer-menu'
 import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { htmlSelectionRect } from '../preview/html-preview-selection'
 import { fileTextRange } from '../preview/file-text-range'
 import { linesPlace, selectionCite } from '../preview/quote-preview-file'
 import { useLocale } from '@/i18n'
-import { registerKeyLayer } from '@renderer/lib/commands/keyboard-dispatcher'
+import { dispatchKey, registerKeyLayer } from '@renderer/lib/commands/keyboard-dispatcher'
 import { selectionKey } from '@shared/extensions/selection-menu-dom'
 import { selectionMenu } from '@shared/extensions/file-selection'
 import { ForwardMessageDialog } from './ForwardMessageDialog'
@@ -229,7 +229,7 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
     body.ownerDocument.addEventListener('selectionchange', update, listeners)
     const removeKeys = registerKeyLayer(event => selectionKey(body.closest('aside')?.querySelector<HTMLElement>('.gg-preview-selection') ?? null, event))
     body.addEventListener('scroll', update, { signal: listeners.signal, capture: true })
-    return () => { removeKeys(); listeners.abort() }
+    return () => { removeKeys(); listeners.abort(); dismissCommentLine(body) }
   }, [active, selectionRoot, key, kind, content])
   useEffect(() => {
     const body = selectionRoot.current, viewer = body?.closest('aside')
@@ -259,14 +259,18 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
     if (!pick) return
     const native = body.ownerDocument.getSelection()!
     if (id === 'send') openCommentLine(conversation, pick.at, body, { kind: 'file', file, text: pick.text, places: pick.places }, commentContainer ?? null, 'bottom')
-    if (id === 'agent') setWords(native.toString())
+    if (id === 'agent') setWords(kind === 'markdown' ? pick.text : native.toString())
     native.removeAllRanges()
     setVisible(false)
     if (id === 'cite') { await selectable.cite(selectionCite(conversation, file, pick)); dismiss() }
   }
   const items = selectionMenu(conversation, true, selectable.sends, resolvedLocale, true).filter(item => item.id !== 'copy')
   const actions = agents.length ? [...items, { id: 'agent', label }] : items
-  return { dialog, key, buttons: <div className="gg-preview-selection" role="toolbar">
+  return { dialog, key, buttons: <div className="gg-preview-selection" role="toolbar" onKeyDown={event => {
+    // The sheet stops navigation keys before document bubble. Give commands first refusal here, too.
+    if (!event.defaultPrevented && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)
+      && !dispatchKey(event.nativeEvent, 'bubble')) selectionKey(event.currentTarget, event.nativeEvent)
+  }}>
     {actions.map(({ id, label }, i) => <Button key={id} tabIndex={i ? -1 : 0} variant="ghost" aria-label={label} data-file-selection-action={id}
       onPointerDown={event => event.preventDefault()} onClick={() => void press(id)}>
       {id === 'cite' ? <Reply /> : id === 'send' ? <MessageSquare /> : <SquareArrowRight />}<span>{label}</span>
