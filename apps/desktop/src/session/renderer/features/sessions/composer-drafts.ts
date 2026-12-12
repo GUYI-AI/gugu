@@ -132,6 +132,20 @@ export class ComposerDraft {
     this.prompt = [submitted.prompt, this.prompt].filter(Boolean).join('\n');
     if (withFiles) this.pending = [...submitted.pending, ...this.pending];
   }
+
+  /** Undo only what restore put back. Editing a chip can replace its wrapper, and a new file can reuse its id. */
+  confirmRestored(submitted: SubmittedComposerDraft): void {
+    if (this.prompt === submitted.prompt) this.setPrompt('');
+    else if (this.prompt.startsWith(submitted.prompt + '\n')) this.setPrompt(this.prompt.slice(submitted.prompt.length + 1));
+    const files = new Map(submitted.pending.map(({ chip, file }) => [chip.id, file]));
+    this.setPending(this.pending.filter(({ chip, file }) => {
+      if (files.get(chip.id) !== file) return true;
+      if (chip.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(chip.previewUrl);
+      return false;
+    }));
+    this.failedCreationInput = null;
+    this.completeHandoff();
+  }
 }
 
 const drafts = observable.map<string, ComposerDraft>({}, { deep: false });

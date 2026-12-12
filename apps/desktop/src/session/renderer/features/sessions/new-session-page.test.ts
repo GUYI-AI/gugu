@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { prepareProductTourTask, type ProductTourTask } from '@/lib/productTourTask';
+import { prepareProductTourTask, useProductTourTask, type ProductTourTask } from '@/lib/productTourTask';
 import { resolveSessionProviderSelection } from '@shared/core/sessions/provider-selection';
 import { publishChatSummaries } from '@/lib/chatSummariesBridge';
 import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation';
@@ -35,6 +35,7 @@ import { readComposerVerb, setComposerVerb, takeComposerCarry } from '@/lib/comp
 const mocks = vi.hoisted(() => ({
   realMenus: false,
   tourInstalled: null as null | string[],
+  registered: vi.fn(),
   preferredProvider: undefined as string | undefined,
   rememberConfiguration: undefined as boolean | undefined,
   notify: vi.fn(),
@@ -92,6 +93,7 @@ vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
 }));
 
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
+  getRegisteredSessionData: mocks.registered,
   getSessionPageStore: vi.fn()
 }));
 
@@ -442,6 +444,62 @@ describe('NewSessionPage', () => {
       await act(async () => draft.setPrompt(''));
       expect(draft.prompt).toBe('');
     } finally { composerDrafts.discard(key); }
+  });
+
+  it('releases a remote wait on Skip and lets the same open composer take a new guide', async () => {
+    agentInstallationStatus.set([null], []);
+    const key = 'guided-remote-wait';
+    const draft = composerDrafts.forKey(key);
+    const task: ProductTourTask = { chatId: 'group-1', prompt: 'original', waitingForHost: {
+      id: 'host', label: 'Remote', attempt: { projectId: 'project-1', sessionId: 'lost', cardId: 'card' },
+    } };
+    function GuidedComposer() {
+      const tourTask = useProductTourTask(task.chatId);
+      return React.createElement(NewSessionComposer, { projectId: 'project-1', draftKey: key, tourTask });
+    }
+    let skip = prepareProductTourTask(task);
+    try {
+      await act(async () => root.render(localized(React.createElement(GuidedComposer))));
+      await act(async () => draft.setPrompt('my next message'));
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+      await act(async () => skip());
+      expect(task.waitingForHost).toBeUndefined();
+      expect(container.querySelector('[data-testid="active-session-composer"]')).not.toBeNull();
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+      expect(mocks.rememberConfiguration).toBe(true);
+      expect(draft.prompt).toBe('my next message');
+      await act(async () => draft.setPrompt(''));
+      await act(async () => { skip = prepareProductTourTask({ chatId: task.chatId, prompt: 'new guide' }); });
+      expect(draft.prompt).toBe('new guide');
+      expect(mocks.handleCreateSession).not.toHaveBeenCalled();
+    } finally { await act(async () => skip()); composerDrafts.discard(key); }
+  });
+
+  it('finishes the waiting draft once, only when the submitted session is registered', async () => {
+    agentInstallationStatus.set([null], []);
+    const key = 'guided-remote-confirm';
+    const attempt = { projectId: 'project-1', sessionId: 'lost', cardId: 'card' };
+    const confirm = vi.fn(), created = vi.fn();
+    const task: ProductTourTask = { chatId: 'group-1', prompt: 'original', waitingForHost: {
+      id: 'host', label: 'Remote', attempt, confirm,
+    } };
+    const skip = prepareProductTourTask(task);
+    const render = (placeholder: string) => root.render(localized(React.createElement(NewSessionComposer, {
+      projectId: 'project-1', draftKey: key, tourTask: task, onSessionCreated: created, placeholder,
+    })));
+    try {
+      await act(async () => render('waiting'));
+      expect(mocks.registered).toHaveBeenCalledWith(attempt.projectId, attempt.sessionId);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(created).not.toHaveBeenCalled();
+      mocks.registered.mockReturnValue({ id: attempt.sessionId });
+      await act(async () => render('connected'));
+      await act(async () => render('settled'));
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(created).toHaveBeenCalledExactlyOnceWith(attempt);
+      expect(task.waitingForHost).toBeUndefined();
+      expect(mocks.handleCreateSession).not.toHaveBeenCalled();
+    } finally { mocks.registered.mockReset(); skip(); composerDrafts.discard(key); }
   });
 
   it('reports pending installs before auto-selection and never flashes a name once an engine is usable', async () => {
