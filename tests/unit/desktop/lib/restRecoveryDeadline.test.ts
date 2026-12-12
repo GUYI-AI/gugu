@@ -70,3 +70,40 @@ describe('a REST read waiting for the single session recovery', () => {
     expect(h.fetch).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('a REST read waiting for its pass to be renewed before it goes', () => {
+  function fixture(renewal: (sent: string) => Promise<string | null>) {
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(new AbortController().signal)
+    const usable = vi.fn(renewal)
+    setAccessTokenOwner({ usable, rejected: async () => null })
+    // The transport itself, not a stubbed global behind egress (which checks the signal on its own): what is dispatched.
+    const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('[]'))
+    const client = createGuguSupabaseClient({ url: 'https://db.example.test', anonKey: 'anon', accessToken: async () => token,
+      wrapFetch: () => (input, init) => authBoundedFetch(input, init, fetch) })
+    return { usable, fetch, client }
+  }
+
+  it('is not sent when the caller gives up during the renewal, nor once the renewal comes', async () => {
+    let finish!: (next: string | null) => void
+    const h = fixture(() => new Promise(resolve => { finish = resolve }))
+    const caller = new AbortController()
+    const read = Promise.resolve(h.client.from('messages_view').select('*').abortSignal(caller.signal))
+    await vi.waitFor(() => expect(h.usable).toHaveBeenCalledOnce())
+    caller.abort()
+    const { error } = await read
+    expect(isLifecycleCancellation(new Error(error!.message))).toBe(true)
+    finish('fresh')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(h.fetch).not.toHaveBeenCalled()
+  })
+
+  it('is not sent when the caller gives up after the renewal settled, before dispatch', async () => {
+    const caller = new AbortController()
+    // The abort runs in the renewal's own first reaction: the wait has the pass, the request has not gone yet.
+    const h = fixture(() => { const renewed = Promise.resolve('fresh'); void renewed.then(() => caller.abort()); return renewed })
+    const { error } = await h.client.from('messages_view').select('*').abortSignal(caller.signal)
+    expect(isLifecycleCancellation(new Error(error!.message))).toBe(true)
+    expect(h.usable).toHaveBeenCalledOnce()
+    expect(h.fetch).not.toHaveBeenCalled()
+  })
+})
