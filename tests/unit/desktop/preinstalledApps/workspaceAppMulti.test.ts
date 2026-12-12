@@ -120,6 +120,21 @@ describe('picking', () => {
     expect(gugu.files.openWith).not.toHaveBeenCalled()
   })
 
+  test('a touch click without pointerup opens the file without a late row menu', async () => {
+    touch = true
+    const before = menu.showContextMenu.mock.calls.length
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const target = row('b').querySelector('.file-open')!
+      target.dispatchEvent(Object.assign(new MouseEvent('pointerdown', { bubbles: true }), { pointerType: 'touch', pointerId: 7 }))
+      await vi.advanceTimersByTimeAsync(120)
+      target.dispatchEvent(Object.assign(new MouseEvent('click', { bubbles: true, detail: 1 }), { pointerType: 'mouse', pointerId: 7 }))
+      await vi.advanceTimersByTimeAsync(600)
+      expect(gugu.files.openWith).toHaveBeenCalledTimes(1)
+      expect(menu.showContextMenu.mock.calls).toHaveLength(before)
+    } finally { vi.useRealTimers(); await menu.dismiss() }
+  })
+
   test('a long press opens the file menu; choosing Select enters selection without opening', async () => {
     touch = true
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
