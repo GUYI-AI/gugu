@@ -896,7 +896,7 @@ function exposeRendererWire(): () => void {
   );
 }
 
-/** A window's cancel is the person's Stop: what waits for the agent then waits for them (session-life `stopTurn`). */
+/** A window's Stop retires insert cancellation attempts, not queued messages. */
 function personStops(client: AcpRuntimeClient): AcpRuntimeClient {
   return {
     ...client,

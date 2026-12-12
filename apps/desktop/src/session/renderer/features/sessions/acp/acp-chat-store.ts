@@ -2,7 +2,6 @@ import { projectRejectedSessionInputs } from '@/lib/pendingSessionInput';
 import { messageFailureNotice, type MessageFailureAttempt } from '@/lib/messageFailureNotice';
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice';
 import type { Settlement } from '@gugu/session-core/session-record/contract';
-import { subscriptionModelOptionId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import type {
   ChatContext,
   ChatState,
@@ -434,13 +433,7 @@ export class AcpChatStore {
   }
 
   get model(): string | null {
-    if (this.session) {
-      const selected = this.session.config.current().modelOptions?.selected;
-      const recorded = this._sessionRecord()?.model;
-      const subscription = subscriptionModelRefFromOption(recorded);
-      if (subscription) return selected ? subscriptionModelOptionId(subscription.connectionId, selected) : recorded ?? null;
-      return selected ?? null;
-    }
+    if (this.session) return this.session.config.current().modelOptions?.selected ?? null;
     // #6552 还在起 / #7342 停下了:下一次起就用的那个 —— 用户起动这段里选的,否则会话记录里的(宿主照它起)。
     // ❌ 停下时答 null:触发器会退回占位的「模型」,把一个记着的事实画成了不知道。
     return this.startupChoice.model ?? this._sessionRecord()?.model ?? null;
@@ -1040,7 +1033,7 @@ export class AcpChatStore {
   }
 
   private _queuedTurnRows(view: LifeView | null) {
-    const failed = view && lifeHoldIsFailure(view.hold)
+    const failed = view && !view.awaitsPerson && lifeHoldIsFailure(view.hold)
       ? [...view.pending.items].filter(row => row.state === 'queued' || row.state === 'dispatching').sort((a, b) => a.seq - b.seq) : [];
     const wanted = failed.map(row => ({ rowId: row.messageId, turnId: failedTurnId(row.messageId), outcome: { kind: 'error', reason: 'send_failed' } as const }));
     return { failed, wanted };
@@ -1189,7 +1182,11 @@ export class AcpChatStore {
   }
 
   retry(): void {
-    this._retry(this._reopenOnRetry ? 'open' : 'start');
+    if (this.loadError) this._retry(this._reopenOnRetry ? 'open' : 'start');
+  }
+
+  startAfterRestart(): void {
+    this._retry('start');
   }
 
   /**
@@ -1197,7 +1194,7 @@ export class AcpChatStore {
    * `start`:上一次失败出在起它的那一步(或这一下就是要起它:停着时发了一句),重新起。
    */
   private _retry(mode: 'open' | 'start'): void {
-    if (this.historyLoading || !this.loadError) return;
+    if (this.historyLoading) return;
     this._unsubs.splice(0).forEach((unsub) => unsub());
     this.session?.dispose();
     this.session = null;
