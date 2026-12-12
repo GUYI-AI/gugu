@@ -79,6 +79,8 @@ Object.defineProperty(window, 'electronAPI', {
   value: {
     // The harness's own model catalog answers "not probed yet" (a catalog answer, ❌ an empty list in its place).
     invoke: async (channel: string, ...args: unknown[]) => channel === 'sessionTimeline.sessionCreateModels' ? active.read(...args)
+      : channel === 'sessions.lifeView' && args[0] === 'opencode-cold-permission'
+        ? { sessionId: args[0], version: 1, kind: 'dormant', pending: { count: 0, items: [] }, failure: null, stage: null, hold: null }
       : channel === 'agents.modelCatalog' ? { state: { kind: 'unknown' }, refreshing: false }
       : channel === 'mcp.sessionPanel' ? active.panel(String(args[0])) : [],
     eventOn: () => () => {}, eventSend: () => {}, getPathForFile: () => '',
@@ -210,7 +212,7 @@ it.each([
     const id = 'opencode-cold-permission';
     active.renderComposer = true;
     active.source = { sessions: new Map([[id, {
-      status: 'closed', markSeen: async () => {},
+      status: 'idle', markSeen: async () => {},
       data: { id, providerId: 'opencode', model: 'synthetic-model', permissionMode, platformModel: null },
     }]]) };
     active.read.mockResolvedValue({ ok: true, value: { permissionOptions: {

@@ -441,15 +441,19 @@ export const ComposerForStore = observer(function ComposerForStore({
   const platformCatalog = usePlatformModelCatalog(providerId, 'acp', store.sessionId);
   const route = sessionBillingRoute(platformCatalog.sessionSelection);
   // OpenCode's creation catalog includes a managed Full agent that the running session may not have loaded.
-  const liveOpenCode = providerId === 'opencode' && !!store.session;
+  const [reloading, setReloading] = useState(false);
+  const awaitingReport = reloading || store.reconcileAwaitingLink || life?.kind === 'starting' || life?.kind === 'stopping';
+  const stoppedOpenCode = providerId === 'opencode' && store.stoppedWithRecord && !awaitingReport
+    && (life?.kind === 'dormant' || life?.kind === 'failed');
+  const liveOpenCode = providerId === 'opencode' && !stoppedOpenCode;
   const permissionGroup = usePermissionMenu({ provider: liveOpenCode ? null : providerId, leg: 'acp', modeMap: providerPermissionModeMap, connectionKnown: route !== 'unknown',
     machine: machineRegistry.machineOf(store.projectId),
     model: composerSelectedOptionId({ platformModel: platformCatalog.sessionSelection?.modelId, model: store.model, customModel: runningCustomModel }) ?? null });
   // Stopped OpenCode sessions can still record legacy edit, which now asks before edits.
   // Show the effective tier while metadata is cold, without selecting a native row.
-  const detachedPermissionTier = providerId === 'opencode' ? store.detachedPermissionTier : null;
+  const detachedPermissionTier = stoppedOpenCode ? store.detachedPermissionTier : null;
   const sessionPermissionOptions = sessionPermissionModeOptions(
-    liveOpenCode ? store.permissionModeOptions
+    liveOpenCode ? (!awaitingReport && store.session?.permissionReady ? store.permissionModeOptions : null)
       : permissionGroup ? Object.fromEntries(permissionGroup.available.map(({ id, ...choice }) => [id, choice])) : null,
     providerCapabilities?.acp.liveSettings?.permission,
     providerCapabilities?.acp.sessionModes,
@@ -684,7 +688,6 @@ export const ComposerForStore = observer(function ComposerForStore({
    * 里定义一次。⇒ 加一维不需要在这里加第二个 `useState`、第二个确认框、第二个 confirm 函数。
    */
   const [pendingReload, setPendingReload] = useState<RestartTarget | null>(null);
-  const [reloading, setReloading] = useState(false);
 
   /**
    * 权限这一维声明 `reload-session` 的家(dsh:档位在 spawn 那刻进进程,活进程经 ACP 改不了),以及有启动参数档

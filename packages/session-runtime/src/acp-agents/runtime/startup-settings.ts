@@ -5,7 +5,7 @@ import type {
   InvalidStateError,
   SetConfigFailedError,
 } from '@gugu/session-core/acp';
-import { acpErr, platformModelIdFromRuntimeOption, runtimeOptionForPlatformModelId } from '@gugu/session-core/acp';
+import { acpErr, isAutoApproveIntent, platformModelIdFromRuntimeOption, runtimeOptionForPlatformModelId } from '@gugu/session-core/acp';
 import type { Err, Result, SerializedError } from '@gugu/session-shared';
 import { ok, toSerializedError } from '@gugu/session-shared';
 import type { LiveSettingApplyResult } from '../session/cell-deps';
@@ -75,6 +75,9 @@ export async function applyStartupSettings(
   if (!fast.success) return { ok: false, step: 'fast', result: fast };
   const permission = await applyConfiguredPermissionMode(deps, record, input);
   if (permission) notices.push(permission);
+  if (input.providerId === 'opencode' && isAutoApproveIntent(input) && !record.cell.canAutoApprove) {
+    notices.push({ code: 'full-access-unavailable', detail: 'OpenCode did not confirm Full access. Approval requests will be shown.' });
+  }
   return { ok: true, notices };
 }
 

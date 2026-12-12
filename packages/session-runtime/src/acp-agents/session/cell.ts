@@ -160,12 +160,12 @@ export class SessionCell {
   lastTurnError: string | null = null;
   private readonly permissions = new PermissionBroker();
   /**
-   * 这条会话此刻是不是完全访问档 —— `session/request_permission` 该不该由咕咕当场作答的**唯一**判据。
+   * 用户是否选择了完全访问档 —— `session/request_permission` 该不该由咕咕当场作答的**唯一**判据。
    *
    * 出生值是用户开会话时选的档;用户在会话里改档、且 provider 接下了,就换成新档。
    * ⚠️ 启动期的降档(`applyConfiguredPermissionMode` 落到 provider 能表达的最近一档)**不改它**:
    * 那只说明这家的原生档位表里没有「完全访问」,用户选的仍是完全访问,
-   * 这时作答这一步正是咕咕替它兑现这一档的地方。
+   * 这时作答这一步通常由咕咕替它兑现。OpenCode 的完全访问是独立的原生 agent,还得确认正在用它。
    */
   private autoApprovePermissions: boolean;
   /** The provider's launch-argument tier (`atLaunch`), and whether this process was started with it. */
@@ -381,6 +381,14 @@ export class SessionCell {
 
   get promptDraft(): PromptDraft | null {
     return this.draft ? structuredClone(this.draft) : null;
+  }
+
+  get canAutoApprove(): boolean {
+    if (!this.autoApprovePermissions) return false;
+    if (this.deps.providerId !== 'opencode') return true;
+    const full = this.deps.permissionModeMap?.['full-access']?.id;
+    const modes = this.config.modeOptions;
+    return !!full && modes?.selected === full && modes.available.some(mode => mode.id === full && !mode.disabled);
   }
 
   get config(): SessionConfigState {
@@ -1197,7 +1205,7 @@ export class SessionCell {
     // 只按标准 option kind 选,❌ 不按家族分支;选不出 allow ⇒ selectAutoApproveOption 抛错,
     // 这条 JSON-RPC 以错误返回给 agent,同时留一行 error —— ❌ 不退回挂着等人点。
     // 完全访问只替人点批准;同一条通道上的提问与计划审批(见 permissionWaitKind)交给人答。
-    if (this.autoApprovePermissions && permissionWaitKind(request) === 'approval') {
+    if (this.canAutoApprove && permissionWaitKind(request) === 'approval') {
       try {
         const option = selectAutoApproveOption(request);
         this.rawLog.record({

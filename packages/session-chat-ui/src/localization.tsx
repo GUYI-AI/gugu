@@ -339,6 +339,7 @@ const fallbackMessages = {
   'sessionSettings.effortUltracode': 'UltraCode',
   'transcript.sessionNotice.modelLeaksToolMarkers':
     '{running} may show raw tool-call markers in its replies. The tools still run; another model avoids them',
+  'transcript.sessionNotice.fullAccessUnavailable': 'OpenCode did not confirm Full access. This session now asks for approval.',
   'transcript.sessionNotice.autoReviewUnavailable':
     'This model does not support Auto (AI review), so this session runs under another permission. Choose a permission',
   'transcript.sessionNotice.changePermission': 'Change permission',
