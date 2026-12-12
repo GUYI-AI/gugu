@@ -7,7 +7,7 @@ import { AuthContext } from '@/store/auth'
 import { ChatStoreProvider } from '@/store/chatContext'
 import { commandRegistry } from '@renderer/lib/commands/registry'
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher'
-import { SelectionLineLayer } from '@renderer/features/sessions/annotations/selection-line'
+import { openCommentLine, SelectionLineLayer } from '@renderer/features/sessions/annotations/selection-line'
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 import { chat, chatStore, displayIdentity } from '../../../../../../../tests/support/testHarness'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
@@ -27,9 +27,12 @@ vi.mock('@renderer/features/settings/use-app-settings-key', async () => {
   return { useAppSettingsKey: () => fakeAppSettings({ 'app.navigateBack': 'Alt+F10', 'app.navigateForward': 'Alt+ArrowLeft' }) }
 })
 
+vi.mock('@renderer/features/sessions/annotations/selection-line', { spy: true })
+
 const actions = ['cite', 'send', 'formula', 'plain', 'agent', 'cancel', 'archived', 'switch', 'switch-confirm']
 const collapse = ['cite', 'send', 'agent', 'plain', 'formula', 'cancel', 'switch', 'other'].map(action => 'collapse-' + action)
-it.each([...actions, ...collapse, 'sheet-drag-cite', 'sheet-drag-comment', 'sheet-drag-clear', 'sheet-keyboard-live', 'sheet-keyboard-space', 'scroll', 'desktop-escape', 'desktop-nav', 'desktop-rebind', 'sheet-nav', 'sheet-keys', 'sheet-height', 'sheet-back', 'sheet-close', ...actions.map(action => 'desktop-' + action)])('a file selection stays native until %s', async (scenario) => {
+const webkit = ['no-up-cite', 'no-up-send', 'no-up-agent', 'no-up-other', 'no-up-mismatch', 'up-cite', 'up-send', 'up-agent'].map(action => 'webkit-' + action)
+it.each([...actions, ...collapse, ...webkit, 'sheet-drag-cite', 'sheet-drag-comment', 'sheet-drag-clear', 'sheet-keyboard-live', 'sheet-keyboard-space', 'scroll', 'desktop-escape', 'desktop-nav', 'desktop-rebind', 'sheet-nav', 'sheet-keys', 'sheet-height', 'sheet-back', 'sheet-close', ...actions.map(action => 'desktop-' + action)])('a file selection stays native until %s', async (scenario) => {
   const mobile = !scenario.startsWith('desktop-'), action = scenario.replace(/^(desktop|collapse)-/, '')
   await page.viewport(mobile ? 375 : 1440, 700)
   const host = document.body.appendChild(document.createElement('div'))
@@ -37,15 +40,25 @@ it.each([...actions, ...collapse, 'sheet-drag-cite', 'sheet-drag-comment', 'shee
   host.style.cssText = 'position:fixed;inset:0'
   const root = createRoot(host)
   const conversation = { kind: 'chat', chatId: crypto.randomUUID() } as const
-  const file = { name: 'notes.md', target: 'gugu-file://' + crypto.randomUUID() }
+  const lesson = scenario === 'webkit-up-cite'
+  const file = { name: touchFile(), target: 'gugu-file://' + crypto.randomUUID() }
   const cite = vi.fn(), sendMessageToChat = vi.fn().mockResolvedValue('sent'), close = vi.fn()
   const user = { id: 'me', nickname: 'Me', email: 'fixture@example.invalid' }
   const agent = displayIdentity('agent', { type: 'agent', owner_user_id: 'me', display_name: 'Atlas' })
   const draft = sessionAnnotations.forConversation(conversation)
   const nested = action.startsWith('sheet-')
   const formula = 'Compute $x^2$ exactly.'
+  function touchFile() {
+    if (!scenario.startsWith('webkit-')) return 'notes.md'
+    return lesson ? 'Lesson.md' : 'Quadratic.md'
+  }
+  function markdown() {
+    if (lesson) return '# Practice\n\nRead the example.\n\n' + formula
+    if (scenario.startsWith('webkit-') || action === 'formula') return formula
+    return '# Meeting notes\n\nDiscuss next Friday at 10.'
+  }
   const preview = (selectedFile: typeof file) => <MessageFilePreviewPanel mobile={mobile} fill kind={action === 'plain' ? 'text' : 'markdown'}
-    content={action === 'formula' ? formula : '# Meeting notes\n\nDiscuss next Friday at 10.'}
+    content={markdown()}
     file={{ fileName: file.name, mimeType: 'text/markdown', sizeBytes: 44 }} loading={false} onClose={close}
     selectable={{ conversation, file: selectedFile, sends: true, cite }} />
   const render = (archive = false, selectedFile = file) => act(async () => root.render(
@@ -163,6 +176,72 @@ it.each([...actions, ...collapse, 'sheet-drag-cite', 'sheet-drag-comment', 'shee
     } else {
       await act(async () => userEvent.click(document.querySelector('[data-testid="forward-' + (action === 'cancel' ? 'cancel' : 'send') + '"]')!))
     }
+  }
+  async function webkitTap() {
+    await until('math', () => !!document.querySelector('.katex'))
+    const id = scenario.split('-').at(-1)!
+    const paragraph = document.querySelector('[data-file-cite] p:last-child')!
+    const selected = scenario === 'webkit-no-up-send' ? 'exactly' : 'Compute'
+    await act(async () => {
+      const selection = document.getSelection()!
+      if (id === 'agent') selection.selectAllChildren(paragraph)
+      else {
+        const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT, {
+          acceptNode: node => node.textContent!.includes(selected) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT,
+        })
+        const node = walker.nextNode()!
+        const start = node.textContent!.indexOf(selected)
+        selection.setBaseAndExtent(node, start, node, start + selected.length)
+        expect(selection.toString()).toBe(selected)
+      }
+      document.dispatchEvent(new Event('selectionchange'))
+    })
+    await until('touch actions', () => !!button('agent'))
+    const target = button(id === 'other' || id === 'mismatch' ? 'agent' : id)!
+    vi.mocked(openCommentLine).mockClear()
+    await act(async () => replayTouch(target, id))
+    if (id === 'cite') {
+      const line = lesson ? '5' : '1'
+      expect(cite).toHaveBeenCalledOnce()
+      const { refs, draft } = cite.mock.calls[0]![0]
+      expect(refs).toEqual([{ label: expect.stringContaining(file.name), link: file.target + '#lines=' + line }])
+      expect(refs[0].label).toContain(line)
+      expect(draft.split(refs[0].link)).toHaveLength(2)
+      expect(close).toHaveBeenCalledOnce()
+    } else if (id === 'send') {
+      expect(openCommentLine).toHaveBeenCalledOnce()
+      expect(document.querySelectorAll('[data-annotation-editor]')).toHaveLength(1)
+      await act(async () => userEvent.keyboard('Check{Enter}'))
+      expect(draft.items).toHaveLength(1)
+      expect(draft.items[0]).toMatchObject({ file, places: [{ at: { lines: '1' } }], text: selected, annotation: 'Check' })
+    } else if (id === 'agent') {
+      expect(document.querySelector('[data-pick-row]')).not.toBeNull()
+      await testAgent(formula, file)
+      expect(sendMessageToChat.mock.calls).toEqual([['private', formula]])
+    } else {
+      expect(openCommentLine).not.toHaveBeenCalled()
+      expect(document.querySelector('[data-pick-row]')).toBeNull()
+    }
+  }
+  function replayTouch(target: HTMLElement, id: string) {
+    const pointerId = -37
+    const pointer = (type: string) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId }))
+    pointer('pointerdown')
+    target.dispatchEvent(new Event('touchstart', { bubbles: true }))
+    pointer('gotpointercapture')
+    // iOS can skip these three events before synthesizing the mouse click with the same pointer ID.
+    if (scenario.startsWith('webkit-up-')) {
+      pointer('pointerup')
+      pointer('lostpointercapture')
+      target.dispatchEvent(new Event('touchend', { bubbles: true }))
+    }
+    expect(document.getSelection()!.isCollapsed).toBe(false)
+    target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    target.focus()
+    document.getSelection()!.removeAllRanges()
+    target.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    const clicked = id === 'other' ? button('send')! : target
+    clicked.dispatchEvent(new PointerEvent('click', { bubbles: true, pointerType: 'mouse', pointerId: id === 'mismatch' ? 8 : pointerId }))
   }
   // A touch can clear the native selection between pressing a header action and its click.
   async function tapAfterCollapse(other: typeof file) {
@@ -294,6 +373,7 @@ it.each([...actions, ...collapse, 'sheet-drag-cite', 'sheet-drag-comment', 'shee
     const body = document.querySelector('[data-file-selection]')!
     const top = body.getBoundingClientRect().top
     expect(button('cite')).toBeNull()
+    if (scenario.startsWith('webkit-')) return await webkitTap()
     if (action === 'formula') {
       await until('math', () => !!document.querySelector('.katex'))
       await act(async () => {

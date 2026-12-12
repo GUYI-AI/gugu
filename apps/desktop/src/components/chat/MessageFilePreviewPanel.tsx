@@ -283,8 +283,10 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
   const press = async (id: string, event: React.MouseEvent<HTMLElement>) => {
     const body = selectionRoot.current!
     const tap = pressed.current, click = event.nativeEvent
-    const samePointer = !('pointerType' in click && click.pointerType) || ('pointerId' in click && click.pointerId === tap?.pointerId)
-    const action = tap?.released && tap.button === event.currentTarget && samePointer ? tap : snapshot(id)
+    // iOS may skip pointerup and report the touch as a mouse click with the same pointer ID.
+    const samePointer = 'pointerType' in click && click.pointerType
+      ? 'pointerId' in click && click.pointerId === tap?.pointerId : tap?.released
+    const action = tap?.button === event.currentTarget && samePointer ? tap : snapshot(id)
     pressed.current = null
     if (action?.id !== id) { setVisible(false); return }
     const { pick } = action
