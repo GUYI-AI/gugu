@@ -72,11 +72,11 @@ it('keeps an accepted receipt through a same-process write transaction, then adm
   expect(drained).toBe(false);
   blocker.exec('COMMIT');
   await draining;
-  // The second waited for the agent, which is busy with the first: it goes once the agent is idle, exactly once.
-  expect([first, second].map(row => lifeStore.row('s', row.seq).state)).toEqual(['accepted', 'queued']);
-  r.idle(); await r.owner.quiescent('s');
+  // The second goes into the turn the first started once the lock lets go, exactly once.
   expect([first, second].map(row => lifeStore.row('s', row.seq).state)).toEqual(['accepted', 'accepted']);
-  expect(r.dispatch.mock.calls.map(call => call[1].message.id)).toEqual(['first', 'second']);
+  expect(r.dispatch.mock.calls.map(call => [call[1].message.id, call[2].steer])).toEqual([['first', false], ['second', true]]);
+  r.idle(); await r.owner.quiescent('s');
+  expect(r.dispatch).toHaveBeenCalledTimes(2);
   r.send('third'); r.idle(); await r.owner.quiescent('s');
   expect(r.dispatch).toHaveBeenCalledTimes(3);
   await r.owner.signOut();

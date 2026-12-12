@@ -449,6 +449,8 @@
   white-space: nowrap;
   text-decoration: none;
 }
+.gg-md .gg-md-pill-tail:has(a.gg-file-pill) { display: inline-flex; align-items: baseline; max-width: 100%; }
+.gg-md .gg-md-pill-tail > [data-gg-slot] { display: contents; }
 .gg-md a.gg-file-pill:hover { background: color-mix(in srgb, var(--md-link) 30%, transparent); }
 [data-theme='dark'] .gg-md a.gg-file-pill,
 [data-theme='dark'] [data-chat-composer-host] .prompt-editor-content .gg-md-mention { background: color-mix(in srgb, var(--md-link) 25%, transparent); }

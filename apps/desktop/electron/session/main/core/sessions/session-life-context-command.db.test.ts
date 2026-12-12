@@ -74,6 +74,28 @@ it('an ordinary insert still stops the turn of an agent that takes nothing mid-r
   await s.life.signOut();
 });
 
+it.each(['stopped', 'dispatched'] as const)('retries the same queued cancellation once and retires it when %s', async outcome => {
+  const s = await working('idle-only');
+  await s.send('later', true);
+  const start = (turn: string, retry = false) => s.life.beginInsertCancellation('s', 'later', turn, retry);
+  const first = start('t1')!;
+  expect(start('t1', true)).toBeUndefined();
+  first(true);
+  expect(s.waiting()[0]).toMatchObject({ inserted: true, insertCancellationRetry: true });
+  expect(start('t2', true)).toBeUndefined();
+  const retry = start('t1', true)!;
+  expect(retry).toBeTypeOf('function');
+  expect(start('t1', true)).toBeUndefined();
+  expect(s.waiting()[0]).not.toHaveProperty('insertCancellationRetry');
+  if (outcome === 'stopped') s.life.stopTurn('s');
+  else await s.idle();
+  retry(true);
+  expect(s.waiting().some(row => row.insertCancellationRetry)).toBe(false);
+  expect(start('t1', true)).toBeUndefined();
+  expect(s.sent).toEqual(outcome === 'dispatched' ? ['later'] : []);
+  await s.life.signOut();
+});
+
 it.each([true, false])('/clear is refused while the agent works (inserted: %s), and runs once it is idle', async inserted => {
   const s = await working('next-tool-call');
   await expect(s.send('/clear', inserted)).rejects.toMatchObject({ admission: 'rejected', message: expect.stringContaining('/clear') });

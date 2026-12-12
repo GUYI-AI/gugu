@@ -114,7 +114,7 @@ export function GeneralSection() {
             select: (value: string) => writeDevicePreferences({ [key]: value }),
           })),
         ].map(({ key, label, items, value, select }) => <SettingsRow key={key} title={label} stack control={mobile ? (
-          <div className="[&_.gg-segtab]:min-h-[var(--control-h-touch)]">
+          <div className="w-full min-w-0 [&_.gg-segtabs]:flex-wrap [&_.gg-segtab]:min-h-[var(--control-h-touch)]">
             <SegmentedTabs ariaLabel={label} value={value} onChange={select} items={items} />
           </div>
         ) : <div role="radiogroup" aria-label={label} className="flex gap-[var(--spacing-xs)]">
