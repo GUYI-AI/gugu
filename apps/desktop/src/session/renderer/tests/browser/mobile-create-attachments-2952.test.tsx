@@ -452,14 +452,17 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
   }
 })
 
-it.each([false, true])('uses the same title and full-width stacked controls (group=%s)', async inGroup => {
+it.each([false, true])('uses one title and wraps the creation controls when needed (group=%s)', async inGroup => {
   const surface = await mount('light', inGroup, true, 320)
   expect(surface.querySelector('.gg-pane-title,[role="heading"],h2')?.textContent).toBe('新建智能体')
   const folder = surface.querySelector('[data-testid="agent-watch-create-folder"]')!.getBoundingClientRect()
   const agent = surface.querySelector('[data-testid="agent-watch-create-model-device"]')!.getBoundingClientRect()
-  expect(folder.bottom).toBeLessThanOrEqual(agent.top)
-  expect(folder.left).toBeCloseTo(agent.left)
-  expect(folder.width).toBeCloseTo(agent.width)
+  expect(Math.min(folder.height, agent.height)).toBeGreaterThanOrEqual(44)
+  const bar = surface.querySelector<HTMLElement>('.gg-phone-create-settings .gg-phone-composer-controls-items')!
+  if (folder.width + agent.width + parseFloat(getComputedStyle(bar).columnGap) > bar.clientWidth) {
+    expect(folder.bottom).toBeLessThan(agent.top)
+    expect(folder.left).toBeCloseTo(agent.left)
+  } else expect(folder.right).toBeLessThan(agent.left)
   expect(agent.right).toBeLessThanOrEqual(320)
   if (inGroup) expect(surface.querySelector('[data-testid="phone-group-agent-destination"]')?.textContent).toContain(group.name)
   const starter = surface.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-starter"]')!

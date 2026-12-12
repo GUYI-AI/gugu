@@ -621,7 +621,7 @@ function CreateOnMachine({
     <AgentWatchScreen title={translateSessionMessage('session.newTask')} subtitle={subtitle} actions={actions}
       onBack={onBack} testId="agent-watch-create-page" bodyFill>
       <AssistantRuntimeProvider runtime={runtime}>
-        <AgentCreationBody testId="agent-watch-create-thread" hint={translateSessionMessage('session.newTaskHint')}
+        <AgentCreationBody testId="agent-watch-create-thread" hint={translateSessionMessage(agentCardGroup ? 'groupAgent.description' : 'session.newTaskHint')}
           draftKey={draftKey ?? ''} groupName={agentCardGroup?.name} controls={controls} folderChosen={!!cwd}
           prompts={online && draftKey ? undefined : []} onStarter={prompt => composer.setText(prompt)}>
           {overlay}

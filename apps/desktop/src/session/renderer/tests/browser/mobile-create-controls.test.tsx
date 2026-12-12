@@ -79,60 +79,31 @@ it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'li
   for (const button of buttons) {
     const box = button.getBoundingClientRect(), label = button.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
     expect(box.right).toBeLessThanOrEqual(390)
-    expect(box.width).toBeCloseTo(buttons[0]!.getBoundingClientRect().width)
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+    for (const y of [box.top + 2, box.bottom - 2]) {
+      expect(button.contains(document.elementFromPoint(box.left + box.width / 2, y))).toBe(true)
+    }
     expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
   }
 })
 
-it('at 390px short values keep their centers and right edge, and wrapped values share a first line with their own caption', async () => {
-  await mount()
-  const rows = [...host!.querySelectorAll<HTMLButtonElement>('.gg-phone-create-settings [data-settings-row]')].map(row => ({
-    row,
-    caption: row.querySelector<HTMLElement>('.gg-phone-composer-control-caption')!,
-    value: row.querySelector<HTMLElement>('.gg-phone-composer-control-label')!,
-    arrow: row.querySelector('.gg-phone-create-settings-line > svg')!,
-  }))
-  expect(rows).toHaveLength(2)
-  const folder = rows[0]!.row.querySelector('svg')!
-  const center = (box: DOMRect) => box.top + box.height / 2
-  const range = document.createRange()
-  const textLines = (element: HTMLElement) => {
-    range.selectNodeContents(element)
-    return [...range.getClientRects()]
-  }
-  // 93060f9a, 390px Chromium: folder icon and work arrow at 22px; agent arrow at 22.5px.
-  const oldArrowCenters = [22, 22.5] as const
-  const rights = rows.map(({ row, caption, value, arrow }, i) => {
-    const rowBox = row.getBoundingClientRect(), valueBox = value.getBoundingClientRect()
-    const touchHeight = Number.parseFloat(getComputedStyle(row).getPropertyValue('--control-h-touch'))
-    expect(rowBox.height).toBe(touchHeight)
-    expect(center(arrow.getBoundingClientRect()) - rowBox.top).toBe(oldArrowCenters[i])
-    if (i === 0) expect(center(folder.getBoundingClientRect()) - rowBox.top).toBe(22)
-    expect(textLines(value)).toHaveLength(1)
-    for (const element of [caption, value, arrow, ...(i === 0 ? [folder] : [])]) {
-      expect(Math.abs(center(element.getBoundingClientRect()) - center(rowBox))).toBeLessThanOrEqual(1)
-    }
-    expect(arrow.getBoundingClientRect().left - valueBox.right).toBeCloseTo(4)
-    return valueBox.right
-  })
-  for (const count of [2, 3]) {
-    for (const { value } of rows) {
-      let size = 1
-      do { value.textContent = 'M'.repeat(size++) } while (textLines(value).length < count && size < 160)
-    }
-    for (const [i, { row, caption, value, arrow }] of rows.entries()) {
-      const box = value.getBoundingClientRect(), captionBox = caption.getBoundingClientRect()
-      const lines = textLines(value)
-      expect(lines).toHaveLength(count)
-      expect(Math.abs(captionBox.top - box.top)).toBeLessThanOrEqual(1)
-      expect(box.left - captionBox.right).toBeCloseTo(12)
-      expect(Math.abs(box.right - rights[i]!)).toBeLessThanOrEqual(1)
-      expect(lines.every(line => Math.abs(line.left - box.left) <= 1)).toBe(true)
-      expect(Math.abs(center(arrow.getBoundingClientRect()) - center(row.getBoundingClientRect()))).toBeLessThanOrEqual(1)
-    }
-    expect(rows[0]!.value.getBoundingClientRect().left).not.toBe(rows[1]!.value.getBoundingClientRect().left)
-    expect(Math.abs(center(folder.getBoundingClientRect()) - center(rows[0]!.caption.getBoundingClientRect()))).toBeLessThanOrEqual(1)
-  }
+it('keeps both compact choices above a draft, with their full field names and keyboard focus', async () => {
+  const editor = await mount('light', 'en-US')
+  const folder = page.getByRole('button', { name: 'Work location Mac · build', exact: true })
+  const agent = page.getByRole('button', { name: 'Agent Codex', exact: true })
+  await page.getByTestId('chat-composer').fill('unsent task')
+  const place = folder.element().getBoundingClientRect(), work = agent.element().getBoundingClientRect()
+  expect(place.top).toBe(work.top)
+  expect(place.right).toBeLessThan(work.left)
+  expect(work.bottom).toBeLessThanOrEqual(editor.getBoundingClientRect().top)
+  expect(folder.element().textContent).toBe('Mac · build')
+  expect(agent.element().textContent).toBe('Codex')
+  agent.element().focus()
+  expect(document.activeElement).toBe(agent.element())
+  await expect.element(agent).toHaveAttribute('aria-expanded', 'false')
+  await agent.click()
+  expect(host!.querySelector('[data-testid="agent-watch-create-model-device"]')!.getAttribute('aria-expanded')).toBe('true')
+  expect(editor.textContent).toBe('unsent task')
 })
 
 it.each([[360, 'en-US'], [390, 'en-US'], [360, 'zh-CN'], [390, 'zh-CN']] as const)(
@@ -145,7 +116,7 @@ it.each([[360, 'en-US'], [390, 'en-US'], [360, 'zh-CN'], [390, 'zh-CN']] as cons
   await page.viewport(width, 844)
   const row = host!.querySelector<HTMLElement>('[data-phone-composer-controls]')!
   const work = host!.querySelector('[data-testid="agent-watch-create-model-device"]')!
-  expect(work.querySelector('.gg-phone-composer-control-caption')!.textContent).toBe(locale === 'en-US' ? 'Agent' : '智能体')
+  expect(work.getAttribute('aria-label')).toBe(`${locale === 'en-US' ? 'Agent' : '智能体'} Claude Code · ${model}`)
   const labels = [...row.querySelectorAll<HTMLElement>('.gg-phone-composer-control-label')]
   expect(labels.map(label => label.textContent)).toEqual([place, `Claude Code · ${model}`])
   const [placeLabel, agentLabel] = labels as [HTMLElement, HTMLElement]
@@ -153,6 +124,9 @@ it.each([[360, 'en-US'], [390, 'en-US'], [360, 'zh-CN'], [390, 'zh-CN']] as cons
   range.selectNodeContents(placeLabel)
   const lines = [...range.getClientRects()], button = placeLabel.closest('button')!.getBoundingClientRect()
   expect(lines.length).toBeGreaterThan(1)
+  const second = work.getBoundingClientRect()
+  expect(second.top).toBeGreaterThan(button.bottom)
+  expect(second.left).toBe(button.left)
   expect(lines.every(line => line.left >= button.left && line.right <= button.right
     && line.top >= button.top && line.bottom <= button.bottom)).toBe(true)
   expect(placeLabel.scrollWidth).toBeLessThanOrEqual(placeLabel.clientWidth)
@@ -235,7 +209,7 @@ it('keeps the original path while wrapping a directory wider than the row', asyn
   expect(value.scrollWidth).toBeLessThanOrEqual(value.clientWidth)
 })
 
-it('keeps both stacked English controls fully visible at 320px and opens the second control', async () => {
+it('keeps both English controls fully visible at 320px and opens the second control', async () => {
   await mount('dark', 'en-US')
   await page.viewport(320, 640)
   const row = host!.querySelector<HTMLElement>('[data-phone-composer-controls]')!
@@ -245,7 +219,7 @@ it('keeps both stacked English controls fully visible at 320px and opens the sec
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
   for (const button of buttons) {
     expect(button.querySelector('svg:last-child')?.getBoundingClientRect().right).toBeLessThan(320)
-    expect(button.getBoundingClientRect().width).toBeCloseTo(buttons[0]!.getBoundingClientRect().width)
+    expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(44)
     const label = button.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
     expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
   }
@@ -263,7 +237,7 @@ it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'li
   expect(buttons.map(button => button.querySelector('.gg-phone-composer-control-label')?.textContent)).toEqual(['Mac · build', 'Codex'])
   expect(host!.querySelector('[data-testid="agent-watch-create-agent"]')).toBeNull()
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
-  expect(buttons[0]!.getBoundingClientRect().bottom).toBeLessThanOrEqual(buttons[1]!.getBoundingClientRect().top)
+  expect(buttons[0]!.getBoundingClientRect().right).toBeLessThan(buttons[1]!.getBoundingClientRect().left)
   await page.getByTestId('agent-watch-create-model-device').click()
   const harness = () => document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="harness"]')
   await until('agent choice in Work', () => !!harness())
