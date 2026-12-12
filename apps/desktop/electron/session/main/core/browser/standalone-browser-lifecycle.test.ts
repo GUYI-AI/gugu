@@ -44,11 +44,14 @@ function fakeChrome(hold: (command: Command) => boolean, respond?: (command: Com
   };
 }
 
-function fixture(hold: (command: Command) => boolean) {
+const standaloneFixture = { executable: { path: '/fixture-chrome', version: 'Chromium 158.0.8127.36' } };
+
+function fixture(hold: (command: Command) => boolean, standalone: typeof standaloneFixture | null = standaloneFixture) {
   const chromes: ReturnType<typeof fakeChrome>[] = [];
   const browser = createServerSessionBrowser({
     binary: () => null,
     profile: '/unused',
+    standalone: standalone ?? undefined,
     spawn: () => {
       const chrome = fakeChrome(hold);
       chromes.push(chrome);
@@ -66,6 +69,19 @@ function observe(operation: Promise<unknown>) {
   const done = operation.then(result => { value = result; }, error => { value = error; }).then(() => { settled = true; });
   return { done, value: () => value, settled: () => settled };
 }
+
+describe('Browser launch mode', () => {
+  it('keeps the server page behavior when only the test spawn hook is injected', async () => {
+    const f = fixture(() => false, null);
+    await f.open('server');
+    const page = await f.browser.existingPage('server');
+    expect(page?.serializedScreenClose).toBe(false);
+    const stopped = f.browser.dispose();
+    await turn();
+    f.chromes[0]!.exit();
+    await stopped;
+  });
+});
 
 describe('Standalone page projection over the real pipe adapter', () => {
   it.each([

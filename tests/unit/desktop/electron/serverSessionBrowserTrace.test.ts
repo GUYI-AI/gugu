@@ -28,7 +28,8 @@ async function crash(stderrChunks: string[], traceProfile?: string) {
     exitCode: null,
     signalCode: null as NodeJS.Signals | null,
   })
-  version.mockResolvedValueOnce({ stdout: 'Chromium 158.0.8127.36', stderr: '' })
+  const executable = { path: '/fixture-chrome', version: 'Chromium 158.0.8127.36' }
+  if (!traceProfile) version.mockResolvedValueOnce({ stdout: executable.version, stderr: '' })
   vi.mocked(spawn).mockReturnValueOnce(child as unknown as ChildProcess)
   requests.on('data', (chunk: Buffer) => {
     const command = JSON.parse(chunk.toString().slice(0, -1))
@@ -41,7 +42,8 @@ async function crash(stderrChunks: string[], traceProfile?: string) {
     queueMicrotask(() => replies.write(JSON.stringify({ id: command.id, result }) + '\0'))
   })
   const log = { info: vi.fn(), warn: vi.fn() }
-  const browser = createServerSessionBrowser({ binary: () => '/fixture-chrome', profile, traceProfile, log })
+  const browser = createServerSessionBrowser({ binary: () => executable.path, profile,
+    standalone: traceProfile ? { executable, traceProfile } : undefined, log })
   try {
     await browser.pageFor('tab', undefined, new AbortController().signal)
     for (const chunk of stderrChunks) stderr.write(chunk)

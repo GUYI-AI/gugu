@@ -802,36 +802,37 @@ function tracedStderrTail(stderr: string, clipped: boolean): string {
 export function createServerSessionBrowser(options: {
   binary: () => string | null;
   profile: string;
-  /** Verified CfT installation. The default system-browser path still discovers its version exactly as before. */
-  executable?: { path: string; version: string };
-  credentialStore?: 'mock-keychain';
-  /** See `sessionBrowserArguments`: the desktop's standalone browser asks for `false`. */
-  automationControlled?: false;
-  /** Opaque desktop profile identifier for lifecycle logs. Never a URL or profile path. */
-  traceProfile?: string;
-  /** Browser-scoped CDP events are forwarded to the host: download policy is not a transport concern. */
-  onBrowserEvent?: (event: CdpMessage) => void;
-  onBrowserClosed?: (error: Error) => void;
+  /** Only this option selects the desktop standalone engine. */
+  standalone?: {
+    /** Already verified by the installation service. */
+    executable: { path: string; version: string };
+    credentialStore?: 'mock-keychain';
+    automationControlled?: false;
+    /** Opaque desktop profile identifier for lifecycle logs. Never a URL or profile path. */
+    traceProfile?: string;
+    /** Browser-scoped CDP events are forwarded to the host; transport does not choose policy. */
+    onBrowserEvent?: (event: CdpMessage) => void;
+    onBrowserClosed?: (error: Error) => void;
+  };
   /** Stands in for starting Chrome, for tests that play the browser themselves. */
   spawn?: () => { process: ChildProcess; connection: PipeConnection };
   log: { info(message: string, fields?: object): void; warn(message: string, fields?: object): void };
 }): ServerSessionBrowser {
-  const standalone = options.executable !== undefined || options.credentialStore !== undefined ||
-    options.automationControlled !== undefined || options.spawn !== undefined;
+  const desktop = options.standalone;
+  const standalone = desktop !== undefined;
   let starting: Promise<RunningSessionBrowser> | null = null;
   let stopping: Promise<void> | null = null;
   const trace = (event: string, fields: object) => {
-    if (options.traceProfile) options.log.info('Standalone Chromium lifecycle', { profile: options.traceProfile, event, ...fields });
+    if (desktop?.traceProfile) options.log.info('Standalone Chromium lifecycle', { profile: desktop.traceProfile, event, ...fields });
   };
   const pages = new Map<string, Promise<PageTarget>>();
   async function spawnChrome() {
-    const binary = options.executable?.path ?? options.binary();
+    const binary = desktop?.executable.path ?? options.binary();
     if (!binary) throw new Error('Opening web pages on this server needs Chrome or Chromium (GUGU_APP_BROWSER_CHROME selects it)');
-    const version = options.executable?.version ?? (await promisify(execFile)(binary, ['--version'], { timeout: 15_000 })).stdout;
+    const version = desktop?.executable.version ?? (await promisify(execFile)(binary, ['--version'], { timeout: 15_000 })).stdout;
     const userAgent = sessionBrowserUserAgent(version);
     await mkdir(options.profile, { recursive: true });
-    const policy = standalone ? { credentialStore: options.credentialStore, automationControlled: options.automationControlled } : undefined;
-    const child = spawn(binary, sessionBrowserArguments(options.profile, userAgent, process.getuid?.() === 0, policy), {
+    const child = spawn(binary, sessionBrowserArguments(options.profile, userAgent, process.getuid?.() === 0, desktop), {
       stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
       ...(standalone && process.platform !== 'win32' ? { detached: true } : {}),
     });
@@ -843,7 +844,7 @@ export function createServerSessionBrowser(options: {
       stderr = text.slice(-2000);
     });
     const connection = new PipeConnection(child.stdio[3] as Writable, child.stdio[4] as Readable,
-      options.traceProfile ? (event, fields) => trace(event, { pid: child.pid, ...fields }) : undefined);
+      desktop?.traceProfile ? (event, fields) => trace(event, { pid: child.pid, ...fields }) : undefined);
     // A failed spawn or a broken pipe ends this browser, never the host process.
     onErrorEvents([child, child.stderr, child.stdio[3] as Writable, child.stdio[4] as Readable], (error) => {
       connection.fail(new Error(`the task browser failed: ${error.message}`));
@@ -851,7 +852,7 @@ export function createServerSessionBrowser(options: {
     });
     child.once('exit', (code, signal) => {
       connection.fail(new Error(`the task browser exited (${signal ?? code})`));
-      if (options.traceProfile) trace('exit', { pid: child.pid, code, signal, stderr: tracedStderrTail(stderr, stderrClipped) });
+      if (desktop?.traceProfile) trace('exit', { pid: child.pid, code, signal, stderr: tracedStderrTail(stderr, stderrClipped) });
       else options.log.warn('Task browser exited', { code, signal, stderr: stderr.trim().slice(-500) });
     });
     return { process: child, connection, userAgent };
@@ -860,14 +861,14 @@ export function createServerSessionBrowser(options: {
   async function launch() {
     const { process: child, connection, userAgent } = options.spawn ? { ...options.spawn(), userAgent: undefined } : await spawnChrome();
     const running = { process: child, connection };
-    if (options.onBrowserEvent) connection.on('event', options.onBrowserEvent);
+    if (desktop?.onBrowserEvent) connection.on('event', desktop.onBrowserEvent);
     connection.once('closed', (error: Error) => {
       // A pipe can break before Chrome exits. The profile remains reserved until the owned child exits.
       if (standalone) void beginStop(running).catch(error => options.log.warn('Task browser shutdown failed', { error: String(error) }));
       else starting = null;
       for (const page of pages.values()) void page.then((target) => target.destroy(), () => {});
       pages.clear();
-      options.onBrowserClosed?.(error);
+      desktop?.onBrowserClosed?.(error);
     });
     try {
       await connection.send('Target.setDiscoverTargets', { discover: true });
