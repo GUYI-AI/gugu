@@ -240,11 +240,10 @@ export function createTeamOrgApi(rpc: TeamOrgRpc = async () => { throw new TeamA
     /** A person's agents: all of them, or those born in one group or in private chats. */
     async memberAgents(memberId: string, group: BirthGroup | null, page: number, size: number, signal?: AbortSignal, query = ''): Promise<TeamAgentsPage> {
       if (group?.kind === 'restricted') throw new TeamApiError('not_authorized')
-      const scope = { p_owner_id: memberId, p_page: page,
-        ...(group?.kind === 'group' ? { p_birth_group_ids: [group.id] } : {}),
-        ...(group?.kind === 'private' ? { p_include_private: true } : {}) }
       if (query) {
-        const row = read.object(await rpc('team_agents_search_page', { ...scope, p_query: query, p_limit: size }, signal), 'member agent search')
+        const row = read.object(await rpc('team_agents_search_page', { p_owner_id: memberId, p_page: page,
+          ...(group?.kind === 'group' ? { p_birth_group_ids: [group.id] } : {}),
+          ...(group?.kind === 'private' ? { p_include_private: true } : {}), p_query: query, p_limit: size }, signal), 'member agent search')
         const rows = read.list(row.rows, 'rows').map(agentPreview)
         if (row.page !== page || row.page_size !== size || rows.length > size || (row.has_more && rows.length !== size)) {
           throw new TeamResponseError('member agent search')
@@ -252,7 +251,9 @@ export function createTeamOrgApi(rpc: TeamOrgRpc = async () => { throw new TeamA
         return { ...envelope(row), rows, page, page_size: size, total_count: count(row.total_count, 'total_count'),
           total_is_estimate: bool(row.total_is_estimate, 'total_is_estimate'), has_next: bool(row.has_more, 'has_more') }
       }
-      const row = read.object(await rpc('team_agents_page', { ...scope, p_page_size: size }, signal), 'member agents')
+      const row = read.object(await rpc('team_agents_page', { p_owner_id: memberId, p_page: page,
+        ...(group?.kind === 'group' ? { p_birth_group_ids: [group.id] } : {}),
+        ...(group?.kind === 'private' ? { p_include_private: true } : {}), p_page_size: size }, signal), 'member agents')
       const rows = read.list(row.rows, 'rows').map(agentPreview)
       return { ...envelope(row), ...pagination(row, page, size, rows), rows }
     },

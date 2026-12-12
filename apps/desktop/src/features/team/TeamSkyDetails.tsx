@@ -81,7 +81,7 @@ export function SkyDepartmentList({ context, branch, openPerson, openDepartment,
   const departments = branch.children.filter(child => child.name.normalize().toLowerCase().includes(list.search.toLowerCase()))
   const start = (list.page - 1) * number, shown = departments.slice(start, start + number)
   const offset = Math.max(0, start - departments.length), first = Math.floor(offset / number) + 1, skip = offset % number
-  const filter = { ...branch.key === UNASSIGNED_KEY ? { include_unassigned: true } : { unit_ids: [branch.key] }, ...(list.search ? { query: list.search } : {}) }
+  const filter = { ...(branch.key === UNASSIGNED_KEY ? { include_unassigned: true } : { unit_ids: [branch.key] }), ...(list.search ? { query: list.search } : {}) }
   const query = (page: number): RosterQuery => ({ tab: 'active', filter, page, pageSize: number, viewer: context.role })
   const reads = useReplicas(teamRosterPage, (skip && !shown.length ? [first, first + 1] : [first]).map(page =>
     [context.team_id, context.membership_revision, query(page)]))
@@ -123,7 +123,9 @@ function Groups({ context, seat, openGroup }: MemberProps & Pick<GroupProps, 'op
     return <GroupAgents context={context} seat={seat} group={null} />
   }
   const groups = valueOf(reading)
-  if (!groups) return <TeamReadingState reading={reading} />
+  if (!groups) return <><header><Network /><strong>{t('skyGroups', { name: seat.name })}</strong>
+    {expanded && <Button variant="ghost" size="sm" onClick={() => expand(false)}>{t('skyCollapse')}</Button>}</header>
+    {expanded && list.field(t('skySearchGroups'))}<TeamReadingState reading={reading} /></>
   const rest = !expanded && groups.total_count + groups.others.length > 6 ? Math.max(0, groups.total_count - 5) : 0
   const items = [...groups.rows.slice(0, rest ? 5 : undefined), ...(groups.page === 1 ? groups.others : [])]
   return <>
