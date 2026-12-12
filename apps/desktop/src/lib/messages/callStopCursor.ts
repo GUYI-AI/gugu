@@ -77,6 +77,26 @@ export function currentCallStop(cursor: CallStopCursor | null, messages: readonl
   return known
 }
 
+/**
+ * Every call ahead that the reader may see before a press reaches it: the known stops from the cursor on and, while the
+ * server may hold more, the loaded calls past what it answered (a send of files once). Seen, each leaves the count.
+ */
+export function callStopsAhead(cursor: CallStopCursor | null, messages: readonly MessageItem[], viewer?: string | null): number[] {
+  if (!cursor) return []
+  const ahead = new Set(cursor.seqs.slice(cursor.next))
+  if (!viewer || !cursor.more) return [...ahead]
+  const albums = new Set(cursor.albums)
+  for (const row of messages) {
+    if (row.chat_id !== cursor.chatId) continue
+    const album = callAlbum(row)
+    if (album && (row.seq === cursor.asked || cursor.seen.has(row.seq))) albums.add(album)
+    if (row.seq <= cursor.asked || cursor.seen.has(row.seq) || !callsMe(row, viewer) || (album && albums.has(album))) continue
+    if (album) albums.add(album)
+    ahead.add(row.seq)
+  }
+  return [...ahead].sort((a, b) => a - b)
+}
+
 /** The press has to ask the server first: nothing known is ahead, or what is ahead lies past what the server answered. */
 export function needsServerCalls(cursor: CallStopCursor): boolean {
   if (!cursor.more) return false

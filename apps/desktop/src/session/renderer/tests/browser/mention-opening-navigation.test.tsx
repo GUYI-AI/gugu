@@ -2,6 +2,7 @@ import { act, useSyncExternalStore } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
+import { messageSeen } from '@/components/chat/messageSeen'
 import type { CapturedUnreadEntry } from '@/lib/chatUnreadLocator'
 import { chat, createReactHarness, message, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness'
 import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
@@ -209,40 +210,64 @@ async function openPagedMentions() {
   await settled()
   return {fetchPage,history,release,consume}
 }
-async function clickPagedMention(seq:number, remaining:number){
-  expect(pill()?.textContent ?? '', 'before jumping to m'+seq).toMatch(new RegExp(' '+remaining+' mentions? of you'))
-  await clickTo(seq)
-  expect(viewport().querySelector('[data-msg-id="m'+seq+'"].msg-src-flash')).not.toBeNull()
+// @@@row-placement: a mention that has been on screen by the read-mark rule is read, so the pill counts and jumps to the
+// rest only. Shown is measured here with the same rule, from painted rects, after every move.
+const shownMentions = new Set<number>()
+function noteShown(){
+  const view=viewport().getBoundingClientRect()
+  for(const seq of pagedMentions){
+    const row=rect(seq)
+    if(!row) continue
+    const height=Math.max(0,Math.min(row.bottom,view.bottom)-Math.max(row.top,view.top))
+    const entry={isIntersecting:height>0,intersectionRatio:row.height?height/row.height:0,intersectionRect:{height},rootBounds:{height:view.height}}
+    if(messageSeen(entry as never)) shownMentions.add(seq)
+  }
+  return pagedMentions.filter(seq=>!shownMentions.has(seq))
 }
-async function appendAfterEight(){
+function expectRemaining(){
+  const remaining=noteShown()
+  expect(pill()?.textContent ?? '', 'unread mentions '+remaining.join(',')).toMatch(new RegExp(' '+remaining.length+' mentions? of you'))
+  return remaining
+}
+async function pressNextMention(){
+  const [next]=expectRemaining()
+  await clickTo(next!)
+  expect(viewport().querySelector('[data-msg-id="m'+next+'"].msg-src-flash')).not.toBeNull()
+  return next!
+}
+async function appendWhilePressing(){
+  shownMentions.clear()
   const opened=await openPagedMentions()
-  for(const [index,seq] of pagedMentions.slice(0,8).entries()) await clickPagedMention(seq,25-index)
+  const pressed:number[]=[]
+  while(expectRemaining()[0]!<=40) pressed.push(await pressNextMention())
+  expect(pressed[0]).toBe(20)
   expect(opened.history.getSnapshot().messages).toHaveLength(40)
   viewport().scrollTop=viewport().scrollHeight
   await until('the newer page is pending at the end of the old window',()=>opened.fetchPage.mock.calls.length===1 && tailGap()<=1)
   await settled()
   expect(opened.history.getSnapshot().hasNewer).toBe(true)
-  expect(pill()?.textContent).toContain('17 mentions')
+  const remaining=expectRemaining()
+  expect(remaining.length).toBeGreaterThan(0)
   const consumedBeforePage = opened.consume.mock.calls.length
   await act(async()=>opened.release.resolve())
   await until('29 newer rows have been appended',()=>opened.history.getSnapshot().messages.length===69 && !opened.history.getSnapshot().hasNewer)
   await settled()
   expect(tailGap()).toBeGreaterThan(80)
+  expect(expectRemaining()).toEqual(remaining)
   return {opened,consumedBeforePage}
 }
 
-it('keeps all remaining mentions when the 40-row history window grows to 69 during the eighth jump',async()=>{
-  const {opened,consumedBeforePage}=await appendAfterEight()
-  expect(pill()?.textContent).toContain('17 mentions')
+it('keeps all remaining mentions when the 40-row history window grows to 69 between jumps',async()=>{
+  const {opened,consumedBeforePage}=await appendWhilePressing()
   expect(opened.consume).toHaveBeenCalledTimes(consumedBeforePage)
-  for(const [index,seq] of pagedMentions.slice(8).entries()) await clickPagedMention(seq,17-index)
-  expect(sees(pagedMentions[24]!)).toBe(true)
+  while(noteShown().length) await pressNextMention()
+  expect(shownMentions.has(pagedMentions[24]!)).toBe(true)
+  await settled()
   expect(pill()).toBeNull()
 })
 
 it('still dismisses the remaining mentions after the reader scrolls to the real tail',async()=>{
-  await appendAfterEight()
-  expect(pill()?.textContent).toContain('17 mentions')
+  await appendWhilePressing()
   await until('scroll reaches the real tail of the appended page',()=>{
     if(tailGap()<=1 && sees(69) && !pill()) return true
     viewport().scrollTop=viewport().scrollHeight

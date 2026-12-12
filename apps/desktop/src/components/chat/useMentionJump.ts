@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { requestUnreadMessageReveal, type CapturedUnreadEntry } from '@/lib/chatUnreadLocator'
 import {
-  currentCallStop, needsServerCalls, passCallStop, remainingCallStops, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
+  callStopsAhead, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
   type CallStopCursor,
 } from '@/lib/messages/callStopCursor'
 import { watchLiveCalls } from '@/lib/messages/liveCalls'
@@ -102,7 +102,7 @@ export function useMentionJump(input: Input) {
   // says which way the pill points.
   const appActive = useAppActive()
   const stop = currentCallStop(cursor, messages, accountId)
-  const ahead = cursor ? cursor.seqs.slice(cursor.next).join(' ') : ''
+  const ahead = callStopsAhead(cursor, messages, accountId).join(' ')
   useEffect(() => {
     const scroller = scrollerRef.current
     if (!scroller || !landed) return

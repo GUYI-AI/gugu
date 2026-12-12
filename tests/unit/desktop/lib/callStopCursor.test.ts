@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import {
-  currentCallStop, needsServerCalls, passCallStop, remainingCallStops, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
+  callStopsAhead, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
 } from '../../../../apps/desktop/src/lib/messages/callStopCursor'
 import { liveCallsOf } from '../../../../apps/desktop/src/lib/messages/liveCalls'
 import type { ChannelMessage } from '../../../../apps/desktop/src/lib/channelMessageRow'
@@ -108,6 +108,18 @@ describe('a stop seen on screen is no longer a stop', () => {
     expect(cursor.seqs).toEqual([5, 9])
     const passed = passCallStop(cursor, 5)
     expect(seeCallStop(passed, 5)).toBe(passed)
+  })
+
+  it('a loaded call past what the server answered is ahead before any press, so seeing it counts', () => {
+    const call = (seq: number, extra: Partial<MessageItem> = {}) => ({ id: `m${seq}`, chat_id: 'c', seq, sender_user_id: 'other',
+      is_mine: false, content_type: 'text', to_user_ids: [seq === 3 ? 'someone' : 'me'], ...extra }) as MessageItem
+    const loaded = [call(1), call(3), call(5), call(6), call(8, { content_type: 'attachment', send_group_id: 'g', send_group_size: 2 }),
+      call(9, { content_type: 'attachment', send_group_id: 'g', send_group_size: 2 })]
+    let cursor = startCallStops('c', 5, 25)
+    expect(callStopsAhead(cursor, loaded, 'me')).toEqual([5, 6, 8])
+    cursor = seeCallStop(seeCallStop(cursor, 6), 8)
+    expect([callStopsAhead(cursor, loaded, 'me'), remainingCallStops(cursor)]).toEqual([[5], 23])
+    expect(callStopsAhead(withServerCalls(cursor, [], 20), loaded, 'me')).toEqual([5])
   })
 
   it('a provisional stop seen before the server answered for it stays out of its batch', () => {
