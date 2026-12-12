@@ -197,6 +197,18 @@ describe('typing stays typing', () => {
     expect(composer().textContent).toHaveLength(5);
   });
 
+  it('Space opens a focused attachment once and leaves the draft alone', async () => {
+    const button = $('[data-msg-id="m0"]').appendChild(document.createElement('button'));
+    button.textContent = 'Notes.md';
+    const open = vi.fn();
+    button.addEventListener('click', open);
+    button.focus();
+    await press(' ');
+    expect(open).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(button);
+    expect(composer().textContent).toBe('');
+  });
+
   it('an input method composing is left alone, on a row too', async () => {
     await press('{F6}', '{F6}');
     const row = document.activeElement!;
