@@ -180,18 +180,19 @@ async function toolbarMenu(host: HTMLElement) {
   return order();
 }
 
+const MESSAGE = ['reply', 'copy', 'forward', 'star', 'openTopic', 'more'];
+
 it.each([
-  ['captioned', CAPTION, (host: HTMLElement) => host.querySelector<HTMLElement>('.gg-md p')],
-  ['wordless', undefined, (host: HTMLElement) => host.querySelector<HTMLElement>('img[alt="harbor.png"]')],
-] as const)('the toolbar overflow of a %s picture is its right-click menu', async (_kind, caption, target) => {
+  ['captioned', CAPTION, '.gg-md p', MESSAGE],
+  ['wordless', undefined, 'img[alt="harbor.png"]', LIST],
+] as const)('the toolbar overflow of a %s picture is the message menu', async (_kind, caption, on, pressed) => {
   const host = await mount([image('image', caption)]);
   await until('photo drawn', () => (host.querySelector<HTMLImageElement>('img[alt="harbor.png"]')?.naturalWidth ?? 0) > 0);
-  await at(target(host));
-  const pressed = order();
+  await at(host.querySelector<HTMLElement>(on));
+  expect(order()).toEqual(pressed);
   await userEvent.keyboard('{Escape}');
   await until('context menu closes', () => !menu());
-  expect(await toolbarMenu(host)).toEqual(pressed);
-  expect(pressed).toEqual(caption ? ['reply', 'copy', 'forward', 'star', 'openTopic', 'more'] : [...LIST, 'star', 'openTopic', 'more']);
+  expect(await toolbarMenu(host)).toEqual(MESSAGE);
 });
 
 it.each([

@@ -1,6 +1,6 @@
 /**
  * Download and Save as sticker belong to a file: a right-click on the words of a message that carries files offers neither,
- * and on one picture or file of a send they act on that one. The toolbar's menu of a send without words acts on all its files.
+ * and on one picture or file of a send they act on that one. The toolbar's menu offers neither, even for a send without words.
  */
 import { afterEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -73,7 +73,7 @@ it.each([
   expect(saved).toEqual([[id]]);
 });
 
-it('the toolbar menu of a send without words downloads all its files', async () => {
+it('the toolbar menu of a send without words offers neither Download nor Save as sticker', async () => {
   const rows = [picture('first'), picture('second')];
   await page.viewport(900, 700);
   harness = createReactHarness();
@@ -86,7 +86,7 @@ it('the toolbar menu of a send without words downloads all its files', async () 
   const more = () => document.querySelector<HTMLElement>('[data-testid="message-hover-actions"] [data-action="more"]');
   await until('toolbar shows', () => !!more());
   await act(async () => { more()!.click(); });
-  await until('menu opens', () => !!item('download'));
-  await act(async () => { item('download')!.click(); });
-  expect(saved).toEqual([['first', 'second']]);
+  await until('menu opens', () => !!item('reply'));
+  expect(item('download')).toBeNull();
+  expect(item('saveSticker')).toBeNull();
 });
