@@ -352,7 +352,6 @@ export default {
     "publicValue": "公开，可被申请加入群",
     "removed": "已移除",
     "removeFromGroup": "移出群聊",
-    "agentLeaveGroup": "使智能体退出群聊",
     "roles": {
       "admin": "管理员",
       "member": "成员",

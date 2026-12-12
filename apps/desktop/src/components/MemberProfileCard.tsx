@@ -543,7 +543,7 @@ function profileManage(
           onClick={() => editControls.onRemove?.()}
           disabled={editBusy}
         >
-          {editControls.removeLabel ?? (isAgent && member.ownerUserId === userId ? t('profile.agentLeaveGroup') : t('profile.removeFromGroup'))}
+          {editControls.removeLabel ?? (isAgent && member.ownerUserId === userId ? t('group.memberList.agentLeave', { ns: 'messaging' }) : t('profile.removeFromGroup'))}
         </button>
       ) : null}
       {editControls?.canRemove && editControls.removeHint ? (

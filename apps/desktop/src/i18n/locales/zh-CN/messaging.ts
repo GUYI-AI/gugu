@@ -643,7 +643,7 @@ export default {
       "webhookDeleted": "{{actor}} 删除了 Webhook「{{name}}」"
     },
     "memberList": {
-      "agentLeave": "使智能体退出群聊",
+      "agentLeave": "移出本群",
       "removeOwnAgentTitle": "将 {{name}} 移出本群？",
       "removeOwnAgentConfirm": "移出",
       "removeOwnAgentStays": "它还会留在「{{group}}」。",

@@ -58,7 +58,7 @@ export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: C
   // 桌面上私聊的「详情」和群、话题是同一张页(DetailsPage 的边距和部件);手机照旧是带页头的整页。
   if (!mobile && activeChat.kind !== 'group') return (
     <DetailsPage testId="chat-settings-panel">
-      <ChatDetailsQuickActions chatId={activeChat.id} isGroup={false} />
+      <ChatDetailsQuickActions chatId={activeChat.id} kind={activeChat.kind} />
       <ChatRightPanelBody {...body} details />
       {webhookEntry}
     </DetailsPage>

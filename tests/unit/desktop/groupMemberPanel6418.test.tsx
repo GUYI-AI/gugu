@@ -37,6 +37,7 @@ vi.mock('../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
     getGroupCollab: vi.fn(),
     getGroupChatSettings: vi.fn(),
+    updateGroupChatSettings: vi.fn(),
     listManagedGroupJoinRequests: vi.fn(),
     decideGroupJoin: vi.fn(async () => {}),
     setAgentListenMode: vi.fn(async () => {}),
@@ -61,6 +62,7 @@ const getGroupCollab = vi.mocked(chatService.getGroupCollab)
 const listJoinRequests = vi.mocked(chatService.listManagedGroupJoinRequests)
 const removeMember = vi.mocked(chatService.removeGroupMember)
 const setListenMode = vi.mocked(chatService.setAgentListenMode)
+const { groupSettings } = await import('../../../apps/desktop/src/components/chat/useGroupChatSettings')
 const getSettings = vi.mocked(chatService.getGroupChatSettings)
 function authority(canManage = true): GroupChatSettings {
   return { id: 'chat-1', name: 'Topic', my_role: canManage ? 'owner' : 'member', can_manage: canManage, can_dissolve: canManage, can_archive_topic: canManage, allow_member_invite: false } as GroupChatSettings
@@ -426,24 +428,24 @@ describe('Agent owner and source-group listen-mode controls', () => {
     expect(menuItems()).toEqual(['改为主动', '设为管理员', '移出群聊'])
   })
 
-  it('普通成员只在自己的智能体上有 ⋯:改档位、使智能体退出群聊', async () => {
+  it('普通成员只在自己的智能体上有 ⋯:改档位、移出本群', async () => {
     await renderPanel('member-1')
     expect(q('[data-member-row="claude"] button[aria-label^="管理"]')).toBeNull()
     expect(q('[data-member-row="member-2"] button[aria-label^="管理"]')).toBeNull()
     await click(q('[data-member-row="codex"] button[aria-label^="管理"]'))
-    expect(menuItems()).toEqual(['改为主动', '使智能体退出群聊'])
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === '使智能体退出群聊') as HTMLElement)
+    expect(menuItems()).toEqual(['改为主动', '移出本群'])
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === '移出本群') as HTMLElement)
     // Taking my own agent out asks the one own-agent question (removeOwnAgentPrompt), the same as its row in the group's column.
     expect(confirmDangerMock).toHaveBeenLastCalledWith(expect.objectContaining({ confirmLabel: '移出' }))
     expect(removeMember.mock.calls).toEqual([['chat-1', 'codex']])
   })
 
-  it('普通成员点开自己智能体的资料卡:没有角色选择,有「使智能体退出群聊」', async () => {
+  it('普通成员点开自己智能体的资料卡:没有角色选择,有「移出本群」', async () => {
     await renderPanel('member-1')
     await click(q('[data-member-row="codex"]'))
     expect(card()).not.toBeNull()
     expect(q('[data-testid="group-member-profile-menu"] select')).toBeNull()
-    expect(q('[data-profile-remove-button="codex"]')?.textContent).toBe('使智能体退出群聊')
+    expect(q('[data-profile-remove-button="codex"]')?.textContent).toBe('移出本群')
   })
 
   it('没改成:行上写出原因,不是「点了没反应」;下一次点击先清掉', async () => {
@@ -660,7 +662,7 @@ describe('a topic open as the main conversation', () => {
     expect(getGroupCollab).not.toHaveBeenCalled()
   })
 
-  it.each([false, true])('its Details read the topic roster, not the source group (mobile=%s)', async (mobile) => {
+  async function renderTopicSettings(mobile: boolean) {
     shell.mobile = mobile
     await renderWithAppProviders(harness, createNode(ChatSettingsPanel, {
       activeChat: chat({ id: 'topic-1', kind: 'topic', name: 'Current topic', source_chat_id: 'source' }), mobile,
@@ -669,7 +671,32 @@ describe('a topic open as the main conversation', () => {
       groupCollabSnapshot: SNAPSHOT, groupAgentStatuses: {}, onReloadGroupCollab: vi.fn(),
       onLeaveGroup: vi.fn(), onDissolveGroup: vi.fn(),
     } as never), { auth: { id: 'owner-1' }, contacts: { contacts: [] }, chat: { chats: [chat({ id: 'topic-1', kind: 'topic', name: 'Current topic', source_chat_id: 'source' })], getImRepository: async () => repository } })
+    await settle()
+  }
+
+  it.each([false, true])('renames the topic through the shared settings entry (mobile=%s)', async (mobile) => {
+    const topic = { ...authority(), id: 'topic-1', name: 'Current topic' }
+    getSettings.mockResolvedValue(topic)
+    vi.mocked(chatService.updateGroupChatSettings).mockResolvedValueOnce({ ...topic, name: '新话题' })
+    await renderTopicSettings(mobile)
+    const edit = q('[data-testid="group-name-edit"]')
+    expect(edit?.getAttribute('aria-label')).toBe('编辑话题名')
+    await click(edit)
+    const input = document.querySelector<HTMLInputElement>('input[placeholder="话题名称"]')!
+    expect(input.value).toBe('Current topic')
+    await typeInto(input, '新话题')
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    expect(vi.mocked(chatService.updateGroupChatSettings).mock.calls).toEqual([['topic-1', { name: '新话题' }]])
+    expect(groupSettings.peekValue('topic-1')?.name).toBe('新话题')
+    expect(q('[data-testid="group-name-display"]')?.textContent).toContain('新话题')
+  })
+
+  it.each([false, true])('its Details read the topic roster, not the source group (mobile=%s)', async (mobile) => {
+    await renderTopicSettings(mobile)
     if (!mobile) {
+      expect(q('[data-testid="chat-details-search"]')?.textContent).toBe('搜索聊天记录')
+      expect(q('[data-testid="chat-details-back-to-group"]')).not.toBeNull()
+      expect(q('[data-testid="chat-details-topics"]')).toBeNull()
       const members = harness.container.querySelector<HTMLElement>('[data-testid="group-settings-members"]')
       expect(members, 'the desktop Details page has the topic members block').not.toBeNull()
       await act(async () => { members!.click() })
