@@ -467,6 +467,10 @@ export interface GuguApi {
 
   /** A tool of your own program. `device`: on that computer; `server`: one of several programs. */
   callProgram(tool: string, args?: Json, options?: { server?: string; device?: string }): Promise<{ content: unknown[]; structuredContent?: Json; isError?: boolean }>;
+  /** Asks the person to let you run these scripts, in gugu's sheet with each one's text. @since 82 */
+  approveScripts(scripts: { name: string; script: string }[]): Promise<{ approved: boolean }>;
+  /** Runs a script they approved with `bash -s`. `on`: a `device:<id>` or `ssh:<name>`; absent: this computer. @since 82 */
+  runScript(script: string, options?: { on?: string }): Promise<{ code: number | null; stdout: string; stderr: string; ended: 'exit' | 'timeout' | 'too-much-output' }>;
   /** Your program said something. After a `tools.js` call: `tools/called`, `{ tool }`. */
   onProgramNotification(handler: (note: { server: string; method: string; params?: unknown }) => void): Off;
   /** A file of your data folder; `null`: none. */

@@ -1,4 +1,4 @@
-import { serverNow } from '@gugu/core/shared/serverClock'
+import { pollPlatformOAuthStatus } from '@gugu/core/cloud/platformIntegrations'
 import { ConnectionError } from '@gugu/core/cloud/connections'
 import type { IntegrationCredentials } from '@gugu/session-plugins/integrations'
 import { connectionBridge } from '@/lib/connectionBridge'
@@ -172,20 +172,14 @@ export function ownerConnectionActions(base: LibraryHost, host: LibraryHost,devi
     const attempt = await client.beginOAuth!(provider,signal)
     try {
       await openAuthorizationLink(attempt.authorizationUrl)
-      while (serverNow() < attempt.expiresAt) {
-        signal.throwIfAborted()
+      const status = await pollPlatformOAuthStatus(attempt.expiresAt,signal,async () => {
         await assertRoute()
-        const status = await client.oauthStatus!(provider,attempt.attemptId,signal)
-        if (status.state === 'connected') { await completePlatform(intent); return { success: true as const } }
-        if (status.state === 'failed') throw new ConnectionError('authorization-failed','CONNECTION_AUTHORIZATION_FAILED')
-        await new Promise<void>((resolve,reject) => {
-          const finish = () => { signal.removeEventListener('abort',cancel); resolve() }
-          const timer = setTimeout(finish,1000)
-          const cancel = () => { clearTimeout(timer); signal.removeEventListener('abort',cancel); reject(signal.reason) }
-          signal.addEventListener('abort',cancel,{ once: true })
-        })
-      }
-      throw new ConnectionError('authorization-expired','CONNECTION_AUTHORIZATION_EXPIRED')
+        return client.oauthStatus!(provider,attempt.attemptId,signal)
+      })
+      if (!status) throw new ConnectionError('authorization-expired','CONNECTION_AUTHORIZATION_EXPIRED')
+      if (status.state !== 'connected') throw new ConnectionError('authorization-failed','CONNECTION_AUTHORIZATION_FAILED')
+      await completePlatform(intent)
+      return { success: true as const }
     } finally {
       if (browsers.get(provider) === controller) browsers.delete(provider)
       await client.cancelOAuth!(provider,attempt.attemptId).catch(() => rendererLogger('connections').warn({ provider },'Authorization cleanup did not reach the platform'))

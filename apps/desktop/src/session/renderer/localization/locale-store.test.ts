@@ -245,6 +245,21 @@ describe('task locale resources', () => {
     );
   });
 
+  it('keeps failed member and skill names in Chinese notices', async () => {
+    registerSessionLocaleResources();
+    await i18n.changeLanguage('zh-CN');
+    expect.soft(translateSessionMessage('expert.teamCreateFailed', { names: '甲、乙' })).toBe('以下成员创建失败：甲、乙');
+    expect.soft(translateSessionMessage('expert.teamGroupFailed')).toContain('消息已保留在输入框中');
+    expect.soft(translateSessionMessage('transcript.sessionNotice.skillUnmounted', { skills: 'PDF' })).toBe('以下技能未能加载：PDF（悬停查看原因）');
+  });
+
+  it('explains that voice transcription resumes on reconnection in both layouts', async () => {
+    registerSessionLocaleResources();
+    await i18n.changeLanguage('zh-CN');
+    expect.soft(translateSessionMessage('voice.offlinePhone')).toBe('已离线，重连后继续转写');
+    expect.soft(translateSessionMessage('voice.offline')).toBe('网络已断开，录音暂存在本机，恢复连接后继续转写');
+  });
+
   it('translates project chrome in both supported locales', async () => {
     registerSessionLocaleResources();
     await i18n.changeLanguage('en-US');

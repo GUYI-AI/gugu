@@ -9,6 +9,7 @@ import { QueryClient,QueryClientProvider } from '@tanstack/react-query'
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest'
 import { createConnectionRouting,type ConnectionRoute } from '@gugu/core/cloud/connectionRouting'
 import { CloudComputerError } from '@gugu/core/cloud/cloudComputer'
+import { serverNow } from '@gugu/core/shared/serverClock'
 import { ConnectionError,type ConnectionClient,type ConnectionCommit,type ConnectionSnapshot } from '@gugu/core/cloud/connections'
 import { clickElement,createReactHarness,typeInto } from '../../../support/testHarness'
 
@@ -128,5 +129,57 @@ describe('owner protocol-1 form submission reaches authorization preparation and
     await vi.waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
     expect(test.native.ownerAuthorizationBegin).toHaveBeenCalledOnce()
     expect(test.native.connect).toHaveBeenCalledExactlyOnceWith('asana',{ accessToken: 'rotated' },'asana-account',true)
+  })
+})
+
+describe('platform browser authorization polling', () => {
+  const provider = 'baidu-pan'
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout','clearTimeout','Date'] })
+    fixture.platform.beginOAuth.mockResolvedValue({ authorizationUrl: 'https://auth.test/',attemptId: 'flow',expiresAt: serverNow()+500 })
+    fixture.platform.cancelOAuth.mockResolvedValue(undefined)
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('does not misreport an already cancelled pending read as expired on the next tick', async () => {
+    const { host,commit } = setup()
+    fixture.platform.oauthStatus.mockImplementationOnce(async () => {
+      await host.integrations.cancelAuthorization(provider)
+      return { state: 'pending' }
+    })
+    const result = host.integrations.authorize(provider).catch(error => error)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(await result).toMatchObject({ cancelled: true,cause: { name: 'AbortError' } })
+    expect(fixture.platform.oauthStatus).toHaveBeenCalledOnce()
+    expect(fixture.platform.cancelOAuth).toHaveBeenCalledExactlyOnceWith(provider,'flow')
+    expect(commit).not.toHaveBeenCalled()
+  })
+
+  it('expires a pending attempt without another request after its server deadline', async () => {
+    const { host,commit } = setup()
+    fixture.platform.oauthStatus.mockResolvedValue({ state: 'pending' })
+    const result = host.integrations.authorize(provider).catch(error => error)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(await result).toMatchObject({ code: 'authorization-expired' })
+    expect(fixture.platform.oauthStatus).toHaveBeenCalledOnce()
+    expect(fixture.platform.cancelOAuth).toHaveBeenCalledExactlyOnceWith(provider,'flow')
+    expect(commit).not.toHaveBeenCalled()
+  })
+
+  it('waits a second between reads and keeps a terminal failure even if cancelled during the read', async () => {
+    const { host,commit } = setup()
+    fixture.platform.beginOAuth.mockResolvedValue({ authorizationUrl: 'https://auth.test/',attemptId: 'flow',expiresAt: serverNow()+1500 })
+    fixture.platform.oauthStatus.mockResolvedValueOnce({ state: 'pending' }).mockImplementationOnce(async () => {
+      await host.integrations.cancelAuthorization(provider)
+      return { state: 'failed' }
+    })
+    const result = host.integrations.authorize(provider).catch(error => error)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(fixture.platform.oauthStatus).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await result).toMatchObject({ code: 'authorization-failed' })
+    expect(fixture.platform.oauthStatus).toHaveBeenCalledTimes(2)
+    expect(fixture.platform.cancelOAuth).toHaveBeenCalledExactlyOnceWith(provider,'flow')
+    expect(commit).not.toHaveBeenCalled()
   })
 })

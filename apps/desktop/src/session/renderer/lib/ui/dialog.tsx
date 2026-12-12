@@ -43,7 +43,6 @@ function DialogContent({
     <DialogPortal>
       <DialogOverlay />
       <CommonDialog.Surface
-        finalFocus={false}
         style={{ zIndex }}
         data-slot="dialog-content"
         onKeyDownCapture={(e) => {

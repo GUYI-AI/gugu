@@ -28,9 +28,7 @@ const profileInputTextarea =
 
 export const asClass = {
   tasksHead: 'gg-as-tasks-head !mb-[14px] flex items-center justify-between',
-  tasksSave: 'gg-as-profile-save float-right cursor-pointer rounded-[var(--radius-xl)] border-0 bg-[var(--primary)] text-[length:var(--font-body)] font-semibold text-[var(--primary-fg)] !px-[26px] !py-2.5 hover:opacity-[.88] disabled:cursor-default disabled:opacity-50',
   tasksHeading: 'gg-as-tasks-h2 !m-0 text-[length:var(--font-caption)] font-semibold tracking-[.02em] text-[var(--muted-fg)]',
-  tasksAddButton: 'gg-as-tasks-btn inline-flex cursor-pointer items-center gap-[5px] rounded-[var(--radius-xl)] border-0 bg-[var(--primary)] text-[length:var(--font-body)] font-[500] text-[var(--primary-fg)] !px-[13px] !py-[7px] hover:opacity-[.88]',
   tasksLoading: 'gg-as-tasks-empty !mt-2 rounded-[var(--radius-xl)] border border-dashed border-[var(--border-strong)] text-center text-[length:var(--font-body)] text-[var(--muted-fg)] !px-0 !py-7',
   scrim: 'gg-as-scrim fixed inset-0 z-[500] flex items-center justify-center bg-[var(--bg-overlay-modal)]',
   modal:

@@ -183,6 +183,24 @@ it('reorders with the keyboard and actual drag events', async () => {
   expect(h.onReorder).toHaveBeenLastCalledWith(['q1', 'q2']);
 });
 
+it.each([
+  { locale: 'zh-CN', width: 194, waiting: '等待接收', send: '现在插入第 1 条排队消息' },
+  { locale: 'en-US', width: 640, waiting: 'Waiting to be received', send: 'Insert queued message 1 now' },
+])('shows accepted insert intent, not send actions ($locale at $width px)', async ({ locale, width, waiting, send }) => {
+  const h = await mount(PROMPTS, width, locale);
+  await page.getByRole('button', { name: send, exact: true }).click();
+  expect(h.onSendNow).toHaveBeenCalledExactlyOnceWith('q1');
+  h.replace([{ ...PROMPTS[0], awaitingReceipt: true, locked: true }, PROMPTS[1]]);
+  await expect.element(page.getByText(waiting, { exact: true })).toBeVisible();
+  expect(h.row('q1').querySelector('button')).toBeNull();
+  expect(h.row('q2').querySelector('button')).not.toBeNull();
+  h.replace([{ ...PROMPTS[0], insertCancellationRetry: true, locked: true }, PROMPTS[1]]);
+  await expect.element(page.getByRole('button', { name: send, exact: true })).toBeVisible();
+  expect(h.row('q1').querySelectorAll('button')).toHaveLength(1);
+  h.replace(PROMPTS);
+  await expect.element(page.getByRole('button', { name: send, exact: true })).toBeVisible();
+});
+
 it('drops an editor when its real queued item is removed', async () => {
   const h = await mount();
   h.row('q1').querySelector<HTMLButtonElement>('button:not([draggable])')!.click();
