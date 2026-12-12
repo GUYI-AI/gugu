@@ -551,3 +551,40 @@ describe('back in the app', () => {
     expect(joins()).toEqual(['a'])
   })
 })
+
+describe('a heartbeat answered on the open socket is an answer (冷审 12-12)', () => {
+  it('offline by the OS and never online again, the socket healthy: its next answered heartbeat brings the link back, once', async () => {
+    const { listen, link, back } = start()
+    listen('a')
+    await wait(300)
+    link.os(false)
+    expect(link.state()).toBe('down')
+    await wait(120_000)
+    expect([link.state(), back.mock.calls.length, server.sockets.length, server.probes]).toEqual(['up', 1, 1, 0])
+    expect(beats()).toBeGreaterThanOrEqual(2)
+  })
+
+  it('the link up all along: heartbeats answered change nothing', async () => {
+    const { listen, link, back, settled } = start()
+    listen('a')
+    await wait(300)
+    const before = { settled: settled.length, frames: server.sockets[0]!.frames.length - beats() }
+    await wait(120_000)
+    expect([link.state(), back.mock.calls.length, settled.length, server.sockets[0]!.frames.length - beats()]).toEqual(['up', 0, before.settled, before.frames])
+  })
+
+  it('a reply to a heartbeat of a connection that is over does not bring the link back', async () => {
+    const { listen, link, back } = start()
+    listen('a')
+    await wait(300)
+    const old = server.sockets[0]!
+    server.reachable = 'refuses'
+    link.os(false)
+    old.drop()
+    await wait(100)
+    const beat = old.frames.findLast(frame => frame.event === 'heartbeat') ?? { ref: '99' }
+    old.onmessage?.({ data: JSON.stringify([null, beat.ref, 'phoenix', 'phx_reply', { status: 'ok', response: {} }]) })
+    await wait(100)
+    expect([link.state(), back.mock.calls.length]).toEqual(['down', 0])
+  })
+})

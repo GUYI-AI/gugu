@@ -83,6 +83,8 @@ export function createChannels(at: {
   let token: string | null = null
   /** The last heartbeat answered, and what was known of the link when the last one was sent. */
   let lastBeat = 0
+  /** The open socket's heartbeat is being answered: what says the link is back now says it of this socket. */
+  let beatProves = false
   let asked = 0
   let deadline: ReturnType<typeof setTimeout> | undefined
   /** The probe that is out; whether one ever answered here, and whether the last turn was one (@@@probe). */
@@ -204,7 +206,8 @@ export function createChannels(at: {
   /** The link is back: a connection now, from the start of its clock. One that was open may have died in the break, and
    * one still opening may be trying the dead network. */
   link.onBack(() => {
-    if (socket === 'open') { if (stood) ask(); return }
+    // Back by this socket's own answer: it is alive, no question to ask it.
+    if (socket === 'open') { if (stood && !beatProves) ask(); return }
     if (socket === 'opening' || socket === 'probing') letGo()
     socketClock.done(SOCKET)
     tryingSince = null
@@ -227,6 +230,8 @@ export function createChannels(at: {
       lastBeat = Date.now()
       clearTimeout(deadline)
       deadline = undefined
+      // Answered on the connection that is open now: the link is up, though the OS said offline and never took it back.
+      if (socket === 'open') { beatProves = true; link.socketAnswered(); beatProves = false }
     }
   })
 
