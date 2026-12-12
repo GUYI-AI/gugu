@@ -13,6 +13,7 @@ import { GroupTextSettings } from './GroupTextSettings'
 import { Button } from '../ui/Button'
 import { useUnifiedMembers } from './useUnifiedMembers'
 import { chatService } from '../../lib/chat'
+import { messageForUser } from '@/lib/userFacingError'
 import { ChatManagementActions } from './ChatManagementActions'
 import { GroupManagePages } from './GroupManagePages'
 import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
@@ -119,7 +120,7 @@ export function GroupMembersSection({
       }
       setConfirmExit(false)
     } catch (err) {
-      setActionError(String((err as Error)?.message ?? err))
+      setActionError(messageForUser(err))
     } finally {
       setBusy(false)
     }

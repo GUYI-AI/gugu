@@ -680,6 +680,35 @@ describe('a topic open as the main conversation', () => {
     expect(harness.container.querySelector('[data-testid="member-list-panel"]')?.getAttribute('data-chat-kind')).toBe('topic')
   })
 
+  it.each([false, true])('routes Message from a topic member card to the selected person (mobile=%s)', async (mobile) => {
+    shell.mobile = mobile
+    const onOpenUserChat = vi.fn()
+    const activeChat = chat({ id: 'topic-1', kind: 'topic', name: 'Topic', source_chat_id: 'source' })
+    getGroupCollab.mockResolvedValue({ snapshot: topicCollab([], [humanItem('owner-1', 'owner'), humanItem('member-1')]), identities: [] })
+    await renderWithAppProviders(harness, createNode(ChatSettingsPanel, {
+      activeChat, mobile, messages: [], onClose: vi.fn(), currentUserId: 'owner-1', memberProfiles: [], onOpenUserChat,
+      onSetNotificationLevel: vi.fn(), onTogglePinned: vi.fn(), groupCollabSnapshot: null,
+      groupAgentStatuses: {}, onReloadGroupCollab: vi.fn(), onLeaveGroup: vi.fn(), onDissolveGroup: vi.fn(),
+    }), { auth: { id: 'owner-1' }, contacts: { contacts: [] }, chat: { chats: [activeChat], getImRepository: async () => repository, identitiesById: { 'member-1': displayIdentity('member-1', { display_name: '成员乙' }) } } })
+    if (!mobile) await click(q('[data-testid="group-settings-members"]'))
+    await waitForCondition(() => !!q('[data-member-row="member-1"]'), 'topic member')
+    await click(q('[data-member-row="member-1"]'))
+    await waitForCondition(() => !!q('[data-testid="group-member-profile-menu"]'), 'topic member card')
+    await click(q('[data-testid="member-profile-send-message-button"]'))
+    expect(onOpenUserChat).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'member-1', type: 'human' }))
+  })
+
+  it('the shared room profile hides Whisper only for the viewer, even if the caller supplies the action', async () => {
+    const { MemberProfileCard } = await import('../../../apps/desktop/src/components/MemberProfileCard')
+    const onWhisper = vi.fn()
+    const member = { id: 'owner-1', displayName: '群主甲', type: 'human', avatar: null, email: null, role: 'owner', profileScope: 'group' } as const
+    await renderWithAppProviders(harness, createNode(MemberProfileCard, { member, onWhisper, onFindMessages: vi.fn() }), {
+      auth: { id: member.id }, contacts: { contacts: [] },
+    })
+    expect(q('[data-testid="member-profile-find-messages-button"]')).not.toBeNull()
+    expect(harness.container.textContent).not.toContain('悄悄话')
+  })
+
   // A whisper is allowed per message whatever the conversation: a topic participant's card on its members page offers it, as a group's does.
   it.each([false, true])('a participant\'s card on the topic members page offers Whisper and hands it the chosen member (mobile=%s)', async (mobile) => {
     shell.mobile = mobile
