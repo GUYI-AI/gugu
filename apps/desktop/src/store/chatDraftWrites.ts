@@ -26,15 +26,17 @@ export function createDraftWriter(store: () => DraftStore) {
       // Read the current document of this slot, not the editor instance that began the send.
       if (typeof write !== 'string' && 'clearIf' in write) {
         const consume = (text: string) => {
-          if (text === write.clearIf) return ''
-          const trimmed = text.trim()
+          const trimmed = write.preserveSuffix ? text.trim() : text
+          if (trimmed === write.clearIf) return ''
           return write.preserveSuffix && write.clearIf && trimmed.startsWith(write.clearIf)
             ? trimmed.slice(write.clearIf.length).trim() : text
         }
         if (mounted.length) {
           const current = mounted.at(-1)!.getText()
+          // Only session commits require the current document to match exactly.
+          // An empty sibling must not veto clearing the group editor that sent.
+          if (!write.preserveSuffix && current !== write.clearIf) return
           const next = consume(current)
-          if (current === next && current !== write.clearIf) return
           for (const editor of mounted) {
             const text = editor.getText(), remaining = consume(text)
             if (text !== remaining) editor.setText(remaining)

@@ -535,3 +535,14 @@ if (evidence) for (const [width, height] of [[1440, 900], [390, 844]]) for (cons
     })
   }
 }
+
+it('removes whitespace when sending an attachment without a caption', async () => {
+  await beginDraft('attachment-spaces')
+  const input = await type('   ')
+  expect(input.element().textContent).toHaveLength(3)
+  addAttachment(new File(['a'], 'plan.txt', { type: 'text/plain' }))
+  await sendButton().click()
+  await until('file sent', () => attach.mock.calls.length === 1)
+  expect(attach.mock.calls[0][1]?.caption).toBeUndefined()
+  expect(input.element().textContent).toBe('')
+})

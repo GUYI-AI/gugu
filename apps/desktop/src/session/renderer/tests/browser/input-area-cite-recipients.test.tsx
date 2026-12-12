@@ -279,3 +279,21 @@ it('preserves new A words after A to B to A during a delayed file send', async (
   expect(onSend.mock.calls[0]?.[1]?.toUserIds).toEqual(['cite-agent'])
   expect(input.element().textContent?.trim()).toBe('next thought')
 })
+
+it.each([false, true])('consumes a group send even when the second editor is empty (hidden=%s)', async hidden => {
+  const composer = <ChatMessageComposer chatId="cite-room" currentUserId="cite-me" isGroupChat onSend={onSend} groupMembers={members} />
+  root.render(<LocalizationProvider><StatefulDrafts>
+    <div>{composer}</div><div hidden={hidden}>{composer}</div>
+  </StatefulDrafts></LocalizationProvider>)
+  const fields = () => page.getByTestId('chat-composer').elements()
+  await until('both editors are mounted', () => fields().length === 2)
+  await userEvent.click(fields()[0])
+  await userEvent.keyboard('first message')
+  const button = host.querySelector<HTMLButtonElement>('[data-slot=composer-bar] button[aria-label="Send message"]')!
+  await userEvent.click(button)
+  await until('first send settled', () => onSend.mock.calls.length === 1 && button.closest('[data-chat-composer-host]')?.getAttribute('data-sending') === 'false')
+  if (!button.disabled) await userEvent.click(button)
+  expect(onSend).toHaveBeenCalledTimes(1)
+  expect(fields().map(field => field.textContent)).toEqual(['', ''])
+  expect(button.disabled).toBe(true)
+})
