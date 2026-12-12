@@ -158,6 +158,8 @@ type BoundAudioTranscription = Omit<SessionAudioTranscription, 'run'> & {
   run(file: File, diarize: boolean, signal: AbortSignal): ReturnType<SessionAudioTranscription['run']>
 }
 
+type RunAppAction = (action: unknown, signal?: AbortSignal, approval?: import('../src/session/shared/extensions/host-actions').AppApprovalDestination) => Promise<unknown>
+
 interface GuguMcpContextBase {
   webSearch?: SessionWebSearch
   expectedOwnerUserId: string
@@ -165,7 +167,7 @@ interface GuguMcpContextBase {
   readExecution?: () => Promise<unknown>
   runSessionAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
   /** @@@2374 `gugu_session` 的 app_* 动作:写一个会话页 tab 扩展并装上。不需要 owner 令牌。 */
-  runAppAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
+  runAppAction?: RunAppAction
   /** #6615 这张卡的 key(`taskpage:<会话>`):扩展目录按它认会话。 */
   grantKey?: string
   /** Raw session ID stamped by the native bridge creator; never parse grantKey for identity. */
@@ -302,7 +304,7 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
             return runAppAction(
               action,
               getContext(),
-              (ready, lifetime) => run(ready, lifetime ?? signal),
+              (ready, lifetime, approval) => run(ready, lifetime ?? signal, approval),
               runSession ? (session, lifetime) => runSession(session, lifetime ?? signal) : undefined,
               signal,
             )
@@ -464,7 +466,7 @@ export interface BuildSocialBridgeDeps {
   runHostAction?: (action: unknown, auth: RuntimeAuth, signal: AbortSignal) => Promise<unknown>
   runSessionAction?: (action: unknown, auth: RuntimeAuth, signal: AbortSignal) => Promise<unknown>
   /** @@@2374 无需 owner 令牌:写文件与装扩展都不代表用户去调任何云端接口。 */
-  runAppAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
+  runAppAction?: RunAppAction
   /** 运行时分叉:来源 agent 的显示名。见 GuguMcpContext.forkOf。 */
   forkOf?: string
 }

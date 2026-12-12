@@ -133,9 +133,8 @@ function marketApp(entry: CloudMarketEntry & { firstPublishedAt: string }): AppS
     state: 'market',
     next: entry.compat
       ? `Not installed, and this computer cannot install it: ${compatRefusal(id, entry.version, entry.compat)}`
-      : `Not installed: catalog_call app_install { market: "${id}" } installs it from the market` +
-        // 10-19 G: 「…so your owner confirms in your session first」 was read as «ask in the chat before calling»; the call is the ask.
-        (asks.length > 0 ? ` — the call itself asks your owner to confirm ${asks.join(', ')} before anything is installed` : ', without asking anyone'),
+      : `Not installed. To use it here for a group or topic, catalog_call app_install { market: "${id}", approval_chat_id: <that chat> }. Else use { market: "${id}" }. ` +
+        (asks.length > 0 ? `The call itself asks your owner to confirm ${asks.join(', ')}.` : 'No declared permissions.'),
   }
 }
 
