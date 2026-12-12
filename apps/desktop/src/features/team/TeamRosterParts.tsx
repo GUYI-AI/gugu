@@ -49,10 +49,10 @@ export function RosterPager({ page, size, total, onPage, compact = false, unit =
   const [jump, setJump] = useState('')
   const pages = total === undefined ? 0 : Math.max(1, Math.ceil(total / size))
   const display = new Intl.NumberFormat(i18n.resolvedLanguage)
-  // A phone shows one page between the first and the last, so the pages and the count stay on one line.
+  // On the last phone page the back arrow already leads to the previous page. Keep the long range and total visible.
   const near = compact ? 0 : 1
   const pageKeys = pages <= (compact ? 4 : 7) ? Array.from({ length: pages }, (_, index) => index + 1)
-    : [...new Set([1, ...[page - 1, page, page + 1, 2, pages - 1].filter(n => n > 1 && n < pages && (Math.abs(n - page) <= near || n === 2 && page <= 2 || n === pages - 1 && page >= pages - 1)).sort((a, b) => a - b), pages])]
+    : [...new Set([1, ...[page - 1, page, page + 1, 2, pages - 1].filter(n => n > 1 && n < pages && (Math.abs(n - page) <= near || n === 2 && page <= 2 || !compact && n === pages - 1 && page >= pages - 1)).sort((a, b) => a - b), pages])]
   return <footer className="gg-team-pagination" data-compact={compact || undefined}>
     <span>{total === undefined || total === 0 || page > pages ? ' ' : t(!compact ? 'pageTotal' : unit === 'people' ? 'phonePageTotal' : unit === 'groups' ? 'groupPageTotal' : 'agentPageTotal', {
       start: display.format((page - 1) * size + 1), end: display.format(Math.min(page * size, total)), count: total,

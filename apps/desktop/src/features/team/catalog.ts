@@ -80,6 +80,7 @@ const zh = {
   departmentBulkMoved: "{{count, number}} 人移到了{{department}}",
   departmentBulkMovedLeaving: "{{count, number}} 人移到了{{department}}，其中 {{leaving, number}} 人同时退出了别的部门",
   departmentPeople: "{{count, number}} 人",
+  departmentPeople_one: "{{count, number}} 人",
   teamInformation: "团队信息",
   teamProfile: "团队资料",
   teamRules: "团队规矩",

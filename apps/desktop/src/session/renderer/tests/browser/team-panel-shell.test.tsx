@@ -403,6 +403,32 @@ it('routes usage events to the sole panel and clears it across account changes',
   expect(document.querySelector('[data-testid=team-panel]')).toBeNull()
 })
 
+it('keeps the full first and last ranges of a large roster visible on a 375px phone', async () => {
+  await page.viewport(375, 812)
+  await i18n.changeLanguage('en')
+  const style = document.documentElement.style, previous = style.getPropertyValue('--text-scale')
+  style.setProperty('--text-scale', '1.25')
+  try {
+    harness = createReactHarness()
+    teamApiDouble.current = await pagedApi(10_236)
+    await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate><div style={{ display: 'flex', height: 812 }}>
+      <SettingsPanel mobile inline initialSection="team" pane="detail" />
+    </div></TeamAccessGate></TeamProvider>, { auth: teamUser })
+    await click('Other pages'); await click('Members')
+    const check = async (expected: string) => {
+      await until('the page range is displayed', () => document.querySelector('.gg-team-pagination > span')?.textContent === expected)
+      const range = document.querySelector('.gg-team-pagination > span')!
+      expect(range.scrollWidth).toBeLessThanOrEqual(range.clientWidth + 1)
+      expect(range.parentElement!.scrollWidth).toBeLessThanOrEqual(range.parentElement!.clientWidth + 1)
+    }
+    await check('1–8 of 10,236')
+    await userEvent.click(page.getByText('1,280', { exact: true }))
+    await check('10,233–10,236 of 10,236')
+    await userEvent.click(page.getByText('1', { exact: true }))
+    await check('1–8 of 10,236')
+  } finally { style.setProperty('--text-scale', previous) }
+})
+
 it('picks people by holding a row in the phone roster, and keeps their commands and inline invitations', async () => {
   await page.viewport(390, 844)
   const base = mockTeamApi('admin'), setCaps = vi.fn(base.setCaps), invite = vi.fn(base.invite)
