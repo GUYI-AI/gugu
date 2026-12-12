@@ -26,8 +26,12 @@ vi.mock('@renderer/lib/ipc', async original => {
   } }
 })
 
-it('opens a skill as one document with its metadata in the heading and only explicit hard breaks', async () => {
-  readSkill.mockResolvedValue('\uFEFF---\r\nname: office\r\ndescription: >-\r\n  Edit a spreadsheet.\r\n---\r\n\r\nSend as\npills.  \nNew line.\n\n---\n\n[Docs](https://example.org/guide)\n\n<em>As text</em>')
+it.each(['---', '--- # end of metadata'])('keeps the opening instructions and body rule after %s', async (closing) => {
+  readSkill.mockResolvedValue([
+    '\uFEFF---\r\nname: office\r\ndescription: >-\r\n  Edit a spreadsheet.', closing,
+    '', 'Send as\npills.  \nNew line.', '', '[Docs](https://example.org/guide)', '', '```js\nuseOffice()\n```',
+    '', '---', '', '<em>As text</em>',
+  ].join('\r\n'))
   const host = document.body.appendChild(document.createElement('div'))
   const root = createRoot(host)
   onTestFinished(() => { root.unmount(); host.remove(); queryClient.clear() })
@@ -43,6 +47,7 @@ it('opens a skill as one document with its metadata in the heading and only expl
   const body = view.querySelector<HTMLElement>('.gg-md')!
   expect(readSkill).toHaveBeenCalledWith('/office', undefined)
   expect.soft(body.querySelectorAll('p br')).toHaveLength(1)
+  expect.soft(body.querySelector('pre code')?.textContent?.trim()).toBe('useOffice()')
   expect.soft(body.querySelector('hr')).not.toBeNull()
   expect.soft(body.textContent).not.toContain('Edit a spreadsheet.')
   expect.soft(view.textContent).not.toContain('text/markdown')

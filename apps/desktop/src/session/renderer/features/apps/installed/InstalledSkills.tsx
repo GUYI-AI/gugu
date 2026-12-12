@@ -16,7 +16,7 @@ import { usePinchZoom } from '@/hooks/usePinchZoom'
 import { pinchZoom, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM } from '@/session/shared/preview/pinch-zoom'
 import { MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
 import { useManagementAgents } from '@renderer/lib/stores/use-agents'
-import { SHARED_SKILLS_GROUP, type LibrarySkill } from '@shared/skill-library'
+import { SHARED_SKILLS_GROUP, SKILL_FRONTMATTER, type LibrarySkill } from '@shared/skill-library'
 import type { InstalledItem } from './installed-item'
 import type { InstalledGroupHead } from './InstalledItems'
 import { libraryAppSkills, skillFile, useSkillLibrary } from './use-skill-library'
@@ -60,9 +60,6 @@ function useSkillSource(): (skill: LibrarySkill) => string {
 
 type Opened = { skill: Pick<LibrarySkill, 'dir' | 'name' | 'description'>; meta: ReactNode }
 
-// The library has already parsed the YAML for the list. Remove only its leading block, not later rules in the document.
-const skillHeader = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/
-
 /** Open a listed skill in place, leaving navigation and closing to the existing Settings shell. */
 export function SkillFileView({ skill, projectId, meta, onBack }: Opened & { projectId?: string; onBack: () => void }) {
   const { t } = useTranslation('messaging')
@@ -86,7 +83,7 @@ export function SkillFileView({ skill, projectId, meta, onBack }: Opened & { pro
       </header>
       <div ref={body} style={{ zoom }}>
         {reading.state === 'value' ? (
-          <Markdown trust="chat" density="comfortable" content={reading.value.replace(skillHeader, '')} onOpenLink={openWebLink} />
+          <Markdown trust="chat" density="comfortable" content={reading.value.replace(SKILL_FRONTMATTER, '')} onOpenLink={openWebLink} />
         ) : reading.state === 'error' ? (
           <div role="alert" className="gg-installed-error">
             {t('installedManager.skillReadFailed', { ns: 'main' })}

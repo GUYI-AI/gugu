@@ -1,10 +1,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
+import { SKILL_FRONTMATTER } from '@shared/skill-library'
 
 export type SkillFolder = { name: string; description: string; dir: string }
-
-const FRONTMATTER = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/
 
 /**
  * A frontmatter field read as YAML: a skill's description is often a folded block (`description: >-` and the lines
@@ -48,7 +47,7 @@ export function readSkillFolders(
     const file = join(dir, 'SKILL.md')
     try { if (!statSync(dir).isDirectory() || !existsSync(file)) continue } catch { continue }
     try {
-      const parsed: unknown = parseYaml(FRONTMATTER.exec(readFileSync(file, 'utf8'))?.[1] ?? '')
+      const parsed: unknown = parseYaml(SKILL_FRONTMATTER.exec(readFileSync(file, 'utf8'))?.[1] ?? '')
       const front = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {}
       const description = frontmatterField(front, 'description')
       if (!description) throw new Error('its frontmatter has no description')
