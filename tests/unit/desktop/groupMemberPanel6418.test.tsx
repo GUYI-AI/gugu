@@ -615,7 +615,7 @@ const { openImRepository, provideImRepositoryOpener } = await import('../../../a
 const { createMemoryLocalSyncDb } = await import('../../../apps/desktop/src/lib/localSyncDb')
 const { ChatSettingsPanel } = await import('../../../apps/desktop/src/components/chat/ChatSettingsPanel')
 // #62 a topic is a main conversation: a card opened in it shows the topic's listen mode and writes to the topic; its Details
-// read the topic's own roster (not the source group's) and, on the desktop, open them from a members block.
+// read the topic's own roster (not the source group's) and open them from the members block.
 describe('a topic open as the main conversation', () => {
   const topicCollab = (agents: GroupAgentItem[], humans: GroupMemberItem[]): GroupCollabSnapshot => ({ ...collab(agents, humans), scheduler: { ...collab(agents, humans).scheduler, chat_id: 'topic-1' } })
   // In the group's roster a1 is active: the number a card in the topic used to show.
@@ -697,10 +697,9 @@ describe('a topic open as the main conversation', () => {
       expect(q('[data-testid="chat-details-search"]')?.textContent).toBe('搜索聊天记录')
       expect(q('[data-testid="chat-details-back-to-group"]')).not.toBeNull()
       expect(q('[data-testid="chat-details-topics"]')).toBeNull()
-      const members = harness.container.querySelector<HTMLElement>('[data-testid="group-settings-members"]')
-      expect(members, 'the desktop Details page has the topic members block').not.toBeNull()
-      await act(async () => { members!.click() })
     }
+    expect(q('[data-testid="member-list-panel"]')).toBeNull()
+    await click(q('[data-testid="group-settings-members"]'))
     await settle()
     expect(getGroupCollab.mock.calls.map((call) => call[0])).toContain('topic-1')
     expect(getGroupCollab.mock.calls.map((call) => call[0])).not.toContain('source')
@@ -717,7 +716,7 @@ describe('a topic open as the main conversation', () => {
       onSetNotificationLevel: vi.fn(), onTogglePinned: vi.fn(), groupCollabSnapshot: null,
       groupAgentStatuses: {}, onReloadGroupCollab: vi.fn(), onLeaveGroup: vi.fn(), onDissolveGroup: vi.fn(),
     }), { auth: { id: 'owner-1' }, contacts: { contacts: [] }, chat: { chats: [activeChat], getImRepository: async () => repository, identitiesById: { 'member-1': displayIdentity('member-1', { display_name: '成员乙' }) } } })
-    if (!mobile) await click(q('[data-testid="group-settings-members"]'))
+    await click(q('[data-testid="group-settings-members"]'))
     await waitForCondition(() => !!q('[data-member-row="member-1"]'), 'topic member')
     await click(q('[data-member-row="member-1"]'))
     await waitForCondition(() => !!q('[data-testid="group-member-profile-menu"]'), 'topic member card')
@@ -747,7 +746,7 @@ describe('a topic open as the main conversation', () => {
       groupCollabSnapshot: SNAPSHOT, groupAgentStatuses: {}, onReloadGroupCollab: vi.fn(),
       onLeaveGroup: vi.fn(), onDissolveGroup: vi.fn(),
     } as never), { auth: { id: 'owner-1' }, contacts: { contacts: [] }, chat: { chats: [chat({ id: 'topic-1', kind: 'topic', name: 'Current topic', source_chat_id: 'source' })], getImRepository: async () => repository, identitiesById: { a1: displayIdentity('a1', { type: 'agent', display_name: 'Claude 28', owner_user_id: 'owner-1' }) } } })
-    if (!mobile) await act(async () => { q('[data-testid="group-settings-members"]')!.click() })
+    await click(q('[data-testid="group-settings-members"]'))
     await settle()
     await waitForCondition(() => q('[data-member-row="a1"]') !== null, 'the topic participant row')
     await click(q('[data-member-row="a1"]'))

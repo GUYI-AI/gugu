@@ -75,7 +75,7 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
         onClick={toggleMembers}>
         <Users className="text-[var(--faint-fg)]" />{memberCount ?? <Unknown className="w-[1.5ch]" />}
       </Button>
-      {isGroupChat && labeled && <span aria-hidden className="mx-1 h-4 border-s border-[var(--border)]" />}
+      {(mobile || isGroupChat) && labeled && <span aria-hidden className="mx-1 h-4 border-s border-[var(--border)]" />}
     </> : null}
     {showApps && <>
       <Popover.Trigger ref={appsButton} onClick={onCloseHeaderMenu} render={<AppsButton size={actionSize} labeled={labeled} />} />
