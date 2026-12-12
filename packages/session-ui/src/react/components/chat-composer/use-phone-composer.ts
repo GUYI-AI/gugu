@@ -25,6 +25,12 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
   const motion = useRef<Animation[]>([]);
   const stopMotion = useCallback(() => { for (const part of motion.current) part.cancel(); motion.current = []; }, []);
 
+  const settle = useCallback(() => {
+    if (expandedRef.current) return;
+    setFolding(false);
+    setExpanded(false);
+  }, []);
+
   useLayoutEffect(() => {
     if (!mobile) {
       expandedRef.current = false;
@@ -75,10 +81,18 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     }
     const viewport = window.visualViewport;
     const measure = () => {
-      node.style.setProperty('--phone-editor-viewport-top', `${viewport?.offsetTop ?? 0}px`);
-      node.style.setProperty('--phone-editor-viewport-height', `${viewport?.height ?? window.innerHeight}px`);
-      node.style.setProperty('--phone-editor-viewport-left', `${viewport?.offsetLeft ?? 0}px`);
-      node.style.setProperty('--phone-editor-viewport-width', `${viewport?.width ?? window.innerWidth}px`);
+      const { offsetTop: top = 0, offsetLeft: left = 0, width = window.innerWidth, height = window.innerHeight } = viewport ?? {};
+      let changed = false;
+      for (const [edge, size] of Object.entries({ top, left, width, height })) {
+        const key = `--phone-editor-viewport-${edge}`;
+        changed ||= node.style.getPropertyValue(key) !== `${size}px`;
+        node.style.setProperty(key, `${size}px`);
+      }
+      // The animation captured pixel endpoints before the keyboard changed the viewport.
+      if (changed && motion.current[0]?.playState === 'running') {
+        if (expandedRef.current) stopMotion();
+        else settle();
+      }
     };
     measure();
     viewport?.addEventListener('resize', measure);
@@ -90,7 +104,7 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
       window.removeEventListener('resize', measure);
       for (const edge of ['top', 'height', 'left', 'width']) node.style.removeProperty(`--phone-editor-viewport-${edge}`);
     };
-  }, [mobile, expanded, root]);
+  }, [mobile, expanded, root, stopMotion, settle]);
 
   useLayoutEffect(() => {
     if (!mobile || !expanded || !root.current) return;
@@ -103,16 +117,11 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     const node = root.current;
     const wasExpanded = expandedRef.current;
     expandedRef.current = false;
-    const settle = () => {
-      if (expandedRef.current) return;
-      setFolding(false);
-      setExpanded(false);
-    };
     if (!node || !chatDraft || !wasExpanded) { settle(); return; }
     setFolding(true);
     // Sending clears the draft right after this call; the next frame knows the card it shrinks to.
     requestAnimationFrame(() => {
-      if (expandedRef.current || !node.isConnected) return;
+      if (expandedRef.current || !node.isConnected || !node.hasAttribute('data-phone-expanded')) return;
       stopMotion();
       motion.current = growPhoneEditor(node, compactPhoneEditor(node), 'reverse');
       motion.current[0].onfinish = settle;

@@ -772,3 +772,42 @@ it.each(['edit', 'send', 'reverse'])('keeps the draft slot and last message in p
   expect.soft(maxBottom).toBeLessThanOrEqual(Math.max(start, compact[1]))
   expect(compact[0]).toBeLessThanOrEqual(compact[1])
 })
+
+it.each([
+  { opening: true, from: 812, to: 492 }, { opening: true, from: 492, to: 812 },
+  { opening: false, from: 812, to: 492 }, { opening: false, from: 492, to: 812 },
+])('lands the editor, keys and fade on viewport $from → $to (opening: $opening)', async ({ opening, from, to }) => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(375, from)
+  const u = view(root)
+  await setText(u.editor, '第一行<br>第二行')
+  const bar = u.get('[data-slot="composer-bar"]')
+  const list = u.get('[data-phone-chat-list]')
+  const tools = u.get('[data-slot="composer-phone-chat-tools"]')
+  await waitForEntranceSettled(bar)
+  const inset = from - bar.getBoundingClientRect().bottom
+  const toggle = u.get('[data-phone-editor-toggle]')
+  await act(async () => { toggle.click() })
+  if (!opening) {
+    await waitForEntranceSettled(bar)
+    toggle.click()
+    await new Promise(requestAnimationFrame)
+  }
+  // Hold midway so a slow resize on CI cannot let the original motion finish by itself.
+  const parts = [bar, tools, list].map(node => node.getAnimations()[0])
+  for (const part of parts) {
+    part.playbackRate = 0.01
+    part.currentTime = Number(part.effect!.getTiming().duration) / 2
+  }
+  window.visualViewport!.dispatchEvent(new Event('resize'))
+  expect(parts.every(part => part.playState === 'running')).toBe(true)
+  const shell = u.get('.gg-phone-viewport-shell')
+  const landing = async () => {
+    while (shell.clientHeight !== to) await new Promise(requestAnimationFrame)
+    return { bottom: bar.getBoundingClientRect().bottom, opacity: getComputedStyle(list).opacity,
+      moving: parts.some(part => part.playState === 'running'), expanded: !!root.querySelector('[data-phone-expanded]') }
+  }
+  const first = landing()
+  await page.viewport(375, to)
+  expect(await first).toEqual({ bottom: opening ? to : to - inset, opacity: '1', moving: false, expanded: opening })
+})
