@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLogger } from '../../../../apps/desktop/electron/lib/logger'
+import { loadSessionTuiCapabilities } from '../../../../apps/desktop/electron/capability-bundle'
+import { findInjectionContract } from '../../../../apps/desktop/electron/engine-injection-contract'
 import { deferred } from '../../../support/testHarness'
 const listAgents = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const loadEngine = vi.fn<(...args: unknown[]) => Promise<unknown>>()
@@ -97,6 +99,7 @@ const {
   assertUserModelAllowed,
   codexPlatformInjection,
   platformModelForSession,
+  sessionBundleModelFor,
   withPlatformDeclaration,
   reissueExpiredPlatformModelForSession,
   releasePlatformModelForSession,
@@ -936,6 +939,48 @@ describe('#2503 session-page sessions carry the designated model', () => {
     expect(revokePlatformModelAccess).toHaveBeenCalledTimes(1)
     expect(revokePlatformModelAccess).toHaveBeenCalledWith(authProvider, 'access-old')
   })
+  it('delivers a Qoder terminal platform model through exactly one private settings document', async () => {
+    const token = 'fixture-qoder-session-token'
+    agentOnThisSession()
+    platformLaunch('fixture-qoder', 900_000, 65_536, [], 'fixture-qoder-lease', 'https://relay.example', token)
+    loadEngine.mockResolvedValue({ id: 'qoder', modelConfigInjection: 'qoder-byok-settings' })
+    const platform = await platformModelForSession({
+      surface: 'tui', sessionId: SESSION, providerId: 'qoder', authProvider, env: CLAUDE_TEST_ENV,
+    })
+    try {
+      const model = sessionBundleModelFor('qoder', 'tui', platform)
+      expect(model).toMatchObject({ dialect: 'qoder-byok-settings', model: 'fixture-qoder', contextWindow: 65_536 })
+      const bundle = {
+        mcpServers: [], mcpDisabled: undefined, env: { GUGU_HOME: CLAUDE_TEST_ENV.GUGU_HOME },
+        model, autonomy: null, promptBlocks: {}, packages: [], appSkills: [], appServerOrigins: [], apps: [],
+      }
+      const launched = loadSessionTuiCapabilities('qoder', bundle, { cwd: tmpdir(), lifecycle: 'fresh' })
+      expect(platform.clientArgs).not.toContain('--settings')
+      expect(platform.spawnEnv).not.toHaveProperty('QODER_MODEL')
+      expect(launched.spawnEnv?.QODER_MODEL).toBe('gugu/fixture-qoder')
+      expect(launched.artifacts).toHaveLength(1)
+      const file = launched.artifacts![0]
+      expect(file.mode).toBe(0o600)
+      expect(launched.extraArgs).toEqual(['--settings', file.path])
+      expect(JSON.stringify([launched.extraArgs, launched.spawnEnv])).not.toContain(token)
+      expect(JSON.parse(file.content)).toEqual({ modelConfigs: { customModels: [{
+        key: 'gugu/fixture-qoder', displayName: 'fixture-qoder', provider: 'gugu', model: 'fixture-qoder',
+        apiKey: token, baseURL: 'https://relay.example/v1', format: 'openai', maxInputTokens: 65_536,
+      }] } })
+    } finally {
+      await releasePlatformModelForSession(SESSION)
+    }
+  })
+
+  it('declares the Qoder settings path only on the terminal, without enabling ACP', () => {
+    expect(findInjectionContract('qoder', 'tui')).toMatchObject({
+      credentialSinks: [{ process: 'visibleClient', carrier: 'settingsDocumentFile' }],
+      tokenLifetime: 'visibleClient', tokenReuseProbe: 'none', wired: true,
+    })
+    expect(findInjectionContract('qoder', 'cui')?.wired).toBe(false)
+    expect(sessionBundleModelFor('qoder', 'acp', { modelCapability: { dialect: 'qoder-byok-settings', model: 'fixture-qoder' } })).toBeNull()
+  })
+
   it('pins opencode by config document', async () => {
     agentOnThisSession()
     platformLaunch('glm-5.2-codex', 60_000, 1_000_000)
