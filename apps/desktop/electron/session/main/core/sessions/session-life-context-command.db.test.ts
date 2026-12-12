@@ -5,34 +5,39 @@ import type { AppDb } from '@main/db/client';
 import type { Gen, StageName, StageOut, Timing } from '@gugu/core/local/session-life/types';
 import type { LegAdapter } from './session-life-adapter';
 import { SessionLife } from './session-life';
-import { deliverSessionCancel, setSessionCancel, type SessionWriteTarget } from '../session-timeline/write-bridge';
+import { sendNowEndingTurn } from '../session-timeline/conversation-queue';
+import { deliverSessionText, deliverSessionCancel, setSessionCancel, type SessionWriteTarget } from '../session-timeline/write-bridge';
 
-const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined, life: undefined as SessionLife | undefined }));
+const mocks = vi.hoisted(() => ({
+  cancel: vi.fn(async () => ({ success: true })), read: vi.fn(async () => ({ isGenerating: true, activeTurnId: 'old' })),
+  db: undefined as AppDb | undefined, life: undefined as SessionLife | undefined,
+}));
 vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('Missing fixture'); return mocks.db; } }));
 vi.mock('./session-life', async load => ({ ...await load<typeof import('./session-life')>(), sessionLife: () => mocks.life }));
-vi.mock('../acp/runtime-process/host', () => ({}));
-vi.mock('./sendMessage', () => ({}));
+vi.mock('../acp/runtime-process/host', () => ({ getAcpRuntimeClient: async () => ({ cancelTurn: mocks.cancel }) }));
+vi.mock('../activity/signals', () => ({}));
 vi.mock('../agents/plugin-registry', () => ({}));
 vi.mock('../pty/answer-question', () => ({}));
-vi.mock('./native-publication-host', () => ({}));
-vi.mock('../acp/session-summary-reader', () => ({}));
-vi.mock('../session-timeline/conversation-queue', () => ({}));
+vi.mock('./native-publication-host', () => ({ nativePersonalInputContext: async () => null }));
+vi.mock('../acp/session-summary-reader', () => ({ readAcpSessionState: mocks.read }));
+
 vi.mock('@main/lib/logger', () => ({ log: noopLogger }));
 import { lifeStore } from './session-pending';
 
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 beforeEach(async () => {
+  vi.clearAllMocks();
   fixture = await openFixture('empty'); mocks.db = fixture.db;
   fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title) VALUES ('s','p','S')");
 });
 afterEach(() => { fixture.close(); mocks.db = undefined; mocks.life = undefined; setSessionCancel(null); });
 
 /** A session whose agent took `work` and is busy with it; `sent` lists what it was given since, and how. */
-async function working(timing: Timing, admit?: LegAdapter['dispatch']) {
+async function working(timing: Timing, admit?: LegAdapter['dispatch'], leg: LegAdapter['leg'] = 'acp') {
   const sent: string[] = [];
   let agent: (busy: boolean) => void = () => {};
   const life = new SessionLife({ logger: noopLogger, sessions: () => ['s'], store: () => lifeStore,
-    adapter: () => ({ leg: 'acp', timing,
+    adapter: () => ({ leg, timing,
       run: async <K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }) =>
         (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing }) as StageOut[K],
       dispatch: async (have, row, context) => {
@@ -228,4 +233,67 @@ it('pumps the refused steer in order when its compact reported idle before the b
     await pending;
     await s.life.signOut();
   }
+});
+
+async function refusal(runtime: 'acp' | 'pty', text: string) {
+  const target = { id: 's', projectId: 'p', runtime } as SessionWriteTarget;
+  await deliverSessionText(target, { text, clientMessageId: 'denial', afterTurn: true });
+  await sendNowEndingTurn('s', 'denial', runtime);
+}
+
+it.each(['before', 'after', 'reconnect'])('a busy ACP denial goes once, ahead of queued words (cancel ACK: %s)', async order => {
+  const s = await working('next-tool-call');
+  await s.send('waiting');
+  const ack = Promise.withResolvers<{ success: boolean }>();
+  const cancelling = Promise.withResolvers<void>();
+  mocks.cancel.mockImplementationOnce(() => { cancelling.resolve(); return ack.promise; });
+  const answer = refusal('acp', 'denied');
+  await Promise.race([cancelling.promise, answer]);
+  expect(mocks.cancel).toHaveBeenCalledWith({ sessionId: 's', turnId: 'old' });
+  expect(s.sent).toEqual([]);
+  if (order === 'before') { ack.resolve({ success: true }); await answer; }
+  if (order === 'reconnect') { await s.life.signOut(); await s.life.signIn('A'); await s.life.quiescent('s'); }
+  if (order !== 'reconnect') await s.idle();
+  expect(s.sent).toEqual(['denied']);
+  ack.resolve({ success: true });
+  await answer;
+  await s.idle();
+  expect(s.sent).toEqual(['denied', 'waiting']);
+  await s.life.signOut();
+});
+
+it.each(['app-install', 'device-capability'])('%s terminal denial uses the terminal idle boundary despite a delayed receipt', async source => {
+  const receipt = Promise.withResolvers<{ result: 'accepted'; nativeReceiptId: string }>();
+  const s = await working('next-tool-call', () => receipt.promise, 'pty');
+  fixture.sqlite.exec("UPDATE sessions SET runtime='pty', provider='claude' WHERE id='s'");
+  await s.send('waiting');
+  await refusal('pty', source);
+  expect(mocks.read).not.toHaveBeenCalled();
+  expect(s.sent).toEqual([]);
+  expect(s.waiting().find(item => item.messageId === 'denial')).toMatchObject({ discardable: true, inserted: true });
+  const dispatch = s.idle();
+  await vi.waitFor(() => expect(s.sent).toEqual([source]));
+  receipt.resolve({ result: 'accepted', nativeReceiptId: source });
+  await dispatch;
+  await s.idle();
+  expect(s.sent).toEqual([source, 'waiting']);
+  await s.life.signOut();
+});
+
+it('does not promote or interrupt a terminal denial already in flight', async () => {
+  const receipt = Promise.withResolvers<{ result: 'accepted'; nativeReceiptId: string }>();
+  const s = await working('next-tool-call', () => receipt.promise, 'pty');
+  fixture.sqlite.exec("UPDATE sessions SET runtime='pty', provider='claude' WHERE id='s'");
+  await s.idle();
+  try {
+    await refusal('pty', 'in flight');
+    expect(s.sent).toEqual(['in flight']);
+    expect(s.waiting()).toMatchObject([{ state: 'dispatching', discardable: true }]);
+    expect(mocks.read).not.toHaveBeenCalled();
+  } finally {
+    receipt.resolve({ result: 'accepted', nativeReceiptId: 'terminal' });
+    await s.life.quiescent('s');
+    await s.life.signOut();
+  }
+  expect(s.sent).toEqual(['in flight']);
 });

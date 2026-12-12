@@ -277,7 +277,8 @@ export const ComposerForStore = observer(function ComposerForStore({
     ? customReading.value.find((record) => record.id === runningCustomModel.connectionId)?.models.find(({ id }) => id === runningCustomModel.modelId)
     : undefined;
   const acceptsImages = !runningCustomModel || customModelAcceptsImages(customFeatures);
-  const hostBand = useHostAskBand(store.runtimeSessionId, hostSession, store.hostSettlements);
+  const hostBand = useHostAskBand(store.runtimeSessionId, hostSession, store.hostSettlements,
+    note => store.setDraftText(appendToDraft(store.draftText, note)));
   const resolveHostAsk = hostBand?.resolve;
   const permissionRequest =
     hostBand?.request ?? toComposerPermission(store.permissionQueue[0], translate, (id) => store.hasActiveToolCall(id), hostSession?.data.providerId);

@@ -6,7 +6,7 @@ import { appInstallAskOf } from '@shared/extensions/host-actions';
 import { deviceCapabilityAskOf } from '@shared/device-capability-ask';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { events, rpc, rpcOn } from '@renderer/lib/ipc';
+import { events, rpcOn } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
@@ -114,7 +114,8 @@ function askOf(settlements: Readonly<Record<string, Settlement>>, sources: reado
 export function useHostAskBand(
   sessionId: string | null,
   session: { status: string | null; detail: string | null } | null | undefined,
-  held?: Readonly<Record<string, Settlement>> | null,
+  held: Readonly<Record<string, Settlement>> | null | undefined,
+  restoreNote: (text: string) => void,
 ): { request: ComposerPermissionRequest; resolve: (optionId: string | null, note?: string) => Promise<void> | undefined } | null {
   const { translate } = useSessionMessages();
   const ask = useSessionHostAsk(held || sessionWaitsOnApproval(session) ? sessionId : null, HOST_APPROVALS, false, held);
@@ -127,8 +128,11 @@ export function useHostAskBand(
     (optionId: string | null, note?: string) => {
       if (!optionId || !sessionId || !itemId || (!install && !capability)) return;
       const respond = async (answer: { optionId: string; digest?: string }) => {
-        const result = await rpc.sessionTimeline.sessionRespond({ conversationId: sessionId, itemId, kind: 'permission', by: 'desktop', ...answer, ...(note ? { note } : {}) });
-        if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code });
+        const result = await rpcOn(machineId).sessionTimeline.sessionRespond({ conversationId: sessionId, itemId, kind: 'permission', by: 'desktop', ...answer, ...(note ? { note } : {}) });
+        if (!result.ok) {
+          if (note && result.error.code === 'note_not_sent') restoreNote(note);
+          throw Object.assign(new Error(result.error.message), { code: result.error.code });
+        }
         return result;
       };
       return (install ? answerAppInstall({ itemId, ask: install, optionId, machine, respond }) : respond({ optionId }))
@@ -144,7 +148,7 @@ export function useHostAskBand(
           toast({ title, variant: 'destructive' });
         });
     },
-    [sessionId, itemId, install, capability, machine, translate]
+    [sessionId, itemId, install, capability, machine, machineId, restoreNote, translate]
   );
   if (!ask || (!install && !capability)) return null;
   const words = install ? appInstallWords(install, translate, machine) : deviceCapabilityWords(capability!, translate, machine);

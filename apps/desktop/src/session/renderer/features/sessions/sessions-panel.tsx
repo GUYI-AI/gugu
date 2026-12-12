@@ -1,3 +1,6 @@
+import { readNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft';
+import { state as sessionInputs, useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput';
+import { appendToDraft } from '@/store/chatContext';
 import { observer } from 'mobx-react-lite';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { ApprovalCard } from '@gugu/session-ui/react/components';
@@ -87,7 +90,13 @@ export const SessionsPanel = observer(function SessionsPanel() {
   // D-31 The host's ask for this agent (an App install): the band a chat-UI session shows on its composer, here under the
   // terminal — the harness's own approvals are asked in its TUI, this one is the session timeline's (125 10-06). Read only
   // while the session waits on an approval.
-  const hostBand = useHostAskBand(activeSessionStoreId, activeSession);
+  const account = useSessionInputAccount();
+  const hostBand = useHostAskBand(activeSessionStoreId, activeSession, undefined, note => {
+    if (!activeSessionStoreId || !account || sessionInputs().accountId !== account || !sessionInputs().valid()) return;
+    // No editable prompt in the TUI: keep this session's draft for its native composer.
+    const device = machineRegistry.machineOf(activeSessionStoreId);
+    writeNativeOfflineDraft(device, activeSessionStoreId, appendToDraft(readNativeOfflineDraft(device, activeSessionStoreId), note));
+  });
   const scheduleMachine = activeSession ? machineRegistry.machineOf(activeSession.data.projectId) : null;
   const schedules = useSessionSchedules(scheduleMachine, activeSessionStoreId ?? '', activeSession !== null);
   // 终端腿只有版本探针这一步由宿主报;`preparing-adapter` 属于聊天腿,这里不认。

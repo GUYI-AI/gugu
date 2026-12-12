@@ -178,15 +178,15 @@ describe('messages waiting in the host queue', () => {
 });
 
 it("a denial's note goes first and ends a working turn; on an idle agent nothing is stopped", async () => {
-  await sendNowEndingTurn('s', 'n1');
-  expect(mocks.life.reviseQueued).toHaveBeenCalledWith('s', { kind: 'insert', messageId: 'n1' });
+  mocks.life.read.mockReturnValue({ pending: { items: [{ messageId: 'n1', state: 'queued' }] } });
+  await sendNowEndingTurn('s', 'n1', 'acp');
+  expect(mocks.life.reviseQueued).not.toHaveBeenCalled();
   expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
   vi.clearAllMocks();
-  mocks.life.reviseQueued.mockReturnValueOnce(false);
-  await sendNowEndingTurn('s', 'already-gone');
+  await sendNowEndingTurn('s', 'already-gone', 'acp');
   expect(mocks.client.cancelTurn).not.toHaveBeenCalled();
   mocks.read.mockResolvedValue({ isGenerating: false, queuedPrompts: [] });
-  await sendNowEndingTurn('s', 'n2');
+  await sendNowEndingTurn('s', 'n1', 'acp');
   expect(mocks.client.cancelTurn).not.toHaveBeenCalled();
 });
 

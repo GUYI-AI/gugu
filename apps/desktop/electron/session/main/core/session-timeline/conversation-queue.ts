@@ -72,10 +72,14 @@ async function changedHostRows(sessionId: string, action: SessionpageQueueAction
   return true;
 }
 
-/** The person's own waiting message goes now: first in the queue, and a working turn ends so it opens the next one. */
-export async function sendNowEndingTurn(sessionId: string, messageId: string): Promise<void> {
+/** A denial is already first at idle. End only the ACP turn it still waits behind.
+ * A terminal has no addressable turn ID: its own idle event opens the next turn. */
+export async function sendNowEndingTurn(sessionId: string, messageId: string, runtime: 'acp' | 'pty' | 'unknown'): Promise<void> {
+  if (runtime !== 'acp') return;
   const turn = await runningTurn(sessionId);
-  if (sessionLife().reviseQueued(sessionId, { kind: 'insert', messageId })) await cancelTurn(sessionId, turn);
+  if (turn && sessionLife().read(sessionId).pending.items.some(item => item.messageId === messageId && item.state === 'queued')) {
+    await cancelTurn(sessionId, turn);
+  }
 }
 
 /** An inserted message (Enter while the agent works, or send now): it goes into the running turn where the agent takes one

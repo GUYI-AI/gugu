@@ -31,7 +31,7 @@ export function answerableApprovals(settlements: Readonly<Record<string, Settlem
  * The first of them as the composer's approval card (one at a time, the count beside it), answered through the host
  * timeline: first answer wins on every end, and a refusal's note rides the same answer.
  */
-export function useSettlementApproval({ sessionId, settlements, runtime, mobile, harness, respond }: {
+export function useSettlementApproval({ sessionId, settlements, runtime, mobile, harness, respond, restoreNote }: {
   /** The session asking: its computer is named when it is not this one (another desktop's session followed here). */
   sessionId: string | null
   settlements: Readonly<Record<string, Settlement>>
@@ -39,6 +39,7 @@ export function useSettlementApproval({ sessionId, settlements, runtime, mobile,
   mobile: boolean
   /** The session's harness: names what an allow-always answer keeps (`toComposerPermission`). */
   harness?: string
+  restoreNote: (note: string) => void
   respond: (input: SettlementResponse) => Promise<SessionpageSessionRespondResult>
 }): { request: ComposerPermissionRequest; queueCount: number; resolve: (optionId: string, note?: string) => Promise<unknown> } | null {
   const { t } = useTranslation('messaging')
@@ -71,7 +72,10 @@ export function useSettlementApproval({ sessionId, settlements, runtime, mobile,
   const resolve = (optionId: string, note?: string) => {
     const reply = (answer: { optionId: string; digest?: string }) =>
       respond({ itemId: item.itemId, kind, ...answer, ...(note ? { note } : {}) }).then(answered)
-    return (install ? answerAppInstall({ itemId: item.itemId, ask: install, optionId, machine, respond: reply }) : reply({ optionId })).catch(failed)
+    return (install ? answerAppInstall({ itemId: item.itemId, ask: install, optionId, machine, respond: reply }) : reply({ optionId })).catch((error: unknown) => {
+      if (note && error instanceof Error && 'code' in error && error.code === 'note_not_sent') restoreNote(note)
+      failed(error)
+    })
   }
   return { request, queueCount: approvals.length, resolve }
 }

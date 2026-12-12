@@ -1081,7 +1081,7 @@ describe('session timeline service', () => {
     const sent = state.deliverText.mock.calls[0]?.[1];
     expect(sent).toMatchObject({ text: 'use the staging db' });
     expect(sent).not.toHaveProperty('steerIfBusy');
-    expect(sendNow).toHaveBeenCalledWith('conv-1', sent?.clientMessageId);
+    expect(sendNow).toHaveBeenCalledWith('conv-1', sent?.clientMessageId, 'acp');
     expect(state.deliverPermission.mock.invocationCallOrder[0]).toBeLessThan(state.deliverText.mock.invocationCallOrder[0]!);
     expect(state.deliverText.mock.invocationCallOrder[0]).toBeLessThan(sendNow.mock.invocationCallOrder[0]!);
   });
@@ -2255,8 +2255,52 @@ describe('session timeline service', () => {
       expect(second).toMatchObject({ ok: true, value: { accepted: false } });
       expect(state.deliverText).toHaveBeenCalledTimes(1);
       const sent = state.deliverText.mock.calls[0]?.[1];
-      expect(sent).toMatchObject({ text: 'Try another way' });
-      expect(sendNow).toHaveBeenCalledWith('conv-1', sent?.clientMessageId);
+      expect(sent).toMatchObject({ text: 'Try another way', afterTurn: true });
+      expect(sendNow).toHaveBeenCalledWith('conv-1', sent?.clientMessageId, runtime);
+    });
+
+    it('a lost cancel acknowledgement after admission does not reject or replay the note', async () => {
+      const { timeline } = makeTimeline();
+      service.setSessionTimelineFactory(async () => timeline);
+      await service.snapshot({ conversationId: 'conv-1' });
+      const answered = asks.ask('conv-1', ask(), {});
+      state.deliverText.mockResolvedValue({ accepted: 'queued' });
+      sendNow.mockRejectedValueOnce(new Error('lost interrupt ACK'));
+      const input = { conversationId: 'conv-1', itemId: 'host-1', optionId: 'decline', kind: 'permission', by: 'desktop', note: 'next' } as const;
+      expect(await service.respond(input)).toMatchObject({ ok: true, value: { accepted: true } });
+      await answered;
+      expect(await service.respond(input)).toMatchObject({ ok: true, value: { accepted: false } });
+      expect(state.deliverText).toHaveBeenCalledOnce();
+    });
+
+    it.each(['rejected', 'uncertain', 'confirmed'] as const)('preserves note admission on the phone: %s', async outcome => {
+      const { timeline } = makeTimeline();
+      service.setSessionTimelineFactory(async () => timeline);
+      await service.snapshot({ conversationId: 'conv-1' });
+      const answered = asks.ask('conv-1', { ...ask(), origin: { source: 'app-install', payload: { request: { manifest: { name: 'Reader' } } } } }, {});
+      const item = timeline.getSnapshot().settlements.find(one => one.itemId === 'host-1')!;
+      state.deliverText.mockImplementationOnce(async (_, input) => {
+        if (outcome === 'confirmed') state.acceptedMessage.mockReturnValue({
+          id: input.clientMessageId, sessionId: 'conv-1', sender: 'user', content: '/clear', metadata: JSON.stringify({ kind: 'session-direct' }),
+        });
+        throw new SessionInputAdmissionError('no reply', outcome === 'rejected' ? 'rejected' : 'uncertain');
+      });
+      const restore = vi.fn();
+      let code: string | undefined;
+      const { clickHostDenial } = await import('../../../../../../../tests/support/clickHostDenial');
+      await clickHostDenial(item, 'acp', '/clear', async answer => {
+        const result = await service.respond({ ...answer, conversationId: 'conv-1', by: 'phone' });
+        if (!result.ok) {
+          code = result.error.code;
+          throw Object.assign(new Error(result.error.message), { code });
+        }
+        return result.value;
+      }, restore);
+      expect(await settled(answered)).toEqual({ optionId: 'decline', by: 'phone' });
+      expect(state.deliverText).toHaveBeenCalledTimes(1);
+      expect(code).toBe(outcome === 'confirmed' ? undefined : outcome === 'rejected' ? 'note_not_sent' : 'note_uncertain');
+      if (outcome === 'rejected') expect(restore).toHaveBeenCalledExactlyOnceWith('/clear');
+      else expect(restore).not.toHaveBeenCalled();
     });
 
     it('a terminal session too: on its timeline, answered there, handed to the host — never to a runtime', async () => {

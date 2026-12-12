@@ -318,3 +318,35 @@ it('does not query ACP-only options for a PTY conversation (#3374)', async () =>
   }));
   expect(fetchSessionOptions).not.toHaveBeenCalled();
 });
+
+it('restores a late denial failure to the original phone task without overwriting either draft', async () => {
+  Object.assign(state(), { accountId: 'owner', valid: () => true })
+  const drafts: Record<string, string> = { 'session:desktop/A': 'keep A', 'session:desktop/B': 'keep B' }
+  const pending = Promise.withResolvers<never>()
+  const onRespond = vi.fn(() => pending.promise)
+  const show = (sessionId: string) => {
+    const timeline = emptyAgentWatchTimeline()
+    if (sessionId === 'A') timeline.settlements = { ask: {
+      itemId: 'ask', state: 'pending', optionId: null, resolvedAt: null, resolvedBy: null,
+      origin: { source: 'app-install', payload: { request: { manifest: { name: 'Reader' } } } },
+      options: [{ optionId: 'decline', name: 'Decline', kind: 'reject_once' }],
+    } }
+    return renderWithAppProviders(harness, createNode(SessionConversation, {
+      key: sessionId, timeline, deviceId: 'desktop', sessionId, agentName: 'Test agent', sessionRuntime: 'acp',
+      respondingItemId: null, onRespond, onSend: vi.fn(), pendingSends: [], sending: false, agentWorking: true,
+      onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
+    }), { chat: { drafts, setDraft: (id, update) => { drafts[id] = typeof update === 'function' ? update(drafts[id] ?? '') : update } } })
+  }
+  await show('A')
+  const input = () => harness.container.querySelector<HTMLTextAreaElement>('textarea')!
+  await waitForCondition(() => !!input(), 'denial note field')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input(), '/clear')
+    input().dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => harness.container.querySelector<HTMLButtonElement>('[data-approval="deny-and-send"]')!.click())
+  expect(onRespond).toHaveBeenCalledTimes(1)
+  await show('B')
+  await act(async () => pending.reject(Object.assign(new Error('busy'), { code: 'note_not_sent' })))
+  expect(drafts).toEqual({ 'session:desktop/A': 'keep A\n/clear', 'session:desktop/B': 'keep B' })
+})

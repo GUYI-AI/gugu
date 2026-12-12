@@ -3,7 +3,7 @@ import { vi } from 'vitest'
 import type { Settlement, SettlementResponse, SessionpageSessionRespondResult } from '@gugu/session-core/session-record/contract'
 
 /** Drive the real phone approval through the timeline service without Electron IPC. */
-export async function clickHostDenial(item: Settlement, runtime: 'acp' | 'pty', text: string, respond: (input: SettlementResponse) => Promise<SessionpageSessionRespondResult>) {
+export async function clickHostDenial(item: Settlement, runtime: 'acp' | 'pty', text: string, respond: (input: SettlementResponse) => Promise<SessionpageSessionRespondResult>, restoreNote = (_text: string) => {}) {
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost', pretendToBeVisual: true })
   const { window } = dom
   for (const key of ['window', 'document', 'HTMLElement', 'HTMLTextAreaElement', 'localStorage', 'location'] as const) vi.stubGlobal(key, window[key])
@@ -16,7 +16,7 @@ export async function clickHostDenial(item: Settlement, runtime: 'acp' | 'pty', 
     const { ApprovalCard, MessageProvider } = await import('@gugu/session-ui/react/components')
     let pending: Promise<unknown> | undefined
     const Card = () => {
-      const approval = useSettlementApproval({ settlements: { [item.itemId]: item }, sessionId: null, runtime, mobile: true, respond })!
+      const approval = useSettlementApproval({ settlements: { [item.itemId]: item }, sessionId: null, runtime, mobile: true, respond, restoreNote })!
       return <ApprovalCard mobile request={approval.request} onResolve={(id, note) => pending = approval.resolve(id, note)} />
     }
     await act(async () => root.render(<MessageProvider locale="en-US" translate={key => key}><Card /></MessageProvider>))
