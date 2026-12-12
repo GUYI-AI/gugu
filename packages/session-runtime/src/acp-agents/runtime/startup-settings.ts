@@ -461,9 +461,9 @@ async function confirmStartupFallbackEffort(
   return ok({ ...effortUnavailable(effort, `${effort}: ${cause.message ?? cause.name}`), effectiveValue: confirmedValue });
 }
 
-/** The row says, in the reader's language, which level was not taken (`effort` is an id the row names); `detail` stays the raw fact. */
+/** The row names the level not taken in the reader's language (`requestedValue`); `detail` stays the raw fact. */
 function effortUnavailable(effort: string, detail: string): StartupNotice {
-  return { code: 'effort-unavailable', detail, explanation: { key: 'transcript.sessionNotice.effortNotOffered', params: { effort } } };
+  return { code: 'effort-unavailable', detail, requestedValue: effort };
 }
 
 /** Arm the accepted preference after selecting the model and before any user turn. */

@@ -61,14 +61,17 @@ function noticeLabel(data: TranscriptSessionNotice, translate: import('@session-
         : translate('transcript.sessionNotice.modelSubstituted', { running });
     }
 
-/** The hover text: the harness's explanation in the reader's language (an effort id in it named the same way), then the raw detail. */
+/**
+ * The hover text: what it means in the reader's language, then the raw detail. The sentence for an untaken level is
+ * this renderer's own key, fed by `requestedValue`: a row from a newer host never asks an older reader for a key it lacks.
+ */
 function noticeTitle(data: TranscriptSessionNotice, translate: import('@session-chat/localization').ChatTranslator): string {
-  const explanation = data.explanation;
-  if (!explanation) return data.detail;
-  const params = data.code === 'effort-unavailable' && explanation.params?.effort
-    ? { ...explanation.params, effort: effortName(explanation.params.effort, translate) }
-    : explanation.params ?? {};
-  return `${translate(explanation.key, params)}\n${data.detail}`;
+  if (data.code === 'effort-unavailable' && data.requestedValue) {
+    return `${translate('transcript.sessionNotice.effortNotOffered', { effort: effortName(data.requestedValue, translate) })}\n${data.detail}`;
+  }
+  return data.explanation
+    ? `${translate(data.explanation.key, data.explanation.params ?? {})}\n${data.detail}`
+    : data.detail;
 }
 
 /** The one action a notice row offers, when the host wired it (only the Auto-unavailable row has one). */

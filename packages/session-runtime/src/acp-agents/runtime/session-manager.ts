@@ -1730,6 +1730,7 @@ export class SessionManager implements InboundRouter {
       code: notice.code,
       detail: notice.detail,
       ...(notice.effectiveValue !== undefined ? { effectiveValue: notice.effectiveValue } : {}),
+      ...(notice.requestedValue !== undefined ? { requestedValue: notice.requestedValue } : {}),
       ...(notice.explanation !== undefined ? { explanation: notice.explanation } : {}),
     });
   }
