@@ -1,113 +1,98 @@
-import type { TranscriptTurn } from '../acp/models/turns/turn';
+import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { SessionRecordLocator, SessionRecordSource } from './contract';
-import { sameTurnKeys } from './runtime-turn';
+import { coveredBy, ownIds, ranFrom, turnAnchor } from './runtime-turn';
 
 /**
- * The journal's whole turns placed among the record's folded turns by when they started: each journal turn goes
- * before the first record turn that started after it (a record turn with no start stays where it is). Both lists
- * keep their own order, so this is a pure function of the two files, the same on every read.
+ * A session's turns from Gugu's journal and its agent's record. The journal holds each turn its host ran, whole and as
+ * drawn; what was drawn and in which order is the journal's to say, the host having seen it happen. The record gives:
  *
- * `recorded`: turns the record holds too, journaled for what only the runtime knew of them, how they ended (an
- * engine that died mid-turn: the runtime's verdict, its exit code and stderr tail). Each gives its outcome to the
- * record turn that is the same turn (`sameTurnAs`) and started nearest to it, the last of equals: a prompt sent again
- * after it failed opens two turns alike, and the retry must not take the failure. One the record does not have (yet)
- * is shown whole. Such a turn ended abnormally, and the agent may have written less of it than the runtime streamed
- * (a killed agent writes nothing past the prompt): then the turn shows what the runtime saw (`endedAs`).
+ * - the turns the journal does not cover (run before Gugu kept whole turns, or outside Gugu), each by when it started
+ *   among the journal's (a record turn with no start stays where it is);
+ * - for a journaled turn, what only the record holds, by id (`withRecord`).
+ *
+ * A record turn is covered by a journaled turn (`coveredBy`) when it holds something the agent numbered in that turn, or
+ * began while that turn ran. Which of its harness's ways of writing a turn the record used is never asked: a record
+ * that writes one turn as several, or a message sent into a turn as a turn of its own, reads the same. Both lists keep
+ * their own order, so this is a pure function of the two files, the same on every read.
  */
-export function withJournalTurns(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[], recorded: readonly TranscriptTurn[] = []): TranscriptTurn[] {
-  if (recorded.length > 0) {
-    const nearest = nearestSameTurns(turns, recorded);
-    const patched = [...turns];
-    const unmatched: TranscriptTurn[] = [];
-    recorded.forEach((turn, at) => {
-      const index = nearest[at]!;
-      if (index < 0) unmatched.push(turn);
-      else patched[index] = endedAs(patched[index]!, turn);
-    });
-    turns = patched;
-    journal = unmatched.length === 0 ? journal : [...journal, ...unmatched].sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
-  }
+export function withJournalTurns(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[]): TranscriptTurn[] {
   if (journal.length === 0) return [...turns];
+  const byId = new Map<string, number>();
+  journal.forEach((turn, index) => {
+    if (!byId.has(`turn:${turn.id}`)) byId.set(`turn:${turn.id}`, index);
+    for (const id of ownIds(turn)) if (!byId.has(id)) byId.set(id, index);
+  });
+  // Oldest first, to find the one that ran when a record turn began.
+  const byStart = journal.flatMap((turn, index) => { const from = ranFrom(turn); return from === undefined ? [] : [{ turn, index, from }]; })
+    .sort((a, b) => a.from - b.from);
+  const covering = (turn: TranscriptTurn): number => {
+    const named = byId.get(`turn:${turn.id}`);
+    if (named !== undefined) return named;
+    for (const id of ownIds(turn)) { const index = byId.get(id); if (index !== undefined) return index; }
+    const began = ranFrom(turn);
+    if (began === undefined) return -1;
+    let low = 0;
+    let high = byStart.length;
+    while (low < high) { const middle = (low + high) >> 1; if (byStart[middle]!.from <= began) low = middle + 1; else high = middle; }
+    const ran = byStart[low - 1];
+    return ran && coveredBy(ran.turn)(turn) ? ran.index : -1;
+  };
+  const parts: TranscriptTurn[][] = journal.map(() => []);
+  const own: TranscriptTurn[] = [];
+  for (const turn of turns) { const index = covering(turn); if (index < 0) own.push(turn); else parts[index]!.push(turn); }
   const out: TranscriptTurn[] = [];
   let next = 0;
-  for (const turn of turns) {
+  const drawn = (index: number) => withRecord(journal[index]!, parts[index]!);
+  for (const turn of own) {
     if (turn.startedAt !== undefined) {
-      while (next < journal.length && (journal[next]!.startedAt ?? -Infinity) < turn.startedAt) out.push(journal[next++]!);
+      while (next < journal.length && (journal[next]!.startedAt ?? -Infinity) < turn.startedAt) out.push(drawn(next++));
     }
     out.push(turn);
   }
-  while (next < journal.length) out.push(journal[next++]!);
+  while (next < journal.length) out.push(drawn(next++));
   return out;
 }
 
-const ended = new WeakMap<TranscriptTurn, { by: TranscriptTurn; turn: TranscriptTurn }>();
+const supplied = new WeakMap<TranscriptTurn, { parts: readonly TranscriptTurn[]; turn: TranscriptTurn }>();
 
 /**
- * `turn` with the end `by` journaled for it; the same object on every read, so the timeline sees it unchanged. When
- * the record holds less of the agent's side than the runtime saw, the agent's side is the runtime's; the person's
- * message stays the record's.
+ * A journaled turn with what only its agent's record holds, from the record's turns it covers (`parts`, oldest first):
+ * a tool call as the record wrote it (its whole output, its pictures), under the id and place the journal drew it with;
+ * the point a revert steps back to, on the message that opened the turn; its terminals; and why it failed, when the
+ * runtime could name only a generic code. The same object for the same parts, so the timeline sees it unchanged.
  */
-function endedAs(turn: TranscriptTurn, by: TranscriptTurn): TranscriptTurn {
-  const known = ended.get(turn);
-  if (known?.by === by) return known.turn;
-  const items = holdsLess(turn, by) ? [...turn.items.filter(isPrompt), ...by.items.filter(item => !isPrompt(item))] : turn.items;
+function withRecord(turn: TranscriptTurn, parts: readonly TranscriptTurn[]): TranscriptTurn {
+  if (parts.length === 0) return turn;
+  const known = supplied.get(turn);
+  if (known && known.parts.length === parts.length && known.parts.every((part, index) => part === parts[index])) return known.turn;
+  const calls = new Map<string, TranscriptItem>();
+  const learn = (items: readonly TranscriptItem[]): void => {
+    for (const item of items) {
+      if (item.kind === 'tool-group') learn(item.children as TranscriptItem[]);
+      else if ('toolCallId' in item && typeof item.toolCallId === 'string') calls.set(`${item.kind}:${item.toolCallId}`, item);
+    }
+  };
+  for (const part of parts) learn(part.items);
+  const anchor = parts.map(turnAnchor).find((one) => one !== null) ?? null;
+  let opened = false;
+  const withCalls = (items: readonly TranscriptItem[]): TranscriptItem[] => items.map((item) => {
+    if (item.kind === 'tool-group') return { ...item, children: withCalls(item.children as TranscriptItem[]) } as TranscriptItem;
+    if ('toolCallId' in item && typeof item.toolCallId === 'string') { const copy = calls.get(`${item.kind}:${item.toolCallId}`); return copy ? { ...copy, id: item.id, seq: item.seq } as TranscriptItem : item; }
+    if (item.kind === 'message' && item.role === 'user' && !opened) {
+      opened = true;
+      if (anchor !== null && item.revertAnchor === undefined) return { ...item, revertAnchor: anchor };
+    }
+    return item;
+  });
   // The runtime says that and how the turn ended (turn-identity C6). An error it can name only by a generic code takes
   // the record's account of why, as the record wrote it (its detail and what it said), when the record has one.
-  const bare = by.outcome?.kind === 'error' && Object.keys(by.outcome).every(key => key === 'kind' || key === 'reason');
-  const why = turn.outcome?.kind === 'error' && (turn.outcome.detail !== undefined || turn.outcome.said !== undefined) ? turn.outcome : undefined;
-  const outcome = by.outcome ? (bare && why ? why : by.outcome) : turn.outcome;
-  const next = { ...turn, items, ...(outcome ? { outcome } : {}), ...(by.endedAt === undefined ? {} : { endedAt: by.endedAt }) };
-  ended.set(turn, { by, turn: next });
+  const bare = turn.outcome?.kind === 'error' && Object.keys(turn.outcome).every(key => key === 'kind' || key === 'reason');
+  const why = parts.map((part) => part.outcome).findLast((outcome) => outcome?.kind === 'error' && (outcome.detail !== undefined || outcome.said !== undefined));
+  const outcome = turn.outcome ? (bare && why ? why : turn.outcome) : parts.at(-1)!.outcome;
+  const terminals = parts.findLast((part) => part.terminals)?.terminals;
+  const next: TranscriptTurn = { ...turn, items: withCalls(turn.items), ...(outcome ? { outcome } : {}), ...(terminals ? { terminals } : {}) };
+  supplied.set(turn, { parts: [...parts], turn: next });
   return next;
-}
-
-const isPrompt = (item: TranscriptTurn['items'][number]) => item.kind === 'message' && item.role === 'user';
-
-/** The record's copy has fewer of the agent's items than the runtime's, or as many with less text. */
-function holdsLess(record: TranscriptTurn, runtime: TranscriptTurn): boolean {
-  const size = (turn: TranscriptTurn) => {
-    const agent = turn.items.filter(item => !isPrompt(item));
-    return { items: agent.length, text: agent.reduce((sum, item) => sum + ('text' in item && typeof item.text === 'string' ? item.text.length : 0), 0) };
-  };
-  const a = size(record);
-  const b = size(runtime);
-  return a.items < b.items || (a.items === b.items && a.text < b.text);
-}
-
-const NONE: readonly number[] = [];
-
-/**
- * For each of `recorded`, the index of the turn in `turns` that is the same turn; -1 for none. The record's copy of a
- * turn the runtime named has its name (`@@@turn-identity`). A turn of either side without one (kept before turns were
- * named) is matched as it was: the one sharing what the agent numbered that started nearest to it, the last of equals.
- */
-function nearestSameTurns(turns: readonly TranscriptTurn[], recorded: readonly TranscriptTurn[]): number[] {
-  // By the name itself (`referenceId`): a journal line goes by its own id (`journalLineId`), not by the turn's.
-  const byName = new Map(turns.flatMap((turn, index) => (turn.referenceId === undefined ? [] : [[turn.referenceId, index] as const])));
-  const named = recorded.map((turn) => (turn.referenceId === undefined ? undefined : byName.get(turn.referenceId)));
-  const wanted = new Map<string, number[]>();
-  recorded.forEach((turn, at) => {
-    if (named[at] !== undefined) return;
-    for (const key of sameTurnKeys(turn)) {
-      const list = wanted.get(key);
-      if (list) list.push(at);
-      else wanted.set(key, [at]);
-    }
-  });
-  const distance = (a: TranscriptTurn, b: TranscriptTurn) =>
-    a.startedAt === undefined || b.startedAt === undefined ? Infinity : Math.abs(a.startedAt - b.startedAt);
-  const nearest = recorded.map((_, at) => named[at] ?? -1);
-  turns.forEach((turn, index) => {
-    // A turn with a name of its own is no other turn's copy.
-    if (turn.referenceId !== undefined) return;
-    for (const key of sameTurnKeys(turn)) {
-      for (const at of wanted.get(key) ?? NONE) {
-        const best = nearest[at]!;
-        if (best < 0 || distance(turn, recorded[at]!) <= distance(turns[best]!, recorded[at]!)) nearest[at] = index;
-      }
-    }
-  });
-  return nearest;
 }
 
 /** The record of a session that has none of an agent's, only gugu's journal beside it. */

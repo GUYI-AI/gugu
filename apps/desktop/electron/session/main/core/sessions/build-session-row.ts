@@ -4,7 +4,7 @@ import type { GuguPermissionMode } from '@gugu/session-core/acp';
 import type { sessions } from '@main/db/schema';
 import type { LinkedIssue } from '@shared/core/linked-issue';
 import type { SessionConfig } from '@shared/core/sessions/session-config';
-import { birthGroupConfig, type BirthGroup } from '@shared/core/sessions/create-session';
+import { birthExpertConfig, birthGroupConfig, type BirthExpert, type BirthGroup } from '@shared/core/sessions/create-session';
 import type {
   SessionOrigin,
   SessionRuntime,
@@ -59,6 +59,8 @@ type BuildSessionRowInput = {
   taskChatId?: string;
   /** #2599 the group it was created in and joins at its identity's first mint: where it lives. */
   birthGroup?: BirthGroup;
+  /** The expert its agent is born carrying, put on at its identity's first mint. */
+  birthExpert?: BirthExpert;
   /** Required: the task's one name until it is bound to an identity (session-name.ts). ❌ Never derived from the first prompt. */
   agentDisplayName: string;
   parentSessionId?: string | null;
@@ -104,7 +106,7 @@ function providerSessionIdAtBirth(input: BuildSessionRowInput): string | null {
  */
 export function buildSessionRow(input: BuildSessionRowInput): SessionInsert {
   const initialPrompt = input.initialPrompt?.trim();
-  const initialQueue = input.initialQueue?.filter((prompt) => prompt.text.trim() || prompt.files?.length);
+  const initialQueue = input.initialQueue?.filter((prompt) => prompt.text.trim());
   const agentDisplayName = input.agentDisplayName.trim();
   if (!agentDisplayName) throw new Error(`Session ${input.id} cannot be created without a name`);
 
@@ -174,18 +176,22 @@ function configAtBirth(
     ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
     ...(input.taskChatId && { taskChatId: input.taskChatId }),
     ...birthGroupConfig(input.birthGroup),
+    ...birthExpertConfig(input.birthExpert),
     agentDisplayName,
     ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
     ...(input.parentRemote && { parentRemote: input.parentRemote }),
     ...forkConfigAtBirth(input),
+    // An imported session's record stays where it was imported from: its place is known from birth.
+    ...(input.origin?.kind === 'import' && input.origin.recordPath
+      && { nativeRecord: { providerSessionId: input.origin.providerSessionId, path: input.origin.recordPath } }),
   };
 }
 
 // spec session-fork-share: ACP records both its parent and the provider session to fork. The first start uses session/fork to get an independent ID.
 function forkConfigAtBirth(input: BuildSessionRowInput) {
   if (input.origin?.kind !== 'fork') return {};
-  // ACP needs the source provider ID at lazy startup. PTY uses it before the row reaches startup.
-  const source = input.runtime === 'acp' ? input.forkFromProviderSessionId : undefined;
+  // Both legs start lazily (Life): the first start reads the source provider ID from the row.
+  const source = input.forkFromProviderSessionId;
   return { forkedFrom: input.origin.forkedFrom, ...(source && { forkFromProviderSessionId: source }) };
 }
 

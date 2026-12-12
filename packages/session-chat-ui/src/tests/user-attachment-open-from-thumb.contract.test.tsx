@@ -15,11 +15,7 @@ it('opens a picture with the thumbnail it drew, and follows a file\'s link', asy
   const context = createChatContext({ locale: () => 'en-US' });
   const state = createChatState(context);
   const turn: TranscriptTurn = { id: 'turn', seq: 0, initiator: 'user', outcome: { kind: 'done' }, items: [
-    // As a task message keeps what was sent with it: the chat-folder versions, drawn by their link.
-    { kind: 'message', id: 'sent', seq: 0, role: 'user', text: 'look', files: [
-      { itemId: 'item-photo', name: 'photo.jpg', mimeType: 'image/jpeg', sizeBytes: 1 },
-      { itemId: 'item-notes', name: 'notes.md', mimeType: 'text/markdown', sizeBytes: 1 },
-    ] },
+    { kind: 'message', id: 'sent', seq: 0, role: 'user', text: 'look\n\n[photo.jpg](gugu-file://17b08476-176b-4e46-83e5-b4318dbf584e)\n[notes.md](gugu-file://09138ebc-007e-42f1-ad4b-7dd536b84b02)' },
   ] };
   state.transcript.history.seed([turn]);
   const host = document.body.appendChild(document.createElement('div'));
@@ -32,11 +28,11 @@ it('opens a picture with the thumbnail it drew, and follows a file\'s link', asy
     await until('both attachment chips are drawn', () => !!chip('image')?.querySelector('img') && !!chip('file'));
     chip('image')!.click();
     expect(onViewAttachment).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      attachment: expect.objectContaining({ name: 'photo.jpg', href: 'gugu-file://item-photo' }), thumb: chip('image')!.querySelector('img'),
+      attachment: expect.objectContaining({ name: 'photo.jpg', href: 'gugu-file://17b08476-176b-4e46-83e5-b4318dbf584e' }), thumb: chip('image')!.querySelector('img'),
     }));
     expect(onOpenLink, 'a picture does not follow its link').not.toHaveBeenCalled();
     chip('file')!.click();
-    expect(onOpenLink).toHaveBeenCalledExactlyOnceWith('gugu-file://item-notes');
+    expect(onOpenLink).toHaveBeenCalledExactlyOnceWith('gugu-file://09138ebc-007e-42f1-ad4b-7dd536b84b02');
     expect(onViewAttachment).toHaveBeenCalledOnce();
   } finally {
     view.dispose(); state.dispose(); context.dispose(); host.remove();

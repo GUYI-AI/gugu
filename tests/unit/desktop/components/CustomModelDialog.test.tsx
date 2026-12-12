@@ -154,12 +154,25 @@ describe('the forms it opens', () => {
     expect(field('custom-model-key').required).toBe(true)
   })
 
-  it('adds a plan through the agent’s own sign-in, with no form and no Save', async () => {
+  it('signs in with no account chosen until a row is picked: three rows, only Cancel, no form', async () => {
     await open({ group: 'coding-plan' })
-    expect(title()).toBe('Add plan')
-    expect(providerName()).toBe('Claude subscription')
+    expect(title()).toBe('Sign in')
+    expect(['codex', 'claude', 'antigravity'].map(id => q(`subscription-plan-${id}`) !== null)).toEqual([true, true, true])
+    expect(q('custom-model-provider')).toBeNull()
     expect(document.getElementById('custom-model-form')).toBeNull()
     expect(q('custom-model-save')).toBeNull()
+    expect([...document.querySelectorAll('.gg-model-dialog-footer button')].map(element => element.textContent)).toEqual(['Cancel'])
+    expect(h.calls).toEqual([])
+  })
+
+  it('a picked row goes to that account’s own sign-in', async () => {
+    await open({ group: 'coding-plan' })
+    await click(button('subscription-plan-claude'))
+    expect(title()).toBe('Sign in to Claude subscription')
+    // The row is the account's mark and its name; the mark's svg title is no part of the name.
+    expect(q('subscription-plan-account')!.querySelector('.gg-model-provider-option > span:last-child')!.textContent).toBe('Claude subscription')
+    expect(q('subscription-plan-claude')).toBeNull()
+    expect(document.getElementById('custom-model-form')).toBeNull()
     expect(document.body.textContent).toContain('This plan cannot be signed in on this device right now.')
     expect(h.calls).toEqual([])
   })
@@ -408,7 +421,7 @@ describe('Save refuses', () => {
       ['save', {
         id: ID, name: 'Relay', preset: null, endpoints: [CHAT],
         routes: [{ id: ROUTE, incoming: 'any', outgoing: 'anthropic-messages', modelId: undefined, baseUrl: 'https://relay.test/anthropic' }],
-        harnessProtocols: undefined, unverified: false, models: [formEntry('m1')],
+        harnessProtocols: undefined, unverified: false, models: [formEntry('m1')], catalogModels: ['m1'],
       }],
       ['refresh', null],
     ])
@@ -464,7 +477,7 @@ describe('Save sends', () => {
     expect(since(from)).toStrictEqual([
       ['save', {
         id: ID, name: 'Relay', preset: null, endpoints, routes: [], harnessProtocols: undefined,
-        unverified: false, models: [formEntry('m1')],
+        unverified: false, models: [formEntry('m1')], catalogModels: ['m1'],
       }],
       ['refresh', null],
     ])
@@ -494,6 +507,7 @@ describe('Save sends', () => {
     expect(since(from)).toStrictEqual([
       ['save', {
         id: ID, name: 'Relay', preset: null, endpoints: [RESPONSES], routes: [], harnessProtocols: { codex: 'openai-responses' }, unverified: false,
+        catalogModels: ['m1', 'm2'],
         models: [
           {
             id: 'm1', toolCall: false, image: false, thinking: true, thinkingOnly: false, thinkingOptional: true, fast: true, efforts: ['low', 'high'],
@@ -526,6 +540,7 @@ describe('Save sends', () => {
       ['save', {
         id: ID, name: 'Relay', preset: null, endpoints, routes: [], harnessProtocols: undefined, unverified,
         ...(reason ? { unverifiedReason: { reason, modelId: 'm1' } } : {}), models: [formEntry('m1')],
+        ...(reason === 'answered' ? { catalogModels: ['m1'] } : {}),
       }],
       ['refresh', null],
     ])
@@ -613,12 +628,89 @@ describe('Save sends', () => {
     expect(since(from)).toStrictEqual([
       ['save', {
         id: ID, name: 'Relay', preset: null, endpoints: [CHAT], apiUrl: ADDRESS, routes: [], harnessProtocols: undefined, unverified: false,
+        catalogModels: ['a', 'b', 'c'],
         models: [{ id: 'a', maxOutput: 16_384, contextWindow: 131_072, fast: undefined }, { id: 'b', contextWindow: 131_072, maxOutput: 16_384, fast: undefined }],
         disabledModels: [{ id: 'c', image: false }],
       }],
       ['refresh', 'device-1'],
     ])
     expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  /** A connection with two models on, set apart in their thinking levels, and one off. */
+  const twoModels = async () => {
+    const onClose = await open({
+      machine: 'device-1', manageCatalog: true,
+      connection: saved({ models: [{ id: 'a', efforts: ['high', 'max'], defaultEffort: 'max' }, { id: 'b', efforts: ['max'] }], disabledModels: [{ id: 'c' }] }),
+    })
+    h.detect = () => answer(probe({ endpoints: [CHAT], models: ['a', 'b', 'c'] }))
+    await advance(400)
+    return onClose
+  }
+  const option = (name: string) => [...q('custom-model-advanced')!.querySelectorAll('label')].find(label => label.textContent === name)!
+  const state = (name: string) => {
+    const box = option(name).querySelector('[data-slot="checkbox"]')!
+    return box.hasAttribute('data-indeterminate') ? 'mixed' : box.hasAttribute('data-checked')
+  }
+  const toggle = (name: string) => click(option(name).querySelector<HTMLElement>('[data-slot="checkbox"]')!)
+  const applyTo = async (name: string) => {
+    await click(button('custom-model-scope'))
+    await advance(0)
+    expect([...document.querySelectorAll('[role="option"]')].map(item => item.textContent)).toEqual(['All models', 'a', 'b'])
+    await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find(item => item.textContent === name)!)
+    await advance(0)
+    expect(button('custom-model-scope').textContent).toBe(name)
+  }
+  const savedModels = async () => {
+    const from = h.calls.length
+    await submit()
+    const [save] = since(from) as [[string, { models: unknown; disabledModels: unknown }]]
+    expect(save[0]).toBe('save')
+    return { models: save[1].models, disabledModels: save[1].disabledModels }
+  }
+
+  it('all models: a change writes that one setting to each model on, and nothing else of theirs', async () => {
+    await twoModels()
+    expect(button('custom-model-scope').textContent).toBe('All models')
+    expect([state('High'), state('Max')]).toEqual(['mixed', true])
+    await toggle('Tool calling')
+    expect(await savedModels()).toStrictEqual({
+      models: [
+        { id: 'a', efforts: ['high', 'max'], defaultEffort: 'max', toolCall: false, contextWindow: undefined, fast: undefined },
+        { id: 'b', efforts: ['max'], toolCall: false, contextWindow: undefined, fast: undefined },
+      ],
+      disabledModels: [{ id: 'c' }],
+    })
+  })
+
+  it('one model: it shows its own settings, changes to two models are kept across switching, and none is turned on or off', async () => {
+    const onClose = await twoModels()
+    await applyTo('b')
+    expect([state('High'), state('Max')]).toEqual([false, true])
+    await toggle('High')
+    await applyTo('a')
+    expect([state('High'), state('Low')]).toEqual([true, false])
+    await toggle('Low')
+    await applyTo('b')
+    expect(state('High')).toBe(true)
+    expect(await savedModels()).toStrictEqual({
+      models: [
+        { id: 'a', efforts: ['low', 'high', 'max'], defaultEffort: 'max', contextWindow: undefined, fast: undefined },
+        { id: 'b', efforts: ['high', 'max'], defaultEffort: undefined, contextWindow: undefined, fast: undefined },
+      ],
+      disabledModels: [{ id: 'c' }],
+    })
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('one model: Cancel drops every change made to any model', async () => {
+    const onClose = await twoModels()
+    await applyTo('b')
+    await toggle('High')
+    const from = h.calls.length
+    await click([...document.querySelectorAll<HTMLButtonElement>('.gg-model-dialog-footer button')].find(element => element.textContent === 'Cancel')!)
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(since(from)).toStrictEqual([])
   })
 
   it('a new connection unverified, named by its host, when its check is slower than six seconds', async () => {
@@ -640,7 +732,7 @@ describe('Save sends', () => {
     expect(since(from)).toStrictEqual([
       check,
       ['save', {
-        name: 'relay.test', preset: null, endpoints: [CHAT], routes: [], harnessProtocols: undefined,
+        name: 'relay.test', preset: null, endpoints: [CHAT], apiUrl: 'https://relay.test/v1/', routes: [], harnessProtocols: undefined,
         unverified: true, unverifiedReason: { reason: 'unchecked', modelId: 'my-model' }, apiKey: 'sk-typed', models: [{ id: 'my-model' }], disabledModels: [],
       }],
       ['refresh', null],

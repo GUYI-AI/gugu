@@ -5,8 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatMessageComposer } from '../../../../apps/desktop/src/components/chat/ChatMessageComposer'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { ChatStoreProvider, type DraftAttachment, type DraftMention } from '../../../../apps/desktop/src/store/chatContext'
-import { chat, chatStore, contactsStore, createReactHarness, message } from '../../../support/testHarness'
-import { publishProjectGroupChats } from '../../../../apps/desktop/src/session/renderer/features/projects/stores/project-group-chats-bridge'
+import { chatStore, contactsStore, createReactHarness, message } from '../../../support/testHarness'
 import { ContactsContext } from '../../../../apps/desktop/src/store/contactsContext'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { appendToComposer, readComposer, writeComposer, selectComposer } from '../../../support/composerEditor'
@@ -34,7 +33,6 @@ async function flush() {
   })
 }
 beforeEach(() => {
-  publishProjectGroupChats([], new Map(), new Map())
   mobileShellState.enabled = false
   setLocalePreference('zh-CN')
   toastMock.mockClear(); noticeMock.mockClear()
@@ -509,7 +507,7 @@ describe('ChatMessageComposer', () => {
       toUserIds: ['ada'], isWhisper: true, replyToMessageId: 'private-source',
     }))
   })
-  it('requires Exit whisper mode to publish a private reply and defaults a new reply back to private', async () => {
+  it('requires Send publicly to publish a private reply and defaults a new reply back to private', async () => {
     const onSend = vi.fn(async () => {})
     const source = message({ sender_user_id: 'ada', to_user_ids: ['me'], is_whisper: true })
     const renderQuote = async () => harness.render(createElement(ChatMessageComposer, {
@@ -517,13 +515,13 @@ describe('ChatMessageComposer', () => {
       quoteContent: { messageId: source.id, senderName: 'Ada', content: 'private', source },
     }))
     await renderQuote()
-    await act(async () => { (container.querySelector('button[aria-label="退出悄悄话"]') as HTMLButtonElement).click() })
+    await act(async () => { (container.querySelector('button[aria-label="改为公开发送"]') as HTMLButtonElement).click() })
     await typeInComposer('public reply')
     await clickSend()
     expect(onSend).toHaveBeenLastCalledWith('public reply', expect.objectContaining({ toUserIds: [], replyToMessageId: source.id }))
     expect(onSend).toHaveBeenLastCalledWith('public reply', expect.not.objectContaining({ isWhisper: true }))
     await renderQuote()
-    expect(container.querySelector('button[aria-label="退出悄悄话"]')).not.toBeNull()
+    expect(container.querySelector('button[aria-label="改为公开发送"]')).not.toBeNull()
     await typeInComposer('private again')
     await clickSend()
     expect(onSend).toHaveBeenLastCalledWith('private again', expect.objectContaining({ toUserIds: ['ada'], isWhisper: true }))
@@ -734,31 +732,6 @@ describe('ChatMessageComposer', () => {
     await clickSend()
     expect(onSend).toHaveBeenCalledWith('@Atlas', expect.objectContaining({ toUserIds: ['atlas'] }))
   })
-  it.each(['project-group', 'project-topic', 'ordinary-group'] as const)('uses project affiliation in %s without changing the selected identity', async (chatId) => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 9, 25, 12))
-    publishProjectGroupChats(['project-group'], new Map([['project-group', ['ada']]]), new Map())
-    const onSend = vi.fn(async () => {})
-    const topic = chatId === 'project-topic'
-    await harness.render(createElement(ChatStoreProvider, { value: chatStore({ chats: [chat({
-      id: chatId, kind: topic ? 'topic' : 'group', source_chat_id: topic ? 'project-group' : null,
-    })] }) }, createElement(ChatMessageComposer, {
-      onSend, chatId, isGroupChat: true, currentUserId: 'me',
-      groupMembers: [rosterMember('atlas', 'Atlas', 'agent'), rosterMember('ada', 'Ada', 'agent')],
-      messages: [message({ chat_id: chatId, sender_user_id: 'me', to_user_ids: ['atlas'], created_at: '2026-10-25T11:59:00Z' })],
-    })))
-    await flush()
-    await typeInComposer('@a')
-    const options = Array.from(document.body.querySelectorAll('[role="option"]'))
-    // A project group's main line offers its whole roster, the same as an ordinary group.
-    expect(options).toHaveLength(2)
-    const expectedId = chatId === 'ordinary-group' ? 'atlas' : 'ada'
-    const expectedName = chatId === 'ordinary-group' ? 'Atlas' : 'Ada'
-    expect(options[0].querySelector(`[data-agent-id="${expectedId}"]`)).not.toBeNull()
-    await pressEnter()
-    expect(readComposer(container.querySelector('[contenteditable]') as HTMLElement)).toBe(`@${expectedName} `)
-    await clickSend()
-    expect(onSend).toHaveBeenCalledWith(`@${expectedName}`, expect.objectContaining({ toUserIds: [expectedId] }))
-  })
   it('#6722 keeps the keyboard-highlighted mention visible beyond the first popup viewport', async () => {
     const members = Array.from({ length: 12 }, (_, index) =>
       rosterMember(`agent-${index}`, `Agent ${index}`, 'agent'))
@@ -869,7 +842,7 @@ describe('ChatMessageComposer', () => {
     })
     await flush()
     expect(container.querySelector('[data-slot="composer-attachment"]')?.textContent).toContain('note.txt')
-    for (const label of ['退出悄悄话', '取消引用']) {
+    for (const label of ['改为公开发送', '取消回复']) {
       const button = container.querySelector(`button[aria-label="${label}"]`)
       expect(button?.getAttribute('data-slot'), label).toBe('icon-button')
       expect(button?.getAttribute('data-size'), label).toBe('sm')

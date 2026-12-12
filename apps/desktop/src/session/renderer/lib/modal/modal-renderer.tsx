@@ -6,11 +6,13 @@ import { modalRegistry, type ModalRegistryEntry } from '@renderer/app/modal-regi
 import { UiPortalContainerProvider, useUiPortalContainer } from '@gugu/session-ui/react/primitives';
 import { Dialog, DialogOverlay, DialogPortal } from '@renderer/lib/ui/dialog';
 import { DialogSurface } from '@/components/ui/Dialog';
+import { useBackLayer } from '@/components/ui/sheetStack';
 import { cn } from '@renderer/utils/utils';
 import { modalStore } from './modal-store';
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics';
 import { DIALOG_SCROLL_BODY, MODAL_POPUP_CLASS, MODAL_POSITION_CLASSES, MODAL_SIZE_CLASSES } from './modal-chrome';
 import { ModalSurfaceProvider } from './modal-surface';
+import { isDom } from '@shared/dom-realm';
 
 export const ModalRenderer = observer(function ModalRenderer() {
   const pageLayer = useUiPortalContainer();
@@ -66,6 +68,9 @@ export const ModalRenderer = observer(function ModalRenderer() {
     return () => window.removeEventListener('blur', handleWindowBlur);
   }, []);
 
+  const dismiss = () => modalStore.activeModalArgs?.onClose();
+  useBackLayer(() => { if (!modalStore.closeGuardActive) dismiss(); }, modalStore.isOpen);
+
   const handleOpenChange = (
     open: boolean,
     eventDetails: DialogPrimitive.Root.ChangeEventDetails
@@ -85,7 +90,7 @@ export const ModalRenderer = observer(function ModalRenderer() {
       if (modalStore.closeGuardActive && isPassiveDismiss) { noteOverlayRequest(eventDetails, 'session-modal', false, 'blocked-close-guard'); return; }
       ignoreNextOutsidePressRef.current = false;
       // Esc / 点外面也是关掉,走这个弹窗自己的 onClose(每个 setModal 都带):等它结果的调用方才听得到。
-      noteOverlayRequest(eventDetails, 'session-modal', false, 'close-requested'); modalStore.activeModalArgs?.onClose();
+      noteOverlayRequest(eventDetails, 'session-modal', false, 'close-requested'); dismiss();
     }
   };
 
@@ -112,7 +117,7 @@ export const ModalRenderer = observer(function ModalRenderer() {
   const initialFocus = useCallback(() => {
     const target = popupRef.current?.querySelector<HTMLElement>('[data-autofocus]');
     if (!target) return true;
-    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+    if (isDom(target, 'HTMLInputElement') || isDom(target, 'HTMLTextAreaElement')) {
       requestAnimationFrame(() => target.select());
     }
     return target;
@@ -146,7 +151,7 @@ export const ModalRenderer = observer(function ModalRenderer() {
           )}
         >
           {/* @@@modal-surface: a modal this one asks for opens nested in it, above it. */}
-          <UiPortalContainerProvider zIndex="var(--z-modal)">
+          <UiPortalContainerProvider value={portalContainer} zIndex="var(--z-modal)">
             <ModalSurfaceProvider>
               {DisplayComponent && displayArgs ? <DisplayComponent key={lastRequestRef.current} {...displayArgs} /> : null}
             </ModalSurfaceProvider>

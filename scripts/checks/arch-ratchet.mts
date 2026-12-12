@@ -5,7 +5,8 @@
 //   node scripts/checks/arch-ratchet.mts report [--include <path prefix>]... [--exclude <path prefix>]...
 //                                                 (without either: also the names root takes from sessionpage/host-api)
 //   node scripts/checks/arch-ratchet.mts init     writes the baseline from scratch (only when the rules change)
-// Every mode runs dependency-cruiser over apps/, packages/ and scripts/ unless --graph <depcruise.json> is given;
+// Check mode cruises the modules checked by the rules. The other modes keep the full repo graph.
+// All modes accept --graph <depcruise.json>;
 // --baseline <file> replaces scripts/checks/arch-baseline.txt.
 import { spawnSync } from 'node:child_process'
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -23,10 +24,19 @@ const BASELINE = 'scripts/checks/arch-baseline.txt'
 const CONFIG = 'scripts/checks/arch-depcruise.cjs'
 
 const D = 'apps/desktop/'
+const CONTRACT_ROOT = `${D}src/session/shared/`
+const PRODUCTION_ROOT = /^(?:apps|packages)\//
 const NON_PRODUCTION = /(^|\/)(\.storybook|storybook|session-tooling|tooling|scripts)\/|\.d\.[cm]?ts$|^tests\/|^scripts\//
 const TEST = /(\.(test|spec|stories)\.[cm]?[jt]sx?$)|(^|\/)(tests?|__tests__|test-support|fixtures)\//
-export const isProduction = (path: string) => (path.startsWith('apps/') || path.startsWith('packages/'))
+export const isProduction = (path: string) => PRODUCTION_ROOT.test(path)
   && !path.includes('/node_modules/') && !TEST.test(path) && !NON_PRODUCTION.test(path)
+
+// Keep imports to skipped files as edges so the neutral contract still sees their resolved targets.
+export const checkGraphLeaves = new RegExp([
+  'node_modules',
+  TEST.source,
+  `^(?!${CONTRACT_ROOT})(?:(?!${PRODUCTION_ROOT.source})|.*(?:${NON_PRODUCTION.source}))`,
+].join('|'))
 
 // A file's layer is the first matching prefix.
 const LAYERS: [prefix: string, layer: string][] = [
@@ -36,7 +46,7 @@ const LAYERS: [prefix: string, layer: string][] = [
   [`${D}electron/sessionpage/`, 'main:sessionpage'],
   [`${D}electron/session/`, 'main:session'],
   [`${D}electron/`, 'main:root'],
-  [`${D}src/session/shared/`, 'contract'],
+  [CONTRACT_ROOT, 'contract'],
   [`${D}src/`, 'renderer'],
   [`${D}shared/`, 'desktop-shared'],
   ['apps/mobile/runtime/', 'mobile-runtime'],
@@ -328,13 +338,14 @@ const readBaseline = (path: string) => readFileSync(path, 'utf8').split('\n').ma
 const writeBaseline = (path: string, lines: string[]) => writeFileSync(path, `${[...HEADER, ...[...lines].sort()].join('\n')}\n`)
 
 /** Runs dependency-cruiser (graph only, no rules of its own) and returns its JSON result. */
-function cruiseRepo(): Cruise {
+function cruiseRepo(check: boolean): Cruise {
   const dir = mkdtempSync(join(tmpdir(), 'arch-ratchet-'))
   const out = join(dir, 'depcruise.json')
   const fd = openSync(out, 'w')
   try {
     const bin = join(ROOT, 'node_modules/dependency-cruiser/bin/dependency-cruiser.mjs')
-    const run = spawnSync(process.execPath, ['--max-old-space-size=4096', bin, 'apps', 'packages', 'scripts', '--config', CONFIG, '--output-type', 'json'],
+    const scope = check ? ['--do-not-follow', checkGraphLeaves.source] : ['scripts']
+    const run = spawnSync(process.execPath, ['--max-old-space-size=4096', bin, 'apps', 'packages', ...scope, '--config', CONFIG, '--output-type', 'json'],
       { cwd: ROOT, stdio: ['ignore', fd, 'inherit'] })
     if (run.status !== 0) throw new Error(`dependency-cruiser exited with ${run.status ?? run.signal}`)
     return JSON.parse(readFileSync(out, 'utf8')) as Cruise
@@ -355,7 +366,7 @@ export function main(argv: string[]): number {
     console.error('usage: node scripts/checks/arch-ratchet.mts check|prune|report|init [--graph depcruise.json] [--baseline file]')
     return 2
   }
-  const cruise = graph ? JSON.parse(readFileSync(graph, 'utf8')) as Cruise : cruiseRepo()
+  const cruise = graph ? JSON.parse(readFileSync(graph, 'utf8')) as Cruise : cruiseRepo(mode === 'check')
   if (mode === 'report') {
     console.log(JSON.stringify(report(cruise, values('--include'), values('--exclude')), null, 1))
     return 0

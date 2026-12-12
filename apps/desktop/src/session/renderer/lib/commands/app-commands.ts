@@ -22,17 +22,8 @@ function createAppCommandProvider(): CommandProvider {
     scopeId: 'app',
 
     getCommands(): AppCommand[] {
-      // Reads MobX observables — reactions automatically invalidate activeCommands
-      // when navigation changes.
-      const viewId = appState.navigation.currentViewId;
-      const params = appState.navigation.viewParamsStore[viewId] as
-        | { projectId?: string }
-        | undefined;
-      const projectId = params?.projectId;
-
       const settingsDef = appDef('app.settings');
       const marketplaceDef = appDef('app.library');
-      const newProjectDef = appDef('app.newProject');
       const giveFeedbackDef = appDef('app.giveFeedback');
       const toggleThemeDef = appDef('app.toggleTheme');
       const navigateBackDef = appDef('app.navigateBack');
@@ -51,14 +42,6 @@ function createAppCommandProvider(): CommandProvider {
           execute() {
             revealSessionpage();
             appState.navigation.navigate('apps');
-          },
-        },
-        {
-          ...newProjectDef,
-          execute() {
-            // 「新建项目」命令 = 行为文档里的「新建空白项目」(仅命名,落默认项目目录)。
-            // 旧的 AddProjectModal(Pick/New/Clone)已删:不在产品预期里,能力被菜单项覆盖。
-            showModal('createProjectNameModal', { onSuccess: () => {} });
           },
         },
       ];
@@ -117,11 +100,9 @@ function createAppCommandProvider(): CommandProvider {
       commands.push({
         ...newSessionDef,
         execute() {
-          // 在项目里:与项目行的「新建」同一条路,回到这个项目,在那里带着第一句话建(#5690)。
-          // 不在项目里:与侧栏「新建任务」同一条路,去新建任务页。
+          // 与侧栏「新建任务」同一条路,去新建任务页。
           // ❌ 不开旧的 taskModal —— 那是只填标题 + 关联 issue 的旧残留(behavior session-resume)。
-          if (projectId) appState.navigation.navigate('project', { projectId });
-          else appState.navigation.navigate('new-session');
+          appState.navigation.navigate('new-session');
         },
       });
 
@@ -151,14 +132,13 @@ function createAppCommandProvider(): CommandProvider {
 
       commands.push(
         { id: 'app.resourceMonitor', execute: () => openShellSettings('resource-monitor') },
-        // The last answer to ⌘W: a focused pane with tabs takes it first (session.tabClose, a narrower scope).
+        // A focused pane in the same window can take ⌘W first.
         { id: 'app.closeWindow', execute: () => {
-          // A modal up front is what ⌘W closes, as its Escape would. Then a popped-out window closes itself; the main
-          // window goes through the host (it may hide to the tray).
-          if (aModalIsOpen()) { dismissOpenModal(); return; }
           const view = keyEventWindow();
-          if (view && view !== window) view.close();
-          else void rpc.app.closeWindow();
+          if (view && view !== window) { view.close(); return; }
+          // The opener's sheets and close-to-tray policy only apply to the main window.
+          if (aModalIsOpen()) { dismissOpenModal(); return; }
+          void rpc.app.closeWindow();
         } },
       );
       return commands;

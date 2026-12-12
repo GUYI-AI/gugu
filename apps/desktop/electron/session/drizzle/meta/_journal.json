@@ -453,8 +453,22 @@
     {
       "idx": 65,
       "version": "6",
+      "when": 1794701100000,
+      "tag": "0065_drop_orphaned_agent_schedules",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "6",
+      "when": 1794787500000,
+      "tag": "0066_terminal_outbox_into_life",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "6",
       "when": 1796227200000,
-      "tag": "0065_team_activity_upload",
+      "tag": "0067_team_activity_upload",
       "breakpoints": true
     }
   ]

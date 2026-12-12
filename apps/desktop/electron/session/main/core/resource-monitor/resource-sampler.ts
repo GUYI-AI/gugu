@@ -14,7 +14,6 @@ import { collectResourceContext } from './context';
 import { footprintReader } from './footprint';
 import { commitPageTotals, pageMetricsSince, readPageTotals, stopPageCounters, type PageTotals } from './page-metrics';
 import { resourceHistory } from './history';
-import { turnHandoverCounts } from '../session-timeline/turn-handovers';
 import { parsePtySessionId } from '@shared/core/pty/ptySessionId';
 import { resourceSnapshotChannel, type ResourceSamplingFailure } from '@shared/events/resourceEvents';
 import type {
@@ -174,7 +173,6 @@ async function completeSnapshot(
     ...(page ? { page } : {}),
     processTreeScope,
     ...(hasResourceMonitorInternals() ? { internals: { renderers } } : {}),
-    turnHandovers: turnHandoverCounts(),
   };
   pageTotalsOf.set(snapshot, totals);
   return snapshot;

@@ -127,3 +127,13 @@ test('words with pictures placed in them show each picture as its chip, not its 
   await userEvent.click(page.getByText('First:', { exact: false }))
   expect(editedText).toBe(text)
 })
+
+test('files linked after the words show by their names, never their file links', async () => {
+  const text = 'Name the attached file.\n\n[notes.txt](gugu-file://5b0c1d2e-0000-4000-8000-000000000003)'
+  mount(text)
+  await until('the file name is in the document', () => host!.innerText.includes('notes.txt'))
+  expect(host!.innerText).toContain('Name the attached file.')
+  expect(host!.innerText).not.toContain('gugu-file://')
+  await userEvent.click(page.getByText('notes.txt', { exact: false }))
+  expect(editedText).toBe(text)
+})

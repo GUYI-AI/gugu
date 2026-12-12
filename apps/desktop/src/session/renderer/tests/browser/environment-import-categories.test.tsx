@@ -18,6 +18,8 @@ const state = vi.hoisted(() => ({
   jobs: [] as ImportJob[], enqueue: vi.fn(), refresh: vi.fn(), cancel: vi.fn(), cancelAutomatic: vi.fn(),
   owners: { fixture: { automatic: true, sources: ['codex'], categories: ['tasks'] as string[] } },
   update: vi.fn(),
+  createGroup: vi.fn(async (name: string) => ({ chat_id: `group:${name}` })),
+  chats: [] as Array<{ id: string; kind: 'group'; name: string }>,
   listIcons: vi.fn(async () => ({
     codex: { kind: 'svg' as const, variants: [{ minSize: 0, light: '<svg viewBox="0 0 16 16"><path d="M4 8h8" /></svg>' }] },
   })),
@@ -34,7 +36,7 @@ vi.mock('@/lib/replica', async load => ({ ...await load<typeof import('@/lib/rep
     : state.counts[id] === 'denied-after-count' ? { state: 'value', value: { count: 0, pending: false }, error: new Error('import-permission-denied:skills') }
     : { state: 'value', value: { count: typeof state.counts[id] === 'number' ? state.counts[id] : 0, pending: state.counts[id] === 'pending' } }),
 }))
-vi.mock('@/components/settings/data-import/import-replicas', () => ({ importSourceCounts: { refresh: state.refresh } }))
+vi.mock('@/components/settings/data-import/import-replicas', () => ({ importSourceCounts: { refresh: state.refresh }, importedSourceHistory: {} }))
 vi.mock('@/components/settings/data-import/import-queue', () => ({
   importJobs: { getSnapshot: () => state.jobs },
   enqueueImport: state.enqueue, cancelImport: state.cancel, cancelAutomaticImports: state.cancelAutomatic,
@@ -49,14 +51,21 @@ vi.mock('@/components/settings/data-import/import-sync-preferences', () => ({
     state.update(id); state.owners[id] = change(state.owners[id])
   },
 }))
+vi.mock('@renderer/features/settings/subscriptions/agent-home-upgrade-notice', async () => {
+  const { replica } = await import('@/lib/replica')
+  return { agentHomeUpgradeResults: replica({ name: 'agentHomeUpgradeResults', scope: 'device', read: async () => [] }) }
+})
 vi.mock('@/components/settings/data-import/import-sync', () => ({ syncImports: vi.fn() }))
+vi.mock('@/lib/chat', () => ({ chatService: { createGroupChat: state.createGroup } }))
+vi.mock('@/store/chatContext', async load => ({ ...await load<typeof import('@/store/chatContext')>(), useChatStore: () => ({ chats: state.chats, identitiesById: {} }) }))
+vi.mock('@/store/auth', async load => ({ ...await load<typeof import('@/store/auth')>(), useAuth: () => ({ user: { id: 'fixture' } }) }))
 
 /** Source rows draw agent icons, which read through react-query. */
 let queryClient: QueryClient
 const withQueries = (node: ReactNode) => <QueryClientProvider client={queryClient}>{node}</QueryClientProvider>
 
 const providers: ImportProvider[] = ENVIRONMENT_IMPORT_CATEGORIES.map((category, index) => ({
-  id: category === 'tasks' ? 'codex' : `codex:${category}`, label: 'ChatGPT', sourceLabel: 'ChatGPT', sourceId: 'codex',
+  id: category === 'tasks' ? 'codex' : `codex:${category}`, label: 'Codex', sourceLabel: 'Codex', sourceId: 'codex',
   category, iconId: 'codex', scan: async () => ({ count: index + 1, pending: false }),
   importAll: async () => ({ imported: [], existing: 0, failed: 0 }),
 }))
@@ -67,6 +76,7 @@ beforeEach(async () => {
   vi.clearAllMocks()
   state.jobs = []
   state.enqueue.mockReset()
+  state.chats = []
   queryClient = new QueryClient()
   providers.forEach((provider, index) => { state.counts[provider.id] = index + 1 })
   state.owners.fixture = { automatic: true, sources: ['codex'], categories: ['tasks'] }
@@ -86,56 +96,88 @@ afterEach(async () => {
   }
 })
 
+/** The group prompt (ImportGroupPrompt) before agents are imported: one of its answers. */
+async function answerGroupPrompt(answer: 'new' | 'alone' | 'existing-open') {
+  await expect.poll(() => document.querySelector(`[data-testid="import-group-${answer}"]`)).toBeTruthy()
+  await clickElement(document.querySelector<HTMLElement>(`[data-testid="import-group-${answer}"]`)!)
+}
+
 /** The source row's own 「全部导入」. */
 const importAll = () => [...harness.container.querySelectorAll<HTMLButtonElement>('.gg-import-source button')].find(button => button.textContent === '全部导入')!
 
 it('opens every source folded, whichever source it is', async () => {
   const history = { ...providers[0]!, id: 'cursor', sourceId: undefined, sourceLabel: undefined, label: 'Cursor', historyOnly: true }
   state.counts[history.id] = 2
-  await harness.render(withQueries(<LocalImportSources providers={[...providers, history]} ownerId="fixture" jobs={[]} />))
+  await harness.render(withQueries(<LocalImportSources providers={[...providers, history]} ownerId="fixture" jobs={[]} results={[]} />))
   const toggles = [...harness.container.querySelectorAll<HTMLButtonElement>('.gg-import-source [aria-expanded]')]
-  expect(toggles.map(toggle => toggle.getAttribute('aria-label'))).toEqual(['ChatGPT', 'Cursor'])
+  expect(toggles.map(toggle => toggle.getAttribute('aria-label'))).toEqual(['Codex', 'Cursor'])
   expect(toggles.map(toggle => toggle.getAttribute('aria-expanded'))).toEqual(['false', 'false'])
   await clickElement(toggles[0]!)
   expect(toggles.map(toggle => toggle.getAttribute('aria-expanded'))).toEqual(['true', 'false'])
 })
 
-it('renders all five real category rows and queues only the selected category or all five', async () => {
-  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} />))
+it('renders all four real category rows and queues only the selected category or all four', async () => {
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} results={[]} />))
   await clickElement(harness.container.querySelector('.gg-import-source [aria-expanded]')!)
   const rows = [...harness.container.querySelectorAll('.gg-import-row')]
   expect(rows.map(row => row.querySelector('.gg-settings-row-title')?.textContent)).toEqual([
-    '任务1', '空间2', '记忆3', '技能4', '连接器5',
+    '任务1', '终端配置2', '技能3', '连接器4',
   ])
-  expect(harness.container.querySelector('.gg-import-source')!.textContent).toContain('15')
-  await clickElement(rows[3]!.querySelector('button')!)
+  expect(harness.container.querySelector('.gg-import-source')!.textContent).toContain('10')
+  await clickElement(rows[2]!.querySelector('button')!)
   expect(state.enqueue).toHaveBeenCalledTimes(1)
   expect(state.enqueue.mock.calls[0]![1].provider.category).toBe('skills')
   state.enqueue.mockClear()
   await clickElement(importAll())
-  expect(state.enqueue.mock.calls.map(call => call[1].provider.category)).toEqual([...ENVIRONMENT_IMPORT_CATEGORIES])
+  // Tasks make agents: nothing is queued before the person says which group they go into.
+  await expect.poll(() => document.querySelector('[data-testid="import-group-prompt"]')?.textContent).toContain('把 1 个 Codex agent 放到哪')
+  // No group of theirs yet: only the two answers, no 「放进已有的群…」.
+  expect(document.querySelector('[data-testid="import-group-new"]')?.textContent).toBe('新建群（推荐）')
+  expect(document.querySelector('[data-testid="import-group-existing-open"]')).toBeNull()
+  expect(state.enqueue).not.toHaveBeenCalled()
+  await answerGroupPrompt('new')
+  await expect.poll(() => state.enqueue.mock.calls.length).toBe(4)
+  expect(state.createGroup).toHaveBeenCalledWith('Codex 导入', 'fixture', [])
+  expect(state.enqueue.mock.calls.map(call => [call[1].provider.category, call[1].group?.chatId ?? null])).toEqual([
+    ['tasks', 'group:Codex 导入'], ['configuration', null], ['skills', null], ['connectors', null],
+  ])
   expect(harness.container.textContent).not.toContain('·')
   await document.fonts.ready
   await page.screenshot({ path: '../../../../../../../test-results/environment-import-categories-zh.png', element: harness.container })
 })
 
+it('offers the person\'s own groups only behind 「放进已有的群…」, picked in the shared pick sheet', async () => {
+  state.chats = [{ id: 'chat-weekly', kind: 'group', name: '周会' }]
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} results={[]} />))
+  await clickElement(importAll())
+  await answerGroupPrompt('existing-open')
+  await expect.poll(() => document.querySelector('[data-testid="import-group-existing"] [data-pick-row="chat-weekly"]')).toBeTruthy()
+  expect(document.querySelector('[data-testid="import-group-existing"]')?.textContent).toContain('选一个群')
+  await clickElement(document.querySelector<HTMLElement>('[data-testid="import-group-existing"] [data-pick-row="chat-weekly"]')!)
+  await expect.poll(() => state.enqueue.mock.calls.length).toBe(4)
+  expect(state.createGroup).not.toHaveBeenCalled()
+  expect(state.enqueue.mock.calls.map(call => [call[1].provider.category, call[1].group?.chatId ?? null])).toEqual([
+    ['tasks', 'chat-weekly'], ['configuration', null], ['skills', null], ['connectors', null],
+  ])
+})
+
 it('a failed category never becomes a complete total or blocks another category from importing', async () => {
   state.counts['codex:skills'] = 'error'
-  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} />))
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} results={[]} />))
   const rows = [...harness.container.querySelectorAll('.gg-import-row')]
   expect(importAll().disabled).toBe(true)
   expect(harness.container.querySelector('.gg-import-source')!.textContent).not.toContain(i18n.t('settings.dataImport.reading', {ns:'main'}))
   expect(harness.container.textContent).toContain('部分来源暂不可读取')
-  expect(harness.container.querySelector('.gg-import-source')!.textContent).not.toContain('11')
-  await clickElement(rows[3]!.querySelector('button')!)
+  expect(harness.container.querySelector('.gg-import-source')!.textContent).not.toContain('7')
+  await clickElement(rows[2]!.querySelector('button')!)
   expect(state.refresh).toHaveBeenCalledWith('codex:skills', null)
   await clickElement(rows[1]!.querySelector('button')!)
-  expect(state.enqueue.mock.calls[0]![1].provider.category).toBe('projects')
+  expect(state.enqueue.mock.calls[0]![1].provider.category).toBe('configuration')
 })
 
 it('says a refresh that lost permission instead of the count it had before', async () => {
   state.counts['codex:skills'] = 'denied-after-count'
-  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} />))
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} results={[]} />))
   const source = harness.container.querySelector('.gg-import-source')!.textContent
   expect(source).toContain('无权读取 skills')
   expect(importAll().disabled).toBe(true)
@@ -145,7 +187,7 @@ it('persists selected sync categories and reads the saved range after remount', 
   await harness.render(withQueries(<ImportSyncSettings ownerId="fixture" />))
   await clickElement([...harness.container.querySelectorAll('button')].find(button => button.textContent === '自定义')!)
   const labels = () => [...document.querySelectorAll('label.gg-import-checkbox')]
-  await expect.poll(() => labels().length).toBe(6)
+  await expect.poll(() => labels().length).toBe(5)
   await clickElement(labels().find(label => label.textContent === '技能')!.querySelector('[role="checkbox"]')!)
   await clickElement([...document.querySelectorAll('button')].find(button => button.textContent === '保存')!)
   await expect.poll(() => state.owners.fixture.categories).toEqual(['tasks', 'skills'])
@@ -159,7 +201,7 @@ it('keeps read-only history sources distinct from resumable native tasks', async
   const history = { ...providers[0]!, id: 'cursor', sourceId: undefined, sourceLabel: undefined,
     label: 'Cursor', historyOnly: true };
   state.counts[history.id] = 2;
-  await harness.render(withQueries(<LocalImportSources providers={[history]} ownerId="fixture" jobs={[]} />));
+  await harness.render(withQueries(<LocalImportSources providers={[history]} ownerId="fixture" jobs={[]} results={[]} />));
   await clickElement(harness.container.querySelector('.gg-import-source [aria-expanded]')!);
   expect(harness.container.textContent).toContain('只读历史记录');
   expect(harness.container.querySelectorAll('.gg-import-row')).toHaveLength(1);
@@ -168,49 +210,51 @@ it('keeps read-only history sources distinct from resumable native tasks', async
 
 it.each(['unknown', 'pending'] as const)('continues checking a genuinely %s source', async stateName => {
   state.counts.codex = stateName;
-  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} />));
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} results={[]} />));
   expect(harness.container.querySelector('.gg-import-source')!.textContent).toContain(i18n.t('settings.dataImport.reading', { ns: 'main' }));
   expect(harness.container.querySelector('.gg-import-row button')!.hasAttribute('disabled')).toBe(true);
 });
 
 it('shows a confirmed empty native source without a perpetual checking label', async () => {
   providers.forEach(provider => { state.counts[provider.id] = 0 });
-  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} />));
-  expect(harness.container.querySelector('.gg-import-source')!.textContent).toContain('0');
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} results={[]} />));
+  expect(harness.container.querySelector('.gg-import-source')!.textContent).toContain(i18n.t('settings.dataImport.nothingToImport', { ns: 'main' }));
   expect(harness.container.textContent).not.toContain(i18n.t('settings.dataImport.reading', { ns: 'main' }));
-  expect(harness.container.querySelector('.gg-import-row button')!.hasAttribute('disabled')).toBe(true);
+  expect(harness.container.querySelector('.gg-import-row')).not.toBeNull();
+  expect(harness.container.querySelector('.gg-import-row button')).toBeNull();
 });
 
 
-it('queues the five existing categories before opening model confirmation and never adds models to sync', async () => {
+it('queues the four existing categories before opening model confirmation and never adds models to sync', async () => {
   const open = vi.fn();
   const modelImports = { count: (source: string) => source === 'codex' ? 2 : 0, open };
   state.enqueue.mockImplementation((ownerId: string, target: { provider: ImportProvider }) => {
     state.jobs.push({ ...target, ownerId, id: target.provider.id, state: 'queued', devices: [], done: 0, total: 0 });
   });
-  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} modelImports={modelImports} />));
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} results={[]} modelImports={modelImports} />));
   await clickElement(harness.container.querySelector('.gg-import-source [aria-expanded]')!);
   const rows = [...harness.container.querySelectorAll('.gg-import-row')];
   expect(rows.at(-1)?.textContent).toContain('模型配置2');
   await clickElement(importAll());
-  expect(state.enqueue.mock.calls.map(call => call[1].provider.category)).toEqual([...ENVIRONMENT_IMPORT_CATEGORIES]);
+  await answerGroupPrompt('alone');
+  expect(state.enqueue.mock.calls.map(call => [call[1].provider.category, call[1].group ?? null])).toEqual(ENVIRONMENT_IMPORT_CATEGORIES.map(category => [category, null]));
   expect(open).not.toHaveBeenCalled();
   state.jobs = state.jobs.map(job => ({ ...job, state: 'finished', finishedAt: Date.now() }));
-  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={state.jobs} modelImports={modelImports} />));
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={state.jobs} results={[]} modelImports={modelImports} />));
   await expect.poll(() => open.mock.calls).toEqual([['codex']]);
 });
 
 it('imports only a candidate model without enqueueing an automatic import category', async () => {
   const open = vi.fn();
   providers.forEach(provider => { state.counts[provider.id] = 0 });
-  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} modelImports={{ count: () => 1, open }} />));
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} results={[]} modelImports={{ count: () => 1, open }} />));
   await clickElement(importAll());
   expect(state.enqueue).not.toHaveBeenCalled();
   expect(open).toHaveBeenCalledWith('codex');
 });
 
 it.each([false, true])('shows the model configuration completion check with no pending channels (saved=%s)', async hasSaved => {
-  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} modelImports={{ count: () => 0, hasSaved: () => hasSaved, open: vi.fn() }} />));
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} results={[]} modelImports={{ count: () => 0, hasSaved: () => hasSaved, open: vi.fn() }} />));
   await clickElement(harness.container.querySelector('.gg-import-source [aria-expanded]')!);
   const row = [...harness.container.querySelectorAll('.gg-import-row')].find(row => row.textContent?.includes('模型配置'))!;
   expect(row.textContent).toContain(hasSaved ? '已导入' : '无待确认');

@@ -31,14 +31,14 @@ const tabVariants = cva(
         pill: cn(
           'rounded-[var(--radius-control)] px-3 py-[5px]',
           '[&:hover:not([data-selected])]:bg-[var(--hover)]',
-          '[&:hover:not([data-selected])]:text-[var(--text-primary)]',
-          'data-[selected]:bg-[var(--muted)] data-[selected]:text-[var(--text-primary)]',
+          '[&:hover:not([data-selected])]:text-[var(--fg)]',
+          'data-[selected]:bg-[var(--muted)] data-[selected]:text-[var(--fg)]',
         ),
         underline: cn(
           // border-solid:底座那个 border-none 是 border-style,不覆盖它下划线就永远是 0 宽(选中的那枚只剩字变深)。
           '-mb-px px-0.5 py-2 border-solid border-b-2 border-b-transparent',
-          '[&:hover:not([data-selected])]:text-[var(--text-primary)]',
-          'data-[selected]:border-b-[var(--primary)] data-[selected]:text-[var(--text-primary)]',
+          '[&:hover:not([data-selected])]:text-[var(--fg)]',
+          'data-[selected]:border-b-[var(--primary)] data-[selected]:text-[var(--fg)]',
         ),
       },
     },
@@ -49,7 +49,7 @@ const tabVariants = cva(
 // 计数角标:跟着标签走,不自成一档字号。
 const tabBadge = cn(
   'gg-segtab-badge inline-flex min-w-4 items-center justify-center rounded-[var(--radius-capsule)] px-1',
-  'bg-[var(--accent)] text-[var(--text-on-accent)]',
+  'bg-[var(--primary)] text-[var(--primary-fg)]',
   'text-[length:var(--font-caption)] font-[var(--font-weight-semibold)] leading-4',
 )
 
@@ -81,10 +81,6 @@ interface SegmentedTabItem<T extends string> {
    * 读屏会念成「好友 3」，听不出 3 是什么。
    */
   badge?: number
-  /** 叫到你的条数:红底 @N,盖过计数和状态标记(手机话题页签,和项目行同一个数)。aria-label 由调用方给好。 */
-  call?: { count: number; label: string }
-  /** 标签字前面的小图标(手机对话页的话题那一枚:#)。 */
-  icon?: ReactNode
   /** 标签字后面的状态标记;有它就不画计数角标(在跑的任务先说在跑,未读等它停了再说)。 */
   marker?: ReactNode
 }
@@ -150,14 +146,12 @@ export function SegmentedTabs<T extends string>({
             data-testid={item.testId}
             className={cn('gg-segtab', tabVariants({ variant }))}
             onClick={() => { onChange(item.value) }}
-            aria-label={item.call ? `${item.label} ${item.call.label}` : badge ? t('tabs.pending', { label: item.label, count: badge }) : undefined}
+            aria-label={badge ? t('tabs.pending', { label: item.label, count: badge }) : undefined}
           >
-            {item.icon}
             {item.label}
-            {item.call && <span className={cn(tabBadge, 'bg-[var(--danger-solid)] text-[var(--danger-solid-fg)]')} data-tab-call="" aria-hidden="true">@{item.call.count > 99 ? '99+' : item.call.count}</span>}
-            {!item.call && (item.marker ?? (badge > 0 && (
+            {item.marker ?? (badge > 0 && (
               <span className={tabBadge} aria-hidden="true">{badge}</span>
-            )))}
+            ))}
           </button>
         )
       })}

@@ -450,13 +450,13 @@ export const chatService = {
     if (error) throw new Error(error.message)
   },
 
-  async getMessageById(messageId: string, userId: string): Promise<MessageItem | null> {
-    const { data: msg, error } = await chatDb
+  async getMessageById(messageId: string, userId: string, signal?: AbortSignal): Promise<MessageItem | null> {
+    const query = chatDb
       .from('messages_view')
       .select(MESSAGES_VIEW_SELECT)
       .eq('id', messageId)
       .is('deleted_at', null).not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
-      .maybeSingle()
+    const { data: msg, error } = await (signal ? query.abortSignal(signal) : query).maybeSingle()
 
     if (error) throw new Error(error.message)
     if (!msg) return null
@@ -661,7 +661,7 @@ export const chatService = {
     const name = normalizeAgentDisplayName(displayName)
     if (!options.deviceId) throw new Error('Device is required to create an agent')
     const agentType = options.agentType ?? DEFAULT_AGENT_TYPE
-    const projectPath = normalizeAgentProjectPath(options.projectPath) ?? null
+    const projectPath = normalizeAgentProjectPath(options.projectPath, i18n.t('group.settings.agentWorkingFolderError', { ns: 'messaging' }))
     const avatar = options.avatar?.trim() || null
 
     const specialFocus = options.specialFocus?.trim() || null
@@ -768,10 +768,10 @@ export const chatService = {
    * Create a group chat and add all member IDs (creator becomes owner). Returns the new chat ID.
    * groupPrompt(章程)随建群经 SECURITY DEFINER RPC 一次性写入——chats.group_prompt 无客户端 GRANT UPDATE,建群后分开 update 会 RLS 失败(@@@preset-team)。
    */
-  async createGroupChat(name: string, creatorId: string, memberIds: string[], groupPrompt?: string | null) {
+  async createGroupChat(name: string, creatorId: string, memberIds: string[], groupPrompt?: string | null, chatId?: string) {
     const identities = await readDisplayIdentities([...new Set(memberIds)])
     if (identities.length !== new Set(memberIds).size) throw new Error('Selected group member was not found')
-    return createGroupWithInvitations(chatDb, name, creatorId, await getCurrentAuthUserId(), identities, groupPrompt)
+    return createGroupWithInvitations(chatDb, name, creatorId, await getCurrentAuthUserId(), identities, groupPrompt, chatId)
   },
 
   /** Archive the group globally; hiding a row is local to the device (useLocalConversationHiding). */

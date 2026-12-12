@@ -1,6 +1,6 @@
 import { createServer, type ServerResponse } from 'node:http'
 import { writeFileSync } from 'node:fs'
-import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
+import { expect, test, type Locator, type Page, type TestInfo } from 'playwright/test'
 
 const EMAIL = 'search-field@example.test'
 const USER_ID = '5ea2c5ee-8781-4db0-9ca1-dca4bf23f938'

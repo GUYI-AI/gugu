@@ -114,15 +114,15 @@ describe('contacts search (desktop: box in the left column, results in the right
     await typeInto(input(), '109592')
     expect(subtitle(0)).toBe('咕咕号 109592')
     await typeInto(input(), '208864')
-    expect(sections()).toEqual(['群组 · 1'])
+    expect(sections()).toEqual(['群聊 · 1'])
     expect(subtitle(0)).toBe('群号 208864')
   })
 
   it('moves with arrows in on-screen order and opens on Enter: switches to that group, selects, opens the drawer', async () => {
     await render()
     await typeInto(input(), 'al')
-    // 分组次序同左栏:设备分组(没有设备表时是通用「Agent」)在前,然后个人、群组
-    expect(sections()).toEqual(['Agent · 1', '个人 · 2', '群组 · 1'])
+    // 分组次序同左栏:设备分组(没有设备表时是通用「Agent」)在前,然后个人、群聊
+    expect(sections()).toEqual(['智能体 · 1', '个人 · 2', '群聊 · 1'])
     expect(titles()).toEqual(['Albot', 'Alan', 'Alba', 'Alpha Team'])
     expect(hits()[0].hasAttribute('data-selected')).toBe(true)
     expect(drawerTitle()).toBe('')

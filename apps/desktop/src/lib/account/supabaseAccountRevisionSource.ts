@@ -25,6 +25,21 @@ export function createSupabaseAccountRevisionSource(): Omit<AccountRevisionSourc
       if (error) throw error
       return parseRevisionPage(data)
     },
+    async head(signal) {
+      // The own row only (RLS account_revision_heads_select_own); none yet ⇒ the account has no revision.
+      const { data, error } = await dataClient
+        .schema('chat')
+        .from('account_revision_heads')
+        .select('revision')
+        .abortSignal(signal)
+        .maybeSingle()
+        .then(answer => answer, (thrown: unknown) => ({ data: null, error: thrown }))
+      if (!signal.aborted) noteBackendAnswer(!error)
+      if (error) throw error
+      const revision = (data as { revision?: unknown } | null)?.revision ?? 0
+      if (!/^(0|[1-9]\d*)$/.test(String(revision))) throw new Error('account revision head is malformed')
+      return String(revision)
+    },
     subscribeWake(accountId, onWake, onSubscribed) {
       const handle: PrivateUserEventBusHandle = subscribePrivateUserEventBus(
         accountId,

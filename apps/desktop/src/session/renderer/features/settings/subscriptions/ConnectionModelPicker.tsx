@@ -51,27 +51,37 @@ export function listedModels(list: ModelList): string[] {
 }
 
 // Typed credentials debounce; saved connections read immediately. An address lists models before its slower probe finishes.
-export function useConnectionModelList(machine: string | null, source: ConnectionModelSource | null): ModelList {
+export function useConnectionModelList(machine: string | null, source: ConnectionModelSource | null, listOnly: boolean) {
   const sourceKey = source ? JSON.stringify(source) : ''
-  const [read, setRead] = useState<{ key: string; list: ModelList }>({ key: '', list: { kind: 'waiting' } })
+  const key = JSON.stringify([machine, sourceKey, listOnly])
+  const [read, setRead] = useState<{ key: string; list: ModelList; models: string[] }>()
   useEffect(() => {
     if (!sourceKey) return
     const input = JSON.parse(sourceKey) as ConnectionModelSource
     let cancelled = false
+    const publish = (list: ModelList) => {
+      if (cancelled) return
+      const models = listedModels(list)
+      setRead(prior => ({ key, list, models: models.length ? models : prior?.key === key ? prior.models : [] }))
+    }
     const delay = 'connectionId' in input && !('baseUrl' in input) ? 0 : 400
     const timer = setTimeout(async () => {
       try {
         const client = await getAgentConfigRuntimeClient(machine)
         if ('baseUrl' in input) {
           let checked = false
-          void client.detectCustomModelProtocols({ ...input, listOnly: true }).then((listing) => {
-            // A failed early list leaves the final check to report its outcome.
-            if (!cancelled && !checked && listing.success && listing.data.models.length)
-              setRead({ key: sourceKey, list: { kind: 'reading', models: listing.data.models } })
-          }, () => {})
-          const result = await client.detectCustomModelProtocols(input)
+          if (!listOnly) {
+            void client.detectCustomModelProtocols({ ...input, listOnly: true }).then((listing) => {
+              // Keep a successful early list even if the full check finishes without any names.
+              if (cancelled || !listing.success || !listing.data.models.length) return
+              const { models } = listing.data
+              if (!checked) publish({ kind: 'reading', models })
+              else setRead(prior => prior?.key === key && !prior.models.length ? { ...prior, models } : prior)
+            }, () => {})
+          }
+          const result = await client.detectCustomModelProtocols(listOnly ? { ...input, listOnly: true } : input)
           checked = true
-          if (!cancelled) setRead({ key: sourceKey, list: result.success ? probeModelList(result.data) : { kind: 'failed', message: errorText(result.error) } })
+          publish(result.success ? probeModelList(result.data) : { kind: 'failed', message: errorText(result.error) })
           return
         }
         const result = await client.testCustomModel(input)
@@ -79,18 +89,20 @@ export function useConnectionModelList(machine: string | null, source: Connectio
         const list: ModelList = !result.success ? { kind: 'failed', message: errorText(result.error) }
           : result.data.kind === 'listed' && result.data.models.length ? { kind: 'listed', models: result.data.models }
           : { kind: 'unlisted', reason: result.data.kind === 'unlisted' ? result.data.reason : 'no-list' }
-        setRead({ key: sourceKey, list })
+        publish(list)
       } catch (error) {
-        if (!cancelled) setRead({ key: sourceKey, list: { kind: 'failed', message: errorText(error) } })
+        publish({ kind: 'failed', message: errorText(error) })
       }
     }, delay)
     return () => {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [machine, sourceKey])
+  }, [machine, sourceKey, key, listOnly])
   // Switching source must show reading immediately. Never display models fetched for the previous source.
-  return !sourceKey ? { kind: 'waiting' } : read.key === sourceKey ? read.list : { kind: 'reading' }
+  if (sourceKey && read?.key === key) return read
+  const list: ModelList = { kind: sourceKey ? 'reading' : 'waiting' }
+  return { list, models: [] }
 }
 
 // #1866 Suggestions may be absent or incomplete. Keep the last list for the same address/key while the user types,

@@ -5,6 +5,7 @@ import type { FlowListHandle, ListLanding } from '../../lib/flowList'
 import { clearViewState, readViewState, showConversation, writeViewState, type ViewPanel } from '../../lib/viewStateTable'
 import type { UnreadLocatorCommit } from '../../lib/chatUnreadLocatorWindow'
 import { afterPaint } from '../../lib/afterPaint'
+import { isDom } from '@shared/dom-realm'
 
 const log = rendererLogger('conversation-scroll')
 
@@ -234,7 +235,7 @@ export function useConversationScrollMemory({
   }, [activationKey, chatId, positionKey])
 
   const setScrollerRef = useCallback((value: HTMLElement | Window | null) => {
-    const element = value instanceof HTMLElement ? value : null
+    const element = isDom(value, 'HTMLElement') ? value : null
     if (element && chatId) showConversation(chatId)
     // A keyed window replacement must keep its requested landing, not capture the departing tail.
     if (!element && scrollerOwnerRef.current && !isPreservingPosition()) captureReadingPosition(scrollerOwnerRef.current)

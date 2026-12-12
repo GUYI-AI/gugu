@@ -94,7 +94,7 @@ export class FrameDecoder {
 
 // ── 各帧的负载 ────────────────────────────────────────────────────────────────
 
-export type AttachErrorCode =
+type AttachErrorCode =
   /** 设备连接接不上(账号进程这一侧装配失败)。 */
   | 'unavailable'
   /** 客户端说的话不合协议(缺字段、不是 JSON)。 */

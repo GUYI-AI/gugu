@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { importProjectFile } from '../../../../apps/desktop/electron/projectFileImport';
+import { awaitFact } from '../../../support/awaitFact';
 
 const io = vi.hoisted(() => ({ copy: vi.fn() }));
 vi.mock('node:fs/promises', async original => ({ ...await original<typeof import('node:fs/promises')>(), copyFile: io.copy }));
@@ -28,7 +29,8 @@ it.each(['first.bin', 'second.bin'])('concurrent sends of identical content shar
   io.copy.mockReset(); io.copy.mockImplementation(fs.copyFile);
   io.copy.mockImplementationOnce(async (...args: Parameters<typeof copyFile>) => { await gate; return fs.copyFile(...args); });
   const first = importProjectFile(workspace, { path: source, name: 'first.bin', size: 4 });
-  await vi.waitFor(() => expect(io.copy).toHaveBeenCalledOnce());
+  await awaitFact('the first copy started', () => io.copy.mock.calls.length > 0 || undefined);
+  expect(io.copy).toHaveBeenCalledOnce();
   const second = importProjectFile(workspace, { path: source, name: secondName, size: 4 });
   const other = path.join(root, 'other.bin'); await writeFile(other, 'different');
   await importProjectFile(workspace, { path: other, name: 'other.bin', size: 9 });

@@ -8,6 +8,7 @@ import { FALLBACK_LOCALE, matchSupportedLocale } from '../../../shared/locale'
 import { guguLink, linkTargetOf } from '@gugu/core/shared/ui/guguLink'
 import type { AppHostAction } from '../../session/shared/extensions/host-actions'
 import { platform } from '../../platform'
+import { currentTextScale } from '../../mobile/textScale'
 import { AppFileError, rosterMoved, type ChatFileRef, type FileSurface, type MemberChange } from '../../session/shared/extensions/app-files-core'
 import { chatSelectionPills, dispatchFromApp } from '../../session/shared/extensions/app-send-core'
 import { answerAgentPick, pickAgentAsk } from '../../session/shared/extensions/app-dispatch-core'
@@ -51,7 +52,6 @@ import { onPhoneAppState, phoneAppState } from './phoneAppState'
 import { subscribeDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
 import { callOnComputer } from './phoneProgramCall'
 import { isImplicitSessionHomeProjectId } from '../../session/shared/core/projects/session-home-project'
-import { accountProjectsStore } from '../../session/renderer/features/projects/stores/account-projects-store'
 import type { ReadWorkingCopyChunk } from './phone-working-copy-file'
 import { appDeviceId, folderElsewhereRefusal, followsSessionMachine, notOnSessionMachine } from '../../session/shared/extensions/machine-call'
 import { type AppModalFocus } from '../../session/shared/extensions/app-modal'
@@ -100,14 +100,14 @@ const ACTIVATION_LIFETIME_MS = 5000
 
 /** A frame's binding as kept here: its granted words with the narrower ones they cover, so a check for those finds them. */
 /**
- * A session's project as an App is told it: its project's id (the project group's chat id, the `project:<id>` agents say),
- * from the account's projects by the session machine's own row id; none in no project. Tasks with no project: `taskHome`.
+ * A session as an App is told it: the chat it was created in (`chatId`, absent: none); a task in the folder every task
+ * with no folder of its own works in: `taskHome`.
  */
-function phoneSessionProjectFacts(localId: string | null | undefined, deviceId: string): { projectId?: string; taskHome?: true } {
-  if (!localId) return {}
-  if (isImplicitSessionHomeProjectId(localId)) return { taskHome: true }
-  const projectId = accountProjectsStore.projectOfLocal(localId, deviceId)?.chatId
-  return projectId ? { projectId } : {}
+function phoneSessionFacts(session: { projectId?: string; chatId?: string }): { chatId?: string; taskHome?: true } {
+  return {
+    ...(session.chatId ? { chatId: session.chatId } : {}),
+    ...(session.projectId && isImplicitSessionHomeProjectId(session.projectId) ? { taskHome: true as const } : {}),
+  }
 }
 
 const granted = (binding: PhoneAppBinding): PhoneAppBinding => ({ ...binding, capabilities: withCoveredCapabilities(binding.capabilities) })
@@ -253,7 +253,7 @@ export function hostAppFrame(
             sessionId: hosted.binding.session.id,
             deviceId: hosted.binding.session.deviceId,
             ...(hosted.binding.session.deviceLabel ? { deviceLabel: hosted.binding.session.deviceLabel } : {}),
-            ...phoneSessionProjectFacts(hosted.binding.session.projectId, hosted.binding.session.deviceId),
+            ...phoneSessionFacts(hosted.binding.session),
           },
         }
       : {}),
@@ -261,6 +261,7 @@ export function hostAppFrame(
     operator: hosted.binding.guguNumber !== undefined ? { kind: 'person', guguNumber: hosted.binding.guguNumber } : { kind: 'person' },
     locale: hosted.binding.locale,
     themeMode: hosted.binding.themeMode,
+    typographyScale: currentTextScale(),
     capabilities: hosted.binding.capabilities.filter((capability) => PHONE_CAPABILITIES.includes(capability)),
     layout: { visible: true, fullscreen: Boolean(hosted.binding.modal), width: frame.clientWidth, height: frame.clientHeight },
   })
@@ -561,6 +562,10 @@ export function hostAppFrame(
         return files.keep(surface(), { refs: (Array.isArray(args.refs) ? args.refs : []).map(chatRef), how: args.how })
       case 'filesMkdir':
         return files.mkdir(chatPlace(args.place), { path: args.path })
+      case 'filesRules':
+        return files.rules(chatPlace(args.place))
+      case 'filesSetRules':
+        return files.setRules(chatPlace(args.place), { rules: args.rules, revision: args.revision })
       case 'filesMove':
         return files.move(surface(), { ref: chatRef(args.ref), folder: args.folder, name: args.name })
       case 'filesRemove':

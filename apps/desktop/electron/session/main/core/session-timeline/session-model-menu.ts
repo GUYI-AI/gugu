@@ -4,8 +4,7 @@ import { agentSteersActiveAcpTurn } from '@shared/core/agents/agent-payload';
 import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/client';
 import type { LiveSettingCapability } from '@gugu/session-core/agents/plugins';
 import type { SessionpageSessionOptions } from '@gugu/session-core/session-record/contract';
-import { agentConfigListSchema, type AuthStatusModelState } from '@gugu/session-core/workspace-server/agent-config';
-import { ReplicaState } from '@gugu/session-wire';
+import type { AuthStatusModelState } from '@gugu/session-core/workspace-server/agent-config';
 import type { HarnessCatalogState } from '@main/core/agents/harness-model-catalog';
 import type { PlatformCatalogModel, PlatformModelCatalogResolver } from '@main/core/agents/platform-model-catalog-hook';
 import { log } from '@main/lib/logger';
@@ -93,15 +92,8 @@ export async function readSessionModelMenu(sessionId: string, providerId: string
 
 /** 只读 worker 已发布的那一格,❌ 不探(同桌面 `useAgentAuthStatus` 的 probe:false)。 */
 async function readOwnAuth(providerId: string): Promise<AuthStatusModelState | null> {
-  const { getAgentConfigRuntimeClient } = await import('@main/core/agent-config/runtime-process/host');
-  const client = await getAgentConfigRuntimeClient();
-  const agents = new ReplicaState(client.agents.state(undefined, 'list'), { schema: agentConfigListSchema });
-  try {
-    await agents.ready;
-    return agents.current()[providerId]?.auth ?? null;
-  } finally {
-    agents.dispose();
-  }
+  const { readPublishedAgentConfig } = await import('@main/core/agent-config/runtime-process/host');
+  return (await readPublishedAgentConfig(providerId))?.auth ?? null;
 }
 
 async function readPlatformModels(

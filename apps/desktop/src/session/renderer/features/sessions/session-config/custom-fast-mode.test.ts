@@ -31,3 +31,16 @@ describe('custom model Fast', () => {
     expect(draftFastMode(draft)).toBeUndefined();
   });
 });
+
+describe('native Fast on a create draft', () => {
+  const capabilities = { acp: { kind: 'supported', liveSettings: { fast: { channel: 'acp-config-option', ack: 'echo' } } } } as never;
+  const catalog = { kind: 'ready', selected: 'gpt-6.2-sol',
+    fastMode: { configId: 'fast', selected: 'off', available: [{ id: 'on', name: 'On' }, { id: 'off', name: 'Off' }] } };
+  const draft = { enabled: true, capabilities, platformModel: null, catalog };
+
+  it('is offered for the probed model whether it is named directly or through a subscription account', () => {
+    expect(draftFastMode({ ...draft, modelId: 'gpt-6.2-sol' })).toBe(true);
+    expect(draftFastMode({ ...draft, modelId: 'subscription:acct_1:gpt-6.2-sol' })).toBe(true);
+    expect(draftFastMode({ ...draft, modelId: 'subscription:acct_1:gpt-6.2-astra' })).toBeUndefined();
+  });
+});

@@ -33,6 +33,9 @@ vi.mock('@main/db/client', () => ({
   db: {},
 }));
 
+// Terminal sessions here are not yet run by session-life (its provider gate is exercised by the session-life tests).
+vi.mock('@main/core/sessions/session-pending', () => ({ isLifeSession: () => false }));
+
 vi.mock('@main/lib/events', () => ({
   events: {
     emit: vi.fn(),

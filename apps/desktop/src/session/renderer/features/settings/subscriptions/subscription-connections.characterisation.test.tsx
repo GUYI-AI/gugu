@@ -9,8 +9,9 @@ import { SubscriptionConnections } from './SubscriptionConnections';
 
 const host = vi.hoisted(() => ({
   listed: [] as HarnessConnection[],
+  quota: [] as { windowMinutes: number; usedPercent: number; resetsAt?: number }[],
   payer: 'subscription',
-  credential: 'oauth',
+  credential: 'subscription',
   addAccount: false,
   vendorKey: false,
   signIn: vi.fn(),
@@ -32,12 +33,12 @@ vi.mock('./listed-connections', () => ({
   }),
   useConnectionDetails: (_machine: string | null, _provider: string, id: string | undefined) => id === 'expired'
     ? { state: 'value', value: { status: { kind: 'unauthenticated', reason: 'expired' } } }
-    : { state: 'value', value: { status: { kind: 'authenticated', credentialKind: 'oauth' } } },
+    : { state: 'value', value: { status: { kind: 'authenticated', credentialKind: 'subscription' } } },
   nativeConfigured: () => true,
 }));
 vi.mock('./subscription-queries', async original => ({
   ...await original<typeof import('./subscription-queries')>(),
-  useSubscriptionUsage: () => ({ state: 'unknown' }),
+  useSubscriptionUsage: () => ({ state: 'value', value: { kind: 'windows', windows: host.quota } }),
 }));
 vi.mock('@renderer/localization/use-session-messages', () => ({
   useSessionMessages: () => ({ translate: (key: string) => key }),
@@ -99,8 +100,9 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   host.listed = [native, expired];
+  host.quota = [];
   host.payer = 'subscription';
-  host.credential = 'oauth';
+  host.credential = 'subscription';
   host.addAccount = false;
   host.vendorKey = false;
   node = document.body.appendChild(document.createElement('div'));
@@ -132,14 +134,25 @@ it('lists the native connection for a coding plan and removes it when the payer 
 
 it('opens a requested sign-in with the selected connection exactly once', async () => {
   host.addAccount = true;
+  host.listed = [{ ...native, current: false }, { ...expired, current: true }];
+  host.createConnection.mockResolvedValue({ success: true, data: { ...expired, id: 'sign-in-attempt' } });
   const signInRequested = {};
   const onOpenChange = vi.fn();
   await render({ signInRequested, onOpenChange });
   await render({ signInRequested, onOpenChange });
-  expect(host.signIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    providerId: agent.id, connectionId: 'native', steps: [{ methodId: 'vendor-login' }],
-  }));
-  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, undefined);
+  await vi.waitFor(() => expect(host.signIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    providerId: agent.id, connectionId: 'sign-in-attempt', step: { methodId: 'vendor-login' },
+  })));
+  expect(host.createConnection).toHaveBeenCalledExactlyOnceWith({ providerId: agent.id, kind: 'account', reauthenticateConnectionId: expired.id });
+});
+
+it('turns a requested sign-in on the CLI login into adding an account: the host signs in only Gugu accounts', async () => {
+  host.addAccount = true;
+  const signInRequested = {};
+  await render({ signInRequested });
+  await render({ signInRequested });
+  expect(host.signIn).not.toHaveBeenCalled();
+  expect(node.querySelector('h2')?.textContent).toBe('subscriptions.connections.addTitle');
 });
 
 it('keeps an expired saved account unselectable and available for re-login', async () => {
@@ -158,6 +171,20 @@ it('keeps an expired saved account unselectable and available for re-login', asy
   expect(host.createConnection).toHaveBeenCalledExactlyOnceWith({
     providerId: agent.id, kind: 'account', reauthenticateConnectionId: expired.id,
   });
+});
+
+it('explains a busy re-login in the menu without offering to stop or switch sessions', async () => {
+  host.addAccount = true;
+  host.createConnection.mockResolvedValue({ success: false, error: {
+    type: 'invalid-state', message: 'still using this connection', sessionsBusy: { providerId: 'codex', count: 1 },
+  } });
+  await render({ open: true });
+  const row = node.querySelector('[data-testid="connection-expired"]')!;
+  const signIn = [...row.querySelectorAll('button')].find(button => button.textContent === 'subscriptions.connections.signInAgain')!;
+  await act(async () => { signIn.click(); });
+  await vi.waitFor(() => expect(node.textContent).toContain('subscriptions.connections.reauthenticationBusy'));
+  expect(node.textContent).not.toContain('subscriptions.connections.closeAndSwitch');
+  expect(host.signIn).not.toHaveBeenCalled();
 });
 
 it('opens the form directly from a request for an empty provider with a supported connection method', async () => {
@@ -188,4 +215,22 @@ it('creates a vendor-key connection and adopts it when no connection is current'
     providerId: agent.id, kind: 'account', name: 'Personal', apiKey: 'example-fixture-key',
   });
   expect(host.refreshModels).toHaveBeenCalledWith(agent.id, 'acp', null);
+});
+
+it('drops an expired percentage and clears the warning in the connection menu', async () => {
+  vi.useFakeTimers();
+  try {
+    host.quota = [
+      { windowMinutes: 300, usedPercent: 99, resetsAt: Date.now() + 1000 },
+      { windowMinutes: 10080, usedPercent: 40 },
+    ];
+    await render({ open: true });
+    const quota = () => node.querySelector('[data-testid="connection-quota-native"]');
+    expect(quota()?.textContent).toContain('1%');
+    expect(quota()?.getAttribute('data-warning')).toBe('true');
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(quota()?.textContent).not.toContain('1%');
+    expect(quota()?.textContent).toContain('60%');
+    expect(quota()?.hasAttribute('data-warning')).toBe(false);
+  } finally { vi.useRealTimers(); }
 });

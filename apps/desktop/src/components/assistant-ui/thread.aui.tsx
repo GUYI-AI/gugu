@@ -1,8 +1,7 @@
 import { notify } from '@/lib/notices';
-import { PhoneAttachmentMenuBar } from '@/mobile/composer/PhoneAttachmentMenuBar';
+import { sessionPhoneActions } from '@/components/chat/useSessionComposerExpressions';
 import { messageForUser } from '@/lib/userFacingError';
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
-import { MAX_ATTACHMENT_BYTES } from "@gugu/session-core/session-record/contract";
 import { ChatComposer, MessageProvider, formatAttachmentSize, type ComposerAttachment, type PromptEditorRef } from "@gugu/session-ui/react/components";
 import { SessionUiTheme } from "@/components/sessionpage/SessionUiTheme";
 import { useLocale } from "@/i18n";
@@ -30,7 +29,7 @@ import {
   ToolGroupRoot,
   ToolGroupTrigger,
 } from "./tool-group.aui";
-import { ComposerAboveExtras, ComposerExtras, ComposerInputHeader, ThreadTailExtras, useComposerAttachmentPlacement, useComposerAttachmentReplace, useComposerComponent, useComposerEditorRef, useComposerPlaceholder, useComposerStop } from "./composer-extras";
+import { ComposerAboveExtras, ComposerExtras, ComposerInputHeader, ThreadTailExtras, useComposerPhoneExpressions, useComposerAttachmentReplace, useComposerBeforeSubmit, useComposerComponent, useComposerEditorRef, useComposerPlaceholder, useComposerStop } from "./composer-extras";
 import { useAuiCopy } from "./copy";
 import { TooltipIconButton } from "./tooltip-icon-button";
 import { Button } from "@/components/ui/Button";
@@ -329,6 +328,7 @@ const ThreadSuggestionItem: FC = () => {
 };
 
 export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { autoFocus: boolean; submitOnEnter: boolean; sendDisabled: boolean }) {
+  const beforeSubmit = useComposerBeforeSubmit();
   const c = useAuiCopy();
   const { resolvedLocale } = useLocale();
   const { theme } = useTheme();
@@ -339,7 +339,7 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
   const fileSelection = useAttachmentFileSelection(attachments, composer);
   const { isRunning, isDisabled, capabilities } = useAuiState((s) => s.thread);
   const hostStop = useComposerStop();
-  const attachmentPlacement = useComposerAttachmentPlacement();
+  const phoneExpressions = useComposerPhoneExpressions();
   const replaceAttachment = useComposerAttachmentReplace();
   const draftPreview = useDraftAttachmentPreview(null, mobile, (id) => attachments.find((attachment) => attachment.id === id)?.file, replaceAttachment);
   const placeholder = useComposerPlaceholder() ?? c.placeholder;
@@ -377,7 +377,7 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
       previewUrl: file ? previews.current.get(file) : undefined,
       state: failed ? 'error' : progress !== undefined ? 'uploading' : 'done', progress,
       meta: failed ? status.message : progress !== undefined ? `${progress}%` : file ? formatAttachmentSize(file.size) : undefined,
-      cancelable: true, retryable: failed && !!file && file.size <= MAX_ATTACHMENT_BYTES };
+      cancelable: true, retryable: failed && !!file };
   });
   const addFiles = (files: File[]) => fileSelection.choose(files).forEach(picked => {
     void composer.addAttachment(picked.file).catch((error: unknown) => {
@@ -392,12 +392,12 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
       <MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
         {capabilities.attachments && <input ref={picker} type="file" multiple hidden onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />}
         <Composer editorApiRef={receiveEditor} mobile={mobile} placeholder={placeholder}
-          renderPhoneHeader={mobile && capabilities.attachments && attachmentPlacement === 'menu' ? () => <PhoneAttachmentMenuBar disabled={isDisabled} onOpen={() => picker.current?.click()} /> : undefined}
           editorOptions={{ enterBehavior: submitOnEnter ? 'submit' : 'newline', clearOnSubmit: false }}
           disabled={isDisabled} canSubmit={!sendDisabled && canSend && (!isRunning || capabilities.queue)}
           isWorking={!!hostStop && isEmpty} stopDisabled={hostStop?.stopping}
-          onStop={hostStop?.onStop} onInputChange={(value) => composer.setText(value)} onSubmit={() => composer.send()}
-          onAttach={capabilities.attachments && (!mobile || attachmentPlacement === 'input') ? () => picker.current?.click() : undefined}
+          onStop={hostStop?.onStop} onInputChange={(value) => composer.setText(value)} onSubmit={() => { if (beforeSubmit?.() !== false) composer.send(); }}
+          onAttach={capabilities.attachments && !mobile ? () => picker.current?.click() : undefined}
+          phoneChatActions={mobile ? sessionPhoneActions(phoneExpressions, capabilities.attachments ? { disabled: isDisabled, onClick: () => picker.current?.click() } : undefined) : undefined}
           onFilesDropped={dropFiles} onImageFilesDropped={dropFiles}
           attachments={chips} onViewAttachment={mobile ? draftPreview.open : undefined}
           onAttachmentsChange={capabilities.attachments ? (next) => { for (const attachment of attachments) if (!next.some((chip) => chip.id === attachment.id)) void composer.attachment({ id: attachment.id }).remove(); } : undefined}

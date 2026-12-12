@@ -1,7 +1,8 @@
-import { Fragment, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
-import { MessageSquare, X } from '@/lib/icons'
+import { ChevronRight, MessageSquare, X } from '@/lib/icons'
+import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { Avatar, type AvatarProps } from '../Avatar'
 import { SelectionCheckbox } from '../contacts/ContactSearch'
@@ -70,13 +71,38 @@ interface ChatPickSheetProps {
   onMoreTopics?: (id: string) => void
   /** Stacking order, as Sheet's: only a sheet mounted outside the surface it serves names its layer. */
   zIndex?: number | string
+  /** As Sheet's: a host that keeps the sheet mounted while it closes, and acts once it has (share intake opens the chat). */
+  open?: boolean
+  onClosed?: () => void
 }
 
 // The topic sub-row of the chat list (TopicSubRow): indented onto the `.gg-topic-subrows` rail, the topic mark for an avatar.
 const TOPIC_ROW_STYLE: CSSProperties = { paddingLeft: 40 }
 // The chat list's 「更多话题」 row (TopicSubRows), on the same rail.
-const MORE_TOPICS_STYLE: CSSProperties = { width: '100%', justifyContent: 'flex-start', paddingLeft: 40, color: 'var(--text-tertiary)' }
-const TOPIC_MARK = <MessageSquare size={13} className="shrink-0 self-center" style={{ color: 'var(--text-tertiary)' }} />
+const MORE_TOPICS_STYLE: CSSProperties = { width: '100%', justifyContent: 'flex-start', paddingLeft: 40, color: 'var(--text-secondary)' }
+const TOPIC_MARK = <MessageSquare size={13} className="shrink-0 self-center" style={{ color: 'var(--faint-fg)' }} />
+
+/** Selection and disclosure are siblings: opening topics never picks the chat, even in single-select sheets. */
+function TopicGroup({ id, row, searching, children }: {
+  id: string; row: ReactNode; searching: boolean; children: ReactNode
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const topicsId = useId()
+  const { translate } = useSessionMessages()
+  return <>
+    <div className="flex items-center">
+      <div className="min-w-0 flex-1">{row}</div>
+      {!searching && <IconButton data-pick-disclosure={id} aria-expanded={expanded} aria-controls={topicsId}
+        aria-label={translate(expanded ? 'sidebar.collapseTopics' : 'sidebar.expandTopics')}
+        onClick={() => setExpanded(open => !open)}>
+        <ChevronRight aria-hidden size={16} className={expanded ? 'rotate-90' : undefined} />
+      </IconButton>}
+    </div>
+    <div id={topicsId} className="gg-topic-subrows" hidden={!searching && !expanded}>
+      {(searching || expanded) && children}
+    </div>
+  </>
+}
 
 /** Shared by forwarding, places and dispatch. Callers supply search results, content and pick actions. */
 export function ChatPickSheet(props: ChatPickSheetProps) {
@@ -88,27 +114,28 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
   const renderRow = (row: ChatPickRow, topic = false): ReactNode => {
     seen.set(row.id, row)
     const checked = selected.has(row.id)
+    const pick = (
+      <ListRow key={row.id}
+        data-pick-row={row.id}
+        role="option"
+        aria-selected={checked}
+        mobile={mobile}
+        style={topic ? TOPIC_ROW_STYLE : undefined}
+        onClick={() => props.onToggle(row.id)}
+        leading={<>{!single && <SelectionCheckbox checked={checked} />}{row.avatar ? <Avatar size={mobile ? 'md' : 'sm'} {...row.avatar} /> : TOPIC_MARK}</>}
+        title={row.name}
+        accessory={row.badge}
+        meta={row.trailing}
+        subtitle={row.hint}
+      />
+    )
+    if (!row.topics?.length && !row.moreTopics) return pick
     return (
-      <Fragment key={row.id}>
-        <ListRow
-          data-pick-row={row.id}
-          role="option"
-          aria-selected={checked}
-          mobile={mobile}
-          style={topic ? TOPIC_ROW_STYLE : undefined}
-          onClick={() => props.onToggle(row.id)}
-          leading={<>{!single && <SelectionCheckbox checked={checked} />}{row.avatar ? <Avatar size={mobile ? 'md' : 'sm'} {...row.avatar} /> : TOPIC_MARK}</>}
-          title={row.name}
-          accessory={row.badge}
-          meta={row.trailing}
-          subtitle={row.hint}
-        />
-        {row.topics?.length || row.moreTopics ? <div className="gg-topic-subrows">
-          {row.topics?.map((one) => renderRow(one, true))}
-          {row.moreTopics ? <Button variant="ghost" size="sm" data-pick-more-topics={row.id} aria-expanded={false} style={MORE_TOPICS_STYLE}
-            onClick={() => props.onMoreTopics?.(row.id)}>{t('chatList.moreTopics', { count: row.moreTopics })}</Button> : null}
-        </div> : null}
-      </Fragment>
+      <TopicGroup key={row.id} id={row.id} row={pick} searching={!!query.trim()}>
+        {row.topics?.map((one) => renderRow(one, true))}
+        {row.moreTopics ? <Button variant="ghost" size="sm" data-pick-more-topics={row.id} aria-expanded={false} style={MORE_TOPICS_STYLE}
+          onClick={() => props.onMoreTopics?.(row.id)}>{t('chatList.moreTopics', { count: row.moreTopics })}</Button> : null}
+      </TopicGroup>
     )
   }
   const list = rows.map(row => renderRow(row))
@@ -121,13 +148,16 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
   }
   const chips = single ? [] : [...selected].flatMap((id) => seen.get(id) ?? [])
   const action = (
-    <Button variant="primary" size={mobile ? 'sm' : 'md'} onClick={props.onAction} disabled={actionDisabled} data-testid={`${props.testId}-action`}>
+    <Button variant="primary" size={mobile ? 'lg' : 'md'} onClick={props.onAction} disabled={actionDisabled} data-testid={`${props.testId}-action`}
+      className={mobile ? 'flex-1' : undefined}>
       {props.actionLabel}
     </Button>
   )
   const close = <IconButton aria-label={t('common.close')} onClick={props.onClose}><X size={18} /></IconButton>
   return (
     <Sheet
+      open={props.open}
+      onClosed={props.onClosed}
       onClose={props.onClose}
       desktopWidth="min(480px, 100%)"
       desktopHeight="min(640px, calc(100dvh - 32px))"
@@ -139,9 +169,9 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       <div className="flex min-h-0 flex-1 flex-col">
         <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
           {mobile ? close : null}
-          <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--text-primary)]', mobile && 'text-center')}>{props.title}</h3>
+          <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{props.title}</h3>
           {props.headerAction}
-          {mobile ? (single ? null : action) : close}
+          {mobile ? (props.headerAction ? null : <span aria-hidden className="w-[var(--control-h-touch)] shrink-0" />) : close}
         </div>
         <div className={cn('flex flex-col gap-2 !pb-2', mobile ? '!px-3' : '!px-5')}>
           {props.above}
@@ -166,12 +196,14 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
         </div>
         {props.below}
         {props.error ? <p role="alert" className="!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{props.error}</p> : null}
-        {!mobile && !single ? (
+        {single ? null : mobile ? (
+          <div className="flex shrink-0 border-t border-[var(--border-subtle)] !px-3 !py-2">{action}</div>
+        ) : (
           <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[var(--border-subtle)] !px-5 !py-3">
             <span className="min-w-0 flex-1 truncate text-[length:var(--font-caption)] text-[var(--muted-fg)]">{props.picked}</span>
             {action}
           </div>
-        ) : null}
+        )}
       </div>
     </Sheet>
   )

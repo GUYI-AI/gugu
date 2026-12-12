@@ -3,6 +3,8 @@ import type { IndexSource } from '../session-index/worker';
 import { and, desc, eq, isNull, type SQL } from 'drizzle-orm';
 import { readProjects } from '@main/core/projects/operations/getProjects';
 import { resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
+import { mcpToolNamesOn } from '@gugu/session-core/agents/plugins';
+import type { GuguToolSpelling } from '@gugu/session-core/acp';
 import {
   type SessionpageProjectSummary,
   type SessionpageSessionSummary,
@@ -13,6 +15,7 @@ import { sessions, projects, type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { locateSessionRecord, sessionRecordHarnessForProvider, type SessionRecordLocation } from './locate';
 import { journalHasTurns, journalLocator } from '../sessions/session-journal';
+import { isAgentActive, parseAgentStatus } from '@gugu/core/shared/agentStatus';
 import { knownHarnessConfigRoots } from '@main/core/agent-hooks/harness-config-roots';
 
 /** 会话行 → 记录在哪:读行、判运行时、找这条会话的记录与索引源。 */
@@ -151,11 +154,21 @@ function pinnedConnectionId(row: SessionRow): string | undefined {
   return undefined;
 }
 
+/**
+ * How Gugu's tools are spelled in this session's transcript: its harness's declaration on the session's leg. A leg the
+ * harness has not measured (or a runtime that is neither leg) is `unmeasured`: only the canonical `mcp__` names read.
+ */
+function toolSpellingFor(row: SessionRow): GuguToolSpelling {
+  const leg = summaryRuntime(row.runtime);
+  if (!row.provider || !isValidProviderId(row.provider) || (leg !== 'acp' && leg !== 'pty')) return { kind: 'unmeasured' };
+  return mcpToolNamesOn(getPlugin(row.provider).capabilities.mcp, leg === 'acp' ? 'acp' : 'tui');
+}
+
 export function locateRow(row: SessionRow, managedOnly = false): SessionRecordLocation {
   const managed = managedConfigRootFor(row.provider);
   if (managed.problem) return { supported: false, reason: managed.problem };
   const legacy = managedOnly && managed.root ? null : connectionRootFor(row);
-  return locateSessionRecord({
+  const location = locateSessionRecord({
     provider: row.provider,
     providerSessionId: row.providerSessionId,
     recordPath: row.config?.nativeRecord?.providerSessionId === row.providerSessionId ? row.config.nativeRecord.path : undefined,
@@ -164,6 +177,7 @@ export function locateRow(row: SessionRow, managedOnly = false): SessionRecordLo
     // 这一家在本机 hook 里报过的配置目录(包装器在进程里改过的那种)排在默认根之后一起找。
     fallbackConfigRoots: [...(legacy ? [legacy] : []), ...knownHarnessConfigRoots(row.provider)],
   });
+  return location.supported ? { ...location, locator: { ...location.locator, toolNames: toolSpellingFor(row) } } : location;
 }
 
 /**
@@ -179,9 +193,14 @@ export async function sessionRecordFile(sessionId: string) {
   return path?.endsWith('.jsonl') ? { harness: location.locator.harness, path } : null;
 }
 
-/** Its agent keeps no record gugu reads, and gugu's journal has its turns. */
+/**
+ * Its agent keeps no record gugu reads: gugu's journal is its record once it holds a turn, or once a turn runs. The
+ * first turn is journaled only when it ends; a stand-in while it runs would hide it, since a stand-in takes no live turn.
+ */
 export function journalOnly(row: SessionRow): boolean {
-  return summaryRuntime(row.runtime) === 'acp' && sessionRecordHarnessForProvider(row.provider) === null && journalHasTurns(row.id);
+  if (summaryRuntime(row.runtime) !== 'acp' || sessionRecordHarnessForProvider(row.provider) !== null) return false;
+  const status = parseAgentStatus(row.agentStatus);
+  return journalHasTurns(row.id) || isAgentActive(status === null ? null : { status });
 }
 
 /** The session has a record to read by now: a stand-in for it gives way to the timeline of that record. */

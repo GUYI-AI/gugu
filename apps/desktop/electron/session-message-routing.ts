@@ -100,7 +100,7 @@ interface LocalSessionsOfAgentsDeps {
 }
 
 /**
- * 身份写法的收件人在本机是哪条会话(本机名录 → 它的投递属主报的会话),以及哪些已被删除 —— reaper 的墓碑是唯一能把
+ * 身份写法的收件人在本机是哪条会话(本机名录 → 它的投递属主报的会话),以及哪些已被删除 —— 身份移除立的墓碑是唯一能把
  * 「不可达」说成「已删除」的证据。只读;投递与 `session:` 同一条路(编排层的 message 动作)。
  */
 export function createLocalSessionsOfAgents(deps: LocalSessionsOfAgentsDeps) {

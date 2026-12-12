@@ -11,10 +11,23 @@
 
 export type ThemePreference = 'light' | 'dark' | 'system'
 export type LocalePreference = 'system' | 'zh-CN' | 'en-US'
+/** Speech-to-text language: `follow` = the interface language; `auto` = the transcription service detects it. */
+export const VOICE_INPUT_LANGUAGES = ['follow', 'zh-CN', 'zh-TW', 'en', 'ja', 'auto'] as const
+export type VoiceInputLanguage = typeof VOICE_INPUT_LANGUAGES[number]
+
+export const CHAT_FONT_SIZES = ['small', 'standard', 'large', 'larger', 'largest'] as const
+export type ChatFontSize = typeof CHAT_FONT_SIZES[number]
+export const MESSAGE_DENSITIES = ['compact', 'standard', 'loose'] as const
+export type MessageDensity = typeof MESSAGE_DENSITIES[number]
 
 export type DevicePreferences = {
+  chatFontSize: ChatFontSize
+  messageDensity: MessageDensity
   theme: ThemePreference
   locale: LocalePreference
+  voiceInputLanguage: VoiceInputLanguage
+  /** Speech-to-text model this device picked from the service's list; null = the service's recommended one. */
+  voiceInputModel: string | null
   sidebarTint: boolean
   trayBadge: boolean
   /** Chat messages raise a notification (direct messages, a group message that names you). */
@@ -22,7 +35,6 @@ export type DevicePreferences = {
   /** The chat notification makes a sound. */
   chatSound: boolean
   meetingReminder: boolean
-  confirmBeforeCancelAndSend: boolean
   composerListeningHint: boolean
   composerMentionHint: boolean
   /** null = not initialized yet; existing installations start on, fresh installations off. */
@@ -33,14 +45,17 @@ export type DevicePreferences = {
 
 /** @@@1424 the factory theme is light; language follows the system; the tint is off; badge, notifications and reminder on. */
 export const DEVICE_PREFERENCES_FACTORY: DevicePreferences = {
+  chatFontSize: 'standard',
+  messageDensity: 'standard',
   theme: 'light',
   locale: 'system',
+  voiceInputLanguage: 'follow',
+  voiceInputModel: null,
   sidebarTint: false,
   trayBadge: true,
   chatMessages: true,
   chatSound: true,
   meetingReminder: true,
-  confirmBeforeCancelAndSend: true,
   composerListeningHint: true,
   composerMentionHint: true,
   groupDetailsEntryHint: null,
@@ -65,6 +80,16 @@ function readJsonObject(raw: string): Record<string, unknown> | undefined {
 
 /** The localStorage form of each preference (web / phone, and the desktop before the move). */
 export const STORED_PREFERENCES = {
+  chatFontSize: {
+    key: 'gugu.chat-font-size',
+    read: raw => (CHAT_FONT_SIZES as readonly string[]).includes(raw) ? { chatFontSize: raw as ChatFontSize } : undefined,
+    write: p => p.chatFontSize,
+  },
+  messageDensity: {
+    key: 'gugu.message-density',
+    read: raw => (MESSAGE_DENSITIES as readonly string[]).includes(raw) ? { messageDensity: raw as MessageDensity } : undefined,
+    write: p => p.messageDensity,
+  },
   theme: {
     key: 'app-theme',
     // The retired `plain-white` reads as light.
@@ -75,6 +100,16 @@ export const STORED_PREFERENCES = {
     key: 'gugu.locale.preference.v1',
     read: (raw) => (raw === 'system' || raw === 'zh-CN' || raw === 'en-US' ? { locale: raw } : undefined),
     write: (p) => p.locale,
+  },
+  voiceInputLanguage: {
+    key: 'gugu.voice-input-language',
+    read: (raw) => ((VOICE_INPUT_LANGUAGES as readonly string[]).includes(raw) ? { voiceInputLanguage: raw as VoiceInputLanguage } : undefined),
+    write: (p) => p.voiceInputLanguage,
+  },
+  voiceInputModel: {
+    key: 'gugu.voice-input-model',
+    read: (raw) => ({ voiceInputModel: raw || null }),
+    write: (p) => p.voiceInputModel ?? '',
   },
   sidebarTint: {
     key: 'gugu.sidebar-tint',
@@ -122,11 +157,6 @@ export const STORED_PREFERENCES = {
     key: 'gugu.composer.listening-intro-seen',
     read: (raw) => ({ composerListeningIntroSeen: raw === 'true' }),
     write: (p) => String(p.composerListeningIntroSeen),
-  },
-  confirmBeforeCancelAndSend: {
-    key: 'gugu.confirm-before-cancel-and-send',
-    read: (raw) => ({ confirmBeforeCancelAndSend: raw !== 'false' }),
-    write: (p) => String(p.confirmBeforeCancelAndSend),
   },
 } satisfies Record<string, StoredRule>
 

@@ -11,7 +11,7 @@ const TAG = `<script src="${APP_RUNTIME_ENTRY}"></script>`;
 
 describe('openingViewOf', () => {
   const chat = '6f1c2b84-3d1e-4c3a-9f0e-0a1b2c3d4e5f';
-  const workspace = 'project:p-1';
+  const workspace = 'folder:d-1//repo/p-1';
 
   it('keeps chat images in page order, including entries with no chat, and drops duplicates and other places', () => {
     const clicked = { id: 'clicked', chat };
@@ -26,7 +26,7 @@ describe('openingViewOf', () => {
 
   it('uses only the working copy named by the click', () => {
     const clicked = { id: 'docs/clicked.jpg', workspace };
-    const among = [clicked, { id: 'other-copy.jpg', workspace: 'project:p-2' }, { id: 'chat.jpg', chat }, { id: 'docs/next.jpg', workspace }];
+    const among = [clicked, { id: 'other-copy.jpg', workspace: 'folder:d-1//repo/p-2' }, { id: 'chat.jpg', chat }, { id: 'docs/next.jpg', workspace }];
     expect(openingViewOf(clicked, { among })).toEqual({ among: ['docs/clicked.jpg', 'docs/next.jpg'] });
   });
 
@@ -178,14 +178,14 @@ describe('places and file refs, as a call names them', () => {
   it('a place is exactly one of a conversation and a working copy; anything else is invalid, said how', () => {
     expect(placeOf({ chat: C1 })).toEqual({ chat: C1 });
     expect(placeOf({ workspace: 'session:s-1' })).toEqual({ workspace: 'session:s-1' });
-    expect(placeOf({ workspace: 'project:p-1' })).toEqual({ workspace: 'project:p-1' });
-    // API 25: a session and a project are one root now — the old keys are not places.
-    for (const bad of [undefined, {}, { chat: '' }, { chat: C1, workspace: 'session:s-1' }, { session: 's-1' }, { project: 'p-1' }, { workspace: 's-1' }, { workspace: '' }, { chat: 7 }]) {
+    expect(placeOf({ workspace: 'folder:d-1//repo' })).toEqual({ workspace: 'folder:d-1//repo' });
+    // API 25: a session and a project are one root now — the old keys are not places; API 72: nor is `project:`.
+    for (const bad of [undefined, {}, { chat: '' }, { chat: C1, workspace: 'session:s-1' }, { session: 's-1' }, { project: 'p-1' }, { workspace: 'project:p-1' }, { workspace: 's-1' }, { workspace: '' }, { chat: 7 }]) {
       expect(() => placeOf(bad)).toThrow(expect.objectContaining({ code: 'invalid' }));
     }
     expect(workspaceTarget({ workspace: 'session:s-1' })).toEqual({ session: 's-1' });
-    expect(workspaceTarget({ workspace: 'project:p-1' })).toEqual({ project: 'p-1' });
-    expect([workspaceSession({ workspace: 'session:s-1' }), workspaceSession({ workspace: 'project:p-1' }), workspaceSession(null)]).toEqual(['s-1', null, null]);
+    expect(workspaceTarget({ workspace: 'folder:d-1//repo' })).toEqual({ folder: { deviceId: 'd-1', path: '/repo' } });
+    expect([workspaceSession({ workspace: 'session:s-1' }), workspaceSession({ workspace: 'folder:d-1//repo' }), workspaceSession(null)]).toEqual(['s-1', null, null]);
   });
 
   it('a file: an entry or ctx.file, a chat file by its id alone, or a name with its place', () => {
@@ -193,10 +193,10 @@ describe('places and file refs, as a call names them', () => {
     expect(fileRefOf({ workspace: 'session:s-1', id: 'docs/TODO.md' })).toEqual({ workspace: 'session:s-1', id: 'docs/TODO.md' });
     expect(fileRefOf({ id: 'i-1' })).toEqual({ id: 'i-1' });
     expect(fileRefOf({ chat: C1, name: 'a.json' })).toEqual({ chat: C1, name: 'a.json' });
-    // L1 A project's file is its folder's, never a chat file by its id: the place it names stays on it.
-    expect(fileRefOf({ workspace: 'project:p-1', id: 'docs/plan.md', name: 'plan.md' })).toEqual({ workspace: 'project:p-1', id: 'docs/plan.md' });
-    expect(fileRefOf({ workspace: 'project:p-1', name: 'docs/plan.md' })).toEqual({ workspace: 'project:p-1', name: 'docs/plan.md' });
-    expect(placeKey({ workspace: 'project:p-1' })).not.toBe(placeKey({ workspace: 'session:p-1' }));
+    // L1 A group folder's file is its folder's, never a chat file by its id: the place it names stays on it.
+    expect(fileRefOf({ workspace: 'folder:d-1//repo', id: 'docs/plan.md', name: 'plan.md' })).toEqual({ workspace: 'folder:d-1//repo', id: 'docs/plan.md' });
+    expect(fileRefOf({ workspace: 'folder:d-1//repo', name: 'docs/plan.md' })).toEqual({ workspace: 'folder:d-1//repo', name: 'docs/plan.md' });
+    expect(placeKey({ workspace: 'folder:d-1//repo' })).not.toBe(placeKey({ workspace: 'session:d-1//repo' }));
     // A name says nothing of where; a session file's path says nothing of whose.
     for (const bad of ['a.json', { name: 'a.json' }, { workspace: '', id: 'x' }, { chat: '', id: 'x' }, {}]) {
       expect(() => fileRefOf(bad)).toThrow(expect.objectContaining({ code: 'invalid' }));
@@ -218,22 +218,22 @@ describe('places and file refs, as a call names them', () => {
   });
 });
 
-describe('a project folder as a place', () => {
-  it('names its machine and its folder, and nothing else parses as one', () => {
-    expect(workspaceFolder({ workspace: folderWorkspace('dev-a', 'w1') })).toEqual({ deviceId: 'dev-a', workspaceId: 'w1' });
-    expect(workspaceTarget({ workspace: 'folder:dev-a/w1' })).toEqual({ folder: { deviceId: 'dev-a', workspaceId: 'w1' } });
+describe('a group folder as a place', () => {
+  it('names its machine and its path there, and nothing else parses as one', () => {
+    expect(workspaceFolder({ workspace: folderWorkspace('dev-a', '/home/a/repo') })).toEqual({ deviceId: 'dev-a', path: '/home/a/repo' });
+    expect(workspaceFolder({ workspace: folderWorkspace('dev-w', 'C:\\repo') })).toEqual({ deviceId: 'dev-w', path: 'C:\\repo' });
+    expect(workspaceTarget({ workspace: 'folder:dev-a//home/a/repo' })).toEqual({ folder: { deviceId: 'dev-a', path: '/home/a/repo' } });
     expect(workspaceFolder({ workspace: 'session:s1' })).toBeNull();
     for (const bad of ['folder:', 'folder:a/', 'folder:/w', 'folder:a']) {
       expect(workspaceFolder({ workspace: bad })).toBeNull();
       expect(() => workspaceTarget({ workspace: bad })).toThrow();
     }
-    // The rest is one key, looked up as it stands: it never becomes a path.
-    expect(workspaceFolder({ workspace: 'folder:a/b/c' })).toEqual({ deviceId: 'a', workspaceId: 'b/c' });
-    expect(workspaceFolder({ workspace: 'folder:a/..' })).toEqual({ deviceId: 'a', workspaceId: '..' });
+    // Everything after the device is the path, as the mount keeps it.
+    expect(workspaceFolder({ workspace: 'folder:a/b/c' })).toEqual({ deviceId: 'a', path: 'b/c' });
   });
 });
 
-describe('a project folder elsewhere', () => {
+describe('a group folder elsewhere', () => {
   it('asks for all-machines, and is only read', () => {
     expect(folderElsewhereRefusal('filesList', () => false)).toMatchObject({ code: 'denied', message: expect.stringContaining('files:read:all-machines') });
     expect(folderElsewhereRefusal('filesRead', () => true)).toBeNull();
@@ -247,7 +247,7 @@ describe('a project folder elsewhere', () => {
     expect(notOnSessionMachine('filesRead', { ref: { workspace: 'folder:d/w', id: 'a' } })).toBeNull();
     expect(notOnSessionMachine('filesList', { place: { chat: 'c' } })).not.toBeNull();
   });
-  it('tells a page where a project keeps its folders only if it may read files', () => {
+  it('tells a page where a group keeps its folders only if it may read files', () => {
     const chat = { id: 'c', name: 'P', kind: 'group' as const, groupId: 'c', folders: [{ workspace: 'folder:d/w', path: '/p', machine: 'M', online: true }] };
     expect(chatForCapabilities(chat, ['chat:read'])).not.toHaveProperty('folders');
     expect(chatForCapabilities(chat, ['files:read']).folders).toHaveLength(1);

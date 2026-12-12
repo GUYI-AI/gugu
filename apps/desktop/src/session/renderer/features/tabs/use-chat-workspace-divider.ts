@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { setDragShield } from '@renderer/lib/drag-shield';
+import { isDom } from '@shared/dom-realm';
 import { chatDividerAt, type ChatToolSide } from './chat-tool-geometry';
 import type { PaneLayoutStore } from './pane-layout-store';
 
@@ -17,7 +18,7 @@ export function useChatWorkspaceDivider(layout: PaneLayoutStore, splitId: string
     // text selection or mouse-down default starts under it; its keyboard resize stays the cut's.
     const claimPointer = (event: PointerEvent) => {
       const target = event.target;
-      if (event.button === 0 && target && 'nodeType' in target && handle.contains(target as Node)) event.preventDefault();
+      if (event.button === 0 && isDom(target, 'Node') && handle.contains(target)) event.preventDefault();
     };
     view.addEventListener('pointerdown', claimPointer, true);
     return () => {

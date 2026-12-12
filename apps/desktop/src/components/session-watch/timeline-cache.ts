@@ -104,7 +104,7 @@ function asEntry(row: LocalRow | null): CachedEntry | null {
  * 进页第一帧要的就是"立刻有东西"，为它 await 一次 IndexedDB 等于把第一帧推到下一个宏任务 ——
  * 跨重启那一份由 `hydrateCachedTimeline` 补。
  */
-export function readCachedTimeline(key: TimelineCacheKey): AgentWatchTimeline | null {
+function readCachedTimeline(key: TimelineCacheKey): AgentWatchTimeline | null {
   const entry = memory.get(keyOf(key))
   return entry ? toTimeline(entry) : null
 }

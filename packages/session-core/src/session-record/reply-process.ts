@@ -8,9 +8,29 @@ import { asRecord, parseJson } from './sources/shared';
 
 export type ReplyProcess = { thinkingMs: number; thoughts: number; tools: number; commands: number };
 
+/** A row of a turn as its calls and messages: a tool group opened, anything else itself. */
+export function rowItems(row: TranscriptItem): TranscriptItem[] {
+  return row.kind === 'tool-group' ? row.children.flatMap(rowItems) : [row];
+}
+
 export function replyItems(turn: TranscriptTurn): TranscriptItem[] {
-  const expand = (item: TranscriptItem): TranscriptItem[] => item.kind === 'tool-group' ? item.children.flatMap(expand) : [item];
-  return turn.items.flatMap(expand);
+  return turn.items.flatMap(rowItems);
+}
+
+/**
+ * A turn's items (`replyItems`) and, by item id, the input before each: the delivery the agent was answering when it
+ * made that call, never a later steered input. One walk of the turn for every send in it.
+ */
+export type TurnInputs = { items: TranscriptItem[]; before: ReadonlyMap<string, TranscriptItem | undefined>; last: TranscriptItem | undefined };
+
+export function turnInputs(turn: TranscriptTurn): TurnInputs {
+  const items = replyItems(turn), before = new Map<string, TranscriptItem | undefined>();
+  let last: TranscriptItem | undefined;
+  for (const item of items) {
+    before.set(item.id, last);
+    if (item.kind === 'message' && item.role === 'user') last = item;
+  }
+  return { items, before, last };
 }
 
 export function replySource(turn: TranscriptTurn, batchOwnerId?: string, options: { includeThreads?: boolean } = {}): DeliveryReadFacts | null {
@@ -36,8 +56,11 @@ export function sourceChatMatches(facts: DeliveryReadFacts, chatId: unknown): bo
     && source.chatId === chatId;
 }
 
+/** Gugu's sends that may carry a file: message_send, and message_send_file, its old name (the gugu MCP's before 11-16, the phone runtime's before 12-06). */
+export const FILE_SEND_TOOLS: ReadonlySet<string> = new Set(['message_send', 'message_send_file']);
+
 function isRootGuguTool(item: ToolCallItem, tool: string): item is McpToolCall {
-  return item.kind === 'mcp-tool-call' && (item.tool === tool || item.tool.endsWith(`__${tool}`)) && isGuguServer(item.server) && !item.parentToolCallId;
+  return item.kind === 'mcp-tool-call' && item.tool === tool && isGuguServer(item.server) && !item.parentToolCallId;
 }
 
 // @@@send-read-once — reuse parsed fields across transcript rebuilds until the running call changes them.
@@ -49,7 +72,7 @@ function isRootSend(item: ToolCallItem): item is McpToolCall {
   const output = item.rawOutput || item.outputText;
   const kept = rootSends.get(item);
   if (kept && kept.tool === item.tool && kept.input === item.rawInput && kept.output === output) return kept.root;
-  // A file send already has a file card and caption (sentAttachmentOf).
+  // A file send already has a file card and caption (sentAttachmentsOf).
   const root = sendReceipt(output)?.delivery !== 'owner-native'
     && ['message_send', 'widget_send'].includes(catalogCall(item.tool, item.rawInput)?.tool ?? item.tool)
     && !carriesFile(item.rawInput);
@@ -59,7 +82,7 @@ function isRootSend(item: ToolCallItem): item is McpToolCall {
 
 function carriesFile(input: string | undefined): boolean {
   const args = parseJson(input ?? '');
-  return Boolean(args?.file || args?.file_path);
+  return Boolean(args?.file || args?.file_path || args?.files);
 }
 
 // Readers share the parsed input cached for this call; they must not mutate it.
@@ -97,18 +120,15 @@ export type AgentSend = { text: string; to: AgentSendTarget };
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The delivery that the agent was answering when it made this call: the last input before it in the turn. */
-function inputFactsBefore(turn: TranscriptTurn, item: TranscriptItem): DeliveryReadFacts | null {
-  const items = replyItems(turn);
-  const end = items.indexOf(item);
-  const input = items.slice(0, end < 0 ? items.length : end).findLast((it) => it.kind === 'message' && it.role === 'user');
+function inputFactsBefore(inputs: TurnInputs, item: TranscriptItem): DeliveryReadFacts | null {
+  const input = inputs.before.has(item.id) ? inputs.before.get(item.id) : inputs.last;
   if (input?.kind !== 'message') return null;
   const facts = readDeliveryEnvelope(input.text)?.segments.at(-1)?.facts;
   return facts?.route === 'chat' ? facts : null;
 }
 
-function deliveredChatId(item: TranscriptItem): string | null | undefined {
-  const receipt = item.kind === 'mcp-tool-call' && item.status === 'done' ? sendReceipt(item.rawOutput || item.outputText) : null;
-  return typeof receipt?.source_link === 'string' ? parseConversationLink(receipt.source_link)?.chatId : null;
+function deliveredChatId(item: TranscriptItem): string | null {
+  return item.kind === 'mcp-tool-call' && item.status === 'done' ? sentMessageReceipt(item)?.chatId ?? null : null;
 }
 
 function sentConversationId(args: Record<string, unknown>, delivered: string | null | undefined, facts: DeliveryReadFacts | null): string | null {
@@ -123,9 +143,9 @@ function sendRecipient(args: Record<string, unknown>, facts: DeliveryReadFacts |
   return { peer, recipientUserId };
 }
 
-function chatSendTarget(args: Record<string, unknown>, item: TranscriptItem, turn?: TranscriptTurn): Extract<AgentSendTarget, { kind: 'chat' }> {
+function chatSendTarget(args: Record<string, unknown>, item: TranscriptItem, inputs?: TurnInputs): Extract<AgentSendTarget, { kind: 'chat' }> {
   const whisper = args.whisper === true;
-  const facts = turn ? inputFactsBefore(turn, item) : null;
+  const facts = inputs ? inputFactsBefore(inputs, item) : null;
   const delivered = deliveredChatId(item);
   const here = facts !== null && (sourceChatMatches(facts, args.chat_id) || (!!delivered && sourceChatMatches(facts, delivered)));
   const source = here ? facts : null;
@@ -137,15 +157,15 @@ function chatSendTarget(args: Record<string, unknown>, item: TranscriptItem, tur
 }
 
 /** Text and file sends share a destination; a captionless file does not have `text` to parse. */
-export function messageSendTargetOf(item: TranscriptItem, turn?: TranscriptTurn): Extract<AgentSendTarget, { kind: 'chat' }> | null {
+export function messageSendTargetOf(item: TranscriptItem, inputs?: TurnInputs): Extract<AgentSendTarget, { kind: 'chat' }> | null {
   if (item.kind !== 'mcp-tool-call' || item.status === 'error' || item.parentToolCallId || !isGuguServer(item.server)
-    || !/(?:^|__)message_send(?:_file)?$/.test(item.tool)) return null;
+    || !FILE_SEND_TOOLS.has(item.tool)) return null;
   const args = parseJson(item.rawInput ?? '');
-  return typeof args?.chat_id === 'string' && args.chat_id.trim() ? chatSendTarget(args, item, turn) : null;
+  return typeof args?.chat_id === 'string' && args.chat_id.trim() ? chatSendTarget(args, item, inputs) : null;
 }
 
 /** A top-level send with readable text. Failed, nested or truncated sends stay as tool rows. */
-export function agentSendOf(item: TranscriptItem, turn?: TranscriptTurn): AgentSend | null {
+export function agentSendOf(item: TranscriptItem, inputs?: TurnInputs): AgentSend | null {
   if (!('toolCallId' in item) || item.status === 'error') return null;
   const relay = isRootGuguTool(item, 'session_message');
   if (!relay && !isRootSend(item)) return null;
@@ -156,7 +176,7 @@ export function agentSendOf(item: TranscriptItem, turn?: TranscriptTurn): AgentS
     if (item.status === 'done' && (item.rawOutput || item.outputText) && !sent) return null;
     return { text: args.text, to: { kind: 'session', count: sent?.messageIds.length ?? (Array.isArray(args.to) ? args.to.length : 0) } };
   }
-  return { text: args.text, to: chatSendTarget(args, item, turn) };
+  return { text: args.text, to: chatSendTarget(args, item, inputs) };
 }
 
 /** Every recipient must have a successful delivery receipt; partial failures remain readable as tool output. */
@@ -223,22 +243,30 @@ export function replyProcess(turn: TranscriptTurn, before?: string): ReplyProces
   return result;
 }
 
-export function sentMessageId(item: McpToolCall): string | null {
-  const parse = (raw: unknown): string | null => {
+/**
+ * The message a successful send put into a chat, and that chat as the server resolved it: the receipt's link
+ * (`source_link` in a JSON receipt, `link=` on the `sent (id=…)` line). A receipt from before the link has no `chatId`.
+ */
+export function sentMessageReceipt(item: McpToolCall): { id: string; chatId?: string } | null {
+  const linked = (id: string, link: unknown) => {
+    const chatId = typeof link === 'string' ? parseConversationLink(link)?.chatId : undefined;
+    return chatId ? { id, chatId } : { id };
+  };
+  const parse = (raw: unknown): { id: string; chatId?: string } | null => {
     if (typeof raw === 'string') {
-      // The MCP server puts its successful receipt on the first line, then may
-      // append an advisory (floodNotice). That advice is not part of the ID.
-      const sent = /^(?:sent|replied) \(id=(?:msg:)?([a-f0-9-]{36})\)(?:\n|$)/.exec(raw);
-      if (sent) return sent[1]!;
+      // The MCP server puts its successful receipt first, then may append a delivery note or an advisory
+      // (floodNotice). Those are not part of the receipt.
+      const sent = /^(?:sent|replied) \(id=(?:msg:)?([a-f0-9-]{36})(?:, link=([^\s)]+))?\)/.exec(raw);
+      if (sent) return linked(sent[1]!, sent[2]);
       try { return parse(JSON.parse(raw)); } catch { return null; }
     }
     const value = asRecord(raw);
     if (!value || value.isError === true) return null;
-    if (typeof value.message_id === 'string') return value.message_id;
+    if (typeof value.message_id === 'string') return linked(value.message_id, value.source_link);
     if (Array.isArray(value.content)) {
       for (const entry of value.content as readonly unknown[]) {
         const block = asRecord(entry);
-        if (block?.type === 'text') { const id = parse(block.text); if (id) return id; }
+        if (block?.type === 'text') { const receipt = parse(block.text); if (receipt) return receipt; }
       }
     }
     return null;
@@ -246,10 +274,14 @@ export function sentMessageId(item: McpToolCall): string | null {
   return parse(item.rawOutput) ?? parse(item.outputText);
 }
 
+export function sentMessageId(item: McpToolCall): string | null {
+  return sentMessageReceipt(item)?.id ?? null;
+}
+
 /** A real top-level Gugu send receipt, shared by chat projections and durable work reconciliation. */
 export function successfulGuguSendMessageId(item: ToolCallItem): string | null {
   if (item.kind !== 'mcp-tool-call' || !isGuguServer(item.server) || item.parentToolCallId || item.status !== 'done'
-    || !/(?:^|__)message_send(?:_file)?$/.test(item.tool)) return null;
+    || !FILE_SEND_TOOLS.has(item.tool)) return null;
   return sentMessageId(item);
 }
 

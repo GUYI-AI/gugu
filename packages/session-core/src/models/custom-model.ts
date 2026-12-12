@@ -74,7 +74,12 @@ export const customModelEntrySchema = z.object({
   thinkingOptional: z.boolean().optional(),
   /** The provider takes `service_tier: "priority"`; only an OpenAI Chat or Responses address can. */
   fast: z.boolean().optional(),
-  /** The levels the person checked. Present (even empty) wins over the models.dev catalog. */
+  /**
+   * The levels the person checked. Present (even empty) wins over the models.dev catalog.
+   * models.dev is read only for custom models (a person's own connections). Gugu platform models never take
+   * values from it: their window, reasoning levels and image input are the model spec that model-access issues
+   * (`switchable_models`), set by people in the console, where models.dev is only shown as a reference.
+   */
   efforts: z.array(customModelEffortLevelSchema).max(CUSTOM_MODEL_EFFORT_LEVELS.length).optional(),
   /** The level a new session starts on; absent = the request carries none. */
   defaultEffort: customModelEffortLevelSchema.optional(),
@@ -116,6 +121,8 @@ export const customModelMetaSchema = z.object({
   models: modelEntriesSchema,
   // Keep per-model settings when a model is switched off. Runtime pickers read only `models`.
   disabledModels: modelEntriesSchema.optional(),
+  /** Last nonempty provider list, for editing the connection. It does not enable any models. */
+  catalogModels: z.array(z.string()).min(1).optional(),
   routes: z.array(customModelRouteSchema).max(100)
     .refine((routes) => new Set(routes.map(({ id }) => id)).size === routes.length, 'Route IDs must be unique').optional(),
   /** The protocol the person picked for a harness (harness id → protocol); a harness not named here takes `matchCustomModel`'s order. */
@@ -166,9 +173,9 @@ export function customModelEfforts(
 ): string[] | null {
   const catalog = entry?.effortCatalog;
   const options = harnessEffort?.kind === 'selectable' ? harnessEffort.effortOptions : undefined;
-  if (!options || !customModelThinks(entry)) return null;
+  if ((!options && harnessEffort?.kind !== 'model-catalog') || !customModelThinks(entry)) return null;
   const declared = entry?.efforts ?? (catalog?.kind === 'found' ? catalog.efforts : null);
-  const levels = declared?.filter((id) => id.toLowerCase() !== 'default' && Object.hasOwn(options, id)) ?? [];
+  const levels = declared?.filter((id) => id.toLowerCase() !== 'default' && (!options || Object.hasOwn(options, id))) ?? [];
   return levels.length ? levels : null;
 }
 
@@ -263,8 +270,9 @@ export const customModelConnectionSchema = z.object({
 });
 export type CustomModelConnection = z.infer<typeof customModelConnectionSchema>;
 
-/** A managed native API configuration is represented by its saved models, not a second harness catalog. */
+/** Codex advertises its built-in directory even without access. Its saved API and account options have their own IDs. */
 export function nativeModelMenuOptions<T>(harnessId: string | null | undefined, connections: readonly Pick<CustomModelConnection, 'managedNativeHarnesses' | 'pendingImport'>[], options: T): T | null {
+  if (harnessId === 'codex') return null;
   return connections.some(connection => !connection.pendingImport && connection.managedNativeHarnesses?.some(id => id === harnessId)) ? null : options;
 }
 

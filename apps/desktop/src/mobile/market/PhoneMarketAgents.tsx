@@ -1,3 +1,6 @@
+import { MachineConnectionEmpty } from '@/components/connection/MachineConnectionNotice'
+import { devicesModel } from '@/store/devicesCache'
+import { managementAgent, managementAgents } from '@renderer/lib/stores/agent-replicas'
 import { vendorName } from '@/i18n/vendorName'
 import { useState, type ReactNode } from 'react'
 import { observer } from 'mobx-react-lite'
@@ -12,7 +15,6 @@ import { Pane, PaneHeader } from '@/components/ui/Pane'
 import { ChevronLeft } from '@/lib/icons'
 import { IconButton } from '@/components/ui/IconButton'
 import { SettingsNote } from '@/components/settings/SettingsPrimitives'
-import { retryOf } from '@/lib/replica'
 import { PhoneMarketInstallSheet, PhoneMarketInstallSummary } from './PhoneMarketInstallSheet'
 import { usePhoneAgentInstallTargets } from './phoneMarketTargets'
 import type { AgentPayload } from '@shared/core/agents/agent-payload'
@@ -89,14 +91,13 @@ function AgentRows({ query, category, targets, installed, onOpen }: {
   onOpen(agent: AgentPayload): void
 }) {
   const { t } = useTranslation('main')
-  const { locale, translate } = useSessionMessages()
+  const { locale } = useSessionMessages()
   const host = useLibraryHost()
   const agents = useManagementAgents()
   if (agents.state !== 'value') {
-    if (host.remote?.online === false) return <SettingsNote role="status">{t('phoneMarket.deviceOffline')}</SettingsNote>
-    if (agents.state === 'error') return <SettingsNote tone="danger" role="alert">{t('phoneMarket.agentUnavailable')}
-      <Button size="sm" onClick={retryOf(agents)}>{translate('apps.retry')}</Button>
-    </SettingsNote>
+    if (host.remote?.online === false || agents.state === 'error') return <MachineConnectionEmpty
+      reason={t(host.remote?.online === false ? 'phoneMarket.deviceOffline' : 'phoneMarket.agentUnavailable')}
+      onRetry={() => retryAgentReading(host.remote?.deviceId ?? null, machine => managementAgents.reread(machine))} />
     return <AppConnectionListPlaceholder />
   }
   const rows = [...agents.value].sort(compareAgents).flatMap(agent => {
@@ -111,7 +112,7 @@ function AgentRows({ query, category, targets, installed, onOpen }: {
     <RefreshFailed reading={agents} />
     {rows.map(({ agent, present, description }) =>
       <PhoneMarketRow key={agent.id} testId={`phone-market-agent-${agent.id}`} name={agent.name} description={description}
-        icon={<AppIcon id={agent.id} asset={agent.icon} size={42} />} onOpen={() => onOpen(agent)}
+        icon={<AppIcon id={agent.id} size={42} />} onOpen={() => onOpen(agent)}
         action={present ? <span className="phone-market-status">{t('phoneMarket.installed')}</span>
           : <PhoneMarketAction label={t('phoneMarket.install')} name={agent.name} onClick={() => onOpen(agent)} />} />)}
     {!rows.length && <SettingsNote role="status">{t(installed ? 'phoneMarket.noInstalled' : 'phoneMarket.noResults')}</SettingsNote>}
@@ -136,7 +137,7 @@ function PhoneMarketAgentDetail({ agent, targets, onClose }: { agent: AgentPaylo
   return <Sheet fullScreenMobile onClose={onClose} ariaLabel={agent.name} testId="phone-market-agent-detail">
     <AgentPane name={agent.name} onClose={onClose}>
       <PhoneMarketRow name={agent.name} description={agent.publisher && vendorName(agent.publisher)}
-        icon={<AppIcon id={agent.id} asset={agent.icon} size={42} />} testId="phone-market-agent-detail-title" />
+        icon={<AppIcon id={agent.id} size={42} />} testId="phone-market-agent-detail-title" />
       <p className="phone-market-agent-description">{marketAgentDescription(agent, locale)}</p>
       <Button variant="primary" className="phone-market-install-submit" data-testid="phone-market-agent-install"
         onClick={() => setChoosing(true)}>{t('phoneMarket.install')}</Button>
@@ -157,16 +158,27 @@ function AgentDetail({ id }: { id: string }) {
   const host = useLibraryHost()
   const reading = useManagementAgent(id)
   const loaded = reading.state === 'value' ? reading.value : undefined
-  if (host.remote?.online === false && !loaded) return <SettingsNote role="status">{t('phoneMarket.deviceOffline')}</SettingsNote>
-  if (!loaded) return reading.state === 'error' || loaded === null
-    ? <SettingsNote role="status">{t('phoneMarket.agentUnavailable')}</SettingsNote>
-    : <AppConnectionListPlaceholder />
+  if (!loaded && (host.remote?.online === false || reading.state === 'error' || loaded === null)) {
+    return <MachineConnectionEmpty reason={t(host.remote?.online === false ? 'phoneMarket.deviceOffline' : 'phoneMarket.agentUnavailable')}
+      onRetry={() => retryAgentReading(host.remote?.deviceId ?? null, machine => managementAgent.reread(machine, id))} />
+  }
+  if (!loaded) return <AppConnectionListPlaceholder />
   const agent = loaded
   return <>
     <PhoneMarketRow name={agent.name} description={marketAgentDescription(agent, locale)}
-      icon={<AppIcon id={id} asset={agent.icon} size={42} />} testId="phone-market-agent-detail-title" />
+      icon={<AppIcon id={id} size={42} />} testId="phone-market-agent-detail-title" />
     <fieldset className="contents" disabled={host.remote?.online === false}>
       <InstallSection agentId={id} agentPayload={agent} installOptions={agent.installOptions} />
     </fieldset>
   </>
+}
+
+
+async function retryAgentReading(machine: string | null, read: (machine: string | null) => Promise<unknown>) {
+  if (machine) {
+    await devicesModel.refresh()
+    const devices = devicesModel.peek()
+    if (devices.state !== 'value' || devices.error || !devices.value.some(device => device.device_id === machine && device.is_online)) return false
+  }
+  return Boolean(await read(machine))
 }

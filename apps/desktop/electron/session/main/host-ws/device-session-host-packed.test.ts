@@ -1,5 +1,5 @@
 // Both ends of a session host window over a device link, joined in one process: what the machine packs
-// (device-session-host `packAnswer`) is what the reader unpacks (remoteSessionHost `unpackFrame`).
+// (device-session-host `packFrame`) is what the reader unpacks (remoteSessionHost `unpackFrame`).
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/deviceRpc', () => ({ callDeviceRpc: vi.fn(), subscribeDeviceRpcEvents: vi.fn() }));
@@ -47,5 +47,36 @@ describe('a page of history asked for over a device link', () => {
     expect(packed.onLine).toContain('"z":"');
     expect(packed.onLine).not.toContain('"f":"{\\"t\\":\\"result\\"');
     expect(packed.onLine.length).toBeLessThan(plain.onLine.length / 4);
+  });
+});
+
+describe('pushes over a device link', () => {
+  it('packs a timeline pushed whole, and leaves a terminal’s output plain for the link to read', async () => {
+    const frameHost = new FrameSessionHost();
+    const { handlers, dispose } = createSessionHostDeviceRpcHandlers({ host: () => frameHost });
+    const onLine: string[] = [];
+    let listener: ((payload: unknown) => void) | null = null;
+    const ctx = { request: { user_id: 'owner' }, publishEvent: (event: unknown) => { onLine.push(JSON.stringify(event)); queueMicrotask(() => listener?.(JSON.parse(JSON.stringify(event)))); } } as unknown as DeviceRpcHandlerContext;
+    const deps: DeviceRpcDeps = {
+      call: (async (_device: string, type: string, payload: unknown) => await handlers[type]!(JSON.parse(JSON.stringify(payload)), ctx)) as never,
+      subscribe: ((_device: string, cb: (payload: unknown) => void) => { listener = cb; return () => { listener = null; }; }) as never,
+      newClientId: () => 'client00000002', isSshMachine: () => false, requestUpgrade: async () => true,
+    };
+    const events: unknown[] = [];
+    const pipe = await openRemoteSessionHostPipe('dev', deps)({ onClose: () => undefined,
+      onFrame: (frame) => { const message = decodeHostWsMessage(frame); if (message?.t === 'event') events.push(message); } });
+    pipe.send(encodeHostWsMessage({ t: 'sub', channel: 'session-timeline:push.s' }));
+    pipe.send(encodeHostWsMessage({ t: 'sub', channel: 'pty:data.t1' }));
+    await vi.waitFor(() => expect(onLine.length).toBeGreaterThan(0));
+    const reset = { subscriptionId: 's', result: { ok: false, reset: 'epoch_changed', snapshot: page } };
+    const output = 'build output line\n'.repeat(400);
+    frameHost.broadcast('session-timeline:push.s', reset);
+    frameHost.broadcast('pty:data.t1', output);
+    await vi.waitFor(() => expect(events).toHaveLength(2));
+    pipe.close(); dispose();
+    expect(events).toEqual([{ t: 'event', channel: 'session-timeline:push.s', data: reset }, { t: 'event', channel: 'pty:data.t1', data: output }]);
+    const line = onLine.join('');
+    expect(line).not.toContain('session-timeline:push');
+    expect(line).toContain('"f":"{\\"t\\":\\"event\\",\\"channel\\":\\"pty:data.t1\\"');
   });
 });

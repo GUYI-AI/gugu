@@ -9,8 +9,6 @@ const ID_FIELD_KINDS = {
   related_session_id: 'session',
   recipient_session_id: 'session',
   sender_session_id: 'session',
-  project_id: 'project',
-  source_project_id: 'project',
   message_id: 'msg',
   device_id: 'device',
   spawned_by_device_id: 'device',
@@ -24,7 +22,7 @@ const isPicture = (value: unknown): value is { label: string; mimeType: string; 
   typeof (value as { data?: unknown }).data === 'string'
 
 /**
- * A result's `pictures` (app_check, and app_install's check — `{ label, mimeType, data }`, extension-look-picture.ts) go
+ * A result's `pictures` (a device's screenshot: `{ label, mimeType, data }`) go
  * to the agent as image blocks after the JSON, each said by its label: never as base64 text inside the JSON (~40 KB
  * each, in the agent's context), and never into the audit.
  */

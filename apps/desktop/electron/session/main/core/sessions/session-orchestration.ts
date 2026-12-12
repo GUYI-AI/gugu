@@ -9,26 +9,17 @@ import { isActivityAction, runActivityAction } from '../activity/actions';
 import './tab-hygiene';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import { readCurrentActivitySource } from './session-activity-source';
-import { isProjectAgentAction, runProjectAgentAction } from '../projects/project-agent-actions';
-import { machineLocalProjectsOf } from '../projects/project-public-id';
 import './session-direct-identity';
 import '@main/core/session-timeline/preview-rpc';
-import {
-  sessionpageProjectGroupForSession,
-} from '@main/core/sessionpage/sessionpage-session-agent';
 import '@main/core/sessions/session-service';
 import '@shared/extensions/machine-call';
 import '@shared/core/sessions/provider-selection';
 import '@shared/core/sessions/session-life';
 import '@main/lib/stage-ledger';
-import { events } from '@main/lib/events';
+import '@main/lib/events';
 import '@shared/preview/remote-page-url';
 import '@shared/extensions/manifest';
 import '@shared/extensions/file-openers';
-import {
-  sessionManageTabsChannel,
-  sessionManageTabsResultChannel,
-} from '@shared/events/appEvents';
 import './session-deferred-messages';
 import './child-harness-default';
 import { platformOptionId } from '@shared/platform-model-id';
@@ -36,13 +27,14 @@ import {
   listLocalHarnesses,
   listLocalModels,
 } from '../agents/session-discovery';
+import { getAccountToolModelsResolver } from '../agents/platform-model-catalog-hook';
+import { parseOutputModalities } from '../../../../../shared/mcp/output-modalities';
 import './session-family';
 import './attach-agent-to-session';
 import { sessionPlatformModel } from './platform-model-selection';
 import './session-model-fact';
 import '../session-timeline/remote-pane';
 import './unattended-session-autonomy';
-import { requestPaneOpen } from './session-pane-open';
 import {
   allSessionRows,
   callerRow,
@@ -56,8 +48,6 @@ import {
   openBrowserInTab,
   openAppInTab,
   openFileInTab,
-  remotePaneOpener,
-  requireCallerWorkspace,
 } from './orchestration/tab-actions';
 import { assertMessageableTarget, sendSessionMessage } from './orchestration/message-delivery';
 import { spawnForRemoteCaller, spawnSession } from './orchestration/spawn-actions';
@@ -77,10 +67,12 @@ export { resolveCreateModelChoice, resolveSpawnModelSelection } from './orchestr
 export {
   openSessionFileForApp,
   openSessionBrowserPane,
+  closeSessionBrowserPane,
   openSessionAppPagesOfApp,
   setRemotePaneOpener,
   setRemoteSessionViewers,
   setTabAppManifestReader,
+  desktopSessionTabs,
   showSessionAppPageOnDesktop,
 } from './orchestration/tab-actions';
 export { messageSessionDeliveryFrom, messageSessionFrom } from './orchestration/message-delivery';
@@ -117,15 +109,38 @@ async function listCallerHarnesses(caller: SessionRow) {
   };
 }
 
+/**
+ * session_list_models by output_modalities (OpenRouter's words; default text). text is the chat models a session runs
+ * on, listed per harness and shape as before; every other kind is the account's Gugu models, the same on every harness
+ * and machine (the tool refuses harness, transport, force and device with them). Every row says what it makes.
+ */
+async function listModelsByModality(
+  action: Extract<SessionAction, { action: 'list_models' }>,
+  listText: () => Promise<Awaited<ReturnType<typeof listLocalModels>>>,
+) {
+  const wanted = parseOutputModalities(action.output_modalities);
+  const others = wanted.filter((modality) => modality !== 'text');
+  const text = wanted.includes('text') ? await listText() : null;
+  const textRows = text ? { ...text, models: text.models.map((model) => ({ ...model, output_modalities: ['text'] })) } : null;
+  // One shape for every call: output_modalities and models always; the text fields (harness_id, selected…) when text was asked.
+  if (!others.length) return { ...textRows, output_modalities: wanted };
+  const resolver = getAccountToolModelsResolver();
+  if (!resolver) throw new Error(`session_list_models: ${others.join(', ')} models are not available on this host`);
+  const account = await resolver(others);
+  return { ...textRows, output_modalities: wanted, models: [...(textRows?.models ?? []), ...account.models], max_price_cny: account.max_price_cny };
+}
+
 function listCallerModels(caller: SessionRow, action: Extract<SessionAction, { action: 'list_models' }>) {
-  const harness = action.harness?.trim() || caller.provider;
-  if (!harness) throw new Error('current session has no harness; pass harness from session_list_harnesses');
-  // transport 的默认与 spawn 的默认是**同一条**(继承 caller):这样「查到什么就能 spawn 什么」
-  // 在省略参数时也成立。咕咕那一组按 provider × transport 算(qoder 的 acp 腿一个都没有、
-  // tui 腿有),两处默认不同就会让 agent 照着一条腿的目录去起另一条腿的会话。
-  return listLocalModels(harness, {
-    force: action.force === true,
-    transport: action.transport ?? transportOf(caller),
+  return listModelsByModality(action, () => {
+    const harness = action.harness?.trim() || caller.provider;
+    if (!harness) throw new Error('current session has no harness; pass harness from session_list_harnesses');
+    // transport 的默认与 spawn 的默认是**同一条**(继承 caller):这样「查到什么就能 spawn 什么」
+    // 在省略参数时也成立。咕咕那一组按 provider × transport 算(qoder 的 acp 腿一个都没有、
+    // tui 腿有),两处默认不同就会让 agent 照着一条腿的目录去起另一条腿的会话。
+    return listLocalModels(harness, {
+      force: action.force === true,
+      transport: action.transport ?? transportOf(caller),
+    });
   });
 }
 
@@ -168,22 +183,6 @@ async function runLocalScheduleAction(
   return runScheduleForTarget(target, action, signal);
 }
 
-async function manageCallerTabs(
-  context: SessionCallerContext,
-  action: Extract<SessionAction, { action: 'list_tabs' | 'close_tab' }>,
-  signal?: AbortSignal,
-) {
-  await requireCallerWorkspace(context, signal);
-  const tabId = action.action === 'close_tab' ? action.tab_id : undefined;
-  const result = remotePaneOpener
-    ? await remotePaneOpener.open(context.sessionId, tabId === undefined ? { kind: 'tabs' } : { kind: 'close-tab', tabId }, 'pinned', signal)
-    : await requestPaneOpen(sessionManageTabsResultChannel, 'tabs', (requestId) => {
-        events.emit(sessionManageTabsChannel, { requestId, projectId: context.projectId, sessionId: context.sessionId, ...(tabId === undefined ? {} : { tabId }) });
-      }, signal, tabId === undefined ? 10_000 : null);
-  if (!('tabs' in result) || !result.tabs) throw new Error('This Gugu window did not return live tabs. Update Gugu and retry.');
-  return { tabs: result.tabs, tab_count: result.tabs.length, ...('closed' in result ? { closed: result.closed } : {}) };
-}
-
 function openCallerTab(
   context: SessionCallerContext,
   action: Extract<SessionAction, { action: 'open_in_tab' }>,
@@ -196,6 +195,7 @@ function openCallerTab(
 async function runLocalTargetAction(
   caller: SessionRow,
   action: Extract<SessionAction, { action: 'get_many' | 'children' | 'message' | 'get' | 'stop' | 'archive' | 'set_parent' }>,
+  executionSelf: boolean,
   signal?: AbortSignal,
 ): Promise<unknown> {
   if (action.action === 'get_many') return readSessionDetails(action.session_ids, signal);
@@ -209,7 +209,7 @@ async function runLocalTargetAction(
     const sender = await localEnvelopeSender(caller);
     return sendSessionMessage(caller.id, (id, said) => sessionDirectEnvelope(sender, id, said, action), action, `session:${caller.id}`, rows, signal);
   }
-  return runTargetAction(caller, action, rows, signal);
+  return runTargetAction(caller, action, rows, signal, executionSelf);
 }
 
 export async function runSessionAction(
@@ -218,10 +218,10 @@ export async function runSessionAction(
   signal?: AbortSignal,
 ): Promise<unknown> {
   signal?.throwIfAborted();
-  if (isProjectAgentAction(action)) return runProjectAgentAction(context, action);
   if (isActivityAction(action)) return runActivityAction(action);
   const caller = await callerRow(context);
   signal?.throwIfAborted();
+  if (action.action === 'session_search') return searchSessions(caller.id, action);
 
   if (needsCallerActivitySource(action, caller)) {
     const source = await readCurrentActivitySource(caller.id);
@@ -237,36 +237,36 @@ export async function runSessionAction(
   if (action.action === 'ask_user') return askCallerUser(caller, action, signal);
 
   if (isSessionScheduleAction(action)) return runLocalScheduleAction(caller, action, signal);
-  if (action.action === 'list_tabs' || action.action === 'close_tab') return manageCallerTabs(context, action, signal);
   if (action.action === 'open_in_tab') return openCallerTab(context, action, signal);
 
-  return runLocalTargetAction(caller, action, signal);
+  return runLocalTargetAction(caller, action, context.executionSelf !== false, signal);
 }
 
 /**
- * A session action leaving this machine (the one exit, cross-machine-sessions.ts `call`). Project ids are already
- * account-level (the project group, project-public-id.ts), so nothing is translated; a local project id of this machine
- * is refused here, where its right id is known.
+ * What was said in this machine's sessions, newest first: the search the panel runs (search-service), so an agent finds
+ * what its owner finds there — only when its owner asked (session-search-gate.ts). Only this machine's sessions are
+ * indexed here; the local project id stays on this machine.
  */
-export async function assertOutboundProjectIds(action: object): Promise<void> {
-  const { project_id, source_project_id } = action as { project_id?: unknown; source_project_id?: unknown };
-  for (const id of [project_id, source_project_id]) if (typeof id === 'string') await machineLocalProjectsOf(id);
+async function searchSessions(callerId: string, action: Extract<SessionAction, { action: 'session_search' }>) {
+  const { assertOwnerAsked, liveOwnerAskedReads } = await import('./session-search-gate');
+  await assertOwnerAsked(callerId, liveOwnerAskedReads);
+  const { searchService } = await import('@main/core/search/search-service');
+  const hits = await searchService.searchSessionTurns(action.query, action.limit);
+  return { hits: hits.map(({ sessionId, title, archived, role, excerpt, at }) => ({ session_id: sessionId, title, archived, role, excerpt, at })) };
 }
 
 /** 本机发起方在跨机器请求里的自述;机器与 Agent ID 由宿主补。 */
 export async function sessionCallerFacts(
   context: SessionCallerContext,
-): Promise<Pick<RemoteSessionCaller, 'sessionId' | 'name' | 'harness' | 'childHarness' | 'groupChatId' | 'transport' | 'model' | 'platformModel'>> {
+): Promise<Pick<RemoteSessionCaller, 'sessionId' | 'name' | 'harness' | 'childHarness' | 'transport' | 'model' | 'platformModel'>> {
   const caller = await callerRow(context);
   const sender = await localEnvelopeSender(caller);
   const platform = await sessionPlatformModel(caller.id);
-  const group = await sessionpageProjectGroupForSession(caller.id, process.env);
   return {
     sessionId: caller.id,
     name: sender.title,
     harness: caller.provider ?? null,
     childHarness: (await callerChildHarnessDefault(caller.id, caller.provider ?? null)) ?? null,
-    ...(group.kind === 'group' ? { groupChatId: group.groupChatId } : {}),
     transport: transportOf(caller),
     model: caller.config?.model ?? null,
     platformModel: platform ? platformOptionId(platform.modelId) : null,
@@ -282,20 +282,19 @@ async function listRemoteHarnesses(caller: RemoteSessionCaller) {
 }
 
 function listRemoteModels(caller: RemoteSessionCaller, action: Extract<SessionAction, { action: 'list_models' }>) {
-  const harness = action.harness?.trim() || caller.harness;
-  if (!harness) throw new Error('the calling session has no harness; pass harness from session_list_harnesses');
-  return listLocalModels(harness, { force: action.force === true, transport: action.transport ?? caller.transport });
+  return listModelsByModality(action, () => {
+    const harness = action.harness?.trim() || caller.harness;
+    if (!harness) throw new Error('the calling session has no harness; pass harness from session_list_harnesses');
+    return listLocalModels(harness, { force: action.force === true, transport: action.transport ?? caller.transport });
+  });
 }
 
 function assertRemoteActionAllowed(action: SessionAction): asserts action is Exclude<
   SessionAction,
-  { action: 'ask_user' | 'list_tabs' | 'close_tab' | 'open_in_tab' }
+  { action: 'ask_user' | 'open_in_tab' }
 > {
   if (action.action === 'ask_user') throw new Error('session_ask_user asks in the calling agent conversation; it cannot target another machine');
 
-  if (action.action === 'list_tabs' || action.action === 'close_tab') {
-    throw new Error('Tab tools only operate on the calling session’s own task; they cannot target another machine.');
-  }
   if (action.action === 'open_in_tab') {
     throw new Error('session_open_in_tab opens a tab in the calling session\'s own pane; it has no meaning on another machine');
   }
@@ -320,8 +319,9 @@ export async function runRemoteSessionAction(
   signal?: AbortSignal,
 ): Promise<unknown> {
   signal?.throwIfAborted();
-  if (isProjectAgentAction(action)) return runProjectAgentAction({}, action);
   if (isActivityAction(action)) return runActivityAction(action);
+  // The caller's own machine answers it from its own index; this one is never asked for it.
+  if (action.action === 'session_search') throw new Error('session_search reads the sessions of the caller\'s own machine');
   if (action.action === 'get_many') return readSessionDetails(action.session_ids, signal);
   if (action.action === 'children' && action.metadata_only) return childMetadata(action.session_id ?? caller.sessionId, signal);
   if (action.action === 'locate') return { session_ids: await localSessionIds(action.session_ids) };

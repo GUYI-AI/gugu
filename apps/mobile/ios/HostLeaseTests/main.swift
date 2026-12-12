@@ -63,6 +63,10 @@ private final class Fixture {
         let duplicate: [String: Any] = try awaitResult { model.complete(id: "second", context: context, body: body, completion: $0) }
         try require(duplicate["code"] as? String == "duplicate_conflict" && fixture.transport.bodies.count == 2, "Duplicate model request executed again")
         cases.append("duplicate_model_request_ID_never_reexecutes")
+        let switched: Result<Void, Error> = try awaitResult { model.selectModel("catalog-next", persist: {}, completion: $0) }; _ = try switched.get()
+        let sameTask: [String: Any] = try awaitResult { model.complete(id: "same-task", context: context, body: body, completion: $0) }
+        try require(sameTask["ok"] as? Bool == true && fixture.actions == ["issue"], "A model chosen during a task changed that task's model")
+        cases.append("model_chosen_during_a_task_leaves_that_task_on_its_model")
         let disk = try JSONSerialization.data(withJSONObject: fixture.store.snapshot())
         try require(disk.range(of: Data("synthetic-model-native-only".utf8)) == nil && disk.range(of: Data("synthetic-human-native-only".utf8)) == nil, "Credentials entered durable lease store")
         cases.append("lease_cleanup_IDs_persist_without_human_or_model_credentials")
@@ -70,11 +74,23 @@ private final class Fixture {
         try require(fixture.actions == ["issue", "checkpoint", "revoke"], "Lease close did not checkpoint and revoke original ID")
         try require(try fixture.store.record("leases", id: "issue:\(context.jobId)")?["status"] as? String == "settled", "Known settlement was not durable")
         cases.append("turn_finish_checkpoints_revokes_and_persists_settlement")
-        let next = fixture.context()
-        let nextReply: [String: Any] = try awaitResult { model.complete(id: "third", context: next, body: body, completion: $0) }
-        try require(nextReply["ok"] as? Bool == true && fixture.actions.filter { $0 == "issue" }.count == 2, "Next explicit task could not get its own lease")
+        let next = fixture.context(), nextBody: [String: Any] = ["model": "catalog-next", "stream": false, "messages": []]
+        let nextReply: [String: Any] = try awaitResult { model.complete(id: "third", context: next, body: nextBody, completion: $0) }
+        try require(nextReply["ok"] as? Bool == true && fixture.actions.filter { $0 == "issue" }.count == 2, "Next explicit task could not get its own lease on the chosen model")
+        let stale: [String: Any] = try awaitResult { model.complete(id: "stale", context: next, body: body, completion: $0) }
+        try require(stale["code"] as? String == "model_lease_mismatch", "A request on the old model ran after the chosen model was leased")
+        cases.append("next_task_starts_on_the_model_chosen_during_the_previous_one")
         let stopped: Result<Void, Error> = try awaitResult { model.stop(completion: $0) }; _ = try stopped.get()
         cases.append("next_explicit_task_issues_after_previous_settlement_and_stop_settles")
+        let early = try Fixture(root.appendingPathComponent("select-before-issue")), earlyModel = early.model(), earlyContext = early.context()
+        let earlySwitch: Result<Void, Error> = try awaitResult { earlyModel.selectModel("catalog-next", persist: {}, completion: $0) }; _ = try earlySwitch.get()
+        let earlyReply: [String: Any] = try awaitResult { earlyModel.complete(id: "early-first", context: earlyContext, body: body, completion: $0) }
+        try require(earlyReply["ok"] as? Bool == true, "A task started before the change lost its model before its first request")
+        let earlyDone: Result<Void, Error> = try awaitResult { earlyModel.finishTurn(jobId: earlyContext.jobId, completion: $0) }; _ = try earlyDone.get()
+        let raced = early.context()
+        let racedReply: [String: Any] = try awaitResult { earlyModel.complete(id: "early-raced", context: raced, body: body, completion: $0) }
+        try require(racedReply["ok"] as? Bool == true, "A task that started on the old model just before the change failed")
+        cases.append("model_chosen_after_a_task_starts_but_before_its_lease_keeps_that_task_on_its_model")
         let uncertain = try Fixture(root.appendingPathComponent("unknown")); uncertain.loseIssue = true
         let unknownModel = uncertain.model(), unknownContext = uncertain.context()
         let lost: [String: Any] = try awaitResult { unknownModel.complete(id: "lost", context: unknownContext, body: body, completion: $0) }

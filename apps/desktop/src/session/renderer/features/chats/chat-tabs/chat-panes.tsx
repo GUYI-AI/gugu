@@ -168,7 +168,7 @@ export const ChatTabChip = observer(function ChatTabChip({
       {/* The conversation's tab: its right click is the conversation's card (ChatBlockHead), ❌ a menu of its own as well. */}
       {menu && workspaceRole !== 'conversation' ? <ContextMenu.Root>
         <ContextMenu.Trigger className="flex h-full w-full min-w-0">{chip}</ContextMenu.Trigger>
-        <ContextMenu.Content finalFocus={false} className="min-w-40">{menu}</ContextMenu.Content>
+        <ContextMenu.Content finalFocus={false}>{menu}</ContextMenu.Content>
       </ContextMenu.Root> : chip}
     </TabSlot>
   );

@@ -1,4 +1,4 @@
-import { LOAD_RETRY_DELAYS_MS } from './record-wait'
+import { LOAD_RETRY_DELAYS_MS } from './read-retry'
 
 /** Reads may recover without asking the person to repeat a mechanical retry. */
 export async function recoverTimelineRead<T>(read: () => Promise<T>, signal: AbortSignal, onFailure?: (error: unknown) => void): Promise<T> {

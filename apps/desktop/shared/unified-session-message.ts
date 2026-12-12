@@ -25,7 +25,7 @@ export type UnifiedRecipientResult = {
 }
 
 /** What the sender says about this message besides its text — carried to the recipient's envelope as given (see the orchestration's message action). */
-export type SessionMessageSaid = { then?: string; reply_to_message_id?: string; source_link?: string }
+type SessionMessageSaid = { then?: string; reply_to_message_id?: string; source_link?: string }
 
 export type UnifiedSessionMessageDeps = {
   /** The graph (`session:`) leg — resolves all its bare targets before injecting any. Absent when the caller has no session-page session (gugu-native bridge). */

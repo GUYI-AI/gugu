@@ -122,7 +122,7 @@ export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onVi
   const renderPhoneAppUninstallConfirmation = () => <Sheet
     onClose={closeConfirmation} testId="settings-apps-uninstall-sheet" titleId={titleId}>
     <div className="flex min-h-0 flex-1 flex-col gap-3 !p-5">
-      <div id={titleId} className="text-[length:var(--font-title)] font-semibold text-[var(--text-primary)]">{translate('apps.uninstallConfirmTitle', { name })}</div>
+      <div id={titleId} className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{translate('apps.uninstallConfirmTitle', { name })}</div>
       <div className="text-[length:var(--font-body)] text-[var(--text-secondary)]">{translate('apps.uninstallConfirmDescription', { name })}</div>
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={closeConfirmation}>{translate('common.cancel')}</Button>

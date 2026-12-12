@@ -35,7 +35,7 @@ const woken = (trigger: TranscriptTurn['trigger'], done: boolean, n = 1): Transc
     ] };
 };
 
-function mount() {
+function mount(seed: TranscriptTurn[] = [answered]) {
   const context = createChatContext({ locale: () => 'en-US' });
   context.setLayout({ preset: 'double', userGutter: 72, agentConversation: true });
   const state = createChatState(context);
@@ -44,7 +44,7 @@ function mount() {
   document.body.append(host);
   const view = createChatView({ context, state, parent: host, commands: { conversationClock: () => 62000 } });
   disposers.push(() => { view.dispose(); state.dispose(); context.dispose(); host.remove(); });
-  state.transcript.history.seed([answered]);
+  state.transcript.history.seed(seed);
   return { host, state, settle: () => untilStable('layout settles', () => host.querySelector('[data-chat-canvas]')?.getBoundingClientRect().height) };
 }
 const heads = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>('[data-conversation-part="head"]')];
@@ -173,4 +173,34 @@ describe('a turn woken by its own finished task continues the answered segment (
     expect(heads(v.host)).toHaveLength(2);
     expect(bodies(v.host).some(text => text.includes('Started it'))).toBe(true);
   });
+});
+
+// A woken turn is drawn as part of the turn it continues, so it announces no day of its own. The turn after it must
+// then announce the day exactly when the rows above have not: the same rows whether it arrives live or is read anew.
+it('draws the day separator after a woken turn that crossed midnight the same live as on a fresh read', async () => {
+  const evening = new Date(2026, 0, 10, 23, 58).getTime(), night = new Date(2026, 0, 11, 0, 1).getTime();
+  const first: TranscriptTurn = { ...answered, startedAt: evening, endedAt: evening + 3000 };
+  const wake: TranscriptTurn = { ...woken({ kind: 'agent' }, true), startedAt: night, endedAt: night + 5000 };
+  const morning: TranscriptTurn = { id: 'morning', seq: 2, initiator: 'user', startedAt: night + 8 * 3600_000, endedAt: night + 8 * 3600_000 + 4000, outcome: { kind: 'done' }, items: [
+    { kind: 'message', id: 'morning-input', seq: 0, role: 'user', text: 'Good morning.' },
+    { kind: 'message', id: 'morning-answer', seq: 1, role: 'assistant', text: 'Morning reply.' },
+  ] };
+  // Day separators and message bodies, in the order they are drawn.
+  const drawn = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>('[data-slot="day-separator"], [data-conversation-part="body"]')]
+    .map(el => el.dataset.slot === 'day-separator' ? 'day' : (el.textContent ?? '').slice(0, 14));
+
+  const live = mount([first]);
+  await live.settle();
+  live.state.transcript.history.append([wake]);
+  await until('the wake is drawn', () => bodies(live.host).some(text => text.includes('The background run passed.')));
+  live.state.transcript.history.append([morning]);
+  await until('the morning turn is drawn', () => bodies(live.host).some(text => text.includes('Morning reply.')));
+  await live.settle();
+
+  const fresh = mount([first, wake, morning]);
+  await until('the fresh read is drawn', () => bodies(fresh.host).some(text => text.includes('Morning reply.')));
+  await fresh.settle();
+
+  expect(drawn(fresh.host).filter(one => one === 'day')).toHaveLength(2);
+  expect(drawn(live.host)).toEqual(drawn(fresh.host));
 });

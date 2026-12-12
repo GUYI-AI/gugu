@@ -47,7 +47,7 @@ import type {
 } from './normalized-event';
 import { foldMessageContent } from './message-fold';
 import { parseMcpToolName } from '../models/turns/opened-outputs';
-import { patchToolEntity } from './tool-patch';
+import { commandOfToolInput, patchToolEntity } from './tool-patch';
 import { projectToolContent } from '../models/tool-payload';
 
 export type FoldEvent =
@@ -255,12 +255,12 @@ export function createToolCallItem(params: {
   if (isSearchKind(toolKind)) {
     return { kind: 'search-tool-call', ...base, query: title };
   }
-  if (isMcpToolKind(toolKind)) {
+  // 按名字认(见 parseMcpToolName):ACP 那侧永远给不出 mcp 这个 kind,
+  // 不这么认的话每次 MCP 调用都只剩一条原始函数名。kind 说了是 MCP 的,也照名字认出它是哪台 server 的。
+  const mcp = parseMcpToolName(params.toolName ?? title);
+  if (isMcpToolKind(toolKind) && !mcp) {
     return { kind: 'mcp-tool-call', ...base, tool: title };
   }
-  // 按名字认(见 parseMcpToolName):ACP 那侧永远给不出 mcp 这个 kind,
-  // 不这么认的话每次 MCP 调用都只剩一条原始函数名。
-  const mcp = parseMcpToolName(params.toolName ?? title);
   if (mcp) {
     return { kind: 'mcp-tool-call', ...base, server: mcp.server, tool: mcp.tool };
   }
@@ -281,7 +281,7 @@ export function createToolCallItem(params: {
     return {
       kind: 'execute-tool-call',
       ...base,
-      command: title,
+      command: commandOfToolInput(params.rawInput) ?? title,
       ...(params.terminalId !== undefined ? { terminalId: params.terminalId } : {}),
       ...(params.exitStatus !== undefined ? { exitStatus: params.exitStatus } : {}),
     };
@@ -801,7 +801,6 @@ function foldNewMessage(
     role: event.role,
     text: '',
     ...(event.attachments?.length ? { attachments: event.attachments } : {}),
-    ...(event.files?.length ? { files: event.files } : {}),
     ...(event.annotations?.length ? { annotations: event.annotations } : {}),
     ...(event.revertAnchor ? { revertAnchor: event.revertAnchor } : {}),
     ...(event.revertFiles ? { revertFiles: true as const } : {}),
@@ -922,6 +921,7 @@ function foldSessionNotice(
     detail: event.detail,
     ...(event.effectiveValue !== undefined ? { effectiveValue: event.effectiveValue } : {}),
     ...(event.title !== undefined ? { title: event.title } : {}),
+    ...(event.explanation !== undefined ? { explanation: event.explanation } : {}),
     ...(stampAt !== undefined ? { at: stampAt } : {}),
   };
   return normalizeToolStructure([...base, row], turnId);
@@ -1054,7 +1054,6 @@ function updateStreamedMessage(
         ...message,
         ...(event.revertAnchor ? { revertAnchor: event.revertAnchor } : {}),
         ...(event.revertFiles ? { revertFiles: true as const } : {}),
-        ...(event.files ? { files: event.files } : {}),
         ...(event.annotations ? { annotations: event.annotations } : {}),
         ...(event.attachments && (event.attachments.length || event.attachmentsMode === 'replace')
           ? { attachments: event.attachmentsMode === 'replace' ? event.attachments : [...(message.attachments ?? []), ...event.attachments] }
@@ -1077,7 +1076,7 @@ function updateStreamedMessage(
  *
  * Input must be plain objects (not Solid/MobX proxies).
  */
-export function finalizeItems(items: TranscriptItem[], at: number): TranscriptItem[] {
+export function finalizeItems(items: TranscriptItem[], at: number, cancelled = false): TranscriptItem[] {
   return items.map((item): TranscriptItem => {
     switch (item.kind) {
       case 'message':
@@ -1086,11 +1085,8 @@ export function finalizeItems(items: TranscriptItem[], at: number): TranscriptIt
         return item.status === 'thinking'
           ? { ...item, status: 'done' as const, durationMs: at - item.startedAt }
           : item;
-      // 压缩行没有「跑着/跑完」这一层要收口的东西 —— 它的状态由 agent 的续报决定,
-      // ❌ 不许在收尾时替它把 `in_progress` 改成 completed:那会把一次**失败**的压缩
-      // 谎报成成功,而失败恰恰是用户最需要知道的那种(上下文没压掉,下一轮可能撞窗口)。
       case 'compaction':
-        return item;
+        return settleCompaction(item, cancelled);
       // 同理:界线行没有要收口的状态。
       case 'context-reset':
         return item;
@@ -1114,6 +1110,7 @@ export function finalizeItems(items: TranscriptItem[], at: number): TranscriptIt
   });
 }
 
+const settleCompaction = (item: TranscriptCompaction, cancelled: boolean): TranscriptCompaction => cancelled && item.status === 'in_progress' ? { ...item, status: 'failed' } : item;
 function finalizeNode(item: ToolNode): ToolNode {
   if (isToolGroup(item)) {
     const children = item.children.map(finalizeNode);

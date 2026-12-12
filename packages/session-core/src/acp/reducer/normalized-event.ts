@@ -13,7 +13,6 @@ import type {
   ToolCallLocation,
 } from '@agentclientprotocol/sdk';
 import type { AttachmentRef } from '../models/attachments';
-import type { TranscriptFileRef } from '../models/turn-files';
 import type { TurnAnnotation } from '../models/turn-annotations';
 import type { SessionCommandDefinition, SessionUsage } from '../models/config';
 import type { PlanEntryInput } from '../models/plan';
@@ -56,7 +55,6 @@ export type NormalizedEvent =
       steering?: boolean;
       /** Attachment references for user messages submitted with images. */
       attachments?: AttachmentRef[];
-      files?: TranscriptFileRef[];
       annotations?: TurnAnnotation[];
       /** The runtime has the complete confirmed list; ordinary provider chunks still append. */
       attachmentsMode?: 'replace';
@@ -504,6 +502,8 @@ export type NormalizedEvent =
       code: SessionNoticeCode;
       detail: string;
       effectiveValue?: string;
+      /** What the harness says it means, as a session-catalog key and its parameters (`IAcpBehavior.explainError`). */
+      explanation?: { key: string; params?: Record<string, string> };
       /** 只有 `provider-notice` 带:供应商 `notice` 的 title。 */
       title?: string;
     }

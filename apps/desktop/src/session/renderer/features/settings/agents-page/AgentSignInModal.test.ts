@@ -5,15 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type StepProps = {
   methodId: string;
-  program?: string;
-  stepLabel: string | null;
   onSuccess: () => void;
   onClose: () => void;
 };
 
 const mocks = vi.hoisted(() => ({ steps: [] as StepProps[], agents: {} as Record<string, unknown> }));
 
-// 只验「几步怎么接」:每一步的正文由各自的组件负责,这里换成记下 props 的桩。
+// 只验「登哪个方法」:正文由各自的组件负责,这里换成记下 props 的桩。
 vi.mock('./AcpAuthenticateSignIn', () => ({
   AcpAuthenticateSignIn: (props: StepProps) => {
     mocks.steps.push(props);
@@ -22,7 +20,7 @@ vi.mock('./AcpAuthenticateSignIn', () => ({
 }));
 // 这一家声明了几种登录方法,弹窗靠它决定要不要先让人挑。
 vi.mock('@renderer/lib/stores/use-agents', () => ({ useAgent: (id: string) => ({ state: 'value', value: mocks.agents[id] ?? null, stale: false, error: null }) }));
-// 远端登录(#6264)那一支用到的设置页零件会在导入时读 `window`(平台适配层);这里只验本机几步怎么接。
+// 远端登录(#6264)那一支用到的设置页零件会在导入时读 `window`(平台适配层);这里只验本机。
 vi.mock('@/components/settings/addServer/CommandBlock', () => ({ CommandBlock: () => null }));
 vi.mock('@/i18n/registerSettingsCatalog', () => ({}));
 // 弹窗外壳(Base UI 的 Dialog 根)不在这里挂:选择那一屏的标题与按钮区换成直通的容器。
@@ -41,7 +39,7 @@ const { AgentSignInModal } = await import('./AgentSignInModal');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
 await import('@renderer/lib/stores/app-state');
 
-describe('AgentSignInModal 几步依次登(#6335)', () => {
+describe('AgentSignInModal', () => {
   let dom: JSDOM;
   let root: Root;
 
@@ -61,52 +59,6 @@ describe('AgentSignInModal 几步依次登(#6335)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('一步成功就接下一步,最后一步成功才算整趟成功;标题带步数', async () => {
-    const onSuccess = vi.fn();
-    const onClose = vi.fn();
-    await act(async () => {
-      root.render(
-        React.createElement(AgentSignInModal, {
-          providerId: 'antigravity',
-          providerName: 'Antigravity',
-          steps: [
-            { methodId: 'a', transport: 'acp-authenticate' },
-            { methodId: 'b', program: 'antigravity-cli', transport: 'acp-authenticate' },
-          ],
-          onSuccess,
-          onClose,
-        })
-      );
-    });
-    const first = mocks.steps.at(-1)!;
-    expect(first).toMatchObject({ methodId: 'a', stepLabel: 'agentsPage.signInStep:1,2' });
-    expect(first.program).toBeUndefined();
-    await act(async () => first.onSuccess());
-    expect(onSuccess).not.toHaveBeenCalled();
-    const second = mocks.steps.at(-1)!;
-    expect(second).toMatchObject({ methodId: 'b', program: 'antigravity-cli', stepLabel: 'agentsPage.signInStep:2,2' });
-    await act(async () => second.onSuccess());
-    expect(onSuccess).toHaveBeenCalledTimes(1);
-    // 任何一步关窗 = 整趟结束
-    second.onClose();
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('只有一步时不画步数', async () => {
-    await act(async () => {
-      root.render(
-        React.createElement(AgentSignInModal, {
-          providerId: 'x',
-          providerName: 'X',
-          steps: [{ methodId: 'a', transport: 'acp-authenticate' }],
-          onSuccess: vi.fn(),
-          onClose: vi.fn(),
-        })
-      );
-    });
-    expect(mocks.steps.at(-1)?.stepLabel).toBeNull();
-  });
-
   it('一个程序声明了两种登录方法(CodeBuddy 国际版 / 中国版)⇒ 先让人挑,挑哪个就登哪个', async () => {
     mocks.agents.codebuddy = {
       capabilities: {
@@ -124,13 +76,13 @@ describe('AgentSignInModal 几步依次登(#6335)', () => {
         React.createElement(AgentSignInModal, {
           providerId: 'codebuddy',
           providerName: 'CodeBuddy',
-          steps: [{ methodId: 'codebuddy-international', transport: 'acp-authenticate' }],
+          step: { methodId: 'codebuddy-international', transport: 'acp-authenticate' },
           onSuccess: vi.fn(),
           onClose: vi.fn(),
         })
       );
     });
-    // 挑之前一步都没起
+    // 挑之前没起登录
     expect(mocks.steps).toHaveLength(0);
     const china = dom.window.document.querySelector('[data-testid="agent-sign-in-method-codebuddy-china"]')!;
     expect(dom.window.document.querySelector('[data-testid="agent-sign-in-method-codebuddy-international"]')).not.toBeNull();
@@ -147,7 +99,7 @@ describe('AgentSignInModal 几步依次登(#6335)', () => {
         React.createElement(AgentSignInModal, {
           providerId: 'x',
           providerName: 'X',
-          steps: [{ methodId: 'a', transport: 'acp-authenticate' }],
+          step: { methodId: 'a', transport: 'acp-authenticate' },
           onSuccess: vi.fn(),
           onClose: vi.fn(),
         })

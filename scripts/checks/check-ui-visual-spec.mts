@@ -67,8 +67,11 @@ const GEOMETRY_DEBT_KEYS = Object.keys(GEOMETRY_DEBT_PATTERNS) as GeometryDebtKe
 //   · 半个像素的字号(12.5 / 13.5 …):屏幕会把它四舍五入,同一界面在不同缩放/屏幕下会飘,也不在任何字阶上。
 //     ⚠️ 必须吃得下三元:实测漏网过 `fontSize: mobile ? 14 : 12.5` 这种写法,`[^,;}\n]*` 在逗号处停住。
 //   · `--font-subtitle`:那个 token 已删,留着引用只会静默继承出一个谁也没定过的字号。
+//   · Tailwind `text-[var(--font-…)]`:v4 认不出 var() 里是字号,当颜色出 `color: var(--font-…)`,字号一处都没生效,
+//     文字静默继承父级字号(12-04 量到卡片文件行该 12px 实为 14px)。字号写 `text-[length:var(--font-…)]`。
 const BANNED_TYPE_PATTERNS = [
   { id: 'font-subtitle-token', re: /--font-subtitle/g },
+  { id: 'font-token-read-as-color', re: /(?<![A-Za-z0-9_-])text-\[var\(--font-[A-Za-z0-9-]*\)\]/g },
   { id: 'half-pixel-font-size', re: /(?:\bfontSize:[^,;}\n]*?\d+\.5(?![0-9])|(?<![A-Za-z0-9_-])text-\[\d+\.5px\]|font-size:\s*\d+\.5px)/g },
 ]
 
@@ -565,6 +568,11 @@ export function run(output: Output = console): number {
     }
 
     for (const hit of result.bannedTypeHits) {
+      if (hit.id === 'font-token-read-as-color') {
+        output.error(`${hit.file}:${hit.line}:${hit.column}: ${JSON.stringify(hit.token)} —— Tailwind 把它当颜色，字号没生效。` +
+          '字号写 text-[length:var(--font-…)]。')
+        continue
+      }
       output.error(
         `${hit.file}:${hit.line}:${hit.column}: ${JSON.stringify(hit.token)} —— 不在咕咕字阶(12/14/16/20/24)上` +
         `${hit.id === 'half-pixel-font-size' ? '（半个像素会被屏幕四舍五入，同一界面在不同缩放下会飘）' : ''}。` +

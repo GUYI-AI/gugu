@@ -47,7 +47,6 @@ import { ContactsPanel } from '../components/ContactsPanel'
 import { SettingsPanel } from '../components/SettingsPanel'
 import { isSheetOpen, NATIVE_BACK_EVENT, pressBack, useBackLayer } from '../components/ui/sheetStack'
 import { EmdashSessionFrame } from '../components/sessionpage/EmdashSessionFrame'
-import { useSessionpageAgentInstallNavigation } from '../components/sessionpage/sessionpageAgentInstallNavigation'
 import { useOpenNewSessionOnDeviceHost } from '../components/sessionpage/openNewSessionOnDeviceHost'
 import { MobileCreatePage } from '../components/MobileAgentCreatePage'
 import type { ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels'
@@ -66,6 +65,7 @@ import { NeedsYouHost } from '../components/needsYou/NeedsYouHost'
 import { AgentFailureSlotHost } from '../components/AgentTurnFailureBar'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { AgentShareHost } from '../components/AgentShareHost'
+import { AgentSettingsHost } from '../components/AgentSettingsHost'
 import { ContactsProvider } from '../store/contacts'
 import { DevicesProvider } from '../store/devices'
 import { ServerLoginApproveHost } from '../mobile/server-login/ServerLoginApproveHost'
@@ -81,8 +81,6 @@ import { FeedbackHost } from '../components/FeedbackHost'
 import { useBackgroundUsageSync } from '../components/usage/useBackgroundUsageSync'
 import { useContactsReader, usePendingRequestCount } from '../store/contactsContext'
 import { chatService } from '../lib/chat'
-import { readAgentCreateDefaults, rememberAgentCreateProject } from '../lib/agentCreateDefaults'
-import { rememberedChatProject } from '@gugu/core/shared/ui/agentCreateDefaultsModels'
 import { createOptimisticDmChat, createOptimisticGroupChat } from '@gugu/core/shared/ui/chatModels'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { platform } from '../platform'
@@ -90,6 +88,7 @@ import { SessionModalHost } from '../components/SessionModalHost'
 import { useToast } from '../components/toastContext'
 import { askChat, askChatFile } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { openOwnedAgentResource } from '../lib/ownedAgentConversation'
+import { hostOwnedAgentResources } from '../lib/ownedAgentResources'
 import { filePillText } from '../components/markdown/filePills'
 import { draftWithPills } from '@gugu/session-shared/markdown'
 import { APP_COMPOSE_EVENT, APP_OPEN_IN_CHAT_EVENT, APP_OPEN_WITH_EVENT, type AppComposeDetail, type AppOpenInChatDetail, type AppOpenWithDetail } from '../session/shared/extensions/app-runtime-protocol'
@@ -103,13 +102,13 @@ import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/cont
 import { IconButton } from '../components/ui/IconButton'
 import { Settings } from '@/lib/icons'
 import { parseExtensionTabKind } from '../session/shared/extensions/manifest'
-import { chatShowingFile, followLink, openLink, openWithPlace } from '../lib/guguLinks'
+import { chatShowingFile, folderChatOf, followLink, openLink, openWithPlace } from '../lib/guguLinks'
+import { privateChatFolderChat } from '../lib/sessionConversation'
 import { useMobileShell, readMobileShell } from '../hooks/useMobileShell'
 import { useMobileChatOpenNonce } from '../hooks/useMobileChatOpenNonce'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
-import type { SessionpageMessageHost } from '@shared/sessionpage-message-host'
 import type { ComposerFocusReason } from '../lib/focusComposer'
 import { useComposerFocusForUserEntry } from './mainLayout/useComposerFocusForUserEntry'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
@@ -153,6 +152,36 @@ type BringUpAppChat = (
   ask: (chatId: string, viewportKey?: string) => void,
   resource?: boolean,
 ) => boolean
+/** The folder each of these conversations shows (`folderChatOf`), the unlisted ones read first. */
+type FolderLookup = (chatIds: ReadonlyArray<string | null | undefined>) => Promise<(chatId: string) => string | null>
+
+/**
+ * `folderChatOf` over the shell's chat list. A conversation not in it yet (just opened, just joined) is read first; one
+ * that cannot be read fails, said — ❌ taken for another group's and jumped to.
+ */
+function shellFolderLookup(readChats: ReadChats): FolderLookup {
+  return async (chatIds) => {
+    const wanted = [...new Set(chatIds.filter((id): id is string => !!id))]
+    const listed = new Map(readChats().chats.filter((chat) => wanted.includes(chat.id)).map((chat) => [chat.id, chat] as const))
+    const missing = wanted.filter((id) => !listed.has(id))
+    if (missing.length) for (const row of await readChats().readChatRows(missing)) if (row) listed.set(row.id, row)
+    if (wanted.some((id) => !listed.has(id))) throw new Error('This conversation could not be read here, so where the file shows is not known')
+    return (chatId) => folderChatOf(listed.get(chatId), privateChatFolderChat)
+  }
+}
+
+/**
+ * A chat just brought up the way its row brings it up: its last screen is back (a topic of it, a split). The conversation
+ * the person is in (`focusedChat`: the pop-out asked from, else the screen's focused block), when it shows the chat's
+ * folder; the chat itself otherwise (and when that is no conversation, an agent's task page).
+ */
+function shownSameFolder(chatId: string, readChats: ReadChats): string {
+  const shown = readSessionpageViewRequestBridge()?.focusedChat?.() ?? null
+  if (!shown || shown === chatId) return chatId
+  const rowOf = (id: string) => readChats().chats.find((chat) => chat.id === id)
+  const folder = folderChatOf(rowOf(chatId), privateChatFolderChat) ?? chatId
+  return folderChatOf(rowOf(shown), privateChatFolderChat) === folder ? shown : chatId
+}
 
 type AppDraftActions = Pick<ShellChatStore, 'writeDraft' | 'setDraftAttachments' | 'setDraftQuote' | 'setDraftWhisper'> & {
   openOwnedAgent: OpenOwnedAgent
@@ -199,7 +228,7 @@ function openAppInChat(
   ownerId: () => string,
   t: TranslateShell,
   toast: ShellToast,
-  folderOf: (id: string) => string | null,
+  folderOf: FolderLookup,
   bringUp: BringUpAppChat,
 ): void {
   const detail = (event as CustomEvent<AppOpenInChatDetail>).detail
@@ -208,10 +237,13 @@ function openAppInChat(
   const token = getRendererAccessToken()
   if (!token) { toast(t('groupFile.notInGroup'), 'error'); return }
   void resourceChatIdOf(token, named, ownerId())
-    .then((chatId) => {
-      return bringUp(chatShowingFile(named, chatId, folderOf), (id) => askChat(id, { app: detail.extensionId, ...(detail.from && id === named ? { from: detail.from } : {}) }), true)
+    .then(async (chatId) => {
+      // The host has already resolved `named`'s folder (`chatId`): when `named` cannot be shown here (a topic not in the
+      // list), its folder's chat opens the App — the same folder, not another group's.
+      const shown = await folderOf([named, chatId]).then((folders) => chatShowingFile(named, chatId, folders), () => chatId)
+      return bringUp(shown, (id) => askChat(id, { app: detail.extensionId, ...(detail.from && id === named ? { from: detail.from } : {}) }), true)
     })
-    .catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'))
+    .catch((error: unknown) => toast(messageForUser(error, { fallback: t('shell.toast.openChatFailed'), scope: 'chat/open-app' }), 'error'))
 }
 
 function bindShellAppEvents({
@@ -224,6 +256,7 @@ function bindShellAppEvents({
   toast: ShellToast
   ownerId: () => string
 }): () => void {
+  const folderOf = shellFolderLookup(readChats)
   const bringUp = (chatId: string | null, ask: (chatId: string, viewportKey?: string) => void, resource = false): boolean => {
     // The chat named is the one that comes up (a topic stays a topic: `chatShowingFile` already chose it).
     const chat = readChats().chats.find((candidate) => candidate.id === chatId)
@@ -231,23 +264,30 @@ function bindShellAppEvents({
       toast(t('groupFile.notInGroup'), 'error')
       return false
     }
-    try { ask(chat.id, openChatTarget(chat.id, resource ? 'resource' : undefined)) }
+    let asked = chat.id
+    try {
+      const viewportKey = openChatTarget(chat.id, resource ? 'resource' : undefined)
+      // Brought up the way its row brings it up: the screen it last had comes back (a topic of it, a split). What it opens
+      // shows in the conversation on screen when that one shows the same folder (❌ the group pulled back to its timeline).
+      if (resource) asked = shownSameFolder(chat.id, readChats)
+      ask(asked, viewportKey)
+    }
     catch (error) { toast(messageForUser(error), 'error'); return false }
-    window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked, { detail: { chatId: chat.id } }))
+    window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked, { detail: { chatId: asked } }))
     return true
   }
   const compose = { openOwnedAgent, focusComposerForUserEntry, readChats, writeDraft, setDraftAttachments, setDraftQuote, setDraftWhisper }
   const onCompose = (event: Event) => composeFromApp(event, compose, bringUp)
-  // The chat whose folder a chat shows (a topic's source; a chat itself); null when it is not in the list.
-  const folderOf = (id: string) => { const row = readChats().chats.find((candidate) => candidate.id === id); return row ? (row.kind === 'topic' ? row.source_chat_id ?? null : row.id) : null }
   // gugu.files.openWith, wherever the page is (a chat's panel, a message's card, an App's own page, a session's tab): it
   // shows where the page asked when that chat shows the file's folder, else the file's chat comes up — the one on screen
   // stays — and its panel opens it as the host resolved it, the way a link to it opens.
   const onOpenWith = (event: Event) => {
     const detail = (event as CustomEvent<AppOpenWithDetail>).detail
     if (!detail) return
-    const { chatId: shownIn, from } = openWithPlace(detail, folderOf)
-    bringUp(shownIn, (chatId) => askChat(chatId, { itemId: detail.itemId, opener: { ...detail, chatId }, ...(from ? { from } : {}) }), true)
+    void folderOf([detail.askedIn, detail.chatId]).then((folders) => {
+      const { chatId: shownIn, from } = openWithPlace(detail, folders)
+      bringUp(shownIn, (chatId) => askChat(chatId, { itemId: detail.itemId, opener: { ...detail, chatId }, ...(from && chatId === shownIn ? { from } : {}) }), true)
+    }, (error: unknown) => toast(messageForUser(error), 'error'))
   }
   const onOpenInChat = (event: Event) => openAppInChat(event, activeChatIdRef, ownerId, t, toast, folderOf, bringUp)
   window.addEventListener(APP_COMPOSE_EVENT, onCompose)
@@ -277,14 +317,13 @@ type OpenLinkSender = NonNullable<Parameters<typeof useLinkNavigation>[0]['openS
 
 function useShellLinkRoutes({
   user, readChats, readContacts, openChatTarget,
-  setOpenedPhoneApp, setActiveTab, openSender, openSettings,
+  setOpenedPhoneApp, openSender, openSettings,
 }: {
   user: Pick<AuthUser, 'id'>
   readChats: ReadChats
   readContacts: ReadContacts
   openChatTarget: OpenChatTarget
   setOpenedPhoneApp: SetState<PhoneApp | null>
-  setActiveTab: ActiveTabSetter
   openSender: OpenLinkSender
   openSettings: OpenSettingsSection
 }) {
@@ -299,8 +338,21 @@ function useShellLinkRoutes({
       openSettings('apps')
     },
     openFile: async (chatId, target, source, opener) => {
-      if (!await openOwnedAgentResource(chatId)) openChatTarget(chatId, 'resource')
-      await askChatFile(chatId, { itemId: target.itemId, opener, ...(target.at ? { at: target.at } : {}), ...(source.message ? { message: source.message } : {}), ...(source.restore ? { restore: source.restore } : {}) })
+      // Clicked on a session page: the chat's files show in that page's own tab beside it, ❌ the chat in place of the page.
+      const page = source.from && 'kind' in source.from ? source.from : undefined
+      if (page) {
+        hostOwnedAgentResources(user.id, chatId, { projectId: page.projectId, sessionId: page.sessionId })
+        await askChatFile(chatId, { itemId: target.itemId, opener, asked: page, ...(target.at ? { at: target.at } : {}), ...(source.restore ? { restore: source.restore } : {}) })
+        return
+      }
+      let asked = chatId
+      if (!await openOwnedAgentResource(chatId)) {
+        openChatTarget(chatId, 'resource')
+        // As a row click brings it up; it opens in the conversation on screen when that one shows the same folder.
+        asked = shownSameFolder(chatId, readChats)
+        if (asked !== chatId) opener = { ...opener, chatId: asked }
+      }
+      await askChatFile(asked, { itemId: target.itemId, opener, ...(target.at ? { at: target.at } : {}), ...(source.message ? { message: source.message } : {}), ...(source.restore ? { restore: source.restore } : {}) })
     },
     openApp: (chatId, appId, tab) => { openChatTarget(chatId, 'resource'); askChat(chatId, { app: appId, ...(tab ? { tab } : {}) }) },
     openOwnApp: (appId, tab) => {
@@ -308,7 +360,6 @@ function useShellLinkRoutes({
       if (!page) throw new Error('App tab is unavailable')
       setOpenedPhoneApp({ kind: page.kind, name: page.extensionName })
     },
-    openProject: (projectId) => { setOpenedPhoneApp(null); setActiveTab('tasks'); appState.navigation.navigate('project', { projectId }) },
     openChat: (chatId, beside) => openChatTarget(chatId, undefined, beside),
   })
   return { appDetail, clearAppDetail }
@@ -352,7 +403,7 @@ function useShellNotificationsAndGroupCreation({
       const { chatId } = (event as CustomEvent<{ chatId?: unknown }>).detail ?? {}
       if (typeof chatId !== 'string' || chatId.length === 0) return
       const name = readChats().chats.find((chat) => chat.id === chatId)?.name || t('group.settings.groupFallback', { ns: 'messaging' })
-      setComposerVerb(chatId, 'task', undefined, { name, joinable: true, inGroup: true })
+      setComposerVerb(chatId, 'task', undefined, { name, joinable: true })
       openChatBlock(chatId)
     }
     window.addEventListener(UI_EVENTS.createAgentInGroup, onCreateInGroup)
@@ -383,6 +434,8 @@ function useSwitchToChat({
     const existing = readChats().chats.find((chat) => (
       chat.kind === 'dm' && chat.peer_user_id === target.id
     ))
+    // Which way a 「发消息」 went (its row, a new DM, or dropped while another is opening) is otherwise invisible.
+    openChatLog.info({ targetId: target.id, existingChatId: existing?.id ?? null, sourceChatId: sourceChatId ?? null, switching: switchingRef.current }, 'open chat with contact')
     // A group participant already owns its session; no DM record or network creation is needed to open it.
     if (!existing && sourceChatId && openOwnedAgent(undefined, target.id, draft, sourceChatId)) return
     if (existing) {
@@ -578,11 +631,14 @@ function openAgentDraftFromContacts({
   setWatchCreateRequest: SetState<number>
 }): void {
   if (mobile) {
-    const from = shellTab.under()
-    if (from !== 'tasks') setWatchParentTab(from)
-    setWatchCreateFromCurrentRoute(from === 'tasks')
-    setActiveTab('tasks')
-    setWatchCreateRequest((n) => n + 1)
+    // One navigation: the layer opens already on its create page (AgentWatchPage consumes the request while rendering).
+    navigateMobile(() => {
+      const from = shellTab.under()
+      if (from !== 'tasks') setWatchParentTab(from)
+      setWatchCreateFromCurrentRoute(from === 'tasks')
+      setActiveTab('tasks')
+      setWatchCreateRequest((n) => n + 1)
+    }, 'push')
     return
   }
   setActiveTab('tasks')
@@ -622,23 +678,6 @@ function selectShellTab(tab: SidebarTab, {
   // 点 / 滑到一个根 tab 落在它的根页上。
   if (MOBILE_TABS.includes(tab)) shellTab.setChatFrom(null)
   if (tab === 'chats' && activeChatId) focusComposerForUserEntry('tab-return')
-}
-
-function installShellSessionpageMessages(
-  sessionHostAvailable: boolean, sendMessageToChat: ShellChatStore['sendMessageToChat'],
-): (() => void) | undefined {
-  if (!sessionHostAvailable) return
-  const w = window as typeof window & { __GUGU_SESSIONPAGE_MESSAGES__?: SessionpageMessageHost }
-  const host: SessionpageMessageHost = {
-    // Through the outbox like any message: durable, retried, idempotent on its id.
-    async sendCardToChat(chatId, content) { await sendMessageToChat(chatId, content, { contentType: 'card' }) },
-    rememberedSessionProject: async (chatId, localDeviceId) => rememberedChatProject(await readAgentCreateDefaults(), chatId, localDeviceId),
-    rememberSessionProject: async (chatId, deviceId, projectId) => { await rememberAgentCreateProject(deviceId, projectId, chatId) },
-  }
-  w.__GUGU_SESSIONPAGE_MESSAGES__ = host
-  return () => {
-    if (w.__GUGU_SESSIONPAGE_MESSAGES__ === host) delete w.__GUGU_SESSIONPAGE_MESSAGES__
-  }
 }
 
 function installShellNativeBack(
@@ -692,6 +731,7 @@ type ShellView = {
   phoneLayerOpen: boolean
   phoneChatShown: boolean
   tabBarVisible: boolean
+  tabBarMounted: boolean
   chatsAreBlocks: boolean
   activeTab: SidebarTab
   showCreateSurface: boolean
@@ -704,6 +744,7 @@ type ShellView = {
   phoneRootTab: SidebarTab
   watchParentTab: SidebarTab | null
   externalContactId: string | undefined
+  openContactRequests: () => void
   setPartnersPushed: SetState<boolean>
   handleSwitchToChat: SwitchToChat
   settingsSection: ActiveSection
@@ -754,11 +795,12 @@ function renderPagerChatList({
               mobile={mobile}
               hidden={chatListHidden}
               headerLeading={mobile ? <PhoneMeButton user={user} onOpen={() => selectTab('settings')} /> : undefined}
-              onChatSelected={(focusTarget = 'composer') => navigateMobile(() => {
+              onChatSelected={(focusTarget = 'composer') => {
+                // The conversation page brings its own slide (PhoneChatPage); a page transition here was only cancelled by it.
                 setSessionCreateOpen(false)
                 shellTab.setChatFrom('chats')
                 if (focusTarget === 'composer') focusComposerForUserEntry('chat-entry')
-              }, 'push')}
+              }}
               onScan={handleScan}
               onOpenSessionCreate={mobile ? openAgentCreateDraftFromContacts : undefined}
             />
@@ -893,7 +935,7 @@ function renderPhoneShellLayers({
 function renderShellBody(view: ShellView) {
   const {
     mobile, sessionHostAvailable, sessionSlotRef, screenTab, tabs, pagerTab,
-    phoneLayerOpen, phoneChatShown, tabBarVisible, selectTab, tabBarRef, emdashFrameHomeRef,
+    phoneLayerOpen, phoneChatShown, tabBarVisible, tabBarMounted, selectTab, tabBarRef, emdashFrameHomeRef,
     effectsActive, user, openScanRoute, pendingRequestCount,
   } = view
   return (
@@ -939,6 +981,19 @@ function renderShellBody(view: ShellView) {
         pages={renderPagerPages(view)}
       />
 
+      {/* The list pages' navigation: shell chrome, not state of a retained tab subtree. It belongs to the list layer, so an
+          open conversation slides over it and off it again (it stays mounted underneath, inert, and moves with the list). */}
+      {tabBarMounted && (
+        <MobileTabBar
+          activeTab={pagerTab}
+          onTabChange={selectTab}
+          pendingContactsCount={pendingRequestCount}
+          barRef={tabBarRef}
+          tabs={tabs}
+          covered={!tabBarVisible}
+        />
+      )}
+
       {/* The one chat tree stays outside the pager: the actual origin list remains underneath,
           including a conversation entered from Partners. Resizing never reparents/remounts it. */}
       {renderShellChatPage(view)}
@@ -973,16 +1028,6 @@ function renderShellBody(view: ShellView) {
       {effectsActive && <PasswordDeviceHost />}
       {mobile && platform.kind === 'capacitor' && <PhoneDeviceRoot />}
 
-      {/* The mobile navigation is shell chrome, not state owned by a retained tab subtree. */}
-      {tabBarVisible && (
-        <MobileTabBar
-          activeTab={pagerTab}
-          onTabChange={selectTab}
-          pendingContactsCount={pendingRequestCount}
-          barRef={tabBarRef}
-          tabs={tabs}
-        />
-      )}
 
     </div>
   )
@@ -1077,7 +1122,7 @@ function renderMainShell(view: ShellView) {
     mobile, shellRootRef, effectsActive, selectTab, pendingRequestCount, settingsModalOpen,
     settingsSection, setSettingsSection, addCustomModel, setAddCustomModel, setSettingsModalOpen, cameraPermissionSheetOpen,
     setCameraPermissionSheetOpen, sessionHostAvailable, openSettingsSection, screenTab, user, slotOpenProfileChat,
-    handleOpenSessionpageAgentFile,
+    handleOpenSessionpageAgentFile, openContactRequests,
   } = view
   const { height, position, left, background, paddingTop } = shellViewportGeometry(mobile)
   const desktopSessionHost = !mobile && sessionHostAvailable
@@ -1125,6 +1170,7 @@ function renderMainShell(view: ShellView) {
       <RemoteMachinesHost enabled={sessionHostAvailable} openSettingsSection={openSettingsSection} />
 
       <AgentShareHost />
+      <AgentSettingsHost />
       {renderPhoneAppSheet(view)}
       <AppForwardHost />
       <ChatFileForwardHost />
@@ -1132,7 +1178,7 @@ function renderMainShell(view: ShellView) {
       <MessageForwardHost />
       {/* 摩擦单 F6: an install is consented to here, over whatever view is on screen. */}
       <AppConsentSheet />
-      <NeedsYouHost />
+      <NeedsYouHost onOpenContactRequests={openContactRequests} />
       <AgentFailureSlotHost />
 
       {/* @@@822 frameless 自绘窗口控制(Windows/Linux 右上角 min/max/close);Mac/web 自渲染为 null。
@@ -1211,9 +1257,8 @@ function useShellFollowedChat(activeChatId: string | null, mobile: boolean, shel
 
 function useSessionCreateSurface(
   sessionHostAvailable: boolean, mobile: boolean, activeTab: SidebarTab, setActiveTab: ActiveTabSetter,
-  setSettingsModalOpen: SetState<boolean>, sessionCreateOpen: boolean, setSessionCreateOpen: SetState<boolean>,
+  setSettingsModalOpen: SetState<boolean>, sessionCreateOpen: boolean,
 ) {
-  useSessionpageAgentInstallNavigation(sessionHostAvailable, sessionCreateOpen, setSessionCreateOpen, setActiveTab)
   useOpenNewSessionOnDeviceHost(sessionHostAvailable && !mobile, setSettingsModalOpen, setActiveTab)
   // @@@create-entry-is-not-a-task-host-capability (#4287) — sessionHost 只选**用哪套装配**(常驻会话页 composer /
   // ACP-only composer),❌ 不回答「这里能不能建 agent」:并成一个布尔就凭空多出「两套都不给」的第三档,而安卓
@@ -1243,9 +1288,12 @@ function usePhoneShellVisibility({
   // 返回一步回到有底栏的那层。列表页上键盘弹起时保留原锚点,由键盘盖住,❌ 跟着滚动 / 聚焦另外收放。
   // 横滑切 tab 用同一份判据(#6730):tab 栏在,点和滑都能换 tab;钻进全屏子页两样都不行 —— 横滑归子页所有,
   // 全屏创建页的出口只有左上返回箭头(#2525),横滑会把草稿连页一起掀掉。
-  const tabBarVisible = mobile && !chatListHidden && !phoneLayerOpen && !partnersPushed
+  // An open conversation covers the list instead of replacing it: the bar stays mounted under it (inert), so it is already
+  // there while the conversation slides off on Back, and is not removed mid-way through the slide in (owner 12-06).
+  const tabBarMounted = mobile && !showCreateSurface && !phoneLayerOpen && !partnersPushed
+  const tabBarVisible = tabBarMounted && !phoneChatShown
   useMobileShellDiagnostics(mobile, user.id, shellRootRef, { activeTab, pagerTab, mobilePane: phoneChatShown ? 'chat' : 'list', phoneLayerOpen, chatListHidden, tabBarVisible })
-  return { chatListHidden, tabBarVisible }
+  return { chatListHidden, tabBarVisible, tabBarMounted }
 }
 
 function shellPagerState(
@@ -1327,7 +1375,7 @@ function InnerLayout({
   const settingsLinkedRef = useRef(false)
   const [watchCreateRequest, setWatchCreateRequest] = useState(0)
   const [watchCreateFromCurrentRoute, setWatchCreateFromCurrentRoute] = useState(false)
-  // 手机上非项目群输入框的「新任务」:与 watchCreateRequest 一起递进去,null = 不进群。
+  // 手机上群输入框的「新任务」:与 watchCreateRequest 一起递进去,null = 不进群。
   const [openedPhoneApp, setOpenedPhoneApp] = useState<PhoneApp | null>(null)
   const [watchParentTab, setWatchParentTab] = useState<SidebarTab | null>(null)
   const watchOpenRequest = useAppShowSession(() => showAppSession(mobile, shellTab, setWatchParentTab, setOpenedPhoneApp, setActiveTab))
@@ -1342,8 +1390,8 @@ function InnerLayout({
     upsertChat,
     writeDraft,
     setDraftAttachments,
-    setDraftQuote, setDraftWhisper, sendMessageToChat,
-  } = useChatStore('activeChatId', 'setActiveChatId', 'refreshChats', 'upsertChat', 'writeDraft', 'setDraftAttachments', 'setDraftQuote', 'setDraftWhisper', 'sendMessageToChat')
+    setDraftQuote, setDraftWhisper,
+  } = useChatStore('activeChatId', 'setActiveChatId', 'refreshChats', 'upsertChat', 'writeDraft', 'setDraftAttachments', 'setDraftQuote', 'setDraftWhisper')
   const mobile = useMobileShell()
   // @@@page-modal 桌面上联系人是盖在原页上的弹窗(同设置):下面那一页照旧在屏上(screenTab),关掉回到它。
   const pageUnderContacts = useRef<SidebarTab>(sessionHostAvailable ? 'tasks' : 'chats')
@@ -1362,10 +1410,10 @@ function InnerLayout({
   const chatOpenNonce = useMobileChatOpenNonce(mobile, phoneChatShown ? 'chat' : 'list')
   const [sessionCreateOpen, setSessionCreateOpen] = useState(false)
   const { showSessionCreate, showCreateSurface } = useSessionCreateSurface(
-    sessionHostAvailable, mobile, activeTab, setActiveTab, setSettingsModalOpen, sessionCreateOpen, setSessionCreateOpen,
+    sessionHostAvailable, mobile, activeTab, setActiveTab, setSettingsModalOpen, sessionCreateOpen,
   )
-  // gugu-dev#181 桌面上没有单独的聊天页:对话是会话页这屏的一块,打开一条对话 = 请会话页把它那块摆出来(项目群摆项目块,
-  // 那边判)。返回真实呈现槽标识;没有块宿主时返回 null,照旧落在聊天页。
+  // gugu-dev#181 桌面上没有单独的聊天页:对话是会话页这屏的一块,打开一条对话 = 请会话页把它那块摆出来
+  // (那边判)。返回真实呈现槽标识;没有块宿主时返回 null,照旧落在聊天页。
   const chatsAreBlocks = !mobile && sessionHostAvailable
   const focusComposerForUserEntry = useComposerFocusForUserEntry(mobile)
   const openOwnedAgent = useOwnedAgentConversationEntry({ ownerId: user.id, chats: () => readChats().chats, contacts: () => readContacts().contacts, mobile, onOpen: () => { if (!mobile) setActiveTab('tasks') } })
@@ -1377,7 +1425,7 @@ function InnerLayout({
     { setOpenedPhoneApp, openChatBlock, enterChat, setActiveChatId }, chatId, purpose, beside,
   ), [enterChat, openChatBlock, setActiveChatId])
   const { appDetail, clearAppDetail } = useShellLinkRoutes({
-    user, readChats, readContacts, openChatTarget, setOpenedPhoneApp, setActiveTab,
+    user, readChats, readContacts, openChatTarget, setOpenedPhoneApp,
     openSender: (target, sourceChatId, beside) => handleSwitchToChat(target, undefined, sourceChatId, !beside, beside),
     openSettings: section => openSettingsSection(section),
   })
@@ -1410,7 +1458,7 @@ function InnerLayout({
   }), [setActiveTab, mobile, shellTab])
   const { sessionSlotRef, composerSlotRef, emdashFrameHomeRef } = useEmbeddedSessionPage({ sessionHostAvailable, mobile, activeTab, setActiveTab, screenTab, showCreateSurface, showSessionCreate, phoneChatShown })
   const { toast } = useToast()
-  const { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan } = useQrScan(setActiveTab, toast, t)
+  const { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan } = useQrScan(activeTab, setActiveTab, toast, t)
 
   const openSettingsSection = useOpenSettingsSection({ mobile, setActiveTab, setSettingsModalOpen, setSettingsSection, setSettingsPane, setAddCustomModel, settingsLinkedRef })
 
@@ -1418,12 +1466,17 @@ function InnerLayout({
     setSettingsSection, mobile, settingsLinkedRef, setSettingsPane, setActiveTab, setSettingsModalOpen,
     shellTab, activeChatId, focusComposerForUserEntry,
   }), [setActiveTab, shellTab, activeChatId, focusComposerForUserEntry, mobile])
+  const openContactRequests = useCallback(() => {
+    setExternalContactId(undefined)
+    shellTab.setChatFrom(null)
+    openScanRoute({ nav: 'new_requests' })
+  }, [openScanRoute, shellTab])
   useTeamNavigation(useCallback((section) => {
     if (team.status === 'ready') openSettingsSection(section === 'usage' ? 'usage' : 'team')
   }, [team.status, openSettingsSection]))
 
   useRememberedAssistantTab(activeTab, setActiveTab)
-  const { chatListHidden, tabBarVisible } = usePhoneShellVisibility({
+  const { chatListHidden, tabBarVisible, tabBarMounted } = usePhoneShellVisibility({
     mobile, user, shellRootRef, activeTab, pagerTab, phoneChatShown, phoneLayerOpen, partnersPushed, showCreateSurface,
   })
   // 手机上四个 tab 页常驻在分页器里,横滑时相邻页整页可见 ⇒ 离开的 tab 回到它的根上(与从前「切走即卸载、
@@ -1451,7 +1504,6 @@ function InnerLayout({
     focusComposerForUserEntry, user, t, toast, upsertChat,
   })
   const { handleOpenProfileChat, handleReturnToGroup, contactsSwitchToChat, handleOpenGroupChat, contactsOpenGroupChat, slotOpenProfileChat, handleOpenSessionpageAgentFile } = useShellContactChatHandlers({ readContacts, handleSwitchToChat, openChatBlock, setActiveChatId, enterChat, focusComposerForUserEntry, upsertChat, refreshChats, t })
-  useEffect(() => installShellSessionpageMessages(sessionHostAvailable, sendMessageToChat), [sessionHostAvailable, sendMessageToChat])
 
   useEffect(() => {
     if (!sessionHostAvailable) return
@@ -1487,9 +1539,10 @@ function InnerLayout({
   return renderMainShell({
     user, t, mobile, effectsActive, shellRootRef, tabBarRef,
     selectTab, pendingRequestCount, sessionHostAvailable, screenTab, tabs, pagerTab,
-    phoneLayerOpen, phoneChatShown, tabBarVisible, chatsAreBlocks, activeTab, showCreateSurface,
+    phoneLayerOpen, phoneChatShown, tabBarVisible, tabBarMounted, chatsAreBlocks, activeTab, showCreateSurface,
     chatListHidden, setSessionCreateOpen, shellTab, focusComposerForUserEntry, openAgentCreateDraftFromContacts, showSessionCreate,
-    phoneRootTab, watchParentTab, externalContactId, setPartnersPushed, handleSwitchToChat, settingsSection,
+    phoneRootTab, watchParentTab, externalContactId, openContactRequests,
+    setPartnersPushed, handleSwitchToChat, settingsSection,
     settingsPane, setSettingsPane, phoneChatPage, activeChatId, leavePhoneChat, shownChatId,
     chatOpenNonce, exitPhoneSessions, watchCreateRequest, watchCreateFromCurrentRoute, watchOpenRequest, addCustomModel,
     setAddCustomModel, setSettingsSection, settingsLinkedRef, exitPhoneLayer, chooseDmContact, setChooseDmContact,

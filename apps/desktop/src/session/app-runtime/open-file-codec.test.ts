@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { WORKSPACE_TEXT_MAX_BYTES } from '@gugu/core/shared/workspaceUpload.mjs';
-import { canonical, diffOnce, fromBase64, jsonEditRefusal, toBase64 } from './open-file-codec';
+import { base64ToBytes as fromBase64, bytesToBase64 as toBase64 } from '@shared/lib/base64';
+import { canonical, diffOnce, jsonEditRefusal } from './open-file-codec';
 
 /**
  * The open file's pure helpers as they behave today: anchors carry Yjs positions as base64, JSON replicas are compared

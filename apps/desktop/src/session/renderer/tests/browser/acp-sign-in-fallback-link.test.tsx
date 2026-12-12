@@ -100,7 +100,7 @@ it('点备用链接:系统浏览器打开它,登录弹窗留着,登录不取消'
   showModal('agentSignInModal', {
     providerId: 'codebuddy',
     providerName: 'CodeBuddy',
-    steps: [{ methodId: 'codebuddy-international', transport: 'acp-authenticate' }],
+    step: { methodId: 'codebuddy-international', transport: 'acp-authenticate' },
   });
   await until('the fallback link is shown', () => document.querySelector('[data-testid="acp-sign-in-fallback"]') !== null);
 
@@ -117,13 +117,13 @@ it('点备用链接:系统浏览器打开它,登录弹窗留着,登录不取消'
   expect(mocks.dispose).not.toHaveBeenCalled();
 });
 
-it('keeps the selected Antigravity account on the CLI companion login binding', async () => {
+it('keeps the selected Antigravity account on the login binding', async () => {
   showModal('agentSignInModal', {
     providerId: 'antigravity', providerName: 'Antigravity', connectionId: 'second-google-account',
-    steps: [{ methodId: 'google', program: 'antigravity-cli' }],
+    step: { methodId: 'google' },
   });
-  await until('the companion login binding starts', () => mocks.create.mock.calls.length > 0);
+  await until('the login binding starts', () => mocks.create.mock.calls.length > 0);
   expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
-    providerId: 'antigravity', program: 'antigravity-cli', connectionId: 'second-google-account',
+    providerId: 'antigravity', connectionId: 'second-google-account',
   }));
 });

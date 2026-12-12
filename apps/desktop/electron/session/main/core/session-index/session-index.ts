@@ -105,26 +105,60 @@ export function indexSessionRecord(sessionId: string, source: IndexSource, optio
   return run({ kind: 'read', sessionId, source, ...options });
 }
 
+/** A session's record as it is, and as the fold thread folds it (`foldedIndexSources`). */
+export type IndexSources = { plain(): IndexSource; folded(): Promise<IndexSource> };
+
+/**
+ * The record indexed from the fold's archive, the fold asked for only when the record changed since it was indexed:
+ * the worker compares the record's stamp first, and a fold for an index already current would be wasted.
+ */
+export async function indexFoldedRecord(sessionId: string, sources: IndexSources, options?: { backfill?: boolean; force?: boolean; respectRetry?: boolean }): Promise<IndexResult> {
+  if (!options?.force) {
+    const checked = await run({ kind: 'read', sessionId, source: sources.plain(), ...options, check: true });
+    if (checked !== 'stale') return checked;
+  }
+  return indexSessionRecord(sessionId, await sources.folded(), options);
+}
+
 const FLUSH_MS = 500;
 
 /** The interactive timeline publishes changes; the worker owns all search projection and writes. */
-export function followSessionIndex(sessionId: string, timeline: SessionTimeline, source: () => IndexSource): () => void {
+export function followSessionIndex(sessionId: string, timeline: SessionTimeline, sources: IndexSources): () => void {
   const changed = new Map<string, TranscriptTurn>();
   const removed = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let reset = false;
   let initial = true;
+  let opening: string | undefined;
   const report = (error: unknown) => log.warn('sessionIndex: update failed', { sessionId, error: String(error) });
-  const requestSnapshot = async (force: boolean) => indexSessionRecord(sessionId, source(), { force, backfill: true });
+  const requestSnapshot = (force: boolean) => indexFoldedRecord(sessionId, sources, { force, backfill: true });
   const flush = () => {
     timer = undefined;
+    let complete = false;
     if (initial || reset) {
-      void requestSnapshot(reset).catch(report);
-      initial = false;
+      // Before the first journal commit a folded read sees the native name of the active turn. The live
+      // timeline already hides that alias, so it cannot publish a removal for it. Use its complete view.
+      const { turns: [first], hasOlder, runtime } = timeline.getSnapshot({ limit: 1 });
+      if (first && !hasOlder && first.id === runtime?.activeTurnId) {
+        opening = first.id;
+        changed.clear();
+        changed.set(first.id, first);
+        complete = true;
+      } else {
+        opening = undefined;
+        void requestSnapshot(reset).catch(report);
+      }
+    }
+    if (opening && changed.get(opening)?.outcome) {
+      // The closing patch can be just an outcome; retain the opening messages under the same name.
+      const first = timeline.getSnapshot().turns.find(turn => turn.id === opening);
+      if (first) changed.set(opening, first);
+      opening = undefined;
     }
     if (changed.size || removed.size) {
-      void run({ kind: 'update', sessionId, turns: [...changed.values()], removed: [...removed] }).catch(report);
+      void run({ kind: 'update', sessionId, turns: [...changed.values()], removed: [...removed], complete }).catch(report);
     }
+    initial = false;
     reset = false;
     changed.clear();
     removed.clear();

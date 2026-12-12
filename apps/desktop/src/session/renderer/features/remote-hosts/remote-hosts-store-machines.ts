@@ -1,12 +1,13 @@
 // RemoteHostsStore 的纯函数(只读参数,❌ 读 store 实例或模块里会变的状态):机器的键、到那台机器的线与侧栏那颗点、
 // 名册行与会话目录行的形状。store 照旧在原处调用,调用顺序不变;这个文件 ❌ import remote-hosts-store.ts。
-import { deviceMachines } from '@gugu/core/shared/deviceMachines';
 import { normalizeAgentType } from '@gugu/core/agentTypes';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import type { SessionHostClient } from '@shared/lib/ipc/session-host-client';
 import type { MachineLinkState } from '@renderer/lib/machine-clients';
 import type { DisplayIdentity } from '@/lib/displayIdentity';
-import { remoteHostReachable, type CloudComputerWakeFailure, type RemoteHostDevice } from '@/session/shared/remote-hosts';
+import { pickableWorkDevices, remoteHostReachable, type CloudComputerWakeFailure, type RemoteHostDevice } from '@/session/shared/remote-hosts';
+import { serverUpdateStaleMs } from '@gugu/core/cloud/serverMachineHealth';
+import type { DeviceServerUpdate } from '@gugu/core/shared/types/deviceHost';
 import { hostConnectionState, type HostConnectionState } from './connection-status';
 
 const REMOTE_PREFIX = 'remote:';
@@ -58,23 +59,13 @@ export function wakeFailureOf(wake: CloudWake | undefined): CloudComputerWakeFai
 }
 
 /** 人能选来开任务或挂文件夹的机器(RemoteHostsStore.pickableMachineIds):每台只列一个版本,不列本机和个人助理宿主。 */
-export function pickableMachineIdsOf(hosts: Iterable<Pick<RemoteHostState, 'device'>>): string[] {
-  return deviceMachines([...hosts].map(({ device }) => ({
-    ...device, device_id: device.id, machine_id: device.machineId,
-    is_online: device.isOnline, last_seen_at: device.lastSeenAt, is_current_device: device.isCurrentMachine,
-  })))
-    .filter(machine => !machine.current && !machine.device.cloudComputerHost)
-    .map(machine => machine.device.id);
+export function pickableMachineIdsOf(hosts: Iterable<Pick<RemoteHostState, 'device'>>, locale: string): string[] {
+  return pickableWorkDevices(Array.from(hosts, ({ device }) => device), locale).map(device => device.id);
 }
 
-/** 连上读过清单的机器(RemoteHostsStore.start 交给 projectGroupsStore 的那一份)。 */
-export function syncedMachineIds(hosts: Iterable<[string, Pick<RemoteHostState, 'synced'>]>): string[] {
-  return [...hosts].filter(([, state]) => state.synced).map(([deviceId]) => deviceId);
-}
-
-/** #113 有一台机器既没连上读过、账号上也还没有它的那份(RemoteHostsStore.awaitsMachineLists 的最后一问)。 */
-export function machineListMissing(hosts: Iterable<Pick<RemoteHostState, 'synced' | 'device'>>): boolean {
-  return [...hosts].some((state) => !state.synced && !state.device.projects);
+/** 有一台机器还没连上读过它的项目清单(RemoteHostsStore.awaitsMachineLists 的最后一问)。 */
+export function machineListMissing(hosts: Iterable<Pick<RemoteHostState, 'synced'>>): boolean {
+  return [...hosts].some((state) => !state.synced);
 }
 
 /** 会话目录里一条有咕咕身份的会话 → 名册(session_peers)那一行(RemoteHostsStore.directoryPeers)。 */
@@ -138,12 +129,22 @@ export function dialsAfter(dials: number, previous: MachineLinkState | null, lin
 export function machineConnectionState(
   state: Pick<RemoteHostState, 'device' | 'link' | 'synced'>,
   /** #7199 这一端正在叫醒它 / 叫醒没成(只对云电脑有)。 */
-  wake: CloudWake['status'] | null = null
+  wake: CloudWake['status'] | null,
+  /** Server clock (`serverNow()`): `lastSeenAt` is stamped by the backend. */
+  nowMs: number
 ): HostConnectionState {
   // 远程 SSH 的机器太旧:设备连接那一格说得更具体(正在替它升级 / 没升成),先看它。
   const ssh = state.device.sshLink;
-  const versionMismatch = state.device.notices?.some(notice => notice.kind === 'desktop-too-old' || notice.kind === 'server-too-old');
-  if ((state.link === 'tooOld' || versionMismatch) && !ssh) return 'outdated';
+  const desktopTooOld = state.device.notices?.some(notice => notice.kind === 'desktop-too-old');
+  const versionMismatch = desktopTooOld || state.device.notices?.some(notice => notice.kind === 'server-too-old');
+  // Any other machine updates itself and says so in its heartbeat: the same states as an SSH machine.
+  // Its update cannot fix a desktop that is the older side.
+  const update = ssh || desktopTooOld ? undefined : reportedServerUpdate(state.device, nowMs);
+  if ((state.link === 'tooOld' || versionMismatch) && !ssh) {
+    return update === 'downloading' || update === 'switching' ? 'updating' : update === 'failed' ? 'update-failed' : 'outdated';
+  }
+  // Switching packages drops its line and its row reads offline until the new version is up: updating, ❌ "offline".
+  if (update === 'switching' && state.link !== 'open') return 'updating';
   // 线没通就是在连:不管这一刻是在拨(connecting)还是在等下一次退避(closed)。只看 closed 的话,连上过的机器断了之后,
   // 每一次重连在飞的那几秒会读成「已连接」,再一失败又翻回「重连中」,直到心跳租约过期才停(#137)。
   const attempting = state.link === 'connecting' || state.link === 'closed';
@@ -156,4 +157,17 @@ export function machineConnectionState(
     wake: state.device.cloudComputer ? wake : null,
     linkUnknown: state.device.linkUnknown === true,
   });
+}
+
+/**
+ * The update a machine's heartbeat reports, while that report is still true. A machine that is online keeps writing
+ * it (and drops a stale one itself); one that went offline last said it at `lastSeenAt`, so the report lasts as long
+ * as the server would keep it (`serverUpdateStaleMs`) from that heartbeat. A machine that died mid-update then reads
+ * offline, ❌ "updating" forever.
+ */
+function reportedServerUpdate(device: RemoteHostDevice, nowMs: number): DeviceServerUpdate['state'] | undefined {
+  const update = device.serverUpdate?.state;
+  if (!update || update === 'idle') return undefined;
+  if (device.isOnline || !device.lastSeenAt) return update;
+  return nowMs - Date.parse(device.lastSeenAt) <= serverUpdateStaleMs(update) ? update : undefined;
 }

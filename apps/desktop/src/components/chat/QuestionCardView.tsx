@@ -159,16 +159,16 @@ function renderLegacyQuestion({ agentUserId, time, t, card, chatId, messageId, s
       data-card-type="question"
       title={openable ? t('message.agentCard.open', { ns: 'messaging' }) : undefined}
       onClick={openable ? () => openAgentCardSession(card) : undefined}
-      className="box-border flex w-[300px] max-w-full flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-primary)] p-3 text-left data-[openable]:cursor-pointer data-[openable]:hover:border-[var(--border-strong)]"
+      className="box-border flex w-[300px] max-w-full flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 text-left data-[openable]:cursor-pointer data-[openable]:hover:border-[var(--border-strong)]"
     >
       <span className="flex h-6 items-center gap-2">
         <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-[var(--radius-document)] border border-[var(--border)]">
           <AgentHarnessIcon agentId={agentUserId} size={13} />
         </span>
-        <span className="text-[var(--font-body)] font-semibold">{t(composerCardCopy.question.head, { ns: 'messaging' })}</span>
-        <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[var(--font-caption)] text-[var(--muted-fg)]">{time}</span>
+        <span className="text-[length:var(--font-body)] font-semibold">{t(composerCardCopy.question.head, { ns: 'messaging' })}</span>
+        <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{time}</span>
       </span>
-      <span className="line-clamp-6 whitespace-pre-wrap break-words text-[var(--font-prose)] leading-[var(--lh-prose)]">{card.text}</span>
+      <span className="line-clamp-6 whitespace-pre-wrap break-words text-[length:var(--font-prose)] leading-[var(--lh-prose)]">{card.text}</span>
       {card.options.length > 0 && <QuestionCardOptions card={card} chatId={chatId} messageId={messageId} answerable={mine && settlement?.state === 'pending'} />}
       {mine && <QuestionCardState settlement={settlement} inSession={card.options.length === 0} />}
     </Root>
@@ -215,7 +215,7 @@ function QuestionCardState({ settlement, inSession }: { settlement: Settlement |
   if (!settlement) return null
   if (settlement.state === 'pending') {
     return (
-      <span className="flex h-5 items-center gap-2 text-[var(--font-caption)] text-[var(--muted-fg)]">
+      <span className="flex h-5 items-center gap-2 text-[length:var(--font-caption)] text-[var(--muted-fg)]">
         <AgentMarkGlyph kind="warn" className="mx-[3px]" />
         {inSession ? t('message.agentCard.questionInSession', { ns: 'messaging' }) : t('waiting')}
       </span>
@@ -223,7 +223,7 @@ function QuestionCardState({ settlement, inSession }: { settlement: Settlement |
   }
   const answered = settlement.state === 'resolved' ? questionAnsweredText(settlement.optionId) : ''
   return (
-    <span className="truncate text-[var(--font-caption)] text-[var(--muted-fg)]">
+    <span className="truncate text-[length:var(--font-caption)] text-[var(--muted-fg)]">
       {answered ? t('message.agentCard.questionAnswered', { ns: 'messaging', answer: answered }) : t('withdrawn')}
     </span>
   )

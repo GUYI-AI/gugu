@@ -6,11 +6,8 @@ import { dbPayload } from '@gugu/core/cloud/supabase'
 import { fetchInChunks, compareIsoDescNullsLast } from '@gugu/core/shared/inChunks'
 import { dataClient, identityDb, chatDb, getCurrentAuthUserId } from './supabase'
 import { fallbackChatName } from '@gugu/core/shared/ui/chatModels'
-import {
-  agentAvatarStoragePath,
-  managedAgentAvatarPath,
-  validateAgentAvatarFile,
-} from './agentAvatar'
+import { validateAgentAvatarFile } from './agentAvatar'
+import { replacedAgentAvatarPath, setOwnedAgentAvatar } from '@gugu/core/cloud/agentAvatar'
 import type { GroupMemberRole } from '@gugu/core/shared/types/chat'
 import { i18n } from '@/i18n'
 
@@ -262,10 +259,10 @@ async function enrichAgentMetadata(users: ContactUser[], currentUserId: string):
   return users.map((user) => {
     const contact = user as ContactUserRow
     const profile = profileById.get(user.id)
-    if (!profile) return contact
+    if (!profile && (!ownedAgentIds.has(contact.id) || !contact.local_path)) return contact
     return {
       ...contact,
-      agent_type: profile.agent_type,
+      ...(profile ? { agent_type: profile.agent_type } : {}),
       project_path: contact.local_path ?? null,
     }
   })
@@ -492,6 +489,18 @@ export const contactsService = {
     return data as ContactUser
   },
 
+  /** Whether the agent answers the people it cannot reply to (its host reads the same column). */
+  async readAgentFailureAutoReply(agentUserId: string): Promise<boolean> {
+    const { data, error } = await identity().from('users').select('failure_auto_reply').eq('id', agentUserId).eq('type', 'agent').single()
+    if (error) throw new Error(messageForUser(error), { cause: error })
+    return (data as { failure_auto_reply: boolean }).failure_auto_reply
+  },
+
+  async setAgentFailureAutoReply(agentUserId: string, on: boolean): Promise<void> {
+    const { error } = await identity().from('users').update({ failure_auto_reply: on }).eq('id', agentUserId).eq('type', 'agent').select('id').single()
+    if (error) throw new Error(messageForUser(error), { cause: error })
+  },
+
   async setAgentDesiredStatus(agentUserId: string, desiredStatus: 'online' | 'offline'): Promise<ContactUser> {
     const { data, error }: PostgrestSingleResponse<ContactUser> = await identityDb.rpc('set_agent_desired_status', {
       p_agent_user_id: agentUserId,
@@ -557,9 +566,8 @@ export const contactsService = {
     const { data, error } = await updateOwnedAgentRow(agentUserId, payload).single()
     if (error) throw new Error(messageForUser(error), { cause: error })
     const updated = data as ContactUser
-    const previousPath = managedAgentAvatarPath(previousAvatar)
-    const nextPath = managedAgentAvatarPath(updated.avatar)
-    if (previousPath && previousPath !== nextPath) {
+    const previousPath = replacedAgentAvatarPath(previousAvatar, updated.avatar)
+    if (previousPath) {
       const { error: cleanupError } = await dataClient.storage.from('avatars').remove([previousPath])
       if (cleanupError) console.warn('[AgentAvatar] failed to clean up replaced avatar', cleanupError)
     }
@@ -574,30 +582,23 @@ export const contactsService = {
   ): Promise<ContactUser> {
     const validationError = validateAgentAvatarFile(file)
     if (validationError) throw new Error(validationError)
-    const ownerId = await getCurrentAuthUserId()
-    const path = agentAvatarStoragePath(ownerId, agentUserId, file.type, crypto.randomUUID())
-    const { error: uploadError } = await dataClient.storage.from('avatars').upload(path, file, {
-      upsert: false,
-      contentType: file.type,
-      // Every upload is a new key whose bytes never change: cache it for a year (same as the human avatar in auth.ts).
-      cacheControl: '31536000',
-    })
-    if (uploadError) throw new Error(messageForUser(uploadError), { cause: uploadError })
-
-    const { data: publicData } = dataClient.storage.from('avatars').getPublicUrl(path)
-    try {
-      const updated = await contactsService.updateOwnedAgentProfile(agentUserId, {
-        ...profile,
-        avatar: publicData.publicUrl,
-      })
-      return updated
-    } catch (error) {
-      const { error: cleanupError } = await dataClient.storage.from('avatars').remove([path])
-      if (cleanupError) {
-        throw new Error(String((error as { message?: unknown } | null)?.message ?? error), { cause: { profileError: error, cleanupError } })
-      }
-      throw error
-    }
+    return setOwnedAgentAvatar({
+      upload: async (path, picture) => {
+        const { error } = await dataClient.storage.from('avatars').upload(path, picture, {
+          upsert: false,
+          contentType: picture.type,
+          // Every upload is a new key whose bytes never change: cache it for a year (same as the human avatar in auth.ts).
+          cacheControl: '31536000',
+        })
+        if (error) throw new Error(messageForUser(error), { cause: error })
+        return dataClient.storage.from('avatars').getPublicUrl(path).data.publicUrl
+      },
+      remove: async (path) => {
+        const { error } = await dataClient.storage.from('avatars').remove([path])
+        if (error) throw error
+      },
+      save: (avatar) => contactsService.updateOwnedAgentProfile(agentUserId, { ...profile, avatar }),
+    }, await getCurrentAuthUserId(), agentUserId, file)
   },
 
   async getContactGroups(userId: string): Promise<ContactGroup[]> {
@@ -745,33 +746,16 @@ export const contactsService = {
 
   /** Fetch incoming requests to me and my agents, every status (「新的请求」lists the history). */
   async getReceivedRequests(userId: string): Promise<FriendRequest[]> {
-    const agentRows = await readOwnedDisplayIdentities(userId)
-    const receiverIds = [
-      userId,
-      ...agentRows.map((row) => row.id),
-    ]
-
-    // @@@1752 — chunked like #1666（receiver 列表随自有 agent 数无界）。原语义 fail-soft（error 被忽略
-    // → 整体空列表），分批版保持 all-or-nothing：任一 chunk 失败 → 整体 []（不产出部分列表冒充全量）。
-    type PendingRequestRow = {
-      id: string
-      sender_id: string
-      receiver_id: string
-      message: string | null
-      status: FriendRequestStatus
-      created_at: string
-    }
-    const rows = await fetchInChunks(receiverIds, async (chunk) => {
-      const select = () => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT).in('receiver_id', chunk)
-      const [pending, decided] = await Promise.all([select().eq('status', 'pending'), select().neq('status', 'pending').order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)])
-      const error = pending.error ?? decided.error
-      if (error) throw new Error(messageForUser(error), { cause: error })
-      return [...(pending.data ?? []), ...(decided.data ?? [])] as PendingRequestRow[]
-    }).catch(() => [] as PendingRequestRow[])
+    // @@@received-by-rls - RLS policy `freq_select` returns exactly three kinds of row: sent by me,
+    // received by me, and received by an agent I own. "Not sent by me" is therefore every request to me
+    // or to one of my agents, in one read with no receiver id list (no agent read, no chunks), and the
+    // history limit applies to the whole list. A request I sent to my own agent is listed as sent only.
+    const select = () => identityDb.from('friend_requests').select(FRIEND_REQUEST_SELECT).neq('sender_id', userId)
+    const [pending, decided] = await Promise.all([select().eq('status', 'pending'), select().neq('status', 'pending').order('created_at', { ascending: false }).limit(FRIEND_REQUEST_HISTORY_LIMIT)])
+    // Fail-soft as before: a failed read lists nothing rather than a partial history.
+    if (pending.error || decided.error) return []
+    const rows = [...(pending.data ?? []), ...(decided.data ?? [])] as FriendRequest[]
     rows.sort((a, b) => compareIsoDescNullsLast(a.created_at, b.created_at))
-
-    if (!rows.length) return []
-
     return rows
   },
 

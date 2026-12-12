@@ -114,7 +114,7 @@ export function dispatchPart(raw: RawHost): Record<string, unknown> {
   return api;
 }
 
-/** `gugu.clipboard`, `bindings`, `messages`, `chats`, `prompts`, `credentials`, `projects` and `sessions`: the host's own, coded. */
+/** `gugu.clipboard`, `bindings`, `messages`, `chats`, `prompts`, `credentials` and `sessions`: the host's own, coded. */
 export function readersPart(raw: RawHost): Record<string, unknown> {
   const api: Record<string, unknown> = {};
   // Called straight through, not deferred: the preload checks the person's gesture on this very call.
@@ -145,8 +145,6 @@ export function readersPart(raw: RawHost): Record<string, unknown> {
   // `gugu.credentials` (61): a computer's pages; a phone and a program have none.
   if (raw.credentials) api.credentials = Object.freeze({ read: coded(raw.credentials.read), write: coded(raw.credentials.write),
     ...(raw.credentials.choose ? { choose: coded(raw.credentials.choose) } : {}) });
-  // `gugu.projects` (`files:read`): this computer's projects — a phone has none, and no member.
-  if (raw.projects) api.projects = Object.freeze({ list: coded(raw.projects.list) });
   if (raw.sessions) api.sessions = Object.freeze({ index: coded(raw.sessions.index), read: coded(raw.sessions.read) });
   return api;
 }

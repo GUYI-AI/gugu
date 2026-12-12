@@ -40,8 +40,11 @@ vi.mock('@capacitor/core', async importOriginal => {
   }
 })
 
-vi.mock('../../../../apps/desktop/src/platform/capacitorMicrophone', () => ({ nativeAudioPermissions: {
-  checkPermissions: mocks.microphoneCheck, requestPermissions: mocks.microphoneRequest,
+// One permission plugin holds both: each test answers through the device it asks about.
+vi.mock('../../../../apps/desktop/src/platform/capacitorMediaPermissions', () => ({ nativeMediaPermissions: {
+  checkPermissions: async () => ({ ...await mocks.microphoneCheck(), ...await mocks.cameraCheck() }),
+  requestPermissions: (options: { permissions: ['microphone' | 'camera'] }) =>
+    options.permissions[0] === 'camera' ? mocks.cameraRequest(options) : mocks.microphoneRequest(options),
 } }))
 
 vi.mock('@anuradev/capacitor-background-mode', () => ({
@@ -61,10 +64,6 @@ vi.mock('@capacitor/local-notifications', () => ({
     createChannel: mocks.createChannel,
     schedule: mocks.schedule,
   },
-}))
-vi.mock('@capacitor-mlkit/barcode-scanning', () => ({
-  BarcodeFormat: { QrCode: 'QR_CODE' },
-  BarcodeScanner: { checkPermissions: mocks.cameraCheck, requestPermissions: mocks.cameraRequest },
 }))
 vi.mock('capacitor-native-settings', () => ({
   AndroidSettings: {

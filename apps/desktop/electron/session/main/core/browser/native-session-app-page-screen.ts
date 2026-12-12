@@ -6,6 +6,8 @@ import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPage
 import type { SessionAppPageScreenTarget, SessionAppPageScreenFrame } from './server-session-browser';
 import { acquireBrowserPage, type BrowserPageLease } from './browser-page-runtime';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
+import { agentBrowserStateOf } from './agent-browser-state';
+import { heldTaskPage } from './held-task-page';
 import { browserPageFeedback, browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
 import { appPresentation } from '../app-pages/bridge-host';
 
@@ -82,9 +84,11 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
       const types = { mouseMoved: 'mouseMove', mousePressed: 'mouseDown', mouseReleased: 'mouseUp', mouseWheel: 'mouseWheel' } as const;
       const type = types[params.type as keyof typeof types];
       if (!type) throw new Error('Unsupported page pointer input');
+      // @@@wheel-sign - CDP and DOM wheel deltas are positive toward the page's end; Electron's mouseWheel event takes the
+      // wheel's own direction (positive scrolls toward the start), so the sign flips here, where one becomes the other.
       this.page.sendInputEvent({ type, x: Math.round(Number(params.x) * zoom), y: Math.round(Number(params.y) * zoom),
         button: params.button === 'right' ? 'right' : params.button === 'middle' ? 'middle' : 'left', clickCount: Number(params.clickCount ?? 1),
-        ...(type === 'mouseWheel' ? { deltaX: Number(params.deltaX ?? 0), deltaY: Number(params.deltaY ?? 0), canScroll: true } : {}) });
+        ...(type === 'mouseWheel' ? { deltaX: -Number(params.deltaX ?? 0), deltaY: -Number(params.deltaY ?? 0), canScroll: true } : {}) });
       return;
     }
     if (method === 'Input.dispatchKeyEvent') {
@@ -121,6 +125,8 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
 }
 
 export function nativeSessionAppPageForScreen(sessionId: string): SessionAppPageScreenTarget | null {
-  const selected = browserWebContentsRegistry.browsersOfSession(sessionId)[0];
+  // The page its agent is working, before the one looked at last.
+  const pages = browserWebContentsRegistry.browsersOfSession(sessionId), worked = heldTaskPage(sessionId)?.browserId;
+  const selected = pages.find(({ browserId }) => browserId === worked) ?? pages.find(({ browserId }) => agentBrowserStateOf(browserId) !== 'idle') ?? pages[0];
   return selected ? new NativeSessionAppPageScreen(selected.webContents) : null;
 }

@@ -1,5 +1,4 @@
 import { sessionCoordinator } from '../sessionCoordinator'
-import { forgetCachedAccountProjects } from '@/session/renderer/features/projects/stores/account-projects-cache'
 
 /**
  * Sign-out returns to the login page in place. What belonged to the account is dropped by the account's own lifetime,
@@ -16,6 +15,5 @@ export async function logout(onSignedOut?: () => void): Promise<{ success: boole
 /** The one tail after an account has left this renderer: ordinary sign-out above, and account
  * closure, whose native side already retired Auth (it never calls logout() again). */
 export function finishSignedOut(onSignedOut?: () => void): void {
-  forgetCachedAccountProjects()
   onSignedOut?.()
 }

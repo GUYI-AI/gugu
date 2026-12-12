@@ -44,7 +44,7 @@ export function videoOutput(item: ChatItem, active: boolean, cancelled: boolean)
   // Some providers record only the MCP text block; both carry the same validated receipt.
   for (const output of [receipt, payload(item.outputText)]) {
     const file = videoFile(output);
-    if (file) return { ...tile, status: 'ready', file, poster: fileLink(output?.thumbnailRef), completedAt: item.completedAt };
+    if (file) return { ...tile, status: 'ready', file, completedAt: item.completedAt };
   }
   if (item.status === 'error' || receipt?.type === 'job.failed') return { ...tile, status: 'failed' };
   if (item.status === 'running' && cancelled) return { ...tile, status: 'cancelled' };

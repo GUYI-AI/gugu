@@ -102,23 +102,21 @@ function DefaultChannelPicker({ channels, onPick }: { channels: ChatChannel[]; o
           </Button>
         )}
       />
-      {open && (
-        <DropdownMenu.Content side="bottom" align="end" sideOffset={4} zIndex="var(--z-settings-modal)" aria-label={t('channels.defaultChannel')} className="w-[220px]">
-          {options.map((option) => (
-            <MenuItem
-              key={option.kind ?? 'none'}
-              data-testid={`channels-default-option-${option.kind ?? 'none'}`}
-              // 「无默认」没有品牌图标,图标格照样留着:几行的字从同一条左边线起。
-              icon={option.kind ? <ChannelBrandIcon kind={option.kind} size={16} /> : <span aria-hidden />}
-              checked={option.kind === (current?.kind ?? null)}
-              onClick={() => {
-                setOpen(false)
-                if (option.kind !== (current?.kind ?? null)) onPick(option.kind)
-              }}
-            >{option.label}</MenuItem>
-          ))}
-        </DropdownMenu.Content>
-      )}
+      <DropdownMenu.Content side="bottom" align="end" sideOffset={4} zIndex="var(--z-settings-modal)" aria-label={t('channels.defaultChannel')}>
+        {options.map((option) => (
+          <MenuItem
+            key={option.kind ?? 'none'}
+            data-testid={`channels-default-option-${option.kind ?? 'none'}`}
+            // 「无默认」没有品牌图标,图标格照样留着:几行的字从同一条左边线起。
+            icon={option.kind ? <ChannelBrandIcon kind={option.kind} size={16} /> : <span aria-hidden />}
+            checked={option.kind === (current?.kind ?? null)}
+            onClick={() => {
+              setOpen(false)
+              if (option.kind !== (current?.kind ?? null)) onPick(option.kind)
+            }}
+          >{option.label}</MenuItem>
+        ))}
+      </DropdownMenu.Content>
     </DropdownMenu.Root>
   )
 }

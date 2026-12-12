@@ -51,6 +51,7 @@ export class DroidDaemonSessionDelivery implements SessionpageDeliveryTarget {
   private readonly bindings = new Map<string, Binding>()
   private readonly daemons = new Map<string, Daemon>()
   private nextRpcId = 1
+  private liveHooks: { onLive: (registration: { guguAgentUserId: string; sessionId: string }) => void } | null = null
 
   /**
    * Publish this conversation's claim — only from inside `promoteSessionpageDeliveryOwner`, the synchronous
@@ -60,6 +61,12 @@ export class DroidDaemonSessionDelivery implements SessionpageDeliveryTarget {
    */
   register(binding: Binding): void {
     this.bindings.set(binding.sessionId, binding)
+    this.liveHooks?.onLive({ guguAgentUserId: binding.agentUserId, sessionId: binding.sessionId })
+  }
+
+  /** The claim is published once the channel takes messages, so registering is this channel's live edge. */
+  setLiveHooks(hooks: { onLive: (registration: { guguAgentUserId: string; sessionId: string }) => void } | null): void {
+    this.liveHooks = hooks
   }
 
   async startSession(binding: Binding): Promise<Record<string, string>> {
@@ -215,7 +222,7 @@ export class DroidDaemonSessionDelivery implements SessionpageDeliveryTarget {
     // 从前这里写死 `~/.local/bin/droid`:用户在 Agents 设置里选了别的拷贝(brew 装的、
     // 自定义路径、切账号 wrapper),会话那条腿跑选中那份、这条 daemon 跑写死那份 ——
     // 而 `--droid-path` 还会把这份写死的路径继续传给 daemon 自己起的子进程。
-    // 编程腿(tui)的投递 daemon —— 跑的是这条腿的程序(#6335 起按腿取程序)。
+    // 编程腿(tui)的投递 daemon。
     const runContext = await resolveLocalAgentRunContext(binding.providerId, { role: 'tui' })
     if (runContext.cli.kind === 'unresolved') throw new Error(runContext.cli.message)
     const cli = runContext.cli.path

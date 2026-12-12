@@ -118,9 +118,12 @@ describe('an App projection watched from another computer (#1607 node 5)', () =>
     const generation = packets[0]!.type === 'state' ? packets[0]!.generation : '';
     // One picture in flight: the second waits for the first to be shown.
     expect(packets.filter(p => p.type === 'frame').map(p => p.type === 'frame' && p.frame.sequence)).toEqual([1]);
+    expect(c.source.refresh).toHaveBeenCalledTimes(1);
     await viewer.receive({ type: 'ack', generation, frame: 1 });
     await tick();
     expect(packets.filter(p => p.type === 'frame').map(p => p.type === 'frame' && p.frame.sequence)).toEqual([1, 2]);
+    // Each shown picture asks for the next: a watched picture keeps coming even when the window does not change.
+    expect(c.source.refresh).toHaveBeenCalledTimes(2);
     await viewer.receive({ type: 'ack', generation, frame: 2 });
     await viewer.receive({ type: 'input', generation, frame: 2, sequence: 1, input: { kind: 'pointer', action: 'down', x: 0.5, y: 0.25, button: 'left' } });
     expect(c.source.input).toHaveBeenCalledWith({ kind: 'pointer', action: 'down', x: 0.5, y: 0.25, button: 'left' }, expect.objectContaining({ frame: expect.objectContaining({ sequence: 2 }) }));

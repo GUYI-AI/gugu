@@ -21,6 +21,7 @@ import { blockKey } from '../../lib/sidebarJoinedGroups'
 import { SearchField } from '../ui/SearchField'
 import { ChatRowContextMenu } from './ChatRowContextMenu'
 import { TopicAttention } from './GroupTopicsRows'
+import { PinnedMark } from '../ui/PinnedMark'
 import { topicsOfChat } from './innerSidebarTopicsModel'
 import { useCloseTopic } from './useCloseTopic'
 import { useGroupChatSettings } from './useGroupChatSettings'
@@ -164,7 +165,7 @@ function TopicRows({ chatId, windowId, all, query, others = [] }: { chatId: stri
   })
 
   if (needle && rows.length === 0 && unjoined.length === 0) {
-    return <p className="px-2 py-1 text-[length:var(--font-caption)] text-[var(--text-tertiary)]">{t('history.empty.searchTopics')}</p>
+    return <p className="px-2 py-1 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('history.empty.searchTopics')}</p>
   }
   return (
     <div ref={list} role="list" aria-label={t('history.tabs.topics')} data-inner-sidebar-topics={chatId}>
@@ -232,7 +233,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
               <Archive />
             </SidebarRowQuickAction>}
           </span>
-          <span className={cn(sidebarRowRestActionsClass, 'mr-1')}>{unread}</span>
+          <span className={cn(sidebarRowRestActionsClass, 'mr-1 gap-1')}>{topic.is_pinned ? <PinnedMark /> : null}{unread}</span>
         </span>
       </SidebarMenuRow>
       {preview.card}

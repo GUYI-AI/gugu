@@ -1,7 +1,7 @@
-// @@@blob-first-clipboard (#1892/#1900) - 图片写剪贴板的唯一通道。硬约束:ClipboardItem 的值
-// 必须是**已 resolve 的 Blob**——Promise 值的 ClipboardItem 要 Chrome 122+,Electron 28 =
-// Chromium 120 会构造即抛。三个调用点(图片预览复制/海报复制/群二维码复制)统一走这里,
-// 防止任何一处被「优化」回 Promise 形态复发 #1892。
+import { platform } from '../../platform'
+
+// The one way a picture goes onto the clipboard (image preview copy, share poster, annotate). The write itself is the
+// platform's (platform/browserClipboard.ts on the web and phones, main on the desktop); this checks only what every host needs.
 
 export function canWriteImageToClipboard(): boolean {
   return (
@@ -12,12 +12,32 @@ export function canWriteImageToClipboard(): boolean {
   )
 }
 
-// blob 必须已 resolve(见文件头)且为 PNG——Chromium 剪贴板图片只收 image/png,其它类型会被
-// write() 拒绝,症状是「复制悄悄没生效」;在唯一通道上 fail loud,把先转码的要求抛回调用方
-// (转码参考 ImagePreviewProvider.fetchImageAsPngBlob)。失败向上抛,toast/降级由调用方决定。
-export async function writeImageBlobToClipboard(blob: Blob): Promise<void> {
-  if (blob.type && blob.type !== 'image/png') {
-    throw new Error(`[imageClipboard] clipboard images require image/png; received ${blob.type}; convert to PNG first`)
+// Chromium requires PNG. Convert once here so menus and viewers both copy the original image, not a preview.
+async function imageAsPngBlob(blob: Blob): Promise<Blob> {
+  if (blob.type === 'image/png') return blob
+  const img = new Image()
+  img.crossOrigin = 'anonymous'
+  const objectUrl = URL.createObjectURL(blob)
+  try {
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve()
+      img.onerror = () => reject(new Error('image load failed'))
+      img.src = objectUrl
+    })
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth
+    canvas.height = img.naturalHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('canvas getContext failed')
+    ctx.drawImage(img, 0, 0)
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(png => png ? resolve(png) : reject(new Error('canvas toBlob failed')), 'image/png')
+    })
+  } finally {
+    URL.revokeObjectURL(objectUrl)
   }
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+}
+
+export async function writeImageBlobToClipboard(blob: Blob): Promise<void> {
+  await platform.writeClipboardImage(await imageAsPngBlob(blob))
 }

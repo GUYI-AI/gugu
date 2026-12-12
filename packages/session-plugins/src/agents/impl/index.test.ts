@@ -14,7 +14,7 @@ import {
   type SessionMaterializationField,
   mcpToolNamesOn,
 } from '@gugu/session-core/agents/plugins';
-import { AcpTranscriptParser, decodeSessionUpdate } from '@gugu/session-core/acp';
+import { AcpTranscriptParser, decodeSessionUpdate, guguToolEvent } from '@gugu/session-core/acp';
 import { INSTALL_METHODS } from '@gugu/session-core/deps';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -108,6 +108,8 @@ function channelProbeBundle(
             dialect: modelDialect,
             model: 'native-channel-model-probe',
             reasoningEffort: 'high',
+            // 平台模型的窗口是契约的一项、必在;要求它的物化器(kimi)缺了就 throw。
+            contextWindow: 200_000,
             serviceTier: 'flex',
             platformProvider: {
               baseUrl: 'http://127.0.0.1:44100/native-channel-relay/v1',
@@ -210,23 +212,43 @@ function probeNativeUnitSurface(
 }
 
 describe('pluginRegistry', () => {
-  // A harness that lists gugu tools under its own spelling has its calls drawn in the task page (tool name, sent card)
-  // only when the timeline folds that spelling into a gugu MCP call.
+  // A harness that spells gugu tools its own way has its calls drawn in the task page (tool name, sent card) only when
+  // the fold, given the session's declaration, reads that spelling as a gugu MCP call. Every declared kind is driven.
   it('folds every declared gugu tool spelling into a gugu MCP call', () => {
     const declared = pluginRegistry.getAll().flatMap((plugin) => {
       const mcp = plugin.capabilities.mcp;
       if (mcp.kind !== 'supported') return [];
-      return (['acp', 'tui'] as const).flatMap((surface) => {
-        const names = mcpToolNamesOn(mcp.toolNames, surface);
-        return names.kind === 'listed' ? [[`${plugin.metadata.id}/${surface}`, names.prefix] as const] : [];
-      });
+      return (['acp', 'tui'] as const).map((surface) => [`${plugin.metadata.id}/${surface}`, mcpToolNamesOn(mcp, surface)] as const);
     });
-    expect(declared.map(([, prefix]) => prefix)).toEqual(expect.arrayContaining(['mcp__gugu__', 'gugu_', 'gugu-']));
-    for (const [harness, prefix] of declared) {
+    // How a model on that leg calls `widget_send {x: 1}`; null: the leg's harness reports the call canonically already
+    // (its connection adapter joins it) or the leg is unmeasured.
+    const callOf = (names: (typeof declared)[number][1]) => {
+      switch (names.kind) {
+        case 'listed': return { title: `${names.prefix}widget_send`, rawInput: '{"x":1}' };
+        case 'proxied': {
+          const call = { [names.toolArg]: `${names.prefix}widget_send`, ...(names.argsArg ? { [names.argsArg]: { x: 1 } } : { x: 1 }) };
+          return { title: names.proxyTool, rawInput: JSON.stringify(names.callsArg ? { [names.callsArg]: [call] } : call) };
+        }
+        default: return null;
+      }
+    };
+    const kinds = new Set(declared.map(([, names]) => names.kind));
+    expect([...kinds]).toEqual(expect.arrayContaining(['listed', 'proxied', 'namespaced', 'server-proxied', 'unmeasured']));
+    for (const [harness, names] of declared) {
+      const call = callOf(names);
+      if (!call) continue;
       const parser = new AcpTranscriptParser({ sessionId: 's' });
-      parser.pushEvent(decodeSessionUpdate({ sessionUpdate: 'tool_call', toolCallId: 'X', title: `${prefix}widget_send`, kind: 'other', status: 'completed' }));
-      expect(parser.activeTurn?.items, harness).toMatchObject([{ kind: 'mcp-tool-call', server: expect.stringMatching(/^(gugu|plugin_.+_gugu)$/), tool: 'widget_send' }]);
+      parser.pushEvent(guguToolEvent(decodeSessionUpdate({ sessionUpdate: 'tool_call', toolCallId: 'X', title: call.title, kind: 'other', status: 'completed', rawInput: JSON.parse(call.rawInput) }), names));
+      const items = parser.activeTurn?.items ?? [];
+      expect(items, harness).toMatchObject([{ kind: 'mcp-tool-call', server: 'gugu', tool: 'widget_send' }]);
+      expect(JSON.parse((items[0] as { rawInput?: string }).rawInput ?? 'null'), harness).toEqual({ x: 1 });
     }
+  });
+
+  it('reads no spelling the session did not declare', () => {
+    const parser = new AcpTranscriptParser({ sessionId: 's' });
+    parser.pushEvent(guguToolEvent(decodeSessionUpdate({ sessionUpdate: 'tool_call', toolCallId: 'X', title: 'gugu_widget_send', kind: 'other', status: 'completed' }), { kind: 'unmeasured' }));
+    expect(parser.activeTurn?.items).not.toMatchObject([{ kind: 'mcp-tool-call' }]);
   });
 
   // @@@permission-four-rungs — 判据必须打在**真实注册表**上,不是测试自己写的 spec fixture。
@@ -240,6 +262,18 @@ describe('pluginRegistry', () => {
       isResuming: false,
       model: '',
     } as const;
+
+    // OpenCode and MiMo take their terminal tiers from the session config, not from argv.
+    const configRung = (provider: CLIAgentPluginProvider, permissionMode: 'plan' | 'read-only' | 'edit' | 'full-access'): string => {
+      const configKey = provider.metadata.id === 'opencode' ? 'OPENCODE_CONFIG_CONTENT'
+        : provider.metadata.id === 'mimocode' ? 'MIMOCODE_CONFIG_CONTENT' : undefined;
+      if (!configKey) return '';
+      const { env } = provider.behavior.sessionBundle!.materialize({ surface: 'tui', lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD }, {
+        mcpServers: [], env: { GUGU_HOME: NATIVE_CHANNEL_CWD }, model: null, autonomy: { permissionMode }, promptBlocks: {}, packages: [],
+      });
+      const { default_agent: agent, permission } = JSON.parse(env[configKey]!) as Record<string, unknown>;
+      return JSON.stringify({ agent, permission });
+    };
 
     const checked: string[] = [];
     for (const provider of pluginRegistry.getAll()) {
@@ -258,7 +292,7 @@ describe('pluginRegistry', () => {
         const entry = modes[rung];
         // 只在聊天面板腿兑现的档(`legs` 不含 tui,如 antigravity 的只读)终端腿不摆,也不该有 argv。
         if (!entry || (entry.legs && !entry.legs.includes('tui'))) continue;
-        argvByRung.set(rung, buildCommand({ ...base, permissionMode: rung }).args.join(' '));
+        argvByRung.set(rung, buildCommand({ ...base, permissionMode: rung }).args.join(' ') + configRung(provider, rung));
         checked.push(provider.metadata.id + ':' + rung);
       }
 
@@ -274,6 +308,10 @@ describe('pluginRegistry', () => {
     expect(checked).toContain('claude:plan');
     expect(checked).toContain('codex:read-only');
     expect(checked).toContain('opencode:plan');
+    expect(checked).toContain('opencode:full-access');
+    expect(checked).toContain('mimocode:plan');
+    expect(checked).toContain('mimocode:edit');
+    expect(checked).toContain('mimocode:full-access');
   });
 
   it('keeps the exact 31-entry registry order', () => {
@@ -326,7 +364,7 @@ describe('pluginRegistry', () => {
       devin: ['acp', 'tui'],
       qwen: ['acp', 'tui'],
       droid: ['acp', 'tui'],
-      // #6335:两条腿、两个程序 —— 聊天面板 `agy_acp_server` + 终端 `agy`(2026-09-24 第二层接回)。
+      // 两条腿都跑 `agy`:聊天面板 `agy acp`,终端 `agy`。
       // Windows 上终端腿不开(`ANTIGRAVITY_SESSION_TUI_ENABLED`,理由见该家 session-bundle)。
       antigravity: ANTIGRAVITY_SESSION_TUI_ENABLED ? ['acp', 'tui'] : ['acp'],
       cursor: ['acp', 'tui'],
@@ -401,9 +439,9 @@ describe('pluginRegistry', () => {
     ];
     for (const providerId of addressable24) {
       const provider = pluginRegistry.get(providerId)!;
-      // OpenCode and MiMo Code use the provider-agnostic serve/attach host adapter;
+      // Kilo Code and MiMo Code use the provider-agnostic serve/attach host adapter;
       // droid retains its daemon adapter while the remaining providers stay local-session.
-      const expected = providerId === 'opencode' || providerId === 'mimocode' || providerId === 'kilocode'
+      const expected = providerId === 'mimocode' || providerId === 'kilocode'
         ? { identity: 'addressable', messageTransport: 'router', hostAdapter: 'opencode-serve-attach-v1' }
         : {
             identity: 'addressable',
@@ -457,9 +495,9 @@ describe('pluginRegistry', () => {
     const localSessionTransportProviders = pluginRegistry.getAll()
       .filter((provider) => provider.capabilities.sessionBundle.sessionpage['tui']?.messageTransport === 'local-session')
       .map((provider) => provider.metadata.id);
-    // OpenCode and MiMo Code use serve/attach; the remaining addressable TUI legs stay local-session.
+    // Kilo Code and MiMo Code use serve/attach; the remaining addressable TUI legs stay local-session.
     expect(localSessionTransportProviders.sort()).toEqual(
-      addressable24.filter((id) => id !== 'opencode' && id !== 'mimocode' && id !== 'kilocode').sort(),
+      addressable24.filter((id) => id !== 'mimocode' && id !== 'kilocode').sort(),
     );
 
     expect(sessionAcpNone9.every((providerId) =>
@@ -523,8 +561,7 @@ describe('pluginRegistry', () => {
         messageTransport: 'router',
         injection: { timing: 'next-tool-call', evidence: expect.stringContaining('anomalyco/opencode@a3647eb025c7') },
       },
-      // 终端腿经 serve/attach 升档(owner 升档 + #4521):专用 host adapter,serve 跑推理、attach 只渲染,投递经既有 router。
-      'tui': { identity: 'addressable', messageTransport: 'router', hostAdapter: 'opencode-serve-attach-v1' },
+      'tui': { identity: 'addressable', messageTransport: 'local-session' },
     });
     expect(pluginRegistry.get('gemini')!.capabilities.sessionBundle.sessionpage).toEqual({
       // next-tool-call 铺开第二批(2026-09-01):gemini ACP 腿升档,实测
@@ -1063,6 +1100,14 @@ describe('pluginRegistry', () => {
     });
   });
 
+  it.each(['acp', 'tui'] as const)('disables Kimi self-update in managed %s chat only', (surface) => {
+    const materialized = pluginRegistry.get('kimi')!.behavior.sessionBundle!.materialize(
+      { surface, lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD },
+      channelProbeBundle('kimi', 'env', false),
+    );
+    expect(materialized.env.KIMI_CODE_NO_AUTO_UPDATE).toBe('1');
+  });
+
   // #6211: the model-catalog probe points the Pi ACP leg at the root the descriptor declares. The live
   // session must be handed that same root, or the "your own model" tier lists what the session never reads.
   it('hands the Pi ACP session the config root its descriptor declares', () => {
@@ -1073,7 +1118,10 @@ describe('pluginRegistry', () => {
       { surface: 'acp', lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD },
       bundle,
     );
-    expect(materialized.env[root.envVar]).toBe(join(bundle.env.GUGU_HOME!, ...root.guguHomePath));
+    // The session runs on its own view of that root (`sessionConfigRootView`): every entry links back to it.
+    expect(materialized.directorySymlinkOverlays).toEqual([
+      expect.objectContaining({ sourcePath: join(bundle.env.GUGU_HOME!, ...root.guguHomePath), path: materialized.env[root.envVar] }),
+    ]);
   });
 
   // The renderer wires `reload-session` only for the model dimension (planModelSwitch); any other dimension
@@ -1108,15 +1156,14 @@ describe('pluginRegistry', () => {
   });
 
   // #6953 (2026-10-06 measured, qwen 0.24.4): `set_config_option mode` reads the mode back and takes effect inside the
-  // running turn ⇒ busy reject. Without this dimension a qwen Work session opened only in full access — on qwen's own
+  // running turn (re-measured by effect in #4846). Without this dimension a qwen Work session opened only in full access — on qwen's own
   // `auto`, which the mode table leaves out — and every stricter tier failed to start.
   it('declares the qwen permission dimension on the measured config channel (#6953)', () => {
     expect(pluginRegistry.get('qwen')!.capabilities.acp.liveSettings).toEqual({
-      model: { channel: 'reload-session', ack: 'none', busy: 'reject', reloadRequired: true, recovery: 'runtime-restart' },
+      model: { channel: 'reload-session', ack: 'none', reloadRequired: true, recovery: 'runtime-restart' },
       permission: {
         channel: 'acp-config-option',
         ack: 'ack-read-back',
-        busy: 'reject',
         reloadRequired: false,
         recovery: 'none',
         allowStartupDowngrade: true,
@@ -1130,14 +1177,12 @@ describe('pluginRegistry', () => {
       model: {
         channel: 'acp-config-option',
         ack: 'ack-read-back',
-        busy: 'reject',
         reloadRequired: false,
         recovery: 'none',
       },
       permission: {
         channel: 'acp-config-option',
         ack: 'ack-read-back',
-        busy: 'reject',
         reloadRequired: false,
         recovery: 'none',
         allowStartupDowngrade: true,
@@ -1145,10 +1190,17 @@ describe('pluginRegistry', () => {
       effort: {
         channel: 'unsupported',
         ack: 'none',
-        busy: 'reject',
         reloadRequired: false,
         recovery: 'unsupported',
       },
+    });
+  });
+
+  // #4846: Copilot 1.0.121 neither switches model in a session nor after a reload; the model is chosen at creation,
+  // and the undeclared `model` option is still reached through `configId` when a session starts.
+  it('declares the Copilot model as chosen at creation, still assertable at startup', () => {
+    expect(pluginRegistry.get('copilot')!.capabilities.acp.liveSettings?.model).toEqual({
+      channel: 'unsupported', configId: 'model', ack: 'none', reloadRequired: false, recovery: 'unsupported',
     });
   });
 
@@ -1470,6 +1522,7 @@ describe('pluginRegistry', () => {
       })
     );
     expect(headless).toEqual({
+      antigravity: ['acp', '--login'],
       claude: ['auth', 'login'],
       codex: ['login', '--device-auth'],
       copilot: ['login', '--device-code'],
@@ -1493,7 +1546,7 @@ describe('pluginRegistry', () => {
       )
     );
     expect(withRunnableLogin.map((provider) => provider.metadata.id).sort()).toEqual([
-      // #6335:antigravity 没有登录子命令,走协议登录(ACP `authenticate`)。
+      // antigravity:`agy acp --login`。
       'antigravity',
       'claude',
       // #7525:codebuddy 也没有登录子命令,走协议登录(ACP `authenticate`,国际版 / 中国版两条)。
@@ -1591,15 +1644,15 @@ describe('pluginRegistry', () => {
       'dsh',
     ] as const;
     const verifiedForkAdapters = [
-      // agy_acp_server 的 `session/fork` 是空桩;分叉由宿主在它的存档上做(./antigravity/fork.ts,#6335)。
+      // agy ≥1.5.23 的 ACP `session/fork`;终端腿仍由宿主在存档上做(./antigravity/fork.ts)。
       'antigravity',
       'claude',
       'codex',
       'oh-my-pi',
-      'opencode',
       'pi',
     ] as const;
-    const unresolvedForkAdapters = [] as const;
+    // 终端腿:2.x 的命令行没有分叉旗标;聊天腿照 ACP `session/fork` 分叉。
+    const unresolvedForkAdapters = ['opencode'] as const;
     const resumableHarnesses = pluginRegistry
       .getAll()
       .filter((provider) => provider.capabilities.sessions.kind === 'resumable')
@@ -1616,16 +1669,14 @@ describe('pluginRegistry', () => {
 
     expect(
       pluginRegistry.get('antigravity')!.behavior.acp?.forkSessionInStorage,
-      'antigravity forks through its storage adapter',
-    ).toBeTypeOf('function');
+      'antigravity forks its chat leg through the standard session/fork',
+    ).toBeUndefined();
 
     for (const id of unresolvedForkAdapters) {
       const provider = pluginRegistry.get(id)!;
       expect(provider.capabilities.sessions.fork, `${id} must remain unresolved`).not.toBe(
         'supported',
       );
-      // #4406 起 opencode 有 tui 腿,fork 仍 unresolved —— 走到 fork 的 buildCommand
-      // 由下面的断言钉住:照样响亮拒绝,❌ 不因有腿而静默放行。
       expect(() =>
         provider.behavior.prompt!.buildCommand({
           cli: id,
@@ -1699,19 +1750,27 @@ describe('pluginRegistry', () => {
     }
   });
 
-  it('marks OpenCode fork as host-owned rather than inventing CLI fork argv', () => {
-    const provider = pluginRegistry.get('opencode')!;
-    expect(provider.capabilities.sessions.fork).toBe('supported');
-    const command = provider.behavior.prompt!.buildCommand({
-      cli: 'opencode',
-      permissionMode: 'edit',
-      cliSessionId: 'new-session',
-      forkFromProviderSessionId: 'ses_source',
-      isResuming: false,
-      model: '',
-    });
-    expect(command.args).not.toContain('--fork');
-    expect(command.forkHandledByHost).toBe(true);
+  it('starts OpenCode directly, with --standalone on 2.x only', () => {
+    const build = (harnessVersion: string | null, resume: boolean) =>
+      pluginRegistry.get('opencode')!.behavior.prompt!.buildCommand({
+        cli: 'opencode',
+        permissionMode: 'edit',
+        cliSessionId: 'new-session',
+        harnessVersion,
+        isResuming: resume,
+        ...(resume ? { providerSessionId: 'ses_old' } : { initialPrompt: 'hello' }),
+        model: 'anthropic/claude-sonnet-5-5',
+      });
+
+    expect(build('1.19.6', false).args).toEqual(['--prompt', 'hello']);
+    expect(build('1.19.6', false).env).toEqual({});
+    // 2.x can send `--prompt` to its own online model before it has applied the session's config.
+    expect(build('2.4.3', false).args).toEqual(['--standalone']);
+    expect(build('2.4.3', false).env).toEqual({ GUGU_OPENCODE_FIRST_PROMPT: 'hello' });
+
+    const resumed = build('2.4.3', true);
+    expect(resumed.args).toEqual(['--standalone', '--session', 'ses_old']);
+    expect(resumed.env).toEqual({ GUGU_OPENCODE_RESUMED_SESSION: 'ses_old' });
   });
 
   it('each entry has hostDependency.updates with valid kind', () => {
@@ -1725,8 +1784,8 @@ describe('pluginRegistry', () => {
     for (const d of pluginRegistry.getAll()) {
       if (d.capabilities.hostDependency.updates.kind !== 'supported') continue;
       const { releaseSource, update } = d.capabilities.hostDependency.updates;
-      // 'acp-registry':#6335 托管装 ACP 注册表登记的 ACP 服务(antigravity 的 agy_acp_server)。
-      expect(['npm', 'github', 'acp-registry', 'none']).toContain(releaseSource.kind);
+      // 'acp-registry':托管装 ACP 注册表登记的 ACP 服务;'vendor-manifest':厂商自己的按平台版本清单(antigravity 的 agy)。
+      expect(['npm', 'github', 'acp-registry', 'vendor-manifest', 'none']).toContain(releaseSource.kind);
       expect(['package-manager', 'cli', 'auto', 'none']).toContain(update.kind);
     }
   });
@@ -1793,12 +1852,7 @@ describe('pluginRegistry', () => {
     //           没有它启动器就发布了一条跑不起来的路(实测 `exec: node: not found`)。
     // ACP 注册表:落点读注册表那一条,这里只卡 agent id 与 `package` 同名、且不带 npm 下载源(#6335)。
     for (const d of pluginRegistry.getAll()) {
-      // 伴随程序(#6335)的装法与主程序同一套约束。
-      const installCommandSets = [
-        d.capabilities.hostDependency.installCommands,
-        ...(d.capabilities.hostDependency.companions ?? []).map((c) => c.dependency.installCommands),
-      ];
-      for (const [platform, options] of installCommandSets.flatMap((set) => Object.entries(set))) {
+      for (const [platform, options] of Object.entries(d.capabilities.hostDependency.installCommands)) {
         for (const option of options ?? []) {
           const target = option.target;
           expect(target?.kind, `${d.metadata.id}.${platform} mise option needs a mise target`).toBe(

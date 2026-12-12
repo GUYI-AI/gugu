@@ -15,7 +15,6 @@ import { Dialog } from '../../../../apps/desktop/src/components/ui/Dialog'
 import { Sheet } from '../../../../apps/desktop/src/components/ui/Sheet'
 import type { ToastContextValue } from '../../../../apps/desktop/src/components/toastContext'
 import * as platformMock from '../../../support/capacitorPlatformTestDouble'
-import { readFileZoom } from '../../../../apps/desktop/src/components/preview/file-content-zoom'
 import { fileZoomScript } from '../../../../apps/desktop/src/session/shared/preview/file-zoom'
 import * as fileHost from '../../../../apps/desktop/src/lib/fileHost'
 import {
@@ -49,8 +48,6 @@ afterEach(() => {
   vi.restoreAllMocks()
   // stubGlobal/defineProperty 补丁不会被 restoreAllMocks 撤销,显式清掉,防跨用例污染
   vi.unstubAllGlobals()
-  delete (URL as Partial<typeof URL>).createObjectURL
-  delete (URL as Partial<typeof URL>).revokeObjectURL
   delete (navigator as { clipboard?: unknown }).clipboard
   delete (window as NativeBackWindow).__guguNativeBackHandled
 })
@@ -65,6 +62,21 @@ async function openViewer(options: { toast?: ToastContextValue['toast']; images?
 }
 
 describe('ImagePreviewProvider', () => {
+  it('quotes the viewed image from the phone toolbar', async () => {
+    platformMock.platform.kind = 'capacitor'
+    const quote = vi.fn()
+    const instances = await capturePhotoSwipe()
+    await openViewer({ images: [{ ...IMAGES[0], quote }] })
+    await waitForCondition(() => instances[0]?.opener.isOpen, 'the viewer never opened')
+    const more = document.querySelector<HTMLElement>('.gg-image-viewer__bar button[aria-haspopup="menu"]')
+    expect(more).toBeTruthy()
+    await clickElement(more!)
+    const rows = document.querySelectorAll<HTMLElement>('[role=menuitem]')
+    expect(rows).toHaveLength(1)
+    await clickElement(rows[0])
+    expect(quote).toHaveBeenCalledOnce()
+  })
+
   it.each([1, 4])('keeps the current image rectangle when an original at %sx resolution arrives', async (resolution) => {
     vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1280)
     const { default: PhotoSwipeCtor } = await import('photoswipe')
@@ -147,7 +159,6 @@ describe('ImagePreviewProvider', () => {
     })
     expect(slide.zoomLevels.initial).toBe(1)
     expect(slide.currZoomLevel).toBe(slide.zoomLevels.initial)
-    expect(readFileZoom('image')).toBe(1)
     // Cmd+ from the focused viewer: one 1.2x step from what is shown; the stored ratio is neither read nor written.
     // jsdom has no checkVisibility; the viewer is shown.
     pswp.element!.checkVisibility = () => true
@@ -327,7 +338,6 @@ describe('ImagePreviewProvider', () => {
     await act(async () => pswp.next())
     expect(pswp.currIndex).toBe(1)
     expect(pswp.currSlide!.currZoomLevel).toBe(pswp.currSlide!.zoomLevels.initial)
-    expect(readFileZoom('image')).toBe(1)
     thumb.remove()
   })
 
@@ -831,8 +841,8 @@ describe('ImagePreviewProvider', () => {
     const context: Pick<CanvasRenderingContext2D, 'drawImage'> = { drawImage }
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as CanvasRenderingContext2D)
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(receive => receive(encoded ? png : null))
-    const revokeObjectURL = vi.fn()
-    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:clipboard-jpeg'), revokeObjectURL })
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:clipboard-jpeg')
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
     vi.stubGlobal('Image', class {
       naturalWidth = 320
       naturalHeight = 200

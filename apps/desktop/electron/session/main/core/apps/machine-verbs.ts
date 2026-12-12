@@ -42,11 +42,11 @@ export const machineVerbs = {
     });
   },
   // A working copy's files (`machine: 'place'`), for a page whose working copy is on this machine.
-  filesList: async (_appId, args) => {
+  filesList: async (appId, args) => {
     const place = placeOf(args.place);
     if (!isWorkspace(place)) throw invalid('A chat\'s files are listed where the page is');
-    const { listWorkingCopy } = await import('./working-copy-files');
-    return listWorkingCopy(place, folderOf(args.folder), null);
+    const { listAppFolder } = await import('./working-copy-files');
+    return listAppFolder(appId, place, folderOf(args.folder), null);
   },
   filesRead: async (_appId, args, _from, handed) => {
     const ref = fileRefOf(args.ref);

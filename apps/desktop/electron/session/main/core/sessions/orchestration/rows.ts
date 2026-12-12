@@ -6,7 +6,10 @@ import { parseAgentStatus, parseAgentStatusDetail } from '@gugu/core/shared/agen
 import { db } from '@main/db/client';
 import { messages, sessions } from '@main/db/schema';
 import { sessionLife } from '../session-life';
+import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge';
+import { executionFromCache } from '../session-execution-fact';
 import { displayStatus } from '@shared/core/sessions/session-life';
+import { sessionBornInChatId } from '@shared/core/sessions/sessions';
 import { sessionPlatformModel } from '../platform-model-selection';
 import { sessionModelFromDecision, type SessionModel } from '../session-model-fact';
 import { sessionReportedModels } from '../session-reported-model';
@@ -28,6 +31,20 @@ export async function sessionPreview(sessionId: string): Promise<SessionPreview>
 export async function sessionModel(row: SessionRow): Promise<SessionModel> {
   const [decision, reported] = await Promise.all([sessionPlatformModel(row.id), sessionReportedModels([row.id])]);
   return sessionModelFromDecision(decision, row.config?.model ?? null, reported.get(row.id) ?? null);
+}
+
+function sessionExecution(row: SessionRow, model: SessionModel) {
+  return executionFromCache(row.provider, model, acpAgentStatusBridge.currentLive(row.id), Date.now());
+}
+
+export function selfExecutionFields(caller: SessionRow | null, target: SessionRow, model: SessionModel, allowed: boolean) {
+  return allowed && caller?.id === target.id ? { execution: sessionExecution(target, model) } : {};
+}
+
+/** Grant-bound local read: no provider dispatch, no auth reader, no on-demand runtime snapshot. */
+export async function readOwnSessionExecution(sessionId: string) {
+  const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1);
+  return row ? sessionExecution(row, await sessionModel(row)) : undefined;
 }
 
 export async function localSessionIds(ids: readonly string[]): Promise<string[]> {
@@ -58,14 +75,15 @@ export function snapshot(
   row: SessionRow,
   summaries: Record<string, SessionSummary>,
   model: SessionModel,
-  /** Outward project ids (project-public-id.ts): a session in no project group has project_id null. */
-  outward: (localProjectId: string) => string | null,
 ): SessionSnapshot {
-  const metadata = sessionMetadata(row, outward);
-  return { ...metadata, model, runtime: metadata.transport === 'acp' ? (summaries[row.id] ?? null) : null };
+  const metadata = sessionMetadata(row);
+  const summary = metadata.transport === 'acp' ? summaries[row.id] : undefined;
+  if (!summary) return { ...metadata, model, runtime: null };
+  const { rateLimitReadAt: _internal, ...runtime } = summary;
+  return { ...metadata, model, runtime };
 }
 
-export function sessionMetadata(row: SessionRow, outward: (localProjectId: string) => string | null): Omit<SessionSnapshot, 'model' | 'runtime'> {
+export function sessionMetadata(row: SessionRow): Omit<SessionSnapshot, 'model' | 'runtime'> {
   const transport = transportOf(row);
   const status = parseAgentStatus(row.agentStatus);
   const remoteSpawner = row.config?.spawnedByRemote;
@@ -75,7 +93,7 @@ export function sessionMetadata(row: SessionRow, outward: (localProjectId: strin
     spawned_by_session_id: sessionSpawnerId(row),
     ...(!row.spawnedBySessionId && remoteSpawner ? { spawned_by_device_id: remoteSpawner.deviceId } : {}),
     parent_session_id: sessionParentId(row),
-    project_id: outward(row.projectId),
+    chat_id: sessionBornInChatId(row.config),
     title: sessionName(row),
     provider_id: row.provider ?? 'unknown',
     transport,
@@ -83,6 +101,7 @@ export function sessionMetadata(row: SessionRow, outward: (localProjectId: strin
     detail: parseAgentStatusDetail(row.agentStatusDetail, status),
     pinned: row.isPinned === 1,
     last_active_at: row.lastInteractedAt ?? null,
+    created_at: row.createdAt,
   };
 }
 
@@ -96,9 +115,7 @@ export function byLastActiveDesc(a: { session_id: string; last_active_at: string
 export function sessionStatus(row: SessionRow): SessionSnapshot['status'] {
   // #6720 Archived rows leave the active session list but remain available to session history.
   if (row.archivedAt) return 'archived';
-  if (transportOf(row) === 'acp') return displayStatus(sessionLife().status(row.id), parseAgentStatus(row.agentStatus));
-  if (row.config?.spawnStartupState === 'starting') return 'starting';
-  return parseAgentStatus(row.agentStatus);
+  return displayStatus(sessionLife().status(row.id), parseAgentStatus(row.agentStatus));
 }
 
 // Capability-bundle A2: session-page actions apply to both panel and terminal; the bridge has already rejected non-session-page callers.

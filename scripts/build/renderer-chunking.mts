@@ -46,6 +46,8 @@ export interface ModuleGraphContext {
 /** 可变持有者:插件在 buildEnd 填好,manualChunks 在分 chunk 时读。 */
 export interface EntryReachability {
   guguReachable: Set<string> | null
+  /** 两个入口都静态够得到的模块:两边启动时本来就都要加载它们。 */
+  sharedReachable?: Set<string> | null
 }
 
 export function computeEntryReachability(
@@ -102,11 +104,36 @@ export function entryAwareRendererManualChunk(
   reachability: EntryReachability
 ): (id: string) => string | undefined {
   return (id) => {
-    if (!packageNameFromModuleId(id)) return undefined
+    // @@@shared-app-chunk — 自家源码默认交给打包器按入口切分。rolldown 按「哪些入口(含每个 import())用到它」
+    // 给每种组合各出一个 chunk,不像 rollup 那样把入口已加载的模块并回去:两个入口共用的源码碎成 400 多个
+    // 小 chunk,index.html 的 modulepreload 从 78 个涨到 532 个。两个入口都静态够得到的源码,两边启动时
+    // 本来就整份加载,收进一个 chunk 不让任何一边多加载一个字节。
+    if (!packageNameFromModuleId(id)) return reachability.sharedReachable?.has(id) ? 'app-shared' : undefined
     const reachable = reachability.guguReachable
     if (!reachable) return rendererManualChunk(id)
     if (!reachable.has(id)) return undefined
     return rendererManualChunk(id)
+  }
+}
+
+/** 咕咕入口的静态可达集,以及它与其余入口静态可达集的交集。 */
+export function entryReachability(ctx: ModuleGraphContext, isGuguEntry: (id: string) => boolean): Required<EntryReachability> {
+  const guguReachable = computeEntryReachability(ctx, isGuguEntry)
+  const other = computeEntryReachability(ctx, (id) => !isGuguEntry(id))
+  return { guguReachable, sharedReachable: new Set([...guguReachable].filter((id) => other.has(id))) }
+}
+
+/**
+ * 上面的分组交给 rolldown 的 codeSplitting。每组都会连带收走自己静态依赖里还没归属的模块
+ * (includeDependenciesRecursively),所以先分的组优先:polyfills 与 React 核心各自独立(#2438),
+ * vendor 收咕咕入口静态够得到的其余包,app-shared 最后收两个入口共用的源码 —— 它的依赖都已归属,
+ * 不会把 vendor 吞进去(单组的 manualChunks 兼容层就是这样把 vendor 吞掉的)。
+ */
+export function rendererCodeSplitting(reachability: EntryReachability) {
+  const chunkOf = entryAwareRendererManualChunk(reachability)
+  const names = ['vendor-polyfills', 'vendor-react', 'vendor-supabase', 'vendor', 'app-shared']
+  return {
+    groups: names.map((name, index) => ({ name, priority: names.length - index, test: (id: string) => chunkOf(id) === name })),
   }
 }
 
@@ -119,7 +146,7 @@ export function guguEntryReachabilityPlugin(
     name: 'gugu-entry-reachability',
     buildEnd(this: unknown) {
       const ctx = this as ModuleGraphContext
-      reachability.guguReachable = computeEntryReachability(ctx, isGuguEntry)
+      Object.assign(reachability, entryReachability(ctx, isGuguEntry))
     },
   }
 }
@@ -196,8 +223,7 @@ export function escapeNonAscii(code: string, keep: ReadonlyArray<readonly [numbe
 }
 
 /**
- * 带标签模板里含非 ASCII 的 raw 段(TemplateElement)在源码中的区间。esbuild 的 charset=ascii 也刻意不碰
- * 这些字符(esbuild 0.25.12 实测:`String.raw\`中文\`` 原样输出),转了就会改变标签拿到的 raw。
+ * 带标签模板里含非 ASCII 的 raw 段(TemplateElement)在源码中的区间:转了就会改变标签拿到的 raw。
  * `ast` 是 rollup 的 `this.parse` / `parseAst` 结果(ESTree,区间按 JS 字符串下标)。
  */
 export function taggedTemplateNonAsciiRanges(ast: unknown): Array<[number, number]> {
@@ -225,9 +251,8 @@ export function taggedTemplateNonAsciiRanges(ast: unknown): Array<[number, numbe
 
 /**
  * @@@renderer-ascii-output — 渲染层 JS 产物只出 ASCII。Blink 把脚本源码常驻在渲染进程里,只要有一个
- * 非 Latin-1 字符,整份源码就按 UTF-16 存、内存翻倍。`esbuild.charset: 'ascii'`(vite.config.mts)管住了
- * 字符串与标识符,但正则字面量(如 `/离线|not connected/`)与许可证注释里的字符它不转;这些残留让
- * 启动就加载的 vendor / index 整份仍是双字节。这里在所有 renderChunk(含压缩)之后收尾。
+ * 非 Latin-1 字符,整份源码就按 UTF-16 存、内存翻倍。打包器(Oxc 压缩)没有 charset=ascii 这种选项,
+ * 所以字符串、标识符、正则字面量、注释里的非 ASCII 字符一律在这里、在所有 renderChunk(含压缩)之后转义。
  * 带标签模板的 raw 文本原样保留(转了会变值),遇到就 warn:那个 chunk 因此仍按双字节存。
  */
 export function rendererAsciiOutput(): Plugin {

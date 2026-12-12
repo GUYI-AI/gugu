@@ -7,7 +7,7 @@
 // 上层语义 token(--background/--foreground/--border 及 --em-* 设计系统)从中派生。我们
 // 给挂载元素同时打 gugu-skin 标记 + 跟随 gugu 主题的 emlight/emdark,再在会话页自身
 // CSS 之后注入一段桥接 <style>:把会话页的原始色阶/语义原色重定义为 gugu 的语义 token
-// (--bg/--fg/--accent/--border-color… 从咕咕的 :root 继承下来)。桥接规则不进 @layer、且
+// (--bg/--fg/--primary/--border-color… 从咕咕的 :root 继承下来)。桥接规则不进 @layer、且
 // 注入在后 → 稳压会话页的分层/在前规则。gugu 切明暗 → 挂载类翻转 → 会话页整体跟随。
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createSelectStore, useSelect } from '@/lib/selectStore'
@@ -193,7 +193,7 @@ const GUGU_SKIN_BRIDGE_CSS = `
    :where() 保零特异度,!important 只用来稳赢 preflight。
    .gg-md 的后代排除:共享 markdown 排版自己定字体(正文继承这里的 Sora、代码行 mono、公式 KaTeX),
    被钉成 Sora 的是代码里的着色 span 和整棵 KaTeX 子树。 */
-.gugu-skin :where(:not(code):not(pre):not(kbd):not(samp):not([class*='mono']):not(.cm-editor):not(.cm-editor *):not(.xterm):not(.xterm *):not([class*='devicon']):not([class*='codicon']):not([data-chat-root]):not([data-chat-root] *):not(.gg-md *)) {
+.gugu-skin :where(:not(code):not(pre):not(kbd):not(samp):not([class*='mono']):not(.cm-editor):not(.cm-editor *):not(.xterm):not(.xterm *):not([class*='devicon']):not([class*='codicon']):not([data-chat-root], [data-chat-root] *, [data-chat-overlay], [data-chat-overlay] *):not(.gg-md *)) {
   font-family: var(--em-font-sans) !important;
 }
 /* 图标字体排除(找茬 #8):会话页带 devicon(woff/ttf,element 级 font-family:'devicon')做技术/语言

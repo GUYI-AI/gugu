@@ -5,6 +5,11 @@ import { defineEvent } from '@shared/lib/ipc/events';
 export const browserOpenInNewTabChannel = defineEvent<{
   sourceBrowserId: string;
   url: string;
+  /**
+   * The page opened itself (window.open / target=_blank): main already holds it under this browserId, with its
+   * opener kept. The new tab adopts that page instead of loading `url` again. Absent: a fresh page loads `url`.
+   */
+  browserId?: string;
 }>('browser:open-in-new-tab');
 
 /**
@@ -12,6 +17,13 @@ export const browserOpenInNewTabChannel = defineEvent<{
  * 只有主进程看得见 —— 两个网页并排时靠它让页签的焦点跟到点的那一边(spec session-page「并排」)。
  */
 export const browserFocusedChannel = defineEvent<{ browserId: string }>('browser:focused');
+
+/**
+ * Whether an Agent holds this browser page through a task-page lease, and whether one of its commands is running on it
+ * now. `idle`: no Agent holds the page. Pausing and continuing belong to the Agent's conversation, not to the page.
+ */
+export type BrowserAgentState = 'driving' | 'lent' | 'idle';
+export const browserAgentStateChannel = defineEvent<{ browserId: string; state: BrowserAgentState }>('browser:agent-state');
 
 /**
  * #7274 页签里那张网页此刻的导航状态,随每一条网页事件一起报(网页是主进程持有的 WebContentsView,页签那边
@@ -30,7 +42,9 @@ export type BrowserPageEventType =
   | 'page-favicon-updated'
   | 'focus'
   | 'blur'
-  | 'input-idle';
+  | 'input-idle'
+  /** The page closed itself (window.close() in a page a site opened): its tab closes too. */
+  | 'closed';
 export type BrowserPageEvent = {
   browserId: string;
   type: BrowserPageEventType;

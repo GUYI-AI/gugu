@@ -2,6 +2,7 @@ import { registerPlugin } from '@capacitor/core'
 import { readDisplayIdentities } from '../../lib/identityReadAdapter'
 import { rendererLogger } from '../../lib/log'
 import { redrawImage } from '../../lib/redrawImage'
+import { base64ToBytes, bytesToBase64 } from '../../session/shared/lib/base64'
 import { installedApps, marketUpdates as marketUpdatesReplica, PHONE_HOST, type InstalledAppsList } from '../../session/renderer/features/apps/installed-apps'
 import { definePhoneStore, unwrap } from '../../session/renderer/features/apps/apps-api'
 import { askInShell, installConsentPrompt, type InstallConsentAsk } from '../../session/renderer/features/apps/install-consent'
@@ -364,11 +365,6 @@ function hex(buffer: ArrayBuffer): string {
 async function sha256(bytes: Uint8Array): Promise<string> {
   return hex(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>))
 }
-function base64(bytes: Uint8Array): string {
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return btoa(binary)
-}
 
 interface JSZipChunks {
   on(event: 'data', listener: (chunk: Uint8Array) => void): JSZipChunks
@@ -464,7 +460,7 @@ async function appIconOf(manifest: ExtensionManifest, read: (path: string) => Pr
 /** A file of an installed version; one the shell cannot read is logged and drawn as none (the App's letter). */
 async function installedFile(dir: string, path: string): Promise<Uint8Array | undefined> {
   try {
-    return Uint8Array.from(atob((await appStore.read({ dir, path })).base64), (char) => char.charCodeAt(0))
+    return base64ToBytes((await appStore.read({ dir, path })).base64)
   } catch (error) {
     log.warn({ dir, path, error: error instanceof Error ? error.message : String(error) }, 'an installed App file could not be read')
     return undefined
@@ -629,7 +625,7 @@ const MARKET_INDEX_KEY = 'gugu.marketIndex'
  */
 const market = phoneMarket(
   async (relativePath, maxBytes) =>
-    Uint8Array.from(atob((await appStore.marketRead({ path: relativePath, ...(maxBytes ? { maxBytes } : {}) })).base64), (char) => char.charCodeAt(0)),
+    base64ToBytes((await appStore.marketRead({ path: relativePath, ...(maxBytes ? { maxBytes } : {}) })).base64),
   () => currentMarketHost(__APP_VERSION__, 'phone'),
   {
     read: async () => localStorage.getItem(MARKET_INDEX_KEY),
@@ -646,7 +642,7 @@ const market = phoneMarket(
   (relativePath) => new URL(relativePath, __GUGU_MARKET_URL__).href,
 )
 
-type MarketPackage = ReadPackage & { source: MarketCodeSource; releaseNotes: string }
+type MarketPackage = ReadPackage & { source: MarketCodeSource; releaseNotes: string; releaseNotesLocalized?: Record<string, string> }
 
 /** Packages read for an ask handed back (`return`), kept until the person's yes installs them (`given`): never fetched twice. */
 const held = new Map<string, MarketPackage>()
@@ -684,7 +680,7 @@ async function installFromMarket(args: {
     if (!pkg) {
       const fetched = await market.fetch(appId, version)
       signed = fetched.release !== undefined
-      pkg = { ...(await readPackage(fetched.bytes)), source: fetched.source, releaseNotes: fetched.releaseNotes }
+      pkg = { ...(await readPackage(fetched.bytes)), source: fetched.source, releaseNotes: fetched.releaseNotes, releaseNotesLocalized: fetched.releaseNotesLocalized }
       // Check the identity before presenting the package's permissions on the requested App's card.
       if (pkg.manifest.id !== appId || pkg.manifest.version !== fetched.version)
         throw new Error(`The package holds ${pkg.manifest.id}@${pkg.manifest.version}, not ${appId}@${fetched.version}`)
@@ -697,7 +693,7 @@ async function installFromMarket(args: {
     const before = installed && grantableBy(installed.manifest, PHONE_CAPABILITIES)
     const { asks } = installAsks({ installed: before, installedOrigin: installed?.origin, revokedPermissions: [], candidate: grantable, origin: 'market' })
     const request: InstallConsentAsk = { manifest: grantable, manifestDigest: pkg.manifestDigest, installed: before,
-      revokedPermissions: [], market: { source: pkg.source, releaseNotes: pkg.releaseNotes } }
+      revokedPermissions: [], market: { source: pkg.source, releaseNotes: pkg.releaseNotes, releaseNotesLocalized: pkg.releaseNotesLocalized } }
     const summary = { id: manifest.id, name: manifest.name, version: manifest.version }
     const { files, sha256, manifestDigest, source: marketSource } = pkg
     const install = () => store(manifest, files, { publisher: { id: GUGU_PUBLISHER }, sha256, manifestDigest, origin: 'market', marketSource })
@@ -748,7 +744,7 @@ async function store(
       // Every page of the App gets the runtime's line, as the desktop's protocol gives it to every page it serves.
       const out = HTML.test(path) ? new TextEncoder().encode(injectAppRuntime(new TextDecoder().decode(data), manifest.apiVersion)) : data
       if (HTML.test(path)) pages.push(path)
-      await appStore.stage({ stage, path, base64: base64(out) })
+      await appStore.stage({ stage, path, base64: bytesToBase64(out) })
     }
     await appStore.commit({ stage, dir })
   } catch (error) {

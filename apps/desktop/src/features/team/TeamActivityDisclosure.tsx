@@ -6,8 +6,8 @@ import { ReadingSlot } from '@/components/ui/ReadingSlot'
 import { replica, useReplica } from '@/lib/replica'
 import { dataClient } from '@/lib/supabase'
 import { teamErrorCopy } from './copy'
-import { TeamResponseError } from './errors'
-import { object } from './readers'
+import { TeamResponseError } from '../../session/shared/team/errors'
+import { object } from '../../session/shared/team/readers'
 
 const audiences = { self: 'audienceSelf', admins: 'audienceAdmins', team: 'audienceTeam' } as const
 type Audience = keyof typeof audiences

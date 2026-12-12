@@ -15,11 +15,13 @@ const fn = vi.hoisted(() => ({
   openFolderInTab: vi.fn(),
   composeChatDraft: vi.fn(),
   openLinkTarget: vi.fn(),
+  openWebLink: vi.fn(),
   followLink: vi.fn(),
   toast: vi.fn(),
   sendMessage: vi.fn(),
   reportLayout: vi.fn(),
   propose: vi.fn(),
+  openFolderProject: vi.fn(),
   machineCodec: vi.fn(),
   invoke: vi.fn(),
   openApp: vi.fn(),
@@ -57,6 +59,7 @@ vi.mock('@renderer/features/sessions/file-view/file-view-kinds', async (importOr
   ...(await importOriginal<typeof import('@renderer/features/sessions/file-view/file-view-kinds')>()),
   openFolderInTab: fn.openFolderInTab,
 }));
+vi.mock('@renderer/lib/open-web-link', () => ({ openWebLink: fn.openWebLink }));
 vi.mock('@/lib/composeDraft', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/composeDraft')>()),
   composeChatDraft: fn.composeChatDraft,
@@ -83,6 +86,7 @@ vi.mock('@renderer/lib/machine-routing', async (importOriginal) => ({
   machineRegistry: { propose: fn.propose },
   machineCodec: fn.machineCodec,
 }));
+vi.mock('@renderer/features/sessions/open-folder-project', () => ({ openFolderProject: fn.openFolderProject }));
 vi.mock('@/platform/desktopIpc', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/platform/desktopIpc')>()),
   desktopIpc: () => ({ invoke: fn.invoke }),
@@ -452,6 +456,17 @@ describe('openBrowserTab', () => {
     expect(() => run({ kind: 'openBrowserTab', url: 'https://example.com' })).toThrow('This session is no longer open');
   });
 
+  it('opens a widget link in the pane holding the clicked copy of the message', async () => {
+    const { widgetPanes } = await import('@/components/chat/sentMessageSurface');
+    const frame = {} as Element;
+    const owner = pane();
+    widgetPanes.set(frame, owner as unknown as import('@renderer/features/tabs/pane-store').PaneStore);
+    fn.documents.mockReturnValue([fakeDocument([{ getWebContentsId: () => 42, closest: () => frame }])]);
+    await run({ kind: 'openBrowserTab', url: 'https://example.com' }, page({ sessionId: null, tabId: 'widget:W', pageId: 42, chatId: 'C1' }));
+    expect(fn.openWebLink).toHaveBeenCalledWith('https://example.com', 'app', owner);
+    expect(fn.chatPageOrigin).not.toHaveBeenCalled();
+  });
+
   it('a chat page opens it in its chat\'s pane; a chat page no longer open fails', async () => {
     const chatPane = pane();
     fn.chatPageOrigin.mockReturnValue({ chatId: 'C1', tabId: 'CT', pane: chatPane });
@@ -614,14 +629,22 @@ describe('peek', () => {
     expect(fn.peekOpen).toHaveBeenCalledWith('S1', 'T1', sessionTarget);
   });
 
-  it('a folder on another machine proposes its ids to that machine first', () => {
-    const folder = { kind: 'folder', deviceId: 'D1', projectId: 'P1', workspaceId: 'W1', path: '/', absolutePath: '/x', name: 'x', ask: false };
-    run({ kind: 'peek', target: folder });
+  it('a group folder on another machine is opened there by its path, its ids proposed to that machine before it shows', async () => {
+    fn.openFolderProject.mockResolvedValue({ projectId: 'P1', folder: { workspaceId: 'W1' } });
+    const place = { workspace: 'folder:D1//home/b/repo' };
+    const mounted = { kind: 'mounted', place, deviceId: 'D1', folder: '/home/b/repo', path: 'docs/x.md', absolutePath: '/home/b/repo/docs/x.md', name: 'x.md', ask: false };
+    await run({ kind: 'peek', target: mounted });
+    expect(fn.openFolderProject).toHaveBeenCalledWith('D1', '/home/b/repo');
     expect(fn.propose).toHaveBeenCalledWith('D1', ['P1', 'W1']);
-    expect(fn.peekOpen).toHaveBeenCalledWith('S1', 'T1', folder);
+    expect(fn.peekOpen).toHaveBeenCalledWith('S1', 'T1', {
+      kind: 'folder', place, deviceId: 'D1', projectId: 'P1', workspaceId: 'W1', path: 'docs/x.md', absolutePath: '/home/b/repo/docs/x.md', name: 'x.md', ask: false,
+    });
     expect(fn.propose.mock.invocationCallOrder[0]).toBeLessThan(fn.peekOpen.mock.invocationCallOrder[0]);
-    run({ kind: 'peek', target: { ...folder, deviceId: undefined } });
+    // A folder already named by its ids is shown as it is: nothing to open, nothing to propose.
+    const folder = { kind: 'folder', place, deviceId: 'D1', projectId: 'P1', workspaceId: 'W1', path: '/', absolutePath: '/x', name: 'x', ask: false };
+    run({ kind: 'peek', target: folder });
     expect(fn.propose).toHaveBeenCalledTimes(1);
+    expect(fn.peekOpen).toHaveBeenLastCalledWith('S1', 'T1', folder);
   });
 });
 

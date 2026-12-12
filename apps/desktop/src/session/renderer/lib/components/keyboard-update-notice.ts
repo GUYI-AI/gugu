@@ -7,7 +7,6 @@ type Overrides = Partial<Record<CommandId, string | null>>;
 // These are the previous assignments that lost a chord. The former palette keys still work as aliases.
 const formerDefaults: Partial<Record<CommandId, string>> = {
   'app.library': 'Mod+L',
-  'app.newProject': 'Mod+Shift+N',
   'session.focusSidebar': 'Mod+0',
   'session.focusComposer': 'Shift+Escape',
   'chat.scrollToTop': 'Mod+ArrowUp',

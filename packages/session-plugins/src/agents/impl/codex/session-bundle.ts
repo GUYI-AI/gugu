@@ -1,5 +1,6 @@
 import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_OVERRIDE_ENV, contextThresholdTokens, contextWindowOverride } from '@gugu/session-core/models/context-threshold';
 import { harnessPlatform } from './platform';
+import { nativeHistoryClosure, scanNativeRollouts } from './native-history-relocation';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { mcpToggleDirective } from '@gugu/session-core/mcp';
@@ -185,14 +186,31 @@ export const codexSessionBundleDescriptor = {
     ...CODEX_NATIVE_HOME,
     credentialPaths: [{ path: 'auth.json', evidence: 'Codex file credential store; OAuth refresh tokens must not be duplicated.' }],
     importGroups: [
-      { id: 'settings', paths: [{ path: 'config.toml', isLegacyGeneratedTarget: isLegacyCodexTrustFile }], evidence: 'https://developers.openai.com/codex/config-basic/; settings and mcp_servers share config.toml.' },
+      { id: 'settings', paths: [{ path: 'config.toml', omitKeys: ['mcp_servers'], isLegacyGeneratedTarget: isLegacyCodexTrustFile }], evidence: 'https://developers.openai.com/codex/config-basic/' },
+      { id: 'mcp', paths: [{ path: 'config.toml', keys: ['mcp_servers'] }], evidence: 'https://developers.openai.com/codex/mcp/; settings and mcp_servers share config.toml.' },
       { id: 'rules', paths: ['AGENTS.md', 'AGENTS.override.md', 'rules/', 'prompts/', 'memories/'], evidence: 'https://developers.openai.com/codex/guides/agents-md/' },
       { id: 'skills', paths: ['skills/'], evidence: 'https://developers.openai.com/codex/skills/' },
     ],
     historySession: (path: string) => {
       if (!/\.jsonl(?:\.(?:zst|gz))?$/.test(path)) return null;
       const id = path.split('/').at(-1)!.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i)?.[0]?.toLowerCase() ?? path;
-      return { id, primary: true };
+      return { id, primary: true, ...(path.endsWith('.jsonl') ? { appendOnly: true as const } : {}) };
+    },
+    historyClosure: async (root: string, ids: { has(id: string): boolean }, signal?: AbortSignal) => {
+      const inventory = await scanNativeRollouts(root, signal), extra = new Set<string>();
+      for (const id of new Set(inventory.filter((file) => ids.has(file.meta.id)).map((file) => file.meta.id))) {
+        // A fork base that is no longer there leaves that thread with what is there; the rest is still carried.
+        const closure = (() => {
+          try { return nativeHistoryClosure(id, inventory); }
+          catch (error) {
+            if ((error as Error).message !== 'Referenced history prefix is missing') throw error;
+            return nativeHistoryClosure(id, inventory, [], false);
+          }
+        })();
+        for (const member of closure.members) extra.add(member.toLowerCase());
+        for (const file of closure.files) extra.add(file.rolloutId.toLowerCase());
+      }
+      return { has: (id: string) => ids.has(id) || extra.has(id.toLowerCase()) };
     },
     carryExclusions: [
       ...['sessions', 'archived_sessions'].map((path) => ({ path, upgradeHistory: true, evidence: 'Native session transcripts imported when upgrading Gugu.' })),
@@ -606,7 +624,7 @@ function modelArgs(
       providerId: CODEX_PLATFORM_PROVIDER_ID,
       providerName: 'Gugu 平台额度',
       baseUrl: model.platformProvider.baseUrl,
-      // #6921 令牌能调 codex 写死的出图模型 ⇒ 打开它自己的出图工具(ACP 腿同一个函数,见 index.ts)。
+      // #6921 起步模型在搜索路由上 ⇒ 打开联网搜索(ACP 腿同一个函数,见 index.ts)。
       ...(model.platformCallableRoutes ? { callableRoutes: model.platformCallableRoutes } : {}),
       ...(model.model ? { model: model.model } : {}),
     }));
@@ -729,18 +747,12 @@ export function codexProjectTrustArgs(cwd: string): string[] {
  * #7191 Codex 自带的两个浏览器插件(`browser` = 它桌面版的应用内浏览器,`chrome` = 人的 Chrome)。它们的 skill 写着
  * 「浏览器活之前必读、先于 standalone Playwright」,于是带着咕咕浏览器的会话里 agent 会先去走它们 —— 咕咕里没有那个
  * 应用内浏览器,它的 `getForUrl` 落到人的 Chrome 扩展上(10-15 实撞:10 次里 1 次连上了人的 Chrome、1 次在路上)。
- * 咕咕的浏览器是 Browser Use App(`bundle.browserUse`,宿主按这台机器装没装它给;它的工具可能经 catalog 来,
- * ❌ 按 server 名认)。server 在 App 暂不可用时也明确禁用自带浏览器(`disableNativeBrowser`)。
- * 两种情况只作用于这条会话:进程级 `-c`,❌ 改人的 `~/.codex/config.toml`。
+ * 咕咕会话里的网页由咕咕的 `js` 工具操作,所以每条会话都关掉它们;只作用于这条会话:进程级 `-c`,❌ 改人的 `~/.codex/config.toml`。
  * 键名不加引号:codex 的 `-c` 按 `.` 切路径,`plugins."browser@openai-bundled"` 会把引号当成名字的一部分、静默不生效
  * (codex 0.160 `codex plugin list -c …` 实测:加引号仍 enabled,不加 disabled)。
  */
 const CODEX_OWN_BROWSER_PLUGINS = ['browser@openai-bundled', 'chrome@openai-bundled'] as const;
-
-function ownBrowserPluginArgs(bundle: SessionCapabilityBundle): string[] {
-  if (!bundle.browserUse && !bundle.disableNativeBrowser) return [];
-  return CODEX_OWN_BROWSER_PLUGINS.flatMap((plugin) => ['-c', `plugins.${plugin}.enabled=false`]);
-}
+const OWN_BROWSER_PLUGIN_ARGS = CODEX_OWN_BROWSER_PLUGINS.flatMap((plugin) => ['-c', `plugins.${plugin}.enabled=false`]);
 
 /**
  * The `env` table a codex stdio server gets. codex does not expand `${VAR}` there (it is a static
@@ -1044,7 +1056,7 @@ export function materializeCodexSessionBundle(
     argsAppend: [
       ...(ctx.surface === 'app-server' ? codexProjectTrustArgs(ctx.cwd) : []),
       ...modelArgs(ctx.surface, bundle, env),
-      ...ownBrowserPluginArgs(bundle),
+      ...OWN_BROWSER_PLUGIN_ARGS,
     ],
     env,
     // ACP 面按**名字**声明哪些 server 上 ACP 的 `session/new`;凭据的值不进 materialization,

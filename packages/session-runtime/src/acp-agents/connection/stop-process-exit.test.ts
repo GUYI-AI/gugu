@@ -2,6 +2,7 @@ import { tmpdir } from 'node:os';
 import { createScope } from '@gugu/session-wire/util';
 import { isOk } from '@gugu/session-shared';
 import { expect, it, vi } from 'vitest';
+import type { AcpProcessHandle } from '@gugu/session-core/acp/node';
 import { FakeAcpAgent } from '../acp-test-support';
 import { ChildAcpProcessHost } from '../node/child-process-host';
 import { createAcpAgentConnection } from './acp-agent-connection';
@@ -42,3 +43,50 @@ it.runIf(process.platform !== 'win32')('a real owned process must exit before it
     await scope.dispose();
   }
 });
+
+/** Start a real owned process through the connection; `adapt` may wrap the handle the connection gets. */
+async function startOwned(script: string, adapt: (handle: AcpProcessHandle) => AcpProcessHandle = handle => handle) {
+  const host = new ChildAcpProcessHost();
+  const spawn = host.spawn.bind(host);
+  let child: AcpProcessHandle | undefined;
+  vi.spyOn(host, 'spawn').mockImplementation(async spec => {
+    const real = await spawn(spec);
+    await new Promise<void>(resolve => real.stdout.once('data', () => resolve()));
+    child = real;
+    return adapt(real);
+  });
+  const scope = createScope({ label: 'stop-escalation' });
+  const agent = new FakeAcpAgent();
+  const result = await createAcpAgentConnection({ host, behavior: { ...agent.behavior, buildSpawn: vi.fn() } }, {
+    providerId: 'claude', connectionKey: 'test-stop-escalation', scope,
+    spawn: { command: process.execPath, args: ['-e', script], cwd: tmpdir(), env: { ...process.env } as Record<string, string> },
+    buildClient: vi.fn(), onClosed: vi.fn(),
+  });
+  if (!result.success || !child) throw new Error('owned process did not start');
+  return { connection: result.data, child, scope };
+}
+
+// gd#2348: a stop sent one signal and then waited 10 s for an exit; an adapter that did not go was reported as
+// `stop_pending` on every later stop and lived on. A stop now ends the tree or fails saying why.
+it.runIf(process.platform !== 'win32')('an adapter that ignores SIGTERM is killed after the grace instead of left running', async () => {
+  const { connection, child, scope } = await startOwned("process.on('SIGTERM',()=>{});process.stdout.write('ready');setInterval(()=>{},1000)");
+  const exit = new Promise<{ code: number | null; signal: string | null }>(resolve => child.onExit(resolve));
+  try {
+    await connection.stopProcess();
+    await expect(exit).resolves.toEqual({ code: null, signal: 'SIGKILL' });
+  } finally { await scope.dispose(); }
+}, 15_000);
+
+it.runIf(process.platform !== 'win32')('a tree stop that fails is reported in its own words, and the next stop tries again', async () => {
+  const refusal = new Error('taskkill /T /F 4242 failed: timed out and was killed (SIGTERM); printed nothing');
+  let refuse = true;
+  const { connection, child, scope } = await startOwned("process.stdout.write('ready');setInterval(()=>{},1000)", real => Object.assign(Object.create(real), {
+    stop: () => refuse ? (refuse = false, Promise.reject(refusal)) : real.stop(),
+  }));
+  const exit = new Promise<unknown>(resolve => child.onExit(resolve));
+  try {
+    await expect(connection.stopProcess()).rejects.toThrow(/taskkill .* timed out/);
+    await expect(connection.stopProcess()).resolves.toBeUndefined();
+    await exit;
+  } finally { await scope.dispose(); }
+}, 15_000);

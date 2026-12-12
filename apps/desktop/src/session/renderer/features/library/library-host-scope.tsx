@@ -5,8 +5,7 @@ import { observer } from 'mobx-react-lite';
 import { createContext, useContext, type ReactNode } from 'react';
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { isSshAttention } from '@renderer/features/remote-hosts/connection-status';
-import { headerConnectionState } from '@renderer/features/remote-hosts/header-connection-state';
+import { headerConnectionState, headerConnectionWord } from '@renderer/features/remote-hosts/header-connection-state';
 import { IntegrationsProvider } from '@renderer/features/integrations/integrations-provider';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { LibraryHostProvider, type LibraryHost } from './library-host';
@@ -50,7 +49,7 @@ export const LibraryHostDialogStatus = observer(function LibraryHostDialogStatus
   return (
     <ConnectionStatus
       state={state}
-      word={isSshAttention(connection) ? translate(`remoteHost.ssh.${connection}`) : undefined}
+      word={headerConnectionWord(connection, translate)}
       lastSeenAt={remoteHostsStore.device(machine.deviceId)?.lastSeenAt ?? null}
       subject={machine.deviceLabel}
       testId="dialog-machine-status"

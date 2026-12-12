@@ -126,6 +126,13 @@ export function sessionInScope(
 
 export const sessionAgentStatusChangedChannel = defineEvent<AgentStatusChange>('session:agent-status-changed');
 
+/**
+ * 这条会话有咕咕身份了:名录里记上了它的 agent(`emdash_session_id` 那一格)。会话行上的 `agent` 就是从名录读的,
+ * 但名录不是会话表,改它不会让列表重算 —— 这一声就是那一格自己的那条变化来源(gugu-dev#2322)。
+ * ❌ 用它通知界面「开户了」:那是 `sessionpage-agent-provisioned`,这一声只说列表该重算了。
+ */
+export const sessionAgentBoundChannel = defineEvent<{ sessionId: string; agentUserId: string }>('session:agent-bound');
+
 /** Session-page work failed after the initiating request returned. */
 export const sessionDeliveryFailedChannel = defineEvent<{
   sessionId: string;

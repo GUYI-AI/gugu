@@ -3,7 +3,6 @@ import { folderOf, placeKey, placeOf, type AppPlace } from '@shared/extensions/a
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import { uploadInParts } from '@shared/extensions/working-copy-upload';
 import { guguError, refOf, type GuguHost } from './host';
-import { countsOf } from './check-counts';
 import type { selectionMenuApi } from './selection-menu';
 
 type FilesModule = typeof import('./files-entry');
@@ -75,17 +74,13 @@ export function filesApi(
   return Object.freeze({
     /** A page's selection in a file it opened, or null when it goes: the host's selection menu, drawn here (selection-menu.ts). */
     ...(host.appFiles.selectionAction ? { showSelection: (selection: unknown) => selectionMenu.show(selection) } : {}),
-    open: (file: unknown, options?: { readOnly?: boolean }) => {
-      const counts = countsOf(host);
-      counts?.opened();
-      return withRef(file, (ref) => {
-        const requested = host.appFiles.open({ ref, ...(!host.program ? { deferDetails: true } : {}), ...(options?.readOnly === true ? { readOnly: true } : {}) });
-        void requested.then((opened) => selectionMenu.remember(opened.entry, opened.selectionMenu), () => undefined);
-        const opening = loadFiles().then((m) => m.openFile(host, requested));
-        // Observe a fast refusal even while the runtime is still loading.
-        return Promise.all([opening, requested]).then(([opened]) => opened);
-      }).finally(() => counts?.openSettled());
-    },
+    open: (file: unknown, options?: { readOnly?: boolean }) => withRef(file, (ref) => {
+      const requested = host.appFiles.open({ ref, ...(!host.program ? { deferDetails: true } : {}), ...(options?.readOnly === true ? { readOnly: true } : {}) });
+      void requested.then((opened) => selectionMenu.remember(opened.entry, opened.selectionMenu), () => undefined);
+      const opening = loadFiles().then((m) => m.openFile(host, requested));
+      // Observe a fast refusal even while the runtime is still loading.
+      return Promise.all([opening, requested]).then(([opened]) => opened);
+    }),
     list: (place: unknown) => loadFiles().then((m) => m.listEntries(host, place)),
     /** Across every chat the reader is in, needing `files:read`: by a piece of the path, newest first; what this person opened last. */
     search: (options?: unknown) => loadFiles().then((m) => m.searchEntries(host, options)),
@@ -98,6 +93,10 @@ export function filesApi(
     keep: (files: unknown, how: 'temporary' | 'permanent') => withRefs(files, (refs) => host.appFiles.keep({ refs, how })),
     /** 子文件夹: a chat's folder at `path` (made all the way down), and a file or folder moved into another (`''` the top). */
     mkdir: (target: unknown) => loadFiles().then((m) => m.makeFolder(host, target)),
+    /** A chat folder's rules: their text, revision and whether the reader may change them; `setRules` replaces the whole text. */
+    rules: (place: unknown) => withPlace(place, (where) => host.appFiles.rules({ place: where })),
+    setRules: (place: unknown, rules: string, options?: { revision?: number }) =>
+      withPlace(place, (where) => host.appFiles.setRules({ place: where, rules, ...(options?.revision === undefined ? {} : { revision: options.revision }) })),
     move: (file: unknown, to: unknown) => loadFiles().then((m) => m.moveFile(host, file, to)),
     onChanged,
     viewPreferences: (place: unknown, options?: { showAppData?: boolean }) => withPlace(place, (where) => host.appFiles.viewPreferences({ place: where, ...options })),
@@ -190,6 +189,10 @@ export function filesApi(
       })) } : {}),
     ...(host.appFiles.reveal ? { reveal: (file: unknown) => withRef(file, (ref) => host.appFiles.reveal!({ ref })) } : {}),
     ...(host.appFiles.openIn ? { openInApps: () => host.appFiles.openInApps!({}), openIn: (file: unknown, app: string) => withRef(file, (ref) => host.appFiles.openIn!({ ref, app })) } : {}),
+    ...(host.appFiles.openTerminal ? {
+      terminalOffer: (place: { workspace: string }) => host.appFiles.terminalOffer!({ workspace: place.workspace }),
+      openTerminal: (place: { workspace: string }) => host.appFiles.openTerminal!({ workspace: place.workspace }),
+    } : {}),
   });
 }
 

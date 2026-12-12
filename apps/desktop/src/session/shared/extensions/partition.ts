@@ -22,7 +22,7 @@ export function appIdFromPartition(partition: string): string | null {
 }
 
 /** The extension's origin: one per extension, so nothing is shared between them. */
-export function appOrigin(appId: string): string {
+function appOrigin(appId: string): string {
   return `${APP_SCHEME}://${appId}`;
 }
 

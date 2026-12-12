@@ -4,6 +4,7 @@ import { useObserver } from 'mobx-react-lite';
 import { useState } from 'react';
 import type { AppCommand } from '@renderer/lib/commands/types';
 import { commandRegistry } from '@renderer/lib/commands/registry';
+import { useCommandDocument } from '@renderer/lib/commands/use-command-provider';
 import { commandCategoryLabel, commandDescription, commandLabel } from '@renderer/lib/commands/command-copy';
 import { getEffectiveHotkey, isHostCommandId, useShortcutOverrides } from '@renderer/lib/hooks/useKeyboardShortcuts';
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
@@ -49,10 +50,11 @@ function CommandPalette({ initialQuery, onDone, onGoTo }: { initialQuery: string
   const [query, setQuery] = useState(initialQuery);
   const search = query.slice(1).trim();
   const keyboard = useShortcutOverrides();
+  const doc = useCommandDocument();
   const { translate } = useSessionMessages();
   const commandGroups = useObserver(() => {
     const seen = new Set<string>();
-    const rows = commandRegistry.activeCommands.flatMap<CommandRow>(command => {
+    const rows = commandRegistry.commandsFor(doc).flatMap<CommandRow>(command => {
       if (command.enabled === false || seen.has(command.id)) return [];
       seen.add(command.id);
       if (command.hideFromPalette) return [];

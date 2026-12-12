@@ -1,6 +1,6 @@
 import { err, ok } from '@gugu/session-shared';
 import type { ConnectedIntegrationHostContext } from '../../../integrations/host';
-import { createPlainClient, readPlainCredentials } from '../../../integrations/impl/plain/client';
+import { readPlainCredentials } from '../../../integrations/impl/plain/client';
 import { toPlainIntegrationError } from '../../../integrations/impl/plain/error';
 import { clampIssueLimit, normalizeSearchTerm } from '../../helpers/provider-inputs';
 import { defineIssuesPlugin, registerIssuesPluginBehavior } from '../../plugin';
@@ -10,9 +10,9 @@ import type {
   IssueListResult,
   IssueSearchOpts,
 } from '../../types';
-import { getPlainIssueDetails } from './context';
+import { formatPlainContext } from './context';
 import { toIssueData } from './mapper';
-import { queryPlainThread } from './queries';
+import { queryPlainThread, searchPlainThreads } from './queries';
 
 const SEARCH_MIN_LENGTH = 2;
 
@@ -24,14 +24,13 @@ async function searchIssues(
   if (term.length < SEARCH_MIN_LENGTH) return ok([]);
   const parsedCredentials = readPlainCredentials(host.credentials);
   if (!parsedCredentials.success) return err(parsedCredentials.error);
-  const client = await createPlainClient(parsedCredentials.data);
   const first = clampIssueLimit(opts.limit, 20, 100);
   try {
-    const result = await client.query.searchThreads({ searchQuery: { term }, first });
-    return ok(result.edges.map((edge) => toIssueData(edge.node.thread)));
+    const threads = await searchPlainThreads(parsedCredentials.data, term, first);
+    return ok(threads.map(toIssueData));
   } catch (error) {
     host.log.warn('Plain searchIssues failed', { error });
-    return err(await toPlainIntegrationError(error, 'Failed to search Plain threads.'));
+    return err(toPlainIntegrationError(error, 'Failed to search Plain threads.'));
   }
 }
 
@@ -48,17 +47,15 @@ async function getIssue(
   }
   const parsedCredentials = readPlainCredentials(host.credentials);
   if (!parsedCredentials.success) return err(parsedCredentials.error);
-  const client = await createPlainClient(parsedCredentials.data);
   try {
-    const thread = await queryPlainThread(client, term);
+    const thread = await queryPlainThread(parsedCredentials.data, term);
     if (!thread) {
       return err({ type: 'not_found_or_no_access', message: `Plain thread not found: ${term}` });
     }
-    const { context } = await getPlainIssueDetails(thread);
-    return ok({ ...toIssueData(thread), context });
+    return ok({ ...toIssueData(thread), context: formatPlainContext(thread) });
   } catch (error) {
     host.log.warn('Plain getIssue failed', { error });
-    return err(await toPlainIntegrationError(error, 'Failed to fetch Plain thread context.'));
+    return err(toPlainIntegrationError(error, 'Failed to fetch Plain thread context.'));
   }
 }
 

@@ -4,17 +4,14 @@
  * 转录(ChatRoot)与对话左缘的时间线都把它当成一轮来画,所以「它长什么样」只在这里定一次 ——
  * 两处各拼一份,交接给真的那一轮时总有一处对不上(位置跳、刻度晚到)。
  */
-import type { ChatAttachment, ChatItem, TranscriptMessage, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
-import type { ToolNode } from '@gugu/session-core/acp/client';
+import type { ChatAttachment, InputSendStatus, TranscriptMessage, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
 import { nativeMessageKey } from '@gugu/session-core/session-record/native-read';
-import { deliverySourceIds as sourceMessageIds } from '@gugu/core/local/agent/deliveryIdentity';
+import { deliverySourceIds as sourceMessageIds, matchesDeliveryIdentity } from '@gugu/core/local/agent/deliveryIdentity';
 
 export type PendingPrompt = {
   id: string;
   text: string;
   attachments?: ChatAttachment[];
-  /** Folder files sent with it, drawn as its turn will draw them. */
-  files?: readonly import('@gugu/session-core/acp/client').TranscriptFileRef[];
   /** The comments sent with it, drawn as its turn will draw them. */
   annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[];
   /**
@@ -27,78 +24,45 @@ export type PendingPrompt = {
   /** Its session is still starting (the lifecycle's own state): the live line says so instead of the working label. */
   starting?: TurnProcessItem['starting'];
   /** Ordinary sender custody, kept here until this exact input is visible in the transcript. */
-  delivery?: { state: 'sending' | 'receiving' | 'waiting' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean };
+  delivery?: InputSendStatus;
   /** Existing user identities cannot acknowledge this input when older history is loaded. */
   baselineMessageIds?: readonly string[];
   afterTurnId?: string;
-  /** Native position visible when this incoming message first appeared; streaming cannot move it. */
-  position?: { turnId?: string; afterItemId?: string; withinTurn?: boolean; turnStartedAt?: number; referenceId?: string };
   /** Host-owned incoming delivery, with its original envelope and sender. */
   received?: boolean;
   hostSequence?: number;
   /** A definitive sender-side refusal is rebuilt from the outbox, never retained as a host receipt. */
   senderRejected?: boolean;
+  /** The person's stop holds it on the host: nothing runs for it until the stop lets go (no process row). */
   stopped?: boolean;
-  /** Once found, a receipt stays on this native message even if a later history window omits it. */
-  nativeEcho?: { turnId: string; itemId: string };
 };
 
 type NativeDelivery = { item: TranscriptMessage; sourceIds: ReadonlySet<string> };
 export type PendingMessageProjectionCache = WeakMap<TranscriptTurn, { inputs: readonly (PendingPrompt | undefined)[]; turn: TranscriptTurn; native?: readonly NativeDelivery[] }>;
-const projectionEchoes = new WeakMap<PendingMessageProjectionCache, Map<string, NonNullable<PendingPrompt['nativeEcho']>>>();
+const landedInputs = new WeakMap<PendingMessageProjectionCache, Set<string>>();
 
-export function pendingInputPosition(turn: TranscriptTurn | undefined): NonNullable<PendingPrompt['position']> {
-  const last = (items: readonly ChatItem[]): ChatItem | undefined => {
-    for (let i = items.length - 1; i >= 0; i--) {
-      const item = items[i]!;
-      const leaf = item.kind === 'tool-group' ? last(item.children) : item;
-      if (leaf) return leaf;
-    }
-  };
-  return { turnId: turn?.id, afterItemId: turn ? last(turn.items)?.id : undefined, withinTurn: !!turn && !turn.outcome, turnStartedAt: turn?.startedAt, referenceId: turn?.referenceId };
+/**
+ * The inputs whose message a transcript already showed, kept to those still incoming. Once its message was there, a
+ * later history window without it does not bring the input back as a row of its own.
+ */
+function landedIn(cache: PendingMessageProjectionCache | undefined, incoming: readonly PendingPrompt[]): Set<string> {
+  if (!cache) return new Set();
+  const landed = landedInputs.get(cache) ?? new Set<string>();
+  landedInputs.set(cache, landed);
+  for (const id of landed) if (!incoming.some(input => input.id === id)) landed.delete(id);
+  return landed;
 }
-
-/** Storage changes display ids, not the immutable live origin or the item suffixes. */
-function positionInTurn(position: PendingPrompt['position'], turn: TranscriptTurn): PendingPrompt['position'] {
-  if (!position || position.turnId === turn.id) return position;
-  if (!position.turnId) return undefined;
-  const original = position.turnId;
-  const anchor = position.afterItemId;
-  const mapped = anchor?.startsWith(original + ':') ? turn.id + anchor.slice(original.length) : anchor;
-  const mappedPosition = { ...position, turnId: turn.id, afterItemId: mapped };
-  if (position.referenceId) return turn.referenceId === position.referenceId ? mappedPosition : undefined;
-  // Older/replayed turns lack referenceId. Require the same session, original clock and existing
-  // rewritten anchor; the caller rejects ambiguous matches rather than guessing a store sequence.
-  const marker = original.lastIndexOf(':turn:');
-  const session = marker < 0 ? undefined : original.slice(0, marker + 6);
-  const has = (items: readonly ChatItem[]): boolean => items.some(item => item.id === mapped || (item.kind === 'tool-group' && has(item.children)));
-  if (session && turn.id.startsWith(session) && /^s\d+$/.test(turn.id.slice(session.length))
-    && position.turnStartedAt !== undefined && position.turnStartedAt === turn.startedAt && (!mapped || has(turn.items))) return mappedPosition;
-}
-
-/** A growing tool group can straddle the boundary; retain both groups and every native child id. */
-function splitTools(items: readonly ToolNode[], anchor: string, suffix: string): { before: ToolNode[]; after: ToolNode[] } | undefined {
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i]!;
-    if (item.id === anchor) return { before: items.slice(0, i + 1), after: items.slice(i + 1) };
-    if (item.kind !== 'tool-group') continue;
-    const split = splitTools(item.children, anchor, suffix);
-    if (!split) continue;
-    const after = items.slice(i + 1);
-    if (split.after.length) after.unshift({ ...item, id: `${item.id}@${suffix}`, children: split.after });
-    return { before: [...items.slice(0, i), { ...item, children: split.before }], after };
-  }
-}
-
-function hasPromptId(item: TranscriptMessage, id: string): boolean {
-  return item._meta?.guguClientMessageId === id || item.id === id || (id.length >= 16 && item.id.includes(id));
+/** Whether `item` is the input by its ids: the one rule the timeline places a message by (session-record `echoOf`). */
+function isInput(item: TranscriptMessage, input: Pick<PendingPrompt, 'id' | 'text' | 'received'>): boolean {
+  // Only a delivery the host received names itself by the messages in its envelope.
+  return matchesDeliveryIdentity({ id: input.id, text: input.received ? input.text : '' },
+    { id: item.id, text: item.text, clientMessageId: typeof item._meta?.guguClientMessageId === 'string' ? item._meta.guguClientMessageId : null });
 }
 
 const normalizedPromptText = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** A new history seed or an unrelated active turn is not a receipt for this input. */
-function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly TranscriptTurn[]): PendingPrompt['nativeEcho'] {
-  const deliveryIds = prompt.received ? sourceMessageIds(prompt.text) : [];
+function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly TranscriptTurn[]): { turnId: string; itemId: string } | undefined {
   const promptText = normalizedPromptText(prompt.text);
   const baseline = new Set(prompt.baselineMessageIds?.map(nativeMessageKey));
   const before = turns.findIndex(turn => turn.id === prompt.afterTurnId);
@@ -107,12 +71,7 @@ function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly Transcript
     turn.items.some(item => item.kind === 'message' && item.role === 'user' && baseline.has(nativeMessageKey(item.id))));
   const matches = (item: TranscriptTurn['items'][number], index: number) => {
     if (item.kind !== 'message' || item.role !== 'user') return false;
-    if (prompt.nativeEcho) return nativeMessageKey(item.id) === nativeMessageKey(prompt.nativeEcho.itemId);
-    if (hasPromptId(item, prompt.id)) return true;
-    if (deliveryIds.length) {
-      const nativeIds = new Set(sourceMessageIds(item.text));
-      if (deliveryIds.every(id => nativeIds.has(id))) return true;
-    }
+    if (isInput(item, prompt)) return true;
     if (baseline.has(nativeMessageKey(item.id)) || normalizedPromptText(item.text) !== promptText) return false;
     // Sender and host clocks are independent. An empty baseline anchors a first input before the first turn.
     return prompt.afterTurnId === undefined ? baseline.size === 0 : anchor >= 0 && index > anchor;
@@ -124,12 +83,35 @@ function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly Transcript
   }
 }
 
-export function pendingPromptLanded(prompt: PendingPrompt, turns: readonly TranscriptTurn[]): boolean {
-  return findPendingPromptEcho(prompt, turns) !== undefined;
+/**
+ * What a person sees of an input's delivery: only whether they must act now (owner: sending, delivered, failed).
+ * Failed or unknown needs them (resend in place); delivered draws nothing; every other state is still being sent, on
+ * its own. The bubble draws that as a ring, except `receiving` (the host has it, the agent has not taken it in): three
+ * dots (`InputSendStatus`).
+ */
+export function inputSendLook(status: InputSendStatus | undefined): 'sending' | 'delivered' | 'failed' | null {
+  if (!status) return null;
+  if (status.state === 'failed' || status.state === 'unknown') return 'failed';
+  return status.state === 'accepted' ? 'delivered' : 'sending';
 }
 
-export function pendingPromptNativeEcho(prompt: PendingPrompt, turns: readonly TranscriptTurn[]): PendingPrompt['nativeEcho'] {
-  return prompt.nativeEcho ?? findPendingPromptEcho(prompt, turns);
+/** The host settled this input as failed or unknown: it did not reach the agent, so no run of the agent contains it. */
+export function endedDelivery(input: PendingPrompt): boolean {
+  return input.delivery?.state === 'failed' || input.delivery?.state === 'unknown';
+}
+
+/** The host settled this input as taken by the agent: it waits for nothing, its native echo found or not. */
+function takenDelivery(input: PendingPrompt): boolean {
+  return input.delivery?.state === 'accepted';
+}
+
+/** Settled either way, it waits for nothing. */
+function settledDelivery(input: PendingPrompt): boolean {
+  return endedDelivery(input) || takenDelivery(input);
+}
+
+export function pendingPromptLanded(prompt: PendingPrompt, turns: readonly TranscriptTurn[]): boolean {
+  return findPendingPromptEcho(prompt, turns) !== undefined;
 }
 
 /** History can carry the input's own message (by its id, never its words) before its live turn attaches. */
@@ -157,53 +139,29 @@ function activeTurnWithPending(turn: TranscriptTurn | null, prompt: PendingPromp
 export function latestVisibleTurnId(active: TranscriptTurn | null, committed: readonly TranscriptTurn[],
   prompt: PendingPrompt | null, incoming: readonly PendingPrompt[] = []): string | undefined {
   if (active) return active.id;
-  const pending = prompt ?? incoming.find(input => !pendingPromptLanded(input, committed));
+  const pending = prompt ?? incoming.find(input => !settledDelivery(input) && !pendingPromptLanded(input, committed));
   return pending ? `pending:${pending.id}:turn` : committed.at(-1)?.id;
 }
 
-/** Incoming deliveries occupy their native position after the current turn's already visible items. */
+/**
+ * The running turn with what the page itself still has to draw: the person's message on its way (`prompt`), and a host
+ * row the timeline has not drawn yet (`incoming`: a host that does not tell its timeline of inserts, or a page a frame
+ * ahead of it). Both go last: where a message stands is the timeline's to say (session-record `inserts.ts`).
+ */
 export function activeTurnWithInputs(turn: TranscriptTurn | null, prompt: PendingPrompt | null, incoming: readonly PendingPrompt[], committed: readonly TranscriptTurn[] = []): TranscriptTurn | null {
-  const waiting = incoming.filter(input => input.id !== prompt?.id && !pendingPromptLanded(input, turn ? [turn] : []));
+  const waiting = incoming.filter(input => !pendingPromptLanded(input, turn ? [turn] : []));
   const active = activeTurnWithPending(turn, prompt, committed);
   if (!waiting.length) return active;
-  if (!active) return { ...pendingPromptTurn(waiting[0]), items: waiting.flatMap(input => pendingPromptTurn(input).items) };
-  const items = [...active.items];
-  const inserted = new Map<string, string>();
-  waiting.forEach(input => {
-    const { position } = input;
-    const boundary = position && `${position.turnId ?? ''}\0${position.afterItemId ?? ''}`;
-    const { items: promptItems } = pendingPromptTurn(input);
-    if (boundary === undefined) { items.push(...promptItems); return; }
-    const mapped = positionInTurn(position, active);
-    const anchor = inserted.get(boundary) ?? mapped?.afterItemId;
-    inserted.set(boundary, input.id);
-    const offset = mapped ? (anchor ? items.findIndex(item => item.id === anchor) + 1 : 0) : items.length;
-    if (anchor && offset === 0) {
-      for (const [index, group] of items.entries()) {
-        if (group.kind !== 'tool-group') continue;
-        const split = splitTools(group.children, anchor, input.id);
-        if (!split) continue;
-        items.splice(index, 1, { ...group, children: split.before }, ...promptItems,
-          ...(split.after.length ? [{ ...group, id: `${group.id}@${input.id}`, children: split.after }] : []));
-        return;
-      }
-    }
-    items.splice(offset, 0, ...promptItems);
-  });
-  return { ...active, items };
+  const rows = waiting.flatMap(input => pendingPromptTurn(input).items);
+  return active ? { ...active, items: [...active.items, ...rows] } : { ...pendingPromptTurn(waiting[0]), items: rows };
 }
 
-/** A native echo can exist while its receipt is unknown. Decorate it once instead of adding a second bubble. */
+/** A host row's message is on the timeline (the host's insert, or the record's copy): its receipt is drawn on it. */
 export function projectPendingMessages(committed: readonly TranscriptTurn[], active: TranscriptTurn | null, incoming: readonly PendingPrompt[], cache?: PendingMessageProjectionCache): {
   committed: readonly TranscriptTurn[]; active: TranscriptTurn | null; waiting: readonly PendingPrompt[];
 } {
   if (!incoming.length) return { committed, active, waiting: incoming };
   const all = active ? [...committed, active] : committed;
-  /** The cache's remembered echoes, created on first use and pruned to the inputs still incoming. */
-  let remembered = cache && projectionEchoes.get(cache);
-  if (cache && !remembered) projectionEchoes.set(cache, remembered = new Map());
-  remembered?.forEach((_, id, echoes) => { if (!incoming.some(input => input.id === id)) echoes.delete(id); });
-
   // Committed native messages are immutable. Do not reparse their full envelopes for every streaming token.
   const native = all.map(turn => {
     const previous = turn === active ? undefined : cache?.get(turn);
@@ -214,46 +172,35 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
   });
   const bindings = new Map<string, PendingPrompt>();
   const waiting: PendingPrompt[] = [];
+  const landed = landedIn(cache, incoming);
   for (const input of incoming) {
+    // `isInput`, with a committed message's envelope read once (`native`) instead of on every streamed token.
     const ids = input.received ? sourceMessageIds(input.text) : [];
-    const known = input.nativeEcho ?? remembered?.get(input.id) ?? (ids.length ? undefined : findPendingPromptEcho(input, all));
-    const locate = (): PendingPrompt['nativeEcho'] => {
+    const locate = () => {
       for (let i = native.length - 1; i >= 0; i--) {
         const { turn, messages } = native[i];
-        const match = messages.findLast(({ item, sourceIds }) => known
-          ? nativeMessageKey(item.id) === nativeMessageKey(known.itemId)
-          : hasPromptId(item, input.id) || (ids.length > 0 && ids.every(id => sourceIds.has(id))));
+        const match = messages.findLast(({ item, sourceIds }) => isInput(item, { id: input.id, text: '' }) || (ids.length > 0 && ids.every(id => sourceIds.has(id))));
         if (match) return { turnId: turn.id, itemId: match.item.id };
       }
     };
-    const match = locate();
-    if (match) { bindings.set(`${match.turnId}\0${match.itemId}`, input); remembered?.set(input.id, match); }
-    else if (!known) waiting.push(input);
+    const match = locate() ?? (ids.length ? undefined : findPendingPromptEcho(input, all));
+    if (match) { bindings.set(`${match.turnId}\0${match.itemId}`, input); landed.add(input.id); }
+    else if (!landed.has(input.id)) waiting.push(input);
   }
-  // A turn can finish before the provider echoes its injected message. Keep the same boundary
-  // when it moves into the committed tier, rather than returning all its tools to the old head.
-  const inserted = new Map<TranscriptTurn, PendingPrompt[]>();
-  const remaining = waiting.filter(input => {
-    const matches = input.position?.withinTurn ? committed.filter(turn => positionInTurn(input.position, turn)) : [];
-    const target = matches.find(turn => turn.id === input.position?.turnId) ?? (matches.length === 1 ? matches[0] : undefined);
-    if (target) inserted.set(target, [...(inserted.get(target) ?? []), input]);
-    return !target;
-  });
-  if (!bindings.size && !inserted.size) return { committed, active, waiting };
-  return { committed: committed.map(decorate), active: active ? decorate(active) : null, waiting: remaining };
+  if (!bindings.size) return { committed, active, waiting };
+  return { committed: committed.map(decorate), active: active ? decorate(active) : null, waiting };
 
   function decorate(turn: TranscriptTurn): TranscriptTurn {
-    const added = inserted.get(turn) ?? [];
-    const inputs = [...turn.items.map(item => bindings.get(`${turn.id}\0${item.id}`)), ...added];
+    const inputs = turn.items.map(item => bindings.get(`${turn.id}\0${item.id}`));
     const previous = turn === active ? undefined : cache?.get(turn);
     if (previous && previous.inputs.length === inputs.length && previous.inputs.every((input, index) => input === inputs[index])) return previous.turn;
-    // A native user input is positive delivery evidence, even when its turn ended in an error.
+    // In an agent's turn the message is positive delivery evidence, even when that turn ended in an error; standing as
+    // a turn of its own it is the host's row, drawn with whatever the host says of it.
     const items = turn.items.map((item, index) => {
-      const delivery = inputs[index]?.delivery;
-      return delivery && delivery.state !== 'unknown' ? { ...item, sendStatus: delivery } : item;
+      const input = inputs[index];
+      return input?.delivery && (input.delivery.state !== 'unknown' || turn.id === `pending:${input.id}:turn`) ? { ...item, sendStatus: input.delivery } : item;
     });
-    const decorated = items.some((item, index) => item !== turn.items[index]) ? { ...turn, items } : turn;
-    const result = added.length ? activeTurnWithInputs(decorated, null, added)! : decorated;
+    const result = items.some((item, index) => item !== turn.items[index]) ? { ...turn, items } : turn;
     if (turn !== active) cache?.set(turn, { inputs, turn: result, native: previous?.native });
     return result;
   }
@@ -265,7 +212,6 @@ export function pendingPromptTurn(prompt: PendingPrompt): TranscriptTurn {
     id: `pending:${prompt.id}:turn`,
     seq: 0,
     initiator: prompt.received ? 'agent' : 'user',
-    ...(prompt.stopped ? { outcome: { kind: 'cancelled' as const, reason: 'cancelled' as const } } : {}),
     ...(prompt.sentAt !== undefined ? { startedAt: prompt.sentAt } : {}),
     items: [{
       kind: 'message',
@@ -274,9 +220,9 @@ export function pendingPromptTurn(prompt: PendingPrompt): TranscriptTurn {
       ...(prompt.sentAt !== undefined ? { at: prompt.sentAt } : {}),
       role: 'user',
       text: prompt.text,
-      _meta: { guguClientMessageId: prompt.id },
+      // The optimistic row says so (@@@rv-marker): a record's copy can carry the same client id as its own id.
+      _meta: { guguClientMessageId: prompt.id, guguOptimistic: true },
       attachments: prompt.attachments,
-      ...(prompt.files?.length ? { files: [...prompt.files] } : {}),
       ...(prompt.annotations?.length ? { annotations: [...prompt.annotations] } : {}),
       ...(prompt.delivery ? { sendStatus: prompt.delivery } : {}),
     } as TranscriptTurn['items'][number]],

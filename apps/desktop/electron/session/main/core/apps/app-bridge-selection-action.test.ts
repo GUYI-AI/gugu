@@ -41,7 +41,7 @@ vi.mock('@main/core/apps/app-account', async () => {
   return { chatSelectionPillsForApp: (chatId: string, refs: unknown) => chatSelectionPills({ account: async () => ({ token: 'person', userId: 'person' }) }, chatId, refs) };
 });
 // This computer's folders: the task's working copy, and the group's folder (`folder:`) the owner's local file is in.
-const ROOTS: Record<string, string> = { 'session:bound-task': '/home/me/task', 'folder:dev-1/ws-1': '/home/me/work' };
+const ROOTS: Record<string, string> = { 'session:bound-task': '/home/me/task', 'folder:dev-1//home/me/work': '/home/me/work' };
 vi.mock('./app-files', async (original) => ({
   ...await original<object>(),
   openAppFile: async (_page: unknown, args: { ref: Record<string, unknown> }) => ({ entry: { ...args.ref, name: 'a.md' }, docName: 'doc', access: 'rw', self: { userId: 'me', name: 'Me' } }),
@@ -95,8 +95,8 @@ describe('an opened file\'s menu on this page', () => {
     await bind({ workspace: sessionWorkspace('bound-task') });
     expect(await menuOf({ workspace: 'session:bound-task', id: 'docs/proof.md' })).toEqual(['copy', 'send']);
     unbindAppSurface(7);
-    await bind({ workspace: 'project:p-1', filePath: 'a.md' });
-    expect(await menuOf({ workspace: 'project:p-1', id: 'a.md' })).toEqual(['copy']);
+    await bind({ workspace: 'folder:dev-1//home/me/work', filePath: 'a.md' });
+    expect(await menuOf({ workspace: 'folder:dev-1//home/me/work', id: 'a.md' })).toEqual(['copy']);
   });
 });
 
@@ -112,8 +112,8 @@ describe('a press on Cite or Send', () => {
 
   it('a group\'s folder page (the owner\'s local AGENTS.md): Send goes to the group, the file by its path; the window opens the person\'s own box', async () => {
     // Opened on the file, as the device path in its bar shows: the folder is the page's workspace for it.
-    await bind({ workspace: 'folder:dev-1/ws-1', filePath: 'AGENTS.md', conversation: GROUP, resourceChat: GROUP });
-    await press({ action: 'send', file: { workspace: 'folder:dev-1/ws-1', id: 'AGENTS.md' } });
+    await bind({ workspace: 'folder:dev-1//home/me/work', filePath: 'AGENTS.md', conversation: GROUP, resourceChat: GROUP });
+    await press({ action: 'send', file: { workspace: 'folder:dev-1//home/me/work', id: 'AGENTS.md' } });
     expect(asked()).toMatchObject({ action: 'send', conversation: { kind: 'chat', chatId: GROUP }, file: { name: 'AGENTS.md', target: '/home/me/work/AGENTS.md' } });
   });
 
@@ -140,10 +140,10 @@ it('refuses a press without the person\'s gesture, a malformed one, a file of a 
   expect(await press({ file: { id: ITEM_ELSEWHERE } })).toMatchObject({ ok: false, code: 'denied' });
   unbindAppSurface(7);
   await bind({ workspace: sessionWorkspace('bound-task') });
-  expect(await press({ file: { workspace: 'folder:dev-1/ws-1', id: 'AGENTS.md' } })).toMatchObject({ ok: false, code: 'denied' });
+  expect(await press({ file: { workspace: 'folder:dev-1//home/me/work', id: 'AGENTS.md' } })).toMatchObject({ ok: false, code: 'denied' });
   unbindAppSurface(7);
-  await bind({ workspace: 'project:p-1', filePath: 'a.md' });
-  expect(await press({ file: { workspace: 'project:p-1', id: 'a.md' } })).toMatchObject({ ok: false, code: 'denied' });
+  await bind({ workspace: 'folder:dev-1//home/me/work', filePath: 'a.md' });
+  expect(await press({ file: { workspace: 'folder:dev-1//home/me/work', id: 'a.md' } })).toMatchObject({ ok: false, code: 'denied' });
   unbindAppSurface(7);
   await bind({ workspace: sessionWorkspace('bound-task'), operator: { kind: 'agent', id: 'user:agent-1' } });
   expect(await press({ file: { workspace: 'session:bound-task', id: 'a.md' } })).toMatchObject({ ok: false, code: 'denied' });

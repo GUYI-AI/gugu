@@ -45,7 +45,7 @@ function OpenWithChoices({ detail, onPick, onCancel, testId = 'group-app-open-wi
   return (
     <div className="flex flex-col gap-3" data-testid={testId}>
       {/* The name as the file list says it (摩擦单 F73 / F39), not the raw one with the suffix it is claimed by. */}
-      <div className="text-[length:var(--font-body)] font-semibold text-[var(--text-primary)]">
+      <div className="text-[length:var(--font-body)] font-semibold text-[var(--fg)]">
         {t('chatArea.openWith.title', { name: displayNameOf(detail.name, detail.choice.suffix) })}
       </div>
       {detail.choice.candidates.map((candidate) => (

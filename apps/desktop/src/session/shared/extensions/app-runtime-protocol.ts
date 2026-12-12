@@ -61,21 +61,21 @@ export const APP_RUNTIME_GATE_PAGE = `${APP_RUNTIME_BASE}gate.html`;
 
 /**
  * One position of a JSON file written this often a second, every second for this long, is a clock or a frame loop kept in
- * the file: the App's error record gets one hint (摩擦单 F62 / F84), which `app_check` reads back with the
- * pages' records. Nothing is refused or slowed.
+ * the file: the page reports one hint (摩擦单 F62 / F84), which an agent working the page reads with
+ * `getLogs`. Nothing is refused or slowed.
  */
 export const BUSY_WRITES_PER_SECOND = 3;
 export const BUSY_SECONDS = 10;
 
 /**
  * 摩擦单 F96: an App page has no `alert` / `confirm` / `prompt` — a dialog that stops the page would freeze the host, and
- * a phone's frame has none. The runtime makes each of them throw this, on both; `app_check` says the same of a
+ * a phone's frame has none. The runtime makes each of them throw this, on both; `app_install` says the same of a
  * bundle's scripts that call one. One sentence for both, so the author reads what the guide says.
  */
 export const PAGE_DIALOGS = ['alert', 'confirm', 'prompt'] as const;
 export type PageDialog = (typeof PAGE_DIALOGS)[number];
 export function noPageDialog(name: PageDialog): string {
-  return `${name}() does not exist in an App page (a dialog that stops the page would freeze the host): use gugu.modal.open({ entry, title }) (guide: apps-page)`;
+  return `${name}() does not exist in an App page (a dialog that stops the page would freeze the host): use gugu.modal.open({ entry, title }) (guide: apps/ui/menus)`;
 }
 
 /**
@@ -168,16 +168,15 @@ export type SyncToMain =
 
 /**
  * Where a file lives (真源原则 13): the folder of a conversation (`{ chat }`: a group, a topic, a private chat), or a
- * working copy (`{ workspace }`: a session's, or a project's root folder — `ctx.workspace.id`, `gugu.projects.list()`'s
- * `workspace`). Every `gugu.files` call names it — the page's own place is a fact of `getContext()`, never read behind
+ * working copy (`{ workspace }`: a session's, or a folder mounted on a group — `ctx.workspace.id`, `ctx.chat.folders[].workspace`).
+ * Every `gugu.files` call names it — the page's own place is a fact of `getContext()`, never read behind
  * the call's back.
  */
 export type AppPlace = { chat: string } | WorkspacePlace;
 
 /**
- * A working copy, by its one id: `session:<id>` (the folder a session works in, on the machine it is on) or `project:<id>`
- * (a project's root folder on this computer; `<id>` is the project's id everywhere, its project group's chat id — the one
- * agents say). Its files are named by their path there.
+ * A working copy, by its one id: `session:<id>` (the folder a session works in, on the machine it is on) or
+ * `folder:<device>/<path>` (a folder mounted on a group, on that device). Its files are named by their path there.
  */
 export type WorkspacePlace = { workspace: string };
 
@@ -202,8 +201,8 @@ export interface AppWhere {
   widget?: AppWidget;
 }
 
-/** What a workspace id names: a session's working copy, or a project's root folder. */
-type WorkspaceTarget = { session: string } | { project: string } | { folder: { deviceId: string; workspaceId: string } };
+/** What a workspace id names: a session's working copy, or a group's folder on one device. */
+type WorkspaceTarget = { session: string } | { folder: { deviceId: string; path: string } };
 
 /**
  * A file, named so that where it lives is said: a working-copy file by its workspace and its path there (`id`, or `name`
@@ -228,9 +227,9 @@ export function placeKey(place: AppPlace): string {
   return 'chat' in place ? `chat:${place.chat}` : place.workspace;
 }
 
-const WORKSPACE_ID = /^(session|project|folder):(.+)$/;
+const WORKSPACE_ID = /^(session|folder):(.+)$/;
 
-/** A session's working copy's workspace id; a project's root folder's. */
+/** A session's working copy's workspace id. */
 export const sessionWorkspace = (sessionId: string): string => `session:${sessionId}`;
 
 /**
@@ -238,17 +237,15 @@ export const sessionWorkspace = (sessionId: string): string => `session:${sessio
  * the chat's own folder, not something one installs or removes, so the App lists leave it out (owner 10-10).
  */
 export const WORKSPACE_APP_ID = 'workspace';
-/** A project's root folder on this computer, by the project's id (its project group's chat id, project-public-id.ts). */
-export const projectWorkspace = (projectId: string): string => `project:${projectId}`;
-/** One folder of a project, on the machine that has it (`ctx.chat.folders`): a project may hold several, on several machines. */
-export const folderWorkspace = (deviceId: string, workspaceId: string): string => `folder:${deviceId}/${workspaceId}`;
+/** A folder mounted on a group, on the device that has it (`ctx.chat.folders`): a group may hold several, on several devices. */
+export const folderWorkspace = (deviceId: string, path: string): string => `folder:${deviceId}/${path}`;
 
-/** The project folder a workspace id names, and its machine; null for a session's or a project's. */
-export function workspaceFolder(place: { workspace?: string | null } | null | undefined): { deviceId: string; workspaceId: string } | null {
+/** The group folder a workspace id names: its device and its path there (after the first `/`); null for a session's. */
+export function workspaceFolder(place: { workspace?: string | null } | null | undefined): { deviceId: string; path: string } | null {
   const match = place?.workspace ? WORKSPACE_ID.exec(place.workspace) : null;
   if (match?.[1] !== 'folder') return null;
   const at = match[2]!.indexOf('/');
-  return at > 0 && at < match[2]!.length - 1 ? { deviceId: match[2]!.slice(0, at), workspaceId: match[2]!.slice(at + 1) } : null;
+  return at > 0 && at < match[2]!.length - 1 ? { deviceId: match[2]!.slice(0, at), path: match[2]!.slice(at + 1) } : null;
 }
 
 /** What a workspace id names. What is not one throws `invalid`. */
@@ -257,10 +254,10 @@ export function workspaceTarget(place: WorkspacePlace): WorkspaceTarget {
   if (!match) throw invalidPlace(`workspace is a working copy's id, as ctx.workspace.id gives it — ${JSON.stringify(place.workspace)} is not one`);
   if (match[1] === 'folder') {
     const folder = workspaceFolder(place);
-    if (!folder) throw invalidPlace(`${JSON.stringify(place.workspace)} is not a project folder's id`);
+    if (!folder) throw invalidPlace(`${JSON.stringify(place.workspace)} is not a group folder's id`);
     return { folder };
   }
-  return match[1] === 'session' ? { session: match[2]! } : { project: match[2]! };
+  return { session: match[2]! };
 }
 
 /** The session whose working copy a workspace id names, or null (a project's folder, no workspace). */
@@ -306,7 +303,7 @@ export function placeOf(value: unknown): AppPlace {
   const named = (['chat', 'workspace'] as const).filter((key) => typeof place[key] === 'string' && place[key]);
   if (named.length !== 1) {
     throw invalidPlace("Say where: { chat: id } for a conversation's folder, { workspace: id } for a working copy — as getContext() gives them " +
-      "(ctx.chat.id, ctx.workspace.id), or a project's workspace from gugu.projects.list()");
+      "(ctx.chat.id, ctx.workspace.id), or a group folder's workspace from ctx.chat.folders");
   }
   if (named[0] === 'chat') return { chat: chatIdOf(place.chat as string) };
   const workspace = { workspace: place.workspace as string };
@@ -479,95 +476,126 @@ export function fileSearchOf(value: unknown): AppFileSearch {
   };
 }
 
+/**
+ * A chat folder's rules (`files.rules`): their text ('' when the chat has none), the revision `files.setRules` names,
+ * when they last changed, and whether whoever asked may change them. `chat` is the chat whose folder it is (a topic's
+ * source chat).
+ */
+export interface AppFolderRules {
+  /** @app Whose folder it is: a topic's is its group's. */
+  chat: string;
+  /** @app The text; `''`: none. */
+  rules: string;
+  /** @app What `setRules` takes. */
+  revision: number;
+  /** @app When they changed. */
+  updatedAt: string | null;
+  /** @app Whether the reader may change them. */
+  canEdit: boolean;
+}
+
 /** A file as the page sees it (`GuguFileEntry`) — itself a ref: `{ chat, id }` or `{ session, id }`. */
 export interface AppFileEntry {
-  /** Durable workspace namespaces, including app={publisher,id}; never an access restriction. */
+  /** Durable workspace namespaces, including app={publisher,id}; never an access restriction. @app What Apps and gugu keep beside it; you never set it. */
   metadata?: Record<string, unknown>;
-  /** Author names and delete-menu eligibility are still being read; the file itself is already authorized. */
+  /** Author names and delete-menu eligibility are still being read; the file itself is already authorized. @internal */
   detailsPending?: boolean;
-  /** A chat file: its item id. A working-copy file: its path there (POSIX). */
+  /** A chat file: its item id. A working-copy file: its path there (POSIX). @app A chat file's id; in a working copy, its path. */
   id: string;
-  /** Where it lives: exactly one of these (`AppPlace`). */
+  /** Where it lives: exactly one of these (`AppPlace`). @app The chat it is in. */
   chat?: string;
+  /** @app Or the working copy. */
   workspace?: string;
+  /** @app As stored. */
   name: string;
-  /** The host-resolved name for saving a local copy, including the suffix its content type stands for. */
+  /** The host-resolved name for saving a local copy, including the suffix its content type stands for. @app What a saved copy is called. */
   savedName: string;
+  /** @app Its media type. */
   contentType: string;
-  /** `folder` (子文件夹): a chat folder's subfolder — listed, entered, moved, never opened. */
+  /** `folder` (子文件夹): a chat folder's subfolder — listed, entered, moved, never opened. @app A folder is listed, never opened. */
   type: 'text' | 'json' | 'binary' | 'folder';
-  /** The folder it is in (a `folder` entry's id); `null` at the top of the chat's folder, and for a working copy's file. */
+  /** The folder it is in (a `folder` entry's id); `null` at the top of the chat's folder, and for a working copy's file. @app Its folder's id; `null`: the top. */
   parentId: string | null;
-  /** A working copy's: its absolute path on the machine it is on. */
+  /** A working copy's: its absolute path on the machine it is on. @app In a working copy: on its machine. */
   absolutePath?: string;
   /**
-   * A working copy's: the folder record a host's own drags of it name — this computer's row ids, opaque to an App and not
-   * a project's id (that is `project:<chat id>`, `gugu.projects.list()`).
+   * A working copy's: the folder record a host's own drags of it name — this computer's row ids, opaque to an App.
+   * @internal
    */
   projectId?: string;
+  /** @internal */
   workspaceId?: string;
-  /** A working copy's: what git says of it, when it has changed. */
+  /** A working copy's: what git says of it, when it has changed. @app In a working copy: what git says when it changed. */
   gitStatus?: string;
-  /** Where it is from the top of the chat's folder (`合同/2026/甲方.pdf`); a working copy's file: its path there (its id). */
+  /** Where it is from the top of the chat's folder (`合同/2026/甲方.pdf`); a working copy's file: its path there (its id). @app From the top of its folder. */
   path: string;
   /**
    * A folder gugu keeps: `attachments` is 「附件」, where a chat's attachments go — it cannot be renamed, moved or deleted
    * (what is in it can), and is shown by this role, not by its stored name. `null` for every other entry.
+   * @app `attachments`: gugu's own 附件 folder, which stays put.
    */
   systemRole: 'attachments' | null;
-  /** The suffix the file is known by (`fileSuffixOf`): its content type's when the type names one, else its name's. */
+  /** The suffix the file is known by (`fileSuffixOf`): its content type's when the type names one, else its name's. @app What it is known by: `.vote.json`. */
   suffix: string;
-  /** The name as a person reads it (摩擦单 F39): without the suffix an App claims it by — `friday-dinner` for `friday-dinner.vote.json`. */
+  /** The name as a person reads it (摩擦单 F39): without the suffix an App claims it by — `friday-dinner` for `friday-dinner.vote.json`. @app To show: without the suffix an App claims. */
   displayName: string;
-  /** The App that opens it here (the most specific claim, or the one chosen to always use); `null` when none does. */
+  /** The App that opens it here (the most specific claim, or the one chosen to always use); `null` when none does. @app The App that opens it: `{ id, name, icon }`. */
   claimedBy: AppFileClaimant | null;
   /**
    * The file is its claiming App's own state here: that App's tab names it as its `chatFile` (App 模型 v2: derived from the
-   * declaration, nothing stored on the file). The folder hides it until 「显示 App 数据」.
+   * declaration, nothing stored on the file). The folder hides it until 「显示隐藏文件」.
+   * @app App data, hidden in the folder.
    */
   appState: boolean;
+  /** @app In bytes; `null`: not known yet. */
   size: number | null;
   /**
    * A file kept on the machine that sent its current content and uploaded only when someone opens it: that machine's
    * name, whose file storage setting it follows, and whether it is on (`online` — the file opens once it is).
    * Absent for every other file.
+   * @app Kept on the machine that sent it: `{ machine, owner, mine, online? }`; it opens while that is on.
    */
   storedOn?: { machine: string | null; owner: string; mine: boolean; online?: boolean };
   /**
    * How long its cloud copy is kept (`files.list`'s answer only, gugu-supabase #69): `expiresAt`, when it is cleared — `null`,
    * kept until someone deletes it — and `mine`, whether whoever reads uploaded it (only they change it, `files.keep`).
    * `null`: no cloud copy (a project file kept on its machine, a document, a folder). Absent where the read does not say.
+   * @app From `list`: when its cloud copy goes (`expiresAt`, `null`: it stays) and whether it is yours; `null`: no cloud copy.
    */
   keep?: { expiresAt: string | null; mine: boolean } | null;
-  /** Service-reported readability across authorized sources; absent on older services. Offline devices stay available. */
+  /** Service-reported readability across authorized sources; absent on older services. Offline devices stay available. @app Absent: not known. */
   availability?: 'available' | 'expired' | 'deleted' | 'unavailable';
-  /** Actual expiry time, or null unless expired. Legacy lists report cloud-copy expiry only without a device source. */
+  /** Actual expiry time, or null unless expired. Legacy lists report cloud-copy expiry only without a device source. @app When it expired. */
   expiredAt?: string | null;
-  /** `files.list`'s answer only: how many items are directly in a folder, counted up to 1000 (1000 means 1000 or more). Absent otherwise. */
+  /** `files.list`'s answer only: how many items are directly in a folder, counted up to 1000 (1000 means 1000 or more). Absent otherwise. @app From `list`: a folder's items, counted to 1000. */
   childCount?: number;
-  /** A working copy's entry that is a symbolic link (`files.list`'s answer): it may point nowhere, or outside. */
+  /** A working copy's entry that is a symbolic link (`files.list`'s answer): it may point nowhere, or outside. @app In a working copy. */
   symlink?: true;
   /**
    * A chat file that refuses every change (a file sent in a message, or made read-only): fixed when it was made, never
    * changed after. `files.copy` makes a writable copy of it. `false` for a working copy's file.
+   * @app Fixed when made: copy it to change it.
    */
   readOnly: boolean;
+  /** @app ISO time. */
   createdAt: string | null;
+  /** @app What `files.replace` checks. */
   updatedAt: string | null;
-  /** Who made it (真源 §2.4): `system` when no person or agent did. */
+  /** Who made it (真源 §2.4): `system` when no person or agent did. @app `{ id, name, kind: 'human' | 'agent' | 'system' }`. */
   createdBy: AppFilePerson | null;
-  /** Who last changed its content; null when unknown or unavailable for a working-copy file. */
+  /** Who last changed its content; null when unknown or unavailable for a working-copy file. @app The same, who changed it last. */
   updatedBy: AppFilePerson | null;
-  /** The chat messages it came from, for `gugu.showMessage` — ids only, never their content. */
+  /** The chat messages it came from, for `gugu.showMessage` — ids only, never their content. @app The messages it came from, for `showMessage`. */
   sourceMessageIds: string[];
   /**
    * `files.upload`'s answer only: the file of its folder that already had the name this one was picked with — the
    * database gave this one 「 (n)」 (子文件夹); `null` when it kept the name it was picked with.
+   * @app From `upload`: the file that already had the name.
    */
   clashWith?: string | null;
-  /** `files.search` / `files.recent`'s answers only: the chat it is in, by the name people know it by (a private chat: the other one in it). */
+  /** `files.search` / `files.recent`'s answers only: the chat it is in, by the name people know it by (a private chat: the other one in it). @app From `search` and `recent`. */
   chatName?: string;
-  /** `files.recent`'s answer only: when this person last opened it. */
+  /** `files.recent`'s answer only: when this person last opened it. @app From `recent`. */
   openedAt?: string;
 }
 
@@ -611,6 +639,8 @@ export const APP_FILE_MAX_BYTES = 25 * 1024 * 1024;
 export const APP_FRAME_MARKER = 'gugu.app-frame.v1';
 /** The meta key a tool call's own id rides on to the App's program, minted by main for that call (program-call.ts). */
 export const PROGRAM_CALL_META_KEY = 'gugu/call';
+/** Private host stamp for the shipped Files tool's timestamp display, not a tool argument. */
+export const WORKSPACE_OWNER_TIME_ZONE_META_KEY = 'gugu/internal/workspaceOwnerTimeZone';
 
 export type FrameToHost =
   /**
@@ -707,6 +737,13 @@ export type PeekTarget =
   | { kind: 'folder'; place: WorkspacePlace; deviceId?: string; projectId: string; workspaceId: string; path: string; absolutePath: string; name: string; ask: boolean }
   | { kind: 'session'; sessionId: string; projectId: string; deviceId?: string };
 
+/**
+ * A file of a group folder on another of the person's machines, as main can name it: the folder's path there and the
+ * file's path in it. The window makes it a `folder` peek by opening that folder on that machine (the engine's workspace
+ * for that path there, as agent creation opens a folder), then draws it like any folder file.
+ */
+export type MountedFilePeek = { kind: 'mounted'; place: WorkspacePlace; deviceId: string; folder: string; path: string; absolutePath: string; name: string; ask: boolean };
+
 export const GROUP_FILE_NOT_OPENED = 'Not opened: the person at this computer is not in the chat this file belongs to';
 
 /** `gugu.compose` from an App in a chat's slot, desktop (main's host action) and phone alike: `useSlotMakesWay` takes it. */
@@ -789,11 +826,17 @@ export const DEFAULT_TEXT_MAX_BYTES = 20 * 1024 * 1024;
  * `exact: false`: text in another encoding, which writing it back would change: show it read-only.
  */
 export interface AppFileText {
+  /** @app The file's entry. */
   entry: AppFileEntry;
+  /** @app The text. */
   content: string;
+  /** @app It is not text. */
   binary?: true;
+  /** @app `false`: another encoding, which saving would change: show it read-only. */
   exact?: boolean;
+  /** @app Over the limit: no content. */
   truncated: boolean;
+  /** @app In bytes. */
   totalSize: number;
 }
 

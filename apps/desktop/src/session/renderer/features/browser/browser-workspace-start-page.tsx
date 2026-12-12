@@ -61,7 +61,7 @@ export function StartTile({ icon, label, title, disabled, onClick, corner }: {
   onClick: () => void;
   corner?: ReactNode;
 }) {
-  return <div className="group/tile relative min-w-0 rounded-md hover:bg-row-hover focus-within:bg-row-hover">
+  return <div className="group/tile relative min-w-0 rounded-md hover:bg-row-hover kbd-focus-within:bg-row-hover">
     <Button variant="ghost" className="h-22 w-full flex-col gap-2 px-2 text-foreground hover:bg-transparent"
       title={title} disabled={disabled} onClick={onClick}>
       {/* Action icons arrive sized for a row (size-3.5); the tile draws every one at the Recent size. An svg with no
@@ -69,7 +69,7 @@ export function StartTile({ icon, label, title, disabled, onClick, corner }: {
       <span className="flex size-7 items-center justify-center [&_:is(svg,img,span)]:size-7">{icon}</span>
       <span className="w-full truncate text-center text-xs">{label}</span>
     </Button>
-    {corner && <span className="absolute top-1 right-1 opacity-0 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100">{corner}</span>}
+    {corner && <span className="absolute top-1 right-1 opacity-0 group-hover/tile:opacity-100 group-tile-kbd-focus:opacity-100">{corner}</span>}
   </div>;
 }
 

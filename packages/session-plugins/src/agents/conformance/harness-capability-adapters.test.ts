@@ -47,7 +47,10 @@ describe('harness capability adapter slots', () => {
 
   it('H1: real Claude hook explains the model failure while Codex stays silent', () => {
     const cause = { name: 'x', message: 'Invalid value for config option model' };
-    expect(provider('claude').behavior.acp!.explainError?.(cause)).toContain('availableModels');
+    expect(provider('claude').behavior.acp!.explainError?.(cause)).toEqual({
+      key: 'chat.modelExcludedByUserAllowlist',
+      params: { setting: expect.stringContaining('availableModels') },
+    });
     expect(provider('codex').behavior.acp!.explainError?.(cause)).toBeUndefined();
   });
 });

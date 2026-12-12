@@ -61,7 +61,7 @@ function PromptRow({
           {item.prompt}
         </div>
       </button>
-      <div className={cn('flex shrink-0 items-center gap-1', !actionsShown && 'opacity-100 sm:opacity-0 sm:transition-opacity sm:group-focus-within:opacity-100 sm:group-hover:opacity-100')}>
+      <div className={cn('flex shrink-0 items-center gap-1', !actionsShown && 'opacity-100 sm:opacity-0 sm:transition-opacity sm:group-kbd-focus:opacity-100 sm:group-hover:opacity-100')}>
         {actions.map(({ icon: Icon, label, word, onClick }) => actionsShown ? (
           <Button key={label} variant="outline" size="sm" onClick={onClick} disabled={disabled} aria-label={label}>{word ?? label}</Button>
         ) : (

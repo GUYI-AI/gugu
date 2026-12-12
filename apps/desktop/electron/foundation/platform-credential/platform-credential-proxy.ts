@@ -18,7 +18,8 @@ const RELAY_UNSUPPORTED_REQUEST = new Set(['expect'])
 
 export interface CredentialProxyOptions {
   upstream: () => URL
-  localOnlyHeaders: ReadonlySet<string>
+  /** Headers that must not leave this machine (a local hint the harness sends only to us). */
+  localOnlyHeaders?: ReadonlySet<string>
   credential: () => Promise<string>
   refresh?: (rejected: string) => Promise<string>
   credentialHeaders?: (token: string) => Record<string, string>
@@ -58,7 +59,7 @@ function upstreamHeaders(headers: IncomingHttpHeaders, options: CredentialProxyO
   for (const [name, value] of Object.entries(headers)) {
     const key = name.toLowerCase()
     if (value === undefined || HOP_HEADERS.has(key) || FETCH_OWNED_REQUEST.has(key)
-      || RELAY_UNSUPPORTED_REQUEST.has(key) || options.localOnlyHeaders.has(key)) continue
+      || RELAY_UNSUPPORTED_REQUEST.has(key) || options.localOnlyHeaders?.has(key)) continue
     // A Claude helper value can appear in BOTH headers. Neither local credential may escape.
     if (key === 'authorization' || key === 'x-api-key') continue
     for (const one of Array.isArray(value) ? value : [value]) result.append(name, one)

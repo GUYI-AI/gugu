@@ -44,7 +44,7 @@ export type LibraryAgentsRpc = {
 /** 资源库 → MCP:咕咕自己管的那份列表与各家自己的那几台(本机 `rpc.mcpLibrary.*`,别的机器同一个控制器)。 */
 export type LibraryMcpRpc = typeof rpc.mcpLibrary;
 /** #1800 资源库 → 技能(本机 `rpc.skillLibrary.*`,别的机器同一个控制器)。 */
-export type LibrarySkillRpc = typeof rpc.skillLibrary;
+type LibrarySkillRpc = typeof rpc.skillLibrary;
 
 type IntegrationsApi = typeof rpc.integrations;
 type GithubApi = typeof rpc.github;
@@ -290,7 +290,7 @@ export function keepLibraryHost(host: LibraryHost): LibraryHost {
   return host;
 }
 
-export function peekLibraryHost(hostKey: string): LibraryHost | undefined {
+function peekLibraryHost(hostKey: string): LibraryHost | undefined {
   return hostKey === LOCAL_HOST_KEY ? hostsByKey.get(hostKey) ?? LOCAL_LIBRARY_HOST : hostsByKey.get(hostKey);
 }
 

@@ -43,8 +43,8 @@ const tooltipMotion = [
 const tooltipPopup = cn(
   // #7333 提示条是一行字的小浮层:小控件档圆角(8)。菜单 / popover 那档(12)放在一行高的条上会接近胶囊。
   // @@@float-one-edge (Refs #6104) — 不另画描边:半像素轮廓已经在 --shadow-lift 里。
-  'box-border rounded-[var(--radius-control)]',
-  'bg-[var(--popover)] text-[var(--text-primary)] shadow-[var(--shadow-lift)]',
+  'box-border rounded-[var(--radius-control)] px-[8px] py-[6px]',
+  'bg-[var(--popover)] text-[var(--fg)] shadow-[var(--shadow-lift)]',
   'text-[length:var(--font-caption)] leading-[var(--lh-caption)]',
   'outline-none',
   tooltipMotion,
@@ -94,7 +94,6 @@ function Positioner({
 
 function Popup({
   className,
-  style,
   ref,
   ...props
 }: Omit<TooltipPrimitive.Popup.Props, 'className' | 'style'> &
@@ -106,7 +105,6 @@ function Popup({
       ref={useProbedRef('app-tooltip', ref)}
       data-slot="tooltip-popup"
       className={cn(tooltipPopup, className)}
-      style={{ ...(style?.padding == null ? { padding: '6px 8px' } : {}), ...style }}
       {...props}
     />
   )

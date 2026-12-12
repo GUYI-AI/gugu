@@ -1,3 +1,4 @@
+import { acpFailureReason } from '@gugu/session-core/acp';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { join } from 'node:path';
 import {
@@ -30,6 +31,7 @@ import { openNativeConversationPreviews } from '@main/core/sessions/session-conv
 import { publishNativeMessagePreviewChanged } from '../../session-timeline/native-preview-events';
 import { createHistoryReverter } from './history-revert';
 import { commitLeftRunningTurns, journalCommittedTurn, revertJournal } from '@main/core/sessions/session-journal';
+import { turnAsDrawn } from '@main/core/sessions/session-inserts';
 import { watchRunningTurns } from '../running-turns';
 import { connectNativePromptPreparation } from './native-prompt-preparation';
 import { applyStartToAuthExpiry, applyTurnToAuthExpiry, type AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns';
@@ -68,7 +70,7 @@ import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV } from '@gugu/session-plugins/agents';
 import { harnessWorkerHost } from '@main/harness-worker-host';
 import { stripUntrustedSessionAuthority, trustedPlatformInputPatch } from './session-meta';
 import { withSessionBrowserEnv } from '../../pty/server-browser-env';
-import { cancelAppSessionCalls } from '../../sessions/app-session-calls';
+import { cancelAppSessionCalls, snapshotAppSessionCalls } from '../../sessions/app-session-calls';
 
 
 import { withTerminalOutputNegotiation } from './terminal-output-negotiation';
@@ -129,12 +131,6 @@ type SessionInjectionFacts = {
    * 只在有 id 可续时才读(首次启动本来就是新开);与上面那一格同源,❌ 不看渲染进程那份。
    */
   residentNeverRun: boolean;
-  sourceSession?: {
-    id: string;
-    title: string;
-    providerId: string;
-    providerSessionEndpoint?: string;
-  };
 };
 
 export async function readSessionInjectionFacts(input: {
@@ -172,16 +168,6 @@ export async function readSessionInjectionFacts(input: {
     providerSessionId: session?.providerSessionId ?? null,
     // ⚠️ 原样带上,`[]` 也带 —— `[]` = 用户决定过、一台没关;缺席 = 从没碰过。
     mcpDisabledServers: session?.mcpDisabledServers,
-    sourceSession: session
-      ? {
-          id: session.id,
-          title: session.title,
-          providerId: session.providerId,
-          ...(session.providerSessionEndpoint
-            ? { providerSessionEndpoint: session.providerSessionEndpoint }
-            : {}),
-        }
-      : undefined,
   };
 }
 
@@ -207,7 +193,8 @@ type AcpRuntimePrivateCalls = {
     sessionId: string;
     prompt: PromptInput;
     steerIfBusy?: boolean;
-  }): Promise<{ requestId: string; queued: boolean; steered?: boolean; declined: boolean; missing?: true; reason?: string }>;
+    noQueue?: boolean;
+  }): Promise<{ requestId: string; queued: boolean; steered?: boolean; declined: boolean; missing?: true; busy?: true; reason?: string }>;
   waitPromptDetached(input: { requestId: string }): Promise<{ queued: boolean }>;
   /**
    * 告诉一条会话一件事:转录里一行 / agent 下一轮的开头(见 SessionManager.announce)。
@@ -282,7 +269,8 @@ const acpWorker = lazyWorker(
         onEvent: event => {
           void observeCommittedTurn(event).catch((error: unknown) => log.error('Committed turn: its effects failed', { sessionId: event.sessionId, error }));
           if (runtimePorts) void applyTurnToAuthExpiry(event, runtimePorts.authExpiryWriter);
-          void journalCommittedTurn(event);
+          // Written as drawn, with the messages sent into it where they stood (`session-inserts.ts`).
+          void journalCommittedTurn(event.source === 'replay' ? event : { ...event, turn: turnAsDrawn(event.sessionId, event.turn) });
           if (event.source !== 'replay') runningTurns.committed(event.sessionId, event.turn);
         },
       }));
@@ -420,7 +408,6 @@ export async function withEmdashMcpInjection<T extends { input: { sessionId: str
   facts: SessionInjectionFacts,
   identity: EmdashSessionIdentity | null,
   firstTurnText?: string,
-  firstTurnFiles?: import('@gugu/session-core/session-record/contract').TurnFile[],
   applyMaterialization?: import('../emdash-mcp-injector').ApplyAcpMaterialization,
 ): Promise<{
   command: T;
@@ -476,7 +463,6 @@ export async function withEmdashMcpInjection<T extends { input: { sessionId: str
     initialMessageId: input.input.initialMessageId,
     taskChatId: input.input.taskChatId,
     initialMessageText: firstTurnText,
-    initialMessageFiles: firstTurnFiles,
     // @@@5004 行上有没有 provider session 是「首次 spawn / 重来」与「重开」的分水岭;注入器据此判
     // 「sessionId 为空却没带首句载荷」这种不一致,❌ 不再拿 lifecycle=fresh 当首次 spawn 用。
     //
@@ -549,7 +535,7 @@ export function provisionStartIdentity(
 }
 
 function trustedSessionStartFacts(
-  input: { sourceSessionId?: string; forkFromProviderSessionId?: string; forkKeepsAgent?: boolean },
+  input: { forkFromProviderSessionId?: string; forkKeepsAgent?: boolean },
   facts: SessionInjectionFacts,
 ) {
   return {
@@ -570,9 +556,6 @@ function trustedSessionStartFacts(
     // 它续的就是这条会话,一句没聊过的原生会话在引擎里没有存档可分叉,与续接时同样缺的只是一次首启。
     freshIfProviderSessionMissing: (!input.forkFromProviderSessionId || input.forkKeepsAgent)
       && facts.residentNeverRun ? true : undefined,
-    ...(input.sourceSessionId && input.forkFromProviderSessionId && facts.sourceSession
-      ? { forkSourceSession: facts.sourceSession }
-      : {}),
   };
 }
 
@@ -706,7 +689,7 @@ export async function stopAcpSessionAndSettle(worker: Pick<AcpWorkerLease, 'clie
   const [result] = await Promise.all([
     worker.running() ? stopAcpWorkerSession(worker.client, { sessionId }) : null, stopAcpHumanToolWaits(sessionId)]);
   if (result && !result.success && worker.running() && await worker.client.adapterProvenance({ sessionId }) !== null) {
-    throw new Error(`ACP session ${sessionId} did not stop: ${result.error.message ?? result.error.type}`);
+    throw new Error(`ACP session ${sessionId} did not stop: ${acpFailureReason(result.error)}`);
   }
   await closeRuntimeForkOwnershipForRuntimeSession(sessionId);
   await releaseEmdashPlatformSession(sessionId);
@@ -720,7 +703,7 @@ export async function forgetLostAcpSession(sessionId: string): Promise<void> {
   const client = await peekAcpWorkerClient();
   if (!client) return;
   const result = await stopAcpWorkerSession(client, { sessionId, forgetLost: true });
-  if (!result.success) throw new Error(`ACP session ${sessionId} kept its lost record: ${result.error.message ?? result.error.type}`);
+  if (!result.success) throw new Error(`ACP session ${sessionId} kept its lost record: ${acpFailureReason(result.error)}`);
 }
 
 /**
@@ -733,6 +716,16 @@ function decorateRuntimeClient(client: ContractClient<AcpRuntimeApiContract>): A
   return {
     ...client,
     cancelTurn: async (input, meta) => {
+      if (input.turnId !== undefined) {
+        // A cancel bound to a turn: the calls and waits there are now, stopped only once the runtime says it stopped
+        // that turn. Those a later turn opens are not in the snapshot; a turn that had ended stops nothing.
+        const { snapshotHumanToolWaits } = await import('../../asks/human-tool-wait');
+        const calls = snapshotAppSessionCalls(input.sessionId);
+        const waits = snapshotHumanToolWaits(input.sessionId);
+        const result = await client.cancelTurn(input, meta);
+        if (result.success && !result.data?.alreadyEnded) { calls(); waits(); }
+        return result;
+      }
       // Snapshot the current calls before any async cleanup. A later turn's calls
       // must not be cancelled when this interruption eventually finishes.
       cancelAppSessionCalls(input.sessionId);
@@ -774,9 +767,9 @@ export async function withHostResolvedCli<T extends { input: { providerId: strin
   command: T,
   /** What this start's platform launch armed for Claude's Auto mode; it replaces the catalog's verdict. */
   launchedReview?: ClaudeReviewRunContext,
+  signal?: AbortSignal,
 ): Promise<T & { input: T['input'] & { runContext: AgentRunContext } }> {
   const sessionId = command.input.sessionId;
-  // Chat UI 会话 = acp 那条腿的程序(#6335:与终端腿可以不是同一个)。
   // 这一家配对的桥接还在下载(#6394,只在用户的 CLI 升级后第一次)就等它 —— 这时 worker 还没开始起会话,
   // 启动进度里没有这一步,所以由这里经宿主的启动步骤事件报出去;命中随包 / 缓存时一条都不发。
   const runContext = await resolveLocalAgentRunContext(command.input.providerId, {
@@ -785,6 +778,7 @@ export async function withHostResolvedCli<T extends { input: { providerId: strin
     sessionId,
     sourceSessionId: command.input.sourceSessionId,
     cwd: command.input.cwd,
+    startRuntime: { signal },
     bridgeWait: {
       onWaiting: (bridge) =>
         events.emit(sessionStartStageChannel, {
@@ -899,9 +893,21 @@ function exposeRendererWire(): () => void {
     },
     () => acpWorker.get(),
     (handle) =>
-      withTerminalOutputNegotiation(withValidation(acpApiContract, forwardController(acpApiContract, decorateRuntimeClient(handle.client)), runtimeWireValidationPolicy()), forwardController(acpRuntimeApiContract, handle.client)),
+      withTerminalOutputNegotiation(withValidation(acpApiContract, forwardController(acpApiContract, personStops(decorateRuntimeClient(handle.client))), runtimeWireValidationPolicy()), forwardController(acpRuntimeApiContract, handle.client)),
     { channel: ACP_WIRE_CHANNEL }
   );
+}
+
+/** A window's cancel is the person's Stop: what waits for the agent then waits for them (session-life `stopTurn`). */
+function personStops(client: AcpRuntimeClient): AcpRuntimeClient {
+  return {
+    ...client,
+    cancelTurn: async (input, meta) => {
+      const { sessionLife } = await import('@main/core/sessions/session-life');
+      sessionLife().stopTurn(input.sessionId);
+      return client.cancelTurn({ ...input, personStop: true }, meta);
+    },
+  };
 }
 
 function runtimeWireValidationPolicy() {

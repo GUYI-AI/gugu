@@ -13,11 +13,7 @@ answer semantics. No replacement source UUID is generated.
 Missing client_message_id, identity or private-file reference columns reject
 an incompatible row. Invalid machine IDs and a whisper with no exact recipient
 fail closed. A sender-less whisper is a server notice to this Agent and must name
-only it. The server's group-rules notice (GUYI-AI/gugu-dev#1992) projects its
-rules as `<group_rules>` and returns `deferKey = host:group-rules:<chat>`: the
-pump keeps it with the scheduler (`keep`, one per key, the latest) and marks it
-read; it starts no turn. The scheduler puts kept texts ahead of the agent's next
-input when it starts it, taken once, so a retry carries them again. Private attachments remain
+only it. Private attachments remain
 unsupported until the native reader can verify their identity and bytes.
 
 Projection alone does not establish permission or durable admission and does not

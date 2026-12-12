@@ -10,8 +10,7 @@ export const field = "bg-foreground/[0.04] dark:bg-foreground/[0.06]";
  * 现在消费 tokens.css 的 `--live`(亮 blue-500 / 暗 blue-400 同一档),并真正接到运行态上。
  */
 // @@@live-accent (Refs #6104) — tokens.css 的 @theme 现在登记了 --color-live ⇒ `text-live`
-// 是真 utility,不必再写任意值。会话页那半边(session/renderer/lib/ui/assistant-ui/surfaces.tsx)
-// 一直就是这么写的,两半边从此同一个拼写。
+// 是真 utility,不必再写任意值。
 export const live = "text-live";
 
 export const mono = "font-mono text-[length:var(--font-caption)] tracking-tight";

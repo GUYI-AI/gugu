@@ -14,6 +14,11 @@ const ports = vi.hoisted(() => ({
   startBindings: vi.fn(),
   startHosts: vi.fn(),
 }));
+const pages = observable.box<Array<{projectId: string; sessionId: string}>>([]);
+vi.mock('@renderer/app/sessions-on-screen', () => ({ sessionPagesOnScreen: () => pages.get() }));
+vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
+  getSessionPageStore: () => ({ state: 'unprovisioned', failure: { kind: 'raw', detail: 'directory missing' } }),
+}));
 const pageView = observable.box('session');
 const assistant = observable.box<{ id: string } | null>(null);
 vi.mock('@renderer/lib/stores/app-state', () => ({
@@ -26,7 +31,7 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({
 }));
 vi.mock('@renderer/lib/layout/layout-provider', () => ({
   useWorkspaceLayoutContext: () => ({ isLeftOpen: true }), useLeftRailLayout: () => false,
-  useSidebarProgressFollow: () => () => {}, sidebarRailTextOpacity: () => 1,
+  useSidebarProgressFollow: () => () => {}, sidebarRailTextOpacity: () => 1, SIDEBAR_MAX_WIDTH_PX: 520,
 }));
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({
   sessionAgentBindings: { start: ports.startBindings, bindingFor: () => ({ agentUserId: 'agent-1' }) },
@@ -36,10 +41,13 @@ vi.mock('@renderer/features/settings/use-app-settings-key', () => ({ useAppSetti
 vi.mock('@renderer/app/screen-layout', () => ({ screenLayout: { splitKeys: ['chat:group-1', 'session:session-1'] } }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 vi.mock('@/lib/shellIdentity', () => ({ useShellIdentity: () => ({ retiredAssistant: assistant.get() }) }));
-vi.mock('@/lib/sidebarChatsBridge', () => ({ publishSidebarChatView: ports.publishView }));
+vi.mock('@/lib/sidebarChatsBridge', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/sidebarChatsBridge')>(),
+  publishSidebarChatView: ports.publishView,
+}));
 vi.mock('@/hooks/useNativeConversationChat', () => ({ useNativeConversationChat: (id?: string) => id === 'session-1' ? 'session-chat-1' : null }));
 vi.mock('./inner-sidebar', () => ({
-  innerSidebarChat: { get: () => ({ chatId: 'group-1' }) }, innerSidebarShownFor: { get: () => null },
+  innerSidebarChat: { get: () => ({ chatId: 'group-1' }) },
 }));
 vi.mock('./sidebar-primitives', () => ({
   SidebarContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -49,12 +57,10 @@ vi.mock('./session-keyboard-nav', () => ({ sessionKeyboardNav: { syncCursorFromP
 vi.mock('./use-sidebar-drop', () => ({ useSidebarDrop: () => ({ isDragOver: false }) }));
 vi.mock('./sidebar-one-list', () => ({ SidebarOneList: () => null }));
 vi.mock('./sidebar-one-list-empty', () => ({ SidebarOneListEmpty: () => null }));
-vi.mock('./unfinished-agent-creates', () => ({ UnfinishedAgentCreates: () => null }));
 vi.mock('./rail-row-hint', () => ({ RailRowHint: () => null }));
 vi.mock('./sidebar-one-list-chrome', () => ({
   SidebarOneListTop: ({ onCreateAgent }: { onCreateAgent: () => void }) => <button type="button" onClick={onCreateAgent}>Create agent</button>,
-  SidebarOneListHead: () => null, SidebarOneListFoot: () => null,
-  listFoldShift: vi.fn(), followBelowRailRow: vi.fn(), followListOffset: vi.fn(),
+  SidebarOneListHead: () => null, SidebarOneListFoot: () => null, followListOffset: vi.fn(), ONE_LIST_ROW_SIZE_PX: 52,
 }));
 
 const { LeftSidebar } = await import('./left-sidebar');
@@ -67,16 +73,20 @@ it('tracks the active sidebar chat and moves the cursor before opening the creat
     await act(async () => root.render(<LeftSidebar />));
     expect(ports.startBindings).toHaveBeenCalledTimes(1);
     expect(ports.startHosts).toHaveBeenCalledTimes(1);
-    expect(ports.publishView).toHaveBeenLastCalledWith({ focusedChatId: 'group-1', groups: [], split: ['chat:group-1', 'session:session-1'], oneList: true });
+    expect(ports.publishView).toHaveBeenLastCalledWith({ focusedChatId: 'group-1', groups: [], explainedErrors: [], split: ['chat:group-1', 'session:session-1'], oneList: true });
     expect(ports.setAgentNameOnHover).toHaveBeenCalledExactlyOnceWith(true);
     expect(ports.revalidate).not.toHaveBeenCalled();
+
+    act(() => runInAction(() => pages.set([{ projectId: 'project-1', sessionId: 'session-1' }])));
+    expect(ports.publishView).toHaveBeenLastCalledWith(expect.objectContaining({ explainedErrors: ['agent-1'] }));
+    act(() => runInAction(() => pages.set([])));
 
     act(() => runInAction(() => assistant.set({ id: 'agent-1' })));
     expect(ports.setRetiredAssistant).toHaveBeenLastCalledWith('agent-1');
     expect(ports.revalidate).toHaveBeenCalledTimes(1);
 
     act(() => runInAction(() => pageView.set('chat')));
-    expect(ports.publishView).toHaveBeenLastCalledWith({ focusedChatId: 'dm-1', groups: [], split: ['chat:group-1', 'session:session-1'], oneList: true });
+    expect(ports.publishView).toHaveBeenLastCalledWith({ focusedChatId: 'dm-1', groups: [], explainedErrors: [], split: ['chat:group-1', 'session:session-1'], oneList: true });
 
     act(() => host.querySelector('button')!.click());
     expect(ports.cursorFromPointer).toHaveBeenCalledExactlyOnceWith({ kind: 'new-session' });

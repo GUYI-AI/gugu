@@ -19,21 +19,18 @@ private func read(_ runtime: GuguJavaScriptRuntime, _ input: [String: Any]) thro
         let input: [String: Any] = ["agentUserId": agent, "ownerId": owner, "row": row, "threadMessages": [["sender_user_id": sender, "content": "Authoritative Agent-visible thread seed", "created_at": "2026-11-07T23:59:00Z"]]]
         let projected = try read(runtime, input), data = projected["data"] as? [String: Any], envelope = data?["envelope"] as? String ?? ""
         try require(projected["ok"] as? Bool == true && envelope.contains("<gugu_delivery") && envelope.contains("whisper_to=") && envelope.contains("<reply_to") && envelope.contains("<arrival>") && envelope.contains("message_send"), "Shared envelope lost routing/privacy/reply/return-tool facts")
-        try require(envelope.contains("Authoritative Agent-visible thread seed") && envelope.contains("user:\(agent)") && !envelope.contains("<group_rules") && data?["deferKey"] is NSNull, "Shared thread bootstrap or mention identity was not retained, or an ordinary row was kept as rules")
+        try require(envelope.contains("Authoritative Agent-visible thread seed") && envelope.contains("user:\(agent)") && !envelope.contains("<group_rules"), "Shared thread bootstrap or mention identity was not retained")
         try require((data?["route"] as? [String: Any])?["threadRootId"] as? String == thread && data?["sourceMessageId"] as? String == message, "Projection replaced source message/thread identity")
         var cases = ["shared_sole_envelope_producer_preserves_privacy_reply_thread_and_mentions"]
-        // GUYI-AI/gugu-dev#1992 the server's group-rules notice: a sender-less whisper to this agent, kept under the room key.
+        // A server notice (a reaction, say) is a sender-less whisper to this agent: projected as an ordinary input, only for it.
         var notice = row; notice["sender_user_id"] = NSNull(); notice["sender_type"] = NSNull(); notice["content_type"] = "system"; notice["content"] = rules
-        notice["reply_to_message_id"] = NSNull(); notice["reply_to_sender_user_id"] = NSNull(); notice["thread_root_id"] = NSNull(); notice["client_message_id"] = "group-rules:\(message):set"
-        let kept = try read(runtime, ["agentUserId": agent, "ownerId": owner, "row": notice]), keptData = kept["data"] as? [String: Any], keptEnvelope = keptData?["envelope"] as? String ?? ""
-        try require(kept["ok"] as? Bool == true && keptEnvelope.contains("<group_rules><![CDATA[\(rules)]]></group_rules>") && !keptEnvelope.contains("rules=") && keptData?["deferKey"] as? String == "host:group-rules:\(chat)", "Group-rules notice was not projected as rules kept for the next turn")
-        _ = try GuguIOSInboxDelivery(row: notice, projection: kept)
-        var cleared = notice; cleared["client_message_id"] = "group-rules:\(message):cleared"
-        let clearedEnvelope = ((try read(runtime, ["agentUserId": agent, "ownerId": owner, "row": cleared])["data"] as? [String: Any])?["envelope"] as? String) ?? ""
-        try require(clearedEnvelope.contains("<group_rules removed=\"true\"/>") && !clearedEnvelope.contains(rules), "Cleared group rules were not said as removed")
+        notice["reply_to_message_id"] = NSNull(); notice["reply_to_sender_user_id"] = NSNull(); notice["thread_root_id"] = NSNull()
+        let projectedNotice = try read(runtime, ["agentUserId": agent, "ownerId": owner, "row": notice])
+        try require(projectedNotice["ok"] as? Bool == true && !(((projectedNotice["data"] as? [String: Any])?["envelope"] as? String) ?? "").contains("<group_rules"), "A server notice was not projected as an ordinary input")
+        _ = try GuguIOSInboxDelivery(row: notice, projection: projectedNotice)
         var elsewhere = notice; elsewhere["to_user_ids"] = [UUID().uuidString.lowercased()]
         try require(try read(runtime, ["agentUserId": agent, "ownerId": owner, "row": elsewhere])["code"] as? String == "cloud_protocol_error", "A sender-less whisper to someone else was projected")
-        cases.append("group_rules_notice_is_projected_as_rules_kept_under_the_room_key_and_only_for_this_agent")
+        cases.append("server_notice_is_projected_only_for_this_agent")
         var dm = row; dm["chat_kind"] = "dm"; dm["sender_user_id"] = owner; dm["is_whisper"] = false
         let privateReply = try read(runtime, ["agentUserId": agent, "ownerId": owner, "row": dm])
         let privateEnvelope = (privateReply["data"] as? [String: Any])?["envelope"] as? String ?? ""

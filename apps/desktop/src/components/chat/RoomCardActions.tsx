@@ -6,6 +6,7 @@ import { useAuth } from '@/store/auth'
 import { withSourceLineCandidates } from '@/lib/mention'
 import { messageForUser } from '@/lib/userFacingError'
 import { ChatPickSheet } from './ChatPickSheet'
+import { personPickRow } from './forwardMessageUtils'
 import { AddTrigger } from './GroupAddMenu'
 
 type CardSheetProps = { chat: ChatItem; onClose: () => void }
@@ -25,11 +26,7 @@ export function TopicInviteSheet({ chat, onClose }: CardSheetProps) {
     .filter((person) => person.id !== user?.id && !topicMembers.has(person.id))
   const selected = new Set(picked.filter((id) => eligible.some((person) => person.id === id)))
   const search = query.trim().toLocaleLowerCase()
-  const rows = eligible.filter((person) => person.name.toLocaleLowerCase().includes(search)).map((person) => ({
-    id: person.id,
-    name: person.name,
-    avatar: { name: person.name, seed: person.id, avatarUrl: identitiesById[person.id]?.avatar, isAgent: person.type === 'agent' },
-  }))
+  const rows = eligible.filter((person) => person.name.toLocaleLowerCase().includes(search)).map((person) => personPickRow({ id: person.id, name: person.name, avatar: identitiesById[person.id]?.avatar, isAgent: person.type === 'agent' }))
   const invite = async () => {
     if (sending || !selected.size) return
     setSending(true)

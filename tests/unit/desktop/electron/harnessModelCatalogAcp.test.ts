@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +18,7 @@ const {
   __drainProbesForTest,
   __resetHarnessModelCatalogCache,
   __setInactivityLimitForTest,
+  clearCodexSubscriptionModelCatalog,
   getHarnessModelCatalog,
   lookupHarnessModelCatalog,
   probeHarnessModelCatalog,
@@ -643,9 +644,14 @@ function handle(msg) {
     if (state.kind !== 'auth-required') return
     expect(state.authMethods).toEqual([])
   })
-  it('起不来 → not-installed（而不是笼统的失败）', async () => {
-    setAcpSpawnResolver(async () => ({ command: '/nonexistent/agent-binary', args: [], env: {} }))
-    expect((await probeHarnessModelCatalog('ghost', 'acp')).kind).toBe('not-installed')
+  it.each(['binary', 'cwd'])('a missing %s at spawn does not prove the harness is absent', async missing => {
+    setAcpSpawnResolver(async (_plugin, _leg, cwd) => {
+      if (missing === 'cwd') await rm(cwd, { recursive: true })
+      return { command: missing === 'cwd' ? process.execPath : join(cwd, 'missing'), args: ['--version'], env: {} }
+    })
+    const state = await probeHarnessModelCatalog(missing === 'cwd' ? 'codex' : 'ghost', 'acp')
+    expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'spawn', reason: expect.stringContaining('ENOENT') })
+    expect(state).not.toHaveProperty('startupReason', 'missing')
   })
   it('没有这个插件 → not-installed', async () => {
     setAcpSpawnResolver(async () => 'not-found')
@@ -691,6 +697,16 @@ function handle(msg) {
     const state = await probeHarnessModelCatalog('opencode', 'acp')
     expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'runtime-version' })
     if (state.kind === 'unavailable') expect(state.reason).toContain('1.18.0 or newer; found unknown')
+  })
+  it('a version read below the floor → runtime-outdated with both versions', async () => {
+    setAcpSpawnResolver(async () => {
+      throw new SessionRuntimeCompatibilityError({
+        code: 'runtime-version-unsupported', providerId: 'kilocode', surface: 'acp', installedVersion: '7.5.6', supportedFloor: '7.8.27',
+      })
+    })
+    expect(await probeHarnessModelCatalog('kilocode', 'acp')).toMatchObject({
+      kind: 'unavailable', reasonCode: 'runtime-outdated', upgrade: { installedVersion: '7.5.6', supportedFloor: '7.8.27' },
+    })
   })
   it('Python SDK 的 -32603 把原因放在 data.details → unavailable 的原因是那句话,不是 Internal error', async () => {
     // hermes 0.21.5 没配 provider 时 session/new 的逐字形状(2026-09-28 mac1)。
@@ -838,8 +854,52 @@ describe('模型目录缓存', () => {
       env: {},
     }))
     const state = await getHarnessModelCatalog('claude', { leg: 'acp',  harnessVersion: '1' })
-    expect(state.kind).toBe('not-installed')
+    expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'spawn' })
     expect(Object.keys(disk.raw)).toEqual([])
+  })
+  it('a removed or expired Codex account loses its saved directory, and a probe already running cannot restore it', async () => {
+    const disk = memoryStore()
+    setCatalogStore(disk)
+    const release = join(await mkdtemp(join(tmpdir(), 'gugu-catalog-release-')), 'release')
+    // Answers `session/new` only while the release file exists, so a probe can be held open.
+    const entry = await fakeAgent(`
+import { existsSync } from 'node:fs';
+function handle(msg) {
+  if (msg.method === 'initialize') return reply(msg.id, { protocolVersion: 1, agentCapabilities: {} });
+  if (msg.method !== 'session/new') return;
+  const answer = () => existsSync(${JSON.stringify(release)}) ? reply(msg.id, { sessionId: 's', configOptions: [
+    { id: 'model', category: 'model', type: 'select', currentValue: 'luna', options: [{ value: 'luna', name: 'Luna' }] },
+  ] }) : setTimeout(answer, 10);
+  answer();
+}
+`)
+    setAcpSpawnResolver(async () => {
+      probes += 1
+      return { command: process.execPath, args: [entry], env: {} }
+    })
+    const personal = { leg: 'acp', harnessVersion: '1', connectionId: 'personal' } as const
+    const work = { ...personal, connectionId: 'work' }
+    await writeFile(release, 'open')
+    expect((await getHarnessModelCatalog('codex', personal)).kind).toBe('ready')
+    expect((await getHarnessModelCatalog('codex', work)).kind).toBe('ready')
+    const saved = Object.keys(disk.raw)
+    expect(saved).toHaveLength(2)
+
+    await clearCodexSubscriptionModelCatalog('personal')
+    expect(Object.keys(disk.raw)).toEqual(saved.filter((key) => !key.endsWith(':personal')))
+    expect(await lookupHarnessModelCatalog('codex', personal)).toMatchObject({ state: { kind: 'unknown' }, refreshing: true })
+    await __drainProbesForTest()
+
+    // Signed out while a reading of that account is still running: its answer is dropped, not saved.
+    await rm(release)
+    const before = probes
+    const running = getHarnessModelCatalog('codex', { ...personal, force: true })
+    await awaitFact('the account directory probe is running', async () => (probes > before ? true : undefined))
+    await clearCodexSubscriptionModelCatalog('personal')
+    await writeFile(release, 'open')
+    expect(await running).toEqual({ kind: 'unknown' })
+    expect(Object.keys(disk.raw).some((key) => key.endsWith(':personal'))).toBe(false)
+    expect(Object.keys(disk.raw).some((key) => key.endsWith(':work'))).toBe(true)
   })
   it('force 立刻重探 —— 用户刚装完/刚登录完不该等 TTL', async () => {
     await agentThatCounts()

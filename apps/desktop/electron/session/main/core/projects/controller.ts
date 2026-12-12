@@ -10,12 +10,6 @@ import {
   listProjectFolders,
 } from './operations/project-folders';
 import {
-  bindProjectToGroup,
-  ensureProjectGroup,
-  listProjectGroupBindings,
-  unbindProjectGroup,
-} from './operations/project-groups';
-import {
   acquireProjectWorkspace,
   releaseProjectWorkspace,
   acquireSessionDirectory,
@@ -52,9 +46,4 @@ export const projectController = createRPCController({
   listProjectFolders,
   attachProjectFolder,
   detachProjectFolder,
-  // #7341 第二步 项目跨设备:项目的跨设备身份 = 它的项目群(product spec「挂文件夹」)
-  listProjectGroupBindings,
-  ensureProjectGroup,
-  bindProjectToGroup,
-  unbindProjectGroup,
 });

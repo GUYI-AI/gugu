@@ -11,7 +11,6 @@
 // (`sessionLife` / `emdashSessionSummaries`), injected here via setBridge — never a deep-import of
 // the session backend's ACP runtime internals from gugu main.
 
-import { isImplicitSessionHomeProjectId } from '@gugu/core/shared/sessionProject'
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels'
 import type { AgentStatusView } from '@gugu/core/shared/agentStatus'
 import { DisclosedFailure, type AgentInboxSource } from '@gugu/core/local/agent/agentInboxReader'
@@ -63,9 +62,9 @@ export interface LocalSessionFacts {
   sessionId: string
   projectId?: string
   title: string
-  projectName: string
   status: AgentStatusView | null
   isPinned: boolean
+  createdAt?: string
   lastInteractedAt: string | null
   model?: import('../session/main/core/sessions/session-model-fact').SessionModel
 }
@@ -76,8 +75,6 @@ export interface LocalSessionPeer {
   sessionId: string
   /** The exact session-page sidebar title for this session, separate from the contact display name. */
   title: string
-  /** The session-page project the session sits in. */
-  project: string
   /** This machine's own status reading (core agent-status vocabulary); null = no status source yet. */
   status: AgentStatusView['status'] | null
   detail: AgentStatusView['detail']
@@ -85,6 +82,7 @@ export interface LocalSessionPeer {
   pinned: boolean
   /** Last interaction, the sidebar's sort key; rows come most recent first. */
   last_active_at: string | null
+  created_at?: string
   /** The harness engine recorded in the local agent roster. */
   engine?: string
   model?: import('../session/main/core/sessions/session-model-fact').SessionModel
@@ -135,11 +133,11 @@ export function resolveLocalSessionPeers(
         ...(row.session_archived_at != null ? { session_archived_at: row.session_archived_at } : {}) } },
       sessionId: binding.sessionId,
       title: session.title,
-      project: isImplicitSessionHomeProjectId(session.projectId) ? '' : session.projectName,
       status: session.status?.status ?? null,
       detail: session.status?.detail ?? null,
       pinned: session.isPinned,
       last_active_at: session.lastInteractedAt,
+      ...(session.createdAt === undefined ? {} : { created_at: session.createdAt }),
       ...(session.model ? { model: session.model } : {}),
     }
   })

@@ -882,8 +882,10 @@ if (args[0] === 'pr') {
 
       expect(profile.pathFiltered).toEqual({
         ...Object.fromEntries([1, 2, 3].map(shard => [
-          `Unit tests (${shard}/3)`, { decider: DECIDER, output: 'tests' },
+          `Unit tests (${shard}/3)`, { decider: DECIDER, output: 'unit-hosted' },
         ])),
+        'macOS unit tests / Route': { decider: DECIDER, output: 'unit-mac' },
+        'macOS unit tests / Unit tests': { decider: DECIDER, output: 'unit-mac' },
         'Renderer build (web target)': { decider: DECIDER, output: 'build' },
         'Desktop app build (ubuntu-24.04)': { decider: DECIDER, output: 'desktop-linux' },
         [MAC]: { decider: DECIDER, output: 'desktop-mac' },
@@ -894,6 +896,7 @@ if (args[0] === 'pr') {
           'Session database, chat UI browser and tooling / Session database, chat UI browser and tooling',
         ].map(name => [name, { decider: DECIDER, output: 'db' }])),
         'Client and community database contracts': { decider: DECIDER, output: 'contract' },
+        'Tooling tests': { decider: DECIDER, output: 'tests' },
         ...Object.fromEntries([
           ...[1, 2, 3, 4].map(group => `Session browser project (${group}/4)`), 'Projection native media', 'Web E2E (local)',
         ].map(name => [name, { decider: DECIDER, output: 'browser' }]))
@@ -916,7 +919,7 @@ if (args[0] === 'pr') {
     })
 
     it.each([
-      ['tests', 'Unit tests (${{ matrix.shard }}/3)', 'Unit tests (1/3)'],
+      ['unit-hosted', 'Unit tests (${{ matrix.shard }}/3)', 'Unit tests (1/3)'],
       ['browser', 'Session browser project (${{ matrix.shard }}/4)', 'Session browser project (1/4)'],
     ])('requires a verified %s decision to accept a skipped matrix template', (output, template, first) => {
       const profiles = realCiProfiles()
@@ -962,12 +965,12 @@ if (args[0] === 'pr') {
         verdict: 'RED',
         failed: [`pull_request/${ANDROID} (skipped; ${DECIDER} failure)`, `pull_request/${DECIDER} (failure)`]
       })
-      // Unit skips require the classifier's tests decision.
+      // Unit skips require the original routing decision.
       expect(
         verdict({ [DECIDER]: { outputs: typicalSourcePr }, 'Unit tests (1/3)': skipped })
       ).toMatchObject({
         verdict: 'RED',
-        failed: [`pull_request/Unit tests (1/3) (skipped; ${DECIDER} published no ci-job-outputs tests)`]
+        failed: [`pull_request/Unit tests (1/3) (skipped; ${DECIDER} published no ci-job-outputs unit-hosted)`]
       })
       // Decider still running: not decided yet.
       expect(

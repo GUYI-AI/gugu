@@ -2,8 +2,9 @@ import { useContext, useEffect, useRef, type RefObject, type ReactNode } from 'r
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { ORIGINAL_CHANGED } from '@gugu/core/cloud/declaredUploads'
-import type { FileMetadata } from '@gugu/core/shared/fileResolver'
+import { revisionSha, type FileMetadata } from '@gugu/core/shared/fileResolver'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
+import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { holderText, useHolderBack } from '../../lib/fileHost'
@@ -17,12 +18,14 @@ import { openImageFromThumb } from '../../lib/imageViewer'
 import { Button } from '../ui/Button'
 import { useToast } from '../toastContext'
 import { FileAttachmentCard } from './FileAttachmentCard'
+import { isStickerImage, stickerImageBox } from './messageStickerPresentation'
 import { AttachmentUploadOverlay } from './AttachmentUploadOverlay'
 import { useAttachmentUploadProgress, type AttachmentUploadProgress } from '../../lib/attachmentUploadProgress'
 import { useAttachmentChange } from '../../lib/attachmentChanges'
 import { SentMessageSurface } from './sentMessageSurface'
 import { useNearViewport } from './useNearViewport'
 import { originalSize, validSize } from './originalSize'
+import { useImageFileNow } from './useImageFileNow'
 import { inlineImageStyle } from './inlineImageBox'
 import { ExpiredAttachmentCard } from './ExpiredAttachmentCard'
 import { Markdown } from '../markdown/Markdown'
@@ -42,7 +45,7 @@ const FIT_BUBBLE = 'max-w-full'
 // 不看写进正文的 [Kind]:历史上 agent 不带 mime_type 发的 PNG 被记成 file,这里让它们自愈。
 // 字节一律经 lib/attachmentBytes(签名链接 + Cache Storage);临时故障由共享读取层静默重试,
 // 条目删了说「文件已删除」。
-export function MediaAttachmentBubble({ meta: sent, messageId, isMine, onOpenFile, senderName, chatId, onDownload }: { meta: ParsedAttachment; messageId: string; isMine: boolean; onOpenFile?: (meta: ParsedAttachment) => void; senderName?: string; chatId?: string; onDownload?: () => void }) {
+export function MediaAttachmentBubble({ meta: sent, message, isMine, onOpenFile, senderName, chatId, onDownload }: { meta: ParsedAttachment; message: MessageItem; isMine: boolean; onOpenFile?: (meta: ParsedAttachment) => void; senderName?: string; chatId?: string; onDownload?: () => void }) {
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
   const box = useRef<HTMLDivElement>(null)
@@ -57,6 +60,7 @@ export function MediaAttachmentBubble({ meta: sent, messageId, isMine, onOpenFil
   const sourceKey = sourceKeyOf(meta.source)
   // Its sender's bytes arrived or were refused (pushed, never polled): its row comes again with the file's new state, or
   // this device's own copy became readable. The file is read again.
+  const messageId = message.id
   const changed = useAttachmentChange(messageId)
   const fileState = meta.fileMetadata?.status === 'ready' ? meta.fileMetadata.revision.sha256 : meta.fileMetadata?.status
   const seenState = useRef(fileState)
@@ -66,7 +70,8 @@ export function MediaAttachmentBubble({ meta: sent, messageId, isMine, onOpenFil
     void attachmentState.refresh(sourceKey)
   }, [changed, fileState, sourceKey])
   const upload = useAttachmentUploadProgress(messageId)
-  const caption = meta.caption ? <Markdown trust="chat" content={meta.caption} onAccent={isMine} /> : null
+  const sticker = isStickerImage(message, sent)
+  const caption = meta.caption ? <div className="contents" data-message-words><Markdown trust="chat" content={meta.caption} message={message} onAccent={isMine && !sticker} /></div> : null
   const fromMetadata = attachmentCardFromMetadata({ meta, messageId, isMine, box, caption, metadata, upload, t })
   if (fromMetadata) return fromMetadata
   const renderable = isRenderableImage(meta.fileName, meta.mimeType)
@@ -78,7 +83,7 @@ export function MediaAttachmentBubble({ meta: sent, messageId, isMine, onOpenFil
     return <div className={FIT_BUBBLE}><FileAttachmentCard file={meta} isMine={isMine} details={t('attachmentView.fileGone')} onOpen={() => undefined} />{caption}</div>
   }
   // One image stays one InlineImage from sending to committed (its folder name may still change); another attachment is another one.
-  if (renderable) return <div ref={box} className={FIT_BUBBLE}><InlineImage key={`${messageId}:${meta.sizeBytes}`} meta={meta} messageId={messageId} chatId={chatId} isMine={isMine} />{caption}</div>
+  if (renderable) return <div ref={box} className={FIT_BUBBLE}><InlineImage key={`${messageId}:${meta.sizeBytes}`} meta={meta} messageId={messageId} chatId={chatId} isMine={isMine} sticker={sticker} />{caption}</div>
   const readOnly = metadata.data?.status === 'ready' && metadata.data.revision.read_only === true
   return <div ref={box} className={FIT_BUBBLE}><FileAttachmentCard file={meta} isMine={isMine} readOnly={readOnly} onOpen={() => onOpenFile?.(meta)} onDownload={onDownload} downloadLabel={t('chatArea.filePreview.download')} />{caption}</div>
 }
@@ -143,34 +148,37 @@ interface InlineImageProps {
   messageId: string
   chatId?: string
   isMine: boolean
+  sticker: boolean
 }
 
-function InlineImage({ meta, messageId, chatId, isMine }: InlineImageProps) {
+function InlineImage({ meta: sent, messageId, chatId, isMine, sticker }: InlineImageProps) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   // Observed in either state: a sending row is drawn from its local preview without ever being pending.
   const box = useRef<HTMLElement>(null)
   const onMount = useContext(SentMessageSurface)
   const near = useNearViewport(box, !onMount) || onMount
-  const view = useAttachmentObjectUrl(meta.source, 'thumb', near, meta.fileMetadata, messageId)
+  const meta = useImageFileNow(sent, near)
+  const view = useAttachmentObjectUrl(meta.source, 'thumb', near, meta.fileMetadata, messageId, sticker)
   const img = useRef<HTMLImageElement>(null)
   const upload = useAttachmentUploadProgress(messageId)
   const holder = view.status === 'failed' ? view.holder : null
   useHolderBack(holder, view.retry)
   const size = originalSize(meta) ?? validSize('link' in view ? view.link : undefined)
-  const imageStyle = inlineImageStyle(size)
+  const imageStyle = sticker ? stickerImageBox : inlineImageStyle(size)
   const ready = view.status === 'ready'
   const sourceKey = sourceKeyOf(meta.source)
-  // 查看器:先拿缩略图打开,翻到这一张再取原图(同一份缓存);卸载时收回 object URL。
+  const revision = revisionSha(meta.fileMetadata)
+  // 查看器:先拿缩略图打开,翻到这一张再取原图(同一份缓存,同一个版本:文件换了内容就换一个读取器);卸载时收回 object URL。
   useEffect(() => {
     if (!ready || !img.current || meta.source.kind === 'url') return
     return registerAttachmentImage(img.current, meta.source, { name: meta.fileName, contentType: meta.mimeType },
       chatId ? { chatId, messageId } : undefined, size)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sourceKey 就是 meta.source 的身份
-  }, [ready, sourceKey, meta.fileName, meta.mimeType, chatId, messageId, size?.width, size?.height])
+  }, [ready, sourceKey, revision, meta.fileName, meta.mimeType, chatId, messageId, size?.width, size?.height])
 
   const picture = (objectUrl: string, arrived: boolean, onClick: (image: HTMLImageElement) => void, children?: ReactNode) =>
-    <Button ref={box as RefObject<HTMLButtonElement>} variant="ghost" size="icon" onClick={(e) => onClick(e.currentTarget.querySelector('img') as HTMLImageElement)} style={{ display: 'block', width: 'auto', minHeight: 0, padding: 0, border: 'none', background: arrived ? 'var(--muted)' : 'none', cursor: 'zoom-in', position: 'relative', ...imageStyle }}>
+    <Button ref={box as RefObject<HTMLButtonElement>} variant="ghost" size="icon" onClick={(e) => onClick(e.currentTarget.querySelector('img') as HTMLImageElement)} style={{ display: 'block', width: 'auto', minHeight: 0, padding: 0, border: 'none', background: arrived && !sticker ? 'var(--muted)' : 'none', cursor: 'zoom-in', position: 'relative', ...imageStyle }}>
       <img
         ref={img}
         data-testid={AUTOMATION_TEST_IDS.messageAttachmentImage} data-image-viewer-src={objectUrl}

@@ -51,7 +51,7 @@ export const acpPlatformInjectionSchema = z.object({
   })).optional(),
   /**
    * 签发响应的 `callable_routes`(#6921):网关路由原文 → 这枚令牌在那条路由上能调的模型。
-   * 适配器据此决定开不开 harness 自己的内置工具(codex 出图)。缺席 = 老服务端 = 没有。
+   * 适配器据此决定开不开 harness 自己的内置工具(codex 联网搜索)。缺席 = 老服务端 = 没有。
    * ⚠️ 与 `contextWindow` 同一条理由:zod 会静默丢掉没声明的键。
    */
   callableRoutes: z.record(z.string().min(1), z.array(z.string().min(1))).optional(),
@@ -64,13 +64,6 @@ export { agentRunContextKey, agentRunContextSchema, type AgentRunContext } from 
 export const acpRuntimeStartInputSchema = acpStartInputSchema.extend({
   /** Host-owned executable resolution (#5681); never accepted from the renderer contract. */
   runContext: agentRunContextSchema,
-  /** Host-resolved source facts for a provider-specific runtime fork. */
-  forkSourceSession: z.object({
-    id: z.string(),
-    title: z.string(),
-    providerId: z.string(),
-    providerSessionEndpoint: z.string().url().optional(),
-  }).optional(),
   platform: acpPlatformInjectionSchema.optional(),
   /**
    * 这次启动**钉的那个平台模型**(咕咕规范 id),由宿主按会话记录给出;不走平台额度时缺席。
@@ -126,6 +119,7 @@ const detachedPromptInputSchema = z.object({
   sessionId: z.string(),
   prompt: promptInputSchema,
   steerIfBusy: z.boolean().optional(),
+  noQueue: z.boolean().optional(),
 });
 const detachedPromptResponseSchema = z.object({
   requestId: z.string(),
@@ -134,6 +128,8 @@ const detachedPromptResponseSchema = z.object({
   steered: z.boolean().optional(),
   declined: z.boolean(),
   missing: z.literal(true).optional(),
+  /** The agent is busy and the caller asked not to queue (noQueue): it keeps the prompt. */
+  busy: z.literal(true).optional(),
   /** Why the runtime declined before admission (a failed live setting), shown on the refused input. */
   reason: z.string().optional(),
 });

@@ -273,7 +273,7 @@ describe('gugu.markdown(): an image naming a file is drawn in its chip, read thr
   const PICTURE = '0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f61';
   const doc = (chat: string) => ({ chat, id: 'd-1', name: 'readme.md', path: 'docs/readme.md' });
   const stored = (id: string, chat: string, updatedAt = 't1', contentType = 'image/png') => ({
-    type: 'binary', entry: { id, chat, updatedAt, contentType }, blob: async () => new Blob(['png'], { type: contentType }), close: vi.fn(),
+    type: 'binary', entry: { id, chat, name: 'pic.png', updatedAt, contentType }, blob: async () => new Blob(['png'], { type: contentType }), close: vi.fn(),
   });
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   let made = 0;
@@ -299,6 +299,19 @@ describe('gugu.markdown(): an image naming a file is drawn in its chip, read thr
     expect([...box.querySelectorAll('a.gg-md-image > img.gg-md-img')].map((img) => img.getAttribute('alt'))).toEqual(['图', '链']);
     click([...box.querySelectorAll('a')].find((a) => a.textContent === '文')!);
     expect(gugu.files.openWith).toHaveBeenCalledExactlyOnceWith({ chat: 'chat-a', name: 'docs/p.png' });
+  });
+
+  it('a picture drawn opens as the named image it was read as, never as a bare link the host must look up first', async () => {
+    const picture = async (ref: unknown) => stored((ref as { id?: string }).id ?? 'p-1', 'chat-a');
+    gugu.files.open.mockImplementationOnce(picture).mockImplementationOnce(picture);
+    const box = document.createElement('article');
+    document.body.append(box);
+    const linked = '0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f62';
+    renderer(gugu)(box, `![图](shot.png) ![链](gugu-file://${linked})`, { file: doc('chat-a') });
+    await settle();
+    for (const img of box.querySelectorAll('a.gg-md-image > img.gg-md-img')) expect(click(img).defaultPrevented).toBe(true);
+    expect(gugu.openLink).not.toHaveBeenCalled();
+    expect(gugu.files.openWith.mock.calls).toEqual([[{ chat: 'chat-a', name: 'docs/shot.png' }], [{ id: linked, name: 'pic.png' }]]);
   });
 
   it("one it cannot read says the host's reason in its chip, no broken picture; the reading again comes with another document", async () => {

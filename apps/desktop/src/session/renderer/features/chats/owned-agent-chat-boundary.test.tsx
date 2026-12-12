@@ -21,7 +21,8 @@ vi.mock('@/lib/avatarIdentity', async () => {
 vi.mock('@/lib/ownedAgentConversation', () => ({
   useOwnedAgentEntries: () => true,
   // Ownership is read from the identity the shell holds: unknown until it arrives.
-  isOwnedAgentPeer: (id: string) => state.known.has(id) && state.owned.has(id),
+  agentConversationOf: (kind?: string, peer?: string) =>
+    kind === 'dm' && peer && state.known.has(peer) && state.owned.has(peer) ? peer : null,
   openOwnedAgentEntry: state.open,
 }));
 

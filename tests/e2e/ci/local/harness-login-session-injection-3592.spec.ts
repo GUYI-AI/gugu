@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page } from 'playwright/test'
 import {
   SB_KEY,
   SESSION_INJECTION_ERROR,

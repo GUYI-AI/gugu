@@ -11,8 +11,12 @@ type LocalCopy = { file: Blob; messages: Map<string, SentFile> }
 const bySource = new Map<string, LocalCopy>()
 const sending = new Map<string, { sent: SentFile; lease: PendingLease<SentFile> }>()
 
-const keyOf = (source: AttachmentSource): string | null =>
-  source.kind === 'url' ? `url:${source.url}` : source.kind === 'item' ? `item:${source.itemId}` : source.kind === 'message' ? `msg:${source.messageId}` : null
+/**
+ * A folder file (`item`) can be written over after it was sent: the copy sent from here is that file only as it was sent,
+ * its revision `sha256`. ❌ Key it by the item alone: a file replaced since would still read as the bytes sent.
+ */
+const keyOf = (source: AttachmentSource, sha256?: string | null): string | null =>
+  source.kind === 'url' ? `url:${source.url}` : source.kind === 'item' ? (sha256 ? `item:${source.itemId}@${sha256}` : null) : source.kind === 'message' ? `msg:${source.messageId}` : null
 
 function localCopy(key: string, file: Blob): LocalCopy {
   let copy = bySource.get(key)
@@ -53,8 +57,9 @@ export function holdSentFile(messageId: string, file: Blob, previewUrl: string, 
   sending.set(messageId, { sent, lease: files.acquire(messageId, sent) })
 }
 
-export function sentFileCopy(source: AttachmentSource): Blob | null {
-  const key = keyOf(source)
+/** `sha256`: the revision of a folder file the reader means (its metadata); without it, a folder file has no sent copy. */
+export function sentFileCopy(source: AttachmentSource, sha256?: string | null): Blob | null {
+  const key = keyOf(source, sha256)
   return key ? bySource.get(key)?.file ?? null : null
 }
 
@@ -62,15 +67,17 @@ export function sentFileOf(messageId: string): Blob | null {
   return sending.get(messageId)?.sent.file ?? files.peek(messageId)?.file ?? null
 }
 
-/** A committed projection may reach the timeline before the outbox receives its receipt. */
-export function sentFilePreview(source: AttachmentSource, messageId?: string): SentFile | undefined {
-  const key = keyOf(source)
-  if (!key) return
-  const messages = bySource.get(key)?.messages
+/**
+ * A committed projection may reach the timeline before the outbox receives its receipt. `sha256`: as for sentFileCopy; a
+ * message whose file has no revision yet (its bytes still on their way from here) has its own copy.
+ */
+export function sentFilePreview(source: AttachmentSource, messageId?: string, sha256?: string | null): SentFile | undefined {
+  const key = keyOf(source, sha256)
+  const messages = key ? bySource.get(key)?.messages : undefined
   const sent = (messageId && messages?.get(messageId)) || messages?.values().next().value
   if (sent) return sent
-  if (!messageId || !sending.has(messageId) || (source.kind !== 'item' && source.kind !== 'message')) return
-  return sending.get(messageId)?.sent
+  if (!messageId || (source.kind !== 'item' && source.kind !== 'message')) return
+  return sending.get(messageId)?.sent ?? (source.kind === 'item' && !sha256 ? files.peek(messageId) : undefined)
 }
 
 export function retainSentPreview(sent: SentFile): (() => void) | undefined {
@@ -79,18 +86,27 @@ export function retainSentPreview(sent: SentFile): (() => void) | undefined {
   return () => { void lease.release() }
 }
 
-export function adoptSentFile(messageId: string, committed: MessageItem): void {
+/** `sha256`: the revision the committed row's file was sent as. */
+export function adoptSentFile(messageId: string, committed: MessageItem, sha256: string | null): void {
   const pending = sending.get(messageId)
   if (!pending) return
   const { sent, lease } = pending
   const source = parseAttachmentContent(committed.content, committed)?.source
-  const key = source && keyOf(source)
+  const key = source && keyOf(source, sha256)
   if (key) {
     sent.committedKey = key
     localCopy(key, sent.file).messages.set(messageId, sent)
   }
   sending.delete(messageId)
   void lease.release()
+}
+
+/** Its sender let go: it stays readable for the usual idle interval (THUMB_GC_MS), as a delivered one does. */
+export function releaseSentFile(messageId: string): void {
+  const pending = sending.get(messageId)
+  if (!pending) return
+  sending.delete(messageId)
+  void pending.lease.release()
 }
 
 export function dropSentFile(messageId: string): void {

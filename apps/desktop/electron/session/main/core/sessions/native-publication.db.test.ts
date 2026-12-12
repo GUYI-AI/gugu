@@ -47,7 +47,8 @@ it('stores input and publication atomically once through the real lifecycle admi
   expect(enqueuePending(input).inserted).toBe(false);
   expect(pendingNativePublications()).toEqual([original]);
   expect(nativeInputPublication('s', 'input-a')?.id).toBe(original.id);
-  enqueuePending({ ...input, messageId: 'background', kind: 'session-direct' });
+  // Whether an input is personal is the caller's one judgement (nativePersonalInputContext): a background input has no context.
+  enqueuePending({ sessionId: 's', messageId: 'background', text: 'hello', kind: 'session-direct' });
   expect(pendingNativePublications()).toHaveLength(1);
 });
 
@@ -74,10 +75,10 @@ it('uses the original input owner and UUID at settlement, then keeps reply IDs a
 it('publishes attachment-only personal replies and owner notifications, excluding background and NO_REPLY', () => {
   const turn: TranscriptTurn = { ...record(), initiator: 'agent', trigger: { kind: 'delivery' }, items: [
     { kind: 'message', id: 'background', seq: 0, role: 'assistant', text: 'group work' },
-    { kind: 'message', id: 'owner', seq: 1, role: 'user', text: 'my input', _meta: { guguOwnerInput: true } },
+    { kind: 'message', id: 'owner', seq: 1, role: 'user', text: 'my input', _meta: { guguOrigin: 'manual' } },
     { kind: 'message', id: 'empty', seq: 2, role: 'assistant', text: '[NO_REPLY]' },
-    { kind: 'message', id: 'file', seq: 3, role: 'assistant', text: '', files: [{ itemId: 'f', name: 'file.txt', mimeType: 'text/plain', sizeBytes: 1 }] },
-    { kind: 'message', id: 'delivery', seq: 4, role: 'user', text: 'another delivery', _meta: { guguOwnerInput: false } },
+    { kind: 'message', id: 'file', seq: 3, role: 'assistant', text: '', attachments: [{ id: 'f', name: 'file.png', mimeType: 'image/png' }] },
+    { kind: 'message', id: 'delivery', seq: 4, role: 'user', text: 'another delivery', _meta: { guguOrigin: 'communication' } },
     { kind: 'message', id: 'background-again', seq: 5, role: 'assistant', text: 'group work again' },
     { kind: 'message', id: 'notification', seq: 6, role: 'assistant', text: 'owner action required', ownerNotification: { requestId: 'notification', requestHash: 'fixture' } },
   ] };
@@ -202,7 +203,7 @@ it('keeps the failure visible through retry until a real ACK, then removes only 
   expect(nativeInputPublication('s', 'input-a')).toMatchObject({ id: entry.id, ack: { accountRevision: '4', already: true } });
 });
 
-it('keeps Codex input and reply refusals through record handover and clears each only on its ACK', async () => {
+it('keeps Codex input and reply refusals once the record holds the turn too and clears each only on its ACK', async () => {
   const root = await mkdtemp(join(tmpdir(), 'publication-record-'));
   const thread = '01a20e21-ffaf-7ff0-ac0b-9cda461fa5b3';
   const file = join(root, '2026', '11', '01', `rollout-${thread}.jsonl`);
@@ -248,10 +249,9 @@ it('keeps Codex input and reply refusals through record handover and clears each
     timeline.syncActiveTurn(null);
     await timeline.catchUp();
 
+    // The turn stays the one its host drew: the record's copy of it is not drawn in its place.
     const settled = timeline.getSnapshot().turns.at(-1)!;
-    expect(settled.outcome).toMatchObject({ kind: 'done' });
     expect(settled.items[0]).toMatchObject({ id: 'input-a', _meta: { guguNativeMessageId: 'codex-input-1' } });
-    expect(settled.items[0]).not.toHaveProperty('_meta.guguClientMessageId');
     const [refusedInput, refusedReply] = pendingNativePublications();
     expect(refusedInput).toMatchObject({ id: input.id, refused: true });
     expect(refusedReply).toMatchObject({ refused: true });

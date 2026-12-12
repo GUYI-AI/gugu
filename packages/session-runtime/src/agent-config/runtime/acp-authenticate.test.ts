@@ -60,6 +60,57 @@ describe('runAcpAuthenticate', () => {
     );
   });
 
+  it('returns a Codex browser URL and waits for the matching login, without opening a browser', async () => {
+    const url = 'https://auth.openai.com/oauth/authorize?fixture=review';
+    const agent = `
+const rl = require('node:readline').createInterface({ input: process.stdin });
+let initialized = false;
+const write = (...rows) => process.stdout.write(rows.map(row => JSON.stringify(row)).join('\\n') + '\\n');
+rl.on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'initialize') write({ id: msg.id, result: {} });
+  else if (msg.method === 'initialized') initialized = true;
+  else if (msg.method === 'account/login/start' && initialized && msg.params.type === 'chatgpt') {
+    write({ id: msg.id, result: { type: 'chatgpt', loginId: 'this-login', authUrl: ${JSON.stringify(url)} } },
+      { method: 'account/login/completed', params: { loginId: 'older-login', success: false, error: 'unrelated' } },
+      { method: 'account/login/completed', params: { loginId: 'this-login', success: true } });
+  }
+});
+`;
+    const onUrl = vi.fn();
+    await expect(runAcpAuthenticate({
+      spawn: { command: process.execPath, args: ['-e', agent], env: { ...process.env } as Record<string, string>, cwd: process.cwd() },
+      methodId: 'codex-login', codexBrowser: true, signal: new AbortController().signal, timeoutMs: 10_000, onUrl,
+    })).resolves.toEqual({ kind: 'succeeded' });
+    expect(onUrl).toHaveBeenCalledExactlyOnceWith(url);
+  });
+
+  it('stops a Codex browser attempt when the dialog cancels before any callback', async () => {
+    const agent = AGENT.replace(
+      "msg.method === 'authenticate'",
+      "msg.method === 'account/login/start'"
+    ).replace('result: {}', "result: { loginId: 'pending', authUrl: 'https://auth.openai.com/oauth/authorize?fixture=review' }");
+    const controller = new AbortController();
+    await expect(runAcpAuthenticate({
+      spawn: { command: process.execPath, args: ['-e', agent], env: { ...process.env } as Record<string, string>, cwd: process.cwd() },
+      methodId: 'codex-login', codexBrowser: true, signal: controller.signal, timeoutMs: 10_000,
+      onUrl: () => controller.abort(),
+    })).resolves.toEqual({ kind: 'cancelled' });
+  });
+
+  it.each([
+    ['spawn-failed', './missing-fixture-program', '', 1_000],
+    ['exited-before-completion', process.execPath, 'process.exit(9)', 1_000],
+    ['browser-timeout', process.execPath, 'setInterval(() => {}, 1000)', 30],
+  ])('classifies %s without a vendor login', async (reason, command, script, timeoutMs) => {
+    await expect(runAcpAuthenticate({
+      spawn: { command, args: ['-e', script], env: {}, cwd: process.cwd() },
+      methodId: 'fixture',
+      signal: new AbortController().signal,
+      timeoutMs,
+    })).resolves.toMatchObject({ kind: 'failed', reason });
+  });
+
   it('succeeds without logging when the tree stops', async () => {
     const error = vi.spyOn(log, 'error').mockImplementation(() => {});
     await expect(authenticate()).resolves.toEqual({ kind: 'succeeded' });

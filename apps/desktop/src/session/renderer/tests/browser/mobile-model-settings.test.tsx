@@ -4,7 +4,6 @@ import { page, userEvent } from 'vitest/browser';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { ModelSection } from '@/components/settings/ModelSection';
-import { AuxiliaryModelsGroup } from '@/components/settings/AuxiliaryModelsGroup';
 import { Pane } from '@/components/ui/Pane';
 import { capacitorPlatform } from '@/platform/capacitor';
 import { iosPlatform } from '@/platform/ios';
@@ -21,7 +20,7 @@ import '@renderer/index.css';
 // only through remote-hosts-store, so load it here as before.
 import '@renderer/lib/stores/app-state';
 
-const state = vi.hoisted(() => ({ os: 'android', config: vi.fn(), settings: vi.fn(), agents: vi.fn(), hidden: vi.fn() }));
+const state = vi.hoisted(() => ({ os: 'android', voice: [{ id: 'voice-fast', name: '快速转写', tagline: '' }], voiceReads: 0, config: vi.fn(), settings: vi.fn(), agents: vi.fn(), hidden: vi.fn() }));
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>();
   const { capacitorPlatform: android } = await import('@/platform/capacitor');
@@ -40,11 +39,17 @@ vi.mock('@/lib/agentModelReplicas', async () => {
     { id: 'available', displayName: '可用平台模型', enabled: true, hidden: false, requiresMembership: false },
   ] }) };
 });
+vi.mock('@/lib/voice/voice-models', async original => {
+  const { replica } = await import('@/lib/replica');
+  return { ...await original<object>(), voiceModels: replica({ name: 'mobile-model-settings-voice', scope: 'account', read: async () => (state.voiceReads++, {
+    models: state.voice, default: state.voice[0]?.id ?? null,
+  }) }) };
+});
 vi.mock('@/lib/agentModelSelection', async original => ({ ...await original<object>(), setPlatformModelHidden: (...args: unknown[]) => state.hidden(...args) }));
 
 let harness: ReturnType<typeof createReactHarness>;
 beforeEach(async () => {
-  state.os = 'android';
+  state.os = 'android'; state.voice = [{ id: 'voice-fast', name: '快速转写', tagline: '' }]; state.voiceReads = 0;
   state.config.mockReset().mockImplementation(() => { throw new Error('[session] host bridge unavailable: missing preload'); });
   state.settings.mockReset().mockImplementation(() => { throw new Error('Unexpected desktop settings read'); });
   state.agents.mockClear(); state.hidden.mockReset().mockResolvedValue(undefined);
@@ -59,10 +64,17 @@ it.each(['android', 'ios'])('%s keeps one desktop guidance line, never starts de
   state.os = os;
   expect((os === 'android' ? capacitorPlatform : iosPlatform).capabilities.modelSettings).toBe(false);
   // addRequested also covers a stale/deep-linked add action; it must not open an unusable dialog.
-  await renderWithAppProviders(harness, <><ModelSection addRequested /><AuxiliaryModelsGroup /></>, { auth: { id: `mobile-models-${os}`, nickname: '测试账号', avatarUrl: '' }, contacts: {} });
+  await renderWithAppProviders(harness, <ModelSection addRequested />, { auth: { id: `mobile-models-${os}`, nickname: '测试账号', avatarUrl: '' }, contacts: {} });
   await expect.element(page.getByTestId('settings-models-desktop-only')).toHaveTextContent('Coding Plan、API Key 和自定义模型目前只能在电脑上设置。');
   expect(document.querySelectorAll('[data-testid="settings-models-desktop-only"]')).toHaveLength(1);
-  expect(document.querySelector('[data-testid="settings-coding-plans"], [data-testid="settings-api-models"], [data-testid="settings-custom-models"], [data-testid="custom-model-dialog"], [data-testid="settings-auxiliary-models"], [data-testid="settings-model-machine"]')).toBeNull();
+  expect(document.querySelector('[data-testid="settings-coding-plans"], [data-testid="settings-api-models"], [data-testid="settings-custom-models"], [data-testid="custom-model-dialog"], [data-testid="settings-model-machine"]')).toBeNull();
+  // Voice input records on phones too, so the auxiliary group stays with that one row: naming and review run on a desktop host.
+  const auxiliary = page.getByTestId('settings-auxiliary-models');
+  await expect.element(auxiliary).toBeVisible();
+  expect(document.querySelectorAll('[data-testid="settings-auxiliary-models"]')).toHaveLength(1);
+  await expect.element(auxiliary.getByTestId('settings-voice-input-model')).toHaveTextContent('快速转写');
+  expect(auxiliary.element().querySelectorAll('.gg-settings-row')).toHaveLength(1);
+  expect(auxiliary.element().querySelector('[data-settings-anchor="review-model"], [data-testid="auto-review-model"], .gg-settings-note')).toBeNull();
   expect(page.getByRole('button', { name: '重试', exact: true }).query()).toBeNull();
   expect(document.body.textContent).not.toContain('host bridge');
   await act(async () => { await userEvent.click(page.getByTestId('settings-model-provided-manage')); });
@@ -74,7 +86,16 @@ it.each(['android', 'ios'])('%s keeps one desktop guidance line, never starts de
   expect(state.agents).not.toHaveBeenCalled();
 });
 
-it('keeps groups flat and the add action available in the phone layout for hosts with model settings', async () => {
+it.each(['android', 'ios'])('%s shows no auxiliary group when the service offers no voice model', async os => {
+  state.os = os; state.voice = [];
+  await renderWithAppProviders(harness, <ModelSection />, { auth: { id: `mobile-no-voice-${os}`, nickname: '测试账号', avatarUrl: '' }, contacts: {} });
+  await expect.element(page.getByTestId('settings-models-desktop-only')).toBeVisible();
+  await until('voice model list is read', () => state.voiceReads > 0);
+  await expect.poll(() => page.getByTestId('settings-auxiliary-models').query()).toBeNull();
+  expect(page.getByText('辅助任务模型').query()).toBeNull();
+});
+
+function setupDesktopModels() {
   state.os = 'desktop';
   expect(platform.capabilities.modelSettings).toBe(true);
   state.config.mockResolvedValue({ listCustomModels: async () => ({ success: true, data: [] }) });
@@ -82,6 +103,10 @@ it('keeps groups flat and the add action available in the phone layout for hosts
     const value = key === 'autoReviewModel' ? null : { titleModel: 'gugu-fast' };
     return { value, defaults: value, overrides: {} };
   });
+}
+
+it('keeps groups flat and the add action available in the phone layout for hosts with model settings', async () => {
+  setupDesktopModels();
   await renderWithAppProviders(harness, <Pane paneRole="detail" mobile className="gg-settings-detail">
     <div className="gg-settings-body"><ModelSection /></div>
   </Pane>, { auth: { id: 'desktop-models', nickname: '测试账号', avatarUrl: '' }, contacts: {} });
@@ -95,7 +120,8 @@ it('keeps groups flat and the add action available in the phone layout for hosts
   expect(style.boxShadow).toBe('none');
   expect(style.backgroundColor).toBe('rgba(0, 0, 0, 0)');
   expect(style.borderRadius).toBe('0px');
-  expect(getComputedStyle(group.querySelector('.gg-section-label')!, '::after').borderTopWidth).toBe('1px');
+  // The group label is the shared settings label: no rule of its own under it.
+  expect(getComputedStyle(group.querySelector('.gg-section-label')!, '::after').borderTopWidth).toBe('0px');
   await expect.element(customModels.getByTestId('settings-model-provided-manage')).toBeVisible();
   expect(page.getByTestId('settings-models-desktop-only').query()).toBeNull();
   await act(async () => { await userEvent.click(page.getByTestId('custom-model-add')); });
@@ -113,4 +139,21 @@ it.each(['zh-CN', 'en-US'] as const)('%s model errors use the shared localized e
   expect(errorText(cause)).toBe(expected);
   expect(messageForUser(wrappedCause)).toBe(expected);
   expect(errorText({ message: cause.message })).not.toContain('preload');
+});
+
+it('returns focus to the model manager button after a keyboard dismissal', async () => {
+  setupDesktopModels();
+  await page.viewport(1280, 800);
+  await renderWithAppProviders(harness, <ModelSection />, { auth: { id: 'desktop-focus', nickname: '测试账号', avatarUrl: '' }, contacts: {} });
+  const manage = page.getByTestId('settings-model-provided-manage');
+  await expect.element(manage).toBeVisible();
+  const opener = manage.element() as HTMLButtonElement;
+  opener.focus();
+  expect(document.activeElement).toBe(opener);
+  await act(async () => { await userEvent.keyboard('{Enter}'); });
+  const dialog = page.getByTestId('settings-model-provided-dialog');
+  await until('focus moved inside the provided models dialog', () => dialog.query()?.contains(document.activeElement) === true);
+  await act(async () => { await userEvent.keyboard('{Escape}'); });
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(manage).toHaveFocus();
 });

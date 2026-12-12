@@ -1,3 +1,5 @@
+import { cloudComputerFailureKindOf } from '@gugu/core/cloud/cloudComputer';
+import { creditExhaustionPrompt } from '@/lib/billing/creditExhaustion';
 import { DeviceOfflineHelp } from '@/components/connection/DeviceOfflineHelp';
 import { ColdSessionStrip } from './view/session-machine-status';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
@@ -40,11 +42,12 @@ const spinnerLog = rendererLogger('sessionpage/loading-span');
  * ❌ 别把它挪到 store 或 selector 里:那两处会在没画任何东西的时候也跑,量出来的就不是
  *    「用户看着转圈等了多久」。
  */
-function useLoadingSpanStopwatch(kind: string, projectId: string, sessionId: string): void {
+function useLoadingSpanStopwatch(kind: string, drawn: boolean, projectId: string, sessionId: string): void {
   const span = useRef<{ startedAt: number; phases: Array<[string, number]>; lastAt: number } | null>(null);
   useEffect(() => {
-    const spinning = kind === 'creating' || kind === 'project-mounting'
-      || kind === 'provisioning' || kind === 'idle';
+    // A session drawn without its workspace (drawnWithoutWorkspace: being created or prepared) is its page, not a spinner.
+    const spinning = !drawn && (kind === 'creating' || kind === 'project-mounting'
+      || kind === 'provisioning' || kind === 'idle');
     const now = Date.now();
     if (spinning) {
       if (!span.current) span.current = { startedAt: now, phases: [], lastAt: now };
@@ -70,7 +73,7 @@ function useLoadingSpanStopwatch(kind: string, projectId: string, sessionId: str
       totalMs: now - current.startedAt,
       phases: Object.fromEntries(current.phases),
     }, 'loading span closed');
-  }, [kind, projectId, sessionId]);
+  }, [kind, drawn, projectId, sessionId]);
 }
 
 
@@ -87,30 +90,44 @@ function useLoadingSpanStopwatch(kind: string, projectId: string, sessionId: str
  */
 function SessionErrorScreen({
   title,
+  titleColor = 'text-foreground-destructive',
   detail,
   action,
 }: {
   title: string;
+  titleColor?: 'text-foreground' | 'text-foreground-destructive';
   detail: string | undefined;
-  action: { label: string; run: () => void };
+  action?: { label: string; run: () => void };
 }) {
   return (
     <div className="flex h-full w-full flex-col items-center justify-center p-8">
       <div className="flex max-w-xs flex-col items-center gap-2 text-center">
-        <p className="font-sans text-sm font-medium text-foreground-destructive">{title}</p>
+        <p className={`font-sans text-sm font-medium ${titleColor}`}>{title}</p>
         <p className="font-sans text-xs text-foreground-muted">{detail}</p>
-        <Button variant="outline" size="sm" className="mt-1" onClick={action.run}>
-          {action.label}
-        </Button>
+        {action && <Button variant="outline" size="sm" className="mt-1" onClick={action.run}>{action.label}</Button>}
       </div>
     </div>
   );
 }
 
+function CloudWakeErrorScreen({ deviceId, label, failure }: {
+  deviceId: string; label: string; failure: Parameters<typeof cloudWakeFailureText>[0];
+}) {
+  const { translate } = useSessionMessages();
+  if (cloudComputerFailureKindOf(failure) === 'credits_exhausted') {
+    const { text, action } = creditExhaustionPrompt(translate);
+    return <SessionErrorScreen title={text} titleColor="text-foreground" detail={undefined} action={action && { label: action.label, run: action.onClick }} />;
+  }
+  return <SessionErrorScreen title={translate('remoteHost.status.wakeFailed', { device: label })}
+    detail={cloudWakeFailureText(failure, label, translate)}
+    action={{ label: translate('common.retry'), run: () => void remoteHostsStore.wakeCloudComputer(deviceId) }} />;
+}
+
 export const SessionMainPanel = observer(function SessionMainPanel() {
   const { projectId, sessionId } = useSessionViewContext();
-  const kind = sessionViewKind(getSessionPageStore(projectId, sessionId), projectId);
-  useLoadingSpanStopwatch(kind, projectId, sessionId);
+  const store = getSessionPageStore(projectId, sessionId);
+  const kind = sessionViewKind(store, projectId);
+  useLoadingSpanStopwatch(kind, drawnWithoutWorkspace(store), projectId, sessionId);
   return (
     <SessionContentGate>
       <ReadySessionMainPanel />
@@ -121,6 +138,8 @@ export const SessionMainPanel = observer(function SessionMainPanel() {
 /**
  * 会话的内容(页签、终端、文件、对话)只在会话 ready 时画:它们读工作区,而工作区只在 ready 时在
  * (`useWorkspaceId` 等读不到就抛)。没 ready 的每一档在这里换成它自己那一屏 —— 正在准备、出错、正在唤醒。
+ * 例外是 drawnWithoutWorkspace(本机刚建、正在准备的会话,或机器没应答):照常画它的页,那时画在里面的
+ * (会话页签的 SessionsPanel)读可空的 workspaceId,❌ 用 useWorkspaceId。
  *
  * **每个画会话内容的地方都经过这一道**:会话页(上面的 SessionMainPanel)、单独成窗的页签(WindowTabPane)。
  * 会话离开 ready 不只发生在打开之前:闲置回收把它挂起成「没准备」时,它的页签还开着。❌ 哪个界面绕过这一道
@@ -149,7 +168,7 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
   const deviceId = machineRegistry.machineOf(projectId);
   const device = deviceId ? remoteHostsStore.device(deviceId) : null;
   const needsWorkspace = kind === 'project-mounting' || kind === 'provisioning' || kind === 'idle' || kind === 'provision-error' || kind === 'project-error';
-  // The machine does not answer and the session is listed here: its usual page, without a workspace.
+  // Its machine does not answer, or it is being created or its workspace prepared: its usual page, without a workspace.
   const withoutWorkspace = drawnWithoutWorkspace(sessionPageStore);
   const recovery = useRef({ projectId, sessionId, pending: false });
   useEffect(() => {
@@ -166,17 +185,6 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
   const tunnelProgress = device?.tunnel === 'connecting' && !device.directTerminal
     ? translate('remoteWorkspace.tunnel.connecting') : null;
 
-  if (kind === 'creating') {
-    return (
-      <div className="flex h-full w-full flex-col items-center justify-center text-foreground-muted">
-        <LoadingIndicator
-          ariaLabel={translate('session.creatingTask')}
-          label={translate('session.creatingTask')}
-        />
-      </div>
-    );
-  }
-
   if (kind === 'create-error') {
     // 任务本身没建成 ⇒ 没有可重来的东西，出口是回到项目。
     return (
@@ -185,7 +193,7 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
         detail={sessionErrorMessage(sessionPageStore, translate)}
         action={{
           label: translate('session.backToProject'),
-          run: () => leaveSessionView(projectId, sessionId),
+          run: () => leaveSessionView(sessionId),
         }}
       />
     );
@@ -193,15 +201,7 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
 
   // #7199 这条会话在一台没醒着的云电脑上:先说「正在唤醒」等它醒(打开会话那一下已叫醒它),❌ 先去准备文件、连不上就报失败。
   if (cloud && needsWorkspace) {
-    if (cloud.failure) {
-      return (
-        <SessionErrorScreen
-          title={translate('remoteHost.status.wakeFailed', { device: cloud.label })}
-          detail={cloudWakeFailureText(cloud.failure, cloud.label, translate)}
-          action={{ label: translate('common.retry'), run: () => void remoteHostsStore.wakeCloudComputer(cloud.deviceId) }}
-        />
-      );
-    }
+    if (cloud.failure) return <CloudWakeErrorScreen {...cloud} failure={cloud.failure} />;
     return (
       <div className="flex h-full w-full flex-col items-center justify-center text-foreground-muted">
         <LoadingIndicator ariaLabel={translate('remoteHost.status.waking', { device: cloud.label })} label={translate('remoteHost.status.waking', { device: cloud.label })} />

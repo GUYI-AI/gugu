@@ -65,8 +65,6 @@ export interface ComposerAttachment {
   cancelable?: boolean;
   /** `error` 时 meta 后面跟一段「重试」(宿主接了 `onRetryAttachment`)。失败原因不会自己好的(如文件太大)就别给。 */
   retryable?: boolean;
-  /** Selected representation of a pasted screenshot. */
-  imageQuality?: 'compressed' | 'original';
   /** Sent as a file nobody can change (decided now, for good); its toggle shows where the host takes `onAttachmentReadOnlyChange`. */
   readOnly?: boolean;
 }
@@ -97,6 +95,7 @@ export interface ComposerModelOption {
     contextLengths?: readonly number[];
     defaultContextLength?: number;
     defaultEffortId?: string;
+    fastSupported?: boolean;
     speed?: number;
     intelligence?: number;
   };
@@ -199,17 +198,6 @@ export interface ComposerModelItem {
   aliasOf?: string;
 }
 
-/**
- * 模型列表里的一段。`label` 是**一级分类**(这条是谁的),空串 = 不属于任何分组、平铺渲染。
- *
- * ⚠️ 厂商**不参与切段**:它横切在两档之上(同一家可以两档都有),做成分组会把「谁的」
- * 这条更要紧的界线切碎。厂商只出现在行内 logo 上(并能被搜索)。
- */
-export interface ComposerModelGroup {
-  label: string;
-  items: ComposerModelItem[];
-}
-
 // ── Effort option types ───────────────────────────────────────────────────────
 
 /** Minimal effort/thought-level descriptor the composer needs to render the effort submenu. */
@@ -292,7 +280,7 @@ export interface ComposerAgentOption {
   badge?: string;
   /**
    * 这一行的动作(目前只有「安装」)。有 action 的行点下去走 `onAgentAction`,**不**变成当前
-   * 选中的 agent,弹层也不关 —— 没装的 agent 从前是个死行(点了什么都不发生,或者选中后在
+   * 选中的 agent —— 没装的 agent 从前是个死行(点了什么都不发生,或者选中后在
    * 会话启动时才炸),owner 要的是「点它带我去装」。
    */
   action?: {

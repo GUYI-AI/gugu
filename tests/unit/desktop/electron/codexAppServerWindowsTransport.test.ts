@@ -1050,10 +1050,10 @@ while :; do sleep 1; done
     )
     expect(cmdLaunch).toMatchObject({
       command: String.raw`C:\Windows\System32\cmd.exe`,
-      args: ['/d', '/s', '/c', expect.stringContaining('custom-codex.cmd')],
+      args: ['/d', '/e:on', '/v:off', '/s', '/c', expect.stringContaining('custom-codex.cmd')],
       windowsVerbatimArguments: true
     })
-    expect(cmdLaunch.args[3]).toContain('mcp_servers.gugu.env_vars')
+    expect(cmdLaunch.args.at(-1)).toContain('mcp_servers.gugu.env_vars')
 
     const codexBin = String.raw`C:\Users\tester\AppData\Roaming\npm\codex.cmd`
     const codexNode = String.raw`C:\Users\tester\AppData\Roaming\npm\node.exe`
@@ -1087,7 +1087,7 @@ while :; do sleep 1; done
       )
     ).toMatchObject({
       command: String.raw`C:\Windows\System32\cmd.exe`,
-      args: ['/d', '/s', '/c', expect.stringContaining('custom-codex.bat')],
+      args: ['/d', '/e:on', '/v:off', '/s', '/c', expect.stringContaining('custom-codex.bat')],
       windowsVerbatimArguments: true
     })
 
@@ -1189,7 +1189,7 @@ while :; do sleep 1; done
     const opaque = resolveCodexAppServerSpawn(launcher, args, 'win32', comSpec,
       reader({ [launcher]: '@echo off\r\nset CODEX_HOME=%NOPE%\r\n"%~dp0\\bin\\codex.exe" %*\r\n' }))
     expect(opaque.command).toBe(comSpec.ComSpec)
-    expect(opaque.args[3]).toContain('codex.cmd')
+    expect(opaque.args.at(-1)).toContain('codex.cmd')
   })
 
   it('resolves the managed launcher under a home path with spaces and non-ASCII characters', () => {

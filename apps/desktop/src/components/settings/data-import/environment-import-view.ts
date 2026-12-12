@@ -3,9 +3,8 @@ import { ENVIRONMENT_IMPORT_CATEGORIES, type EnvironmentImportCategory } from '@
 import type { ImportProvider } from './import-providers'
 
 export const categoryLabelKey = (category: EnvironmentImportCategory) => ({
-  tasks: 'settings.dataImport.tasks', projects: 'settings.dataImport.projects',
-  memories: 'settings.dataImport.memories', skills: 'settings.dataImport.skills',
-  connectors: 'settings.dataImport.connectors',
+  tasks: 'settings.dataImport.tasks', configuration: 'settings.dataImport.configuration',
+  skills: 'settings.dataImport.skills', connectors: 'settings.dataImport.connectors',
 } as const)[category]
 
 export function groupImportProviders(providers: readonly ImportProvider[]) {
@@ -19,11 +18,11 @@ export function groupImportProviders(providers: readonly ImportProvider[]) {
   return [...groups.values()]
 }
 
-/** The category rows a source shows: a source with tasks shows every category; one without (Grok Bot, WorkBuddy) only its own. */
+/** The category rows a source shows: the categories it has a provider for, in the page's order. */
 export function groupCategories(providers: readonly ImportProvider[]): readonly EnvironmentImportCategory[] {
   if (providers[0]?.historyOnly) return ['tasks']
   const has = (category: EnvironmentImportCategory) => providers.some(provider => (provider.category ?? 'tasks') === category)
-  return has('tasks') ? ENVIRONMENT_IMPORT_CATEGORIES : ENVIRONMENT_IMPORT_CATEGORIES.filter(has)
+  return ENVIRONMENT_IMPORT_CATEGORIES.filter(has)
 }
 
 export function outcomeLabelKey(status?: string, reason?: string) {
@@ -42,27 +41,22 @@ export function syncCategoryEnabled(categories: readonly EnvironmentImportCatego
 
 
 type StoredCategoryGroup = NonNullable<AppSettings['dataImport']['owners'][string]['categoryResults']>[number]
-type CategoryGroup = Omit<StoredCategoryGroup, 'items'> & { items: readonly StoredCategoryGroup['items'][number][] }
-type CategorySettingsReading = { state: 'unknown' | 'error' } | { state: 'value'; value: AppSettings['dataImport'] }
+export type CategoryGroup = Omit<StoredCategoryGroup, 'items'> & { items: readonly StoredCategoryGroup['items'][number][] }
 
 /**
  * Each category's current result, not a log of runs: per category the latest run that changed something. A run that
- * found every item already here imported nothing, so it is no result. Used where results are kept and where they are shown.
+ * found every item already here imported nothing, so it is no result. Sessions add up over the runs. Used where results
+ * are kept and where they are shown.
  */
 export function currentCategoryResults<T extends CategoryGroup>(groups: readonly T[]): T[] {
   const latest = new Map<string, T>()
+  const sessions = new Map<string, number>()
   for (const group of groups) {
-    if (!group.items.some(item => item.status !== 'existing')) continue
+    if (!group.sessions && !group.items.some(item => item.status !== 'existing')) continue
+    if (group.sessions) sessions.set(group.providerId, (sessions.get(group.providerId) ?? 0) + group.sessions)
     const kept = latest.get(group.providerId)
     if (!kept || group.finishedAt > kept.finishedAt) latest.set(group.providerId, group)
   }
   return [...latest.values()].sort((a, b) => b.finishedAt - a.finishedAt)
-}
-
-/** Keep the unread history state while showing this interaction's already completed results. */
-export function categoryHistoryReading(completed: readonly CategoryGroup[], reading: CategorySettingsReading, ownerId?: string) {
-  const groups: CategoryGroup[] = [...completed]
-  const stored = reading.state === 'value' && ownerId ? reading.value.owners[ownerId]?.categoryResults : undefined
-  if (stored) groups.push(...stored)
-  return { state: reading.state, items: currentCategoryResults(groups) }
+    .map(group => sessions.has(group.providerId) ? { ...group, sessions: sessions.get(group.providerId) } : group)
 }

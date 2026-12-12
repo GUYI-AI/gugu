@@ -14,6 +14,14 @@ export function rendererFileServiceUrl(): string {
   return (configured || `${getSupabaseUrl().replace(/\/+$/, '')}/files`).replace(/\/+$/, '')
 }
 
+/** The folder of a chat's folder holding this file (its id; null: the top), as the folder App's view state names it. */
+export async function chatFolderOf(itemId: string): Promise<string | null> {
+  const { data, error } = await chatDb.from('workspace_items').select('parent_id').eq('id', itemId).maybeSingle()
+  if (error) throw error
+  if (!data) throw new Error(`File ${itemId} is not in this chat's folder`)
+  return (data as { parent_id: string | null }).parent_id
+}
+
 export function readChatFolderText(ref: ChatFileRef): Promise<ChatFolderText | null> {
   if (platform.kind === 'electron') return rpc.extensions.readChatFolderText(ref).then((answer) => {
     if (!answer.success) throw new Error(answer.error)

@@ -15,12 +15,21 @@ export function navigateMobile(update: () => void, direction: 'push' | 'pop' | '
     return
   }
   skipMobileTransition()
-  document.documentElement.dataset.mobileDirection = direction
-  const transition = document.startViewTransition(() => flushSync(update))
+  const root = document.documentElement
+  root.dataset.mobileDirection = direction
+  delete root.dataset.mobileArrived
+  // data-mobile-arrived marks the destination capture: what is named only under it (the phone tab bar, tokens.css)
+  // takes part in the transition where it arrives and never where it leaves.
+  const transition: ViewTransition = document.startViewTransition(() => {
+    flushSync(update)
+    // A skipped transition still runs its update: it must not mark the capture of the one that replaced it.
+    if (running === transition) root.dataset.mobileArrived = ''
+  })
   running = transition
   void transition.finished.finally(() => {
     if (running !== transition) return
     running = undefined
-    delete document.documentElement.dataset.mobileDirection
+    delete root.dataset.mobileDirection
+    delete root.dataset.mobileArrived
   })
 }

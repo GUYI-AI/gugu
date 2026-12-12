@@ -1,6 +1,4 @@
-import { columnAgents } from './inner-sidebar-column';
 import { ChevronLeft, Search } from '@/lib/icons';
-import { observable } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, type ReactNode } from 'react';
 import { Avatar } from '@/components/Avatar';
@@ -24,11 +22,13 @@ import {
   chatAgentCounts,
   chatAgentNeedsYou,
   chatAgentSection,
+  myAgentsInChat,
+  myAgentsJoinedChat,
   openSessionAncestors,
   type ChatAgentEntry,
 } from './chat-agents';
 import { innerSidebarChat, type InnerSidebarRoomAnchor } from './inner-sidebar-anchor';
-import { chatScope, sidebarFamilies } from './inner-sidebar-scope';
+import { chatScope, homeGroupOf, sidebarFamilies } from './inner-sidebar-scope';
 import { setSidebarFold, sidebarFolds } from './sidebar-folds';
 import {
   InnerHeadRowLayout,
@@ -50,8 +50,8 @@ import {
 } from './sidebar-primitives';
 import { sessionDropTarget } from './session-drop-target';
 import { moveSessionUnder } from '@renderer/features/sessions/set-session-parent-flow';
-import { SampleInnerSidebar } from './sample-inner-sidebar';
 import { SidebarSessionItem } from './sidebar-session-item';
+import { MicroLabel } from '@renderer/lib/ui/label';
 import { useScreenBlock } from '@renderer/app/screen-block-context';
 import { auxWindows } from '@renderer/app/aux-windows';
 
@@ -72,32 +72,18 @@ function openSessionId(): string | null {
 
 // 它住在 inner-sidebar-anchor(轻,列表顶上的搜索也读它);从这里照旧拿得到。
 export { innerSidebarChat };
-export { chatScope, hasOwnMountedFolders, mySidebarAgents } from './inner-sidebar-scope';
+export { chatScope, mySidebarAgents } from './inner-sidebar-scope';
 
 /**
- * What the inner sidebar is drawn for: a chat's id, `'sample'` for the sample project, null while it is not drawn (none, or
- * folded away). The foot's one-time intro (C9) comes up the first time it appears: the page gets crowded either way, the
- * sample included.
- */
-export const innerSidebarShownFor = observable.box<string | null>(null);
-
-/**
- * The screen's shared column (@@@screen-home, home-column.tsx): its home group's or project's, or the sample's. The head row is lit
+ * The screen's shared column (@@@screen-home, home-column.tsx): its home group's. The head row is lit
  * while the block shows that group itself (`active`), ❌ a topic or a task of it.
  */
-export const HomeColumnBody = observer(function HomeColumnBody({ home, active, place }: { home: InnerSidebarRoomAnchor | 'sample'; active: boolean; place: string }) {
+export const HomeColumnBody = observer(function HomeColumnBody({ home, active, place }: { home: InnerSidebarRoomAnchor; active: boolean; place: string }) {
   const summaries = useChatSummaries();
   const families = sidebarFamilies.get();
   // 「全部」只对那一个对话:这一列走了,它的「全部」也收回。
-  const chatId = home === 'sample' ? null : home.chatId;
+  const chatId = home.chatId;
   useEffect(() => () => { if (chatId && readInnerSidebarTopicsAll() === chatId) setInnerSidebarTopicsAll(null); }, [chatId]);
-  if (home === 'sample') {
-    return (
-      <InnerSidebarFrame kind="sample">
-        <SampleInnerSidebar />
-      </InnerSidebarFrame>
-    );
-  }
   // 换一个对话 = 新的一列(分区收起都是这一个对话的);同一个对话里切「全部 / 返回」不重建,滚动位置留着。
   return (
     <InnerSidebarColumn
@@ -106,7 +92,8 @@ export const HomeColumnBody = observer(function HomeColumnBody({ home, active, p
       summary={summaries.get(home.chatId) ?? null}
       headActive={active}
       place={place}
-      agents={columnAgents(home, families, summaries, null, chatScope)}
+      agents={myAgentsInChat(families.entries, chatScope(home, summaries))}
+      joined={myAgentsJoinedChat(families.entries, chatScope(home, summaries), new Set(summaries.get(home.chatId)?.memberUserIds ?? []))}
     />
   );
 });
@@ -117,30 +104,33 @@ const InnerSidebarColumn = observer(function InnerSidebarColumn({
   headActive,
   place,
   agents,
+  joined,
 }: {
   anchor: InnerSidebarRoomAnchor;
   summary: ChatSummary | null;
   headActive: boolean;
   place: string;
   agents: readonly ChatAgentEntry[];
+  /** 「其他群加入」:我在别处建、拉进这个群的智能体(myAgentsJoinedChat)。 */
+  joined: readonly ChatAgentEntry[];
 }) {
   const levelTwo = useInnerSidebarTopicsAll() === anchor.chatId;
   const topicsView = useInnerSidebarTopicsView(anchor.chatId);
   return (
     <InnerSidebarFrame kind={anchor.kind} chatId={anchor.chatId}>
       <InnerHeadRow anchor={anchor} summary={summary} active={headActive} />
-      {/* 群、项目同一个次序(第 16 版稿):「话题」在上、「智能体」在下。搜索图标在这一列里原地摊开全部话题(带搜索),
+      {/* 第 16 版稿的次序:「话题」在上、「智能体」在下。搜索图标在这一列里原地摊开全部话题(带搜索),
           收走下面的「智能体」,「搜索 / ‹ 返回」因此永远在同一个位置;主区照旧是当前会话。 */}
       <InnerModuleStack open={levelTwo ? 'topics' : null} modules={[
         { id: 'topics', node: <InnerTopicsSection chatId={anchor.chatId} place={place} levelTwo={levelTwo} view={topicsView} /> },
-        { id: 'agents', node: <InnerAgentsSection anchor={anchor} agents={agents} /> },
+        { id: 'agents', node: <InnerAgentsSection anchor={anchor} agents={agents} joined={joined} /> },
       ]} />
     </InnerSidebarFrame>
   );
 });
 
 /**
- * 这一列本身(群 / 项目 / 示例都是它):一块里正文左边那一列(home-column);里面是头一行(这一列顶上那条带)与分区。
+ * 群的这一列本身:一块里正文左边那一列(home-column);里面是头一行(这一列顶上那条带)与分区。
  * 宽度由那一块的那一格给(拖它右边缘调 #2642),这一列只铺满它;收起时它照旧挂着,那一格收到 0 宽。
  */
 const InnerSidebarFrame = observer(function InnerSidebarFrame({
@@ -148,13 +138,13 @@ const InnerSidebarFrame = observer(function InnerSidebarFrame({
   chatId,
   children,
 }: {
-  kind: InnerSidebarRoomAnchor['kind'] | 'sample';
+  kind: InnerSidebarRoomAnchor['kind'];
   chatId?: string;
   children: ReactNode;
 }) {
   return (
     // isolate:分区头、行里那几层 z 序关在这一列里,❌ 压过左边列表那根拖动分隔条。
-    // 这一列是这个群 / 项目那张卡片的左半边(owner 11-26 方向 A,GUYI-AI/gugu-dev#1515,desktop-shell.css @@@inner-on-card):卡片的底、左缘圆角与细线,
+    // 这一列是这个群那张卡片的左半边(owner 11-26 方向 A,GUYI-AI/gugu-dev#1515,desktop-shell.css @@@inner-on-card):卡片的底、左缘圆角与细线,
     // 和消息之间不画线;和零级栏之间的分界就是卡片边。收起时(那一块摘掉正文上的 data-inner-column)卡片收回自己的左角。
     // 屏上一块的 ⋮⋮ 拖回这一列 = 那块从这屏拿走(取消并排,block-grip)。
     <div
@@ -197,10 +187,10 @@ const InnerHeadRow = observer(function InnerHeadRow({
   const name = summary?.name ?? '';
   const creating = useComposerVerb(chatId) === 'task';
   const newAgent = () => {
-    setComposerVerb(chatId, 'task', '', { name, joinable: true, inGroup: true });
+    setComposerVerb(chatId, 'task', '', { name, joinable: true });
     showGroupOnScreen(chatId, false, windowId);
   };
-  // #2600 项目群和别的群一样戴群自己的头像(没设 = 成员拼图),❌ 文件夹封面。
+  // #2600 挂了文件夹的群和别的群一样戴群自己的头像(没设 = 成员拼图),❌ 文件夹封面。
   const avatar: ReactNode = <GroupHeadAvatar chatId={chatId} summary={summary} />;
   return (
     <InnerHeadRowLayout headKey={chatId} name={name} avatar={avatar} active={active} onOpen={(beside) => { setInnerSidebarTopicsAll(null); navigateToGroupRoot(chatId, beside, windowId); }} trailingButtons={1}
@@ -228,8 +218,8 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, place,
             onToggle={() => setSidebarFold('inner:topics', !collapsed)}
             ariaLabel={translate(collapsed ? 'sidebar.expandTopics' : 'sidebar.collapseTopics')}
           />
-          {/* 稿子上没有话题也写「0」。 */}
-          {view ? <span className={sidebarCountClass}>{view.total}</span> : null}
+          {/* An empty section says so on its own line (noTopics); its title carries no 「0」 (design review 12-06). */}
+          {view && view.total > 0 ? <span className={sidebarCountClass}>{view.total}</span> : null}
           {/* 收起时标题旁挂里面叫到你的(同「对话」分区头那个未读数)。 */}
           {collapsed ? <SidebarUnreadCount count={view?.calling ?? 0} /> : null}
         </span>
@@ -265,7 +255,7 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, place,
  * 「智能体」:标题旁 ❌ 数(第 16 版稿只有「话题」挂数),❌ 药丸、❌「需要你 / 运行中」组头(#2548 ⑥):一张平的表(chatAgentSection),
  * 按最近的动静排,状态只看行尾那几个记号。群里也只列我的(owner 11-12),所以标题写「我的智能体」;「话题」只列我加入了的,标题写「我的话题」(界面减法 yangchichi 11-23)。
  */
-const InnerAgentsSection = observer(function InnerAgentsSection({ anchor, agents }: { anchor: InnerSidebarRoomAnchor; agents: readonly ChatAgentEntry[] }) {
+const InnerAgentsSection = observer(function InnerAgentsSection({ anchor, agents, joined }: { anchor: InnerSidebarRoomAnchor; agents: readonly ChatAgentEntry[]; joined: readonly ChatAgentEntry[] }) {
   const { translate } = useSessionMessages();
   const { windowId } = useScreenBlock();
   const windowContent = windowId ? auxWindows.windows.get(windowId)?.content : undefined;
@@ -311,7 +301,6 @@ const InnerAgentsSection = observer(function InnerAgentsSection({ anchor, agents
               sessionId={row.sessionId}
               rowVariant="section"
               depth={row.depth}
-              parentProjectId={row.parentProjectId}
               hasChildren={row.hasChildren}
               expanded={sidebarStore.expandedSessionIds.has(row.sessionId)}
               treeSummary={row.summary}
@@ -323,6 +312,43 @@ const InnerAgentsSection = observer(function InnerAgentsSection({ anchor, agents
           {list.overflow > 0 ? <SidebarMoreRow foldKey={foldKey} expanded={showAll} hiddenCount={list.overflow} /> : null}
         </SidebarMenu>
       )}
+      {collapsed || joined.length === 0 ? null : <JoinedAgentsBlock chatId={anchor.chatId} agents={joined} open={open} />}
     </SidebarGroup>
+  );
+});
+
+/**
+ * 「其他群加入」(owner 12-05 稿):「我的智能体」下面单独一块,行同上面那块。点一行停在这个群(joined):主区开它的会话,
+ * 侧栏仍是这个群 —— 只有这一行这样开;别的入口照旧回到建它的那个群。行尾是去它的群、移出本群(owner 12-06)。
+ */
+const JoinedAgentsBlock = observer(function JoinedAgentsBlock({ chatId, agents, open }: { chatId: string; agents: readonly ChatAgentEntry[]; open: string | null }) {
+  const { translate } = useSessionMessages();
+  const summaries = useChatSummaries();
+  const bornIn = new Map(agents.map((agent) => [agent.id, agent.bornInChatId]));
+  const list = chatAgentSection(agents, { expanded: sidebarStore.expandedSessionIds, showAll: true, open });
+  return (
+    <div data-inner-joined-agents="">
+      <div className={sidebarGroupHeaderClass}>
+        <MicroLabel className="text-foreground-muted">{translate('sidebar.joinedAgents')}</MicroLabel>
+      </div>
+      <SidebarMenu className="pb-1" data-inner-rows="">
+        {list.rows.map((row) => (
+          <SidebarSessionItem
+            key={row.sessionId}
+            projectId={row.projectId}
+            sessionId={row.sessionId}
+            rowVariant="section"
+            depth={row.depth}
+            hasChildren={row.hasChildren}
+            expanded={sidebarStore.expandedSessionIds.has(row.sessionId)}
+            treeSummary={row.summary}
+            onToggle={() => sidebarStore.toggleSessionExpanded(row.sessionId)}
+            sidebarPinMark
+            agentAvatar
+            joined={{ chatId, home: homeGroupOf(bornIn.get(row.sessionId), summaries) }}
+          />
+        ))}
+      </SidebarMenu>
+    </div>
   );
 });

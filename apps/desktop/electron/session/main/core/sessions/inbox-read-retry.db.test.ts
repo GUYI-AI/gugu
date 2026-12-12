@@ -46,7 +46,7 @@ it('an accepted message whose read receipt failed says nothing in the chat and i
   // The host's session-life source port, as main.ts wires it: an accepted row is settled through the reader.
   const life: SessionLife = new SessionLife({ logger: { info: () => {} }, sessions: () => ['s'], store: () => lifeStore, adapter: () => { throw new Error('Must not start a provider'); },
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: row => markInboxRowsRead(AGENT, row.sources, deps), reportFailure: async () => {},
+    markRead: row => markInboxRowsRead(AGENT, row.sources, deps), letGo: async () => {}, reportFailure: async () => {},
     publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
 
   await pullAgentInbox(AGENT, deps);

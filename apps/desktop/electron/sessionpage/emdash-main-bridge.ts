@@ -27,6 +27,7 @@ export { startTeamActivityUpload, resumeTeamActivityUpload } from '../session/ma
 export { archiveSession } from '../session/main/core/sessions/archiveSession'
 // #3938 The bound session's model for the agent's card (presence `model_name`), and when to ask again.
 export { sessionModelName } from '../session/main/core/sessions/session-model-name'
+export { readOwnSessionExecution } from '../session/main/core/sessions/orchestration/rows'
 export { onSessionModelChanged } from '../session/main/core/sessions/session-model-events'
 // #3884 The host's quit intent reaches session starts before the shutdown closes what an engine needs.
 export { beginSessionLifeHostQuit } from '../session/main/core/sessions/session-life'
@@ -46,6 +47,7 @@ export {
   setSessionAdmissionPreparation,
   connectionLocal,
   readCurrentActivityInput,
+  readCurrentOwnerPanelInput,
   disposeEmdashModule,
   emdashRpcRouter,
   // @@@sessionpage TASKPAGE-FUSION — control-channel entries: the host injects a new ACP turn into a
@@ -60,11 +62,10 @@ export {
   exportEmdashRawAcpLog,
   emdashSessionSummaries,
   emdashSessionpageSessionFacts,
-  // @@@sessionpage TASKPAGE-FUSION — a project's display name, so the host can name the gugu group it
-  // mirrors that project onto (spec ⑨「项目 = 群」) without deep-importing the session backend's projects/DB layer.
-  emdashProjectName,
-  emdashProjectOfGroup,
+  emdashProjectRoot,
   emdashBirthGroup,
+  emdashBirthExpert,
+  emdashPrivateFolder,
   // 资源库 → MCP:这条任务带上的那几台(会话能力包的桥问它)。
   emdashLibraryMcpForSession,
   emdashLibrarySkillsForSession,
@@ -86,19 +87,16 @@ export {
   type SessionpageAgentSessionStartInput,
   type SessionpageAgentSessionProvisioned,
   emdashOpenSessionFile,
-  // @@@sessionpage TASKPAGE-FUSION — the live-conversation set + a "something may have been removed"
-  // trigger, so the host can reconcile its contacts/groups projection and reap agents whose conversation
-  // was truly deleted; archived conversations keep their original identities.
+  // @@@sessionpage TASKPAGE-FUSION — every task's archival state + an archive/restore trigger, so the host can
+  // project archival onto its roster and synchronize it; archived conversations keep their original identities.
   emdashSessionpageInventory,
   emdashSessionArchivalState,
   emdashSessionMessageRefused,
-  onEmdashSessionpageReapTrigger,
+  onEmdashSessionpageArchivalTrigger,
   runSessionAction,
   // agent 的 session_* 跨机器(owner 2026-09-30):别的机器发来的动作、本机发起方的自述、「这个 id 在不在本机」。
   // 同 runEmdashExtensionAction 那条教训:漏在这张清单外只会在真有人跨机器时才炸。
   runRemoteSessionAction,
-  // 离开这台机器的动作:本地项目 id 不出这台机器(cross-machine-sessions 的唯一出口 call 调它)。
-  assertOutboundProjectIds,
   sessionCallerFacts,
   localSessionIds,
   // 宿主的唤醒入口要读它:引擎进程在不在跑、归宿主还是 tmux(漏在这里只会在唤醒时才发现)。
@@ -111,13 +109,8 @@ export {
   adoptLegacySessionNames,
   // 打开会话那一条路上只有宿主知道的两件事(agent 的会话在哪、本机会话的平台恢复)。
   setSessionOpening,
-  // #7341 第二步 项目跨设备:`projects.*` 的项目群四件事由宿主实现(sessionpage-project-group-binding.ts),
-  // 对照变了经 notify 让渲染层重读。漏在这张清单外只会在有人「并进来」时才炸。
-  setProjectGroupHost,
   setAssistantProjectCleanupOwner,
   runPendingAssistantProjectCleanup,
-  notifyProjectGroupBindingChanged,
-  type ProjectGroupHost,
   // agent 的 session_* 跨机器:别的机器问 `agentSession.*` 时由宿主答;别的机器上的 App 发来的消息由这台的 App 发信答。
   setAgentSessionHost,
   answerAppMessage,
@@ -137,9 +130,7 @@ export {
   emdashAppPrograms,
   // D-30 每条会话开场时读:一个 App 在这台电脑上给了哪些地方,和它在库里的身份。
   emdashAppGiven,
-  // F14 少了它,app_check 在哪儿都不列 —— 而症状只是「agent 从来不自检」。
-  emdashExtensionCheckAvailable,
-  // 少了它,guide_read apps-ui 只有字没有图 —— agent 写之前看不到咕咕的样子长什么样。
+  // 少了它,guide_read apps/ui 只有字没有图 —— agent 写之前看不到咕咕的样子长什么样。
   emdashLookPicture,
   // #4008 —— 会话页会话的 agent 状态(working/…)是「这个 agent 在不在干活」的事实源;宿主读它、发布成
   // 权威 activity,咕咕的单聊/会话列表/群于是显示同一件事,而不再各自从投递命令的执行区间反推。
@@ -178,6 +169,7 @@ export {
   // 同一个 sessionpagePlatformCatalog,于是 agent 查到的和用户看到的是同一次计算。
   setPlatformModelCatalogResolver,
   setCustomModelEffortResolver,
+  setAccountToolModelsResolver,
   // 那道门本身(composer 从 `agents.modelCatalog` 读它的答案,platform-model-catalog-hook.ts)。
   setPlatformModelGate,
   // @@@sessionpage TASKPAGE-FUSION — register the PTY-divert hook + teardown so a session-page codex TUI
@@ -201,13 +193,9 @@ export {
   sessionpageVersionSwitchActivity,
   sessionpageBootFailures,
   onSessionpageAuthorizationActivityChange,
-  listPendingSessionDirectMessages,
-  acceptPendingSessionDirectMessage,
-  rejectPendingSessionDirectMessage,
   recordFailedSessionDirectMessage,
-  // 会话可用那一刻要排一次 outbox：收件箱 pull 的本机投影只捞 session-direct 行，
-  // 用户打的第一句是 ordinary，只有 drain 能送出去（codex 的 90s 死锁即出在这一格）。
-  drainSessionMessageOutboxById,
+  markDeliveryLive,
+  failDeliveryLive,
   setLocalSessionDeliveryBridge,
   type LocalSessionDeliveryBridge,
   // @@@sessionpage 导入本机会话 (spec session-page-import) — 把 gugu 侧的本机 transcript 扫描/解析
@@ -240,9 +228,6 @@ export { visibleHostOfPage as emdashVisibleHostOfPage } from '@main/core/browser
 export { startSessionPtyAttachServer } from '@main/core/pty/attach/start-attach-server'
 export { broadcastDeviceSessionHostEvent, setDeviceSessionHostShellHandlers } from '@main/host-ws/device-session-host'
 export { setDirectTerminalResolver, type DirectTerminalResolver } from '@main/core/pty/direct-terminal/controller'
-// #113 这台机器的项目记到账号上:那一份,与「它可能变了」的信号(订阅在 boot 之后,同 onEmdashSessionpageReapTrigger)。
-export { deviceProjectsPublished, listDeviceProjectRecords, onDeviceProjectsMaybeChanged } from '@main/core/projects/operations/device-project-records'
-export { projectFoldersPublished } from '@main/core/apps/app-bridge'
 export { sessionBootTasks } from '../session/main/core/boot-tasks'
 export { flushViewState, viewStateSnapshot } from '@main/core/view-state/view-state-service'
 // @@@device-preferences — the first-frame answer (with the one-time move of the old keys) and the host's followers.

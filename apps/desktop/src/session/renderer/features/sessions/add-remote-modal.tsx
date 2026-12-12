@@ -87,9 +87,7 @@ export const AddRemoteModal = observer(function AddRemoteModal({
     try {
       if (tab === 'create') {
         if (!githubAccountId) {
-          setError(
-            'Select a GitHub account in project settings before creating a GitHub repository'
-          );
+          setError(translate('remote.selectGitHubAccount'));
           return;
         }
         if (!owner) {

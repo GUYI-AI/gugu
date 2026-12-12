@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import type { ContentMenuEntry } from '@shared/content-context-menu';
@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   openExternal: vi.fn(),
   openPath: vi.fn(),
   showItemInFolder: vi.fn(),
+  showSaveDialog: vi.fn(),
   showMenu: vi.fn<(items: ContentMenuEntry[], position: unknown) => void>(),
   eventEmit: vi.fn(),
   checkBundle: vi.fn<(id: string) => Promise<boolean>>(),
@@ -28,7 +29,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('node:os', async importOriginal => {
   const os = await importOriginal<typeof import('node:os')>();
-  return { ...os, homedir: vi.fn(os.homedir) };
+  // A 16-core machine: the installed-program check runs its cap of four at once.
+  return { ...os, homedir: vi.fn(os.homedir), availableParallelism: () => 16 };
 });
 
 vi.mock('node:child_process', () => ({
@@ -39,6 +41,7 @@ vi.mock('electron', () => ({
   app: {
     getAppPath: vi.fn(() => ''),
     getVersion: mocks.getVersion,
+    getPath: (name: string) => join(testHome, name),
     quit: vi.fn(),
   },
   clipboard: {
@@ -46,6 +49,7 @@ vi.mock('electron', () => ({
   },
   dialog: {
     showOpenDialog: vi.fn(),
+    showSaveDialog: mocks.showSaveDialog,
   },
   shell: {
     openExternal: mocks.openExternal,
@@ -58,6 +62,7 @@ vi.mock('../context-menu/content-context-menu', () => ({ showContentContextMenu:
 
 vi.mock('@main/app/window', () => ({
   getMainWindow: vi.fn(),
+  dialogWindowFor: (asker: unknown) => asker,
 }));
 
 vi.mock('@main/db/client', () => ({
@@ -110,6 +115,34 @@ function setPlatform(platform: NodeJS.Platform): void {
     value: platform,
   });
 }
+
+describe('AppService.saveTextFile', () => {
+  it('offers the ACP transcript in Downloads and writes nothing on cancel', async () => {
+    const title = 'Export parsed transcript';
+    const defaultPath = 'session-transcript.json';
+    const filePath = join(testHome, 'cancelled.json');
+    mocks.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath });
+    await expect(appService.saveTextFile({ title, defaultPath, content: '[]' })).resolves.toBeUndefined();
+    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith(undefined, {
+      title, defaultPath: join(testHome, 'downloads', defaultPath),
+      filters: [{ name: 'JSON', extensions: ['json'] }, { name: 'All files', extensions: ['*'] }],
+    });
+    await expect(readFile(filePath)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('offers resource history in Downloads but streams to the chosen path', async () => {
+    const title = 'Export resource history';
+    const defaultPath = 'gugu-resource-history-123.json';
+    const filePath = join(testHome, 'chosen.json');
+    mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath });
+    async function* content() { yield '[1'; yield ',2]'; }
+    await expect(appService.saveTextFile({ title, defaultPath, content: content() })).resolves.toBe(filePath);
+    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith(undefined, expect.objectContaining({
+      title, defaultPath: join(testHome, 'downloads', defaultPath),
+    }));
+    expect(await readFile(filePath, 'utf8')).toBe('[1,2]');
+  });
+});
 
 describe('AppService.openIn', () => {
   beforeEach(() => {
@@ -378,6 +411,31 @@ it('checks installed apps in probe order and shares a scan until the cache expir
     expect(await next).toMatchObject({ finder: true, xcode: false, 'visual-studio': true });
     expect(mocks.checkCommand).toHaveBeenCalledWith('devenv');
     expect(mocks.checkVisualStudio).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+    if (originalPlatform) Object.defineProperty(process, 'platform', originalPlatform);
+  }
+});
+
+it('checks a few programs at once: faster than one after another, without a process per program at once', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-02-01T00:00:00Z'));
+  setPlatform('darwin');
+  const pending: Array<() => void> = [];
+  mocks.checkBundle.mockReset();
+  mocks.checkBundle.mockImplementation(() => new Promise<boolean>((resolve) => { pending.push(() => resolve(false)) }));
+  mocks.checkAppName.mockImplementation(async () => false);
+  mocks.checkCommand.mockImplementation(async () => false);
+  mocks.checkMdfind.mockImplementation(async () => false);
+  try {
+    const scan = appService.checkInstalledApps();
+    await vi.waitFor(() => expect(pending.length).toBeGreaterThan(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Several programs' first probes have started before any answered, and no more than the cap.
+    expect(pending).toHaveLength(4);
+    mocks.checkBundle.mockImplementation(async () => false);
+    while (pending.length) pending.shift()!();
+    expect(await scan).toMatchObject({ finder: true, vscode: false });
   } finally {
     vi.useRealTimers();
     if (originalPlatform) Object.defineProperty(process, 'platform', originalPlatform);

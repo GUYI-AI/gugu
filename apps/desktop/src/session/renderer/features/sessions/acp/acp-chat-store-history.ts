@@ -35,12 +35,12 @@ export function takeRuntimePage(store: HistoryHost, page: HistoryPage): void {
  * ❌ 不弹 toast。真出错(线断了、记录读不了)也只记一行日志并停在原地 ——
  * spec `session-history-replay`:「会话能用 > 历史完整」,翻不到旧消息不该升级成一个坏掉的会话。
  */
-export async function loadOlderHistory(store: HistoryHost): Promise<TranscriptTurn[]> {
+export async function loadOlderHistory(store: HistoryHost, until?: string): Promise<TranscriptTurn[]> {
   if (store._loadingOlder || store._disposed || !store.canLoadOlderHistory) return [];
   const generation = store._historyGeneration;
   store._loadingOlder = true;
   try {
-    if (store._history) return await store._history.older();
+    if (store._history) return await store._history.older(until);
     const page = await runtimeOlderPage(store, store._olderCursor as number);
     return runInAction(() => {
       if (!page || store._disposed || generation !== store._historyGeneration) return [];

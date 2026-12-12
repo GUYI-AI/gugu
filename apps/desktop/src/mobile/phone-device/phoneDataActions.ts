@@ -87,7 +87,7 @@ const fileProperties = {
   version: { type: 'string', description: '列表返回的 version,防止读到变化后的文件' },
 }
 function readArgs(args: Record<string, unknown>, kind: string): Record<string, unknown> {
-  if (args._phone_file_transport !== 1) throw new PhoneDataFailure('unsupported', '请更新 agent 所在电脑或云电脑上的咕咕:这个版本还不能接收手机媒体文件')
+  if (args._phone_file_transport !== 1) throw new PhoneDataFailure('unsupported', '请更新智能体所在电脑或云电脑上的咕咕:这个版本还不能接收手机媒体文件')
   const out: Record<string, unknown> = { id: numericId(args), kind }
   if (args.version !== undefined) {
     if (typeof args.version !== 'string') invalid('version 必须是列表返回的文字')

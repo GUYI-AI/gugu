@@ -96,7 +96,7 @@ describe('agent runtime capability visibility', () => {
 
     await renderOwnedAgentContact()
 
-    expect(harness.container.textContent).not.toContain('唤醒 Agent')
+    expect(harness.container.textContent).not.toContain('唤醒智能体')
     expect(harness.container.textContent).not.toContain('运行环境')
     expect(harness.container.textContent).not.toContain('未连接运行时')
     expect(harness.container.textContent).not.toContain('能力边界')

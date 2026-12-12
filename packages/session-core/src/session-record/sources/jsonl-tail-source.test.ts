@@ -95,14 +95,14 @@ describe('shared JSONL record source', () => {
     expect(await source.resumePoint?.()).toMatchObject({ data: { version: 2, path: replacement } });
   });
 
-  it('keeps snapshot prefix entries unseekable and carries their state into the current file', async () => {
-    const { root, file, locator, entries, order, events, format, keep } = await fixture();
+  it('carries snapshot prefix state into the current file', async () => {
+    const { root, file, locator, order, events, format, keep } = await fixture();
     const prefix = join(root, 'prefix.jsonl');
     const prefixLine = '{"id":"parent"}\n';
     await writeFile(prefix, prefixLine + '{"id":"past-fork"}\n');
     await writeFile(file, '{"id":"child"}\n');
     const watch = vi.fn(() => new CodexRecordEvents(locator, vi.fn()));
-    const source = keep(createJsonlTailSource(locator, { readMode: 'snapshot', fill: true }, {
+    const source = keep(createJsonlTailSource(locator, { readMode: 'snapshot' }, {
       ...format, watch,
       prefixes: async () => [{ path: prefix, endByteOffset: Buffer.byteLength(prefixLine) }],
     }));
@@ -111,8 +111,6 @@ describe('shared JSONL record source', () => {
 
     expect(order).toEqual(['source_replaced', 'parent:1', 'child:2']);
     expect(watch).not.toHaveBeenCalled();
-    expect(entries[0]?.position).toBeUndefined();
-    expect(entries[1]).toMatchObject({ position: 0, state: { format: { count: 1 } } });
     expect(await source.resumePoint?.()).toBeNull();
   });
 });

@@ -18,8 +18,15 @@ vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/open-with',
 vi.mock('../../../../apps/desktop/src/session/renderer/features/sessions/workspace-backend/workspace-surface', () => ({ workspaceReachLabel: () => null }))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/sessions/file-view/workspace-file-view', () => ({ WorkspaceFileView: () => <div data-testid="preview" /> }))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/app-tab-pane', () => ({ AppTabPane: () => null }))
+const viewer = vi.hoisted(() => ({ open: vi.fn(async () => {}), readRelease: vi.fn() }))
+vi.mock('../../../../apps/desktop/src/lib/attachmentBytes', () => ({
+  openAttachmentImage: vi.fn(),
+  openViewerFromClick: viewer.open,
+  workingCopyImageItem: (name: string) => ({ url: '', alt: name, file: { name }, release: viewer.readRelease }),
+}))
 
 const { PeekFolderFile } = await import('../../../../apps/desktop/src/session/renderer/features/apps/peek-folder-file')
+const { peekStore } = await import('../../../../apps/desktop/src/session/renderer/features/apps/peek-store')
 
 let h: ReturnType<typeof createReactHarness>
 beforeEach(() => {
@@ -49,4 +56,28 @@ it('holding the folder fails: the file says why in its place', async () => {
   await vi.waitFor(() => expect(h.container.textContent).toContain('that machine did not answer'))
   expect(h.container.querySelector('[data-testid="preview"]')).toBeNull()
   expect(rpc.projects.releaseProjectWorkspace).not.toHaveBeenCalled()
+})
+
+it('a picture peeked beside an App opens in the image viewer, its folder held until the viewer lets it go', async () => {
+  viewer.open.mockClear(); viewer.readRelease.mockClear()
+  const picture = { ...target, path: 'shots/a.png', absolutePath: '/srv/shots/a.png', name: 'a.png' }
+  peekStore.open(null, 'pic', picture)
+  await vi.waitFor(() => expect(viewer.open).toHaveBeenCalledOnce())
+  expect(peekStore.of(null, 'pic')).toBeNull()
+  expect(rpc.projects.acquireProjectWorkspace).toHaveBeenCalledWith('p1', 'w1')
+  expect(rpc.projects.releaseProjectWorkspace).not.toHaveBeenCalled()
+  const [items] = viewer.open.mock.calls[0] as unknown as [{ alt: string; release: () => void }[]]
+  expect(items.map((item) => item.alt)).toEqual(['a.png'])
+  items[0]!.release()
+  expect(viewer.readRelease).toHaveBeenCalledOnce()
+  expect(rpc.projects.releaseProjectWorkspace).toHaveBeenCalledWith('p1', 'w1')
+})
+
+it('a picture whose folder cannot be held is shown beside the App, which says why', async () => {
+  viewer.open.mockClear()
+  rpc.projects.acquireProjectWorkspace.mockRejectedValue(new Error('that machine did not answer'))
+  const picture = { ...target, path: 'shots/b.png', absolutePath: '/srv/shots/b.png', name: 'b.png' }
+  peekStore.open(null, 'pic2', picture)
+  await vi.waitFor(() => expect(peekStore.of(null, 'pic2')).toEqual(picture))
+  expect(viewer.open).not.toHaveBeenCalled()
 })

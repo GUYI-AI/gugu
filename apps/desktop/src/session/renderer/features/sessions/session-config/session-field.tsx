@@ -4,7 +4,6 @@ import { useSessionState } from './session-state-context';
 interface SessionFieldProps {
   placeholder?: string | ((agentName: string) => string);
   verb?: ComposerVerbLook;
-  showAgentCardGroupHint?: boolean;
   textareaClassName?: string;
   enableMentions?: boolean;
   onPromptBlur?: () => void;
@@ -19,7 +18,6 @@ interface SessionFieldProps {
 export function SessionField({
   placeholder,
   verb,
-  showAgentCardGroupHint,
   textareaClassName,
   enableMentions,
   onPromptBlur,
@@ -38,7 +36,6 @@ export function SessionField({
       enableMentions={enableMentions}
       placeholder={placeholder}
       verb={verb}
-      showAgentCardGroupHint={showAgentCardGroupHint}
       textareaClassName={textareaClassName}
       onPromptBlur={onPromptBlur}
       showAutoApproveToggle={showAutoApproveToggle}

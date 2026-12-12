@@ -9,7 +9,6 @@ import { useReplica } from '../../lib/replica'
 import { fileStorageUsage } from './fileStorageUsage'
 
 // Dismissal lasts until a verified healthy read, including when the composer remounts.
-const incidents = new Map<string, { dismissed: boolean }>()
 const viewers = new Map<string, number>()
 
 /** Only the current group's managers query usage. This is metadata, never a file download. */
@@ -53,23 +52,23 @@ function ManagerStorageNotice({ userId, chatId, latest }: { userId: string; chat
     // Missing data is unknown, and a failed refresh leaves the verified facts intact.
     if (!data) return
     if (!data.warning && !data.full) {
-      incidents.delete(key)
-      dismissNotice(key)
+      dismissNotice(`${key}:full`)
+      dismissNotice(`${key}:warning`)
       return
     }
-    const incident = incidents.get(key) ?? { dismissed: false }
-    incidents.set(key, incident)
-    if (incident.dismissed) return
+    // One card per state: closing the warning does not keep the later 「full」 from showing. The sizes move with use, so the
+    // words are read when drawn and the card is known by its key (lib/notices).
+    const state = data.full ? 'full' : 'warning'
+    dismissNotice(`${key}:${data.full ? 'warning' : 'full'}`)
     notify({
-      key,
-      title: t(data.full ? 'attachmentView.storageFull' : 'attachmentView.storageWarning', {
+      key: `${key}:${state}`,
+      title: () => t(data.full ? 'attachmentView.storageFull' : 'attachmentView.storageWarning', {
         used: formatAttachmentSize(data.used_and_reserved_bytes), limit: formatAttachmentSize(data.limit_bytes),
       }),
       tier: 'warning',
       ongoing: true,
       // The existing chat-folder route is also used by the header's Folder command.
       action: { label: t('attachmentView.manageFiles'), onClick: () => openApp('workspace', chatId) },
-      onDismiss: () => { if (incidents.get(key) === incident) incident.dismissed = true },
     })
   }, [data, key, chatId, t])
   return null

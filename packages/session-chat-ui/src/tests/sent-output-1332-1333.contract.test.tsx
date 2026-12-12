@@ -56,7 +56,7 @@ it.each([false, true])('draws two scoped images as one card group with clickable
 it.each([false, true])('shows session_message words and recipient count and retains the message_send control (conversation=%s)', async conversation => {
   const relay = tool('relay', 'session_message', { to: ['session:a', 'session:b'], text: 'Sent to two sessions' },
     { route: 'session-direct', recipients: ids.map(message_id => ({ status: 'delivered', message_id: `msg:${message_id}` })) });
-  const message = tool('text-send', 'message_send', { chat_id: chat, text: 'Group message control' }, { message_id: '8417511d-8f36-4cbc-8cbb-81ce9f97df73' });
+  const message = tool('text-send', 'message_send', { chat_id: chat, text: 'Group message control' }, { message_id: '8417511d-8f36-4cbc-8cbb-81ce9f97df73', source_link: `gugu-chat://${chat}/8417511d-8f36-4cbc-8cbb-81ce9f97df73` });
   const { host } = await mount(conversation, [relay, message]);
   await expect.poll(() => host.textContent).toContain('Sent to two sessions');
   // A message_send is a chat message: its words land in the host's MessageBody slot.
@@ -74,7 +74,7 @@ for (const active of [true, false]) {
       const outputText = failed ? 'Recipient not found' : JSON.stringify(receipt);
       const relay: TranscriptItem = { ...tool('native-relay', 'session_message',
         { to: ids.slice(0, count).map(id => `session:${id}`), text: 'Native relay words', then: 'continue' }, receipt),
-        server: 'plugin_gugu-product_gugu', status: failed ? 'error' : 'done',
+        server: 'gugu', status: failed ? 'error' : 'done',
         rawOutput: JSON.stringify([{ type: 'text', text: outputText }]), outputText };
       const { host } = await mount(true, [relay], active);
       if (failed && active) {

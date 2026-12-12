@@ -49,6 +49,7 @@ const gestureCalls: Record<string, () => Promise<unknown>> = {
   filesDownload: () => host.appFiles.download({ ref: { chat: 'chat-1', name: 'a.md' } }),
   filesForward: () => host.appFiles.forward({ refs: [{ chat: 'chat-1', name: 'a.md' }] }),
   filesOpenIn: () => (host.appFiles as unknown as Record<string, (args: unknown) => Promise<unknown>>).openIn!({ ref: { workspace: 'session:s-1', id: 'a.md' }, app: 'finder' }),
+  filesOpenTerminal: () => (host.appFiles as unknown as Record<string, (args: unknown) => Promise<unknown>>).openTerminal!({ workspace: 'folder:d-1:/srv/p' }),
   showMessage: () => host.showMessage('msg-1'),
   showSession: () => host.showSession('s-1'),
   dispatch: () => host.dispatch('picked'),
@@ -58,7 +59,9 @@ const gestureCalls: Record<string, () => Promise<unknown>> = {
   credentialsWrite: () => host.credentials.write('github.com', 'PUT', 'https://api.github.com/repos/a/b/pulls/1/merge'),
   credentialsChoose: () => host.credentials.choose('github.com', { hint: 'A token' }),
   pickAgent: () => host.pickAgent({}),
+  approveScripts: () => (host as unknown as Record<string, (args: unknown) => Promise<unknown>>).approveScripts!([{ name: 'Find', script: 'ls\n' }]),
   openLink: () => host.openLink('gugu://ext/radar/radar'),
+  chooseDevice: () => (host as unknown as Record<string, (args: unknown) => Promise<unknown>>).chooseDevice!({ x: 0, y: 0, width: 9, height: 9, viewport: 99 }),
 }
 
 const sent = () => electron.invoke.mock.calls.map(([, request]) => request as { method: string; gesture: unknown })

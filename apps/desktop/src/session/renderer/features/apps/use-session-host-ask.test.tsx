@@ -81,7 +81,7 @@ describe('session approval band response feedback', () => {
   it.each([
     ['en-US', null, 'This computer no longer has this agent'],
     ['en-US', 'remote-machine', 'Build desktop no longer has this agent'],
-    ['zh-CN', null, '本机 上已不存在此 Agent'],
+    ['zh-CN', null, '本机 上已不存在此智能体'],
   ])('uses the viewing locale %s and device %s for a missing session', async (locale, machineId, title) => {
     await i18n.changeLanguage(locale);
     mocks.machineId = machineId;

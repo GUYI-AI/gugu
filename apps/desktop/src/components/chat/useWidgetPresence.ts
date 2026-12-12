@@ -11,14 +11,14 @@ function scrollerOf(element: HTMLElement): HTMLElement | null {
   return null
 }
 
-export function useWidgetPresence(chatId: string, widgetId: string, ref: RefObject<HTMLDivElement | null>, shown: boolean, preload: boolean) {
+export function useWidgetPresence(chatId: string, widgetId: string, ref: RefObject<HTMLDivElement | null>, shown: boolean, preload: boolean, reveal?: () => void) {
   const [slot, setSlot] = useState<{ presence: WidgetPresence; token: number } | null>(null)
   useLayoutEffect(() => {
     const element = ref.current
     if (!element) return
     // Taken when the slot registers: a chat's presence is dropped once its last slot is released (`emptied`).
     const presence = widgetPresenceOf(chatId)
-    const id = presence.register(widgetId, element)
+    const id = presence.register(widgetId, element, reveal)
     setSlot({ presence, token: id })
     const scroller = preload ? scrollerOf(element) : null
     const measure = () => {
@@ -42,8 +42,9 @@ export function useWidgetPresence(chatId: string, widgetId: string, ref: RefObje
       window.removeEventListener('resize', measure)
       document.removeEventListener('visibilitychange', measure)
     }
-  }, [chatId, widgetId, ref, shown, preload])
+  }, [chatId, widgetId, ref, shown, preload, reveal])
   return { active: shown && !!slot && slot.presence.owners.get(widgetId) === slot.token,
     preload: preload && !!slot && slot.presence.preloads.get(widgetId) === slot.token,
+    inWindow: !!slot && slot.presence.inWindow(widgetId),
     locate: () => slot?.presence.locate(widgetId) }
 }

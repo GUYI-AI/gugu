@@ -3,7 +3,7 @@ import type { ExtensionCapability } from '../../session/shared/extensions/manife
 import { liveDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
 import { platform } from '../../platform'
 
-const EMPTY: ReportedAppView = { activeSessionId: null, activeProjectId: null, panes: [] }
+const EMPTY: ReportedAppView = { activeSessionId: null, panes: [] }
 const views: ReportedAppView[] = []
 let windowFocused = typeof document !== 'undefined' && document.visibilityState === 'visible'
 const listeners = new Set<() => void>()

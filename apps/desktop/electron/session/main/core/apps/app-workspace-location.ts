@@ -1,6 +1,6 @@
 import * as fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import type { CanonicalPath } from '@gugu/session-core/files';
+import { canonicalPath, type CanonicalPath } from '@gugu/session-core/files';
 import { AppFileError } from '@shared/extensions/app-files-core';
 import { workspaceTarget, type WorkspacePlace } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
@@ -8,8 +8,11 @@ import { appFileHeardElsewhereChannel, appFileWatchElsewhereChannel } from '@sha
 import * as sessionServices from '../session-extension-services';
 
 /**
- * Resolve a canonical folder that exists on this computer. Sessions use the App tool's context lookup and projects
- * use their root folder. Both apply the same file gates and watches, even before anyone opens the folder.
+ * The folder on this computer a call names, canonical (`@@@canonical-path`) and there: a session's working copy, found the
+ * one way main finds a session's (`agentSessionContext`, as an App tool call's `_meta` does); a group's folder on this
+ * computer, its path (registered in the session engine's path registry the way a new session in it is). A session not on
+ * this computer or with no such folder here, a folder on another computer, is `not-found`. The same files, gates and watch
+ * either way: a folder is a folder.
  */
 export async function localRootOf(place: WorkspacePlace): Promise<{ workspaceRoot: CanonicalPath; projectId: string; workspaceId: string | null }> {
   const there = async (root: CanonicalPath) => {
@@ -20,19 +23,11 @@ export async function localRootOf(place: WorkspacePlace): Promise<{ workspaceRoo
   if ('folder' in target) {
     const otherMachines = await sessionServices.remoteMachines();
     if (!(await otherMachines().isThisDevice(target.folder.deviceId))) throw new AppFileError('not-found', 'This folder is on another computer');
-    const folder = await sessionServices.projectFolderOfWorkspace(target.folder.workspaceId);
-    if (!folder) throw new AppFileError('not-found', 'This folder is no longer in a project on this computer');
-    return { workspaceRoot: await there(folder.path), projectId: folder.projectId, workspaceId: folder.workspaceId };
-  }
-  if ('project' in target) {
-    // `project:<id>` names the group's chat. A local row id is refused with the id to use instead.
-    const [machineLocalProjectOf, projectRootFolder] = await Promise.all([sessionServices.machineLocalProject(), sessionServices.projectRootFolder()]);
-    const local = await machineLocalProjectOf(target.project).catch((error: unknown) => {
-      throw new AppFileError('not-found', error instanceof Error ? error.message : String(error));
-    });
-    const root = await projectRootFolder(local);
-    if (!root) throw new AppFileError('not-found', `This device has no folder for project:${target.project}`);
-    return { workspaceRoot: await there(root.path), projectId: local, workspaceId: root.workspaceId };
+    const root = await there(canonicalPath(target.folder.path));
+    const { resolveProjectWorkspace } = await import('@main/core/session-timeline/create-session');
+    const resolved = await resolveProjectWorkspace({ projectPath: root });
+    if (!resolved.ok) throw new AppFileError('not-found', resolved.error.message);
+    return { workspaceRoot: root, projectId: resolved.value.projectId, workspaceId: resolved.value.repositoryWorkspaceId };
   }
   const { agentSessionContext } = await import('@main/core/apps/app-agent-context');
   const session = await agentSessionContext(target.session);

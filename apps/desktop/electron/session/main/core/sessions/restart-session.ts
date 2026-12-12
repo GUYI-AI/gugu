@@ -103,6 +103,8 @@ export async function restartSession(
     if (replay) sessionLife().enqueue({ sessionId, messageId: replayId, text: replay, kind: 'ordinary',
       turn: { kind: 'prompt', origin: 'manual' } });
   } else {
+    // A terminal run Life owns rests first: its engine still holds the old provider session.
+    await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'reconfigure' });
     await hydrateSession(projectId, sessionId);
   }
 }

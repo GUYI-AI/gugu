@@ -17,10 +17,12 @@ import type {
 } from '@gugu/session-core/session-record';
 import {
   trimAfterResultForTransport,
+  fitOlderToLocalBudget,
   trimOlderForTransport,
   trimSnapshotForTransport,
 } from '../../../../../../../packages/session-core/src/session-record/transport-trim';
 import { events } from '@main/lib/events';
+import { sessionSendInput } from './input-admission';
 import {
   sessionpageSessionListChannel,
   sessionpageSessionTimelineChannel,
@@ -84,8 +86,9 @@ export const sessionTimelineController = createRPCController({
     trimmed(await service.snapshot(input), input.trim, (page) => trimSnapshotForTransport(page, undefined, undefined, input.lean)),
   sessionAfter: async (input: SessionpageSessionAfterRequest) =>
     trimmed(await service.after(input), input.trim, (result) => trimAfterResultForTransport(result, undefined, input.lean)),
+  // A read back to a turn is many pages in one answer: over a link the page budget cuts it, on this computer the local one.
   sessionOlder: async (input: SessionpageSessionOlderRequest) =>
-    trimmed(await service.older(input), input.trim, (page) => trimOlderForTransport(page, undefined, undefined, input.lean)),
+    trimmed(await service.older(input), input.trim || input.until !== undefined, (page) => (input.trim ? trimOlderForTransport(page, undefined, undefined, input.lean) : fitOlderToLocalBudget(page))),
   sessionSubscribe: withSender(async (sender: number, input: SessionpageSessionSubscribeRequest) =>
     owning(sender, 'timeline', input.subscriptionId, () => service.subscribe(input, (event) =>
       events.emit(
@@ -116,8 +119,7 @@ export const sessionTimelineController = createRPCController({
   sessionBackgroundTasks: (input: { conversationId: string }) => service.backgroundTasks(input),
   sessionStopBackgroundTask: (input: { conversationId: string; stopId: string }) => service.stopBackgroundTask(input),
   sessionQueue: (input: Parameters<typeof service.changeQueue>[0]) => service.changeQueue(input),
-  sessionSend: ({ conversationId, text, clientMessageId, files, attachments, annotations, steerIfBusy }: SessionpageSessionSendRequest) =>
-    service.send({ conversationId, text, clientMessageId, files, attachments, annotations, steerIfBusy }),
+  sessionSend: (request: SessionpageSessionSendRequest) => service.send(sessionSendInput(request)),
   sessionRespond: (input: SessionpageSessionRespondRequest) => service.respond(input),
   sessionCancel: (input: SessionpageSessionCancelRequest) => service.cancel(input.conversationId),
   sessionUpdate: (input: SessionpageSessionUpdateRequest) => service.updateSession(input),

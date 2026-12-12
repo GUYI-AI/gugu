@@ -8,18 +8,22 @@ export type AgentInstallErrorPresentation = {
 };
 
 /**
- * The details box: what the installer logged (mise's log records, progress and fixed tail already dropped by the main
- * process), then the facts it reported about where it stopped and what it left behind.
+ * The details box: the failing tool's own words (`cause`), what the installer logged (mise's log records, progress and
+ * fixed tail already dropped by the main process), then the facts it reported about where it stopped and what it left
+ * behind. The cause is left out when the log already says it (a failure outside a mise command logs only its cause).
  */
 function commandFailurePresentation(
   message: string,
   facts: {
+    cause?: string;
     output?: string;
     stage?: string;
     artifacts?: Array<{ path: string; bytes: number | null }>;
   },
 ): AgentInstallErrorPresentation {
-  const diagnosticParts = facts.output?.trim() ? [facts.output.trim()] : [];
+  const cause = facts.cause?.trim();
+  const output = facts.output?.trim();
+  const diagnosticParts = [cause && !output?.includes(cause) ? cause : '', output ?? ''].filter(Boolean);
   if (facts.stage) diagnosticParts.push(`Failed at stage: ${facts.stage}`);
   for (const artifact of facts.artifacts ?? []) {
     const size = artifact.bytes === null ? 'size unavailable' : `${artifact.bytes} bytes`;
@@ -30,7 +34,7 @@ function commandFailurePresentation(
 
 /**
  * 文案在渲染层按错误的**类型**写,不转发主进程那边的英文 `message` —— 主进程负责事实,
- * 渲染层负责措辞。唯一例外是 `cause`:那是失败的工具自己的原话(事实,不是措辞),原样显示。`translate` 缺省时退回英文,好让还没接上 i18n 的调用方和单测照常工作。
+ * 渲染层负责措辞。`cause` 是失败的工具自己的原话(事实,不是措辞),只进错误详情,原样显示。`translate` 缺省时退回英文,好让还没接上 i18n 的调用方和单测照常工作。
  */
 type Translate = ReturnType<typeof useSessionMessages>['translate'];
 type MessageKey = Parameters<Translate>[0];
@@ -41,7 +45,7 @@ type InstallFailureContext = {
 
 const FALLBACK_COPY: Partial<Record<MessageKey, string>> = {
   'agentsPage.errPermissionDenied': 'Not enough permission to run that command.',
-  'agentsPage.errCommandFailed': 'The command failed',
+  'agentsPage.errCommandFailed': 'Installation did not finish. Check your network and permissions, then try again.',
   'agentsPage.errPtyOpenFailed': 'Could not open a terminal to run the command: {detail}',
   'agentsPage.errUnsupportedHost':
     'Gugu cannot install this one here. Install it yourself, then pick that copy above.',
@@ -81,10 +85,8 @@ export function getAgentInstallErrorPresentation(
     .with({ type: 'permission-denied' }, (e) =>
       commandFailurePresentation(copy(t, 'agentsPage.errPermissionDenied'), e),
     )
-    // @@@legacy-shim - the tool's own words lead; a host older than `cause` sends none and gets the plain sentence.
-    // Expires with the optional `cause` in the agent-config schema.
     .with({ type: 'command-failed' }, (e) =>
-      commandFailurePresentation(e.cause ?? copy(t, 'agentsPage.errCommandFailed'), e),
+      commandFailurePresentation(copy(t, 'agentsPage.errCommandFailed'), e),
     )
     .with({ type: 'cancelled' }, (e) =>
       commandFailurePresentation(copy(t, 'agentsPage.errInstallCancelled'), e),
@@ -214,10 +216,8 @@ export function getAgentUpdateErrorPresentation(
     .with({ type: 'permission-denied' }, (e) =>
       commandFailurePresentation(copy(t, 'agentsPage.errPermissionDenied'), e),
     )
-    // @@@legacy-shim - the tool's own words lead; a host older than `cause` sends none and gets the plain sentence.
-    // Expires with the optional `cause` in the agent-config schema.
     .with({ type: 'command-failed' }, (e) =>
-      commandFailurePresentation(e.cause ?? copy(t, 'agentsPage.errCommandFailed'), e),
+      commandFailurePresentation(copy(t, 'agentsPage.errCommandFailed'), e),
     )
     .with({ type: 'cancelled' }, (e) =>
       commandFailurePresentation(copy(t, 'agentsPage.errInstallCancelled'), e),

@@ -61,10 +61,9 @@ export async function buildHostDependencyLedgerSnapshot(
         hostDependencyStore.getSelection('local', id),
         hostDependencyStore.getInstallRecord('local', id),
         hostDependencyStore.getLastCustom('local', id),
-        // 伴随程序按属主那一家的环境探(#6335)。
-        resolveLocalAgentSpawnEnv(descriptor.ownerId ?? id, 'version-probe').then(
+        resolveLocalAgentSpawnEnv(id, 'version-probe').then(
           (probeEnv) => ({ probeEnv }),
-          (error: unknown) => ({ probeError: `${descriptor.ownerId ?? id}: ${error instanceof Error ? error.message : String(error)}` }),
+          (error: unknown) => ({ probeError: `${id}: ${error instanceof Error ? error.message : String(error)}` }),
         ),
       ]);
       return { id, selection, installRecord, lastCustom, ...preparation };

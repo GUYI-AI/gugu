@@ -168,7 +168,7 @@ export function createMessagePreviewHost(deps: MessagePreviewHostDeps): {
     }
     const sessionId = await deps.resolveSessionId(request.agentId);
     if (isDisposed()) return rpcError('host_disposed', '这条设备频道已经拆了');
-    if (!sessionId) return rpcError('agent_not_hosted', `agent ${request.agentId} 的任务会话不在这台机器上`);
+    if (!sessionId) return rpcError('agent_not_hosted', `智能体 ${request.agentId} 的任务会话不在这台机器上`);
     if (watches.has(topic)) return subscribe(request);
 
     const watch: Watch = {

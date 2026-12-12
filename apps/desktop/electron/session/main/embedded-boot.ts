@@ -19,7 +19,7 @@ import { sessionBootTasks } from './core/boot-tasks'
 import '../../foundation/lib/exit-reason' // load order only: used by ./boot-recovery
 import './core/mcp-library/gugu-tools-off' // load order only: used by ./boot-services
 import { resumeHostUpdate } from './core/agent-status/resume-host-update'
-export { readCurrentActivityInput } from './core/sessions/session-activity-source'
+export { readCurrentActivityInput, readCurrentOwnerPanelInput } from './core/sessions/session-activity-source'
 import '@main/core/activity/collector' // load order only: used by ./boot-services
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
 import { openLink, setSessionOpening } from './core/apps/gugu-links'
@@ -82,7 +82,6 @@ import '@main/core/apps/app-agent-actions' // load order only: used by ./core/ap
 import { heardAgentEvent, spawnAgentForApp } from '@main/core/apps/app-agents'
 import '@main/core/apps/consent-in-session' // load order only: used by ./core/apps/host-app-management
 import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./core/apps/host-app-management
-import { closeCheckPages } from '@main/core/apps/app-check' // also loads app-look-picture for host App management
 import { rpcRouter } from '@main/rpc' // ← the complete router, every controller
 import '@main/db/initialize' // load order only: used by ./boot-database
 import { installDatabaseMaintenance } from '@main/core/install-database-maintenance'
@@ -118,7 +117,6 @@ import '@main/core/search/workspace-file-index-service' // load order only: used
 import '@main/core/browser/browser-partition-cleanup' // load order only: used by ./boot-services
 import '@main/core/projects/settings/project-settings-service' // load order only: used by ./boot-services
 import { getProjectById, getProjects } from '@main/core/projects/operations/getProjects'
-import { machineLocalProjectsOf } from '@main/core/projects/project-public-id'
 import '@main/core/projects/operations/resolve-agent-session-project' // load order only: used by ./agent-session-start
 import '@main/core/projects/operations/session-directory-workspace' // load order only: used by ./agent-session-start
 import '@main/core/projects/operations/assistant-project-cleanup' // load order only: used by ./boot-database
@@ -151,7 +149,6 @@ import '@gugu/session-core/agents/plugins' // load order only: used by ./agent-s
 import '@gugu/session-plugins/agents' // load order only: used by ./core/sessions/host-session-capabilities
 import {
   localSessionIds,
-  assertOutboundProjectIds,
   runRemoteSessionAction,
   runSessionAction,
   sessionCallerFacts,
@@ -198,17 +195,8 @@ import { answerAppCall, answerAppMessage } from '@main/core/apps/app-call-from-m
 export { answerAppMessage, answerAppCall, spawnAgentForApp, setAgentSessionHost }
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
 import { setLogFileOwner } from '@main/lib/file-logger'
-import '@main/core/sessions/session-message-router' // load order only: used by ./boot-database
 import { sessionProcess } from '@main/core/sessions/session-process'
 export { sessionProcess }
-// #7341 第二步 项目跨设备:`projects.*` 的项目群四件事由宿主接上实现(对照 / 登录态 / 云端都在宿主那边);
-// 宿主那份对照的唯一写口每写一次就经这里让渲染层重读。
-export {
-  notifyProjectGroupBindingChanged,
-  setProjectGroupHost,
-  type ProjectGroupHost,
-  type ProjectGroupSubject,
-} from '@main/core/projects/project-group-host'
 export {
   localSessionIds,
   setOtherMachines,
@@ -218,7 +206,6 @@ export {
   adoptLegacySessionNames,
   runRemoteSessionAction,
   runSessionAction,
-  assertOutboundProjectIds,
   sessionCallerFacts,
   type SessionAction,
   type SessionCallerContext,
@@ -237,6 +224,7 @@ export { setNativeHistoryProviderResolver } from '@main/core/agents/codex-native
 export {
   setPlatformModelCatalogResolver,
   setCustomModelEffortResolver,
+  setAccountToolModelsResolver,
   setPlatformModelGate,
   type PlatformCatalogModel,
   type PlatformModelCatalogQuery,
@@ -286,14 +274,9 @@ export {
   setSessionMessageRouter,
   type SessionMessageRouter,
 } from '@main/core/sessions/session-message-router'
-export {
-  listPendingSessionDirectMessages,
-  acceptPendingSessionDirectMessage,
-  rejectPendingSessionDirectMessage,
-  recordFailedSessionDirectMessage,
-  // 宿主在「投递属主注册好了」那一刻要用它把排队的首轮送出去 —— 收件箱 pull 看不见 `ordinary` 行。
-  drainSessionMessageOutboxById,
-} from '@main/core/sessions/sendMessage'
+export { recordFailedSessionDirectMessage } from '@main/core/sessions/sendMessage'
+// A terminal session's delivery channel: the host's channel hooks tell Life it came up, or that it never will.
+export { markDeliveryLive, failDeliveryLive } from '@main/core/sessions/session-delivery-live'
 // @@@3816 — the session-page PTY provider lives in this bundle, while the authoritative local-session
 // ownership map lives in gugu main. Pass the binding/callback contract across the module boundary; do not
 // rely on the two bundles sharing a module-level Map.
@@ -464,8 +447,8 @@ export { disposeEmdashModule }
  * `getAcpRuntimeClient().sendPrompt(...)` call sessionCreate.ts uses; throws (fail-loud) when the target is
  * not a live session so the delivery never silently degrades to a pty write or a durable requeue.
  */
-const { runEmdashExtensionAction, emdashExtensionCheckAvailable } = createHostAppManagement(HEADLESS_SERVER)
-export { runEmdashExtensionAction, emdashExtensionCheckAvailable }
+const { runEmdashExtensionAction } = createHostAppManagement(HEADLESS_SERVER)
+export { runEmdashExtensionAction }
 export { emdashAppAgentContributions, emdashAppPrograms, emdashAppGiven, emdashLookPicture }
 
 /**
@@ -553,19 +536,8 @@ export async function exportEmdashRawAcpLog(sessionId: string): Promise<string> 
   return result.data
 }
 
-/**
- * @@@sessionpage TASKPAGE-FUSION — a project's display name, for the gugu host to name the chat group it
- * mirrors that project onto (session-page spec ⑨「项目 = 群」). Read-only projection at the module boundary so
- * the host never deep-imports the session backend's projects/DB layer (owner #43). Returns null for an unknown id; the
- * host falls back to an id-derived name rather than failing a session start over a cosmetic lookup.
- */
-export async function emdashProjectName(projectId: string): Promise<string | null> {
-  const project = await getProjectById(projectId)
-  return project?.name ?? null
-}
-/** This device's project for a chat, as the account records it (device_projects): the same pick an agent's project:<chat> gets. */
-export async function emdashProjectOfGroup(chatId: string): Promise<string | undefined> { return (await machineLocalProjectsOf(chatId))[0] }
-export { sessionBirthGroup as emdashBirthGroup } from '@main/core/sessions/session-birth-group';
+export async function emdashProjectRoot(projectId: string): Promise<string | null> { return (await getProjectById(projectId))?.path ?? null }
+export { sessionBirthGroup as emdashBirthGroup, sessionBirthExpert as emdashBirthExpert, sessionPrivateFolder as emdashPrivateFolder } from '@main/core/sessions/session-birth-group';
 
 export {
   emdashSessionProvisionInput,
@@ -624,10 +596,8 @@ export async function emdashOpenSessionFile(
   )
 }
 
-export { emdashSessionpageInventory, onEmdashSessionpageReapTrigger } from './core/sessions/host-inventory'
+export { emdashSessionpageInventory, onEmdashSessionpageArchivalTrigger } from './core/sessions/host-inventory'
 
-// app_check 给这条会话留着接着用的页面(owner 10-13):会话走了(含随项目一起走),页面跟着关。
-onSessionsGone((scope) => closeCheckPages(scope))
 
 /**
  * TEST-ONLY (host exposes it env-gated behind GUGU_SESSION_TEST_HOOKS). Feed a REAL AgentEvent into the

@@ -28,6 +28,42 @@ function spawnChild(
 }
 
 describe('ACP reducer lifecycle boundaries', () => {
+
+  const compactStatus = (state: ParserState) => state.transcript.committed[0]?.items.find(item => item.kind === 'compaction')?.status;
+
+  test.each([
+    ['cancelled', 'in_progress', 'failed'],
+    ['done', 'in_progress', 'in_progress'],
+    ['error', 'in_progress', 'in_progress'],
+    ['cancelled', 'completed', 'completed'],
+    ['cancelled', 'failed', 'failed'],
+  ] as const)('settles compacting state for a %s turn with a %s item', (kind, status, expected) => {
+    const opened = reduce(initialState(), { kind: 'user_boundary', at: 1 }, deps);
+    const state = apply(opened, { kind: 'compaction', compactionId: 'compact', status }, 2);
+    const ended = reduce(state, { kind: 'turn_end', at: 3, outcome: { kind } }, deps);
+
+    expect(ended.transcript.active).toBeNull();
+    expect(ended.transcript.committed[0]?.outcome).toEqual({ kind });
+    expect(compactStatus(ended)).toBe(expected);
+  });
+
+  test('honors a late authoritative completion for a cancelled compaction', () => {
+    const opened = reduce(initialState(), { kind: 'user_boundary', at: 1 }, deps);
+    const state = apply(opened, { kind: 'compaction', compactionId: 'compact', status: 'in_progress' }, 2);
+    const outcome = { kind: 'cancelled' } as const;
+    const ended = reduce(state, { kind: 'turn_end', at: 3, outcome }, deps);
+    const late = reduce(ended, {
+      kind: 'tail', at: 4,
+      event: { kind: 'compaction', compactionId: 'compact', status: 'completed', summary: 'authoritative summary' },
+    }, deps);
+
+    expect(late.transcript.active).toBeNull();
+    expect(late.transcript.committed[0]).toMatchObject({
+      id: ended.transcript.committed[0]?.id, endedAt: 3, outcome,
+      items: [{ kind: 'compaction', compactionId: 'compact', status: 'completed', summary: 'authoritative summary' }],
+    });
+  });
+
   test('applies a pending mode selection to provider config and keeps it when stable modes arrive', () => {
     const pending = apply(initialState(), { kind: 'mode_selected', modeId: 'review' }, 1);
     expect(pending.pendingModeId).toBe('review');
@@ -97,6 +133,19 @@ describe('ACP reducer lifecycle boundaries', () => {
       outcome,
       items: [{ kind: 'message', role: 'assistant', text: 'first part and tail' }],
     });
+  });
+
+  test('names a shell call by the command it ran, even when only a later update carries it', () => {
+    const opened = apply(reduce(initialState(), { kind: 'user_boundary', at: 1 }, deps), {
+      kind: 'tool_call', toolCallId: 'bash', title: 'Bash', toolKind: 'execute', status: 'in_progress',
+      parentToolCallId: null, locations: [], rawInput: '{}',
+    }, 2);
+    const updated = apply(opened, {
+      kind: 'tool_update', toolCallId: 'bash', rawInput: '{"command":"cat no-such-file.txt","description":"Read the file"}',
+    }, 3);
+    expect(updated.transcript.active?.items).toMatchObject([
+      { kind: 'execute-tool-call', toolCallId: 'bash', title: 'Bash', command: 'cat no-such-file.txt' },
+    ]);
   });
 
   test('appends child input to the launching tool in the committed turn while another turn is active', () => {

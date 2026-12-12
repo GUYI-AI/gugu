@@ -6,7 +6,6 @@ import { takeLastExit } from '../../foundation/lib/exit-reason'
 import { reconcileSurvivorsWithPresence } from '@main/core/agent-hooks/presence-interrupt'
 import { closeInterruptedRunIntervals } from '@main/core/usage/run-interval-recorder'
 import { claimDataDir, dataDirHeldByAnotherHost } from '@main/core/data-dir-occupancy'
-import { claimInterruptedDispatches } from '@main/core/sessions/sendMessage'
 import { claimInterruptedDeferredMessages } from '@main/core/sessions/session-deferred-messages'
 import { commitLeftRunningTurns } from '@main/core/sessions/session-journal'
 import { listTmuxSessionNames } from '@main/core/pty/tmux-session-name'
@@ -46,9 +45,6 @@ export async function recoverInterruptedSessionHostWork() {
     await sessionBootTasks.run('running-turn-sweep', '', commitLeftRunningTurns)
     presenceReconciliation = reconcileSurvivorsWithPresence(tmuxSessionNames)
   }
-  // Settle interrupted dispatches before readers can see them; their outcomes are unknown.
-  // An unknown dispatch outcome is terminal. Replaying it could send the message twice.
-  sessionBootTasks.runSync('dispatch-sweep', '', claimInterruptedDispatches)
   sessionBootTasks.runSync('deferred-sweep', '', claimInterruptedDeferredMessages)
   return { updateInterrupted, lastExit, presenceReconciliation }
 }

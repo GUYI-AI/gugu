@@ -20,7 +20,7 @@ import { normalizeBrowserUrl } from '@shared/browser';
 import { COMMANDS } from '@shared/commands';
 import { runGitFetch, runGitPublishBranch, runGitPull, runGitPush } from './git-action-handlers';
 import { WORKSPACE_APP_KIND } from '@renderer/features/chats/chat-tabs/chat-panel-item';
-import { startSideSession } from './start-side-session';
+import { canStartSideSession, startSideSession } from './start-side-session';
 import { terminalEnabledSnapshot } from '@renderer/features/settings/use-terminal-enabled';
 
 type SessionView = ReturnType<typeof getSessionView>;
@@ -41,6 +41,7 @@ function workspaceCommands(projectId: string, sessionId: string, sessionView: Se
     // ── Conversations ──────────────────────────────────────────────────
     {
       ...COMMANDS['session.sideSession'],
+      enabled: canStartSideSession(projectId, sessionId),
       // spec session-resume:任务内没有「新建会话」这个动作了 —— 新建必须带首轮,
       // 而那个只填标题的弹窗给不出首轮。这里给的是从当前会话分一支临时的侧边任务;
       // 真正的新建走 app.newSession(⌘N),它带着第一句话。
@@ -184,7 +185,7 @@ function gitCommands(git: GitWorktree, repository: GitRepository, sessionPageSto
   ];
 }
 
-function archiveCommand(projectId: string, sessionData: SessionData, archiveTargetSessionId: () => string | undefined): AppCommand {
+function archiveCommand(sessionData: SessionData, archiveTargetSessionId: () => string | undefined): AppCommand {
   return {
     ...COMMANDS['task.archive'],
     // 它点名的是**当前打开的那条会话**(标签说「归档 Agent」)。没有打开任何会话时这一格灰掉 —— ❌ 让一个按键去归档一个它没点名的东西。
@@ -198,14 +199,14 @@ function archiveCommand(projectId: string, sessionData: SessionData, archiveTarg
       // 无条件 navigate('project') 会把人送进那个用户从没见过的项目主页。
       const sessionId = archiveTargetSessionId();
       if (!sessionId) return;
-      requestArchiveSession({ projectId, sessionId });
+      requestArchiveSession({ sessionId });
     },
   };
 }
 
 function focusAndPinCommands(projectId: string, sessionPageStore: SessionPage, sessionData: SessionData): AppCommand[] {
   const row = sessionData
-    ? rowPinOf(projectId, sessionData.id, { pinned: sessionData.isPinned === true, setPinned: (pinned) => void sessionPageStore.setPinned(pinned) })
+    ? rowPinOf(sessionData.id, { pinned: sessionData.isPinned === true, setPinned: (pinned) => void sessionPageStore.setPinned(pinned) })
     : null;
   return [
     // ── Focus & accessibility ─────────────────────────────────────────
@@ -294,7 +295,7 @@ export function createSessionCommandProvider(projectId: string, sessionId: strin
         ...workspaceCommands(projectId, sessionId, sessionView),
         ...browserCommands(browser),
         ...gitCommands(git, repository, sessionPageStore),
-        archiveCommand(projectId, sessionData, archiveTargetSessionId),
+        archiveCommand(sessionData, archiveTargetSessionId),
         ...focusAndPinCommands(projectId, sessionPageStore, sessionData),
         {
           ...COMMANDS['session.stageAll'],

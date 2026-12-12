@@ -15,6 +15,7 @@ import {
   OPENCODE_REASONING_VARIANTS,
 } from '../../helpers/opencode-family-model-config';
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
+import { kilocodeCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
 import { kilocodeAuthStatus, kilocodeModelCredential, kilocodeVendorKeyAccount } from './auth';
 import { icon } from './icon';
 import { kilocodeMcpAdapter } from './mcp';
@@ -32,7 +33,8 @@ const validateProviderSessionId = (id: string) => id.startsWith('ses');
 const HOT_SETTING = {
   channel: 'acp-config-option',
   ack: 'ack-read-back',
-  busy: 'reject',
+  // Mid-turn (#4846 matrix, kilo 7.8.40): model, effort and mode are acked and read back at once, but the running
+  // turn keeps the old ones (a write in it still ran after a switch to plan); the next turn takes them.
   reloadRequired: false,
   recovery: 'none',
 } as const;
@@ -173,6 +175,7 @@ export const provider = registerPluginBehavior(plugin, {
       args: ['acp'],
     })),
     sessionTitleFromList: opencodeFamilyListedTitle,
+    catalogProbeOverlay: kilocodeCatalogProbeOverlay,
   },
   prompt: {
     buildCommand: (ctx) =>

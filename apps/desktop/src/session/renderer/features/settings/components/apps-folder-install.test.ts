@@ -43,6 +43,7 @@ const h = vi.hoisted(() => {
 vi.mock('@/lib/supabase', () => ({
   chatDb: { rpc: async () => ({ data: [], error: null }) },
   getCurrentAuthUserId: async () => 'test-account',
+  identityDb: {},
 }));
 
 vi.mock('@renderer/lib/ipc', () => ({

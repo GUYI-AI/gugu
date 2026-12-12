@@ -1,4 +1,3 @@
-import { sessionLeaveDestination } from '@renderer/features/sessions/leave-session-view';
 import { getSessionManagerStore } from '@renderer/features/sessions/stores/session-selectors';
 import { projectPresence } from '@renderer/features/projects/project-presence';
 import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant';
@@ -37,8 +36,7 @@ export function sessionViewCanActivate(params: unknown): GuardResult {
     // 什么都不画的空白。和「任务不存在」同样处理 —— 退回去,而不是让人对着空白。
     const archived = Boolean(session?.data.archivedAt);
     if (archived || (!session && sessionManager.listState === 'read')) {
-      const destination = sessionLeaveDestination(projectId);
-      return { ok: false, redirect: destination.viewId, params: destination.params };
+      return { ok: false, redirect: 'new-session' };
     }
   }
   // Old task links and saved layouts of the retired assistant's own session open its chat as any chat, never the blank

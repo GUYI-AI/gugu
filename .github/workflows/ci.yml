@@ -19,13 +19,13 @@ env:
   # Match pnpm-lock.yaml; update the version and digest together when Playwright changes.
   PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.59.1-noble@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53
 jobs:
-  # Docs-only PRs skip tests and packaging. Other PRs run Source checks and the unit shards; builds
+  # Docs-only PRs skip tests and packaging. Other PRs run Source checks, the unit shards and the tooling tests; builds
   # and non-browser extra tests run only when `full` is true: on workflow_dispatch, and on PRs that
   # change CI, the toolchain, dependencies, native code, repository scripts, test configuration or the
   # e2e specs. Two test jobs have their own switch, always on when `full` is: the session database tests
   # (`db`: a database test, the schema or migrations, or a file importing the main database) and the
   # community database contracts (`contract`: the community client, its pinned backend, the contract tests,
-  # or a file calling the backend).
+  # or a file calling the backend). The classifier selects the unit runner before either unit job can start.
   # Browser checks are due only on workflow_dispatch. ci-spec-coverage verifies the exact classifier guards.
   # `native` (the Swift mac helper or the script that builds it changed; always a full run) also compiles
   # the helper in the Mac build job.
@@ -34,6 +34,9 @@ jobs:
     name: Detect changed areas
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       build: ${{ steps.classify.outputs.build }}
       desktop-mac: ${{ steps.classify.outputs.desktop-mac }}
@@ -43,6 +46,8 @@ jobs:
       full: ${{ steps.classify.outputs.full }}
       browser: ${{ steps.classify.outputs.browser }}
       native: ${{ steps.classify.outputs.native }}
+      unit-hosted: ${{ steps.classify.outputs.unit-hosted }}
+      unit-mac: ${{ steps.classify.outputs.unit-mac }}
       db: ${{ steps.classify.outputs.db }}
       contract: ${{ steps.classify.outputs.contract }}
     steps:
@@ -55,9 +60,11 @@ jobs:
           sparse-checkout: .github
       - id: classify
         env:
+          GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           build=true
           desktop_mac=true
@@ -99,6 +106,8 @@ jobs:
             while IFS= read -r file; do
               [ -n "$file" ] || continue
               case "$file" in
+                # The App interface reference ships in the client and is checked against its source.
+                docs/guides/apps/*) ;;
                 *.md|docs/*) continue ;;
               esac
               tests=true
@@ -142,9 +151,9 @@ jobs:
                   android=true
                   ;;
               esac
-              # The Swift mac helper and the script that compiles it also compile the helper in the Mac build.
+              # Build the macOS helper and window controls when their sources or build scripts change.
               case "$file" in
-                apps/desktop/native/mac-helper/*|scripts/build/build-mac-native.mjs)
+                apps/desktop/native/mac-helper/*|apps/desktop/native/mac-window-controls/*|scripts/build/build-mac-native.mjs|scripts/build/build-mac-window-controls.mjs)
                   desktop_mac=true
                   native=true
                   ;;
@@ -166,6 +175,59 @@ jobs:
               contract=true
             fi
           fi
+          # Route any due unit tests; the pinned Mac callee verifies admission. Source checks always run hosted.
+          unit_hosted=$tests
+          unit_mac=false
+          runner=GitHub-hosted
+          reason='Only same-repository PRs targeting dev or main can use mac1'
+          mac_prs='not checked'
+          queue_seconds='not checked'
+          if [ "$EVENT_NAME" = pull_request ] &&
+             [ "$GITHUB_REPOSITORY" = GUYI-AI/gugu ] && [ "$PR_HEAD_REPOSITORY" = "$GITHUB_REPOSITORY" ] &&
+             { [ "$PR_BASE_REF" = dev ] || [ "$PR_BASE_REF" = main ]; }; then
+            if load=$(
+              set -o pipefail
+              api="repos/$GITHUB_REPOSITORY/actions"
+              # A run whose only unfinished jobs wait for mac1 reports status queued, so both statuses count.
+              runs=$(for status in queued in_progress; do
+                gh api --paginate "$api/workflows/ci.yml/runs?event=pull_request&status=$status&per_page=100" \
+                  --jq '.workflow_runs[] | [.id, (if (.pull_requests | length) == 1 then .pull_requests[0].number else "-" end)] | @tsv' || exit 1
+              done) || exit 1
+              while IFS=$'\t' read -r run pr; do
+                [ -n "$run" ] && [ "$run" != "$GITHUB_RUN_ID" ] || continue
+                # The hosted Route reserves the slot before the Mac jobs are created.
+                # Queued jobs can carry a placeholder started_at equal to created_at.
+                ages=$(gh api --paginate "$api/runs/$run/jobs?per_page=100" --jq '
+                  def mac: .labels | index("gugu-ci");
+                  def route: .name == "macOS unit tests / Route";
+                  .jobs as $jobs | .jobs[]
+                  | select(((.status == "queued" or .status == "in_progress") and (mac or route))
+                    or (route and .conclusion == "success" and all($jobs[]; mac | not)))
+                  | if mac and .status == "queued" and (.started_at == null or .started_at == .created_at)
+                    then (now | floor) - (.created_at | fromdateiso8601) else 0 end') || exit 1
+                [ -n "$ages" ] || continue
+                [ "$pr" != - ] || exit 1
+                while IFS= read -r age; do printf '%s %s\n' "$pr" "$age"; done <<< "$ages"
+              done <<< "$runs" | awk '!seen[$1]++ { prs++ } $2 > oldest { oldest=$2 } END { print prs+0, oldest+0 }'
+            ); then
+              read -r mac_prs queue_seconds <<< "$load"
+              if [ "$mac_prs" -ge 2 ]; then
+                reason='At least 2 PRs are already using or waiting for mac1'
+              elif [ "$queue_seconds" -gt 60 ]; then
+                reason='A mac1 job has been queued for more than 60 seconds'
+              else
+                runner=mac1
+                reason='mac1 has capacity'
+                unit_hosted=false; unit_mac=$tests
+              fi
+            else
+              reason='Could not read mac1 pool load from the GitHub API'
+              mac_prs=unavailable
+              queue_seconds=unavailable
+            fi
+          fi
+          printf 'CI runner: %s. %s. Active mac1 PRs: %s. Longest mac1 wait (seconds): %s.\n' \
+            "$runner" "$reason" "$mac_prs" "$queue_seconds" | tee -a "$GITHUB_STEP_SUMMARY"
           {
             echo "build=$build"
             echo "desktop-mac=$desktop_mac"
@@ -175,12 +237,15 @@ jobs:
             echo "full=$full"
             echo "browser=$browser"
             echo "native=$native"
+            echo "unit-hosted=$unit_hosted"
+            echo "unit-mac=$unit_mac"
             echo "db=$db"
             echo "contract=$contract"
           } >> "$GITHUB_OUTPUT"
-          echo "::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full browser=$browser native=$native db=$db contract=$contract"
+          echo "::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full browser=$browser native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac db=$db contract=$contract"
   policy:
     name: Source checks
+    needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -199,7 +264,11 @@ jobs:
           key: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-${{ steps.setup.outputs.source-tree }}
           restore-keys: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-
       - name: Check permanent removal call sites
-        run: node scripts/checks/check-permanent-removal.mts
+        # Runners come with different CPU models; print it so a slow run can be matched to its machine.
+        # lscpu answers on Linux and sysctl on macOS; the step is shared verbatim with ci-mac-unit.yml.
+        run: |
+          echo "CPU: $(lscpu 2>/dev/null | sed -n 's/^Model name: *//p')$(sysctl -n machdep.cpu.brand_string 2>/dev/null) x $(getconf _NPROCESSORS_ONLN)"
+          node scripts/checks/check-permanent-removal.mts
       - name: Check frozen source file growth
         # Counted in statements and JSX elements against scripts/checks/frozen-file-statements-baseline.json,
         # so squeezing lines cannot hide growth and splitting a line for readability is not growth. On a pull
@@ -229,18 +298,19 @@ jobs:
       - name: Verify e2e and integration spec execution coverage
         run: |
           # Read exact callee objects without moving the original PR base.
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin c3c0241add0e9d42d18829988648935f6b2a0fac
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 5aa32f9132b75f7631a863b3ebcf743f49890433
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 7b23963e61fc58ce7b7ce19b6308a1fc632e962b
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             # The frozen source check already fetched the merge commit's first parent.
             args+=(--base HEAD^1 --head HEAD --base-ref "${{ github.base_ref }}" --event-action "${{ github.event.action }}")
           fi
           node scripts/ci/ci-spec-coverage.mts "${args[@]}"
-  # Three shards balanced by measured file duration (scripts/test-infra/vitest-duration-sequencer.ts).
+  # Fork PRs and manual runs continue using the three duration-balanced Linux shards.
   unit:
     name: Unit tests (${{ matrix.shard }}/3)
     needs: changes
-    if: needs.changes.outputs.tests == 'true'
+    if: needs.changes.outputs.unit-hosted == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -264,6 +334,29 @@ jobs:
           key: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-3-${{ matrix.shard }}-${{ steps.setup.outputs.source-tree }}
           restore-keys: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-3-${{ matrix.shard }}-
       - run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard=${{ matrix.shard }}/3
+  # The CI governance tests (tests/unit/scripts: the gates, the classifier, the verdict) on every source PR, beside the
+  # unit shards: neither unit runner includes the tooling project, and session-db runs it only when db is due.
+  tooling:
+    name: Tooling tests
+    needs: changes
+    if: needs.changes.outputs.tests == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The CI tests read earlier and pinned workflow versions with git show, as in session-db.
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-community
+        with:
+          electron: 'false'
+      - run: pnpm exec vitest run --project tooling
+  unit-mac:
+    name: macOS unit tests
+    needs: changes
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@7b23963e61fc58ce7b7ce19b6308a1fc632e962b
+    with:
+      tests-required: ${{ needs.changes.outputs.unit-mac }}
   renderer-build:
     name: Renderer build (web target)
     needs: changes
@@ -304,13 +397,13 @@ jobs:
           profile: desktop
       - run: pnpm build:app:ci
       - run: pnpm rebuild:native
-  # Immutable callees choose the isolated Mac pool for same-repository PRs; forks stay hosted.
+  # Immutable callees choose the mac1 CI runners for same-repository PRs; forks stay hosted.
   # Keep calls unconditional so docs/mobile skips still register their child checks. Each callee's Route job
   # is guarded by the same input as its child, so a run that does not need the child starts no runner for it.
   desktop-build-mac:
     name: Desktop app build (macos-15)
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-build.yml@c3c0241add0e9d42d18829988648935f6b2a0fac
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-build.yml@5aa32f9132b75f7631a863b3ebcf743f49890433
     with:
       build-required: ${{ needs.changes.outputs.desktop-mac }}
       native-required: ${{ needs.changes.outputs.native }}
@@ -371,7 +464,7 @@ jobs:
   session-db:
     name: Session database, chat UI browser and tooling
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@e7f50ed97393ab4dfe1a301db41721fab724bab0
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@7b23963e61fc58ce7b7ce19b6308a1fc632e962b
     with:
       tests-required: ${{ needs.changes.outputs.db }}
   projection-media:
@@ -561,7 +654,7 @@ jobs:
   gate:
     name: Typecheck, lint, and test
     if: ${{ always() }}
-    needs: [changes, policy, unit, renderer-build, desktop-build-linux, desktop-build-mac, android-build, session-db, session-browser, projection-media, web-smoke, supabase-contract]
+    needs: [changes, policy, unit, unit-mac, tooling, renderer-build, desktop-build-linux, desktop-build-mac, android-build, session-db, session-browser, projection-media, web-smoke, supabase-contract]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every due test job to have passed
@@ -571,9 +664,24 @@ jobs:
             case "$1" in success|skipped) ;; *) exit 1 ;; esac
           }
           test "${{ needs.policy.result }}" = success
+          case "${{ needs.changes.outputs.tests }}:${{ needs.changes.outputs.unit-hosted }}:${{ needs.changes.outputs.unit-mac }}" in
+            true:true:false)
+              test "${{ needs.unit.result }}" = success
+              not_due "${{ needs.unit-mac.result }}"
+              ;;
+            true:false:true)
+              not_due "${{ needs.unit.result }}"
+              test "${{ needs.unit-mac.result }}" = success
+              ;;
+            false:false:false)
+              not_due "${{ needs.unit.result }}"
+              not_due "${{ needs.unit-mac.result }}"
+              ;;
+            *) exit 1 ;;
+          esac
           case "${{ needs.changes.outputs.tests }}" in
-            true) test "${{ needs.unit.result }}" = success ;;
-            false) not_due "${{ needs.unit.result }}" ;;
+            true) test "${{ needs.tooling.result }}" = success ;;
+            false) not_due "${{ needs.tooling.result }}" ;;
             *) exit 1 ;;
           esac
           # The database and contract jobs have their own switches (both true whenever full is).

@@ -12,7 +12,7 @@ export function PaneEmptyState({ icon, art, caption, hint, action, phone = false
   if (art) return (
     <div className="flex flex-col items-center gap-2 text-center">
       {art}
-      <div className="mt-3 text-[length:var(--font-title)] font-semibold leading-[var(--lh-body)] text-[var(--text-primary)]">{caption}</div>
+      <div className="mt-3 text-[length:var(--font-title)] font-semibold leading-[var(--lh-body)] text-[var(--fg)]">{caption}</div>
       {hint && <div className="max-w-[420px] text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--text-secondary)]">{hint}</div>}
       {action && <div className="mt-2 flex flex-wrap items-center justify-center gap-3">{action}</div>}
     </div>
@@ -27,7 +27,7 @@ export function PaneEmptyState({ icon, art, caption, hint, action, phone = false
         </div>
       )}
       <div style={phone
-        ? { fontSize: 'var(--font-title)', color: 'var(--text-primary)', fontWeight: 'var(--font-weight-medium)' }
+        ? { fontSize: 'var(--font-title)', color: 'var(--fg)', fontWeight: 'var(--font-weight-medium)' }
         : { fontSize: 'var(--font-body)', color: 'var(--text-secondary)' }}>{caption}</div>
       {hint && <div style={{ fontSize: 'var(--font-caption)', color: 'var(--text-secondary)' }}>{hint}</div>}
       {action}

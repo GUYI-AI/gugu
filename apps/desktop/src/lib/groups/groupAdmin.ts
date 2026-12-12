@@ -15,9 +15,7 @@ export async function transferGroupOwner(chatId: string, newOwnerUserId: string)
     await (await currentGroupAdmin()).transferOwner(chatId, newOwnerUserId)
   } catch (error) {
     const reason = (error as { code?: unknown; message?: unknown } | null)
-    const key = reason?.code === 'PGRST202' ? 'group.memberList.transferOwnerUnavailable'
-      : reason?.message === 'project_group_transfer_unsupported' ? 'group.memberList.transferOwnerProjectGroup' : null
-    if (key) throw new Error(i18n.t(key, { ns: 'messaging' }), { cause: error })
+    if (reason?.code === 'PGRST202') throw new Error(i18n.t('group.memberList.transferOwnerUnavailable', { ns: 'messaging' }), { cause: error })
     throw error
   }
 }

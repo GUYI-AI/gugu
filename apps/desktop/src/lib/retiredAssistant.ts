@@ -10,8 +10,8 @@ import { messageForUser } from '@/lib/userFacingError'
 import { useEffect, useRef } from 'react'
 import { createOptimisticDmChat } from '@gugu/core/shared/ui/chatModels'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import { ASSISTANT_APP_ID, pickAssistant } from '@gugu/core/shared/retiredAssistant'
-import { identityDb } from './supabase'
+import { pickAssistant } from '@gugu/core/shared/retiredAssistant'
+import { assistantBindingQuery } from './assistantBindingQuery'
 import { rendererLogger } from './log'
 import { replica, useReplica, type Reading } from './replica'
 import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from './realtimeChannel'
@@ -21,7 +21,7 @@ import { useAuth } from '../store/auth'
 import { useChatStore, useChatStoreSelect } from '../store/chatContext'
 import type { ContactsLoadStatus } from '../store/contactsContext'
 
-export { ASSISTANT_APP_ID }
+export { ASSISTANT_APP_ID } from '@gugu/core/shared/retiredAssistant'
 
 // ── Who it was ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -31,7 +31,7 @@ type RetiredAssistant = { agentId: string | null; provisionDeviceId: string | nu
 const log = rendererLogger('assistant/identity')
 
 async function readRetiredAssistant(_owner: string): Promise<RetiredAssistant> {
-  const { data, error, status } = await identityDb.rpc('my_app_agent', { p_app_id: ASSISTANT_APP_ID })
+  const { data, error, status } = await assistantBindingQuery()
   if (error) {
     // Unreadable ≠ none: the reading is the error, and whoever shows it says so (with code / status).
     log.error({ error: error.message }, 'read assistant binding failed')
@@ -70,6 +70,12 @@ export const retiredAssistant = replica({
 export function useRetiredAssistant(): Reading<RetiredAssistant> {
   const ownerUserId = useAuth().user?.id ?? null
   return useReplica(retiredAssistant, ownerUserId ? [] : null)
+}
+
+/** Its id once read; null while unknown and for an account that had none. Who to leave out of «send to» and «add to a group». */
+export function useRetiredAssistantId(): string | null {
+  const reading = useRetiredAssistant()
+  return reading.state === 'value' ? reading.value.agentId : null
 }
 
 /** The contact it is (avatar, name), recognised by the binding. */

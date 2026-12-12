@@ -1,4 +1,4 @@
-import { SESSION_ATTACHMENT_PROTOCOL, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_FOLDER_FILES } from '@gugu/session-core/session-record/contract'
+import { SESSION_ATTACHMENT_PROTOCOL, MAX_ATTACHMENT_FOLDER_FILES, REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract'
 import { readCachedDevices } from '@/store/devicesCache'
 import { rpcOn } from '@/session/renderer/lib/ipc'
 import { findRemoteHostsBridge } from '@/session/shared/remote-hosts'
@@ -26,8 +26,9 @@ export async function pushSessionDirectory(to: FolderDropTarget, entry: FileSyst
   const { projectId, workspaceId } = to
   if (!projectId || !workspaceId) throw new Error('The task workspace is not available')
   const items = await entryUploadItems(entry as unknown as DropEntry)
-  if (items.length > MAX_ATTACHMENT_FOLDER_FILES || items.reduce((size, item) => size + item.size, 0) > MAX_ATTACHMENT_BYTES) {
-    throw Object.assign(new Error('A folder can contain at most 10,000 files and 50 MiB in total'), { code: 'folder_too_large' })
+  // The copy carries each file only up to the workspace transfer's own limit: refused before anything is copied.
+  if (items.length > MAX_ATTACHMENT_FOLDER_FILES || items.some(item => item.size > REMOTE_WORKSPACE_MAX_FILE_BYTES)) {
+    throw Object.assign(new Error(`A folder can contain at most 10,000 files, each at most ${REMOTE_WORKSPACE_MAX_FILE_BYTES} bytes`), { code: 'folder_too_large' })
   }
   const files = rpcOn(to.deviceId).workspace.files
   const root = await files.getAbsolutePath(projectId, workspaceId, '.')

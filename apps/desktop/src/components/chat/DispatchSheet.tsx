@@ -12,9 +12,8 @@ import { useChatStore } from '../../store/chatContext'
 import { rankMentionCandidates } from '@/lib/mentionRanking'
 import { useAgentActivityMs } from '@/hooks/useAgentActivityMs'
 import { personId } from '@/session/shared/extensions/app-runtime-protocol'
-import { useProjectGroupMembers } from '@/lib/projectGroupChatsBridge'
 import { useOwnedAgents } from '../settings/channels/channelAgents'
-import { sendableConversations, sendablePickRows } from './forwardMessageUtils'
+import { personPickRow, sendableConversations, sendablePickRows } from './forwardMessageUtils'
 import { useAuth } from '../../store/auth'
 import type { PromptEditorRef } from '@gugu/session-ui/react/components'
 import { ChatPickSheet, type ChatPickRow, type ChatPickSection } from './ChatPickSheet'
@@ -22,6 +21,7 @@ import { NoteEditor } from './NoteEditor'
 import { useGroupMentionProvider } from './useGroupMentionProvider'
 import { DispatchMachine } from './DispatchMachine'
 import { takeDispatchAsks, type DispatchAsked } from '@/lib/dispatchAsk'
+import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 
 const NEW_AGENT = 'new:agent'
 
@@ -42,9 +42,9 @@ const uuidOf = (id: string) => id.replace(/^user:/, '')
 export const DispatchSheet = observer(function DispatchSheet() {
   const { t } = useTranslation('messaging')
   const { chats, identitiesById, activeChatId, messages } = useChatStore('chats', 'identitiesById', 'activeChatId', 'messages')
-  const projectMembers = useProjectGroupMembers()
   const owned = useOwnedAgents()
   const { user } = useAuth()
+  const retiredAssistantId = useRetiredAssistantId()
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [asked, setAsked] = useState<DispatchAsked | null>(null)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
@@ -100,26 +100,18 @@ export const DispatchSheet = observer(function DispatchSheet() {
   // Ranked as the chat's @ is: history counts only when the sheet is over that chat (or its topic).
   const here = chats.some((chat) => chat.id === activeChatId && (chat.id === asked.chat?.id || chat.source_chat_id === asked.chat?.id))
   const rank = <T extends { id: string; name: string; type: 'human' | 'agent' }>(rows: T[]) => rankMentionCandidates(rows, query, { chatId: here ? activeChatId : asked.chat?.id, currentUserId: user?.id, messages: here ? messages : [],
-    participantIds: chats.find((chat) => chat.id === asked.chat?.id)?.member_user_ids, projectMemberIds: projectMembers.get(asked.chat?.id ?? ''), activityMs, now: Date.now() })
+    participantIds: chats.find((chat) => chat.id === asked.chat?.id)?.member_user_ids, activityMs, now: Date.now() })
   const memberRows = (kind: 'agent' | 'human'): ChatPickRow[] => rank((asked.chat?.members ?? []).filter((member) => member.kind === kind).map((member) => ({ ...member, id: uuidOf(member.id), type: member.kind })))
-    .map((member) => ({
-      id: `member:${personId(member.id)}`,
-      name: member.name,
-      avatar: { name: member.name, avatarUrl: member.avatar, seed: personId(member.id), isAgent: member.kind === 'agent' },
-    }))
+    .map((member) => personPickRow({ id: personId(member.id), name: member.name, avatar: member.avatar, isAgent: member.kind === 'agent' }, `member:${personId(member.id)}`))
   // The person's own agents: the one preselected first; a draft only into one whose session is here (its composer).
   const local = asked.local ? new Set(asked.local) : null
   const agentRows = !offers.has('my-agent') ? [] : rank(owned
     .map((agent) => ({ ...agent, id: uuidOf(agent.id), name: agent.display_name, type: 'agent' as const }))
     .filter((agent) => !asked.draft || !local || local.has(personId(agent.id))))
     .sort((a, b) => Number(personId(b.id) === asked.preselect) - Number(personId(a.id) === asked.preselect))
-    .map((agent): ChatPickRow => ({
-      id: `agent:${personId(agent.id)}`,
-      name: agent.display_name,
-      avatar: { name: agent.display_name, avatarUrl: agent.avatar, seed: personId(agent.id), isAgent: true },
-    }))
+    .map((agent) => personPickRow({ id: personId(agent.id), name: agent.display_name, avatar: agent.avatar, isAgent: true }, `agent:${personId(agent.id)}`))
   const nameOf = (chat: (typeof chats)[number]) => chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name)
-  const chatRows = !offers.has('chat') ? [] : sendablePickRows(sendableConversations(chats, { ownerId: user?.id, query, displayName: nameOf, identitiesById }),
+  const chatRows = !offers.has('chat') ? [] : sendablePickRows(sendableConversations(chats, { ownerId: user?.id, query, displayName: nameOf, identitiesById, retiredAssistantId }),
     nameOf, identitiesById, { expanded, searching: needle !== '', idOf: (id) => `chat:${id}` })
   const newRows: ChatPickRow[] = offers.has('new-agent') && (!needle || t('dispatchPick.newAgent').toLocaleLowerCase().includes(needle))
     ? [{ id: NEW_AGENT, name: t('dispatchPick.newAgent'), avatar: { name: '+', seed: NEW_AGENT, isAgent: true } }]
@@ -147,13 +139,13 @@ export const DispatchSheet = observer(function DispatchSheet() {
   const pick = asked.pick
   // What will go, as it will read: the text (theirs to change) and each pill under it.
   const preview = pick ? (
-    <div className="text-[length:var(--font-body)] text-[var(--text-primary)]" data-testid="dispatch-pick">
+    <div className="text-[length:var(--font-body)] text-[var(--fg)]" data-testid="dispatch-pick">
       {pick.subject}
       <p className="m-0 mt-1 text-[var(--text-secondary)]">{pick.body}</p>
     </div>
   ) : (
     <div className={cn('flex flex-col gap-[var(--spacing-xs)] border-t border-[var(--border-subtle)] !px-5 !py-3', listHidden ? 'min-h-0 flex-1' : 'shrink-0')} data-testid="dispatch-preview">
-      <div className={cn('max-h-[60vh] min-h-[96px] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 py-1', listHidden && 'flex-1')} data-testid="dispatch-text">
+      <div className={cn('max-h-[60vh] min-h-[96px] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--bg)] px-2 py-1', listHidden && 'flex-1')} data-testid="dispatch-text">
         <NoteEditor editorRef={editorRef} onChange={setText} mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon}
           placeholder={t('dispatchPick.textPlaceholder')} inputTestId="dispatch-text-input" />
       </div>

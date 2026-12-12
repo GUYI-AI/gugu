@@ -41,7 +41,7 @@ const buttonVariants = cva(
           pressedSolidState,
         ),
         secondary: cn(
-          'border-[var(--border-strong)] bg-transparent text-[var(--text-primary)]',
+          'border-[var(--border-strong)] bg-transparent text-[var(--fg)]',
           '[&:hover:not([data-disabled])]:bg-[var(--hover)]',
           pressedSurfaceState,
         ),
@@ -52,7 +52,7 @@ const buttonVariants = cva(
         ),
         danger: cn(
           // 实底危险按钮那一对(tokens.css --danger-solid):白字 6.47;❌ --danger 当底(白字 3.76),❌ --primary-fg(暗色下是深灰)。
-          'bg-[var(--danger-solid)] text-[var(--danger-solid-fg)]',
+          'bg-[var(--danger-solid)] text-[var(--color-white)]',
           '[&:hover:not([data-disabled])]:opacity-[0.88]',
           pressedSolidState,
         ),

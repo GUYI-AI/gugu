@@ -62,6 +62,7 @@ export {
 export { installSourceIntent } from './install-source-intent';
 export type { InstallSourceIntent, InstallCommandOutcome } from './types';
 export {
+  isDesktopAppExecutable,
   MAC_DEVELOPER_TOOL_STUBS,
   resolveAllCommandPaths,
   resolveCommandPath,
@@ -76,13 +77,4 @@ export {
   parseHarnessRuntimeVersion,
   type HarnessRuntimeIdentity,
 } from './harness-runtime-diagnostics';
-export {
-  agentProgramFor,
-  agentProgramsOf,
-  authProgramRole,
-  buildDescriptorFromProvider,
-  buildDescriptorsFromProvider,
-  type AgentProgram,
-  type AgentProgramPart,
-  type AgentProgramRole,
-} from '../descriptor-from-provider';
+export { buildDescriptorFromProvider } from '../descriptor-from-provider';

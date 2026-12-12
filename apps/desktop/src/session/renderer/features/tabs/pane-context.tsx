@@ -53,14 +53,16 @@ export function PaneProvider({
   const focused = isFocusedPane && shown && blockFocused;
   useTabShortcuts(group.pane, { focused: focused && !passive });
 
-  // The value must keep its identity across re-renders: every consumer of this context re-renders
-  // when the value changes, and this provider sits above a pane whose contents change constantly
-  // (a streaming turn, a tab opening). A fresh object per render re-rendered all of them for
-  // nothing — most only read `paneId`, which never changes. The three inputs are the whole value.
-  const value = useMemo<PaneContextValue>(
-    () => ({ paneId: group.paneId, pane: group.pane, isFocusedPane: focused }),
-    [group.paneId, group.pane, focused],
-  );
+  return <PaneValueProvider paneId={group.paneId} pane={group.pane} isFocusedPane={focused}>{children}</PaneValueProvider>;
+}
 
+/**
+ * The one way to provide a pane's context: the value keeps its identity while the three inputs do. Every consumer
+ * re-renders when the value changes — each message's Markdown reads the pane for its web links — and the hosts that
+ * provide it (a pane, a chat portaled into one, a tab strip) re-render constantly. A fresh object per render
+ * re-rendered every mounted message on each message that arrived.
+ */
+export function PaneValueProvider({ paneId, pane, isFocusedPane, children }: PaneContextValue & { children?: ReactNode }) {
+  const value = useMemo<PaneContextValue>(() => ({ paneId, pane, isFocusedPane }), [paneId, pane, isFocusedPane]);
   return <PaneContext.Provider value={value}>{children}</PaneContext.Provider>;
 }

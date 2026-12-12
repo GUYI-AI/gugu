@@ -1,4 +1,5 @@
 import { revealSessionpage } from '../../hooks/useSessionpageReveal'
+import type { ErrorDetail } from '../../session/shared/extensions/bridge-protocol'
 import { rendererLogger } from '../../lib/log'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { platform } from '../../platform'
@@ -20,7 +21,7 @@ import type { HandedConsent } from '../../session/shared/extensions/install-cons
 const log = rendererLogger('app-slot/apps-here')
 
 /** An answer as main's RPC gives it (the phone's are the same shape): `data` when it succeeded, `error` when not. */
-type Answer<T> = { success: boolean; data?: T; error?: string }
+type Answer<T> = { success: boolean; data?: T; error?: string; detail?: ErrorDetail }
 
 /** An install from a card, as either side answers it (`installAttachment`). */
 type AppInstallAnswer =
@@ -68,7 +69,7 @@ interface AppsHere {
   /** `at`: the place a pill points at — the App that opens the file gets it as a `link` event (desktop: main; phone: its host). */
   groupFileOpener(args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[] }): Promise<Answer<AppOpenWithDetail>>
   /** An App picked in a chat, not as a page of its own: the file it names there (API 14 `chatFile`, made the first time), or its files there. */
-  appInChat(args: { chatId: string; extensionId: string }): Promise<Answer<AppInChat>>
+  appInChat(args: { chatId: string; extensionId: string; existingOnly?: boolean }): Promise<Answer<AppInChat>>
   setOpenWithDefault(args: { key: string; tabKind: string | null }): Promise<unknown>
   /** An installed App switched on or off (161 10-16, every App has its switch): the Apps page's own switch on the desktop, the phone's store on the phone. */
   setEnabled(args: { manifest: ExtensionManifest; enabled: boolean }): Promise<Answer<unknown>>

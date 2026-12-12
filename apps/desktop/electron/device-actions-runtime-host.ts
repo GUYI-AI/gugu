@@ -1,7 +1,6 @@
-import { app, clipboard, desktopCapturer, screen, shell, systemPreferences } from 'electron'
+import { app, clipboard, shell } from 'electron'
 import type { DeviceRuntimeHost } from '@gugu/core'
 import { createDeviceActionsRuntime, nativeComponentsDir, type DeviceActionsRuntime } from './device-actions/runtime'
-import { createScreenCapture } from './device-actions/screen-capture'
 import { createLogger } from './lib/logger'
 import { loadAppNotifications } from './sessionpage/host-api/app-host'
 import { rendererScaleImage } from './imagePreview'
@@ -55,14 +54,6 @@ function buildDeviceActionsRuntime(deps: DeviceActionsRuntimeHostDeps): DeviceAc
         const small = await rendererScaleImage(Buffer.from(image.data, 'base64'), image.mimeType, { fit: 'edge', max: maxEdge, type: 'image/jpeg', quality: quality / 100 })
         return { mimeType: small.type, data: Buffer.from(small.bytes).toString('base64'), width: small.width, height: small.height }
       },
-      // 截主屏一张,长边缩到 maxEdge(模型看图的甜区);macOS 上要「屏幕录制」权限,只读真实状态、不向系统要。
-      captureScreen: createScreenCapture({
-        platform: process.platform,
-        primaryDisplay: () => screen.getPrimaryDisplay(),
-        displayCount: () => screen.getAllDisplays().length,
-        screenAccess: () => systemPreferences.getMediaAccessStatus('screen'),
-        sources: options => desktopCapturer.getSources(options),
-      }),
     },
     nativeDir: nativeComponentsDir({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
     isPackaged: app.isPackaged,

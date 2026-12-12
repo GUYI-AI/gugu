@@ -518,7 +518,7 @@ describe('ProjectManagerStore project creation', () => {
 
     expect(error).toBeInstanceOf(ProjectPathConflictError);
     expect(error).toMatchObject({
-      message: expect.stringContaining('already taken by ssh project "gugu-main" (ssh-row-1)'),
+      message: expect.stringContaining('already registered as a ssh workspace "gugu-main" (ssh-row-1)'),
     });
     expect((error as Error).message).not.toContain('/root/gugu-main');
 

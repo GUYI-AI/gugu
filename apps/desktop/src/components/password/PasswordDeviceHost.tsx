@@ -23,7 +23,6 @@ export function PasswordDeviceHost() {
   const { snapshot, failure, retry } = usePasswordVault()
   const { busy, error, run, clear } = usePasswordCommand()
   const [aside, setAside] = useState<ReadonlySet<string>>(new Set())
-  const [cardClosed, setCardClosed] = useState(false)
   const [recovering, setRecovering] = useState(false)
   const [newCode, setNewCode] = useState<string>()
   useOpenPasswordDevicePrompt(useCallback((deviceId: string) => {
@@ -34,9 +33,9 @@ export function PasswordDeviceHost() {
   const joining = sync?.state === 'joining' || sync?.state === 'blocked' || sync?.state === 'refused' ? sync : undefined
   const putAside = (deviceId: string) => { clear(); setAside(previous => new Set([...previous, deviceId])) }
   const stale = <RefreshFailed error={failure} onRetry={retry} />
-  // One persistent notice (the deck; 「以后再说」 puts it in the bell, clearing it there closes it).
-  useNotice('password-join', joining && !cardClosed ? {
-    title: t(joining.state === 'refused' ? 'passwords.joinRefused' : 'passwords.joinAsk'), ongoing: true, onDismiss: () => setCardClosed(true),
+  // One persistent notice (the deck; 「以后再说」 and ✕ put it in the bell, lib/notices).
+  useNotice('password-join', joining ? {
+    title: t(joining.state === 'refused' ? 'passwords.joinRefused' : 'passwords.joinAsk'), ongoing: true,
     description: <div data-testid="password-join-card" className="flex flex-col items-start gap-2">
       {joining.state === 'refused'
         ? <><div>{t('passwords.refusedHint')}</div>

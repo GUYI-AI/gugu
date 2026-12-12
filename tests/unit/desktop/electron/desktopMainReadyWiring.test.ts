@@ -85,7 +85,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     installTeamActivityTransport: () => noop,
     createLandChatPageFirstTurn: noop, getLocalDeviceSelfSnapshot: noop, envelopeSenderIdentities: noop,
     SESSION_SHELL_CHANNELS: { ensureAgentAddress: 'ensure' }, ipcMain: { removeHandler: noop }, handleShellChannel: noop,
-    createRunSessionpageReap: noop, createHostLocalSessionSource: noop,
+    createHostLocalSessionSource: noop,
     createSessionMcpStartupHooks: () => ({}), createSessionpageMcpInjector: noop, appActionsFor: noop, currentAppGatewayHost: noop,
     runLocalSessionAction: noop, sessionSocialBridge: {}, createDesktopSessionTuiHostContext: () => ({ provisionDeps: {} }),
     createSessionpagePtyHook: noop, createEmdashPtySessionpageHook: noop, autonomyDebugLogger: {},

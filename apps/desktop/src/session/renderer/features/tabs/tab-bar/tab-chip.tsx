@@ -78,7 +78,7 @@ interface TabChipProps extends Omit<ComponentPropsWithoutRef<'div'>, 'title'> {
   markSlot?: ReactNode;
   /** 压在关闭钮底下的状态(脏点、git 状态图标)。 */
   statusSlot?: ReactNode;
-  /** 关不掉的页签(项目块的项目群那一枚)不给这两样:没有关闭钮,状态照画。 */
+  /** 关不掉的页签(一块的第一枚)不给这两样:没有关闭钮,状态照画。 */
   closeLabel?: string;
   onClose?: () => void;
   /** 关闭钮前面的一颗钮(并排那一页的「占满 / 还原」):只在页签够宽(full)时画,窄了走双击和右键。 */
@@ -89,7 +89,7 @@ interface TabChipProps extends Omit<ComponentPropsWithoutRef<'div'>, 'title'> {
  * 一枚页签的**样子** —— 全产品只有这一份。
  *
  * 抽出来不是为了整洁:在它之前,同一个产品里有两套页签视觉 —— 引擎那条贴条是 Chrome 式
- * (34px、只圆上两角、活动页签与内容连体),而新建会话页/项目首页的草稿工作区面板自己另画了一套
+ * (34px、只圆上两角、活动页签与内容连体),而新建会话页/群页的草稿工作区面板自己另画了一套
  * 四面圆角的 chip + 一条通底的 border-b,正是 Chrome 那一版明令拒绝的形状与线(#6107 C-04,
  * owner 2026-09-21 实机:「居然是老版本的 tab 样式」)。两份实现必然漂移,所以形状只留一个出处。
  *
@@ -164,7 +164,7 @@ export function TabChip({
       >
         {iconClose ? (
           // 只剩图标的活动页签:悬浮时关闭钮浮在正中,图标让开(Chrome 窄页签同样只露一个 ×)。
-          <span className="flex shrink-0 items-center transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+          <span className="flex shrink-0 items-center transition-opacity group-hover:opacity-0 group-kbd-focus:opacity-0">
             {preSlot}
           </span>
         ) : (
@@ -207,7 +207,7 @@ export function TabChip({
  * 不画任何底色 —— 所以钮下永远是页签此刻的真实底色。钮 20px 盖住标题最后 20px;淡出在钮前 4px 就到零(缩放抗锯齿不让笔画边缘溢进钮下),过渡 16px。
  */
 const TITLE_FADE_UNDER_CLOSE =
-  'group-hover:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent_calc(100%-24px))] group-focus-within:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent_calc(100%-24px))]';
+  'group-hover:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent_calc(100%-24px))] group-kbd-focus:[mask-image:linear-gradient(to_right,#000_calc(100%-40px),transparent_calc(100%-24px))]';
 
 /** 这一枚页签此刻多宽 → 该收成哪一档(尺寸变了才重算)。 */
 function useTabDensity(hasIcon: boolean): { ref: (el: HTMLDivElement | null) => void; value: TabDensity } {

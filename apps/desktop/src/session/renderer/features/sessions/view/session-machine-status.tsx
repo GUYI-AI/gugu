@@ -13,7 +13,7 @@ import { Popover } from '@/components/ui/Popover';
 import { IconButton } from '@/components/ui/IconButton';
 import { ChevronRight, X } from '@/lib/icons';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { headerConnectionState } from '@renderer/features/remote-hosts/header-connection-state';
+import { headerConnectionState, headerConnectionWord } from '@renderer/features/remote-hosts/header-connection-state';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { auxLayerOf } from '@renderer/app/aux-layers';
@@ -42,8 +42,7 @@ export const SessionMachineStatus = observer(function SessionMachineStatus() {
     return <SessionDeviceRecovery key={deviceId} sessionId={sessionId} deviceId={deviceId} name={device.label} state={reason}
       lastSync={lastSync ?? undefined} version={device.version} />;
   }
-  const word = connection === 'updating' ? translate('machinePicker.updating') : undefined;
-  return <MachineStatusChip state={state} word={word} lastSeenAt={device.lastSeenAt} label={device.label} />;
+  return <MachineStatusChip state={state} word={headerConnectionWord(connection, translate)} lastSeenAt={device.lastSeenAt} label={device.label} />;
 });
 
 const STATE_WORD_KEY = { online: 'connection.online', connecting: 'connection.connecting', device_offline: 'connection.deviceOffline' } as const;

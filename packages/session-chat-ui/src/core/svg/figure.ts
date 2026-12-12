@@ -14,12 +14,12 @@ export type SvgFigure =
 
 /** Agent-facing token → the host variable it reads (series `c1`…`c6` → `--chart-1`…`--chart-6`). */
 const HOST_TOKENS: Record<string, string> = {
-  fg: '--text-primary',
+  fg: '--fg',
   muted: '--text-secondary',
   border: '--border',
   surface: '--bg-secondary',
-  accent: '--accent',
-  success: '--green',
+  accent: '--primary',
+  success: '--ok',
   warning: '--warn',
   error: '--danger',
   ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`c${n}`, `--chart-${n}`])),
@@ -77,7 +77,7 @@ export function drawnSvgImage(svg: string, element: Element): { src: string; wid
     const value = style.getPropertyValue(name).trim();
     if (value) svgStyle.setProperty(name, value);
   }
-  svgStyle.setProperty('background', 'var(--pele-bg)');
+  svgStyle.setProperty('background', style.getPropertyValue('--pele-bg').trim() || 'Canvas');
   const markup = new XMLSerializer().serializeToString(root);
   return { src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`, width, height };
 }

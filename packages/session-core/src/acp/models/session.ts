@@ -212,6 +212,7 @@ export const sessionSummarySchema = z.object({
   modelSource: z.enum(['harness', 'gugu']).optional(),
   /** The account's limit as this session's engine last reported it (`usage.rateLimit`); null until it reports one in this process. */
   rateLimit: sessionUsageSchema.shape.rateLimit,
+  rateLimitReadAt: z.number().optional(),
   title: z.string().nullable(),
   /** The session record path the harness itself reported (`transcript_path` event); absent until it reports one. Host-local. */
   transcriptPath: z.string().optional(),

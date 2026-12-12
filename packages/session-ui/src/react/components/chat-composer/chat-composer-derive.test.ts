@@ -4,7 +4,7 @@ import { composerPlaceholder, composerSubmitState, optionItems, selectedAgentVie
 const translate = (key: string) => `<${key}>`;
 const submit = (over: Partial<Parameters<typeof composerSubmitState>[0]> = {}) => composerSubmitState({
   hasText: false, attachmentCount: 0, hostCanSubmit: undefined, phoneActions: undefined, phoneSubmitting: false,
-  submitsWhileWorking: false, isWorking: false, ...over,
+  submitsWhileWorking: false, isWorking: false, stoppable: true, ...over,
 });
 
 describe('optionItems', () => {
@@ -49,6 +49,17 @@ describe('composerSubmitState', () => {
     expect(submit({ phoneActions: true, hasText: true }).canSubmit).toBe(true);
     expect(submit({ phoneActions: true, hasText: true, phoneSubmitting: true }).canSubmit).toBe(false);
   });
+  it('the phone chat slot only offers Attach for an empty, idle draft', () => {
+    const phone = { phoneActions: true };
+    expect(submit(phone).showPhoneAttach).toBe(true);
+    expect(submit({ ...phone, hasText: true }).showPhoneAttach).toBe(false);
+    expect(submit({ ...phone, attachmentCount: 1 }).showPhoneAttach).toBe(false);
+    expect(submit({ ...phone, hasText: true, phoneCommittedText: false }).showPhoneAttach).toBe(true);
+    expect(submit({ ...phone, hasText: false, phoneCommittedText: true }).showPhoneAttach).toBe(false);
+    expect(submit({ ...phone, phoneSubmitting: true }).showPhoneAttach).toBe(false);
+    expect(submit({ ...phone, isWorking: true }).showPhoneAttach).toBe(false);
+    expect(submit()).toMatchObject({ showPhoneAttach: false });
+  });
   it('a host that cannot queue keeps Stop for the whole run', () => {
     expect(submit({ isWorking: true, hasText: true }).showStop).toBe(true);
   });
@@ -59,6 +70,9 @@ describe('composerSubmitState', () => {
   });
   it('no Stop while idle', () => {
     expect(submit({ isWorking: undefined }).showStop).toBeUndefined();
+    // Occupied but with nothing a stop reaches (an input still on its way): no stop, Send stays.
+    expect(submit({ isWorking: true, stoppable: false }).showStop).toBe(false);
+    expect(submit({ isWorking: true, submitsWhileWorking: true, stoppable: false }).showStop).toBe(false);
   });
 });
 

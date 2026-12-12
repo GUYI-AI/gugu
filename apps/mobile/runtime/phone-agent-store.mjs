@@ -1,6 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { upgradeStoredTurnFiles } from '../../../packages/core/src/shared/ui/fileLinkLines.ts'
 import { admitPhonePersonalInput } from './phone-conversation-publications.mjs'
 
 export function uuid(value, label = 'id') {
@@ -14,6 +15,24 @@ export function stableId(...parts) {
 }
 
 /** One owner-scoped journal. Admission is durable before the cloud read receipt advances. */
+/**
+ * A journal written before files were linked in the words keeps the files a person sent beside their words: a job's
+ * `files`, and an input record's (`agent.fileInputs`). Read as one written today (`upgradeStoredTurnFiles`): the words
+ * gain the files' link lines and `files` goes, so the next save stores today's shape.
+ */
+function upgradeStoredFiles(state) {
+  for (const job of Object.values(state.jobs)) {
+    if (!('files' in job)) continue
+    job.prompt = upgradeStoredTurnFiles({ text: job.prompt ?? '', files: job.files }).text
+    delete job.files
+  }
+  for (const agent of Object.values(state.agents)) {
+    for (const [record, input] of Object.entries(agent.fileInputs ?? {})) {
+      if ('files' in input) agent.fileInputs[record] = upgradeStoredTurnFiles(input)
+    }
+  }
+}
+
 export async function openPhoneAgentStore(root, ownerId) {
   uuid(ownerId, 'ownerId')
   if (!root) throw new Error('GUGU_AGENT_HOME is not configured')
@@ -51,6 +70,7 @@ export async function openPhoneAgentStore(root, ownerId) {
     }
   }
   for (const job of Object.values(state.jobs)) if (job.status === 'interrupted' && !job.finishedAt) job.finishedAt = new Date().toISOString()
+  upgradeStoredFiles(state)
   await save()
   return { directory, state, save, flush: () => writing }
 }

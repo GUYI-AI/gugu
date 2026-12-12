@@ -1,8 +1,9 @@
 import { EventEmitter } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
 import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as childProcess from '@gugu/core/local/childProcess';
 import { guguReasonInText } from '@gugu/session-core/session-record/contract';
@@ -23,6 +24,7 @@ async function fakeBinary(providerAddExit = 0): Promise<{ executable: string; sc
   const executable = join(root, 'cc-switch');
   await writeFile(executable, `#!/bin/sh
 printf '%s\\n' "HOME=$HOME CFG=$CC_SWITCH_CONFIG_DIR $*" >> '${log}'
+[ "$CC_SWITCH_TEST_HOME" = "$HOME" ] && [ -d "$CODEX_HOME" ] && [ -d "$CLAUDE_CONFIG_DIR" ] && [ -d "$CC_SWITCH_CONFIG_DIR" ] || exit 9
 prev=; for arg; do [ "$prev" = --config-file ] && cat "$arg" >> '${settings}'; prev=$arg; done
 case "$*" in
   *"proxy serve"*) echo "Listening on http://127.0.0.1:43219"; trap 'exit 0' TERM; while :; do sleep 1; done ;;
@@ -35,6 +37,13 @@ esac
 }
 
 describe.skipIf(process.platform === 'win32')('conversion router', () => {
+  it.each(['claude', 'codex'] as const)('gives the %s converter a home of its own that exists before its first command', async (harness) => {
+    const { executable, scratchRoot } = await fakeBinary();
+    const router = await launchConversionRouter({ executable, scratchRoot, harness, upstream: 'http://127.0.0.1:5000/r/a/openai-chat-completions', relayKey: 'k' });
+    expect((await readdir(router.directory)).sort()).toEqual(['claude', 'codex', 'state']);
+    await router.stop();
+  });
+
   it('reports an actionable startup reason when the converter cannot add its provider', async () => {
     const { executable, scratchRoot } = await fakeBinary(7);
     const error = await launchConversionRouter({
@@ -125,6 +134,25 @@ describe.skipIf(process.platform === 'win32')('conversion router', () => {
     await pool.close();
     expect(await readdir(scratchRoot)).toEqual([]);
   });
+});
+
+// Windows has no HOME to redirect, so only the real binary shows whether it stays out of the user's files. Needs the
+// bundle from scripts/build/build-cc-switch-bundle.mjs.
+describe.runIf(process.platform === 'win32')('the bundled converter on Windows', () => {
+  it.each(['claude', 'codex'] as const)("leaves the user's own Codex and CC Switch files alone for %s", async (harness) => {
+    const files = ['.codex/auth.json', '.codex/config.toml', '.cc-switch/live-state.json', '.cc-switch/codex-login-stash.json'];
+    const read = () => Promise.all(files.map((file) => readFile(join(homedir(), file), 'utf8').catch((error: NodeJS.ErrnoException) => error.code)));
+    const before = await read();
+    const repository = join(dirname(fileURLToPath(import.meta.url)), '../../../../../../..');
+    const scratchRoot = await mkdtemp(join(tmpdir(), 'gugu-router-windows-'));
+    roots.push(scratchRoot);
+    const router = await launchConversionRouter({
+      executable: join(repository, 'cc-switch-bundle', `win-${process.arch}`, 'cc-switch.exe'),
+      scratchRoot, harness, upstream: 'http://127.0.0.1:5000/r/a/openai-chat-completions', relayKey: 'k',
+    });
+    await router.stop();
+    expect(await read()).toEqual(before);
+  }, 60_000);
 });
 
 it('finds the bundled binary and gives each harness the base URL its client expects', () => {

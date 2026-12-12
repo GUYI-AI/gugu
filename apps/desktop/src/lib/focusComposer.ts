@@ -1,5 +1,6 @@
 import { AUTOMATION_TEST_IDS } from './automationDom'
 import { isElementVisible } from './elementVisibility'
+import { isDom } from '@shared/dom-realm'
 
 /**
  * @@@composer-focus-contract (#4315) — 全 app 唯一一条「聚焦输入框」的路。
@@ -109,7 +110,7 @@ export function focusComposer(reason: ComposerFocusReason, context: ComposerFocu
   if (!shouldFocusComposer(reason, context)) return false
   const composer = resolveComposer(context.target)
   if (!composer || composer.matches(':disabled, [aria-disabled="true"]')) return false
-  if (context.caret !== undefined && composer instanceof HTMLTextAreaElement) {
+  if (context.caret !== undefined && isDom(composer, 'HTMLTextAreaElement')) {
     composer.selectionStart = context.caret
     composer.selectionEnd = context.caret
   }

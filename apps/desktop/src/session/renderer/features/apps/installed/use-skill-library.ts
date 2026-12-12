@@ -17,7 +17,7 @@ export const libraryAppSkills = replica({
   read: (_owner: string, hostKey: string): Promise<AppSkill[]> => libraryHostOf(hostKey).skillLibrary.appSkills(),
 })
 
-/** The projects on that machine: the Marketplace 「项目」 group lists them, read only. */
+/** The folder owners registered on the selected device, used to discover its existing installations. */
 export const libraryProjects = replica({
   name: 'libraryProjects',
   scope: 'device',

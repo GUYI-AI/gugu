@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined, root: '', 
 vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('Missing fixture'); return mocks.db; } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('electron', () => ({ app: { getPath: () => mocks.root } }));
-vi.mock('../projects/utils', () => ({ resolveWorkspace: () => ({ path: mocks.root }) }));
 vi.mock('./session-activity-source', () => ({ readCurrentTurnIdentity: async () => mocks.sourceTurn }));
 vi.mock('../activity/signals', () => ({ activitySignal: vi.fn() }));
 const { commitOwnerNotification, ownerNotificationFile } = await import('./owner-notifications');
@@ -33,10 +32,11 @@ const records = async () => {
 beforeEach(async () => {
   mocks.sourceTurn = 'runtime-turn';
   mocks.root = await mkdtemp(join(tmpdir(), 'gugu-owner-notification-'));
+  vi.stubEnv('GUGU_HOME', mocks.root);
   fixture = await openFixture(); mocks.db = fixture.db;
   fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES('p','Fixture','/fixture'); INSERT INTO sessions(id,project_id,workspace_id,runtime) VALUES('s','p','w','acp')");
 });
-afterEach(async () => { publicationHost?.dispose(); publicationHost = undefined; fixture.close(); mocks.db = undefined; await rm(mocks.root, { recursive: true, force: true }); });
+afterEach(async () => { vi.unstubAllEnvs(); publicationHost?.dispose(); publicationHost = undefined; fixture.close(); mocks.db = undefined; await rm(mocks.root, { recursive: true, force: true }); });
 
 it('atomically journals a real explicit owner notification once while offline', async () => {
   publicationHost = startNativeConversationPublicationHost({
@@ -84,6 +84,9 @@ it('retains the sent HTML bytes after the source changes or disappears and autho
   const message = (await records())[0]!.items[0]!;
   if (message.kind !== 'message') throw new Error('Expected owner message');
   const file = message.ownerNotification!.files![0]!;
+  // Kept once on this machine, in its file store, read-only: not a copy in the session's workspace.
+  expect(file.path).toBe(join(mocks.root, 'file-store', file.sha256, 'report.html'));
+  expect((await stat(file.path)).mode & 0o777).toBe(0o444);
   expect(await readFile(file.path, 'utf8')).toBe('<p>version one</p>');
   expect(await ownerNotificationFile('s', file.path)).toBe(true);
   expect(await ownerNotificationFile('other', file.path)).toBe(false);

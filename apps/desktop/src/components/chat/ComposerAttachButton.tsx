@@ -1,8 +1,13 @@
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Paperclip } from '@/lib/icons'
 import { IconButton } from '../ui/IconButton'
 import { DropdownMenu, MenuItem } from '../ui/Menu'
+
+/** The same primitive is used for attachment and microphone in this toolbar. */
+export function ComposerToolbarButton(props: ComponentProps<typeof IconButton>) {
+  return <IconButton shape="pill" size="md" {...props} />
+}
 
 /** #7199 输入框「+」菜单里文件之后的那几项(助理 App:录制语音笔记)。 */
 export type ComposerAttachAction = { id: string; label: string; icon?: ReactNode; disabled?: boolean; onSelect: () => void }
@@ -31,9 +36,9 @@ export function ComposerAttachButton({
   const { t } = useTranslation('messaging')
   if (!actions?.length) {
     return (
-      <IconButton shape="pill" size="md" title={t('composer.file')} aria-label={t('composer.file')} disabled={disabled} onClick={onPickFile}>
+      <ComposerToolbarButton title={t('composer.file')} aria-label={t('composer.file')} disabled={disabled} onClick={onPickFile}>
         {glyph ?? <Paperclip />}
-      </IconButton>
+      </ComposerToolbarButton>
     )
   }
   return (

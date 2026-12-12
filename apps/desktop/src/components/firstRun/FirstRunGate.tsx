@@ -18,36 +18,27 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from '@/lib/replica'
 import { platform } from '../../platform'
 import { ProductTour } from '../productTour/ProductTour'
-import { availableTourSteps } from '../productTour/tourTargets'
+import { openTourSidebar } from '../productTour/tourTargets'
+import type { TourLaunch } from '@/lib/productTourTask'
 import { FeatureFilms } from '../productTour/FeatureFilms'
-import type { ProductTourRequest, TourStepId } from '../../lib/productTour'
+import { GroupTour, type GroupTourRequest } from '../productTour/GroupTour'
+import { afterGithubStar, offerGithubStar } from '../productTour/githubStarNotice'
+import { TOUR_STEPS, type ProductTourRequest, type TourStepId } from '../../lib/productTour'
 import { agentHomeUpgradeResults, showAgentHomeUpgradeNotice } from '@renderer/features/settings/subscriptions/agent-home-upgrade-notice'
 import { watchFirstInstallImportNotices } from '@renderer/features/settings/subscriptions/first-install-import-notice'
 import { FirstRunHarness } from './FirstRunHarness'
 import { FirstRunTerminal } from './FirstRunTerminal'
-import { FirstRunThemePicker } from './FirstRunThemePicker'
+import { FirstRunFrame } from './FirstRunFrame'
 import { readStoredThemePackSlots } from '@renderer/lib/theme/theme-pack-store'
-import { FirstRunInstallProvider } from './FirstRunInstallProvider'
+import { writeThemePreference } from '@renderer/lib/theme/host-theme'
+import { AgentInstallHost } from './AgentInstallHost'
 import { UI_EVENTS } from '../../lib/uiEvents'
-import { enrollSampleProject } from '../../lib/sampleProject'
+import { readSidebarChatSignals, subscribeSidebarChatSignals } from '@/lib/sidebarChatsBridge'
 
 import { ReferralCodePreview } from '../referralPreview/ReferralPreview'
 import { HelpImproveCheck } from '../HelpImprove'
 
 const log = rendererLogger('first-run')
-
-// 全屏步骤的顺序(规范 4.1):每页顶上写「n / N」,N 只数这台设备真会走的页。
-// 没有「认识咕咕」那一步(owner 11-12):助理是 App,认识它在 App 里;开通也从 App 自己的介绍页开始。
-type StepKind = 'profile' | 'harness' | 'terminal' | 'tourChoice'
-// 桌面端最后一页问一次要不要看功能栏导览(规范 4.1:由人自己选择开始);导览只有桌面端有。手机只有资料那一页。
-const STEPS: readonly StepKind[] = platform.kind === 'electron' ? ['profile', 'harness', 'terminal', 'tourChoice'] : ['profile']
-function StepCount({ step }: { step: StepKind }) {
-  const { t } = useTranslation('main')
-  // 只有一页(手机)就不写「1 / 1」。
-  const steps = STEPS
-  if (steps.length < 2) return null
-  return <p className="first-run-step-count" data-testid="first-run-step-count">{t('firstRun.stepCount', { current: steps.indexOf(step) + 1, total: steps.length })}</p>
-}
 
 type GateState =
   | { kind: 'loading' }
@@ -56,8 +47,7 @@ type GateState =
   | { kind: 'harness' }
   | { kind: 'terminal' }
   | { kind: 'tourChoice' }
-  | { kind: 'theme'; tour: boolean }
-  | { kind: 'tour'; steps: readonly TourStepId[]; start: TourStepId }
+  | { kind: 'tour'; run: number; start: TourStepId; replay: boolean; chatId?: string; launch?: TourLaunch }
   | { kind: 'films' }
   | { kind: 'done' }
 
@@ -66,9 +56,8 @@ type GateState =
  * 走完(或老账号)= 直接画 children;读不到进度 = 如实说 + 重试,❌ 当新账号重走,❌ 当走完放行。
  */
 
-/** 走完首次引导时做的两件事(示例项目、记在账号上):桌面在问导览那一页,手机在资料那一页的「继续」。 */
-async function completeFirstRun(userId: string): Promise<void> {
-  await enrollSampleProject(userId)
+/** 桌面在导览选择页、手机在资料页记下首次引导完成。 */
+async function completeFirstRun(): Promise<void> {
   await finishFirstRun()
 }
 export function FirstRunGate(props: { user: AuthUser; children: ReactNode }) {
@@ -82,6 +71,9 @@ export function FirstRunGate(props: { user: AuthUser; children: ReactNode }) {
 function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode }) {
   const { t } = useTranslation('main')
   const [state, setState] = useState<GateState>({ kind: 'loading' })
+  const tourRun = useRef(0)
+  const pendingTourStar = useRef<{ userId: string; offer: Promise<void> } | null>(null)
+  const [groupTourRequest, setGroupTourRequest] = useState<GroupTourRequest | null>(null)
   const done = useCallback(() => { rememberFirstRunDone(user.id); setState({ kind: 'done' }) }, [user.id])
   // 退回上一页时「已填的内容还在」(规范 7-2):选过的 Agent 记在这里,称呼和身份由 FirstRunProfile 从账号读回。
   const harnessPicked = useRef<readonly string[] | null>(null)
@@ -122,65 +114,76 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
     void agentHomeUpgradeResults.fetch().then((homes) => {
       if (active) showAgentHomeUpgradeNotice(homes)
     }).catch((error: unknown) => log.error({ error: String(error) }, 'read configuration upgrade notices failed'))
-    const stop = watchFirstInstallImportNotices(user.id)
-    return () => { active = false; stop() }
+    let stop: (() => void) | undefined
+    const start = () => { stop = watchFirstInstallImportNotices(user.id) }
+    const pending = pendingTourStar.current
+    const cancel = pending?.userId === user.id ? afterGithubStar(pending.offer, start) : (start(), undefined)
+    return () => { active = false; cancel?.(); stop?.() }
   }, [state.kind, user.id])
 
-  const startTour = useCallback((from: TourStepId | null) => {
-    const steps = availableTourSteps()
-    // 一格都找不到(功能栏没画出来):不弹指向空白的卡片(规范 2.3),直接进主界面。
-    if (!steps.length) { setState({ kind: 'done' }); return }
-    setState({ kind: 'tour', steps, start: from && steps.includes(from) ? from : steps[0] })
+  const startTour = useCallback((from: TourStepId | null, replay = true, chatId?: string, launch?: TourLaunch) => {
+    openTourSidebar()
+    const start = TOUR_STEPS.find((step) => step === from) ?? 'menu'
+    setState({ kind: 'tour', run: ++tourRun.current, start, replay, chatId, launch })
   }, [])
   // 「帮助与导览」(规范 4.3):从第 n 步继续、从头开始、看功能短片。老账号也只从这里看,❌ 自动重放。
   useEffect(() => {
     if (platform.kind !== 'electron') return
+    let stopWaiting: (() => void) | undefined
     const reopen = (event: Event) => {
+      stopWaiting?.()
       const detail = (event as CustomEvent<ProductTourRequest | undefined>).detail
+      setGroupTourRequest(null)
       if (detail?.mode === 'films') setState({ kind: 'films' })
-      else startTour(detail?.mode === 'resume' ? detail.step : null)
+      else if (detail?.mode === 'group') { setState({ kind: 'done' }); setGroupTourRequest({ at: Date.now() }) }
+      else if (detail?.mode === 'resume' && detail.chatId) {
+        const { chatId, step, launch } = detail
+        // A list not yet read (or a failed read) cannot tell us that the group is gone.
+        const resume = () => {
+          const groups = readSidebarChatSignals()?.listedGroups
+          if (!groups) return
+          stopWaiting?.()
+          if (groups.has(chatId)) startTour(step, true, chatId, launch)
+          else startTour(null)
+        }
+        stopWaiting = subscribeSidebarChatSignals(resume)
+        resume()
+      }
+      else if (detail?.mode === 'resume') startTour(detail.step)
+      else startTour(null)
     }
     window.addEventListener(UI_EVENTS.reopenProductTour, reopen)
-    return () => window.removeEventListener(UI_EVENTS.reopenProductTour, reopen)
-  }, [startTour])
+    return () => { stopWaiting?.(); window.removeEventListener(UI_EVENTS.reopenProductTour, reopen) }
+  }, [startTour, user.id])
 
-  const afterTheme = (tour: boolean) => { if (tour) startTour(null); else setState({ kind: 'done' }) }
+  // 新用户的明暗跟随系统(owner 11-26),不再问(owner、俊杰 12-05:选主题那一步去掉):走完引导时,这台电脑从没选过
+  // 主题(连「咕咕默认」也没点过)就写一次「跟随系统」。出厂值仍是浅色(@@@1424);这台电脑上选过的 ❌ 被改。
+  const afterFirstRun = (tour: boolean) => {
+    if (readStoredThemePackSlots() === null) writeThemePreference('system')
+    if (tour) startTour(null, false)
+    else setState({ kind: 'done' })
+  }
   const overlay = state.kind === 'tourChoice'
   // 一旦进入过主界面,回到前置页也保留它:嵌入入口每个文档只求值一次。
-  const productVisible = ['done', 'theme', 'tour', 'films'].includes(state.kind) || (overlay && platform.kind === 'electron')
+  const productVisible = ['done', 'tour', 'films'].includes(state.kind) || (overlay && platform.kind === 'electron')
   const [productMounted, setProductMounted] = useState(productVisible)
   if (productVisible && !productMounted) setProductMounted(true)
 
   const wizard = () => state.kind === 'loading' ? <FullScreenLoader /> : (
-    <div className="ta-first-run" data-ta-scope data-testid={`first-run-${state.kind}`}>
-      <div className={`ta-onb${state.kind === 'harness' ? ' first-run-harness-panel' : state.kind === 'terminal' ? ' first-run-terminal-panel' : ''}`}>
-        {state.kind === 'unreadable' ? (
-          <>
-            <h1 className="ta-onb-title">{t('firstRun.unreadableTitle')}</h1>
-            <p className="ta-onb-sub">{state.message}</p>
-            <div className="ta-onb-actions">
-              <Button variant="primary" size="lg" className="rounded-full" onClick={load} data-testid="first-run-retry">
-                {t('firstRun.retry')}
-              </Button>
-            </div>
-          </>
-        ) : state.kind === 'profile' ? (
-          <FirstRunProfile step={<StepCount step="profile" />} user={user} initial={state.occupation}
-            onDone={platform.kind === 'electron' ? () => setState({ kind: 'harness' }) : async () => { await completeFirstRun(user.id); done() }} />
-        ) : state.kind === 'harness' ? (
-          <>
-            <StepCount step="harness" />
-            <FirstRunHarness userId={user.id} initial={harnessPicked.current} onBack={backToProfile}
-              onDone={(selected) => { harnessPicked.current = selected; setState({ kind: 'terminal' }) }} />
-          </>
-        ) : state.kind === 'terminal' ? (
-          // 选完 Agent 之后(owner 10-27)。开关即时写本机设置;「继续」记下看过这一页,中途退出再进回到这里。
-          <>
-            <StepCount step="terminal" />
-            <FirstRunTerminal userId={user.id} onBack={() => setState({ kind: 'harness' })} onDone={() => setState({ kind: 'tourChoice' })} />
-          </>
-        ) : null}
-      </div>
+    <div className="ta-first-run window-drag-region" data-ta-scope data-testid={`first-run-${state.kind}`}>
+      {state.kind === 'unreadable' ? (
+        <FirstRunFrame title={t('firstRun.unreadableTitle')} sub={state.message}
+          footerEnd={<Button variant="primary" size="lg" className="rounded-full" onClick={load} data-testid="first-run-retry">{t('firstRun.retry')}</Button>} />
+      ) : state.kind === 'profile' ? (
+        <FirstRunProfile user={user} initial={state.occupation}
+          onDone={platform.kind === 'electron' ? () => setState({ kind: 'harness' }) : async () => { await completeFirstRun(); done() }} />
+      ) : state.kind === 'harness' ? (
+        <FirstRunHarness userId={user.id} initial={harnessPicked.current} onBack={backToProfile}
+          onDone={(selected) => { harnessPicked.current = selected; setState({ kind: 'terminal' }) }} />
+      ) : state.kind === 'terminal' ? (
+        // 选完 Agent 之后(owner 10-27)。开关即时写本机设置;「继续」记下看过这一页,中途退出再进回到这里。
+        <FirstRunTerminal userId={user.id} onBack={() => setState({ kind: 'harness' })} onDone={() => setState({ kind: 'tourChoice' })} />
+      ) : null}
     </div>
   )
 
@@ -189,23 +192,24 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
     <PhoneAgentSetupGate key={user.id} ownerId={user.id}>
       <div className="contents" inert={!productVisible || overlay} style={productVisible ? undefined : { display: 'none' }}>{children}</div>
       {!productVisible && wizard()}
-      {state.kind === 'tourChoice' && <div className="ta-first-run ta-first-run-overlay" data-ta-scope data-testid="first-run-tour-choice"><div className="ta-onb"><StepCount step="tourChoice" />
-        <FirstRunTourChoice userId={user.id} onBack={() => setState({ kind: 'terminal' })}
-          onDone={(tour) => { rememberFirstRunDone(user.id); if (readStoredThemePackSlots() === null) setState({ kind: 'theme', tour }); else afterTheme(tour) }} /></div></div>}
-      {/* 新用户进主界面先挑一次主题(owner 11-26):背后就是真界面,点卡片实时换。关掉后才接导览。只走这一次:
-          走完已经记在账号和本机上(上一行),中途退出也不会再弹。主题按电脑存:这台电脑上已经选过(别的账号选的)就不问。 */}
-      {state.kind === 'theme' && <FirstRunThemePicker onClose={() => afterTheme(state.tour)} />}
-      {state.kind === 'tour' && <ProductTour key={user.id} userId={user.id} steps={state.steps} start={state.start} onDone={done} />}
+      {state.kind === 'tourChoice' && <div className="ta-first-run ta-first-run-overlay window-drag-region" data-ta-scope data-testid="first-run-tour-choice">
+        <FirstRunTourChoice onBack={() => setState({ kind: 'terminal' })}
+          onDone={(tour) => { rememberFirstRunDone(user.id); afterFirstRun(tour) }} /></div>}
+      {state.kind === 'tour' && <ProductTour key={`${user.id}:${state.run}`} userId={user.id} steps={TOUR_STEPS} start={state.start} chatId={state.chatId} launch={state.launch} replay={state.replay} onDone={(status, successful) => {
+        pendingTourStar.current = status === 'done' && successful === true
+          ? { userId: user.id, offer: offerGithubStar(user.id).catch((error: unknown) => log.error({ error: String(error) }, 'offer GitHub star failed')) } : null
+        done()
+      }} />}
       {state.kind === 'films' && <FeatureFilms onClose={done} />}
+      {/* Standalone group replay is explicit only. No second auto-start follows the product guide. */}
+      {state.kind === 'done' && platform.kind === 'electron' && <GroupTour key={user.id} userId={user.id} request={groupTourRequest} />}
     </PhoneAgentSetupGate>
   ) : wizard()
 
-  return platform.kind === 'electron'
-    ? <FirstRunInstallProvider showNotification={state.kind === 'done'}>{content}</FirstRunInstallProvider>
-    : content
+  return <>{content}{platform.kind === 'electron' && <AgentInstallHost showNotification={state.kind === 'done'} />}</>
 }
 
-function FirstRunProfile({ user, initial, step, onDone }: { user: AuthUser; initial: Occupation | null; step: ReactNode; onDone: () => void | Promise<void> }) {
+function FirstRunProfile({ user, initial, onDone }: { user: AuthUser; initial: Occupation | null; onDone: () => void | Promise<void> }) {
   const { t } = useTranslation('main')
   const { updateUser } = useAuth()
   const [name, setName] = useState(user.nickname)
@@ -269,23 +273,33 @@ function FirstRunProfile({ user, initial, step, onDone }: { user: AuthUser; init
   }
 
   return (
-    <>
-      {step}
-      <Avatar name={name || user.nickname} avatarUrl={avatarUrl} seed={user.id} isAgent={false} size={88} />
-      <Button
-        variant="secondary"
-        size="sm"
+    <FirstRunFrame step="profile" title={t('firstRun.profileTitle')} sub={t(platform.kind === 'electron' ? 'firstRun.profileSubDesktop' : 'firstRun.profileSub')}
+      aside={<>
+        <Avatar name={name || user.nickname} avatarUrl={avatarUrl} seed={user.id} isAgent={false} size={88} />
+        <Button
+          variant="secondary"
+          size="sm"
+          className="rounded-full"
+          onClick={() => fileInput.current?.click()}
+          disabled={busy !== null}
+          data-testid="first-run-avatar"
+        >
+          <Pencil size={14} aria-hidden />
+          {busy === 'avatar' ? t('firstRun.avatarUploading') : t('firstRun.avatar')}
+        </Button>
+        <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => void pickAvatar(e)} />
+      </>}
+      footerStart={<HelpImproveCheck />}
+      footerEnd={<Button
+        variant="primary"
+        size="lg"
         className="rounded-full"
-        onClick={() => fileInput.current?.click()}
-        disabled={busy !== null}
-        data-testid="first-run-avatar"
+        disabled={!canContinue}
+        onClick={() => void submit()}
+        data-testid="first-run-profile-continue"
       >
-        <Pencil size={14} aria-hidden />
-        {busy === 'avatar' ? t('firstRun.avatarUploading') : t('firstRun.avatar')}
-      </Button>
-      <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => void pickAvatar(e)} />
-      <h1 className="ta-onb-title">{t('firstRun.profileTitle')}</h1>
-      <p className="ta-onb-sub">{t(platform.kind === 'electron' ? 'firstRun.profileSubDesktop' : 'firstRun.profileSub')}</p>
+        {busy === 'save' ? t('firstRun.saving') : t('firstRun.continue')}
+      </Button>}>
       <label className="ta-onb-field">
         <span className="ta-field-label">{t('firstRun.nameLabel')}</span>
         <input
@@ -332,27 +346,14 @@ function FirstRunProfile({ user, initial, step, onDone }: { user: AuthUser; init
       </div>
       <ReferralCodePreview userId={user.id} claimOnContinue={claimReferral} />
       {error ? <p className="ta-onb-error" role="alert">{error}</p> : null}
-      <div className="ta-onb-actions ta-onb-actions-stack">
-        <Button
-          variant="primary"
-          size="lg"
-          className="rounded-full ta-onb-primary"
-          disabled={!canContinue}
-          onClick={() => void submit()}
-          data-testid="first-run-profile-continue"
-        >
-          {busy === 'save' ? t('firstRun.saving') : t('firstRun.continue')}
-        </Button>
-        <HelpImproveCheck />
-      </div>
-    </>
+    </FirstRunFrame>
   )
 }
 
 /**
  * 桌面端最后一页(规范 4.1):问一次要不要看功能栏导览。一句话,两个选择。两个都算走完首次引导(记在账号上)。
  */
-function FirstRunTourChoice({ userId, onBack, onDone }: { userId: string; onBack: () => void; onDone: (tour: boolean) => void }) {
+function FirstRunTourChoice({ onBack, onDone }: { onBack: () => void; onDone: (tour: boolean) => void }) {
   const { t } = useTranslation('main')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -360,7 +361,7 @@ function FirstRunTourChoice({ userId, onBack, onDone }: { userId: string; onBack
     setBusy(true)
     setError(null)
     try {
-      await completeFirstRun(userId)
+      await completeFirstRun()
       onDone(tour)
     } catch (e) {
       log.error({ error: String(e) }, 'finish first run failed')
@@ -369,17 +370,13 @@ function FirstRunTourChoice({ userId, onBack, onDone }: { userId: string; onBack
     }
   }
   return (
-    <>
-      <h1 className="ta-onb-title">{t('firstRun.tourChoiceTitle')}</h1>
-      <p className="ta-onb-sub">{t('firstRun.tourChoiceSub')}</p>
+    <FirstRunFrame step="tourChoice" title={t('firstRun.tourChoiceTitle')} sub={t('firstRun.tourChoiceSub')}
+      footerStart={<Button variant="ghost" size="lg" className="rounded-full" onClick={onBack} disabled={busy} data-testid="first-run-tour-back">{t('firstRun.back')}</Button>}
+      footerEnd={<>
+        <Button variant="ghost" size="lg" className="rounded-full" onClick={() => void leave(false)} disabled={busy} data-testid="first-run-tour-skip">{t('firstRun.tourChoiceSkip')}</Button>
+        <Button variant="primary" size="lg" className="rounded-full" onClick={() => void leave(true)} disabled={busy} data-testid="first-run-tour-start">{t('firstRun.tourChoiceStart')}</Button>
+      </>}>
       {error ? <p className="ta-onb-error" role="alert">{error}</p> : null}
-      <div className="ta-onb-actions ta-onb-actions-stack">
-        <Button variant="primary" size="lg" className="rounded-full ta-onb-primary" onClick={() => void leave(true)} disabled={busy} data-testid="first-run-tour-start">{t('firstRun.tourChoiceStart')}</Button>
-        <div className="flex items-center justify-center self-center">
-          <Button variant="ghost" size="sm" className="rounded-full" onClick={onBack} disabled={busy} data-testid="first-run-tour-back">{t('firstRun.back')}</Button>
-          <Button variant="ghost" size="sm" className="rounded-full" onClick={() => void leave(false)} disabled={busy} data-testid="first-run-tour-skip">{t('firstRun.tourChoiceSkip')}</Button>
-        </div>
-      </div>
-    </>
+    </FirstRunFrame>
   )
 }

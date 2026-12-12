@@ -1,5 +1,11 @@
+import { SessionHostReplyLost } from '@/session/shared/lib/ipc/session-host-client';
 import { SessionCreationFailedError } from '../stores/session-failure';
 import { JSDOM } from 'jsdom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { AgentInstallProgress } from '@gugu/session-core/workspace-server';
+import { agentInstallProgressChannel } from '@shared/events/appEvents';
+import { LibraryHostProvider, machineLibraryHost } from '@renderer/features/library/library-host';
+import { useAgentInstallationStatuses, useInstallingAgents } from '@renderer/lib/stores/use-agent-installation-statuses';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,14 +13,14 @@ import type { InitialSessionState } from '@renderer/features/sessions/session-co
 import type { NavigateFnTyped } from '@renderer/lib/layout/navigation-provider';
 import type { CreateSessionState } from './use-create-session-state';
 import { machineRegistry } from '@renderer/lib/machine-routing';
-import { ComposerDraft } from '../composer-drafts';
-import { translateSessionMessage } from '@renderer/localization/locale-store';
+import { ComposerDraft, composerDrafts } from '../composer-drafts';
 
 const mocks = vi.hoisted(() => ({
   createSession: vi.fn(),
   ensureAddress: vi.fn(),
   start: vi.fn(),
   localSendMessage: vi.fn(),
+  holdTurnFile: vi.fn(),
   logError: vi.fn(),
   logWarn: vi.fn(),
   toast: vi.fn(),
@@ -23,11 +29,16 @@ const mocks = vi.hoisted(() => ({
   onCreated: vi.fn(),
   installAgent: vi.fn(),
   stopInstallProgress: vi.fn(),
+  listenInstallProgress: vi.fn(),
   viewKind: vi.fn(),
   selectionKey: vi.fn(),
   selectionSet: vi.fn(),
   selectionRefresh: vi.fn(),
+  groupSettings: vi.fn((): unknown => undefined),
+  groupRoster: vi.fn((): unknown => undefined),
 }));
+vi.mock('@/components/chat/useGroupChatSettings', () => ({ groupSettings: { peekValue: mocks.groupSettings } }));
+vi.mock('@/hooks/useRoomCollab', () => ({ groupRoster: { peekValue: mocks.groupRoster } }));
 
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   getSessionManagerStore: () => ({ createSession: mocks.createSession }),
@@ -36,10 +47,16 @@ vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   sessionViewKind: mocks.viewKind,
 }));
 vi.mock('@renderer/lib/ipc', () => ({
-  rpc: { sessions: { sendMessage: mocks.localSendMessage } },
-  rpcOn: () => ({ sessionTimeline: { sessionStart: mocks.start }, agents: { install: mocks.installAgent } }),
-  onMachineEvent: () => mocks.stopInstallProgress,
+  rpc: { extensions: {} },
+  events: { on: () => () => {} },
+  rpcOn: () => ({ extensions: {}, sessionTimeline: { sessionStart: mocks.start }, agents: { install: mocks.installAgent } }),
+  onMachineEvent: (_device: string, _channel: unknown, listener: unknown) => {
+    if (_channel !== agentInstallProgressChannel) return () => {};
+    mocks.listenInstallProgress(listener);
+    return mocks.stopInstallProgress;
+  },
 }));
+vi.mock('@/lib/outbox/kinds/sessionInput', () => ({ enqueueSessionInput: mocks.localSendMessage, holdTurnFile: mocks.holdTurnFile }));
 vi.mock('@renderer/lib/stores/use-agents', () => ({
   useAgents: () => ({ state: 'value', value: [{ id: 'codex', name: 'Codex', reading: 'not-detected' }], stale: false, error: null }),
 }));
@@ -47,6 +64,7 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
   useSessionMessages: () => ({ translate: (key: string, params?: Record<string, unknown>) => `${key} ${Object.values(params ?? {}).join(' ')}`.trim() }),
 }));
 vi.mock('@renderer/lib/shell-port', () => ({ shellPort: () => ({ ensureAgentAddress: mocks.ensureAddress }) }));
+vi.mock('../expert-agent-face', () => ({ giveExpertFaceAtBirth: () => {} }));
 vi.mock('@/lib/sessionPublication', async original => ({ ...(await original<object>()), getRendererSession: () => ({ user: { id: 'owner' } }) }));
 vi.mock('@renderer/utils/logger', () => ({ log: { error: mocks.logError, warn: mocks.logWarn } }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: mocks.toast }));
@@ -100,34 +118,43 @@ const initialSession = {
   setPrompt: vi.fn(),
 } as unknown as InitialSessionState;
 
-function Probe({
+function ProbeBody({
   birthChatId,
   agentCardChatId,
   remoteInstall = false,
+  birthFolder,
+  prompt,
+  onConfirmedCreationFailure, onHostLost,
 }: {
+  prompt?: string
+  onConfirmedCreationFailure?: (retry: () => void) => void
+  onHostLost?: Parameters<typeof useCreateSessionCallback>[0]['onHostLost']
+  birthFolder?: { deviceId: string; path: string }
   birthChatId?: string
   agentCardChatId?: string
   remoteInstall?: boolean
 }) {
-  const { beforeCreate } = useRemoteInstallBeforeCreate(remoteInstall ? { deviceId: 'remote-1', label: 'Remote' } : null, initialSession.provider);
+  const { beforeCreate, note } = useRemoteInstallBeforeCreate(remoteInstall ? { deviceId: 'remote-1', label: 'Remote' } : null, initialSession.provider);
   latest = useCreateSessionCallback({
     selectedProjectId: 'project-1',
     state: sessionState,
-    initialSession,
+    initialSession: prompt === undefined ? initialSession : { ...initialSession, prompt },
+    onConfirmedCreationFailure, onHostLost,
     navigate: mocks.navigate as unknown as NavigateFnTyped,
     onClose: mocks.onClose,
     onCreated: mocks.onCreated,
     birthChatId,
+    birthFolder,
     agentCardChatId,
     beforeCreate,
   });
-  return null;
+  return note;
 }
 
-const turnFile = { itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3,
-  promptText: '[附件] brief.txt (text/plain)\n[Folder file gugu-file://brief — show it again: message_send {file: "gugu-file://brief"}]' };
+const folderFile = { itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'brief.txt' };
+const fileLine = '[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)';
 function attachFirstFile() {
-  const ref = turnFile;
+  const ref = folderFile;
   const chip = { id: 'file', name: ref.name, kind: 'file' as const };
   initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
   initialSession.attachments = [chip];
@@ -136,7 +163,11 @@ function attachFirstFile() {
   initialSession.dropAttachment = vi.fn();
   return { ref, chip };
 }
-/** The chat a placement was asked to put the files in. */
+/** The folder a first turn's held files go into as it is sent (`holdTurnFile`). */
+function heldFor(): unknown {
+  return mocks.holdTurnFile.mock.calls.at(-1)?.[1];
+}
+/** The chat a card's placement was asked to put the files in. */
 async function placedIn(): Promise<unknown> {
   const to = vi.mocked(initialSession.placeAttachments).mock.calls.at(-1)?.[0];
   return to ? to() : undefined;
@@ -145,11 +176,44 @@ async function placedIn(): Promise<unknown> {
 describe('useCreateSessionCallback ordinary messaging', () => {
   let dom: JSDOM;
   let root: Root;
+  let testQuery: QueryClient;
+  let shared: ReturnType<typeof useAgentInstallationStatuses>;
+  let remotePending: ReadonlySet<string>;
+
+  function OtherInstallSurface() {
+    shared = useAgentInstallationStatuses();
+    remotePending = useInstallingAgents();
+    return null;
+  }
+
+  function Probe(props: Parameters<typeof ProbeBody>[0]) {
+    const host = machineLibraryHost(props.remoteInstall ? {
+      deviceId: 'remote-1', deviceLabel: 'Remote', online: true, lastSeenAt: null,
+    } : null);
+    return React.createElement(QueryClientProvider, { client: testQuery },
+      React.createElement(LibraryHostProvider, { value: host },
+        React.createElement(ProbeBody, props), props.remoteInstall && React.createElement(OtherInstallSurface)));
+  }
+
+  async function renderRemote() {
+    await act(async () => root.render(React.createElement(Probe, { remoteInstall: true })));
+  }
+
+  async function settleInstallEvents() {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  }
+
+  function waitingInstall() {
+    let finish!: (value: unknown) => void;
+    mocks.installAgent.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    return (value: unknown) => finish(value);
+  }
 
   beforeEach(async () => {
     for (const mock of Object.values(mocks)) mock.mockReset();
     mocks.createSession.mockImplementation(async (_params: unknown, options?: { onOptimistic?: () => void }) => { options?.onOptimistic?.(); });
-    mocks.localSendMessage.mockResolvedValue({ id: 'local-id', status: 'queued' });
+    mocks.localSendMessage.mockResolvedValue({ id: 'local-id' });
+    mocks.holdTurnFile.mockReturnValue(folderFile);
     mocks.start.mockResolvedValue({ ok: true });
     mocks.viewKind.mockReturnValue('ready');
     mocks.installAgent.mockResolvedValue({ success: true });
@@ -181,20 +245,65 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     vi.stubGlobal('document', dom.window.document);
     vi.stubGlobal('HTMLElement', dom.window.HTMLElement);
     root = createRoot(dom.window.document.getElementById('root') as HTMLDivElement);
+    testQuery = new QueryClient();
     await act(async () => root.render(React.createElement(Probe)));
   });
 
   afterEach(() => {
     act(() => root.unmount());
+    testQuery.clear();
     machineRegistry.forgetMachine('remote-host');
     vi.unstubAllGlobals();
     dom.window.close();
   });
 
+  it('publishes a remote composer install to the other surface on that machine', async () => {
+    const finish = waitingInstall();
+    await renderRemote();
+    await act(async () => latest!.handleCreateSession());
+    await settleInstallEvents();
+    const visible = remotePending.has('codex');
+    expect(mocks.createSession).not.toHaveBeenCalled();
+    await act(async () => finish({ success: true }));
+    expect(visible).toBe(true);
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+  });
+
+  it('shows the shared progress and waits for that install without a second request', async () => {
+    const finish = waitingInstall();
+    await renderRemote();
+    let other!: ReturnType<typeof shared.installAsync>;
+    await act(async () => { other = shared.installAsync({ id: 'codex' }); });
+    await settleInstallEvents();
+    const event: AgentInstallProgress = { providerId: 'codex', phase: 'downloading', bytesDone: 10, bytesTotal: 40, elapsedMs: 800 };
+    await act(async () => { for (const [listen] of mocks.listenInstallProgress.mock.calls) listen(event); });
+    const progress = dom.window.document.querySelector('progress')?.value;
+    await act(async () => latest!.handleCreateSession());
+    const startedEarly = mocks.createSession.mock.calls.length;
+    await act(async () => { finish({ success: true }); await other; });
+    expect(progress).toBeCloseTo(0.25);
+    expect(startedEarly).toBe(0);
+    expect(mocks.installAgent).toHaveBeenCalledOnce();
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+  });
+
+  it('a failure from the pending shared install leaves its reason and never creates', async () => {
+    const finish = waitingInstall();
+    await renderRemote();
+    let other!: ReturnType<typeof shared.installAsync>;
+    await act(async () => { other = shared.installAsync({ id: 'codex' }); });
+    await act(async () => latest!.handleCreateSession());
+    await act(async () => { finish({ success: false, error: { type: 'unsupported-host', message: 'Fixture installer unavailable' } }); await other; });
+    expect(mocks.installAgent).toHaveBeenCalledOnce();
+    expect(mocks.createSession).not.toHaveBeenCalled();
+    expect(latest?.deliveryError).toMatchObject({ kind: 'raw', detail: expect.stringContaining('agentsPage.errUnsupportedHost') });
+    expect(initialSession.prompt).toBe('make one task');
+  });
+
   it.each([
     [{ type: 'no-install-command', id: 'codex' }, 'agentsPage.errNoInstallCommand codex'],
     [{ type: 'unsupported-host', message: 'No installer here' }, 'agentsPage.errUnsupportedHost'],
-    [{ type: 'command-failed', message: 'Managed installation failed.', cause: 'Failed to install http:gugu-codex@1: Permission denied (os error 13)', output: `ERROR Failed to install http:gugu-codex@1: Permission denied (os error 13)\n${'extra diagnostic output\n'.repeat(500)}`, stage: 'install' }, 'Permission denied (os error 13)'],
+    [{ type: 'command-failed', message: 'Managed installation failed.', cause: 'Failed to install http:gugu-codex@1: Permission denied (os error 13)', output: `ERROR Failed to install http:gugu-codex@1: Permission denied (os error 13)\n${'extra diagnostic output\n'.repeat(500)}`, stage: 'install' }, 'agentsPage.errCommandFailed'],
   ] as const)('a failed remote install leaves its reason in deliveryError without creating or clearing the draft: %j', async (error, reason) => {
     const chips = [{ id: 'kept-chip' }] as never;
     initialSession.attachments = chips;
@@ -202,7 +311,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     await act(async () => root.render(React.createElement(Probe, { remoteInstall: true })));
     act(() => latest?.handleCreateSession());
     await act(async () => {});
-    expect(mocks.installAgent).toHaveBeenCalledExactlyOnceWith('codex');
+    expect(mocks.installAgent).toHaveBeenCalledExactlyOnceWith('codex', undefined, undefined);
     expect(mocks.createSession).not.toHaveBeenCalled();
     expect(latest?.deliveryError).toMatchObject({ kind: 'raw', detail: expect.stringContaining(reason) });
     if (typeof error === 'object' && 'output' in error) {
@@ -214,7 +323,6 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     }
     expect(initialSession.prompt).toBe('make one task');
     expect(initialSession.attachments).toBe(chips);
-    expect(mocks.stopInstallProgress).toHaveBeenCalledTimes(1);
     expect(mocks.onClose).not.toHaveBeenCalled();
   });
 
@@ -226,7 +334,6 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.createSession).not.toHaveBeenCalled();
     expect(latest?.deliveryError).toMatchObject({ kind: 'raw', detail: expect.stringContaining('Invalid agents.install result') });
     expect(initialSession.prompt).toBe('make one task');
-    expect(mocks.stopInstallProgress).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the original machine when routing changes before a delayed creation error returns', async () => {
@@ -242,6 +349,186 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     } finally { machine.mockRestore(); }
   });
 
+  it('submits a refused input once until the prompt or folder changes', async () => {
+    const detail = 'This folder is in use by another project.';
+    mocks.createSession.mockRejectedValue(new SessionCreationFailedError('provision-failed', { kind: 'raw', detail }));
+    const first = latest!.handleCreateSession;
+    await act(async () => { first(); first(); });
+    expect(mocks.createSession).toHaveBeenCalledTimes(1);
+    expect(latest!.deliveryError).toMatchObject({ kind: 'raw', detail });
+    expect(latest!.canCreate).toBe(false);
+    await act(async () => root.render(React.createElement(Probe)));
+    await act(async () => { first(); latest!.handleCreateSession(); });
+    expect(mocks.createSession).toHaveBeenCalledTimes(1);
+    initialSession.prompt = 'corrected task';
+    await act(async () => root.render(React.createElement(Probe)));
+    await act(async () => latest!.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledTimes(2);
+    await act(async () => root.render(React.createElement(Probe, { birthFolder: { deviceId: 'mac', path: '/new-folder' } })));
+    await act(async () => latest!.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledTimes(3);
+  });
+
+  it('replays only the confirmed guided creation once using its original words and folder', async () => {
+    const confirmed = vi.fn<(retry: () => void) => void>();
+    const oldFolder = { deviceId: 'mac', path: '/original' };
+    const guarded = { birthChatId: 'group', agentCardChatId: 'group', onConfirmedCreationFailure: confirmed };
+    mocks.createSession.mockRejectedValueOnce(new SessionCreationFailedError('harness-unavailable', {
+      kind: 'raw', detail: 'local engine unavailable',
+    })).mockResolvedValueOnce(undefined);
+    await act(async () => root.render(React.createElement(Probe, { ...guarded, birthFolder: oldFolder, prompt: 'original request' })));
+    await act(async () => { latest!.handleCreateSession(); });
+    expect(confirmed).toHaveBeenCalledOnce();
+    await act(async () => { latest!.handleCreateSession(); });
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    await act(async () => root.render(React.createElement(Probe, { ...guarded, birthFolder: { ...oldFolder, path: '/other' }, prompt: 'edited draft' })));
+    const replay = confirmed.mock.calls[0]![0];
+    await act(async () => { replay(); replay(); });
+    expect(mocks.createSession).toHaveBeenCalledTimes(2);
+    const [first, second] = mocks.createSession.mock.calls.map(([input]) => input);
+    expect(first.birthGroup.folder).toEqual(oldFolder);
+    expect(second.birthGroup).toEqual(first.birthGroup);
+    expect(JSON.stringify(second.sessionConfig)).toContain('original request');
+    expect(JSON.stringify(second.sessionConfig)).not.toContain('edited draft');
+  });
+
+  it('does not offer the guided replay when delivery is uncertain', async () => {
+    const confirmed = vi.fn();
+    mocks.createSession.mockRejectedValueOnce(new Error('connection closed before an answer'));
+    await act(async () => root.render(React.createElement(Probe, { onConfirmedCreationFailure: confirmed })));
+    await act(async () => { latest!.handleCreateSession(); });
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(confirmed).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['lost reply', new SessionHostReplyLost('localized words do not identify the reason')],
+    ['unreachable', Object.assign(new Error('暂时无法连接'), { code: 'unreachable' })],
+  ] as const)('waits for the exact submitted attempt without resending (%s)', async (_kind, error) => {
+    initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
+    const onHostLost = vi.fn(), onConfirmedCreationFailure = vi.fn();
+    mocks.createSession.mockRejectedValueOnce(error);
+    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'group', agentCardChatId: 'group', onHostLost, onConfirmedCreationFailure })));
+    await act(async () => latest!.handleCreateSession());
+    const input = mocks.createSession.mock.calls[0]![0].sessionConfig.initialSession;
+    expect(input.initialMessageId).toBeTruthy();
+    expect(onHostLost).toHaveBeenCalledExactlyOnceWith({ projectId: 'project-1', sessionId: input.id, cardId: input.initialMessageId }, expect.any(Function));
+    expect(onConfirmedCreationFailure).not.toHaveBeenCalled();
+    expect(mocks.onCreated).not.toHaveBeenCalled();
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+  });
+
+  it.each(['unchanged', 'added', 'replaced'])('cleans only the recovered submission after a lost create reply (%s)', async change => {
+    const key = 'lost-reply';
+    const draft = composerDrafts.forKey(key);
+    const submitted = { chip: { id: 'old', name: 'old.png', kind: 'image' as const, previewUrl: 'blob:old' }, file: new File(['old'], 'old.png') };
+    const later = { chip: { id: 'new', name: 'new.png', kind: 'image' as const, previewUrl: 'blob:new' }, file: new File(['new'], 'new.png') };
+    draft.setPrompt('first task');
+    draft.setPending([submitted]);
+    draft.setSessionView('code');
+    draft.cardFilesIn('group').set(submitted.file, folderFile);
+    const clearChoice = vi.fn();
+    initialSession.draft = draft;
+    initialSession.takeDraft = draft.take;
+    initialSession.clearSubmittedContextChoice = clearChoice;
+    initialSession.prompt = draft.prompt;
+    initialSession.attachments = draft.attachments;
+    initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
+    const onHostLost = vi.fn();
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    const reply = Promise.withResolvers<void>();
+    mocks.createSession.mockReturnValueOnce(reply.promise);
+    try {
+      await act(async () => root.render(React.createElement(Probe, { birthChatId: 'group', agentCardChatId: 'group', onHostLost })));
+      await act(async () => latest!.handleCreateSession());
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      if (change === 'added') { draft.setPrompt('another task'); draft.setPending([later]); }
+      await act(async () => reply.reject(new SessionHostReplyLost('reply lost')));
+      expect(draft.prompt).toContain('first task');
+      expect(draft.pending[0]?.file).toBe(submitted.file);
+      expect(draft.deliveryError).not.toBeNull();
+      if (change === 'added') draft.setPending(draft.pending.map(entry => ({ ...entry })));
+      if (change === 'replaced') { draft.setPrompt('first task rewritten'); draft.setPending([later]); }
+      const [attempt, confirm] = onHostLost.mock.calls[0]!;
+      expect(attempt.sessionId).toBe(mocks.createSession.mock.calls[0]![0].sessionConfig.initialSession.id);
+      await act(async () => confirm());
+      expect(draft.prompt).toBe(change === 'unchanged' ? '' : change === 'added' ? 'another task' : 'first task rewritten');
+      expect(draft.pending).toEqual(change === 'unchanged' ? [] : [later]);
+      expect(draft.deliveryError).toBeNull();
+      expect(draft.failedCreationInput).toBeNull();
+      expect(draft.cardFilesIn('group').size).toBe(0);
+      expect(draft.sessionView).toBeNull();
+      expect(clearChoice).toHaveBeenCalledOnce();
+      expect(revoke).not.toHaveBeenCalledWith('blob:new');
+      if (change !== 'replaced') expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:old');
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      expect(mocks.localSendMessage).not.toHaveBeenCalled();
+    } finally {
+      revoke.mockRestore();
+      initialSession.draft = undefined;
+      initialSession.takeDraft = undefined;
+      initialSession.clearSubmittedContextChoice = undefined;
+      composerDrafts.discard(key);
+    }
+  });
+
+  it('only offers the existing retry when losing the connection before creating on an uninstalled host', async () => {
+    initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
+    const onHostLost = vi.fn(), onConfirmedCreationFailure = vi.fn<(retry: () => void) => void>();
+    const birthFolder = { deviceId: 'remote-1', path: '/original' };
+    mocks.installAgent.mockRejectedValueOnce(Object.assign(new Error('opaque transport text'), { code: 'unreachable' })).mockResolvedValueOnce({ success: true });
+    await act(async () => root.render(React.createElement(Probe, { remoteInstall: true, birthChatId: 'group', agentCardChatId: 'group', birthFolder, onHostLost, onConfirmedCreationFailure })));
+    await act(async () => latest!.handleCreateSession());
+    expect(onHostLost).toHaveBeenCalledExactlyOnceWith(false);
+    expect(mocks.createSession).not.toHaveBeenCalled();
+    expect(onConfirmedCreationFailure).toHaveBeenCalledOnce();
+    const retry = onConfirmedCreationFailure.mock.calls[0]![0];
+    await act(async () => { retry(); retry(); });
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(mocks.createSession.mock.calls[0]![0].birthGroup.folder).toEqual(birthFolder);
+  });
+
+  it('keeps the same failed attachment locked across remounts and permits a replacement', async () => {
+    const draft = new ComposerDraft();
+    const chip = { id: 'brief', name: 'brief.txt', kind: 'file' as const };
+    const file = new File(['original'], chip.name);
+    draft.setPending([{ chip, file }]);
+    initialSession.draft = draft;
+    initialSession.attachments = [chip];
+    initialSession.attachmentEditSeq = 1;
+    mocks.createSession.mockRejectedValue(new Error('Workspace is unavailable'));
+    try {
+      await act(async () => root.render(React.createElement(Probe, { key: 'first' })));
+      await act(async () => latest!.handleCreateSession());
+      initialSession.attachmentEditSeq = 0;
+      await act(async () => root.render(React.createElement(Probe, { key: 'reopened' })));
+      await act(async () => latest!.handleCreateSession());
+      expect(mocks.createSession).toHaveBeenCalledTimes(1);
+      draft.setPending([{ chip, file: new File(['replacement'], chip.name) }]);
+      await act(async () => root.render(React.createElement(Probe, { key: 'reopened' })));
+      await act(async () => latest!.handleCreateSession());
+      expect(mocks.createSession).toHaveBeenCalledTimes(2);
+    } finally {
+      initialSession.draft = undefined;
+      initialSession.attachmentEditSeq = 0;
+    }
+  });
+
+  it('keeps the first sentence and retries an installation refusal without editing it', async () => {
+    const detail = 'Failed to install codex on this machine: could not connect';
+    mocks.createSession.mockRejectedValueOnce(new SessionCreationFailedError('harness-unavailable', {
+      kind: 'harness-unavailable', reason: 'install-failed', providerId: 'codex', harnessName: 'Codex', detail,
+    }));
+    await act(async () => latest!.handleCreateSession());
+    expect(latest!.deliveryError).toMatchObject({ kind: 'harness-unavailable', reason: 'install-failed', detail });
+    expect(initialSession.prompt).toBe('make one task');
+    await act(async () => latest!.handleCreateSession());
+    const firstTurn = (index: number) => mocks.createSession.mock.calls[index]?.[0].sessionConfig.initialSession.origin.firstUtterance;
+    expect(mocks.createSession).toHaveBeenCalledTimes(2);
+    expect(firstTurn(1)).toBe(firstTurn(0));
+    expect(latest!.deliveryError).toBeNull();
+  });
+
   it('keeps a typed missing-engine failure with its target for the shared composer notice', async () => {
     mocks.createSession.mockRejectedValue(new SessionCreationFailedError('harness-unavailable', { kind: 'harness-unavailable', reason: 'missing', providerId: 'codex', harnessName: 'Codex', detail: 'missing executable' }));
     await act(async () => latest!.handleCreateSession());
@@ -254,43 +541,56 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     await act(async () => root.render(React.createElement(Probe, { remoteInstall: true })));
     act(() => latest?.handleCreateSession());
     await act(async () => {});
-    expect(mocks.installAgent).toHaveBeenCalledExactlyOnceWith('codex');
+    expect(mocks.installAgent).toHaveBeenCalledExactlyOnceWith('codex', undefined, undefined);
     expect(mocks.createSession).toHaveBeenCalledTimes(1);
     expect(latest?.deliveryError).toBeNull();
     expect(mocks.onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('a first turn with files: the session is made with none queued, the files go into the agent\'s DM once it exists, then the turn is sent with them', async () => {
-    const { ref } = attachFirstFile();
+  it('a first turn with files: the session is made with none queued, then the turn is sent linking them, each held to go into the agent\'s DM', async () => {
+    attachFirstFile();
     mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
     await act(async () => root.render(React.createElement(Probe)));
     await act(async () => latest?.handleCreateSession());
     const initial = mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession;
     expect(initial).not.toHaveProperty('initialQueue');
-    expect(initial.origin).toEqual({ kind: 'create', firstUtterance: 'make one task' });
-    expect(await placedIn()).toEqual({ chatId: 'agent-dm', owner: 'owner' });
+    // Held when it is submitted, so the opened session draws its picture at once: its words link it from the start.
+    expect(initial.origin).toEqual({ kind: 'create', firstUtterance: `make one task\n\n${fileLine}` });
+    expect(heldFor()).toEqual({});
+    expect(initialSession.placeAttachments).not.toHaveBeenCalled();
     expect(mocks.ensureAddress).toHaveBeenCalledWith({ projectId: 'project-1', sessionId: initial.id });
-    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: initial.id, text: 'make one task', delivery: { queue: true, files: [ref] } }));
+    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: initial.id, text: `make one task\n\n${fileLine}`,
+      id: `${initial.id}:creation:0`, folderChatId: 'agent-dm' }));
+    expect(mocks.localSendMessage.mock.calls[0]![0]).not.toHaveProperty('delivery');
     expect(initialSession.dropAttachment).toHaveBeenCalledWith('file');
     expect(latest?.deliveryError).toBeNull();
     expect(mocks.navigate).toHaveBeenCalled();
   });
 
-  it('a file that does not go in: the turn is not sent; sending again places the files again into the same session', async () => {
-    const { ref } = attachFirstFile();
+  it('an agent born in a group: its first turn\'s files go into the group\'s folder, ❌ its DM', async () => {
+    attachFirstFile();
     mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
-    vi.mocked(initialSession.placeAttachments).mockResolvedValueOnce(null);
+    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'chat-group-1' })));
+    await act(async () => latest?.handleCreateSession());
+    expect(heldFor()).toEqual({ folderChatId: 'chat-group-1' });
+    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${fileLine}`, folderChatId: 'chat-group-1' }));
+  });
+
+  it('a first turn the outbox does not take keeps its files; sending again sends it into the same session', async () => {
+    attachFirstFile();
+    mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
+    mocks.localSendMessage.mockRejectedValueOnce(new Error('Session input outbox is not available for this account'));
     await act(async () => root.render(React.createElement(Probe)));
     await act(async () => latest?.handleCreateSession());
     expect(mocks.createSession).toHaveBeenCalledOnce();
-    expect(mocks.localSendMessage).not.toHaveBeenCalled();
-    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: translateSessionMessage('composer.attachmentUploadFailed') }));
+    expect(initialSession.dropAttachment).not.toHaveBeenCalled();
     expect(latest?.deliveryError).toMatchObject({ kind: 'raw' });
     await act(async () => root.render(React.createElement(Probe)));
     await act(async () => latest?.handleCreateSession());
     expect(mocks.createSession).toHaveBeenCalledOnce();
-    expect(initialSession.placeAttachments).toHaveBeenCalledTimes(2);
-    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ delivery: { queue: true, files: [ref] } }));
+    expect(mocks.localSendMessage).toHaveBeenCalledTimes(2);
+    expect(mocks.localSendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ text: `make one task\n\n${fileLine}` }));
+    expect(initialSession.dropAttachment).toHaveBeenCalledWith('file');
   });
 
   // ⭐ #5597 —— 创建这一层**不许**替用户改档。此前它拿 `unattended` 把 composer 选中的档
@@ -361,6 +661,43 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.createSession.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ birthGroup: { chatId: 'chat-group-1', asTask: true } }));
   });
 
+  it('hands the guide the same group card the host was asked to create', async () => {
+    initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
+    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'chat-group-1', agentCardChatId: 'chat-group-1' })));
+    await act(async () => latest?.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    const request = mocks.createSession.mock.calls[0]?.[0];
+    const input = request.sessionConfig.initialSession;
+    expect(input).toMatchObject({ taskChatId: 'chat-group-1', initialMessageId: expect.any(String) });
+    expect(mocks.onCreated).toHaveBeenCalledExactlyOnceWith({
+      projectId: 'project-1', sessionId: expect.any(String), cardId: input.initialMessageId,
+    });
+  });
+
+  // gugu-dev#2565: the group this device last read full is marked, so the chat is asked before anything is created.
+  it('a group last read full (removed agents not counted) is marked seen full', async () => {
+    const member = (id: string, account_status: string | null = null) => ({ id, account_status });
+    mocks.groupSettings.mockReturnValue({ max_members: 2 });
+    mocks.groupRoster.mockReturnValue({ humans: [member('owner')], agents: [member('a1', 'active'), member('gone', 'removed')] });
+    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'chat-group-1' })));
+    act(() => latest?.handleCreateSession());
+    await act(async () => {});
+    expect(mocks.createSession.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ birthGroup: { chatId: 'chat-group-1', asTask: false, seenFull: true } }));
+    mocks.groupSettings.mockReturnValue(undefined);
+    mocks.groupRoster.mockReturnValue(undefined);
+  });
+
+  it('a group with a free seat by its last read is not marked', async () => {
+    mocks.groupSettings.mockReturnValue({ max_members: 3 });
+    mocks.groupRoster.mockReturnValue({ humans: [{ id: 'owner', account_status: null }], agents: [{ id: 'a1', account_status: 'active' }] });
+    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'chat-group-1' })));
+    act(() => latest?.handleCreateSession());
+    await act(async () => {});
+    expect(mocks.createSession.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ birthGroup: { chatId: 'chat-group-1', asTask: false } }));
+    mocks.groupSettings.mockReturnValue(undefined);
+    mocks.groupRoster.mockReturnValue(undefined);
+  });
+
   it('不从群里建:落库参数里没有 birthGroup', async () => {
     await act(async () => root.render(React.createElement(Probe)));
     act(() => latest?.handleCreateSession());
@@ -385,8 +722,8 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.localSendMessage).not.toHaveBeenCalled();
   });
 
-  it('PTY startup with a card in a chat: the files go into that chat before creation and their lines follow the words', async () => {
-    const { ref } = attachFirstFile();
+  it('PTY startup with a card in a chat: the files go into that chat before creation and their links follow the words', async () => {
+    attachFirstFile();
     initialSession.sessionView = 'code';
     initialSession.sessionpage = { 'tui': { identity: 'addressable', messageTransport: 'local-session' } };
     initialSession.promptCapability = { kind: 'argv', startupDelivery: 'startup-prompt' };
@@ -396,14 +733,14 @@ describe('useCreateSessionCallback ordinary messaging', () => {
       expect(await placedIn()).toEqual({ chatId: 'chat-target', owner: 'owner' });
       expect(vi.mocked(initialSession.placeAttachments).mock.invocationCallOrder[0]).toBeLessThan(mocks.createSession.mock.invocationCallOrder[0]!);
       const initial = mocks.createSession.mock.calls.at(-1)?.[0].sessionConfig.initialSession;
-      expect(initial.initialPrompt).toBe(`make one task\n\n${ref.promptText}`);
+      expect(initial.initialPrompt).toBe(`make one task\n\n${fileLine}`);
       expect(initial.taskChatId).toBe('chat-target');
       expect(mocks.localSendMessage).not.toHaveBeenCalled();
     } finally { initialSession.attachments = []; initialSession.placeAttachments = async () => []; }
   });
 
-  it('PTY startup without a card: created with no first prompt; the turn, its files\' lines after the words, is sent once the DM has them', async () => {
-    const { ref } = attachFirstFile();
+  it('PTY startup without a card: created with no first prompt; the turn, its files\' links after the words, is sent once the DM has them', async () => {
+    attachFirstFile();
     mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
     initialSession.sessionView = 'code';
     initialSession.sessionpage = { 'tui': { identity: 'addressable', messageTransport: 'local-session' } };
@@ -412,8 +749,8 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     try {
       await act(async () => latest?.handleCreateSession());
       expect(mocks.createSession.mock.calls.at(-1)?.[0].sessionConfig.initialSession).not.toHaveProperty('initialPrompt');
-      expect(await placedIn()).toEqual({ chatId: 'agent-dm', owner: 'owner' });
-      expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${ref.promptText}` }));
+      expect(heldFor()).toEqual({});
+      expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${fileLine}`, folderChatId: 'agent-dm' }));
       expect(mocks.localSendMessage.mock.calls[0]![0]).not.toHaveProperty('delivery');
     } finally { initialSession.attachments = []; initialSession.placeAttachments = async () => []; }
   });
@@ -481,24 +818,36 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.toast).toHaveBeenCalledWith({ title: 'Could not save defaults', description: 'settings unavailable', tier: 'warning' });
   });
 
-  it('retries the same created task and stable id after an ambiguous local-session failure', async () => {
+  it('a first message the outbox could not take is sent again into the same created task', async () => {
     mocks.localSendMessage
-      .mockRejectedValueOnce(new Error('response lost'))
-      .mockResolvedValueOnce({ id: 'local-id', status: 'queued' });
+      .mockRejectedValueOnce(new Error('Session input outbox is not available for this account'))
+      .mockResolvedValueOnce({ id: 'local-id' });
 
     act(() => latest?.handleCreateSession());
     await act(async () => {});
-    const firstId = mocks.localSendMessage.mock.calls[0]?.[0].clientMessageId;
     expect(initialSession.prompt).toBe('make one task');
 
     act(() => latest?.handleCreateSession());
     await act(async () => {});
     expect(mocks.createSession).toHaveBeenCalledOnce();
-    expect(mocks.localSendMessage.mock.calls[1]?.[0].clientMessageId).toBe(firstId);
+    expect(mocks.localSendMessage).toHaveBeenCalledTimes(2);
     expect(initialSession.prompt).toBe('');
   });
 
-  it('identity-none TUI uses conversations.sendMessage', async () => {
+  it('a first message with files opens the session at once, as a task page sends: ❌ waiting for its files', async () => {
+    let address!: (value: { chatId: string }) => void;
+    mocks.ensureAddress.mockReturnValueOnce(new Promise(resolve => { address = resolve; }));
+    attachFirstFile();
+    await act(async () => root.render(React.createElement(Probe)));
+    act(() => latest?.handleCreateSession());
+    await act(async () => {});
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith('session', { projectId: 'project-1', sessionId: expect.any(String) });
+    expect(mocks.localSendMessage).not.toHaveBeenCalled();
+    await act(async () => address({ chatId: 'agent-dm' }));
+    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${fileLine}` }));
+  });
+
+  it('identity-none TUI sends its first message as every other input', async () => {
     initialSession.sessionView = 'code';
     initialSession.sessionpage = {
       'tui': { identity: 'none', messageTransport: 'local-session' },
@@ -508,10 +857,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     act(() => latest?.handleCreateSession());
     await act(async () => {});
 
-    expect(mocks.localSendMessage).toHaveBeenCalledWith(expect.objectContaining({
-      text: 'make one task',
-      clientMessageId: expect.any(String),
-    }));
+    expect(mocks.localSendMessage).toHaveBeenCalledWith(expect.objectContaining({ text: 'make one task' }));
   });
 
   // ⬇ P0(owner 现场撞出来):会话页建的会话,首轮曾经也走 IM 私聊投递 —— 于是它被 gugu IM 的
@@ -576,22 +922,25 @@ describe('useCreateSessionCallback ordinary messaging', () => {
 
   it('a dispatched task whose workspace could not be prepared opens, instead of vanishing from the chat', async () => {
     mocks.viewKind.mockReturnValue('provision-error');
+    initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
     await act(async () => root.render(React.createElement(Probe, { agentCardChatId: 'chat-1' })));
     await act(async () => latest?.handleCreateSession());
     expect(mocks.navigate).toHaveBeenCalledWith('session', { projectId: 'project-1', sessionId: expect.any(String) });
     // Its life would only fail the same way; the session page's retry prepares it again.
+    expect(mocks.onCreated).toHaveBeenCalledExactlyOnceWith({ projectId: 'project-1', sessionId: expect.any(String) });
     expect(mocks.start).not.toHaveBeenCalled();
   });
 
   it('a successful PTY attachment delivery consumes the raw caption rather than the expanded prompt', async () => {
     attachFirstFile();
+    mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
     initialSession.prompt = '  original caption  ';
     initialSession.sessionView = 'code';
     initialSession.sessionpage = { tui: { identity: 'none', messageTransport: 'local-session' } };
     initialSession.promptCapability = { kind: 'keystroke' };
     await act(async () => root.render(React.createElement(Probe)));
     await act(async () => latest?.handleCreateSession());
-    expect(mocks.localSendMessage.mock.calls[0]?.[0].text).toContain('[Folder file gugu-file://brief —');
+    expect(mocks.localSendMessage.mock.calls[0]?.[0].text).toBe(`original caption\n\n${fileLine}`);
     expect(initialSession.prompt).toBe('');
   });
 
@@ -608,6 +957,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
 
   it('a created PTY retry consumes the original caption while keeping newer input', async () => {
     attachFirstFile();
+    mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
     initialSession.sessionView = 'code';
     initialSession.sessionpage = { tui: { identity: 'none', messageTransport: 'local-session' } };
     initialSession.promptCapability = { kind: 'keystroke' };
@@ -662,6 +1012,10 @@ describe('useCreateSessionCallback ordinary messaging', () => {
       expect(mocks.logWarn).toHaveBeenCalledWith(expect.stringContaining('no channel for its hidden context'), expect.anything());
       expect(draft.handoff?.hiddenContext).toBe('the sample context');
       expect(draft.deliveryError).toMatchObject({ kind: 'raw', detail: 'credits exhausted' });
+      await act(async () => latest?.handleCreateSession());
+      expect(mocks.createSession).toHaveBeenCalledTimes(1);
+      initialSession.prompt = 'updated hand-off';
+      await act(async () => root.render(React.createElement(Probe, { agentCardChatId: 'chat-1' })));
       await act(async () => latest?.handleCreateSession());
       expect(mocks.createSession).toHaveBeenCalledTimes(2);
       expect(draft.handoff).toBeNull();

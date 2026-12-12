@@ -57,11 +57,6 @@ export function installProgressLine(
 ): InstallProgressLine | null {
   if (!progress) return null
   const parts: string[] = [translate(PHASE_KEYS[progress.phase])]
-  // 一次装几个程序时(#6335)先说是哪一个 —— 后面的字节与比例只属于它,换到下一个时条子从头走,
-  // 不带这一格,用户看到的是「进度倒退了」。名字是 provider 数据,只做插值。
-  if (progress.part) {
-    parts.unshift(`${progress.part.name} ${progress.part.index}/${progress.part.count}`)
-  }
 
   const heading = parts.join(metadataSeparator())
   const detailStart = parts.length

@@ -100,11 +100,10 @@ describe('Agent save requests', () => {
 })
 
 describe('grant level for a caller', () => {
-  it('takes the strongest of the Agent and its project; unlisted callers ask', () => {
-    const grants = [{ subject: 'project:p', level: 'read' as const }, { subject: 'agent:a', level: 'write' as const }]
-    expect(passwordGrantLevel(grants, ['agent:a', 'project:p'])).toBe('write')
-    expect(passwordGrantLevel(grants, ['agent:b', 'project:p'])).toBe('read')
-    expect(passwordGrantLevel([...grants].reverse(), ['agent:a', 'project:p'])).toBe('write')
-    expect(passwordGrantLevel(grants, ['agent:b', 'project:q'])).toBeUndefined()
+  it('takes the Agent\'s level; unlisted callers ask', () => {
+    const grants = [{ subject: 'agent:b', level: 'read' as const }, { subject: 'agent:a', level: 'write' as const }]
+    expect(passwordGrantLevel(grants, ['agent:a'])).toBe('write')
+    expect(passwordGrantLevel(grants, ['agent:b'])).toBe('read')
+    expect(passwordGrantLevel(grants, ['agent:c'])).toBeUndefined()
   })
 })

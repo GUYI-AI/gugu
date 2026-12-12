@@ -3,7 +3,7 @@ import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { useChatStore } from '@/store/chatContext'
 import { useChatConversation } from '@/store/useChatConversation'
 import { useConversationSessionSummary } from '@/hooks/useConversationSessionSummary'
-import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
+import { isConversationOf } from '@/lib/ownedAgentConversation'
 import { publishNativeConversationReadState, useNativeConversationVisibility, type NativeConversationVisibility } from '@/lib/nativeConversationVisibility'
 import { AgentDmReadCursor, visibleDmMessageIds } from './agent-dm-read'
 import { isAppActive, useAppActive } from '@/lib/onScreenChat'
@@ -35,8 +35,7 @@ function ReadViewport({ chat, entry, readerKey }: { chat: ChatItem; entry: Nativ
 function ReadConversation({ entry, readerKey }: { entry: NativeConversationVisibility; readerKey: string }) {
   const agentId = useConversationSessionSummary(entry.sessionId, undefined, (summary) => summary?.agent?.userId)
   const { chats } = useChatStore('chats')
-  useOwnedAgentEntries()
-  const chat = agentId && isOwnedAgentPeer(agentId) ? chats.find(chat => chat.peer_user_id === agentId && chat.kind === 'dm') : null
+  const chat = agentId ? chats.find(chat => isConversationOf(chat.kind, chat.peer_user_id, agentId)) : null
   return chat ? <ReadViewport key={chat.id} chat={chat} entry={entry} readerKey={readerKey} /> : null
 }
 export function NativeConversationReadHost() {

@@ -1,15 +1,17 @@
 import { observer } from 'mobx-react-lite';
 import { useEffect, useRef, useState } from 'react';
-import { AppWindow, Archive, Bell, Copy, Folder, GitFork, LayoutGrid, Pin, PanelLeft, RotateCcw, Search } from '@/lib/icons';
+import { AppWindow, Archive, Bell, Copy, Folder, GitFork, LayoutGrid, Pin, PanelLeft, RotateCcw, Search, Settings } from '@/lib/icons';
 import { Avatar } from '@/components/Avatar';
 import { ChatAppsPicker } from '@/components/chat/ChatAppsPicker';
 import { DetailsChip, DetailsGroupTitle, DetailsSegmented, DetailsHero, DetailsList, DetailsName, DetailsPage, DetailsRow, DetailsSwitch, DetailsTile, DetailsTiles } from '@/components/details/DetailsParts';
-import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
+import { DropdownMenu, MenuItem, MenuSearch, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
 import { InlineNameInput } from '@/components/ui/InlineNameInput';
 import { Popover } from '@/components/ui/Popover';
 import { useShownAgentName } from '@/hooks/useShownAgentName';
 import { useAvatarIdentity } from '@/lib/avatarIdentity';
 import { agentChatOf, setChatRowNotificationLevel, useChatSummaries } from '@/lib/chatSummariesBridge';
+import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversation';
+import { UI_EVENTS } from '@/lib/uiEvents';
 import { log } from '@renderer/utils/logger';
 import { useScreenBlock } from '@renderer/app/screen-block-context';
 import { openInWindow } from '@renderer/app/screen-layout-actions';
@@ -26,6 +28,8 @@ import { LiveWindowDetailsCard } from '../live-window/LiveWindowDetailsCard';
 import { openSessionInSessionWhenReady } from './open-session-in-session';
 import type { SessionDetailsResource } from './session-details-tab';
 import { useSessionViewContext, useWorkspaceViewModel } from './session-view-context';
+import { useSessionDetailsPages } from './session-details-pages';
+import { useAgentFolderChat, useSessionConversation } from '@/lib/sessionConversation';
 import { sessionAgentBindings } from './stores/session-agent-bindings';
 import { sessionRegistry } from './stores/session-registry';
 import { useSessionTabCommands } from './view/session-actions';
@@ -52,6 +56,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   const commands = useSessionTabCommands(sessionId, () => setEditing(true));
   // 置顶 of a standalone agent is its chat-list row's (rowPinOf): re-read when the chat list changes.
   useChatSummaries();
+  useOwnedAgentEntries();
   // 动作表里「旧私聊历史」这类开菜单时才去读有没有的项:详情页一打开就读一次。
   useEffect(() => { commands.forEach((command) => command.onMenuOpen?.()); }, [commands.length]);
   const name = useShownAgentName({ name: store?.data.title ?? '', agentType: store?.data.providerId, createdAt: store?.data.createdAt });
@@ -59,9 +64,14 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   const identity = useAvatarIdentity(agentId ?? '');
   const appsAnchor = useRef<HTMLButtonElement>(null);
   const [appsOpen, setAppsOpen] = useState(false);
+  // 「设备与文件夹」: the agent's one folder (出生群,否则私聊); it and 「Webhook」 open as pages of their own over this one.
+  const folderChat = useAgentFolderChat(sessionId);
+  const privateChat = useSessionConversation(sessionId);
+  const pages = useSessionDetailsPages({ folderChat, privateChat, agentId, agentName: name });
   if (!store) return null;
+  if (pages.over) return pages.over;
   const command = (id: string) => commands.find((candidate) => candidate.id === `session:${id}` && (candidate.isAvailable?.() ?? true));
-  const pin = rowPinOf(projectId, sessionId, {
+  const pin = rowPinOf(sessionId, {
     pinned: store.data.isPinned === true,
     setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
   });
@@ -86,7 +96,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
         name={editing
           ? <InlineNameInput name={store.data.title ?? ''} onCommit={(next) => sessionRegistry.get(sessionId)!.renameSession(sessionId, next)} onClose={() => setEditing(false)} testId="session-details-name-input" />
           : <DetailsName name={name} onEdit={() => setEditing(true)} testId="session-details-name" />}
-        sub={local ? <DetailsChip><span className="size-1.5 rounded-full bg-[var(--green)]" />{translate('session.deviceLocal')}</DetailsChip> : null}
+        sub={local ? <DetailsChip><span className="size-1.5 rounded-full bg-[var(--ok)]" />{translate('session.deviceLocal')}</DetailsChip> : null}
       />
       <LiveWindowDetailsCard projectId={projectId} sessionId={sessionId} />
       <DetailsTiles>
@@ -100,6 +110,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
         {windowId ? null : <DetailsTile icon={<AppWindow />} label={translate('details.window')} testId="session-details-window" onClick={() => openInWindow({ kind: 'session', projectId, sessionId })} />}
       </DetailsTiles>
       <DetailsList>
+        {pages.rows}
         {chat ? <DetailsRow icon={<Bell />} label={translate('details.notifications')} testId="session-details-notifications"
           end={<DetailsSegmented value={chat.summary.notificationLevel} onChange={(level) => void setChatRowNotificationLevel(chat.chatId, level)
             .catch((error: unknown) => log.error('[session-details] notification level failed', { error: error instanceof Error ? error.message : String(error) }))}
@@ -113,13 +124,16 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
           <DropdownMenu.Trigger nativeButton={false} render={<div />}>
             <DetailsRow icon={<GitFork />} label={translate('details.children')} testId="session-details-children" end={children.length} chevron onClick={() => undefined} />
           </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" className="min-w-[240px]">
-            {children.map((entry) => <MenuItem key={entry[0]} onClick={() => openChild(entry)}>{entry[1].data.title ?? entry[0]}</MenuItem>)}
+          <DropdownMenu.Content align="end" className={searchableMenuClassName}>
+            <ChildRows entries={children.map((entry) => ({ entry, title: entry[1].data.title ?? entry[0] }))} onOpen={openChild} />
           </DropdownMenu.Content>
         </DropdownMenu.Root> : null}
       </DetailsList>
       <DetailsGroupTitle>{translate('details.session')}</DetailsGroupTitle>
       <DetailsList>
+        {/* 智能体设置:联系人页「设置」那一个弹窗,同一条「我的 agent」规则(isOwnedAgent,经壳的 owns);弹窗要通讯录,由壳打开。 */}
+        {isOwnedAgentPeer(agentId) ? <DetailsRow icon={<Settings />} label={translate('details.agentSettings')} testId="session-details-agent-settings" chevron
+          onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentSettings, { detail: { agentUserId: agentId } }))} /> : null}
         {row('reload', <RotateCcw />, { chevron: true })}
         {row('fork', <GitFork />)}
         {row('copy-id', <Copy />)}
@@ -129,3 +143,12 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
     </DetailsPage>
   );
 });
+
+/** A session's subtasks as menu rows, a search over them once they are many. */
+function ChildRows<T extends [string, unknown]>({ entries, onOpen }: { entries: { entry: T; title: string }[]; onOpen: (entry: T) => void }) {
+  const { search, shown } = useMenuSearch(entries, (row) => row.title);
+  return <>
+    {search ? <MenuSearch {...search} /> : null}
+    {shown.map(({ entry, title }) => <MenuItem key={entry[0]} onClick={() => onOpen(entry)}>{title}</MenuItem>)}
+  </>;
+}

@@ -1,5 +1,5 @@
 // 会话页需要知道的对话摘要(gugu-dev#181):每个对话 id → { 有没有过消息, 叫什么 }。
-//   · 有没有过消息:项目群里还没有消息时,项目块正中是文件夹卡和输入框;有了才是消息流。
+//   · 有没有过消息:群里还没有消息时,那一块正中是文件夹卡和输入框;有了才是消息流。
 //   · 叫什么:会话里「来自 X」那一句 —— 投递信封里只有群号(给 agent 寻址),人读群名。
 //   · 是群还是私聊:块页签的右键菜单(私聊没有群公告)。
 //   · 最后一句、话题从哪个对话开出来:⌘K 那个面板在会话页一次搜对话和话题(名字、最后一句),打开话题要先开它的源对话。
@@ -13,6 +13,8 @@ import type { ChatMessagePosition } from '@gugu/core/shared/types/chat'
 import { useSyncExternalStore } from 'react'
 import { replaceEqualDeep } from '@tanstack/react-query'
 import { memoizeByReference } from '../memoizeByReference'
+import { chatActivityAt } from '@gugu/core/shared/ui/chatModels'
+import { isConversationOf } from '../agents/ownedAgentConversation'
 
 export type ChatSummary = {
   readonly peerUserId?: string | null
@@ -35,6 +37,8 @@ export type ChatSummary = {
   readonly avatar: string | null
   /** 这个对话的通知档位(chat.notification_level;没设 = 'all')。 */
   readonly notificationLevel: 'all' | 'important' | 'none'
+  /** 列表排序用的那个时刻(chatActivityAt):最后一条消息,没有消息就是建立时;都没有 = null。 */
+  readonly activityAt: string | null
 }
 
 const KEY = '__GUGU_CHAT_SUMMARIES__'
@@ -45,7 +49,7 @@ const RESTORED_KEY = '__GUGU_CHAT_LIST_RESTORED__'
 
 type Summaries = ReadonlyMap<string, ChatSummary>
 type SummarySource = {
-  peer_user_id?: string | null; first_unread: ChatMessagePosition | null; calls: number; id: string; kind: string; is_pinned?: boolean; name?: string | null; alias?: string | null; public_id?: number | null; last_message_at?: string | null; last_message_preview?: string | null; source_chat_id?: string | null; member_user_ids?: readonly string[] | null; avatar?: string | null; notification_level?: 'all' | 'important' | 'none' | null
+  peer_user_id?: string | null; first_unread: ChatMessagePosition | null; calls: number; id: string; kind: string; is_pinned?: boolean; name?: string | null; alias?: string | null; public_id?: number | null; last_message_at?: string | null; created_at?: string | null; last_message_preview?: string | null; source_chat_id?: string | null; member_user_ids?: readonly string[] | null; avatar?: string | null; notification_level?: 'all' | 'important' | 'none' | null
 }
 const summaryOf = memoizeByReference((chat: SummarySource, name: string | null | undefined): ChatSummary =>
   replaceEqualDeep(read()?.get(chat.id), {
@@ -63,6 +67,7 @@ const summaryOf = memoizeByReference((chat: SummarySource, name: string | null |
     memberUserIds: chat.member_user_ids ?? [],
     avatar: chat.avatar || null,
     notificationLevel: chat.notification_level ?? 'all',
+    activityAt: chat.created_at ? chatActivityAt({ last_message_at: chat.last_message_at ?? null, created_at: chat.created_at }) : chat.last_message_at ?? null,
   }))
 
 /** 壳:聊天列表那一份(整份替换;没变不通知)。 */
@@ -157,12 +162,12 @@ export function setChatRowNotificationLevel(chatId: string, level: ChatSummary['
 
 /** 会话页:我的这个 agent 在聊天列表里那一行(和它的私聊)。 */
 export function agentChatOf(agentUserId: string): { chatId: string; summary: ChatSummary } | null {
-  for (const [chatId, summary] of read() ?? []) if (summary.kind === 'dm' && summary.peerUserId === agentUserId) return { chatId, summary }
+  for (const [chatId, summary] of read() ?? []) if (isConversationOf(summary.kind, summary.peerUserId, agentUserId)) return { chatId, summary }
   return null
 }
 
 /** 会话页:壳那边的对话变了(有了消息、改了名)。 */
-export function subscribeChatSummaries(listener: () => void): () => void {
+function subscribeChatSummaries(listener: () => void): () => void {
   window.addEventListener(EVENT, listener)
   return () => window.removeEventListener(EVENT, listener)
 }
@@ -176,12 +181,7 @@ export function subscribeChatNames(listener: () => void): () => void {
 /** 会话页(不在渲染里):这个对话的摘要;壳还没告诉过 = null,壳的列表里没有它 = 没有过消息、不知道名字。 */
 export function readChatSummary(chatId: string): ChatSummary | null {
   const summaries = read()
-  return summaries ? (summaries.get(chatId) ?? { firstUnread: null, calls: 0, hasMessages: false, name: null, kind: null, lastMessagePreview: null, sourceChatId: null, memberUserIds: [], avatar: null, notificationLevel: 'all' }) : null
-}
-
-/** 会话页:这个对话有没有过消息;壳还没告诉过 = null(还不知道,❌ 当成没有)。 */
-export function useChatHasMessages(chatId: string | undefined): boolean | null {
-  return useSyncExternalStore(subscribeChatSummaries, () => (chatId ? (readChatSummary(chatId)?.hasMessages ?? null) : null), () => null)
+  return summaries ? (summaries.get(chatId) ?? { firstUnread: null, calls: 0, hasMessages: false, name: null, kind: null, lastMessagePreview: null, sourceChatId: null, memberUserIds: [], avatar: null, notificationLevel: 'all', activityAt: null }) : null
 }
 
 /** 会话页:壳那边全部对话的摘要(⌘K 面板搜对话和话题);壳还没告诉过 = 空。 */

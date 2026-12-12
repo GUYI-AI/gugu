@@ -6,7 +6,8 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { createComputed, createMemo, createRoot, createSignal } from 'solid-js';
 import { readIdentityDirectoryBridge, type IdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
-import { pendingPromptTurn, type ChatSessionState, type SelfIdentity, type TranscriptApi, type TranscriptTurn } from '@gugu/session-chat-ui';
+import { pendingPromptTurn } from '@gugu/session-chat-ui/headless';
+import type { ChatSessionState, SelfIdentity, TranscriptApi, TranscriptTurn } from '@gugu/session-chat-ui';
 import { timelineTurnsFromOutline, timelineTurnsFromTranscript, type TimelineOutlineTurn, type TimelineTurn } from './session-timeline-turns';
 
 /** How long name updates are gathered before the rail is reprojected once for all of them. */

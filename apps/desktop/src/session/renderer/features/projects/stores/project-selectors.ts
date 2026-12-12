@@ -1,4 +1,3 @@
-import type { ProjectsTranslate } from '@renderer/localization/messages-projects';
 import { isWorkspaceProject } from '@renderer/features/sessions/session-home-project-constants';
 import { appState } from '@renderer/lib/stores/app-state-ref';
 import { machineRegistry } from '@renderer/lib/machine-routing';
@@ -74,23 +73,6 @@ export function mountedProjectData(
 /** Returns the display name from any project store variant. */
 export function projectDisplayName(store: ProjectStore | undefined): string | undefined {
   return store?.name ?? undefined;
-}
-
-// The stored path and the backend's own error text are raw diagnostics; only
-// the shell around them and the "no detail at all" fallback are localized.
-export function unmountedMountErrorMessage(
-  store: ProjectStore | undefined,
-  translate: ProjectsTranslate
-): string {
-  if (store && isUnmountedProject(store) && store.phase === 'error') {
-    if (store.errorCode === 'path-not-found') {
-      return translate('projects.error.notFoundAtPath', {
-        path: store.error ?? translate('projects.error.configuredPath'),
-      });
-    }
-    return store.error ?? translate('projects.error.openFailed');
-  }
-  return translate('projects.error.openFailed');
 }
 
 /** Returns the GitRepositoryStore for a mounted project, or undefined if not ready. */

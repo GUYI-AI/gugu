@@ -24,9 +24,11 @@ const originalPlatformKind = platform.kind
 const originalNativeSelection = platform.textSelection
 const originalCaretRange = Object.getOwnPropertyDescriptor(document, 'caretRangeFromPoint')
 beforeEach(() => {
-  vi.useFakeTimers()
+  // Mock the hold/tooltip delays, not the interval behind the shared window's native animation frames.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.mocked(notifyCopied).mockClear()
   for (const key of ['gugu.reaction-frequency', 'emoji-mart.frequently', 'emoji-mart.last']) localStorage.removeItem(key)
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} })
   harness = createReactHarness()
   // jsdom has no user-agent font inheritance; the native handoff reads real computed text properties.
@@ -46,6 +48,64 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe('MessageBubble touch menu', () => {
+  it('applies trailing-time alignment only to sent bubbleless messages, and on a phone to every sent time on a line of its own', () => {
+    const chrome = postcss.parse(readFileSync('apps/desktop/src/components/chat/messageBubbleChrome.css', 'utf8'))
+    const timeJustification: string[] = []
+    chrome.walkRules(rule => {
+      if (!rule.selector.includes('.msg-time')) return
+      rule.walkDecls('justify-content', declaration => { timeJustification.push(`${rule.selector}: ${declaration.value}`) })
+    })
+    expect(timeJustification).toEqual([
+      '[data-message-bubbleless] > .msg-time[data-mine]:not([data-inline]): flex-end',
+      ':where(:root[data-phone-root]) .msg-time[data-mine]:not([data-inline]): flex-end',
+    ])
+  })
+
+  it.each([false, true])('keeps the chrome of a single large emoji and restores the bubble after editing (mobile=%s)', async compactMobile => {
+    const onReaction = vi.fn(), onQuote = vi.fn()
+    const props = { compactMobile, onReaction, onQuote, onForward: vi.fn(), onDelete: vi.fn(), isGroup: true,
+      showReadReceipt: true, readReceiptRead: 1, readReceiptTotal: 2 }
+    const msg = message({ id: 'emoji-message', is_mine: true, content: '  👩🏽‍💻  ',
+      reactions: [{ emoji: '👍', count: 1, my_reaction: false }] })
+    const render = (changes: Partial<typeof msg>) => renderWithAppProviders(harness, createNode(MessageBubble, { ...props, msg: { ...msg, ...changes } }))
+    const single = () => messageBubble().querySelector('.gg-message-single-emoji, [data-fluent-size="large"] [data-fluent-unicode]')
+    await render({})
+    expect(single()?.textContent).toBe('👩🏽‍💻')
+    expect(messageBubble().style.background).toBe('transparent')
+    expect(messageBubble().hasAttribute('data-bubble-tail')).toBe(false)
+    expect(messageBubble().querySelector('[data-message-time]')?.hasAttribute('data-inline')).toBe(false)
+    const receipts = harness.container.querySelectorAll<HTMLElement>('[data-testid="message-read-receipt"]')
+    expect(receipts).toHaveLength(1)
+    expect(receipts[0]!.style.bottom).toBe(compactMobile ? '-6px' : '0px')
+    expect(messageBubble().contains(receipts[0]!)).toBe(false)
+    await clickElement(document.querySelector('[data-message-reactions] button')!)
+    expect(onReaction).toHaveBeenCalledWith(msg.id, '👍')
+    if (compactMobile) {
+      await longPress()
+      await clickElement(document.querySelector('[data-testid="message-action-reply"]')!)
+    } else {
+      await contextMenu()
+      await clickElement(menuItem('回复'))
+    }
+    expect(onQuote).toHaveBeenCalledWith(expect.objectContaining({ id: msg.id, content: msg.content }))
+    for (const content of ['👍🏿', '🇨🇳', '👨‍👩‍👦', '1️⃣', '❤️']) {
+      await render({ content })
+      expect(single()?.textContent).toBe(content)
+    }
+    for (const changes of [
+      { content: '🙂🙃', edited_at: '2026-12-11T00:00:00Z' },
+      { content: 'hi 🙂', edited_at: '2026-12-11T00:00:00Z' },
+      { content: '@peer 🙂' }, { content: '🏻' }, { content: '🇨' }, { content: '1' }, { content: '❤︎' },
+      { reply_to_message_id: 'reply-target' }, { to_user_ids: ['peer'] }, { file_item_id: 'file' },
+    ]) {
+      await render(changes)
+      expect(single()).toBeNull()
+      expect(messageBubble().style.background).not.toBe('transparent')
+      expect(messageBubble().hasAttribute('data-bubble-tail')).toBe(true)
+      expect(messageBubble().querySelector('[data-testid="message-read-receipt"]')).toBeNull()
+    }
+  })
+
   it.each([true, false])('copies a widget description rather than its JSON (mobile=%s)', async compactMobile => {
     const nativeWrite = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(undefined)
     const content = JSON.stringify({ v: 2, text: 'Counter result', app: 'counter', view: 'main', data: { privateInput: 42 } })
@@ -239,6 +299,17 @@ describe('MessageBubble touch menu', () => {
     expect(document.querySelector('[data-testid="message-action-copy-resource-url"]')).toBeNull()
     expect(document.querySelector('[data-testid="message-action-send-resource-url"]')).toBeNull()
   })
+  it.each([true, false])('offers no keep or make-temporary on one\'s own file: the file\'s details set how long it is kept (mobile=%s)', async compactMobile => {
+    // Control (the parent commit 8ae201b8a): 「设为临时」「持续保存」 sat between 「多选」 and 「删除」 (owner: users cannot tell what they mean).
+    await renderMessage(undefined, compactMobile, vi.fn(), { content: '[附件] notes.txt (text/plain)\n[Size] 12\n[Kind] file', file: { id: '12345678-1234-1234-1234-123456789abc' }, isMine: true, onEnterSelectMode: vi.fn() })
+    if (compactMobile) await longPress()
+    else {
+      await contextMenu()
+      await clickElement(document.querySelector('[data-testid="message-action-more"]')!)
+    }
+    expect(actionKeys()).toContain('download')
+    expect(actionKeys().filter((key) => key.startsWith('keep'))).toEqual([])
+  })
   it('opens a link through its existing anchor action', async () => {
     await renderMessage(undefined, true, vi.fn(), { content: 'before https://example.com/path after' })
     const link = messageBubble().querySelector('a')!
@@ -257,9 +328,9 @@ describe('MessageBubble touch menu', () => {
     const onQuote = vi.fn()
     await renderMessage(undefined, false, vi.fn(), { onQuote, onEnterSelectMode: vi.fn(), onOpenTopic: vi.fn() })
     await contextMenu()
-    expect(actionKeys()).toEqual(['reply', 'copy', 'forward', 'openTopic', 'more'])
+    expect(actionKeys()).toEqual(['reply', 'copy', 'forward', 'star', 'openTopic', 'more'])
     await clickElement(document.querySelector('[data-testid="message-action-more"]')!)
-    expect(actionKeys()).toEqual(['reply', 'copy', 'forward', 'openTopic', 'more', 'select', 'delete'])
+    expect(actionKeys()).toEqual(['reply', 'copy', 'forward', 'star', 'openTopic', 'more', 'select', 'delete'])
     await clickElement(menuItem('回复'))
     expect(onQuote).toHaveBeenCalledWith(expect.objectContaining({ id: 'msg-1', content: 'hello from mobile' }))
     expect(document.querySelector('[role="menu"]')).toBeNull()
@@ -365,14 +436,14 @@ describe('MessageBubble touch menu', () => {
     const bubble = messageBubble()
     const sender = harness.container.querySelector('[data-message-sender-name="true"]') as HTMLElement | null
     const bubbleColumn = bubble.closest('[data-message-bubble-column="true"]') as HTMLElement | null
-    // #7333 气泡正文是「消息与长段正文」那一档(16/24,用户 2026-10-17 裁决),桌面与手机同一档(≥ #1787 的移动 14 下限)。
-    expect(bubble.style.fontSize).toBe('var(--font-prose)')
-    expect(bubble.style.lineHeight).toBe('var(--lh-prose)')
+    // 手机气泡正文 15/20(≥ #1787 的移动 14 下限);桌面 16/24。
+    expect(bubble.style.fontSize).toBe('var(--font-prose-phone)')
+    expect(bubble.style.lineHeight).toBe('var(--lh-prose-phone)')
     const tokensCss = readFileSync('apps/desktop/src/styles/tokens.css', 'utf8')
-    expect(tokensCss).toMatch(/--font-prose:\s*var\(--font-size-md\)/)
-    expect(tokensCss).toMatch(/--font-size-md:\s*calc\(16px \* var\(--text-scale, 1\)\)/)
-    expect(tokensCss).toMatch(/--lh-prose:\s*calc\(24px \* var\(--text-scale, 1\)\)/)
-    expect(bubbleColumn?.style.maxWidth).toBe('78%')
+    expect(tokensCss).toMatch(/--font-prose-phone:\s*calc\(15px \* var\(--text-scale, 1\)\)/)
+    expect(tokensCss).toMatch(/--lh-prose-phone:\s*calc\(20px \* var\(--text-scale, 1\)\)/)
+    expect(bubbleColumn?.style.maxWidth).toBe('calc(100% - 90px)')
+    expect(bubble.style.padding).toBe('calc(6px + var(--message-density-padding, 0px)) calc(10px + var(--message-density-padding, 0px))')
     // 名字在气泡第一行,比正文小一号(14/20);时间是标注那一档(12/18)。
     expect(bubble.contains(sender), 'the sender name sits inside the bubble').toBe(true)
     expect(sender?.classList.contains('msg-sender')).toBe(true)
@@ -384,13 +455,13 @@ describe('MessageBubble touch menu', () => {
   it('labels another user\'s agent, missing ownership, and my agent distinctly', async () => {
     const externalAgent = agentProfile({ ownerUserId: 'owner-2', ownerDisplayName: 'Alice' })
     await renderMessage(undefined, false, vi.fn(), { memberProfile: externalAgent })
-    expect(harness.container.querySelector('[data-message-agent-owner="true"]')?.textContent).toBe('Alice 的 agent')
+    expect(harness.container.querySelector('[data-message-agent-owner="true"]')?.textContent).toBe('Alice 的智能体')
 
     await renderMessage(undefined, false, vi.fn(), { memberProfile: agentProfile({ ownerUserId: 'owner-2', ownerDisplayName: null }) })
     expect(harness.container.querySelector('[data-message-agent-owner="true"]')?.textContent).toBe('主人信息不可用')
 
     await renderMessage(undefined, false, vi.fn(), { memberProfile: agentProfile({ ownerUserId: 'user-1', ownerDisplayName: 'User' }) })
-    expect(harness.container.querySelector('[data-message-agent-owner="true"]')?.textContent).toBe('我的 Agent')
+    expect(harness.container.querySelector('[data-message-agent-owner="true"]')?.textContent).toBe('我的智能体')
   })
   it('#6791/#1062 keeps sender and ownership metadata in a capped line', async () => {
     await renderMessage(undefined, true, vi.fn(), { memberProfile: agentProfile({ ownerUserId: 'user-1', ownerDisplayName: 'User' }) })
@@ -423,9 +494,11 @@ describe('MessageBubble touch menu', () => {
     expect(receipt?.style.right).toBe('100%')
     expect(receipt?.style.left).toBe('')
     expect(innerRow?.style.position).toBe('relative')
-    expect(innerRow?.style.width).toBe('fit-content')
-    expect(innerRow?.style.justifyContent).toBe('flex-end')
     expect(innerRow?.style.gap).toBe('4px')
+    // 气泡行和它旁边的按钮条那一格同在一行(messageBubbleChrome.css:fit-content,我方靠右)。
+    const actionRow = innerRow?.parentElement as HTMLElement | null
+    expect(actionRow?.hasAttribute('data-message-actions-row')).toBe(true)
+    expect(actionRow?.hasAttribute('data-mine')).toBe(true)
   })
   // @@@mobile-select-guard (#1227) — 触屏 long-press 已是菜单入口，必须禁原生文本选中/callout
   it('disables native text selection + callout on compact mobile (long-press is the menu)', async () => {
@@ -473,7 +546,7 @@ describe('MessageBubble touch menu', () => {
     expect(document.body.querySelector('[data-slot="sheet-content"]'), 'owner 10-26:❌ 底部抽屉').toBeNull()
     const menu = document.body.querySelector('[data-testid="message-action-menu"]') as HTMLElement
     const rows = [...menu.querySelectorAll('[data-testid^="message-action-"]')].map((el) => el.getAttribute('data-testid'))
-    expect(rows).toEqual(['message-action-reply', 'message-action-copy', 'message-action-selectText', 'message-action-forward', 'message-action-delete'])
+    expect(rows).toEqual(['message-action-reply', 'message-action-copy', 'message-action-selectText', 'message-action-forward', 'message-action-star', 'message-action-delete'])
     await clickElement(menu.querySelector('[data-testid="message-action-reply"]') as HTMLElement)
     expect(onQuote).toHaveBeenCalledWith(expect.objectContaining({ id: 'msg-1' }))
     expect(document.body.querySelector('[role="menu"]')).toBeNull()
@@ -553,7 +626,7 @@ describe('MessageBubble touch menu', () => {
     expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1)
     expect(document.querySelector('[aria-label="快速回应"]')).toBeNull()
     expect(document.querySelector('[aria-label="更多表情"]')).toBeNull()
-    expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent?.trim())).toEqual(['回复', '复制', '转发', '删除'])
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent?.trim())).toEqual(['回复', '复制', '转发', '收藏', '删除'])
     await clickElement(menuItem('回复'))
     expect(onQuote).toHaveBeenCalledWith(expect.objectContaining({ id: 'msg-1' }))
     expect(document.querySelector('[role="menu"]')).toBeNull()

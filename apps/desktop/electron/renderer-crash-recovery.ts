@@ -95,6 +95,8 @@ export function createMainRendererGoneHandler(deps: MainRendererGoneDeps) {
  */
 interface MainRendererResponsivenessDeps {
   now: () => number
+  isQuitting?: () => boolean
+  stackFrame?: () => { processId: number; collectJavaScriptCallStack(): Promise<string | void> } | undefined
   /** 主窗口渲染进程的 pid(`webContents.getOSProcessId()`) */
   rendererPid: () => number
   /** GPU 进程此刻的样子(`app.getAppMetrics()` 里 type 为 GPU 的那一行);没有 = null */
@@ -108,18 +110,75 @@ interface MainRendererResponsivenessDeps {
 /** @returns 挂到主窗口 webContents 的 `unresponsive` / `responsive` 上的两个处理函数 */
 export function createMainRendererResponsivenessLog(deps: MainRendererResponsivenessDeps) {
   let since: number | null = null
+  let episode = 0
+  const pending = new Map<number, ReturnType<typeof setTimeout>>()
+  let lastProcessId: number | undefined
+  let interval: ReturnType<typeof setInterval> | undefined
   const state = () => ({ rendererPid: deps.rendererPid(), gpuProcess: deps.gpuProcess() })
+  const stop = () => {
+    since = null
+    episode += 1
+    clearInterval(interval)
+    interval = undefined
+    for (const deadline of pending.values()) clearTimeout(deadline)
+  }
+  const capture = async () => {
+    if (deps.isQuitting?.()) return stop()
+    if (since === null) return
+    const frame = deps.stackFrame?.()
+    if (!frame || pending.has(frame.processId)) return
+    const { processId } = frame
+    lastProcessId = processId
+    const current = episode
+    const startedAt = deps.now()
+    const fields = { since: new Date(since).toISOString(), rendererPid: deps.rendererPid() }
+    const report = (status: string, extra: Record<string, unknown> = {}) => {
+      if (current === episode && since !== null && !deps.isQuitting?.()) {
+        deps.log.warn({ ...fields, status, elapsedMs: deps.now() - startedAt, ...extra }, '主窗口渲染进程调用栈')
+      }
+    }
+    // Electron's uncancellable request can stay pending. Limit it per renderer process.
+    const deadline = setTimeout(() => report('pending'), 5_000)
+    deadline.unref?.()
+    pending.set(processId, deadline)
+    try {
+      const callStack = await frame.collectJavaScriptCallStack()
+      if (callStack === 'Website owner has not opted in for JS call stacks in crash reports.') {
+        report('unavailable', { reason: 'document-policy' })
+      } else if (callStack) {
+        report('captured', { callStack: callStack.slice(0, 65_536), truncated: callStack.length > 65_536 })
+      } else {
+        report('unavailable')
+      }
+    } catch (error) {
+      report('failed', { error: error instanceof Error ? error.message : String(error) })
+    } finally {
+      clearTimeout(deadline)
+      if (pending.get(processId) === deadline) pending.delete(processId)
+    }
+  }
   return {
     onUnresponsive(): void {
-      if (since !== null) return
+      if (since !== null || deps.isQuitting?.()) return
       since = deps.now()
       deps.log.warn({ since: new Date(since).toISOString(), ...state() }, '主窗口渲染进程不回应')
+      if (deps.stackFrame) {
+        interval = setInterval(() => { void capture() }, 5_000)
+        interval.unref?.()
+        void capture()
+      }
     },
     onResponsive(): void {
       if (since === null) return
       const durationMs = deps.now() - since
       deps.log.info({ since: new Date(since).toISOString(), durationMs, ...state() }, '主窗口渲染进程恢复回应')
-      since = null
+      stop()
     },
+    onProcessGone(): void {
+      stop()
+      if (lastProcessId !== undefined) pending.delete(lastProcessId)
+      lastProcessId = undefined
+    },
+    stop,
   }
 }

@@ -86,7 +86,7 @@ export const providerPresets: readonly ProviderPreset[] = [
     'https://platform.claude.com/docs/en/api/overview', [
       ['anthropic-messages', 'https://api.anthropic.com', 'https://code.claude.com/docs/en/mcp#tool-search-through-an-llm-gateway', true],
     ]),
-  preset('gemini', 'Google Gemini', 'google', 'api',
+  preset('gemini', 'Google Gemini', 'gemini', 'api',
     'https://ai.google.dev/gemini-api/docs/openai', [
       ['openai-chat-completions', 'https://generativelanguage.googleapis.com/v1beta/openai'],
       ['gemini-generate-content', 'https://generativelanguage.googleapis.com/v1beta', 'https://ai.google.dev/gemini-api/docs/text-generation'],

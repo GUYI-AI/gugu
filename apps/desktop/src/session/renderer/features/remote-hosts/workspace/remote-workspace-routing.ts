@@ -8,7 +8,6 @@
 //    (directToolsUnavailableText)—— 终端画面与网页流量 ❌ 塞进云端消息通道(owner:❌ 走消息额度)。
 //  · 侧边聊天:它在本机分叉一条会话,别的机器上的会话分不出来 —— 这一轮不变(不在远端清单里)。
 import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
-import { formatAgo, type Translate } from '../connection-status';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 
 type RemoteWorkspaceTool = 'review' | 'terminal' | 'browser' | 'ports' | 'files';
@@ -58,29 +57,6 @@ export function directToolsUnavailableText(
     default:
       return translate(device?.cloudComputer ? 'remoteWorkspace.cloudComputerGeneralOnly' : 'remoteWorkspace.directOnly');
   }
-}
-
-/** 这一格此刻够不够得着:机器离线时文件 / 审阅照样列着,只是说「离线,上次在线 X」(❌ 从清单里消失)。 */
-type RemoteToolReach = { ok: true } | { ok: false; label: string };
-
-export function remoteToolReach(
-  device: Pick<RemoteHostDevice, 'isOnline' | 'lastSeenAt' | 'label' | 'cloudComputer'> | null,
-  now: number,
-  translate: Translate
-): RemoteToolReach {
-  if (!device) return { ok: false, label: translate('remoteWorkspace.machineGone') };
-  if (device.isOnline) return { ok: true };
-  // #7199 云电脑没醒着:打开它上面的会话就在叫醒它,说「正在唤醒」,❌ 说离线。
-  if (device.cloudComputer === 'asleep' || device.cloudComputer === 'waking') {
-    return { ok: false, label: translate('remoteHost.condition.waking', { device: device.label }) };
-  }
-  const ago = formatAgo(device.lastSeenAt, now, translate);
-  return {
-    ok: false,
-    label: ago
-      ? translate('remoteHost.condition.offline', { device: device.label, ago })
-      : translate('remoteHost.condition.offlineNever', { device: device.label }),
-  };
 }
 
 // ── 浏览器:那台机器上的 localhost ────────────────────────────────────────────

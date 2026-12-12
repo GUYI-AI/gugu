@@ -81,6 +81,6 @@ it('archive runs the one archive flow on this row\'s task, mounting it first', a
   const items = await openMenu()
   await userEvent.click(items.find((item) => item.dataset.testid === 'one-list-task-menu-archive')!)
   expect(withMountedSession).toHaveBeenCalledWith('workspace', 'task-1', expect.any(Function))
-  expect(requestArchiveSession).toHaveBeenCalledWith({ projectId: 'workspace', sessionId: 'task-1' })
+  expect(requestArchiveSession).toHaveBeenCalledWith({ sessionId: 'task-1' })
   await until('menu closed', () => document.querySelectorAll('[role="menuitem"]').length === 0)
 })

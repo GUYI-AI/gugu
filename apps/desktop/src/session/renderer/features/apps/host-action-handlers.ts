@@ -27,9 +27,14 @@ import {
   APP_INSTALL_CONSENT_METHOD,
   APP_INSTALLED_CHANGED_METHOD,
   APP_LISTED_SESSION_METHOD,
+  APP_FOLDER_TERMINAL_OFFER_METHOD,
   APP_MEMBER_FACES_METHOD,
   APP_PICK_DISPATCH_TARGET_METHOD,
   APP_CHOOSE_CREDENTIAL_METHOD,
+  APP_APPROVE_SCRIPTS_METHOD,
+  APP_CHOOSE_DEVICE_METHOD,
+  type AppApproveScriptsAsk,
+  type AppChooseDeviceAsk,
   INSTALL_CONSENT_HUMAN_WINDOW_MS,
   type AppHostAction,
   type AppHostActionResult,
@@ -168,7 +173,11 @@ function perform(sessionId: string | null, tabId: string, action: AppHostAction,
       appSurfaceStore.clearDirtyOfPage(sessionId);
       return;
     case 'openBrowserTab':
-      return performOpenBrowserTab(sessionId, tabId, action);
+      return performOpenBrowserTab(sessionId, tabId, pageId, action);
+    case 'openFolderTerminal':
+      return import('@renderer/features/sessions/terminals/folder-terminal-entry').then(({ openFolderTerminal }) => {
+        openFolderTerminal(tabId, { chatId: action.chatId, deviceId: action.deviceId, path: action.path }, action.name);
+      });
     case 'compose':
       return performCompose(action);
     default:
@@ -248,6 +257,12 @@ export const appHostActionHandlers: RendererRpcHandlers = {
     if (listed || typeof deviceId !== 'string') return listed;
     return remoteHostsStore.reachProject(sessionId, deviceId, typeof projectId === 'string' ? projectId : undefined);
   },
+  [APP_FOLDER_TERMINAL_OFFER_METHOD]: async (params: unknown) => {
+    const deviceId = (params as { deviceId?: unknown } | null)?.deviceId;
+    if (deviceId !== null && typeof deviceId !== 'string') throw new Error('Invalid folder terminal offer request');
+    const { folderTerminalOffer } = await import('@renderer/features/sessions/terminals/folder-terminal-entry');
+    return folderTerminalOffer(deviceId);
+  },
   /** `gugu.dispatch` naming no target: the person picks one in the shell's sheet (DispatchSheet). */
   [APP_PICK_DISPATCH_TARGET_METHOD]: async (params: unknown) => {
     const { pickDispatchTarget } = await import('@/lib/dispatchAsk');
@@ -267,6 +282,27 @@ export const appHostActionHandlers: RendererRpcHandlers = {
     const ask = params as AppFileMenuAsk & { pageId: number; x: number; y: number };
     const guest = ask.action === 'comment-selection' ? pageElement(ask.pageId) : undefined;
     await runAppFileMenu(ask, guest ? { guest, container: auxWindows.layerOf(guest.ownerDocument), x: ask.x, y: ask.y } : undefined);
+  },
+  /** API 81 `<gugu-device-picker>`: the host's list of computers at the element; answers once it closes. */
+  [APP_CHOOSE_DEVICE_METHOD]: async (params: unknown) => {
+    const ask = params as AppChooseDeviceAsk;
+    const guest = pageElement(ask.webContentsId);
+    if (!guest) return;
+    const { chooseAppDevice } = await import('./app-device-picker');
+    await chooseAppDevice(guest, auxWindows.layerOf(guest.ownerDocument), ask);
+  },
+  /** API 82 `gugu.approveScripts`: the shell's consent sheet, each script's text under its details; answers the person's yes. */
+  [APP_APPROVE_SCRIPTS_METHOD]: async (params: unknown) => {
+    const { extensionId, scripts } = params as AppApproveScriptsAsk;
+    const name = peekInstalledApps()?.manifestFor(extensionId)?.name ?? extensionId;
+    const answer = await askInShell({
+      title: translateSessionMessage('apps.scriptsApproveTitle', { name, count: scripts.length }),
+      description: translateSessionMessage('apps.scriptsApproveBody', { name }),
+      details: { label: translateSessionMessage('apps.consentDetails'), caption: translateSessionMessage('apps.scriptsApproveDetails'),
+        lines: scripts.flatMap(({ name: title, script }) => [`# ${title}`, ...script.split('\n')]) },
+      confirmLabel: translateSessionMessage('apps.scriptsApproveConfirm'), variant: 'default',
+    }, `scripts:${extensionId}:${Date.now()}`, INSTALL_CONSENT_HUMAN_WINDOW_MS);
+    return answer?.outcome === 'confirmed';
   },
   /** API 65 `gugu.credentials.choose`: the host's dialog in this window; answers once it closes (main reads the pick). */
   [APP_CHOOSE_CREDENTIAL_METHOD]: async (params: unknown) => {

@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "9036aafaea93f0994b9d2ebb18704cb723eb5ac3",
-  "status": "gugu-supabase#518 (account sync batch: agent_presence_changed events, account revision catch-up) is merged into dev. Merge this client into dev only after the backend is deployed to devdb and verified."
+  "ref": "8ad80d40eeac74088d195ad16eaf3c08df6b128c",
+  "status": "gugu-supabase#614 and #616 (sticker presentation is preserved for attachment messages and forwards, including device-kept attachments) are merged into dev and deployed to devdb."
 }

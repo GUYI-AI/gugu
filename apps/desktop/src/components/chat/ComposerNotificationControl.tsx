@@ -1,8 +1,10 @@
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/Button'
 import { Popover } from '@/components/ui/Popover'
+import { menuButtonRowClassName, menuSurfaceClassName } from '@/components/ui/Menu'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { useDevicePreferences } from '@/lib/devicePreferences'
 import { markComposerNotificationIntroSeen, useComposerNotificationIntroSeen } from '../../lib/messages/composerNotificationIntro'
@@ -13,8 +15,8 @@ function Face({ member, size = 20 }: { member: NotificationMember; size?: number
   return <Avatar name={member.name} seed={member.id} avatarUrl={member.avatar} isAgent={member.type === 'agent'} size={size} />
 }
 
-export function ComposerNotificationControl({ preview, userId, mentionMenuOpen, onMention }: {
-  preview: ComposerNotification | null; userId: string | null | undefined; mentionMenuOpen: boolean; onMention: (member: NotificationMember) => void
+export function ComposerNotificationControl({ preview, status, userId, mentionMenuOpen, signedPhoneChat, onMention }: {
+  preview: ComposerNotification | null; status: 'pending' | 'error' | null; userId: string | null | undefined; mentionMenuOpen: boolean; signedPhoneChat?: boolean; onMention: (member: NotificationMember) => void
 }) {
   const { t } = useTranslation('messaging')
   const prefs = useDevicePreferences()
@@ -23,8 +25,18 @@ export function ComposerNotificationControl({ preview, userId, mentionMenuOpen, 
   const anchor = useRef<HTMLDivElement>(null)
   const copy = (key: string, values?: Record<string, string | number>) => t('composer.notification.' + key, values)
   const role = (member: NotificationMember) => copy(member.type === 'human' ? 'human' : member.role)
+  // The signed chat draws no line for the moment of the lookup: it would raise the card and drop it again.
+  if (signedPhoneChat && status === 'pending') return null
+  if (status) return prefs.composerListeningHint || prefs.composerMentionHint
+    ? <div className="composer-notification" role="status" data-testid="composer-notification-status">
+      <span className="composer-notification-label composer-notification-status">{copy(status)}</span>
+    </div> : null
   if (!preview || !(preview.kind === 'listening' ? prefs.composerListeningHint : prefs.composerMentionHint)) return null
   const { kind, recipients, active, agents } = preview
+  const intro = kind === 'listening' && !introSeen && !open
+  // The signed steady state has no routine audience strip. First-run education,
+  // an open chooser and delivery exceptions are not drawn in that reference.
+  if (signedPhoneChat && !intro && !open && preview.blockedCount === 0 && (kind === 'listening' || kind === 'passive')) return null
   const filteredEveryone = kind === 'everyone' && !preview.everyoneAccepted
   const label = kind === 'everyone' ? filteredEveryone ? copy('listening', { count: recipients.filter(member => member.type === 'agent').length }) : copy('everyone')
     : kind === 'passive' ? copy(preview.blockedCount > 0 ? 'noAgents' : 'passive')
@@ -34,13 +46,12 @@ export function ComposerNotificationControl({ preview, userId, mentionMenuOpen, 
     : kind === 'everyone' ? filteredEveryone ? copy('filteredEveryoneTitle', {count: recipients.filter(member => member.type === 'agent').length}) : copy('everyoneTitle')
     : copy(kind === 'listening' ? 'listeningTitle' : kind === 'mentions' ? 'mentionsTitle' : 'directedTitle', { count: recipients.length })
   const rows = kind === 'passive' ? agents : recipients
-  const intro = kind === 'listening' && !introSeen && !open
   const seen = () => { if (userId && !introSeen) markComposerNotificationIntroSeen(userId) }
   const mention = (member: NotificationMember) => { setOpen(false); seen(); onMention(member) }
   const row = (member: NotificationMember) => <div role="listitem" key={member.id}>
-    <Button type="button" variant="ghost" className="composer-notification-row" aria-label={copy('one', { name: member.name })}
-      onClick={() => mention(member)}><Face member={member} size={24} /><span className="composer-notification-name">{member.name}</span>
-      <span className="composer-notification-role">{role(member)}</span><span className="composer-notification-at" aria-hidden="true">@</span></Button>
+    <ButtonPrimitive className={`${menuButtonRowClassName} composer-notification-row`} aria-label={copy('one', { name: member.name })}
+      onClick={() => mention(member)}><Face member={member} /><span className="composer-notification-name">{member.name}</span>
+      <span className="composer-notification-role">{role(member)}</span><span className="composer-notification-at" aria-hidden="true">@</span></ButtonPrimitive>
   </div>
   return <div className="composer-notification" ref={anchor} data-testid="composer-notification" data-kind={kind}>
     <Popover.Root open={open} onOpenChange={setOpen} modal={false}>
@@ -65,7 +76,7 @@ export function ComposerNotificationControl({ preview, userId, mentionMenuOpen, 
       </div>}
       <Popover.Trigger render={<Button type="button" variant="ghost" className="composer-notification-label" title={label}>{label}</Button>} />
       <Popover.Portal><Popover.Positioner side="top" align="end" sideOffset={12} collisionPadding={12}>
-        <Popover.Popup className="composer-notification-popup" finalFocus={false} aria-label={title} data-testid="composer-notification-list">
+        <Popover.Popup className={`${menuSurfaceClassName} composer-notification-popup`} finalFocus={false} aria-label={title} data-testid="composer-notification-list">
           <Popover.Title className="composer-notification-heading">{title}</Popover.Title>
           <div role="list" className="composer-notification-list">{(filteredEveryone ? rows.filter(member => member.type === 'agent') : rows).map(row)}</div>
           {kind !== 'listening' && kind !== 'passive' && kind !== 'everyone' && <p className="composer-notification-footer">{active.length

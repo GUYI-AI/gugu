@@ -1,4 +1,5 @@
 import { createSessionTimeline } from '../../../../packages/session-core/src/session-record/timeline.ts'
+import { PHONE_TOOL_NAMES } from '../../../../packages/session-core/src/acp/transport/gugu-tool-identity.ts'
 import { boundaryEntry, messageEvent, toolCallStart, toolCallResult } from '../../../../packages/session-core/src/session-record/sources/shared.ts'
 import { trimAfterResultForTransport, trimOlderForTransport, trimSnapshotForTransport } from '../../../../packages/session-core/src/session-record/transport-trim.ts'
 import { phoneInterruptionRevision, projectPhoneTaskOutcomes } from '../phone-task-outcomes.mjs'
@@ -102,7 +103,7 @@ async function read(input) {
   }
   if (!cached) {
     let sink, settlementAt = null
-    const timeline = await createSessionTimeline({ locator: { harness: 'pi', providerSessionId: sessionId, roots: [] },
+    const timeline = await createSessionTimeline({ locator: { harness: 'pi', providerSessionId: sessionId, roots: [], toolNames: PHONE_TOOL_NAMES },
       async start(events) { sink = events; events.onEntries(entries) }, async catchUp() {}, stop() {},
     }, { sessionId, now: () => settlementAt ?? Date.now() })
     cached = { timeline, sink, entries, revision, settle: value => {
@@ -127,7 +128,7 @@ async function read(input) {
     value = cached.timeline.getAfter(input.cursor)
   } else {
     if (typeof input.beforeTurnId !== 'string') throw fail('invalid_args', 'Older timeline needs a turn ID')
-    value = cached.timeline.getOlder({ beforeTurnId: input.beforeTurnId, limit: input.limit })
+    value = await cached.timeline.getOlder({ beforeTurnId: input.beforeTurnId, limit: input.limit })
   }
   value = identify(value, clients, inputJobs, jobs, input.retriedJobIds)
   if (input.trim !== true) return value

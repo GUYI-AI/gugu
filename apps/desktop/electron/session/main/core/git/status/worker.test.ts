@@ -10,6 +10,7 @@ import { readGitStatus } from '@gugu/session-core/git/status-reader'
 import { createGitStatusClient } from '@gugu/session-core/git/status-worker'
 import { build } from 'esbuild'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { awaitFact } from '../../../../../../../../tests/support/awaitFact'
 
 const exec = promisify(execFile)
 let root: string
@@ -78,18 +79,16 @@ describe('bundled Git status worker', () => {
       const reader = client()
       const reading = reader.read({ worktree: root, file: executable })
       const rejected = expect(reading).rejects.toThrow('disposed')
-      let pids: number[] = []
       try {
-        await expect
-          .poll(async () => {
-            pids = (await fs.readFile(pidsFile, 'utf8').catch(() => ''))
-              .trim()
-              .split(/\s+/)
-              .filter(Boolean)
-              .map(Number)
-            return pids.length
-          })
-          .toBe(3)
+        // Three git children start on a machine whose load decides how long that takes: wait for them, not a clock.
+        const pids = await awaitFact('three owned git children running', async () => {
+          const seen = (await fs.readFile(pidsFile, 'utf8').catch(() => ''))
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean)
+            .map(Number)
+          return seen.length === 3 ? seen : undefined
+        })
         await reader.dispose()
         await rejected
         for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow()

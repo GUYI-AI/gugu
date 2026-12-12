@@ -3,12 +3,14 @@ import { useTranslation } from 'react-i18next'
 import '../i18n/registerLinksCatalog'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import { chatShowingFile, OPEN_LINK_TARGET, OpenSuperseded, type LinkNavigation } from '../lib/guguLinks'
+import { chatShowingFile, folderChatOf, OPEN_LINK_TARGET, OpenSuperseded, type LinkNavigation } from '../lib/guguLinks'
+import { privateChatFolderChat } from '../lib/sessionConversation'
 import { askedSince, asksSoFar, beginWait, endWait, revealChatWorkspaceMessage } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
 import type { ExtensionAppDetailLink, GuguLinkTarget, LinkPlace } from '@gugu/core/shared/ui/guguLink'
 import type { AppOpenWithDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { readMobileShell } from './useMobileShell'
 import { opensInImageViewer } from '../lib/imageViewer'
+import { chatFileMetadata } from '../lib/fileMetadataReplica'
 import { SERVER_LOGIN_APPROVE_EVENT } from '../lib/inAppLinks'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { readableTopic } from '../lib/readableTopic'
@@ -28,9 +30,8 @@ interface LinkNavigationState {
   /** `beside`: a Ctrl/Cmd-click, beside what the screen view shows. */
   openChat: (chatId: string, beside?: boolean) => string | void
   openSender?: (sender: ContactUser, sourceChatId?: string, beside?: boolean) => Promise<void> | void
-  openFile: (chatId: string, target: Extract<GuguLinkTarget, { kind: 'file' }>, source: Pick<LinkNavigation, 'message' | 'restore'>, opener: AppOpenWithDetail) => void | Promise<void>
+  openFile: (chatId: string, target: Extract<GuguLinkTarget, { kind: 'file' }>, source: Pick<LinkNavigation, 'message' | 'restore' | 'from'>, opener: AppOpenWithDetail) => void | Promise<void>
   openApp: (chatId: string, appId: string, tab: string) => void
-  openProject: (projectId: string) => void
   openAppDetail?: (target: ExtensionAppDetailLink) => void | Promise<void>
   openOwnApp: (appId: string, tab: string) => void
 }
@@ -89,7 +90,6 @@ function routeLinkRequest(
     case 'agent-app-detail': return openAppDetailTarget(target, state, isCurrent)
     // The host's task list brings up sessions (openLinkWith → its sessionProject / bringUp).
     case 'session': return Promise.resolve(undefined)
-    case 'project': return openProjectTarget(target, state)
     case 'server-login': return openServerLoginTarget(target)
     case 'chat': return openChatTarget(target, state, isCurrent)
     default: return Promise.reject(new Error('This target is not available in the chat shell'))
@@ -122,22 +122,24 @@ async function openSenderTarget(
 async function openFileTarget(
   request: LinkNavigation, target: LinkFileTarget, state: LinkNavigationState, isCurrent: () => boolean,
 ): Promise<undefined> {
-  const { panelChat, here, from, intent } = linkFileContext(request, target, state)
+  const { here, from, intent } = linkFileContext(request)
   const wait = waitForLinkFile(request, target, { here, from, intent })
   const mark = asksSoFar()
   try {
     // One answer from the host: the file's chat, what it is and who opens it. The chat opens what was answered.
     const { appsHere } = await import('../components/appSlot/appsHere')
     if (!appsHere) throw new Error('The file opener is unavailable')
-    // A topic's files are its source's: asked from a topic, the file is looked up in the chat it is in.
-    const fileChat = request.chatId ? panelChat(request.chatId) ?? request.chatId : undefined
-    const found = await appsHere.groupFileOpener(linkFileLookupArgs(request, target, fileChat))
+    // Asked in a chat (an App page naming it): it must be in that chat's folder — the host reads a topic as its source.
+    const found = await appsHere.groupFileOpener(linkFileLookupArgs(request, target, request.chatId))
     if (!isCurrent()) throw new OpenSuperseded()
     if (!found.success || !found.data) throw Object.assign(new Error(found.error || 'File reference is unavailable'), 'code' in found && found.code ? { code: found.code } : {})
-    const resourceChat = panelChat(found.data.chatId)
-    if (!resourceChat) throw new Error('File reference is unavailable')
-    // Access is resolved against the file's own chat; it shows where it was asked when that chat shows its folder.
-    const chatId = chatShowingFile(here, resourceChat, panelChat)
+    // Access is resolved against the file's own chat; it shows where it was asked when that conversation shows the same
+    // folder (`folderChatOf`) — a conversation not listed here yet is read first, never taken for another group's.
+    const { folderOf, holderOf } = await folderLookup([here, found.data.chatId], state)
+    if (!isCurrent()) throw new OpenSuperseded()
+    // The chat that holds the file: a topic's file is its source's (asked nowhere, the source comes up, ❌ the topic).
+    const resourceChat = holderOf(found.data.chatId)
+    const chatId = chatShowingFile(here, resourceChat, folderOf)
     // Something else was asked of that chat while the host answered (a file from an App's list, another link): it is
     // the one the chat opens.
     if (askedSince(chatId, mark)) throw new OpenSuperseded()
@@ -155,18 +157,35 @@ async function openFileTarget(
   }
 }
 
-function linkFileContext(request: LinkNavigation, target: LinkFileTarget, state: LinkNavigationState) {
-  // The chat whose panel shows a chat's files (a topic's: its source's).
-  const rowOf = (id: string | null | undefined) => id ? state.chats().find((chat) => chat.id === id) : undefined
-  const panelChat = (id: string | null | undefined) => {
-    const row = rowOf(id)
-    return row ? (row.kind === 'topic' ? row.source_chat_id ?? null : row.id) : null
+function linkFileContext(request: LinkNavigation) {
+  // Where it was asked: the page that asked (its chat), or the chat of the message it was clicked in. A session page is
+  // no chat: nothing waits in a chat for it, the file's own chat is the one it shows (MainLayout hosts it on the page).
+  const { intent } = request
+  const from = request.from && !('kind' in request.from) ? request.from : undefined
+  const here = from?.chatId ?? request.message?.chat_id
+  return { here, from, intent }
+}
+
+/**
+ * The folder each of these conversations shows (`folderChatOf`). One not in the list yet (a topic just opened, a chat
+ * just joined) is read now; one that cannot be read fails the open, said — ❌ taken for another group's and jumped to.
+ */
+async function folderLookup(chatIds: ReadonlyArray<string | null | undefined>, state: LinkNavigationState): Promise<{
+  folderOf: (chatId: string) => string | null
+  holderOf: (chatId: string) => string
+}> {
+  const rows = new Map<string, ChatItem>()
+  for (const chatId of new Set(chatIds.filter((id): id is string => !!id))) {
+    const row = state.chats().find((chat) => chat.id === chatId) ?? await readUnlistedChat(chatId, state)
+    if (!row) throw new Error('This conversation could not be read here, so where the file shows is not known')
+    rows.set(chatId, row)
   }
-  // Where it was asked: the page that asked (its chat), or the chat of the message it was clicked in.
-  const { from, intent } = request
-  const messageChat = request.message?.chat_id
-  const here = from?.chatId ?? (rowOf(messageChat) ? messageChat : undefined)
-  return { panelChat, here, from, intent }
+  return {
+    folderOf: (chatId) => folderChatOf(rows.get(chatId), privateChatFolderChat),
+    // The chat a file of this chat is kept in: a topic's, its source; any other chat, itself (no agent's folder: a file
+    // already in a private chat stays there).
+    holderOf: (chatId) => folderChatOf(rows.get(chatId), () => null) ?? chatId,
+  }
 }
 
 type LinkFileContext = ReturnType<typeof linkFileContext>
@@ -174,11 +193,17 @@ type LinkFileContext = ReturnType<typeof linkFileContext>
 function waitForLinkFile(
   request: LinkNavigation, target: LinkFileTarget, { here, from, intent }: Pick<LinkFileContext, 'here' | 'from' | 'intent'>,
 ): ReturnType<typeof beginWait> | null {
-  // An image viewer opens over the chat. Other files get a waiting page in the chat where they were requested.
-  if (!here || (request.fileName && opensInImageViewer(request.fileName, null, intent))) return null
+  // A picture opens over the chat in the image viewer, so only a file known not to be one gets a waiting page in the
+  // chat where it was requested — ❌ a page put up before the answer says it is a picture, then taken down (a flash).
+  // A click that does not name its file (a link in a message) is named by what its pill already read.
+  if (!here) return null
+  const read = chatFileMetadata.peekValue(target.itemId)
+  const known = read?.status === 'ready' ? read.revision : null
+  const fileName = request.fileName ?? known?.file_name
+  if (!fileName || opensInImageViewer(fileName, known?.content_type)) return null
   return beginWait(here, {
     itemId: target.itemId,
-    ...(request.fileName ? { fileName: request.fileName } : {}),
+    fileName,
     ...(request.message ? { message: request.message } : {}),
     ...(from?.tabId ? { from: from.tabId } : {}),
     ...(intent ? { intent } : {}),
@@ -235,18 +260,6 @@ async function openAppDetailTarget(
   return
 }
 
-async function openProjectTarget(target: Extract<LinkTarget, { kind: 'project' }>, state: LinkNavigationState): Promise<undefined> {
-  if (!readMobileShell()) state.openProject(target.projectId)
-  else {
-    const [{ deviceSessionsOf, liveDeviceSessions }, { readCachedDevices }, { APP_SHOW_SESSION_EVENT }] = await Promise.all([
-      import('../session/renderer/lib/remote-sessions/session-directory'), import('../store/devicesCache'), import('../session/shared/extensions/app-runtime-protocol'),
-    ])
-    if (!readCachedDevices().some((device) => deviceSessionsOf(device, liveDeviceSessions()).projects.some((project) => project.id === target.projectId))) throw new Error('Project is not in your task list')
-    window.dispatchEvent(new CustomEvent(APP_SHOW_SESSION_EVENT, { detail: { projectId: target.projectId } }))
-  }
-  return
-}
-
 async function openServerLoginTarget(target: Extract<LinkTarget, { kind: 'server-login' }>): Promise<undefined> {
   if (window.dispatchEvent(new CustomEvent(SERVER_LOGIN_APPROVE_EVENT, { detail: { code: target.code }, cancelable: true }))) throw new Error('No login approval page in this shell')
 }
@@ -285,6 +298,9 @@ function targetError(target: LinkNavigation['target'], error: unknown, t: LinkTr
   if (target.kind === 'chat' && !(error instanceof UnavailableChatReference)) {
     return new Error(t('main:shell.toast.openChatFailed'), { cause: error })
   }
-  const fallback = t(target.kind === 'file' ? 'fileOpenFailed' : 'unavailable')
+  // A file this account reads no row of (`not-found`): its chat is not one of this account's, or it is gone. Trying
+  // again changes neither, so it is never told to.
+  const notFound = (error as { code?: unknown } | null)?.code === 'not-found'
+  const fallback = t(target.kind === 'file' ? (notFound ? 'fileNotInYourChats' : 'fileOpenFailed') : 'unavailable')
   return new Error((target.kind === 'app-detail' || target.kind === 'agent-app-detail' || (target.kind === 'sender' && target.file)) && error instanceof Error ? error.message : fallback, { cause: error })
 }

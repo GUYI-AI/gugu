@@ -1,8 +1,7 @@
 import { messageQuoteText, readMessageQuote, type MessageQuoteSource } from '@gugu/core/shared/ui/messageQuote';
 import { inferAttachmentKind, resolveFileMimeType, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels';
-import { groupFileLink, parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
-import { markdownLiteral, readMarkdownLiteral } from '@gugu/core/shared/markdownLiteral';
-import type { TranscriptFileRef } from '@gugu/session-core/acp/client';
+import { markdownLiteral } from '@gugu/core/shared/markdownLiteral';
+import { fileLinkLine, readFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
 import { createSelectStore, patch } from '@/lib/selectStore';
 
 /**
@@ -21,18 +20,16 @@ export function consumeSessionQuote(owner: object, sent: SessionQuoteDraft | nul
   if (getSessionQuote(owner) === sent) setSessionQuote(owner, null);
 }
 
-/** A file a person attached to a task prompt, as a chat message's attachment (its folder file is its source). */
-export function turnFileAttachment(file: TranscriptFileRef): ParsedAttachment {
-  return {
-    kind: inferAttachmentKind({ name: file.name, type: file.mimeType }), fileName: file.name, mimeType: file.mimeType, sizeBytes: file.sizeBytes,
-    source: { kind: 'item', itemId: file.itemId }, ...(file.imageDimensions ? { imageDimensions: file.imageDimensions } : {}),
-  };
+/** A folder file named in a task prompt's words (`fileLinkLines`), as a chat message's attachment. */
+export function linkedFileAttachment(file: LinkedFolderFile): ParsedAttachment {
+  return { kind: inferAttachmentKind({ name: file.name }), fileName: file.name, mimeType: resolveFileMimeType({ name: file.name }), sizeBytes: 0,
+    source: { kind: 'item', itemId: file.itemId } };
 }
 
 /** A file as the agent reads it in a quote: its name, linked to where it can open it. */
 function fileLine(file: ParsedAttachment): string {
   const name = markdownLiteral(file.fileName.replace(/[\r\n]+/g, ' '));
-  if (file.source.kind === 'item') return `[${name}](${groupFileLink(file.source.itemId)})`;
+  if (file.source.kind === 'item') return fileLinkLine({ itemId: file.source.itemId, name: file.fileName });
   if (file.source.kind === 'session-file') return `[${name}](<${file.source.path}>)`;
   return name;
 }
@@ -43,23 +40,13 @@ export function quotedSessionPrompt(text: string, quote: SessionQuoteDraft | nul
   return messageQuoteText(quote.source, excerpt, quote.sender) + text;
 }
 
-const FILE_LINE = /^\[((?:\\.|[^\]\\])*)\]\((gugu-file:\/\/[^\s)]+)\)$/;
 export function sessionQuoteOf(text: string): SessionQuoteDraft | null {
   const quoted = readMessageQuote(text);
   if (!quoted) return null;
   // The folder files `quotedSessionPrompt` linked after the words come back as files, so a returned prompt shows its card.
-  const lines = quoted.excerpt.split('\n');
-  const files: ParsedAttachment[] = [];
-  for (let line = lines.at(-1); line !== undefined; line = lines.at(-1)) {
-    const match = FILE_LINE.exec(line);
-    const link = match ? parseGroupFileLink(match[2]!) : null;
-    if (!match || !link) break;
-    const fileName = readMarkdownLiteral(match[1]!);
-    files.unshift({ kind: inferAttachmentKind({ name: fileName }), fileName, mimeType: resolveFileMimeType({ name: fileName }), sizeBytes: 0,
-      source: { kind: 'item', itemId: link.itemId } });
-    lines.pop();
-  }
-  return { source: quoted.source, text: lines.join('\n'), sender: quoted.sender, ...(files.length ? { files } : {}) };
+  const read = readFileLinkLines(quoted.excerpt);
+  const files = read.files.map(linkedFileAttachment);
+  return { source: quoted.source, text: read.text, sender: quoted.sender, ...(files.length ? { files } : {}) };
 }
 /** A sent prompt back in the composer (retry, restore, a failed send): its quote returns to the card, its words to the input. */
 export function restoreSessionQuote(owner: object, text: string): string {

@@ -1,5 +1,7 @@
 import type { SessionFailure, SessionSummary } from '@gugu/session-core/acp';
 import type { SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
+import { parseAgentStatusView } from '@gugu/core/shared/agentStatus';
+import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation';
 import type { ExtensionAgentView } from './bridge-protocol';
 
 export type ListedSession = { session: SessionpageSessionSummary; deviceId: string | null; deviceLabel: string | null };
@@ -33,8 +35,6 @@ export function agentViewOf(
   agentOf: ReadonlyMap<string, string>,
   appId: string,
   live: { summary: SessionSummary | undefined; model: string | null; modelLabel?: string | null } | null,
-  /** Its project's id (the project group's chat id, as an agent says `project:<id>`), told by the caller; null: in none. */
-  projectId: string | null,
 ): ExtensionAgentView | null {
   const { session } = row;
   const agentId = agentOf.get(session.conversationId);
@@ -45,7 +45,7 @@ export function agentViewOf(
     sessionId: session.conversationId,
     deviceId: row.deviceId,
     deviceLabel: row.deviceLabel,
-    projectId,
+    chatId: session.bornInChatId ?? null,
     title: session.title,
     // 列表里没有 provider 的会话写 'unknown';这个面上它是 null(一个类型说「一定有」、运行时给空的字段,扩展会当真)。
     providerId: session.harness === 'unknown' ? null : session.harness,
@@ -58,8 +58,18 @@ export function agentViewOf(
     spawnedByThisExtension: session.spawnedByExtensionId === appId,
     status: session.status?.status ?? null,
     detail: session.status?.detail ?? null,
+    presentation: presentationOf(session),
     ...activityFieldsOf(summary, session),
   };
+}
+
+/**
+ * The row's status as the person sees it, by the one function every surface draws with: its host listed it, so it is
+ * reachable, and a finished turn its owner has not seen is `done`, as in their sidebar.
+ */
+function presentationOf(session: SessionpageSessionSummary): ExtensionAgentView['presentation'] {
+  const { tone, label } = presentAgentStatus({ reading: parseAgentStatusView(session.status ?? null), unseen: session.unseen === true });
+  return { tone, label };
 }
 
 function activityFieldsOf(summary: SessionSummary | undefined, session: SessionpageSessionSummary) {

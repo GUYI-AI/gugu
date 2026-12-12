@@ -1,4 +1,4 @@
-import type { WebContents } from 'electron';
+import type { BrowserWindowConstructorOptions, WebContents } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { events } from '@main/lib/events';
 import { browserAppShortcutChannel, tabNavigationShortcutChannel } from '@shared/events/appEvents';
@@ -305,25 +305,18 @@ describe('BrowserWebContentsRegistry', () => {
       },
     });
 
-    const tab = handler({
-      url: 'https://example.com/docs',
-      disposition: 'foreground-tab',
-    } as Parameters<typeof handler>[0]);
-    expect(tab.action).toBe('deny');
-    expect(events.emit).toHaveBeenCalledWith(expect.anything(), {
-      sourceBrowserId: 'browser-1',
-      url: 'https://example.com/docs',
-    });
-
-    const windowOpen = handler({
-      url: 'https://example.com/popup',
-      disposition: 'new-window',
-    } as Parameters<typeof handler>[0]);
-    expect(windowOpen.action).toBe('deny');
-    expect(events.emit).toHaveBeenCalledWith(expect.anything(), {
-      sourceBrowserId: 'browser-1',
-      url: 'https://example.com/popup',
-    });
+    // A page the site opens (link target=_blank, window.open) is kept as itself for its new tab: opener intact.
+    const kept = vi.fn((_id: string, options: BrowserWindowConstructorOptions) => (options as { webContents: WebContents }).webContents);
+    registry.setOpenedPageKeeper(kept);
+    for (const [url, disposition] of [['https://example.com/docs', 'foreground-tab'], ['https://example.com/popup', 'new-window']] as const) {
+      const opened = handler({ url, disposition } as Parameters<typeof handler>[0]);
+      expect(opened).toMatchObject({ action: 'allow', outlivesOpener: true });
+      const child = { id: url };
+      expect(opened.action === 'allow' && opened.createWindow?.({ webContents: child } as never)).toBe(child);
+      const browserId = kept.mock.lastCall?.[0];
+      expect(browserId).toEqual(expect.any(String));
+      expect(events.emit).toHaveBeenCalledWith(browserOpenInNewTabChannel, { sourceBrowserId: 'browser-1', url, browserId });
+    }
 
     const blocked = handler({
       url: 'javascript:alert(1)',

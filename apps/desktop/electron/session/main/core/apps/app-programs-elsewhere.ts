@@ -13,7 +13,7 @@ import { verbFacts } from '@shared/extensions/bridge-protocol';
  */
 /** A session not on this computer, and the machine it is on. Sessions never move machines, so a found one is kept. */
 // Owner 10-16:「页面跟着人，程序跟着数据」. The page can be local while the App's program and data calls follow the session machine.
-export type SessionMachine = { deviceId: string; deviceLabel: string | null; projectId: string | null; agentId: string | null };
+export type SessionMachine = { deviceId: string; deviceLabel: string | null; projectId: string | null; chatId: string | null; agentId: string | null };
 const machines = new Map<string, SessionMachine>();
 
 /**
@@ -30,7 +30,7 @@ export async function sessionMachine(sessionId: string): Promise<SessionMachine 
   const { found, unreached } = await otherMachines().sessionHome(sessionId);
   if (found?.listsAgents) {
     const { deviceId, label, session } = found;
-    const machine = { deviceId, deviceLabel: label, projectId: session.projectId || null, agentId: session.agent ? `user:${session.agent.userId}` : null };
+    const machine = { deviceId, deviceLabel: label, projectId: session.projectId || null, chatId: session.bornInChatId ?? null, agentId: session.agent ? `user:${session.agent.userId}` : null };
     machines.set(sessionId, machine);
     return machine;
   }

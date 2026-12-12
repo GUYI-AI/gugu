@@ -9,13 +9,18 @@ import {
   codexOAuthIdentity, createCodexNativeAuthAuthority, refreshNativeCodexThroughCli,
   type CodexNativeAccessRequest,
 } from '@gugu/core/local/codex-native-auth.mjs';
-import { assertCodexFileCredentialStore } from './codex-auth-slot';
+import { assertCodexFileCredentialStore, CodexCredentialStoreError } from './codex-auth-slot';
 import { CODEX_CONNECTION_UNSET_ENV } from './harness-connection-launch';
 import { withCodexNativeAuthLease, type CodexAuthProcessObserver } from './codex-native-auth-lease';
 
-/** Only file-backed authority is in scope. Never treat a stale fallback as the active keyring login. */
+/**
+ * Only file-backed authority is in scope. Never treat a stale fallback as the active keyring login.
+ * A sign-in kept in the keyring is one Gugu cannot read, so it is no sign-in: status, catalog and menu take the
+ * signed-out path and offer signing in (Gugu's own sign-in is always file-backed).
+ */
 export async function readNativeCodexOAuth(root: string): Promise<Record<string, unknown> | null> {
-  await assertCodexFileCredentialStore(root);
+  try { await assertCodexFileCredentialStore(root); }
+  catch (error) { if (error instanceof CodexCredentialStoreError) return null; throw error; }
   let raw: string;
   try { raw = await readFile(join(root, 'auth.json'), 'utf8'); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
@@ -129,7 +134,7 @@ export async function nativeCodexAuthEnvironment(root: string, userEnv: Record<s
       refresh: async ({ accessToken }) => {
         if (!admitted) throw new Error('Native Codex refresh has no process admission');
         const { resolveLocalAgentCli } = await import('@main/core/acp/transport/local-agent-cli');
-        const cli = await resolveLocalAgentCli('codex', 'primary');
+        const cli = await resolveLocalAgentCli('codex');
         let revoked = false;
         let failed = false;
         if (stopping) throw new Error('Native Codex credential service is stopping');

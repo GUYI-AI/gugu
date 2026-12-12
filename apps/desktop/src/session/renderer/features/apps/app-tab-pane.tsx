@@ -1,7 +1,8 @@
+import { AppActivationFailure, useAppActivation } from './app-activation';
 import { AppGuestBinding, type AppGuestTarget } from './app-guest-binding';
-import { sessionWorkspace, WORKSPACE_APP_ID } from '@shared/extensions/app-runtime-protocol';
-import { useSessionConversation, useSessionProjectChat } from '@/lib/sessionConversation';
-import { useCallback, useMemo, useContext, useEffect, useRef, useState, type RefObject } from 'react';
+import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
+import { useSessionConversation, useAgentFolderChat } from '@/lib/sessionConversation';
+import { useCallback, useMemo, useContext, useEffect, useRef, type RefObject } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { rpc } from '@renderer/lib/ipc';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -21,18 +22,6 @@ import { bindAppPageZoom } from '@/components/preview/file-content-zoom';
  * frame that reads as a broken extension rather than an unmet precondition.
  * Refs #2374.
  */
-
-interface AppSurface {
-  partition: string;
-  entryUrl: string;
-}
-
-/**
- * Why a surface is not showing. Activation failures without a message of their
- * own are worded at render time, so the effect that reports them does not have
- * to depend on the translator.
- */
-type SurfaceFailure = { kind: 'activation' } | { kind: 'reported'; message: string };
 
 export function AppTabPane({
   extensionId: appId,
@@ -75,14 +64,14 @@ export function AppTabPane({
   const { translate } = useSessionMessages();
   // Where it is (`AppWhere`): a chat's tab is in that chat, a session's in the person's private chat with its agent.
   const taskConversation = useSessionConversation(chatId ? null : sessionId);
-  const taskProjectChat = useSessionProjectChat(!chatId && appId === WORKSPACE_APP_ID ? sessionId : null);
+  const taskFolderChat = useAgentFolderChat(chatId ? null : sessionId);
   // Read when it binds (a ref: the chat list coming in later must not re-attach the webview).
   const conversationRef = useRef<string | null>(null);
-  conversationRef.current = chatId ?? taskConversation ?? taskProjectChat;
+  conversationRef.current = chatId ?? taskConversation ?? taskFolderChat;
   const resourceChatRef = useRef(resourceChat);
-  resourceChatRef.current = resourceChat ?? taskProjectChat ?? undefined;
+  resourceChatRef.current = resourceChat ?? taskFolderChat ?? undefined;
   const workspace = appTabWorkspace(sessionId, fileWorkspace, filePath);
-  const { surface, failure } = useAppActivation(appId, tabKind);
+  const { surface, failed } = useAppActivation(appId, tabKind);
   const containerRef = useRef<HTMLDivElement | null>(null);
   // Not looked at while its retained session page is hidden (@@@retained-session-pages).
   const shown = useContext(SurfaceShownContext);
@@ -111,19 +100,12 @@ export function AppTabPane({
   const { aim, attachWebview } = useAppGuestCallbacks(
     appId, guestBinding, startLayoutReports, { webviewRef, layoutTeardownRef, slotRef, targetRef },
   );
-  useEffect(() => { void aim().catch((error: unknown) => log.warn('Extension surface binding failed:', error)); }, [aim, sessionId, tabId, chatId, taskConversation, resourceChat, taskProjectChat, filePath, itemId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation]);
-
-  const failureText =
-    failure?.kind === 'reported' ? failure.message
-    : failure ? translate('apps.activationFailed')
-    : null;
+  useEffect(() => { void aim().catch((error: unknown) => log.warn('Extension surface binding failed:', error)); }, [aim, sessionId, tabId, chatId, taskConversation, resourceChat, taskFolderChat, filePath, itemId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation]);
 
   return (
-    <div ref={containerRef} className="h-full w-full">
-      {failureText ? (
-        <div className="flex h-full items-center justify-center px-6 text-center text-sm text-foreground-muted">
-          {failureText}
-        </div>
+    <div ref={containerRef} className="h-full w-full" data-app-tab-pane={tabId}>
+      {failed ? (
+        <AppActivationFailure />
       ) : !surface ? (
         <div className="flex h-full items-center justify-center text-sm text-foreground-muted">
           {translate('apps.preparing')}
@@ -146,43 +128,6 @@ export function AppTabPane({
 
 function appTabWorkspace(sessionId: string | null, fileWorkspace: string | undefined, filePath: string | undefined) {
   return sessionId ? sessionWorkspace(sessionId) : fileWorkspace && filePath ? fileWorkspace : null;
-}
-
-function useAppActivation(appId: string, tabKind: string) {
-  const [surface, setSurface] = useState<AppSurface | null>(null);
-  const [failure, setFailure] = useState<SurfaceFailure | null>(null);
-
-  // Activation depends on the extension, not on the current language: keeping
-  // `translate` out of the dependencies is what stops a fresh translator
-  // identity each render from tearing the surface down and asking again.
-  useEffect(() => {
-    let disposed = false;
-    setSurface(null);
-    setFailure(null);
-    void rpc.extensions
-      // The tab kind, not just the extension: a contribution may bring its own
-      // page, and without saying which tab this is every one of them would draw
-      // the manifest's entry.
-      .activate({ extensionId: appId, tabKind })
-      .then((result) => {
-        if (disposed) return;
-        if (result.success && result.data) setSurface(result.data);
-        else
-          setFailure(
-            result.error ? { kind: 'reported', message: result.error } : { kind: 'activation' }
-          );
-      })
-      .catch((error: unknown) => {
-        if (disposed) return;
-        log.warn('Extension activation failed:', error);
-        setFailure({ kind: 'reported', message: error instanceof Error ? error.message : String(error) });
-      });
-    return () => {
-      disposed = true;
-    };
-  }, [appId, tabKind]);
-
-  return { surface, failure };
 }
 
 function useAppLayoutReports(

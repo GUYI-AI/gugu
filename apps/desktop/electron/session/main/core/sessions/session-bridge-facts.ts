@@ -1,6 +1,5 @@
 import type { DeviceSessionDigestEntry } from '@gugu/core/cloud/deviceRuntime'
 import { parseAgentStatusView, type AgentStatusView } from '@gugu/core/shared/agentStatus'
-import { getProjects } from '@main/core/projects/operations/getProjects'
 import { agentIdsBySession } from '@main/core/sessionpage/sessionpage-session-agent'
 import { listSessionStates } from '@main/core/session-timeline/service'
 import { log } from '@main/lib/logger'
@@ -19,26 +18,25 @@ export async function emdashSessionpageSessionFacts(): Promise<Array<{
   sessionId: string
   projectId: string
   title: string
-  projectName: string
   status: AgentStatusView | null
   isPinned: boolean
+  createdAt?: string
   lastInteractedAt: string | null
   model: SessionModel
 }>> {
-  const [rows, projectRows] = await Promise.all([getSessions({ includeArchived: true }), getProjects()])
+  const rows = await getSessions({ includeArchived: true })
   const ids = rows.map(session => session.id)
   const [decisions, reported] = await Promise.all([sessionPlatformModels(ids), sessionReportedModels(ids)])
-  const names = projectNames(projectRows)
   return rows.map((session) => ({
     sessionId: session.id,
     projectId: session.projectId,
     title: session.title,
-    projectName: names.get(session.projectId) ?? '',
     // 行 → Conversation 的映射器总是写这两格(`mapSessionRowToSession`);类型上可选只因渲染侧的乐观对象。
     status: session.agentStatus
       ? { status: session.agentStatus, detail: session.agentStatusDetail ?? null }
       : null,
     isPinned: session.isPinned === true,
+    createdAt: session.createdAt,
     lastInteractedAt: session.lastInteractedAt ?? null,
     model: sessionModelFromDecision(decisions.get(session.id), session.model ?? null, reported.get(session.id) ?? null),
   }))
@@ -75,6 +73,7 @@ export function sessionpageSessionDigest(limit: number): HostSessionDigestEntry[
     isPinnedToSidebar: session.isPinnedToSidebar === true,
     unseen: session.unseen === true,
     parentConversationId: session.parentConversationId ?? null,
+    ...(session.bornInChatId !== undefined ? { bornInChatId: session.bornInChatId } : {}),
     // Use the previous roster load; omit agent IDs until the first one completes.
     ...(agents ? { agentUserId: agents.get(session.conversationId)?.slice('user:'.length) ?? null } : {}),
   }))

@@ -9,7 +9,7 @@ it.each(['strong', 'code span'])('keeps code content when the press is on %s and
   bubble.style.cssText = 'position:fixed;left:20px;top:20px;width:300px;font:16px/24px sans-serif;user-select:none'
   // Streamdown 2.7 uses this exact optimization on its code-block container.
   bubble.innerHTML = `<div class="gg-md"><h1>Harbor notes</h1><p>The <strong>harbor</strong> opens.</p>
-    <div data-streamdown="code-block" style="content-visibility:auto;contain-intrinsic-size:auto 200px">
+    <div class="gg-md-code" style="content-visibility:auto;contain-intrinsic-size:auto 200px">
       <pre><code>const <span>harbor</span> = "open";\nconsole.log(harbor);</code></pre><button>Copy</button>
     </div><p>Read the harbor guide.</p></div>`
   document.body.append(bubble)

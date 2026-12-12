@@ -29,13 +29,8 @@ vi.mock('../../../../apps/desktop/src/lib/agentModelSelection', async () => {
     setPlatformModelHidden: (...args: unknown[]) => setPlatformModelHidden(...args),
   }
 })
-const openBillingPage = vi.fn()
-vi.mock('../../../../apps/desktop/src/lib/appLinks', async () => {
-  const actual = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/appLinks')>(
-    '../../../../apps/desktop/src/lib/appLinks',
-  )
-  return { ...actual, openBillingPage: () => openBillingPage() }
-})
+const openDashboard = vi.fn()
+vi.mock('../../../../apps/desktop/src/lib/session/openDashboard', () => ({ openDashboard: (...args: unknown[]) => openDashboard(...args) }))
 
 import { ModelSection } from '../../../../apps/desktop/src/components/settings/ModelSection'
 // Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
@@ -56,7 +51,7 @@ beforeEach(() => { readModelNotify.setScheduler((callback) => { callback() }); q
     model('retired', 'Retired', { enabled: false }),
   ])
   setPlatformModelHidden.mockReset().mockResolvedValue(undefined)
-  openBillingPage.mockReset()
+  openDashboard.mockReset()
 })
 afterEach(() => { harness.cleanup() })
 
@@ -79,12 +74,14 @@ describe('设置「模型」页', () => {
     await loaded()
     expect(switchOf('glm-5.3-flash')).not.toBeNull()
   })
-  it('opens billing from the icon on the Gugu provider row', async () => {
+  it('opens billing from the members-only part of the Gugu model list', async () => {
     await harness.render(createNode(ModelSection))
-    const findUpgrade = () => harness.container.querySelector<HTMLElement>('[data-testid="settings-model-provided-upgrade"]')
-    await waitForCondition(() => !!findUpgrade(), 'upgrade icon did not appear')
+    await loaded()
+    const findUpgrade = () => document.querySelector<HTMLElement>('[data-testid="settings-model-provided-upgrade"]')
+    await waitForCondition(() => !!findUpgrade(), 'upgrade button did not appear')
     await clickElement(findUpgrade()!)
-    expect(openBillingPage).toHaveBeenCalledTimes(1)
+    expect(openDashboard).toHaveBeenCalledTimes(1)
+    expect(openDashboard).toHaveBeenCalledWith()
   })
   it('lists usable models with switches reflecting what he hid, and members-only ones apart without switches', async () => {
     await harness.render(createNode(ModelSection))
@@ -102,10 +99,7 @@ describe('设置「模型」页', () => {
     const locked = document.querySelector('[data-testid="settings-model-locked"]')!
     expect(locked.textContent).toContain('Claude Opus 5.5')
     expect(switchOf('claude-opus-5-5')).toBeNull()
-    const upgrade = harness.container.querySelector<HTMLElement>('[data-testid="settings-model-provided-upgrade"]')!
-    expect(upgrade.textContent).toBe('')
-    expect(upgrade.getAttribute('aria-label')).toBe('升级解锁更多模型')
-    expect(upgrade.hasAttribute('title')).toBe(false)
+    expect(locked.querySelector('[data-testid="settings-model-provided-upgrade"]')!.textContent).toBe('升级解锁更多模型')
   })
 
   it('saves a switch flip as hidden / shown', async () => {

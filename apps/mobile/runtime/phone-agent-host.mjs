@@ -18,7 +18,7 @@ import { REMOTE_PROTOCOL_VERSION, MIN_CLIENT_PROTOCOL } from '../../../packages/
 import { createPhoneAgentCloud } from './phone-agent-cloud.mjs'
 import { createPhoneModelAccess } from './phone-agent-model.mjs'
 import { openPhoneAgentStore, admitPhoneJob, phoneInboxJobId, stableId, uuid } from './phone-agent-store.mjs'
-import { createPhoneConversationPublisher, recordPhonePersonalReply } from './phone-conversation-publications.mjs'
+import { createPhoneConversationPublisher, isPhoneOwnerInput, recordPhonePersonalReply } from './phone-conversation-publications.mjs'
 import { stopPhoneSession } from './phone-session-stop.mjs'
 import { startPhoneAgentRpc } from './phone-agent-rpc.mjs'
 import { phoneCommunicationTools, deliverPhoneOutbox } from './phone-agent-tools.mjs'
@@ -26,6 +26,9 @@ import { phoneCalendarEventView } from '../../desktop/src/mobile/phone-device/ph
 import { phoneChatReadTools } from './phone-agent-chat.mjs'
 import { phoneFileTools } from './phone-agent-files.mjs'
 import { phoneWebTool } from './phone-agent-web.mjs'
+import { startRecordingStream } from './recording-stream.mjs'
+import { recordingCheckpoints } from './recording-checkpoints.mjs'
+import { recordingDirectorySource } from './recording-directory-source.mjs'
 import { cleanupStaleRemoteFileDirectories } from '../../../packages/core/src/local/files/remoteFileOpen.ts'
 import { phoneMemoryTools } from './phone-agent-memory.mjs'
 import { createPhoneSessionTools } from './phone-agent-sessions.mjs'
@@ -292,6 +295,45 @@ function startPhoneHostTimers(host, tick, reconcileInboxes) {
   }, 30_000)
 }
 
+function setRecordingStream(host, enabled) {
+  if (!enabled) { host.recordingStream?.stop(); host.recordingStream = null; return }
+  if (host.recordingStream) return
+  const { ownerId, deviceId, nativeCall, emit } = host
+  const scope = { ownerId, sessionId: stableId('recording-stream', deviceId) }
+  const request = async (method, args, signal) => {
+    const result = await nativeCall(`recording_sync.${method}`, args, signal, scope)
+    if (!result.ok) throw Object.assign(new Error('Recording directory is unavailable'), { code: result.code === 'os_permission' ? 'recording_permission' : 'recording_directory_unavailable' })
+    return result.data
+  }
+  const checkpointDirectory = join(host.store.directory, 'recording-checkpoints')
+  host.recordingStream = startRecordingStream({
+    ownerId,
+    signal: host.abort.signal,
+    config: async () => {
+      if (host.signingOut) return null
+      const state = await request('configuration', {}, host.abort.signal)
+      return state?.enabled ? state : null
+    },
+    recordings: recordingDirectorySource({
+      checkpoint: recordingCheckpoints(join(checkpointDirectory, 'observations')),
+      list: async (proof, signal) => (await request('files', { epoch: proof.epoch }, signal)).files,
+      version: async (proof, signal) => (await request('directory_version', { epoch: proof.epoch }, signal)).version,
+      active: async (proof, ids, signal) => (await request('active_files', { epoch: proof.epoch, ids }, signal)).files,
+      snapshot: (proof, id, signal) => request('file_snapshot', { epoch: proof.epoch, id }, signal),
+      read: async (proof, id, offset, length, signal, identity, capturedSize) => length === 0 ? Buffer.alloc(0) : Buffer.from(
+        (await request('read', { epoch: proof.epoch, id, offset, length, identity, capturedSize }, signal)).data, 'base64'),
+    }),
+    checkpoint: recordingCheckpoints(join(checkpointDirectory, 'transfers')),
+    remote: async (target, method, part, signal, beforeSend) => {
+      const reply = await host.rpcHost.requester.call(target, `recording-stream.${method}`, part, { timeoutMs: 6_000, signal, beforeSend })
+      if (reply.error) throw Object.assign(new Error('Desktop refused recording chunk'), { code: reply.error.code })
+      return reply.result
+    },
+    report: event => emit({ type: 'recording_sync_log', ownerId, ...event }),
+  })
+  void host.recordingStream.pulse()
+}
+
 async function startPhoneHost(host, { actionFactory, rpcFactory, provider, tick, reconcileInboxes, handle, state }) {
   const { ownerId, deviceId, store, nativeCall, emit } = host
   host.publish()
@@ -311,6 +353,7 @@ async function startPhoneHost(host, { actionFactory, rpcFactory, provider, tick,
     await host.heartbeat()
     void host.flushFailureNotices().catch(() => host.warn('手机任务失败交代恢复失败'))
     startPhoneHostTimers(host, tick, reconcileInboxes)
+    setRecordingStream(host, host.config.recordingSyncEnabled === true)
     void host.drain().catch((error) => host.warn(error.message))
     return { close: host.close, handle, state, invoke: host.invoke }
   } catch (error) {
@@ -396,7 +439,7 @@ async function retainUnavailablePhoneAgent(host, id) {
   const { inboxScans, cancelTurn, store } = host
   const agent = host.retainedAgents().find(row => row.agentUserId === id)
   if (!agent) return
-  agent.ownershipError = '此 Agent 当前不属于这个账号或这台手机，已停止执行；本机任务和历史已保留。'
+  agent.ownershipError = '此智能体当前不属于这个账号或这台手机，已停止执行；本机任务和历史已保留。'
   inboxScans.delete(id)
   if (host.activeJob?.agentUserId === id) {
     host.activeJob.cancelRequested = true
@@ -440,8 +483,7 @@ function previewPhoneSession(host, agent) {
 }
 
 function snapshotPhoneSession(host, agent) {
-  const { projectId } = host
-  return ({ session_id: agent.sessionId, agent_user_id: agent.agentUserId, chat_id: agent.chatId, birth_group: agent.birthGroup ? { chat_id: agent.birthGroup.chatId, status: agent.birthGroup.status, ...(agent.birthGroup.error ? { error: agent.birthGroup.error } : {}) } : null, spawned_by_session_id: agent.caller?.sessionId ?? null, ...(agent.caller ? { spawned_by_device_id: agent.caller.deviceId } : {}), parent_session_id: agent.caller?.sessionId ?? null, project_id: projectId, title: agent.displayName, provider_id: 'pi', transport: 'acp', status: agent.status, detail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : agent.status === 'error' ? null : 'plain', model: { source: 'gugu', id: agent.modelId, spawn_model_id: `platform:${agent.modelId}` }, pinned: false, last_active_at: agent.lastActiveAt ?? null, runtime: null, message_route: { tool: 'session_message', to: [`session:${agent.sessionId}`] }, preview: host.preview(agent), ...(agent.ownershipError ? { status: "error", detail: null } : {}) })
+  return ({ session_id: agent.sessionId, agent_user_id: agent.agentUserId, chat_id: agent.chatId, birth_group: agent.birthGroup ? { chat_id: agent.birthGroup.chatId, status: agent.birthGroup.status, ...(agent.birthGroup.error ? { error: agent.birthGroup.error } : {}) } : null, spawned_by_session_id: agent.caller?.sessionId ?? null, ...(agent.caller ? { spawned_by_device_id: agent.caller.deviceId } : {}), parent_session_id: agent.caller?.sessionId ?? null, title: agent.displayName, provider_id: 'pi', transport: 'acp', status: agent.status, detail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : agent.status === 'error' ? null : 'plain', model: { source: 'gugu', id: agent.modelId, spawn_model_id: `platform:${agent.modelId}` }, pinned: false, last_active_at: agent.lastActiveAt ?? null, runtime: null, message_route: { tool: 'session_message', to: [`session:${agent.sessionId}`] }, preview: host.preview(agent), ...(agent.ownershipError ? { status: "error", detail: null } : {}) })
 }
 
 async function authorizePhoneReply(host, groups, message) {
@@ -518,13 +560,6 @@ async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) 
       inboxScans.set(agentUserId, { nextAt: performance.now() + 300_000, gap: host.rpcConnected && scanGap === host.inboxGap ? scanGap : previous?.gap ?? -1 })
     },
     deliveryTiming: () => 'idle-only',
-    // GUYI-AI/gugu-dev#1992 a group-rules notice waits in the store for this agent's next job; one per key, the latest.
-    deferToAgentSession: async (id, item) => {
-      store.state.deferred ??= {}
-      store.state.deferred[id] = { ...(store.state.deferred[id] ?? {}), [item.key]: item.text }
-      await store.save()
-      return true
-    },
     resolveGuguIds: resolveIdentities,
     fetchUnread: fetchPhoneUnreadRows.bind(null, host, agentUserId, rowsById),
     markRead: ({ chatId, messageId }) => host.cloud.rpc('identity', 'mark_read_on_deliver', { p_chat_id: chatId, p_message_id: messageId, p_user_id: agentUserId }),
@@ -546,8 +581,6 @@ async function fetchPhoneUnreadRows(host, agentUserId, rowsById, input) {
     p_limit: input.limit ?? 80,
     p_scan_after: input.scanAfter ? { chat_id: input.scanAfter.chatId, seq: input.scanAfter.seq } : null,
     p_scan_max_ingest_seq: input.scanFence ?? null,
-    // GUYI-AI/gugu-supabase#490 this host keeps a group-rules notice for the agent's next job.
-    p_group_rules_notices: true,
   })
   if (!Array.isArray(raw)) throw new Error('agent inbox is not an array')
   const rows = raw.map(unreadRowFromRpc)
@@ -600,11 +633,19 @@ async function createPhoneAgentFromCommand(host, command, signal) {
 
 async function cancelPhoneAgent(host, agent, options = {}) {
   const { store, cancelTurn } = host
-  if (options.jobId && (host.activeJob?.id !== options.jobId || host.activeJob.agentUserId !== agent.agentUserId || host.activeJob.status !== 'running')) return { cancelled: false, stale: true }
-  let cancelled = Boolean(host.activeJob?.agentUserId === agent.agentUserId)
-  if (!options.jobId) for (const job of Object.values(store.state.jobs)) if (job.agentUserId === agent.agentUserId && job.status === 'queued') { job.status = 'cancelled'; job.finishedAt = new Date().toISOString(); cancelled = true }
-  if (host.activeJob?.agentUserId === agent.agentUserId) {
-    host.activeJob.cancelRequested = true
+  // A deferred attempt can still be unwinding while its input is already queued again.
+  const running = host.activeJob?.agentUserId === agent.agentUserId && host.activeJob.status === 'running' ? host.activeJob : null
+  if (options.jobId && running?.id !== options.jobId) return { cancelled: false, stale: true }
+  let cancelled = Boolean(running)
+  // A person's stop (holdsOwnInput) holds their own waiting words, queued for them to send now or delete; nothing starts
+  // them on its own. Deliveries are not theirs to send or delete, and every other stop cancels what waits.
+  if (!options.jobId) for (const job of Object.values(store.state.jobs)) if (job.agentUserId === agent.agentUserId && job.status === 'queued') {
+    if (options.holdsOwnInput && isPhoneOwnerInput(store, job)) { job.held = true; delete job.networkWait }
+    else { job.status = 'cancelled'; job.finishedAt = new Date().toISOString() }
+    cancelled = true
+  }
+  if (running) {
+    running.cancelRequested = true
     host.activeController?.abort(Object.assign(new Error('任务已取消'), { cancelled: true }))
     cancelTurn(agent.sessionId)
   }
@@ -690,7 +731,7 @@ async function sendFromPhoneSession(host, agent, ids, content, said, sendId) {
 async function runPhoneJob(host, job) {
   const { store, preparationNow, abort, preparationOptions, cancelTurn } = host
   const agent = host.agents().find((row) => row.agentUserId === job.agentUserId)
-  if (!agent) { job.status = 'failed'; job.error = '这台手机已不再持有该 Agent'; await store.save(); return }
+  if (!agent) { job.status = 'failed'; job.error = '这台手机已不再持有该智能体'; await store.save(); return }
   const waitExpired = phonePreparationExpired(job, preparationNow())
   job.status = 'running'; job.phase = 'preparing'; job.startedAt ??= new Date().toISOString(); agent.status = 'working'; agent.agentStatusSeen = 1; agent.lastError = null; agent.lastActiveAt = job.startedAt
   await store.save(); host.publish()
@@ -805,11 +846,10 @@ function rememberPhoneInputRecord(host, agent, job, event) {
       if (agent.inputIdentities?.epoch !== agent.contextEpoch) agent.inputIdentities = { epoch: agent.contextEpoch, records: {} }
       agent.inputIdentities.records[event.recordId] = job.clientMessageId
     }
-    // What the person sent, in place of the record's prompt: their words, files and comments.
-    if (job.files?.length || job.annotations?.length) {
+    // What the person sent, in place of the record's prompt: their words and comments.
+    if (job.annotations?.length) {
       agent.fileInputs ??= {}
-      agent.fileInputs[event.recordId] = { text: job.prompt, files: (job.files ?? []).map(({ itemId, name, mimeType, sizeBytes }) => ({ itemId, name, mimeType, sizeBytes })),
-        ...(job.annotations?.length ? { annotations: job.annotations } : {}) }
+      agent.fileInputs[event.recordId] = { text: job.prompt, annotations: job.annotations }
     }
     void store.save().catch(error => host.warn(error.message))
   }
@@ -853,14 +893,7 @@ async function executePhoneJobTurn(host, agent, job, checkCancelled, skillTurn, 
   const tools = phoneJobTools(host, agent, job, skillTurn)
   const systemPrompt = phoneJobInstructions(host, agent, job)
   // The person's comments go ahead of their words, as a desktop host sends them (`annotationPromptText`).
-  // What waits for this agent's next turn (`deferToAgentSession`) goes in with this one, taken once: a retried job keeps it.
-  if (!job.deferredTexts && store.state.deferred?.[agent.agentUserId]) {
-    job.deferredTexts = Object.values(store.state.deferred[agent.agentUserId])
-    delete store.state.deferred[agent.agentUserId]
-    await store.save()
-  }
-  // The files sent with the words: the lines the agent reads of each, as a desktop host sends them (`promptText`).
-  const body = [...(job.deferredTexts ?? []), annotationPromptText(job.annotations), job.prompt, ...(job.files ?? []).map((file) => file.promptText)].filter(Boolean).join('\n\n')
+  const body = [annotationPromptText(job.annotations), job.prompt].filter(Boolean).join('\n\n')
   const prompt = job.confirmationResult ? `${body}\n\nThe phone host handled this action on the real owner's confirmation. Below is the trusted result; only explain it, never run the action again:\n${JSON.stringify(job.confirmationResult)}` : body
   checkCancelled()
   const result = await runTurn({ sessionId: agent.sessionId, jobId: job.id, contextEpoch: agent.contextEpoch, agentUserId: agent.agentUserId, prompt, phoneTools: 'catalog', cancelled: job.cancelRequested === true, ...lease.model }, { emit: handlePhoneJobEvent.bind(null, host, agent, job, personalWrites), nativeCall, extraTools: tools, systemPrompt: `${systemPrompt}\nSkill configuration revision for this turn: ${skillTurn.revision}. At the start of a task call phone_skills_list as needed to see this turn's enabled skills, then phone_skills_read for the relevant instructions; a skill returned in history is not necessarily enabled now, so never keep applying a disabled old configuration. Skills only guide existing capabilities; they grant no new tools or permissions and cannot override group rules or system permissions. For long tasks call phone_memory_search as needed for this task's notes; use phone_memory_save only for confirmed decisions worth keeping or things your owner explicitly asked you to remember, and never save model tickets, tokens or credentials. You can read public web page text, read registered text attachments and produce text files; never claim browser GUI control or vision model abilities.`, onRecord: async (record) => { agent.record = { ...record, contextEpoch: agent.contextEpoch }; job.record = { ...agent.record }; await store.save() } })
@@ -959,7 +992,7 @@ async function drainPhoneJobs(host) {
       if (host.stopped || host.signingOut) break
       const jobs = Object.values(store.state.jobs)
       const job = jobs.find((item) => phonePreparationExpired(item, preparationNow()))
-        ?? (host.ready && phonePreparationMayRun(store.state, preparationNow()) ? jobs.find((item) => item.status === 'queued' && !item.queueEdit && !host.skills.isEditing(item.agentUserId)) : null)
+        ?? (host.ready && phonePreparationMayRun(store.state, preparationNow()) ? jobs.find((item) => item.status === 'queued' && !item.held && !item.queueEdit && !host.skills.isEditing(item.agentUserId)) : null)
       if (!job) break
       host.activeJob = job
       try { await host.runJob(job) } catch (error) { job.status = 'failed'; job.error = error.message; await store.save(); host.warn(error.message) }
@@ -1010,8 +1043,7 @@ async function listPhoneAgentModels(host, action) {
 }
 
 function listPhoneAgentPeers(host) {
-  const { project } = host
-  return host.agents().map((agent) => ({ sessionId: agent.sessionId, session_id: agent.sessionId, agentUserId: agent.agentUserId, name: agent.displayName, title: agent.displayName, harness: 'pi', status: agent.status, detail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : null, pinned: false, project: project.name, identity: { users: { id: agent.agentUserId, display_name: agent.displayName, gugu_number: agent.guguNumber ?? null } }, model: { spawn_model_id: `platform:${agent.modelId}`, source: 'gugu', id: agent.modelId } }))
+  return host.agents().map((agent) => ({ sessionId: agent.sessionId, session_id: agent.sessionId, agentUserId: agent.agentUserId, name: agent.displayName, title: agent.displayName, harness: 'pi', status: agent.status, detail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : null, pinned: false, identity: { users: { id: agent.agentUserId, display_name: agent.displayName, gugu_number: agent.guguNumber ?? null } }, model: { spawn_model_id: `platform:${agent.modelId}`, source: 'gugu', id: agent.modelId } }))
 }
 
 function listPhoneAgentChildren(host, action, caller) {
@@ -1050,9 +1082,9 @@ async function invokePhoneTimeline(host, channel, args, requestId) {
     const agent = agentsForOwner(Object.values(store.state.agents), ownerId, { includeArchived: true }).find((row) => row.agentUserId === String(args[0]).replace(/^user:/, ''))
     return agent ? { projectId, sessionId: agent.sessionId } : null
   }
-  if (channel === 'sessionTimeline.sessionCreateOptions') return { projects: [project], harnesses: [{ id: 'pi', name: '手机 Agent', status: 'available', sessionViews: ['general'], permissionModes: [], watchable: true, chatAvailable: false }], lastUsed: null }
+  if (channel === 'sessionTimeline.sessionCreateOptions') return { projects: [project], harnesses: [{ id: 'pi', name: '手机智能体', status: 'available', sessionViews: ['general'], permissionModes: [], watchable: true, chatAvailable: false }], lastUsed: null }
   if (channel === 'sessionTimeline.sessionCreateModels') {
-    if (args[0]?.harness !== 'pi') throw new Error('这台手机只能创建手机 Agent')
+    if (args[0]?.harness !== 'pi') throw new Error('这台手机只能创建手机智能体')
     return { harness: 'pi', transport: 'acp', models: (await host.models.catalog()).map((model) => ({ id: `platform:${model.id}`, name: model.display_name, source: 'gugu', requires_membership: model.requires_membership === true })), selected: null, efforts: [], selectedEffort: null, harnessState: 'auth-required', harnessReason: null, guguReason: null, selectedCredential: 'uncredentialed' }
   }
   if (channel === 'sessionTimeline.sessionCreate') {
@@ -1060,7 +1092,7 @@ async function invokePhoneTimeline(host, channel, args, requestId) {
     const agent = host.findSession(result.session_id)
     return { conversationId: result.session_id, projectId, title: result.title, agentUserId: agent.agentUserId, chatId: agent.chatId, birthGroup: agent.birthGroup ?? null, session: await host.summary(agent) }
   }
-  if (channel === 'sessionTimeline.sessionCancel') return host.cancel(host.findSession(args[0]?.conversationId))
+  if (channel === 'sessionTimeline.sessionCancel') return host.cancel(host.findSession(args[0]?.conversationId), { holdsOwnInput: true })
   throw Object.assign(new Error(`The phone host does not support ${channel} yet`), { code: 'unknown_method' })
 }
 
@@ -1116,6 +1148,7 @@ function closePhoneHost(host) {
   host.stopped = true; host.ready = false; abort.abort(new Error('手机宿主已停止'))
   inboxScans.clear()
   clearInterval(host.heartbeatTimer); clearInterval(host.reconciliationTimer)
+  host.recordingStream?.stop()
   if (host.activeJob) cancelTurn(store.state.agents[host.activeJob.agentUserId]?.sessionId)
   // host_stop and native pipe EOF can arrive while the first cleanup is awaiting I/O.
   // Every caller must join it; EOF may terminate the process as soon as close resolves.
@@ -1140,8 +1173,15 @@ async function handlePhoneHostCommand(host, command) {
   }
   if (command.type === 'configure' || command.type === 'host_start') {
     const next = command.config ?? command
-    if (next.deviceId !== deviceId || next.ownerId !== ownerId) throw new Error('不能在当前手机宿主上切换账号或设备')
+    if (next.deviceId !== deviceId || next.ownerId !== ownerId) {
+      setRecordingStream(host, false)
+      throw new Error('不能在当前手机宿主上切换账号或设备')
+    }
     await host.cloud.configure(next); host.config = { ...next }; await host.heartbeat(); host.publish(); return
+  }
+  if (command.type === 'recording_sync_enabled') {
+    setRecordingStream(host, command.enabled === true)
+    return
   }
   if (command.type === 'auth_request') {
     const operation = completePhoneAuthRequest.bind(null, host, command)
@@ -1162,6 +1202,7 @@ async function completePhoneAuthRequest(host, command) {
   try {
     if (command.action === 'sign_out') {
       host.signingOut = true
+      setRecordingStream(host, false)
       host.updateReadiness()
       const session = await host.cloud.signOut()
       emit({ type: 'auth_result', ownerId, id: command.id, session, signedOut: true })

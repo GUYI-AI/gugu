@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from 'react'
-import { useTranslation } from 'react-i18next'
 import { ChevronLeft, Copy, FileText, MessageSquare, MoreHorizontal, Reply } from '@/lib/icons'
 import { formatHotkeyText } from '@/session/renderer/lib/ui/shortcut-format'
 import type { RendererContentContextMenu } from '@/lib/contentContextMenu'
@@ -40,11 +39,6 @@ type RowsProps = { items: readonly ContentMenuItem[]; onAction: (id: string) => 
 const labelOf = (row: ContentMenuItem) => row.type === 'separator' ? ''
   : row.person ? readIdentityDirectoryBridge()?.getSnapshot()?.[row.person]?.display_name ?? row.label : row.label
 
-function useRowSearch(rows: readonly ContentMenuItem[]) {
-  const { t } = useTranslation('common')
-  return useMenuSearch(rows, labelOf, { placeholder: t('menu.search'), noResults: t('menu.noResults') })
-}
-
 function Rows({ items: given, onAction, onOpen }: RowsProps & { onOpen?: (row: Row) => void }) {
   // Laid out by the host's one menu rule (@@@content-menu-layout): `fold` rows under 更多, as every object menu.
   const { top: items, more } = contentMenuLayout(given)
@@ -65,7 +59,7 @@ function Rows({ items: given, onAction, onOpen }: RowsProps & { onOpen?: (row: R
 }
 
 function Submenu({ item, icon, onAction }: { item: Row; icon: ReactNode; onAction: (id: string) => void }) {
-  const { search, shown } = useRowSearch(item.items!)
+  const { search, shown } = useMenuSearch(item.items!, labelOf)
   return <MenuSubmenu icon={icon} label={item.label} search={search}><Rows items={shown} onAction={onAction} /></MenuSubmenu>
 }
 
@@ -79,10 +73,10 @@ function PhoneRows({ items, onAction }: RowsProps) {
 
 // Only an opened submenu is searched, as on the desktop: a menu's own first level is never a long list of choices.
 function PhoneLevel({ items, onAction, onOpen, back }: RowsProps & { onOpen: (row: Row) => void; back?: { label: string; go: () => void } }) {
-  const { search, shown } = useRowSearch(items)
+  const { search, shown } = useMenuSearch(items, labelOf)
   return <>
     {back && <><MenuItem icon={<ChevronLeft size={16} />} closeOnClick={false} onClick={back.go}>{back.label}</MenuItem><MenuSeparator /></>}
-    {back && search && <MenuSearch {...search} className="top-[-4px] -mx-1 mb-1" />}
+    {back && search && <MenuSearch {...search} className="mt-0" />}
     <Rows items={back ? shown : items} onAction={onAction} onOpen={onOpen} />
   </>
 }

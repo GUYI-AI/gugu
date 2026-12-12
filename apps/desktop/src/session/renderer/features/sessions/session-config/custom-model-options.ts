@@ -5,7 +5,7 @@ import type { useSessionMessages } from '@renderer/localization/use-session-mess
 import { providerPresets, subscriptionPlans, type ProviderPreset } from '@gugu/session-core/models/provider-presets';
 import type { SubscriptionPlanReading } from '@gugu/session-core/agents/plugins';
 import { vendorName } from '@/i18n/vendorName';
-import { getDomainWithoutSuffix } from 'tldts';
+import { getDomain, getDomainWithoutSuffix } from 'tldts';
 import { modelProviderIcon } from './model-provider-icon';
 import { resolveModelProvider } from './model-provider';
 import { openCustomModelRouteRepair } from '@renderer/lib/open-shell-settings';
@@ -15,9 +15,12 @@ function vendorTag(baseUrl: string | undefined): string | undefined {
   return (baseUrl && getDomainWithoutSuffix(baseUrl)) || undefined;
 }
 
-/** Coding plans use the vendor's Settings label. Metered connections use the address's domain tag. */
-export function connectionTag(preset: ProviderPreset | undefined, baseUrl: string | undefined): string | undefined {
-  return preset?.group === 'coding-plan' && preset.vendor ? vendorName(preset.vendor) : vendorTag(baseUrl);
+const officialDomains = new Set(providerPresets.flatMap(({ endpoints }) => endpoints.map(({ baseUrl }) => getDomain(baseUrl))));
+
+/** Coding plans keep their vendor; only relay addresses with a saved name replace the domain. */
+export function connectionTag(preset: ProviderPreset | undefined, baseUrl: string | undefined, savedName?: string): string | undefined {
+  if (preset?.group === 'coding-plan' && preset.vendor) return vendorName(preset.vendor);
+  return (!officialDomains.has(getDomain(baseUrl ?? '')) && savedName?.trim()) || vendorTag(baseUrl);
 }
 
 /** What a harness's own sign-in reads as: the sign-in reading's kind, and the plan reading when there is one. */
@@ -26,14 +29,14 @@ type OwnSignIn = { credentialKind?: 'subscription' | 'api-key'; plan?: Subscript
 /**
  * The tag on a harness's own models (owner 11-24 draft): signed in with a plan, the plan as the vendor sells it
  * (「ChatGPT Plus」「Claude Max 20x」), falling back to the vendor (「ChatGPT」「Claude」) while the tier cannot be read;
- * on a pay-as-you-go key, the official API's domain (openai / anthropic); pointed at another service, its domain.
- * Harnesses without a plan sign-in keep no tag.
+ * on a pay-as-you-go key, the official API's domain (openai / anthropic); pointed at another service, its domain,
+ * or the address as read when it has no domain (an IP relay). Harnesses without a plan sign-in keep no tag.
  */
 export function ownModelTag(agentId: string | null | undefined, signIn: OwnSignIn = {}): string | undefined {
   const plan = agentId ? subscriptionPlans[agentId] : undefined;
   if (!plan) return undefined;
   const reading = signIn.plan ?? undefined;
-  if (reading?.payer === 'custom-endpoint') return vendorTag(reading.endpoint);
+  if (reading?.payer === 'custom-endpoint') return vendorTag(reading.endpoint) ?? reading.endpoint;
   if (reading?.payer === 'api-key' || (reading?.payer !== 'subscription' && signIn.credentialKind === 'api-key')) {
     return vendorTag(providerPresets.find(({ id }) => id === plan.apiPreset)?.endpoints[0]?.baseUrl);
   }
@@ -75,12 +78,11 @@ export function customComposerOptions(
   const convertFrom = agent?.capabilities.customModel?.convertFrom ?? [];
   const availability = { harness: agent?.name ?? '', translate, repairMachine, protocols, accepted: [...protocols, ...convertFrom] };
   const presetOf = (connection: CustomModelConnection) => providerPresets.find(({ id }) => id === connection.preset);
-  const tagOf = (connection: CustomModelConnection) => connectionTag(presetOf(connection), connection.endpoints[0]?.baseUrl);
+  const tagOf = (connection: CustomModelConnection) => connectionTag(presetOf(connection), connection.endpoints[0]?.baseUrl, connection.name);
   // Use Settings order and include connections whose keys are missing when numbering labels.
   const labels = numberSharedLabels(connections, connection => tagOf(connection) ?? connection.name);
   return Object.fromEntries(connections.filter(({ keySaved, pendingImport }) => keySaved && !pendingImport).flatMap((connection) => {
     const preset = presetOf(connection);
-    const tag = connectionTag(preset, connection.endpoints[0]?.baseUrl);
     const providerLabel = labels.get(connection)!;
     return connection.models.filter(chatModel).map((model) => {
       const { reason } = matchCustomModel({ connection, modelId: model.id, harness: agent?.id, nativeProtocol: protocols[0], protocols, convertFrom });
@@ -89,7 +91,7 @@ export function customComposerOptions(
         name: model.label || model.id,
         groupLabel: translate('customModels.apiTitle'),
         providerLabel,
-        ...(tag ? { tag: providerLabel } : {}),
+        tag: providerLabel,
         // Presets use their logo, others use the model vendor or the generic menu icon.
         icon: modelProviderIcon(preset ? { id: preset.id, name: preset.name, iconKey: preset.icon } : resolveModelProvider(model.id, model.label)),
         ...unavailable,

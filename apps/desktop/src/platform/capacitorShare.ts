@@ -3,7 +3,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import type { IncomingShare, IncomingShareFailure, ShareToAppsPayload } from './types'
 import { rendererLogger } from '../lib/log'
-import { stageFileHandle, stageFileSource, FILE_CHUNK_BYTES, type FileHandle, type FileStageCommand } from '@gugu/core/shared/fileResolver'
+import { stageFileSource, FILE_CHUNK_BYTES, type FileHandle, type FileStageCommand } from '@gugu/core/shared/fileResolver'
 import { fileSha256 } from '@gugu/core/shared/fileDigest'
 import { bytesToBase64 } from '../session/shared/lib/base64'
 
@@ -44,7 +44,7 @@ export async function shareToApps(payload: ShareToAppsPayload): Promise<void> {
 }
 
 const sendStage = (command: FileStageCommand) => plugin.stage(command.op === 'chunk' ? { ...command, bytes: bytesToBase64(command.bytes) } : command)
-const stage = (file: FileHandle, name: string) => stageFileHandle(file, name, sendStage)
+const stage = (file: FileHandle, name: string) => stageFileSource(file, name, sendStage)
 export const openInApps = async (file: FileHandle, name: string): Promise<void> => plugin.open({ id: await stage(file, name), name })
 
 /** A generated Blob in the same bounded native staging a file takes. */

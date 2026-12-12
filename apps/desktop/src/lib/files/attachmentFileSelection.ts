@@ -1,3 +1,5 @@
+import { imageSize } from './imagePreview'
+
 const MOBILE_ATTACHMENT_LIMIT = 10
 type SelectedAttachmentFile = { id: string; file: File }
 
@@ -23,6 +25,8 @@ export function createAttachmentFileSelection(onLimit: () => void) {
       return files.slice(0, capacity).map(file => {
         const id = crypto.randomUUID()
         pending.set(id, file)
+        // Its size is ready by the time it is sent: the send draws it at that size from its first frame.
+        if (file.type.startsWith('image/')) void imageSize(file)
         return { id, file }
       })
     },

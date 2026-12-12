@@ -74,9 +74,8 @@ export function DesktopAppMarket({
 
   return (
     <>
-      {choices.length > 1 && (
-        <MarketCategoryBar choices={choices} selected={activeCategory} onChange={onCategoryChange} testIdPrefix="apps-market-chip" />
-      )}
+      {/* No counts here: the market is read a page at a time, so this list cannot say how many a category holds. */}
+      <MarketCategoryBar choices={choices} selected={activeCategory} onChange={onCategoryChange} testIdPrefix="apps-market-chip" />
       {visible.length > 0 ? (
         <MarketGrid title={title} heading={!!query} stale={stale} testId={`apps-market-section-${query ? 'results' : activeCategory}`}>
           {visible.map((item) => card(item))}

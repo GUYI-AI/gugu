@@ -44,6 +44,8 @@ afterEach(() => harness?.cleanup());
 async function renderBubble(listWidth: number, overrides: Parameters<typeof message>[0]) {
   harness = createReactHarness();
   harness.container.style.width = `${listWidth}px`;
+  // As MessageList's scroller: the chat-width container that sizes the message actions slot.
+  harness.container.style.container = 'gg-chat-list / inline-size';
   await renderWithAppProviders(
     harness,
     createNode(MessageBubble, {

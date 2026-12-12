@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { destroyCodeMirror } from '../../../../../tests/support/destroyCodeMirror';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fileOpened, loadPage, until } from './fake-file-service';
 
@@ -16,6 +17,7 @@ beforeAll(() => {
 });
 
 afterEach(() => {
+  destroyCodeMirror(document);
   document.body.replaceChildren();
 });
 

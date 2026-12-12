@@ -54,7 +54,7 @@ export async function resyncInstalledAppTabs(): Promise<void> {
 }
 
 /** Registers every tab one extension contributes — on install, and on switching it back on. */
-export function registerAppTabs(manifest: ExtensionManifest): void {
+function registerAppTabs(manifest: ExtensionManifest): void {
   for (const contribution of manifest.contributes.tabs) {
     registerAppTabProvider(manifest.id, contribution.name);
   }
@@ -72,7 +72,7 @@ export function registerAppTabs(manifest: ExtensionManifest): void {
  * Reinstalling re-registers the same kinds, and PaneStore promotes those very tabs
  * back in place. Refs #2374.
  */
-export function unregisterAppTabs(
+function unregisterAppTabs(
   appId: string,
   tabNames: readonly string[],
   options: {

@@ -13,7 +13,7 @@ export function createSessionInboxHost({
   getAuth, loadEmdashBridge, getSessionpageLocalDelivery, createDeviceSessionpageBridge,
 }: {
   getAuth: () => Promise<RuntimeAuth | null> | undefined
-  loadEmdashBridge: () => Pick<typeof import('./emdash-main-bridge'), 'sessionBootTasks' | 'drainSessionMessageOutboxById'> | null
+  loadEmdashBridge: () => Pick<typeof import('./emdash-main-bridge'), 'sessionBootTasks'> | null
   getSessionpageLocalDelivery: () => Pick<SessionpageLocalDeliveryRouter, 'sessionLive'>
   createDeviceSessionpageBridge: () => Parameters<typeof agentInboxDepsFromBridge>[0]['runtimeBridge']
 }) {
@@ -63,18 +63,10 @@ export function createSessionInboxHost({
     for (const [agentUserId, sources] of byAgent) await settle(agentUserId, sources, inboxDepsFor(auth, 'session-life'))
   }
 
-  // #4896 Cloud inbox and local outbox both drain at readiness, even when readiness is overdue.
-  // Local first prompts cannot wait for ACP start to return: the provider may wait for that prompt.
+  // #4896 The cloud inbox is pulled at readiness, even when readiness is overdue. Local queued messages are session-life's.
   function onSessionpageSessionLive(agentUserId: string, sessionId: string, trigger = 'session-live'): void {
     if (trigger === 'session-live') getSessionpageLocalDelivery().sessionLive(sessionId)
     kickInboxForAgent(agentUserId, trigger)
-    void (async () => loadEmdashBridge()?.drainSessionMessageOutboxById(sessionId))().catch((error: unknown) => {
-      // ❌ Log a failed queue operation. Losing the first turn can leave the session stuck starting.
-      createLogger('sessionpage/deliver').error(
-        { sessionId, agentUserId, trigger, err: error instanceof Error ? error.message : String(error) },
-        '会话可用时排 outbox 失败:排队的首轮送不出去,这条会话会僵在启动态',
-      )
-    })
   }
 
   return { kickInboxForAgent, settleSessionLifeSources, onSessionpageSessionLive }

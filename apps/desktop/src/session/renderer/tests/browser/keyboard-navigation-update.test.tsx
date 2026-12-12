@@ -17,7 +17,7 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({
   useWorkspaceSlots: () => ({ currentView: 'home' }), useParams: () => ({ params: {} }),
 }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
-vi.mock('@renderer/lib/modal/modal-provider', () => ({ useShowModal: () => vi.fn() }));
+vi.mock('@renderer/lib/modal/modal-provider', () => ({ useShowModal: () => vi.fn(), showModal: vi.fn() }));
 
 const account = 'keyboard-update-test';
 afterEach(() => writeInterface('keyboard-defaults-update', undefined, account));

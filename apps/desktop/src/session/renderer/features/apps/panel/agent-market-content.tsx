@@ -39,9 +39,9 @@ export function AgentMarketContent({
     description: marketAgentDescription(agent, locale),
   }));
   const choices: MarketCategoryChoice<AgentMarketFilter>[] = [
-    { value: 'all', label: translate('apps.marketCategoryAll') },
+    { value: 'all', label: translate('apps.marketCategoryAll'), count: rows.length },
     ...AGENT_MARKET_CATEGORIES.filter((key) => rows.some(({ group }) => group === key))
-      .map((key) => ({ value: key, label: categoryLabel(key) })),
+      .map((key) => ({ value: key, label: categoryLabel(key), count: rows.filter(({ group }) => group === key).length })),
   ];
   const activeCategory = choices.some((choice) => choice.value === category) ? category : 'all';
   const matching = rows.filter(({ agent, group, description }) =>
@@ -67,9 +67,7 @@ export function AgentMarketContent({
 
   return (
     <>
-      {choices.length > 1 && (
-        <MarketCategoryBar choices={choices} selected={activeCategory} onChange={onCategoryChange} testIdPrefix="agent-market-chip" />
-      )}
+      <MarketCategoryBar choices={choices} selected={activeCategory} onChange={onCategoryChange} testIdPrefix="agent-market-chip" />
       {data ? <RefreshFailed reading={reading} /> : null}
       {isError && (
         <div className="mk-status" role="alert">

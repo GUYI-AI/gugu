@@ -2,12 +2,11 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { AgentHomeImportIssue } from '@gugu/session-core/agents/plugins/helpers';
 
 const state = vi.hoisted(() => ({
   root: '', oldSessions: false, kv: new Map<string, unknown>(), markers: new Map<string, unknown>(),
-  missingProviders: new Set<string>(), planHistory: vi.fn(),
-  importHome: vi.fn(), diff: vi.fn(), reimport: vi.fn(), probe: vi.fn(), report: vi.fn(), prepare: undefined as undefined | ((id: string) => Promise<void>),
+  missingProviders: new Set<string>(), planHistory: vi.fn(), append: vi.fn(), recorded: [] as string[],
+  importHome: vi.fn(), reference: vi.fn(), signedIn: vi.fn(), diff: vi.fn(), reimport: vi.fn(), probe: vi.fn(), report: vi.fn(), prepare: undefined as undefined | ((id: string) => Promise<void>),
 }));
 vi.mock('@gugu/session-plugins/agents', () => ({
   pluginRegistry: {
@@ -20,21 +19,25 @@ vi.mock('@gugu/session-core/agents/plugins/helpers', () => ({
   AGENT_HISTORY_LIMIT: 4 * 1024 ** 3,
   resolveAgentHome: ({ providerId }: { providerId: string }) => ({
     providerId, userConfigRoot: join(state.root, '.' + providerId), configRoot: join(state.root, 'managed', providerId),
+    ...(providerId === 'kimi' ? { signIn: { link: ['credentials/'] } } : {}),
     importGroups: [{ id: 'settings', paths: ['config'] }],
     historySession: (path: string) => ({ id: path.split('/')[0], primary: path.endsWith('record.jsonl') }),
   }),
   readAgentHomeMarker: async ({ providerId }: { providerId: string }) => state.markers.get(providerId) ?? null,
-  readAgentHomePending: async () => null,
   scanAgentHome: async ({ providerId }: { providerId: string }) => ({
     marker: state.markers.get(providerId) ?? null, sourceUpdated: false,
     groups: [{ id: 'settings', count: 1 }], issues: [], mcpSecrets: [], projectMcpCount: 0,
   }),
-  importAgentHome: state.importHome, diffAgentHome: state.diff, reimportAgentHome: state.reimport,
-  planAgentHomeHistory: state.planHistory,
+  importAgentHome: state.importHome, referenceSignIn: state.reference, hasReferableSignIn: async (home: { signIn?: unknown }) => Boolean(home.signIn), diffAgentHome: state.diff, reimportAgentHome: state.reimport,
+  planAgentHomeHistory: state.planHistory, appendAgentHomeHistory: state.append,
   checkAgentHomeImportSpace: async () => {},
 }));
 vi.mock('@main/app/app-scope', () => ({ appScope: { add: vi.fn() } }));
-vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: () => ({ all: () => state.oldSessions ? [{ id: 'old' }] : [] }) }) }) }) } }));
+vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({
+  limit: () => ({ all: () => state.oldSessions ? [{ id: 'old' }] : [] }),
+  all: () => state.recorded.map((id) => ({ id })),
+}) }) }) } }));
+vi.mock('./managed-codex-history', () => ({ prepareManagedCodexHistory: vi.fn(async () => {}) }));
 vi.mock('@main/db/schema', () => ({ sessions: {} }));
 vi.mock('@main/db/kv', () => ({ KV: class {
   async get(key: string) { return state.kv.get(key) ?? null; }
@@ -46,7 +49,7 @@ vi.mock('@main/core/dependencies/dependency-managers', () => ({
 }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => ({}) }));
-vi.mock('./harness-connections', () => ({ migrateOwnedHarnessAccounts: vi.fn() }));
+vi.mock('./harness-connections', () => ({ migrateOwnedHarnessAccounts: vi.fn(), codexTerminalSignedIn: state.signedIn }));
 vi.mock('./agent-home', () => ({ setAgentHomeUpgradePreparation: (prepare: typeof state.prepare) => { state.prepare = prepare; } }));
 vi.mock('../../../../foundation/error-summary-reporting-host', () => ({ reportAgentHomeMigrationFailure: state.report }));
 vi.mock('./codex-native-history', () => ({
@@ -57,9 +60,9 @@ vi.mock('./codex-native-history', () => ({
 
 beforeEach(async () => {
   vi.resetModules(); state.kv.clear(); state.markers.clear(); state.oldSessions = false; vi.clearAllMocks();
-  state.missingProviders.clear();
+  state.missingProviders.clear(); state.recorded = [];
   state.planHistory.mockResolvedValue({ paths: [], issues: [], skipped: [], sessions: 0, sessionBytes: 0 });
-  state.probe.mockResolvedValue(undefined);
+  state.probe.mockResolvedValue(undefined); state.signedIn.mockResolvedValue(true);
   state.root = await mkdtemp(join(tmpdir(), 'gugu-first-install-'));
   state.importHome.mockImplementation(async ({ providerId }) => {
     const marker = { migratedFrom: 'shared', importedAt: 'fixture', files: {}, groups: ['settings'] };
@@ -147,39 +150,43 @@ it('shows previous shared imports and skips ordinary markers in an upgraded scan
   expect(state.importHome).not.toHaveBeenCalled();
 });
 
-it('counts failed primary sessions once in an upgrade and keeps skipped history separate', async () => {
-  const primary = 'selected/record.jsonl';
-  const related = 'selected/notes.json';
-  const skipped = 'skipped/record.jsonl';
-  state.kv.set('inventory', { codex: true, claude: false });
-  state.planHistory.mockResolvedValue({
-    paths: [primary, related, 'kept/record.jsonl'], issues: [], skipped: [{ path: skipped }], sessions: 2, sessionBytes: 500,
-  });
-  let summary: unknown;
-  state.importHome.mockImplementation(async (
-    { providerId }: { providerId: string },
-    options: { historyPaths: readonly string[]; historyIssues: readonly AgentHomeImportIssue[]; upgradeSummary: (issues: readonly AgentHomeImportIssue[]) => unknown },
-  ) => {
-    expect(providerId).toBe('codex');
-    expect(options.historyPaths).toEqual([primary, related, 'kept/record.jsonl']);
-    expect(options.historyIssues).toEqual([{ path: skipped, reason: 'historyLimit' }]);
-    const issues: AgentHomeImportIssue[] = [
-      ...options.historyIssues,
-      { path: primary, reason: 'unreadable' },
-      { path: related, reason: 'sourceChanged' },
-    ];
-    summary = options.upgradeSummary(issues);
-    return { marker: { importedAt: 'fixture', files: {}, groups: ['settings'] }, issues };
-  });
+it('carries Gugu\'s own chats once, by their recorded ids, after an import that brings no history', async () => {
+  state.kv.set('inventory', { codex: false, claude: true });
+  state.recorded = ['Thread-A'];
+  state.planHistory.mockResolvedValue({ paths: ['thread-a/record.jsonl'], issues: [], skipped: [], sessions: 1, sessionBytes: 5 });
+  state.append.mockResolvedValue({ added: ['thread-a/record.jsonl'], preserved: [], extended: [] });
   const api = await import('./agent-homes');
   api.initializeAgentHomeUpgrade(true);
-  await state.prepare!('codex');
-  expect(summary).toMatchObject({
-    oldSessionsSkipped: 1,
-    historyImport: { imported: 1, skipped: 2, sessionBytes: 500, limitBytes: 4 * 1024 ** 3 },
-  });
+  await state.prepare!('claude');
   expect(state.importHome).toHaveBeenCalledTimes(1);
-  expect(state.report).not.toHaveBeenCalled();
+  expect(state.importHome.mock.calls[0]![1]).not.toHaveProperty('historyPaths');
+  const selection = state.planHistory.mock.calls[0]![2] as { sessionIds: { has(id: string): boolean }; includeShared: boolean };
+  expect(selection.includeShared).toBe(false);
+  expect([selection.sessionIds.has('thread-a'), selection.sessionIds.has('person-own')]).toEqual([true, false]);
+  expect(state.append).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'claude' }), ['thread-a/record.jsonl'], expect.objectContaining({ extend: true }));
+  // A harness outside the upgrade plan is carried too (it ran in the person's root before); each only once.
+  await state.prepare!('codex');
+  expect(state.importHome).toHaveBeenCalledTimes(1);
+  expect(state.append).toHaveBeenCalledTimes(2);
+  expect(state.kv.get('carried')).toEqual(['claude', 'codex']);
+  vi.resetModules();
+  const restarted = await import('./agent-homes');
+  restarted.initializeAgentHomeUpgrade(true);
+  await state.prepare!('claude');
+  expect(state.append).toHaveBeenCalledTimes(2);
+});
+
+it('still carries Gugu\'s chats when the upgrade import fails, and reports the import failure', async () => {
+  state.kv.set('inventory', { codex: false, claude: true });
+  state.recorded = ['thread-a'];
+  state.planHistory.mockResolvedValue({ paths: ['thread-a/record.jsonl'], issues: [], skipped: [], sessions: 1, sessionBytes: 5 });
+  state.append.mockResolvedValue({ added: ['thread-a/record.jsonl'], preserved: [], extended: [] });
+  state.importHome.mockRejectedValue(new Error('import failed'));
+  const api = await import('./agent-homes');
+  api.initializeAgentHomeUpgrade(true);
+  await state.prepare!('claude');
+  expect(state.append).toHaveBeenCalledTimes(1);
+  expect(state.report).toHaveBeenCalled();
 });
 
 it('routes an explicit repeated CLI import through revision-checked reimport instead of first-import no-op', async () => {
@@ -190,4 +197,30 @@ it('routes an explicit repeated CLI import through revision-checked reimport ins
   expect(await api.answerAgentHomeCall({ action: 'import', providerId: 'codex', groups: ['settings'] })).toMatchObject({ result: { providerId: 'codex', imported: 1, hasMarker: true } });
   expect(state.reimport).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'codex' }), new Set(['config']), new Map([['config', 'snapshot-revision']]));
   expect(state.importHome).not.toHaveBeenCalled();
+});
+
+it('says at first run which agents the terminal is signed in to, and one unreadable sign-in hides no row', async () => {
+  for (const id of ['codex', 'claude']) {
+    await mkdir(join(state.root, '.' + id));
+    await writeFile(join(state.root, '.' + id, 'settings.json'), '{}');
+  }
+  state.signedIn.mockRejectedValue(new Error('damaged auth.json'));
+  const api = await import('./agent-homes');
+  api.initializeAgentHomeUpgrade(false);
+  expect((await api.scanAgentHomes(undefined, false, true)).map(({ providerId, signedIn }) => [providerId, signedIn]))
+    .toEqual([['codex', false], ['claude', false]]);
+});
+
+it('records the first-run answer, and a file sign-in that could not be linked becomes a separate one', async () => {
+  const api = await import('./agent-homes');
+  api.initializeAgentHomeUpgrade(false);
+  await api.importHarnessHome('claude', ['settings'], false, false, 'terminal');
+  expect(state.importHome.mock.lastCall?.[1]).toMatchObject({ signInSource: 'terminal' });
+  expect(state.importHome.mock.lastCall?.[1]).not.toHaveProperty('afterCommit');
+  await api.importHarnessHome('kimi', ['settings'], false, false, 'terminal');
+  const { afterCommit } = state.importHome.mock.lastCall![1] as { afterCommit: () => Promise<unknown> };
+  state.reference.mockResolvedValueOnce('reference');
+  expect(await afterCommit()).toEqual({ signInSource: 'terminal' });
+  state.reference.mockRejectedValueOnce(Object.assign(new Error('no link right'), { code: 'EPERM' }));
+  expect(await afterCommit()).toEqual({ signInSource: 'gugu' });
 });

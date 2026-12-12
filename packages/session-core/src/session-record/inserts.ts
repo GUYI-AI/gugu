@@ -1,0 +1,235 @@
+import { deliveryIdentityIndex, deliveryInputIndex, matchesDeliveryIdentity, type DeliveryIdentityIndex } from '@gugu/core/local/agent/deliveryIdentity';
+import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
+import type { TimelineInsert } from './contract';
+
+/**
+ * An insert: a message from another source than the agent (the person's, a delivery), from the moment its host has it.
+ *
+ * Where it is drawn is decided once, when it arrives: after everything its running turn had drawn by then
+ * (`placeInsert`). The agent's output up to there stays above it; what an agent message grows by afterwards is a message
+ * of its own below it. When the agent later reads it, its harness writes it into the turn too (the echo): that is the
+ * same element, so it is not drawn a second time. The echo is used as the element only when it sits where the insert
+ * stands (nothing was drawn between them); anywhere else the insert keeps its place and the echo is left out.
+ */
+
+/** An insert and where it went: in `turn` after its item `after` (null: before any), when that item's text was `chars` long. */
+export type PlacedInsert = { insert: TimelineInsert; turn: string; after: string | null; chars: number | null };
+
+type Message = Extract<TranscriptItem, { kind: 'message' }>;
+
+function leaves(items: readonly TranscriptItem[]): TranscriptItem[] {
+  return items.flatMap((item) => (item.kind === 'tool-group' ? leaves(item.children as TranscriptItem[]) : [item]));
+}
+
+/**
+ * Where an insert arriving now goes in `turn`: after the last thing it has drawn. `placed`: the inserts that have a
+ * place already. The harness's copy of one of them is not a thing drawn (the insert is, where it stands): an insert
+ * never stands after such a copy, which its harness may write anywhere later than the words that came since.
+ */
+export function placeInsert(insert: TimelineInsert, turn: TranscriptTurn, placed: readonly TimelineInsert[] = []): PlacedInsert {
+  const last = leaves(turn.items).findLast((item) => !placed.some((one) => isEcho(one, item)));
+  const grows = last && (last.kind === 'thinking' || (last.kind === 'message' && last.role === 'assistant'));
+  return { insert, turn: turn.id, after: last?.id ?? null, chars: grows ? last.text.length : null };
+}
+
+/** The message `insert` is, as its harness wrote it into a turn. */
+export function echoOf(insert: TimelineInsert, items: readonly TranscriptItem[]): Message | undefined {
+  let index = echoIndexes.get(items);
+  if (!index) echoIndexes.set(items, index = deliveryIdentityIndex(items.flatMap((item) => (item.kind === 'message' && item.role === 'user'
+    ? [{ id: item.id, text: item.text, clientMessageId: clientMessageIdOf(item), item }] : []))));
+  return index.first(insert)?.item;
+}
+
+// The same items are asked about for every insert, and again on every read while they stay the same (@@@identity-index).
+const echoIndexes = new WeakMap<readonly TranscriptItem[], DeliveryIdentityIndex<{ id: string; text: string; clientMessageId: string | null; item: Message }>>();
+
+function isEcho(insert: TimelineInsert, item: TranscriptItem): item is Message {
+  return item.kind === 'message' && item.role === 'user' && matchesDeliveryIdentity(insert, { id: item.id, text: item.text, clientMessageId: clientMessageIdOf(item) });
+}
+
+function clientMessageIdOf(item: Message): string | null {
+  return typeof item._meta?.guguClientMessageId === 'string' ? item._meta.guguClientMessageId : null;
+}
+
+export function insertItem({ id, text, sentAt, annotations }: TimelineInsert): Message {
+  return { kind: 'message', id, seq: 0, role: 'user', text, _meta: { guguClientMessageId: id },
+    ...(sentAt !== undefined ? { at: sentAt } : {}), ...(annotations?.length ? { annotations: [...annotations] } : {}) };
+}
+
+/** `item` as it stood when it was `chars` long, and what it grew by since: a message of its own, named after `insert`. */
+function cutAt(item: TranscriptItem, chars: number | null, insert: string): [TranscriptItem, TranscriptItem | null] {
+  if (chars === null || (item.kind !== 'message' && item.kind !== 'thinking') || item.text.length <= chars) return [item, null];
+  // Only words are cut: a message with other blocks stays whole.
+  if (item.content?.some((block) => block.type !== 'text')) return [item, null];
+  const part = (text: string) => ({ text, ...(item.content ? { content: [{ type: 'text' as const, text }] } : {}) });
+  return [{ ...item, ...part(item.text.slice(0, chars)) } as TranscriptItem,
+    { ...item, id: `${item.id}~${insert}`, ...part(item.text.slice(chars)) } as TranscriptItem];
+}
+
+/**
+ * `items` with `rows` after the item `anchor`, a tool group it lies in split around them (both halves keep every child).
+ * Null when `anchor` is not among them.
+ */
+function after(items: readonly TranscriptItem[], anchor: string, chars: number | null, key: string, rows: readonly TranscriptItem[]): TranscriptItem[] | null {
+  for (const [index, item] of items.entries()) {
+    if (item.id === anchor) {
+      const [kept, rest] = cutAt(item, chars, key);
+      return [...items.slice(0, index), kept, ...rows, ...(rest ? [rest] : []), ...items.slice(index + 1)];
+    }
+    if (item.kind !== 'tool-group') continue;
+    const children = item.children as TranscriptItem[];
+    // Split at the group's own child that is, or holds, the anchor.
+    const split = children.findIndex((child) => leaves([child]).some((leaf) => leaf.id === anchor)) + 1;
+    if (split === 0) continue;
+    const below = children.slice(split);
+    return [...items.slice(0, index), { ...item, children: children.slice(0, split) } as TranscriptItem, ...rows,
+      ...(below.length ? [{ ...item, id: `${item.id}@${key}`, children: below } as TranscriptItem] : []), ...items.slice(index + 1)];
+  }
+  return null;
+}
+
+/**
+ * `turn` as drawn with the inserts placed in it, oldest first. `drawn`: every insert drawn somewhere on the timeline
+ * (here or in another turn): the echo of one is left out, unless it stands right where its insert does, and then the
+ * echo is the element. `lost` is told of an insert whose anchor the turn no longer has (it goes to the end).
+ */
+export function withInserts(turn: TranscriptTurn, placed: readonly PlacedInsert[], drawn: readonly TimelineInsert[],
+  lost?: (insert: TimelineInsert) => void): TranscriptTurn {
+  if (placed.length === 0 && drawn.length === 0) return turn;
+  let items: TranscriptItem[] = [...turn.items];
+  const echoes = echoesIn(turn.items, drawn);
+  // An echo of several inserts at once (a harness that takes what waited as one message) stands for none of them alone.
+  const shared = (echo: Message) => [...echoes.values()].filter((one) => one === echo).length > 1;
+  // Later arrivals at the same anchor go below earlier ones: place them last to first.
+  for (const one of [...placed].reverse()) {
+    const row = insertItem(one.insert);
+    const next = one.after === null ? [row, ...items] : after(items, one.after, one.chars, one.insert.id, [row]);
+    if (!next) lost?.(one.insert);
+    items = next ?? [...items, row];
+    // An item's seq never runs backwards within its turn: the insert carries that of the item it stands after.
+    const at = items.indexOf(row);
+    items[at] = { ...row, seq: items[at - 1]?.seq ?? 0 };
+  }
+  for (const [id, echo] of echoes) {
+    const at = items.indexOf(echo);
+    const own = items.findIndex((item) => item.id === id && item !== echo);
+    if (at < 0) continue;
+    // Right where its insert stands, alone: the echo is the element. An insert of another turn stands elsewhere.
+    if (own >= 0 && at === own + 1 && !shared(echo)) items.splice(own, 1);
+    else items.splice(at, 1);
+  }
+  return { ...turn, items };
+}
+
+/**
+ * Each of `drawn` that has an echo among `items` (`echoOf`), with it, in the order of `drawn`: looked up from the
+ * messages of `items`, so a turn costs its own messages, not every insert the session was ever sent (@@@identity-index).
+ */
+function echoesIn(items: readonly TranscriptItem[], drawn: readonly TimelineInsert[]): Map<string, Message> {
+  let index = inputIndexes.get(drawn);
+  if (!index) inputIndexes.set(drawn, index = deliveryInputIndex(drawn));
+  const found = new Map<number, Message>();
+  for (const item of items) {
+    if (item.kind !== 'message' || item.role !== 'user') continue;
+    for (const one of index.matching({ id: item.id, text: item.text, clientMessageId: clientMessageIdOf(item) })) if (!found.has(one)) found.set(one, item);
+  }
+  return new Map([...found].sort(([a], [b]) => a - b).map(([one, echo]) => [drawn[one]!.id, echo]));
+}
+
+const inputIndexes = new WeakMap<readonly TimelineInsert[], ReturnType<typeof deliveryInputIndex>>();
+
+/** An insert that arrived while no turn ran, as a turn of its own (the page's own copy of a message on its way has this id too). */
+export function insertTurn(insert: TimelineInsert): TranscriptTurn {
+  return { id: `pending:${insert.id}:turn`, seq: 0, initiator: readDeliveryEnvelope(insert.text) ? 'agent' : 'user',
+    ...(insert.sentAt !== undefined ? { startedAt: insert.sentAt } : {}), items: [insertItem(insert)] };
+}
+
+/** An insert its host knows of, and where it stands: in a turn (`place`), or, with none, as a turn of its own. */
+export type HeldInsert = { insert: TimelineInsert; place: PlacedInsert | null };
+
+/**
+ * Where each insert of one session stands, decided once: when its host first holds it (`hold`), against the turn that
+ * runs then. Kept by the host itself, not by a timeline, which exists only while somebody reads the session.
+ */
+export class InsertPlaces {
+  private known = new Map<string, HeldInsert & { held: boolean }>();
+  /** Those of `known` the host holds now: only they, and the ones it is told of, can change (@@@identity-index). */
+  private holding = new Set<string>();
+  private listed: readonly HeldInsert[] | null = null;
+
+  /** Told every insert the host holds now, and the turn that runs: a new one gets its place. True when anything changed. */
+  hold(inserts: readonly TimelineInsert[], running: TranscriptTurn | null, waiting: readonly string[] = []): boolean {
+    let changed = false;
+    const told = new Map<string, TimelineInsert>();
+    for (const insert of inserts) if (!told.has(insert.id)) told.set(insert.id, insert);
+    for (const id of new Set([...this.holding, ...told.keys(), ...waiting])) {
+      const entry = this.known.get(id);
+      if (!entry) continue;
+      const now = told.get(id);
+      if (!now && waiting.includes(id)) {
+        this.forget(id);
+        changed = true;
+        continue;
+      }
+      if (entry.held === !!now && (!now || now.undelivered === entry.insert.undelivered)) continue;
+      changed = true;
+      // Let go of undelivered: it was discarded. Let go of otherwise: the agent took it, and it stays where it stands.
+      if (!now && entry.insert.undelivered) this.forget(id);
+      else this.keep(id, { ...entry, held: !!now, insert: now ?? entry.insert });
+    }
+    for (const insert of inserts) {
+      if (this.known.has(insert.id)) continue;
+      // One first seen already undelivered was not sent into the turn that runs now: it stands on its own.
+      this.keep(insert.id, { insert, place: running && !insert.undelivered
+        ? placeInsert(insert, running, [...this.known.values()].flatMap((one) => (one.place ? [one.insert] : []))) : null, held: true });
+      changed = true;
+    }
+    return changed;
+  }
+
+  /**
+   * A turn ended. An insert that stood on its own and the host let go of is over: this turn took it. One that stands
+   * in a turn is kept: its turn can be committed again later (a late tail, a background command that ends), and is
+   * then written as drawn again, and its harness may open a later turn with a copy of it.
+   */
+  ended(): void {
+    for (const [id, entry] of this.known) if (!entry.held && entry.place === null) this.forget(id);
+  }
+
+  /** The same list while nothing changed: what is drawn from it is worked out once for it (`drawnWith`). */
+  list(): readonly HeldInsert[] {
+    return this.listed ??= [...this.known.values()].map(({ insert, place }) => ({ insert, place }));
+  }
+
+  private keep(id: string, entry: HeldInsert & { held: boolean }): void {
+    this.known.set(id, entry);
+    if (entry.held) this.holding.add(id);
+    else this.holding.delete(id);
+    this.listed = null;
+  }
+
+  private forget(id: string): void {
+    this.known.delete(id);
+    this.holding.delete(id);
+    this.listed = null;
+  }
+}
+
+/** `turn` as drawn among `inserts`: those that stand in it placed, and no second copy of any that stands in a turn. */
+export function drawnWith(turn: TranscriptTurn, inserts: readonly HeldInsert[], lost?: (insert: TimelineInsert) => void): TranscriptTurn {
+  let split = splits.get(inserts);
+  if (!split) {
+    split = { placed: new Map(), drawn: inserts.flatMap((one) => (one.place ? [one.insert] : [])) };
+    for (const { place } of inserts) {
+      const list = place && split.placed.get(place.turn);
+      if (list) list.push(place);
+      else if (place) split.placed.set(place.turn, [place]);
+    }
+    splits.set(inserts, split);
+  }
+  return withInserts(turn, split.placed.get(turn.id) ?? [], split.drawn, lost);
+}
+
+/** A list of inserts by the turn each stands in, and those that stand in any: the same `drawn` for every turn. */
+const splits = new WeakMap<readonly HeldInsert[], { placed: Map<string, PlacedInsert[]>; drawn: TimelineInsert[] }>();

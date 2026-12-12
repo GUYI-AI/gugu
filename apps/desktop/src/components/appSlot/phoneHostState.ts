@@ -43,7 +43,7 @@ export interface PhoneAppBinding {
    * owner 10-16 The session it is drawn in, on one of the person's computers (the phone has none of its own): what its
    * context says, and where its `callProgram` runs.
    */
-  session?: { id: string; deviceId: string; deviceLabel: string | null; projectId?: string; online?: boolean }
+  session?: { id: string; deviceId: string; deviceLabel: string | null; projectId?: string; chatId?: string; online?: boolean }
   itemId?: string
   /** What the App's manifest declares (preinstalled: reviewed with gugu, no consent asked). */
   capabilities: readonly ExtensionCapability[]

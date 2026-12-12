@@ -11,6 +11,7 @@ import { remoteErrorCode } from '@renderer/features/remote-hosts/remote-failure-
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { machineLibraryHost, type LibraryHost } from '@renderer/features/library/library-host';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { composerDrafts } from './composer-drafts';
 import { ImplicitSessionHomeProjectError } from './implicit-session-home-project';
 
 type Translate = ReturnType<typeof useSessionMessages>['translate'];
@@ -18,7 +19,7 @@ type Translate = ReturnType<typeof useSessionMessages>['translate'];
 /**
  * 隐藏工作区失败的展示边界:稳定语义码映射成本地化外壳,未知错误保留可诊断的原文作为 detail。
  */
-export function describeImplicitProjectFailure(failure: unknown, translate: Translate): string {
+function describeImplicitProjectFailure(failure: unknown, translate: Translate): string {
   if (failure instanceof ImplicitSessionHomeProjectError) {
     switch (failure.reason) {
       case 'unavailable':
@@ -54,6 +55,8 @@ type MachineCreateTarget = {
   deviceId: string;
   /** 那台机器上这个项目的本地项目(项目块定好的);缺省 = 那台机器的任务工作区。 */
   projectId?: string;
+  /** The composer's draft (composerDrafts): the notice says it is kept only while it holds something. */
+  draftKey?: string;
 };
 
 /** That machine's task workspace (#609), ensured again on reconnect or a new composer (it may have come back without it). */
@@ -107,6 +110,7 @@ export function useMachineCreateContext(target: MachineCreateTarget | null): Mac
     notices: device?.notices,
     serverUpdate: device?.sshLink ? undefined : device?.serverUpdate,
     deviceId: target.deviceId,
+    hasDraft: target.draftKey ? composerDrafts.hasInput(target.draftKey) : false,
     signIn: () => void remoteHostsStore.signIn(target.deviceId),
     translate,
   });

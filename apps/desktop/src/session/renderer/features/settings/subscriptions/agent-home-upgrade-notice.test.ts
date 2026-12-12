@@ -30,11 +30,11 @@ it('reaches an old copied-OAuth migration even after its original notice was dis
   expect(calls.storage.has(notice.key)).toBe(false);
   notice.action.onClick();
   expect(calls.open).toHaveBeenCalledWith('model');
-  notice.onDismiss();
-  expect(calls.storage.get(notice.key)).toBe('1');
+  expect(notice.onDismiss).toBeUndefined();
 });
 
-it('does not repeat a persistently dismissed OAuth warning after restart', () => {
+// Builds before the notification centre wrote this flag when the warning was closed; it is still read, never written.
+it('does not repeat an OAuth warning an older build recorded as closed', () => {
   const old = home('dismissed-oauth', 'copied');
   calls.storage.set(`gugu.codexUpgradeRelogin:${old.importedAt}`, '1');
   showAgentHomeUpgradeNotice([old]);

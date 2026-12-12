@@ -85,6 +85,21 @@ describe('recordUnstartedSessionChoice', () => {
     });
   });
 
+  it('drops the old model\'s level when moving to another model without naming one, and says so', async () => {
+    await recordUnstartedSessionChoice({
+      sessionId: 'acp-1', reason: 'model-switch', model: 'glm-5.3-flash', modelSource: 'platform', effort: 'low',
+    });
+    mocks.emit.mockClear();
+    await recordUnstartedSessionChoice({
+      sessionId: 'acp-1', reason: 'model-switch', model: 'custom:conn-1:mock-openai', modelSource: 'own',
+    });
+
+    expect(config('acp-1')).toEqual({ version: '1', type: 'acp', model: 'custom:conn-1:mock-openai', permissionMode: 'full-access' });
+    expect(mocks.emit).toHaveBeenCalledWith(sessionChangedChannel, {
+      sessionId: 'acp-1', projectId: 'project-1', changes: { model: 'custom:conn-1:mock-openai', effort: null },
+    });
+  });
+
   it('refuses a call without a billing path, and a call that records nothing', async () => {
     await expect(recordUnstartedSessionChoice({
       sessionId: 'pty-1', reason: 'model-switch', model: 'glm-5.3-flash',

@@ -7,7 +7,6 @@ import { openProject } from '@main/core/projects/operations/openProject';
 import { projectManager } from '@main/core/projects/project-manager';
 import { classifyCreateFailure } from '@main/core/session-timeline/create-failure';
 import { launchCreatedSession } from '@main/core/session-timeline/launch-created-session';
-import { isAgentHomeImportCode } from '@gugu/session-core/workspace-server/agent-config';
 import { recordStartFailure } from '@main/core/session-timeline/start-failures';
 import { generateRandom } from '@main/core/sessions/name-generation/generateSessionName';
 import {
@@ -151,8 +150,7 @@ function preparationFailure(error: CreateSessionError): RunError {
 
 function thrownCreationFailure(error: unknown): RunError & { message: string } {
   const message = error instanceof Error ? error.message : String(error);
-  const code = error instanceof Error && 'code' in error && isAgentHomeImportCode(error.code) ? error.code : 'unknown';
-  return { step: 'create_session', code, message };
+  return { step: 'create_session', code: 'unknown', message };
 }
 
 export async function executeSessionCreate(
@@ -253,8 +251,7 @@ export async function executeSessionCreate(
       if (launched.code === 'provision_failed') {
         return await fail({ step: 'launch_session', code: 'provision_failed', message: setupFailure });
       }
-      const code = isAgentHomeImportCode(launched.code) ? launched.code : 'failed';
-      return await fail({ step: 'start_agent', code, message: launched.detail }, launched.detail);
+      return await fail({ step: 'start_agent', code: 'failed', message: launched.detail }, launched.detail);
     }
 
     return ok({ sessionId });

@@ -41,16 +41,22 @@ describe('conversation scroll memory', () => {
 
   const open = (chatId: string) => harness.render(<Probe chatId={chatId} onRead={result => { memory = result; }} />);
 
-  it('lets a wheel action settle a reveal before the restore loop can move the reader again', async () => {
-    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
-    const viewport = document.createElement('div');
+  // A viewport 200 high scrolled to 30 whose 'target' row sits 130 down its content: a reveal lands it at 70 (scrollTop 60).
+  const scrolledViewport = (doc: Document) => {
+    const viewport = doc.createElement('div');
     Object.defineProperties(viewport, { clientHeight: { value: 200 }, scrollHeight: { value: 500 } });
     viewport.scrollTop = 30;
-    const row = document.createElement('div');
+    const row = doc.createElement('div');
     row.dataset.msgId = 'target';
     viewport.append(row);
     vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 200));
     vi.spyOn(row, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 130 - viewport.scrollTop, 300, 24));
+    return viewport;
+  };
+
+  it('lets a wheel action settle a reveal before the restore loop can move the reader again', async () => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
+    const viewport = scrolledViewport(document);
     await open('chat-a');
     await act(async () => { memory.setScrollerRef(viewport); });
 
@@ -67,6 +73,19 @@ describe('conversation scroll memory', () => {
     await expect(revealed).resolves.toBeUndefined();
     expect(memory.isPreservingPosition()).toBe(false);
     expect(viewport.scrollTop).toBe(75);
+  });
+
+  it('reveals a message in a list portalled into another window, whose elements belong to that window', async () => {
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const viewport = scrolledViewport(frame.contentDocument!);
+    expect(viewport instanceof HTMLElement).toBe(false);
+    await open('chat-a');
+    await act(async () => { memory.setScrollerRef(viewport); });
+
+    await act(async () => { void memory.revealMessage('target'); });
+    expect(viewport.scrollTop).toBe(60);
+    frame.remove();
   });
 
   it('rejects an unfinished reveal as a cancellation when the conversation changes', async () => {

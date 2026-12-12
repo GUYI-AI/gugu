@@ -154,25 +154,13 @@ it('reports no progress when there is nothing to close', async () => {
 
 const terminal = (id: string) => mocks.ptys.push({ ptySessionId: `project:${id}:${id}`, metadata: { providerId: 'codex' } });
 
-it('waits out a terminal process that is still exiting instead of failing the switch', async () => {
-  terminal('slow');
-  const { stopExactSessionpageSession } = await import('./session-transport-stop');
-  vi.mocked(stopExactSessionpageSession).mockClear();
-  const pending = () => Object.assign(new Error('stop_pending'), { code: 'stop_pending' });
-  vi.mocked(stopExactSessionpageSession).mockRejectedValueOnce(pending()).mockRejectedValueOnce(pending());
-  await switchSubscription('codex', 'work', {}, { stopBusySessions: true });
-  expect(mocks.calls).toEqual(['stop:slow', 'select:codex:work', 'reclaimed:slow']);
-  expect(vi.mocked(stopExactSessionpageSession)).toHaveBeenCalledTimes(3);
-});
-
-it('gives up and keeps the old subscription when a terminal process never exits', async () => {
+it('keeps the old subscription and says why when a session does not stop', async () => {
   terminal('stuck');
   const { stopExactSessionpageSession } = await import('./session-transport-stop');
   vi.mocked(stopExactSessionpageSession).mockClear();
-  const pending = Object.assign(new Error('stop_pending'), { code: 'stop_pending' });
-  vi.mocked(stopExactSessionpageSession).mockRejectedValueOnce(pending).mockRejectedValueOnce(pending).mockRejectedValueOnce(pending);
-  await expect(switchSubscription('codex', 'work', {})).rejects.toThrow('stop_pending');
-  expect(vi.mocked(stopExactSessionpageSession)).toHaveBeenCalledTimes(3);
+  vi.mocked(stopExactSessionpageSession).mockRejectedValueOnce(new Error('taskkill /T /F 4242 failed: exit 1; Access is denied.'));
+  await expect(switchSubscription('codex', 'work', {})).rejects.toThrow('Access is denied');
+  expect(vi.mocked(stopExactSessionpageSession)).toHaveBeenCalledTimes(1);
   expect(mocks.calls).toEqual([]);
 });
 

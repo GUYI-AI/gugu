@@ -48,8 +48,15 @@ export async function probeDeviceProjection(appId: string) {
   try {
     await source.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<body style="margin:0;background:rgb(26,96,190)"><textarea style="width:60px;height:20px"></textarea><script>document.querySelector("textarea").focus()</script>'));
     await firstPaint;
-    const capture = async () => publisher!.publish({ width: 128, height: 96, mime: 'image/png',
-      data: (await source.webContents.capturePage()).toPNG().toString('base64') });
+    // Each ACK asks the source for the next picture, so pictures keep coming. One capture at a time: a later sequence
+    // is a later capture.
+    let captures = Promise.resolve(0);
+    const capture = () => {
+      const next = captures.then(async () => publisher!.publish({ width: 128, height: 96, mime: 'image/png',
+        data: (await source.webContents.capturePage()).toPNG().toString('base64') }));
+      captures = next.catch(() => 0);
+      return next;
+    };
     publisher = await runtime.create({
       input: async (input, { signal }) => { signal.throwIfAborted(); assert.equal(input.kind, 'text');
         if (input.kind === 'text') { inputCalls++; await source.webContents.insertText(input.text); } },
@@ -99,9 +106,9 @@ export async function probeDeviceProjection(appId: string) {
     assert.deepEqual(results[0], { type: 'input-result', generation: (results[0] as { generation: string }).generation, sequence: 1, status: 'applied' });
     assert.equal(inputCalls, 1); assert.equal(await source.webContents.executeJavaScript('document.querySelector("textarea").value'), '设备中文🙂');
     await source.webContents.executeJavaScript('document.body.style.background="rgb(190,40,26)";new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
-    await capture(); await until(() => paints.some(frame => frame.sequence === 2));
-    for (const [index, wanted] of [[26, 96, 190], [190, 40, 26]].entries()) {
-      const actual = paints.find(frame => frame.sequence === index + 1)!;
+    const red = await capture(); await until(() => paints.some(frame => frame.sequence >= red));
+    for (const [sequence, wanted] of [[1, [26, 96, 190]], [red, [190, 40, 26]]] as const) {
+      const actual = paints.find(frame => frame.sequence >= sequence)!;
       assert.ok(Number.isInteger(actual.rtpTimestamp));
       wanted.forEach((value, channel) => assert.ok(Math.abs(actual.rgb[channel]! - value) < 12, JSON.stringify(actual)));
     }

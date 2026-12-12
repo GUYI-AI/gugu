@@ -17,7 +17,7 @@ vi.mock('@/lib/replica', () => ({
   },
 }));
 vi.mock('@shared/core/agents/agent-payload', () => ({ agentAccountForm: () => ({ accounts: true, vendorKey: false }) }));
-vi.mock('../agents-page/agent-account', () => ({ resolveAccountTargets: () => [] }));
+vi.mock('../agents-page/agent-account', () => ({ resolveAccountTarget: () => null }));
 
 const { useListedConnections } = await import('./listed-connections');
 

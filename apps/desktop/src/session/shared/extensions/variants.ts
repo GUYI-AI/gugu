@@ -6,7 +6,7 @@ import { APP_VARIANT_NAME_PATTERN } from '@gugu/core/shared/ui/guguLink';
 
 /** A name is also a directory and a Git branch component, on every desktop OS. */
 export const variantNameSchema = z.string().regex(APP_VARIANT_NAME_PATTERN).refine((name) => safePathSegment(name, '') === name, 'Choose a name that can be used as a folder.');
-export const appVariantSchema = z.object({
+const appVariantSchema = z.object({
   name: variantNameSchema,
   base: z.string(),
   commit: z.string(),

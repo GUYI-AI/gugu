@@ -6,6 +6,8 @@ import { lifeSessions, lifeStore } from '@main/core/sessions/session-pending'
 import { sessionLifeSources } from '@main/core/sessions/session-life-host'
 import { nativePendingInputLookup } from '@main/core/sessions/session-pending-history'
 import { createAcpLegAdapter } from '@main/core/acp/session-life-acp'
+import { createPtyLegAdapter } from '@main/core/sessions/session-life-pty'
+import { sessionRuntimeOf } from '@main/core/sessions/session-pending'
 import { forkStore, runtimeFork, runtimeForks, runtimeForksOf } from '@main/core/sessions/session-life-forks'
 import { sessionOwnedBy } from '@main/core/sessionpage/sessionpage-session-agent'
 import { sessionLifeViewChannel } from '@shared/core/sessions/sessionEvents'
@@ -19,17 +21,20 @@ import { events } from '@main/lib/events'
 export function installSessionHostLifecycle(publishSessionLifeView: (view: LifeView) => void,
   migrateAgentHomes: boolean, priorProfile: Parameters<typeof initializeAgentHomeUpgrade>[0],
 ): void {
-  // Install the ACP lifecycle before any delivery can arrive.
+  // Install the session lifecycle before any delivery can arrive.
   installSessionLife({
     sessions: lifeSessions,
     store: sessionId => runtimeFork(sessionId) ? forkStore : lifeStore,
-    adapter: sessionId => createAcpLegAdapter(sessionId, runtimeFork(sessionId)),
+    // A side chat (runtime fork) is always the ACP leg; a persisted session's leg is its runtime.
+    adapter: sessionId => runtimeFork(sessionId) || sessionRuntimeOf(sessionId) === 'acp'
+      ? createAcpLegAdapter(sessionId, runtimeFork(sessionId)) : createPtyLegAdapter(sessionId),
     forks: runtimeForksOf,
     allForks: runtimeForks,
     parentOf: sessionId => runtimeFork(sessionId)?.parentId ?? null,
     ownedBy: (sessionId, userId) => sessionOwnedBy(sessionId, process.env, userId),
     markRead: row => sessionLifeSources.markRead(row),
     reportFailure: (rows, cause) => sessionLifeSources.reportFailure(rows, cause),
+    letGo: row => sessionLifeSources.letGo(row),
     nativeInputs: nativePendingInputLookup,
     publish: view => {
       events.emit(sessionLifeViewChannel, view)

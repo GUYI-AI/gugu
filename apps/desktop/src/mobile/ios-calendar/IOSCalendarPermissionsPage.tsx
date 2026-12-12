@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button } from '@/components/ui/Button'
-import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from '@/components/settings/SettingsPrimitives'
+import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives'
 import { getIOSOwnerPublicationSnapshot, retryIOSOwnerPublication, subscribeIOSOwnerPublication } from '../ios-runtime/startIOSOwnerPublication'
 import type { IOSOwnerPublicationState } from '../ios-runtime/iosOwnerPublication'
 import { IOSCalendarPermissionsPanel } from './IOSCalendarPermissionsPanel'
@@ -23,7 +23,7 @@ function detail(state: IOSOwnerPublicationState): string {
   return 'iosCalendar.ownerChangedDetail'
 }
 
-/** Route/capability registration stays with A; this page never enables Android phone capabilities. */
+/** The calendar part of iOS Device control; PermissionsSection owns the page. It never enables Android phone capabilities. */
 export function IOSCalendarPermissionsPage({ ownerId }: { ownerId: string | null }) {
   const { t } = useTranslation('settings')
   const publication = useSyncExternalStore(subscribeIOSOwnerPublication, getIOSOwnerPublicationSnapshot, getIOSOwnerPublicationSnapshot)
@@ -48,15 +48,14 @@ export function IOSCalendarPermissionsPage({ ownerId }: { ownerId: string | null
 
   const enabled = available && !!ownerId
   if (enabled && publication.status === 'ready' && publication.binding.ownerId === ownerId) {
-    return <SettingsPage data-testid="settings-permissions"><IOSCalendarPermissionsPanel key={publication.binding.deviceId} ownerId={ownerId} /></SettingsPage>
+    return <IOSCalendarPermissionsPanel key={publication.binding.deviceId} ownerId={ownerId} />
   }
 
   const failed = !!(enabled && (publication.status === 'failed' || currentRetry?.failed))
   const blocked = !available ? ['iosCalendar.unsupported', 'iosCalendar.unavailable'] :
     !ownerId ? ['iosCalendar.signInFirst', 'iosCalendar.signedOut'] : null
   const [message, label] = blocked ?? [currentRetry?.failed ? 'iosCalendar.retryFailed' : detail(publication), STATE_LABEL[publication.status]]
-  return <SettingsPage data-testid="settings-permissions">
-    <SettingsGroup title={t('iosCalendar.groupTitle')} presentation="navigation"
+  return <SettingsGroup title={t('iosCalendar.groupTitle')} presentation="navigation"
       footer={<SettingsNote role={failed ? 'alert' : 'status'} tone={failed ? 'danger' : undefined}>{t(message)}</SettingsNote>}>
       <SettingsRow title={t('iosCalendar.calendar')} description={t('iosCalendar.description')} control={<div className="flex items-center gap-2">
         <span className="gg-settings-row-value">{t(label)}</span>
@@ -64,5 +63,4 @@ export function IOSCalendarPermissionsPage({ ownerId }: { ownerId: string | null
           aria-label={t('iosCalendar.retryLabel')} onClick={() => void retryPublication()}>{t('iosCalendar.retry')}</Button>}
       </div>} />
     </SettingsGroup>
-  </SettingsPage>
 }

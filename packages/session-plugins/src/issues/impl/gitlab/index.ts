@@ -1,11 +1,9 @@
 import { err, ok } from '@gugu/session-shared';
 import { toIntegrationError } from '../../../integrations/helpers/error';
 import type { ConnectedIntegrationHostContext } from '../../../integrations/host';
-import {
-  createGitLabClient,
-  readGitLabCredentials,
-} from '../../../integrations/impl/gitlab/client';
+import { gitLabGet, readGitLabCredentials } from '../../../integrations/impl/gitlab/client';
 import { resolveGitLabProject } from '../../../integrations/impl/gitlab/project-resolver';
+import type { GitLabIssue } from '../../../integrations/impl/gitlab/types';
 import { clampIssueLimit, normalizeSearchTerm } from '../../helpers/provider-inputs';
 import { defineIssuesPlugin, registerIssuesPluginBehavior } from '../../plugin';
 import type { IssueListResult, IssueSearchOpts } from '../../types';
@@ -21,21 +19,22 @@ async function searchIssues(
   const parsedCredentials = readGitLabCredentials(host.credentials);
   if (!parsedCredentials.success) return err(parsedCredentials.error);
 
-  const client = await createGitLabClient(parsedCredentials.data);
-  const project = await resolveGitLabProject(client, parsedCredentials.data, opts.repositoryUrl);
+  const project = await resolveGitLabProject(parsedCredentials.data, opts.repositoryUrl);
   if (!project.success) return err(project.error);
 
   try {
-    const issues = await client.Issues.all({
-      projectId: project.data.projectId,
-      state: 'opened',
-      search: term,
-      in: 'title,description',
-      orderBy: 'updated_at',
-      sort: 'desc',
-      perPage: clampIssueLimit(opts.limit, 20, 100),
-      maxPages: 1,
-    });
+    const issues = await gitLabGet<GitLabIssue[]>(
+      parsedCredentials.data,
+      `/projects/${project.data.projectId}/issues`,
+      {
+        state: 'opened',
+        search: term,
+        in: 'title,description',
+        order_by: 'updated_at',
+        sort: 'desc',
+        per_page: clampIssueLimit(opts.limit, 20, 100),
+      }
+    );
 
     return ok(issues.map((issue) => toIssueData(issue, project.data.projectName)));
   } catch (error) {

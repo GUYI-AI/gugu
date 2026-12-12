@@ -11,9 +11,8 @@ export function composerCanSubmit(input: {
   editingMessage: boolean;
   queuesOffline: boolean;
   hasDraft: boolean;
-  attachmentWaiting: boolean;
   membershipLocked: boolean;
 }): boolean {
   const admits = input.promptReady || (input.isWorking && !input.reverting && !input.editingMessage) || input.queuesOffline;
-  return admits && input.hasDraft && !input.attachmentWaiting && !input.membershipLocked;
+  return admits && input.hasDraft && !input.membershipLocked;
 }

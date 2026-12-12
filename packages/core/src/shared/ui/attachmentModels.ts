@@ -53,7 +53,7 @@ interface MessageFileRef {
   file_item_id?: string | null
   file_blob_id?: string | null
   session_file?: { path: string; sha256: string; session_id?: string | null } | null
-  local_send_state?: 'sending' | 'failed' | 'unknown' | null
+  local_send_state?: 'sending' | 'failed' | null
   file_metadata?: FileMetadata | null
   image_dimensions?: { width: number; height: number }
 }

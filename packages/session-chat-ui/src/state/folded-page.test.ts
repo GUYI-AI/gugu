@@ -64,10 +64,18 @@ describe('a conversation laid out from a folded page', () => {
     const units = flattenTier([reopened], { ...ctx(false), settled: true, viewerId: viewer,
       chatKind: () => 'group', chatName: () => 'Project' }, segmenters);
     expect(units.filter(row => row.kind === 'agent-activity')).toHaveLength(1);
-    expect(units.find(row => (row.data as { text?: string }).text === 'I published the Markdown transcript.')?.activityFold).toBeDefined();
+    const bubble = units.findIndex(row => (row.data as { text?: string }).text === 'I published the Markdown transcript.');
+    expect(units[bubble]?.activityFold).toBeDefined();
     const grids = units.filter(row => row.kind === 'turn-outputs');
     expect(grids).toHaveLength(1);
     expect(grids[0]).not.toHaveProperty('activityFold');
+    expect(grids[0]?.activityPinned).toBe(true);
+    // Open: under the process line, above the bubble. Folded: right under the exchange's own line.
+    const grid = units.indexOf(grids[0]!);
+    expect((units[grid - 1]?.data as { conversationPart?: string }).conversationPart).toBe('head');
+    expect(grid + 1).toBe(bubble);
+    const folded = units.filter(row => !row.activityFold);
+    expect(folded[folded.findIndex(row => row.kind === 'agent-activity') + 1]).toBe(grids[0]);
     expect(grids[0]?.data).toMatchObject({ turnId: reopened.id, outputs: [{ kind: 'transcription', status: 'ready',
       file: { filename: receipt.filename, href: `gugu-file://${fileId}`, sizeBytes: 92 } }] });
   });

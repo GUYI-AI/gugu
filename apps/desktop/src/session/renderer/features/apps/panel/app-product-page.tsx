@@ -30,6 +30,7 @@ import { givesAgentTools } from '@shared/extensions/app-places';
 import {
   declaredPermissions,
   localizedManifestText,
+  localizedReleaseNotes,
   localizedTabText,
   manifestLanguages,
   marketCategoryOf,
@@ -245,7 +246,7 @@ export function AppProductPage({
     // ── 新功能 + 版本历史 ──
     if (cloud.releaseNotes || (history.state === 'value' && history.value.length > 0)) {
       const latest = history.state === 'value' ? history.value[0] : undefined;
-      const notes = cloud.releaseNotes || latest?.releaseNotes || '';
+      const notes = localizedReleaseNotes(cloud, textLocale) || (latest && localizedReleaseNotes(latest, textLocale)) || '';
       const { version, publishedAt } = cloud;
       return (
         <section className="mk-dsec" key="news" data-testid="app-product-news">
@@ -306,7 +307,7 @@ export function AppProductPage({
     if (givesAgentTools(manifest)) {
       adds.push(
         <AddsEntry key="tools" icon={<Wrench className="size-4" />} label={translate('apps.addsTools')} testId="app-product-tools">
-          <i>{translate(programs.length === 0 ? 'apps.addsToolsSkillsOnly' : 'apps.addsToolsAfterInstall', { programs: listOf(programs, locale) })}</i>
+          <i>{translate(programs.length === 0 ? 'apps.addsToolsSkillsOnly' : 'apps.addsToolsAfterInstall')}</i>
           {programs.length > 0 && manifest.contributes.skills ? <i>{translate('apps.addsSkillsText')}</i> : null}
           {manifest.contributes.instructions ? (
             <span className="mk-instructions" data-testid="app-product-instructions">
@@ -591,7 +592,7 @@ export function formatSize(bytes: number): string {
 }
 
 /** 几样东西连成一句(「A、B 和 C」/「A, B, and C」),❌ 拿 · 串。 */
-export function listOf(items: readonly string[], locale: string): string {
+function listOf(items: readonly string[], locale: string): string {
   try {
     return new Intl.ListFormat(locale, { type: 'conjunction' }).format(items);
   } catch {

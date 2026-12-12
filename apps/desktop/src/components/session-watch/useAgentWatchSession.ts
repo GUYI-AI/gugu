@@ -13,5 +13,5 @@ export function useAgentWatchSession(
   phoneHost = false,
   local = false,
 ): AgentWatchSession {
-  return useTimelineSession(phoneHost ? phoneTimelineClient : local ? sessionTimelineClient(true) : sessionpageRpc, MOBILE_RESPONDER_ID, deviceId, sessionId, enabled, firstPrompt, !local)
+  return useTimelineSession(phoneHost ? phoneTimelineClient : local ? sessionTimelineClient(true) : sessionpageRpc, MOBILE_RESPONDER_ID, deviceId, sessionId, enabled, firstPrompt)
 }

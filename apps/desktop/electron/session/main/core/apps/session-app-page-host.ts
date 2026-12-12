@@ -9,6 +9,8 @@ import { appPagePresentation } from '../app-pages/bindings';
 import type { SessionAppPageNative, SessionAppPageRect } from './app-session-app-pages';
 import { sessionAppPageViewport } from '@shared/extensions/session-app-page-viewport';
 import { readSessionFilePayloads, sessionFilePayloadSource } from './session-file-payloads';
+import { setAgentBrowserState } from '../browser/agent-browser-state';
+import { heldTaskPage } from '../browser/held-task-page';
 
 /** The host chooses one task page. Apps never supply contents IDs or partitions. */
 export const appSessionAppPages = new SessionAppPages(appId => {
@@ -17,17 +19,21 @@ export const appSessionAppPages = new SessionAppPages(appId => {
   if (!service.isEnabled(appId) || !service.hasCapability(appId, 'agents:tools')) {
     throw new Error('App task page access was revoked');
   }
-}, async ({ sessionId, url, signal }) => {
-  if (process.env.GUGU_SERVER_MODE === '1') return serverSessionAppPage(sessionId, url, signal);
+}, async ({ sessionId, url, tab, signal }) => {
+  if (process.env.GUGU_SERVER_MODE === '1') {
+    // A Gugu server's task has one page and no tabs to name.
+    if (tab !== undefined) throw new Error('This task runs on a Gugu server: it has one page and no tabs to choose from');
+    return serverSessionAppPage(sessionId, url, signal);
+  }
   const { agentSessionContext } = await import('./app-agent-context');
-  const [{ openSessionBrowserPane }, pages] = await Promise.all([sessionActions(), desktopSessionPages()]);
+  const [{ openSessionBrowserPane, closeSessionBrowserPane }, pages] = await Promise.all([sessionActions(), desktopSessionPages()]);
   const { projectionSessionProject: projectionSessionProject } = await import('./projection-session');
   const projectId = await projectionSessionProject(sessionId);
   signal.throwIfAborted();
   const context = await agentSessionContext(sessionId);
   signal.throwIfAborted();
   if (!context || context.projectId !== projectId) throw new Error('The task has no page on this computer');
-  const browserId = await openSessionBrowserPane({ projectId, sessionId }, url ?? 'about:blank', signal);
+  const browserId = await openSessionBrowserPane({ projectId, sessionId }, tab === undefined ? url ?? 'about:blank' : undefined, signal, tab);
   signal.throwIfAborted();
   const selected = pages.find(sessionId, browserId);
   if (!selected || selected.webContents.isDestroyed()) throw new Error('The task page was closed before it could be leased');
@@ -39,6 +45,7 @@ export const appSessionAppPages = new SessionAppPages(appId => {
     });
     // Protocol observes this ready promise too; observe it before the first send.
     void page.ready.catch(() => {});
+    setAgentBrowserState(browserId, 'lent');
     return { projectId, title: selected.webContents.getTitle(), url: selected.webContents.getURL(), protocol,
       cleanup,
       presentation: () => pages.browserPagePresentation(browserId),
@@ -56,8 +63,16 @@ export const appSessionAppPages = new SessionAppPages(appId => {
         try { layout(firstRect); } catch (error) { mount.close(); throw error; }
         return { layout, close: () => mount.close() };
       },
-      setActive: (active: boolean) => page.setActive(active), release: () => page.dispose() };
-  } catch (error) { page.dispose(); throw error; }
+      setActive: (active: boolean) => {
+        page.setActive(active);
+        setAgentBrowserState(browserId, active ? 'driving' : 'lent');
+      },
+      release: () => {
+        page.dispose();
+        setAgentBrowserState(browserId, 'idle');
+      },
+      closePage: () => closeSessionBrowserPane({ projectId, sessionId }, browserId) };
+  } catch (error) { page.dispose(); setAgentBrowserState(browserId, 'idle'); throw error; }
 }, error => log.warn('Task page cleanup failed', { error: String(error) }),
 async (caller, refs, signal) => readSessionFilePayloads(caller, refs, signal, await sessionFilePayloadSource()));
 
@@ -69,6 +84,9 @@ projectEvents.on('project:deleted', projectId => appSessionAppPages.closeScope({
 
 let serverBrowser: ServerSessionBrowser | null = null;
 
+/** The page this session's agent holds, through `js` or through an App. */
+export const sessionTaskPage = (sessionId: string) => heldTaskPage(sessionId) ?? appSessionAppPages.describeSession(sessionId).at(0);
+
 /** A task's page on this Gugu server, for another computer to watch and take over; null when it has none. */
 export async function sessionAppPageForScreen(sessionId: string): Promise<SessionAppPageScreenTarget | null> {
   return serverBrowser ? serverBrowser.existingPage(sessionId) : nativeSessionPageForScreen(sessionId);
@@ -79,7 +97,8 @@ export async function serverSessionPrivateLogin(sessionId: string, input: Parame
   return (await accountSessionBrowser()).privateLogin(sessionId, input);
 }
 
-async function accountSessionBrowser(): Promise<ServerSessionBrowser> {
+/** The account's browser on this Gugu server: one page a task, for its Apps and for `js`. */
+export async function accountSessionBrowser(): Promise<ServerSessionBrowser> {
   if (!serverBrowser) {
     const createServerSessionBrowser = await serverBrowserFactory();
     const { findAppBrowser } = await import('../../../../foundation/server/app-browser');
@@ -113,5 +132,6 @@ async function serverSessionAppPage(sessionId: string, url: string | undefined, 
     onPresentation: () => () => {},
     setActive: () => {},
     // The page is the task's: releasing a lease hands it back, it does not close it.
-    release: () => {} };
+    release: () => {},
+    closePage: async () => { await serverBrowser?.closeSession(sessionId); } };
 }

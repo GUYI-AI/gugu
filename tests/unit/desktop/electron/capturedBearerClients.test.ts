@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { egress, type EgressFetchInit } from '@gugu/core/shared/egress'
 import { listAgentNameSerialsViaSupabase } from '@gugu/core/cloud/agentIdentityReconcile'
-import { recordAgentDeliverOutcome } from '@gugu/core/local/agent/agentDeliverOutcome'
 import { unregisterAccountNow } from '../../../../apps/desktop/electron/server/server-unregister-wiring'
 import { grantedUnreadBindings } from '@main/core/apps/app-unread-bindings'
 import { packageReads, readAccount } from '@main/core/apps/app-files'
@@ -153,10 +152,4 @@ it('keeps the identity scope of agent name serials', async () => {
   answers.push(Response.json([{ base: 'Codex', high_water: 6 }]))
   await expect(listAgentNameSerialsViaSupabase({ accessToken: TOKEN })).resolves.toEqual(new Map([['Codex', 6]]))
   expectRequest('agent_name_serials', 'identity', 'GET')
-})
-
-it('records an agent delivery outcome in identity using its saved runtime token', async () => {
-  answers.push(Response.json(2))
-  await expect(recordAgentDeliverOutcome({ agentUserId: AGENT, ok: false })).resolves.toBe(2)
-  expectRequest('rpc/record_agent_deliver_outcome', 'identity')
 })

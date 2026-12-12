@@ -12,7 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setAgentModelNameOverride, clearAgentModelNameOverrides } from '../../support/agentModelNameTestDouble'
 // Destructive actions ask first (lib/confirmDanger); here the person confirms.
 const confirmDangerMock = vi.hoisted(() => vi.fn(async (_args: unknown) => true))
-vi.mock('../../../apps/desktop/src/lib/confirmDanger', () => ({ confirmDanger: confirmDangerMock, confirmConversationAction: vi.fn(async () => true) }))
+vi.mock('../../../apps/desktop/src/lib/confirmDanger', async (original) => ({ ...(await original<object>()), confirmDanger: confirmDangerMock, confirmConversationAction: vi.fn(async () => true) }))
+// The panel runs here without the task page's app state (no sessions on this machine): an agent's own group is not known.
+vi.mock('../../../apps/desktop/src/session/renderer/features/sidebar/inner-sidebar-scope', async (original) => ({ ...(await original<object>()), agentHomeGroup: () => null }))
 import type { GroupChatSettings, GroupAgentItem, GroupCollabSnapshot, GroupMemberItem } from '../../../packages/core/src/shared/types/chat'
 import type { DisplayIdentity } from '../../../apps/desktop/src/lib/displayIdentity'
 import { chat, createNode, createReactHarness, device, displayIdentity, renderWithAppProviders, typeInto, waitForCondition } from '../../support/testHarness'
@@ -20,8 +22,7 @@ import { notifyManager } from '@tanstack/react-query'
 import type { ActiveMemberProfile } from '../../../apps/desktop/src/components/memberProfileModels'
 import type { MemberProfileCardModel } from '../../../apps/desktop/src/components/MemberProfileCard'
 import { closeInfoTab, infoTabOf, openInfoTab } from '../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-layouts'
-import { publishProjectGroupChats } from '../../../apps/desktop/src/session/renderer/features/projects/stores/project-group-chats-bridge'
-import { projectGroupsStore } from '../../../apps/desktop/src/session/renderer/features/projects/stores/project-groups-store'
+import { publishAgentSessions } from '../../../apps/desktop/src/session/renderer/features/sessions/stores/agent-sessions-bridge'
 import type { MemberProfileChatTarget } from '../../../apps/desktop/src/components/MemberProfileCard'
 import { DevicesContext } from '../../../apps/desktop/src/store/devicesContext'
 import { removeDeviceSessions, updateDeviceSessions } from '../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
@@ -36,6 +37,7 @@ vi.mock('../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
     getGroupCollab: vi.fn(),
     getGroupChatSettings: vi.fn(),
+    updateGroupChatSettings: vi.fn(),
     listManagedGroupJoinRequests: vi.fn(),
     decideGroupJoin: vi.fn(async () => {}),
     setAgentListenMode: vi.fn(async () => {}),
@@ -60,6 +62,7 @@ const getGroupCollab = vi.mocked(chatService.getGroupCollab)
 const listJoinRequests = vi.mocked(chatService.listManagedGroupJoinRequests)
 const removeMember = vi.mocked(chatService.removeGroupMember)
 const setListenMode = vi.mocked(chatService.setAgentListenMode)
+const { groupSettings } = await import('../../../apps/desktop/src/components/chat/useGroupChatSettings')
 const getSettings = vi.mocked(chatService.getGroupChatSettings)
 function authority(canManage = true): GroupChatSettings {
   return { id: 'chat-1', name: 'Topic', my_role: canManage ? 'owner' : 'member', can_manage: canManage, can_dissolve: canManage, can_archive_topic: canManage, allow_member_invite: false } as GroupChatSettings
@@ -112,7 +115,7 @@ afterEach(() => {
   shell.mobile = false
   closeInfoTab('group-navigation')
   closeInfoTab('other-group-navigation')
-  publishProjectGroupChats([], new Map(), new Map())
+  publishAgentSessions(new Map())
   removeDeviceSessions('navigation-device')
 })
 
@@ -174,7 +177,7 @@ async function click(element: HTMLElement | null) {
 
 describe('#969 leaving the group info page', () => {
   async function renderMembers(onOpenUserChat = vi.fn()) {
-    publishProjectGroupChats([], new Map(), new Map([['claude', { projectId: 'project-1', sessionId: 'session-1' }]]))
+    publishAgentSessions(new Map([['claude', { projectId: 'project-1', sessionId: 'session-1' }]]))
     updateDeviceSessions('navigation-device', { sessions: [{
       conversationId: 'session-1', projectId: 'project-1', title: 'Task', harness: 'claude', runtime: 'acp',
       agentStatus: null, lastInteractedAt: null, supported: true, agent: { userId: 'claude' },
@@ -203,7 +206,7 @@ describe('#969 leaving the group info page', () => {
     const open = vi.fn((_target: MemberProfileChatTarget) => { sourceAtNavigation.push(infoTabOf('group-navigation')) })
     await renderMembers(open)
     await click(q(`[data-member-row="${memberId}"]`))
-    await click(q('[data-testid="member-profile-send-message-button"]'))
+    await click(q(type === 'agent' ? '[data-agent-card-actions] button' : '[data-testid="member-profile-send-message-button"]'))
     expect(open).toHaveBeenCalledOnce()
     expect(open.mock.calls[0]?.[0]).toMatchObject({ id: memberId, type })
     if (type === 'agent') expect(open.mock.calls[0]?.[0].session).toEqual({ projectId: 'project-1', sessionId: 'session-1' })
@@ -220,8 +223,8 @@ describe('#969 leaving the group info page', () => {
   })
 })
 
-describe('gugu-dev#181 我的 agent 收成一组', () => {
-  it('「我的 agent」与「其他人的 agent」是两组同级的分区(计数在分区标签右端):我的默认展开,收起后别人的 agent 仍在自己那一组里', async () => {
+describe('gugu-dev#181 我的智能体收成一组', () => {
+  it('「我的智能体」与「其他人的智能体」是两组同级的分区(计数在分区标签右端):我的默认展开,收起后别人的智能体仍在自己那一组里', async () => {
     revisionListeners = []
     await renderWithAppProviders(
       harness,
@@ -237,7 +240,7 @@ describe('gugu-dev#181 我的 agent 收成一组', () => {
     expect(toggle?.textContent).toContain('1')
     expect(rowIds()).toContain('claude')
     const others = q('[data-member-group="others"]')
-    expect(others?.querySelector('[data-slot="section-label"]')?.textContent).toBe('其他人的 agent1')
+    expect(others?.querySelector('[data-slot="section-label"]')?.textContent).toBe('其他人的智能体1')
     expect(others?.querySelector('[data-member-row="codex"]')).not.toBeNull()
     await click(toggle)
     expect(rowIds()).not.toContain('claude')
@@ -361,18 +364,6 @@ describe('#6418 群成员面板 —— 资料卡与管理', () => {
     expect(q('[data-profile-transfer-owner]')).toBeNull()
   })
 
-  it('项目群:转让钮不可点,并写明项目群的群主就是项目主人', async () => {
-    // Mounting folders must preserve the owner transfer action.
-    const projectOf = vi.spyOn(projectGroupsStore, 'projectOfChat').mockImplementation((chatId) => (chatId === 'chat-1' ? 'project-1' : undefined))
-    try {
-      await renderPanel('owner-1')
-      await click(q('[data-member-row="member-1"]'))
-      await waitForCondition(() => q('[data-profile-transfer-owner="member-1"]') !== null, 'transfer action shown')
-      expect((q('[data-profile-transfer-owner="member-1"]') as HTMLButtonElement).disabled).toBe(false)
-      expect(q('[data-profile-transfer-owner-hint="member-1"]')).toBeNull()
-    } finally { projectOf.mockRestore() }
-  })
-
   it('群主行尾 ⋯ → 移出群聊:调到 removeGroupMember 并重读名册;群主自己那行没有 ⋯', async () => {
     await renderPanel('owner-1')
     expect(q('[data-member-row="owner-1"] button[aria-label^="管理"]')).toBeNull()
@@ -437,22 +428,24 @@ describe('Agent owner and source-group listen-mode controls', () => {
     expect(menuItems()).toEqual(['改为主动', '设为管理员', '移出群聊'])
   })
 
-  it('普通成员只在自己的 agent 上有 ⋯:改档位、使 Agent 退出群聊', async () => {
+  it('普通成员只在自己的智能体上有 ⋯:改档位、移出本群', async () => {
     await renderPanel('member-1')
     expect(q('[data-member-row="claude"] button[aria-label^="管理"]')).toBeNull()
     expect(q('[data-member-row="member-2"] button[aria-label^="管理"]')).toBeNull()
     await click(q('[data-member-row="codex"] button[aria-label^="管理"]'))
-    expect(menuItems()).toEqual(['改为主动', '使 Agent 退出群聊'])
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === '使 Agent 退出群聊') as HTMLElement)
+    expect(menuItems()).toEqual(['改为主动', '移出本群'])
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === '移出本群') as HTMLElement)
+    // Taking my own agent out asks the one own-agent question (removeOwnAgentPrompt), the same as its row in the group's column.
+    expect(confirmDangerMock).toHaveBeenLastCalledWith(expect.objectContaining({ confirmLabel: '移出' }))
     expect(removeMember.mock.calls).toEqual([['chat-1', 'codex']])
   })
 
-  it('普通成员点开自己 agent 的资料卡:没有角色选择,有「使 Agent 退出群聊」', async () => {
+  it('普通成员点开自己智能体的资料卡:没有角色选择,有「移出本群」', async () => {
     await renderPanel('member-1')
     await click(q('[data-member-row="codex"]'))
     expect(card()).not.toBeNull()
     expect(q('[data-testid="group-member-profile-menu"] select')).toBeNull()
-    expect(q('[data-profile-remove-button="codex"]')?.textContent).toBe('使 Agent 退出群聊')
+    expect(q('[data-profile-remove-button="codex"]')?.textContent).toBe('移出本群')
   })
 
   it('没改成:行上写出原因,不是「点了没反应」;下一次点击先清掉', async () => {
@@ -618,7 +611,7 @@ describe('source-group listen-mode authority boundaries', () => {
 
 const { useTopicScopedMemberProfile } = await import('../../../apps/desktop/src/hooks/useTopicScopedMemberProfile')
 const { followRendererSession, queryClient } = await import('../../../apps/desktop/src/lib/replica')
-const { openImRepository } = await import('../../../apps/desktop/src/lib/imRepository')
+const { openImRepository, provideImRepositoryOpener } = await import('../../../apps/desktop/src/lib/imRepository')
 const { createMemoryLocalSyncDb } = await import('../../../apps/desktop/src/lib/localSyncDb')
 const { ChatSettingsPanel } = await import('../../../apps/desktop/src/components/chat/ChatSettingsPanel')
 // #62 a topic is a main conversation: a card opened in it shows the topic's listen mode and writes to the topic; its Details
@@ -639,14 +632,17 @@ describe('a topic open as the main conversation', () => {
   }
   const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
   let repository: Awaited<ReturnType<typeof openImRepository>>
+  let withdrawOpener = () => {}
   beforeEach(async () => {
     notifyManager.setScheduler((callback) => { callback() })
     followRendererSession('SIGNED_IN', 'owner-1')
     repository = await openImRepository('owner-1', { adapter: createMemoryLocalSyncDb() })
+    // The chat provider offers its opener to readers outside it (@@@one-opener).
+    withdrawOpener = provideImRepositoryOpener('owner-1', { open: async () => repository, now: () => repository })
     getSettings.mockResolvedValue({ id: 'topic-1', my_role: 'member', can_manage: false } as GroupChatSettings)
     getGroupCollab.mockResolvedValue({ snapshot: topicCollab([agentItem('a1', { listen_mode: 'passive' })], [humanItem('owner-1', 'owner')]), identities: [] })
   })
-  afterEach(() => { queryClient.clear(); repository.close() })
+  afterEach(() => { queryClient.clear(); withdrawOpener(); repository.close() })
 
   it('a card opened in a topic shows the topic\'s listen mode and writes it to the topic id', async () => {
     await harness.render(createNode(Probe, { mainTopicChatId: 'topic-1' }))
@@ -666,7 +662,7 @@ describe('a topic open as the main conversation', () => {
     expect(getGroupCollab).not.toHaveBeenCalled()
   })
 
-  it.each([false, true])('its Details read the topic roster, not the source group (mobile=%s)', async (mobile) => {
+  async function renderTopicSettings(mobile: boolean) {
     shell.mobile = mobile
     await renderWithAppProviders(harness, createNode(ChatSettingsPanel, {
       activeChat: chat({ id: 'topic-1', kind: 'topic', name: 'Current topic', source_chat_id: 'source' }), mobile,
@@ -675,7 +671,32 @@ describe('a topic open as the main conversation', () => {
       groupCollabSnapshot: SNAPSHOT, groupAgentStatuses: {}, onReloadGroupCollab: vi.fn(),
       onLeaveGroup: vi.fn(), onDissolveGroup: vi.fn(),
     } as never), { auth: { id: 'owner-1' }, contacts: { contacts: [] }, chat: { chats: [chat({ id: 'topic-1', kind: 'topic', name: 'Current topic', source_chat_id: 'source' })], getImRepository: async () => repository } })
+    await settle()
+  }
+
+  it.each([false, true])('renames the topic through the shared settings entry (mobile=%s)', async (mobile) => {
+    const topic = { ...authority(), id: 'topic-1', name: 'Current topic' }
+    getSettings.mockResolvedValue(topic)
+    vi.mocked(chatService.updateGroupChatSettings).mockResolvedValueOnce({ ...topic, name: '新话题' })
+    await renderTopicSettings(mobile)
+    const edit = q('[data-testid="group-name-edit"]')
+    expect(edit?.getAttribute('aria-label')).toBe('编辑话题名')
+    await click(edit)
+    const input = document.querySelector<HTMLInputElement>('input[placeholder="话题名称"]')!
+    expect(input.value).toBe('Current topic')
+    await typeInto(input, '新话题')
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    expect(vi.mocked(chatService.updateGroupChatSettings).mock.calls).toEqual([['topic-1', { name: '新话题' }]])
+    expect(groupSettings.peekValue('topic-1')?.name).toBe('新话题')
+    expect(q('[data-testid="group-name-display"]')?.textContent).toContain('新话题')
+  })
+
+  it.each([false, true])('its Details read the topic roster, not the source group (mobile=%s)', async (mobile) => {
+    await renderTopicSettings(mobile)
     if (!mobile) {
+      expect(q('[data-testid="chat-details-search"]')?.textContent).toBe('搜索聊天记录')
+      expect(q('[data-testid="chat-details-back-to-group"]')).not.toBeNull()
+      expect(q('[data-testid="chat-details-topics"]')).toBeNull()
       const members = harness.container.querySelector<HTMLElement>('[data-testid="group-settings-members"]')
       expect(members, 'the desktop Details page has the topic members block').not.toBeNull()
       await act(async () => { members!.click() })
@@ -684,6 +705,35 @@ describe('a topic open as the main conversation', () => {
     expect(getGroupCollab.mock.calls.map((call) => call[0])).toContain('topic-1')
     expect(getGroupCollab.mock.calls.map((call) => call[0])).not.toContain('source')
     expect(harness.container.querySelector('[data-testid="member-list-panel"]')?.getAttribute('data-chat-kind')).toBe('topic')
+  })
+
+  it.each([false, true])('routes Message from a topic member card to the selected person (mobile=%s)', async (mobile) => {
+    shell.mobile = mobile
+    const onOpenUserChat = vi.fn()
+    const activeChat = chat({ id: 'topic-1', kind: 'topic', name: 'Topic', source_chat_id: 'source' })
+    getGroupCollab.mockResolvedValue({ snapshot: topicCollab([], [humanItem('owner-1', 'owner'), humanItem('member-1')]), identities: [] })
+    await renderWithAppProviders(harness, createNode(ChatSettingsPanel, {
+      activeChat, mobile, messages: [], onClose: vi.fn(), currentUserId: 'owner-1', memberProfiles: [], onOpenUserChat,
+      onSetNotificationLevel: vi.fn(), onTogglePinned: vi.fn(), groupCollabSnapshot: null,
+      groupAgentStatuses: {}, onReloadGroupCollab: vi.fn(), onLeaveGroup: vi.fn(), onDissolveGroup: vi.fn(),
+    }), { auth: { id: 'owner-1' }, contacts: { contacts: [] }, chat: { chats: [activeChat], getImRepository: async () => repository, identitiesById: { 'member-1': displayIdentity('member-1', { display_name: '成员乙' }) } } })
+    if (!mobile) await click(q('[data-testid="group-settings-members"]'))
+    await waitForCondition(() => !!q('[data-member-row="member-1"]'), 'topic member')
+    await click(q('[data-member-row="member-1"]'))
+    await waitForCondition(() => !!q('[data-testid="group-member-profile-menu"]'), 'topic member card')
+    await click(q('[data-testid="member-profile-send-message-button"]'))
+    expect(onOpenUserChat).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'member-1', type: 'human' }))
+  })
+
+  it('the shared room profile hides Whisper only for the viewer, even if the caller supplies the action', async () => {
+    const { MemberProfileCard } = await import('../../../apps/desktop/src/components/MemberProfileCard')
+    const onWhisper = vi.fn()
+    const member = { id: 'owner-1', displayName: '群主甲', type: 'human', avatar: null, email: null, role: 'owner', profileScope: 'group' } as const
+    await renderWithAppProviders(harness, createNode(MemberProfileCard, { member, onWhisper, onFindMessages: vi.fn() }), {
+      auth: { id: member.id }, contacts: { contacts: [] },
+    })
+    expect(q('[data-testid="member-profile-find-messages-button"]')).not.toBeNull()
+    expect(harness.container.textContent).not.toContain('悄悄话')
   })
 
   // A whisper is allowed per message whatever the conversation: a topic participant's card on its members page offers it, as a group's does.

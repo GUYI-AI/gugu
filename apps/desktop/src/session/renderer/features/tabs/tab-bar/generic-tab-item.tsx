@@ -122,10 +122,10 @@ export const GenericTabItem = observer(function GenericTabItem({
   const withCard = (node: ReactNode) => card ? (
     <Popover.Root open={cardOpen} modal={false} onOpenChange={setCardOpen}>
       {node}
-      {cardOpen ? <Popover.Portal><Popover.Positioner side="bottom" align={workspaceRole === 'capsule' ? 'center' : 'start'} sideOffset={workspaceRole === 'capsule' ? 3 : 8} collisionPadding={8}
+      <Popover.Portal><Popover.Positioner side="bottom" align={workspaceRole === 'capsule' ? 'center' : 'start'} sideOffset={workspaceRole === 'capsule' ? 3 : 8} collisionPadding={8}
         anchor={() => document.querySelector(`[data-tabid="${CSS.escape(tab.tabId)}"]`)}>
         <Popover.Popup aria-label={label}>{card(() => setCardOpen(false))}</Popover.Popup>
-      </Popover.Positioner></Popover.Portal> : null}
+      </Popover.Positioner></Popover.Portal>
     </Popover.Root>
   ) : node;
   /** The header (capsule, title) is the card's trigger itself. */

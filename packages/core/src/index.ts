@@ -62,7 +62,8 @@ export type {
   LocalSessionIndex,
   LocalSessionIndexOptions,
   LocalSessionPage,
-  LocalSessionQuery
+  LocalSessionQuery,
+  ManagedSessions
 } from './local/agent/sessionIndex'
 export { TRANSCRIPT_SOURCE_IDS } from './shared/types/transcripts'
 export type {
@@ -255,6 +256,7 @@ export {
   requireRuntimeAuth,
   runtimeAuthFromSupabaseTokens,
   userIdFromSupabaseAccessToken,
+  loginSessionIdFromSupabaseAccessToken,
   type RefreshingRuntimeAuthProviderInput,
   type RuntimeAuth,
   type RuntimeAuthProvider
@@ -315,17 +317,3 @@ export {
   readDeviceSshTarget,
   type SettingsTableClient
 } from './cloud/deviceSshConfig'
-export {
-  readAgentCreateDefaults,
-  rememberAgentCreateDevice,
-  rememberAgentCreateProject,
-  rememberAgentCreateRunMachine
-} from './cloud/agentCreateDefaults'
-export {
-  agentCreateDeviceBlockMessage,
-  parseAgentCreateDefaults,
-  resolveAgentCreateDevice,
-  EMPTY_AGENT_CREATE_DEFAULTS,
-  type AgentCreateDefaults,
-  type AgentCreateDeviceResolution
-} from './shared/ui/agentCreateDefaultsModels'

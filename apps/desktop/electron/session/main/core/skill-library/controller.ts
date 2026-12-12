@@ -15,7 +15,7 @@ async function eachFolder<T>(projectId: string, read: (dir: string) => Promise<T
 }
 
 /**
- * 资源库 → 技能的读写,和市场「项目」组的只读读数(这台机器上的项目里各家项目级的技能、MCP)。
+ * 资源库 → 技能的读写,和市场所选设备的只读目录清单(这台机器上的项目里各家项目级的技能、MCP)。
  * 别的机器经 `rpcOn(机器).skillLibrary.*` 问到它自己的这一个控制器:项目和目录都是那台机器的。
  */
 export const createSkillLibraryController = (enabledAppSkills: () => AppSkill[]) => createRPCController({

@@ -55,7 +55,6 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   const registered = vi.fn(() => presenceProbe?.registered?.())
   const delivery = vi.fn(() => presenceProbe?.deliveryReady?.())
   const paneRelay = vi.fn()
-  const closeCheckPages = vi.fn()
   const forgetSessionStatus = vi.fn()
   const noteAgentEvent = vi.fn()
   const notifyAppAgentsChanged = vi.fn()
@@ -65,7 +64,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   const sessionHooks = new Map<string, (id: string) => void>()
   const rows: Record<string, Array<{ id: string }>> = { sessions: [], projects: [] }
   const states: Array<{ conversationId: string; runtime: 'acp'; status: { status: 'working'; detail: 'running' } }> = []
-  const pending = new Map<string, { queued: number[]; dispatching: number[] }>()
+  const pending = new Map<string, { queued: number[]; dispatching: number[]; ownIds?: Record<number, string> }>()
   const lifeRows = new Map<string, { archived: boolean; hold: Hold | null }>()
   const noop: unknown = new Proxy(function () { return noop }, {
     get(_target, key) {
@@ -117,7 +116,6 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
 
     '@main/core/projects/operations/migrate-project-kind': { migrateProjectKind: () => [] },
     '@main/core/usage/run-interval-recorder': { closeInterruptedRunIntervals: fault('interval'), installRunIntervalRecorder: noop },
-    '@main/core/sessions/sendMessage': { claimInterruptedDispatches: fault('dispatch') },
     '@main/core/sessions/session-deferred-messages': { claimInterruptedDeferredMessages: fault('deferred'), installDeferredMessageDelivery: delivery },
     '@main/core/agent-hooks/presence-interrupt': { reconcileSurvivorsWithPresence: (names: ReadonlySet<string>) => presenceProbe?.reconciliation(names) ?? Promise.resolve() },
     '@main/core/agent-status/agent-status-writer': { agentStatusWriter: {
@@ -125,7 +123,6 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
       on: (_name: string, callback: (event: unknown) => void) => { statusHooks.push(callback); return () => {} },
     } },
     '@main/core/acp/emdash-platform-injector': { checkpointEmdashPlatformSession: checkpoint },
-    '@main/core/apps/app-check': { closeCheckPages },
     '@main/core/apps/app-agents': { heardAgentEvent: noteAgentEvent },
     '@main/core/apps/app-bridge': { notifyAppAgentsChanged },
     '@main/core/agent-hooks/agent-hook-service': { agentHookService: new Proxy({
@@ -206,7 +203,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     await presenceProbe?.inspect?.(registered, delivery)
     await booting
     return { paneRelay, sessions, registered, statusHooks, sessionHooks, rows, states, pending, lifeRows,
-      closeCheckPages, forgetSessionStatus, noteAgentEvent, notifyAppAgentsChanged, checkpoint, agentHooks,
+      forgetSessionStatus, noteAgentEvent, notifyAppAgentsChanged, checkpoint, agentHooks,
       onSessionsGone: module.exports.onSessionsGone,
       activity: module.exports.sessionpageVersionSwitchActivity, readFailures: module.exports.sessionpageBootFailures,
       failures: module.exports.sessionpageBootFailures(), readFacts: module.exports.emdashSessionpageSessionFacts,
@@ -341,8 +338,7 @@ describe('real session host boot entry', () => {
     unsubscribe()
     f.sessionHooks.get('project:deleted')!('removed-project')
     expect(notified).toHaveBeenCalledOnce()
-    expect(f.closeCheckPages.mock.calls).toEqual([[{ sessionId: 'archived-task' }], [{ projectId: 'removed-project' }]])
-    expect(f.forgetSessionStatus.mock.calls).toEqual(f.closeCheckPages.mock.calls)
+    expect(f.forgetSessionStatus.mock.calls).toEqual([[{ sessionId: 'archived-task' }], [{ projectId: 'removed-project' }]])
   })
 
   it('checkpoints stop and error on headless hosts and also forwards all agent events to desktop apps', async () => {
@@ -393,12 +389,12 @@ describe('real session host boot entry', () => {
     { archived: false, hold: { reason: 'start-failed', barrier: 1 as never, stage: 'identity', awaitsPerson: true, cause: { name: 'IdentityMissing', message: 'Needs the person' } } },
   ] satisfies Array<{ archived: boolean; hold: Hold | null }>)('does not block upgrades on an old queue held for a person or archived ($hold.reason)', async row => {
     const result = await boot('')
-    result.pending.set('stopped', { queued: [1], dispatching: [] })
+    result.pending.set('stopped', { queued: [1], dispatching: [], ownIds: { 1: 'stopped-row' } })
     result.lifeRows.set('stopped', row)
     expect(result.activity()).toEqual({ busy: false, busyAgents: 0 })
   })
 
-  it.each(['interval', 'status', 'dispatch', 'deferred'])('continues registration after %s recovery throws and projects the failure to Devices', async operation => {
+  it.each(['interval', 'status', 'deferred'])('continues registration after %s recovery throws and projects the failure to Devices', async operation => {
     const result = await boot(operation)
     expect(result.registered).toHaveBeenCalledOnce()
     expect(result.failures).toEqual([expect.objectContaining({ message: `refused ${operation}` })])
@@ -449,7 +445,7 @@ describe('real session host boot entry', () => {
     expect(result.readFailures()).toEqual([])
   })
 
-  it('reads archived sidebar facts and omits workspace names', async () => {
+  it('reads archived sidebar facts', async () => {
     const getSessions = vi.fn(async () => [
       { id: 'pinned', projectId: 'project', title: 'Project task', agentStatus: 'idle', isPinned: true },
       { id: 'archived', projectId: 'workspace', title: 'Archived task', lastInteractedAt: '2026-12-01T00:00:00Z' },
@@ -463,10 +459,7 @@ describe('real session host boot entry', () => {
     ]))
     const result = await boot('', false, undefined, false, undefined, {
       getSessions,
-      getProjects: async () => [
-        { id: 'project', name: 'Project', kind: 'project' },
-        { id: 'workspace', name: 'Home folder', kind: 'workspace' },
-      ],
+      getProjects: async () => [],
       listSessionStates: () => ({ projects: [], sessions: [] }),
       agentIdsBySession: async () => new Map(),
       sessionPlatformModels,
@@ -474,15 +467,31 @@ describe('real session host boot entry', () => {
     })
     const facts = await result.readFacts()
     expect(facts).toEqual([
-      { sessionId: 'pinned', projectId: 'project', title: 'Project task', projectName: 'Project', status: { status: 'idle', detail: null }, isPinned: true, lastInteractedAt: null,
+      { sessionId: 'pinned', projectId: 'project', title: 'Project task', status: { status: 'idle', detail: null }, isPinned: true, lastInteractedAt: null,
         model: { source: 'harness', id: 'gpt-6.2-sol', spawn_model_id: 'gpt-6.2-sol' } },
-      { sessionId: 'archived', projectId: 'workspace', title: 'Archived task', projectName: '', status: null, isPinned: false, lastInteractedAt: '2026-12-01T00:00:00Z',
+      { sessionId: 'archived', projectId: 'workspace', title: 'Archived task', status: null, isPinned: false, lastInteractedAt: '2026-12-01T00:00:00Z',
         model: { source: 'gugu', id: 'actual-platform', spawn_model_id: 'platform:actual-platform' } },
     ])
     expect(JSON.parse(JSON.stringify(facts))).toEqual(facts)
     expect(getSessions).toHaveBeenLastCalledWith({ includeArchived: true })
     expect(sessionPlatformModels).toHaveBeenLastCalledWith(['pinned', 'archived'])
     expect(sessionReportedModels).toHaveBeenLastCalledWith(['pinned', 'archived'])
+  })
+
+  it('distinguishes a known birth chat, no birth chat and an unknown origin in the heartbeat', async () => {
+    const sessions = [
+      { conversationId: 'private', bornInChatId: 'dm-source' },
+      { conversationId: 'standalone', bornInChatId: null },
+      { conversationId: 'unknown' },
+    ]
+    const result = await boot('', false, undefined, false, undefined, {
+      getSessions: async () => [], getProjects: async () => [], agentIdsBySession: async () => new Map(),
+      listSessionStates: () => ({ projects: [], sessions }),
+    })
+    const [privateTask, standalone, unknown] = result.digest(3)
+    expect(standalone).toHaveProperty('bornInChatId', null)
+    expect(privateTask).toHaveProperty('bornInChatId', 'dm-source')
+    expect(unknown).not.toHaveProperty('bornInChatId')
   })
 
   it('reads a bounded digest and uses the last completed roster read without waiting for it', async () => {

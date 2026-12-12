@@ -25,7 +25,8 @@ vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessag
 vi.mock('@renderer/localization/locale-store', () => ({ translateSessionMessage: (key: string) => key }));
 vi.mock('@/i18n/vendorName', () => ({ vendorName: (name: string) => name }));
 vi.mock('./model-provider-icon', () => ({ modelProviderIcon: () => undefined }));
-vi.mock('@/lib/appLinks', () => ({ billingLinksAvailable: () => false, openBillingPage: vi.fn() }));
+vi.mock('@/lib/appLinks', () => ({ billingLinksAvailable: () => false }));
+vi.mock('@/lib/session/openDashboard', () => ({ openDashboard: vi.fn() }));
 vi.mock('@/platform', () => ({ platform: { capabilities: { modelSettings: true } } }));
 vi.mock('@renderer/lib/open-shell-settings', () => ({ openShellSettings: vi.fn() }));
 
@@ -48,7 +49,7 @@ it.each(['remote-device', null])('reads connection IDs and auth from the executi
     expect(JSON.parse(host.textContent!)).not.toContain(`custom:${machine ? 'local' : 'remote'}-connection:deepseek-chat`);
     expect(state.reads).toContainEqual(['customModels', machine]);
     expect(state.reads).toContainEqual(['agentsMetadata', machine]);
-    expect(state.auth).toHaveBeenCalledWith('dsh', undefined, { machine, probe: false });
+    expect(state.auth).toHaveBeenCalledWith('dsh', { machine, probe: false });
   } finally { await act(async () => root.unmount()); }
 });
 

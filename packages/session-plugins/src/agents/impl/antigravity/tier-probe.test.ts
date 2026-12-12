@@ -1,10 +1,10 @@
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { AgentAuthContext } from '@gugu/session-core/agents/plugins';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureExecutable } from '../../../../../../tests/support/fixtureExecutable';
-import { readAntigravityPlan, readAntigravityUsage, windowsFromAgyUsage } from './subscription';
+import { readAntigravityPlan } from './subscription';
 import { bindAgyTierObservation, tierNameFromAcpResponse } from './acp-tier';
 import { antigravityCliAuthStatus, execAntigravityCli } from './auth';
 
@@ -79,15 +79,6 @@ describe('Antigravity subscription comes from the signed-in CLI ACP response', (
     expect(ctx.exec).not.toHaveBeenCalled();
   });
 
-  it('keeps every vendor quota group and never substitutes missing fractions with zero', () => {
-    expect(windowsFromAgyUsage(JSON.stringify({ command: { data: { groups: [{ name: 'Gemini Models', buckets: [
-      { window: 'weekly', remaining_fraction: 0, reset_time: '2026-12-01T00:00:00Z' },
-      { window: '5h', remaining_fraction: 0.75 }, { window: '5h' },
-    ] }, { name: 'Claude and GPT models', buckets: [{ window: 'weekly', remaining_fraction: 1 }] }] } } })))
-      .toEqual([{ group: 'Gemini Models', windowMinutes: 10_080, usedPercent: 100, resetsAt: Date.parse('2026-12-01T00:00:00Z') },
-        { group: 'Gemini Models', windowMinutes: 300, usedPercent: 25 },
-        { group: 'Claude and GPT models', windowMinutes: 10_080, usedPercent: 0 }]);
-  });
   it('recognizes Ultra without an IDE installation and sends no model prompt or authenticate request', async () => {
     useTrackedCachePlatform();
     const { ctx, transcript } = await fixture({ id: 'g1-ultra-lite-tier', name: 'Google AI Ultra', upgradeUri: 'https://antigravity.google/g1-upgrade' });
@@ -111,6 +102,19 @@ describe('Antigravity subscription comes from the signed-in CLI ACP response', (
     const probe = JSON.parse(await readFile(join(root, 'probe-location.json'), 'utf8'));
     expect(probe).not.toBe(home);
     await expect(readdir(probe)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('reads the plan of a saved account whose vault links its history directories to the shared root', async () => {
+    const { ctx, home, root } = await fixture({ name: 'Google AI Pro' });
+    const vault = join(root, 'vault', '.gemini');
+    await mkdir(join(vault, 'antigravity-cli'), { recursive: true });
+    await mkdir(join(home, 'antigravity-cli', 'brain'), { recursive: true });
+    for (const shared of ['conversations', 'brain']) {
+      await symlink(join(home, 'antigravity-cli', shared), join(vault, 'antigravity-cli', shared), process.platform === 'win32' ? 'junction' : 'dir');
+    }
+    await writeFile(join(vault, 'antigravity-cli', 'settings.json'), '{}\n');
+    ctx.env.GEMINI_HOME = vault;
+    await expect(readAntigravityPlan(ctx)).resolves.toMatchObject({ payer: 'subscription', plan: 'Google AI Pro' });
   });
 
   it('invalidates the cached tier when the account credential generation changes', async () => {
@@ -164,18 +168,6 @@ describe('Antigravity subscription comes from the signed-in CLI ACP response', (
       payer: 'subscription', plan: 'Google AI', tierUnknown: true,
     });
     expect(vi.mocked(ctx.exec).mock.calls.some(([command]) => command === 'sqlite3')).toBe(false);
-  });
-
-  it.each(['linux', 'darwin'] as const)('checks authentication before a usage command even when the caller has a cached subscription plan (%s)', async platform => {
-    const { ctx } = await fixture({ name: 'Google AI Ultra' });
-    vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }));
-    vi.mocked(ctx.exec).mockImplementation(async command => {
-      if (command === '/usr/bin/security') throw { code: 44 };
-      throw { code: 1, stderr: 'Please sign in to view available models.' };
-    });
-    await expect(readAntigravityUsage(ctx, { payer: 'subscription', plan: 'Google AI Ultra' }))
-      .resolves.toMatchObject({ kind: 'unavailable', reason: 'not-signed-in' });
-    expect(vi.mocked(ctx.exec).mock.calls.some(([, args]) => args?.includes('/usage'))).toBe(false);
   });
 
   it.each(['linux', 'darwin'] as const)('does not start an ACP server when the CLI reports signed out (%s)', async platform => {
@@ -237,8 +229,8 @@ describe('Antigravity subscription comes from the signed-in CLI ACP response', (
       return { stdout: '', stderr: '' };
     });
     await expect(antigravityCliAuthStatus(ctx, 'win32')).resolves.toEqual({ kind: 'authenticated' });
-    await execAntigravityCli(ctx, ['-p', '/usage', '--output-format', 'json'], 1000, 'win32');
-    expect(seen.map(call => call.args[0])).toEqual(['models', '-p']);
+    await execAntigravityCli(ctx, ['models'], 1000, 'win32');
+    expect(seen.map(call => call.args[0])).toEqual(['models', 'models']);
     for (const call of seen) {
       expect(JSON.parse(call.mcp)).toEqual({ mcpServers: {} });
       expect(call.token).toBe('account-a');

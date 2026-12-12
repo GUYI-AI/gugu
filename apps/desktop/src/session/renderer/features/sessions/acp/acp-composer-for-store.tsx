@@ -1,3 +1,4 @@
+import { appState } from '@renderer/lib/stores/app-state-ref';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
 import { useContextThresholds } from '../session-config/use-context-thresholds';
@@ -12,7 +13,6 @@ import { annotationImageId, currentAnnotationImages, isAnnotationImage, prepareA
 import { useSessionInputNotice, type SessionInputNotice } from '../session-input-notice';
 import { isCodexStartupFailure, sessionStartupFailureCopy } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
-import { isTranscriptDelivery } from '@/lib/pendingSessionDeliveries';
 import { readNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft';
 import { useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput';
 import { appendToDraft } from '@/store/chatContext';
@@ -26,19 +26,19 @@ import { AgentFailureSlot } from '@/components/AgentFailureSlot';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import { useSessionPromptEditor } from './use-session-prompt-editor';
 import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt } from './session-quote-draft';
-import { inlineImageOrder, inlineImageTurnText } from './inline-image-turn';
+import { composerTurnText } from './inline-image-turn';
 import { continueSessionTurn } from './continue-session-turn';
 import { reloadWorkingModel } from './reload-working-model';
-import type { TurnFile } from '@gugu/session-core/session-record/contract';
 import type {
   ComposerAgentOption,
   ComposerAttachment,
+  ComposerModelOption,
   PromptEditorRef,
 } from '@gugu/session-ui/react/components';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
-import { createPortal, flushSync } from 'react-dom';
+import { createPortal } from 'react-dom';
 import { CodexPreparationStatus } from './codex-preparation-status';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
@@ -65,6 +65,7 @@ import { useHostAskBand } from '@renderer/features/apps/use-session-host-ask';
 import { SessionHostQuestion } from '@renderer/features/apps/session-host-question';
 import { SessionPasswordRequest } from '@renderer/features/apps/session-password-request';
 import { useComposerAttachActions, useComposerAttachments } from './use-composer-attachments';
+import { runPromptCommand } from '@renderer/features/library/prompts/prompt-slash-items';
 import { useComposerMentions, useComposerSlashItems } from './use-composer-mentions';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { log } from '@renderer/utils/logger';
@@ -102,7 +103,6 @@ import { planModelSwitch } from '@renderer/features/sessions/session-config/mode
 import { findSessionHostBridge } from '@renderer/lib/electron-api';
 import { SessionReloadConfirm } from '@renderer/features/sessions/session-reload-confirm';
 import { lastLiveEffort, pickedEffort, rememberLiveEffort, rememberPickedEffort } from '@renderer/features/sessions/session-config/last-live-effort';
-import { requestSendQueuedPromptNow } from './send-queued-prompt-now-flow';
 import { requestSessionReload } from '@renderer/features/sessions/request-session-reload';
 import {
   confirmReasonFor,
@@ -114,29 +114,26 @@ import {
   type McpSessionPanelAdapterServer,
   type McpSessionPanelAdapterSkill,
 } from '@renderer/features/mcp/components/mcp-session-panel-adapter';
-import { GUGU_CLIENT_COMMAND_MCP, isGuguClientCommand } from '@gugu/session-core/acp/commands';
-import { classifyProviderPermissionMode, type TurnAnnotation } from '@gugu/session-core/acp/client';
+import { CONTEXT_COMMAND, invokesCommand, clientSlashCommand } from '@gugu/session-core/acp/commands';
+import { classifyProviderPermissionMode, launchPermissionTier, type TurnAnnotation } from '@gugu/session-core/acp/client';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { customModelFastSupported, fastTokenMultiplier, sessionFastMode } from '../session-config/fast-mode';
+import { agentOffersFastMode, customModelFastSupported, fastTokenMultiplier, sessionFastMode } from '../session-config/fast-mode';
 import { fastModeHint } from '../session-config/fast-mode-hint';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { useCodexPreparationNotice } from '@renderer/lib/stores/use-codex-preparation-notice';
 import { useHarnessModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog';
 import { startupPlaceholderKey } from './startup-placeholder';
-import { enUSMessages, type SessionMessageKey } from '@renderer/localization/messages';
+import { declaredMessageKey } from '@renderer/localization/declared-message-key';
 
-function declaredMessageKey(key: string | null | undefined): SessionMessageKey | undefined {
-  if (!key) return undefined;
-  if (!Object.prototype.hasOwnProperty.call(enUSMessages, key)) {
-    throw new Error(`ACP startup notice '${key}' is not present in the session message catalog`);
-  }
-  return key as SessionMessageKey;
-}
 
 // ── Composer for a single store ────────────────────────────────────────────────
 //
 // Keyed by conversationId in the parent so that drafts, focus, and editor state
 // reset when switching conversations — the same isolation the old remount gave.
+
+function canChangeModel(capabilities: unknown, options: Record<string, ComposerModelOption> | null, id: string, enableFast?: true): boolean {
+  return !!capabilities && (!enableFast || options?.[id]?.modelFeatures?.fastSupported === true);
+}
 
 export const ComposerForStore = observer(function ComposerForStore({
   store,
@@ -182,7 +179,6 @@ export const ComposerForStore = observer(function ComposerForStore({
         ? failureText(diagnostic, translate)
         : translate('sessionError.settingFailedRetry')), diagnostic });
   }, [translate]);
-  const [sendHold, setSendHold] = useState<'waiting' | 'blocked' | null>(null);
   const sendingRef = useRef(false);
   const promptEditor = useSessionPromptEditor(store, editorApiRef);
   const { value: promptLibrary, overrides: promptOverrides } = usePromptLibrary();
@@ -207,11 +203,11 @@ export const ComposerForStore = observer(function ComposerForStore({
   }, [store, store.draftText, store.queuedPromptEdit?.id]);
 
   /**
-   * 发出去。附件还在传就先等(product spec:发送时还没传完就等它传完再发);有一件失败就不发,
-   * 那一件的 chip 上写着为什么、能重试。正文在等的时候留在输入框里,❌ 先清掉再说。
+   * 发出去。附件还在传 ❌ 等:交给这一轮带着走(`handOver`),气泡第一帧就画本机的图;有一件失败就不发,
+   * 那一件的 chip 上写着为什么、能重试。
    */
   const sendWhenReady = useCallback(
-    async (value: string, deliver: (text: string, files: TurnFile[], annotations?: TurnAnnotation[]) => void | Promise<void>) => {
+    async (value: string, deliver: (text: string, annotations: TurnAnnotation[] | undefined, onAccepted: () => void) => Promise<void>) => {
       if (sendingRef.current) return;
       sendingRef.current = true;
       const annotated = annotationDraft.items;
@@ -221,18 +217,24 @@ export const ComposerForStore = observer(function ComposerForStore({
         setAttachments(retained);
         prepareAnnotationImages(annotated, fileUploads);
         await sendComposerInput(annotatedSend(value, annotated, locale), {
-          started: onScrollToBottom, unsettled: () => fileUploads.unsettled(),
-          waitForUploads: async () => { await fileUploads.waitForUploads(); },
+          started: onScrollToBottom,
           hasFailedAttachments: () => attachmentsRef.current.some(att => att.state === 'error'),
-          files: () => fileUploads.files(inlineImageOrder(value, attachmentsRef.current.map(att => att.id))),
-          status: setSendHold,
-          deliver: (text, files, annotations) => deliver(inlineImageTurnText(text, id => fileUploads.files([id])[0], translate('composer.inlineImage')), files, annotations),
-          committed: () => flushSync(() => {
+          attachedFiles: () => attachmentsRef.current.filter(att => fileUploads.has(att.id)).length,
+          deliver: async (text, annotations, accepted) => {
+            const ids = attachmentsRef.current.map(att => att.id);
+            const files = await fileUploads.handOver(ids);
+            return deliver(composerTurnText(text, ids, id => files.get(id), translate('composer.inlineImage')), annotations, accepted);
+          },
+          committed: () => {
+            const editor = editorApiRef.current;
+            if (editor?.getText() === value) editor.clear();
+            if (!editor && store.draftText === value) store.setDraftText('');
+            // Remove the same attachments before the outbox publishes the cleared editor.
+            // Otherwise reconciliation can put the images (and their spacing) back.
             annotationDraft.submitted(annotated);
             setAttachments([]);
             fileUploads.clear();
-            if (editorApiRef.current?.getText() === value) editorApiRef.current.clear();
-          }),
+          },
         });
         // 只在本机发起时选择跟随；等待期间的上翻优先，提交完成不再改阅读位置。
       } finally {
@@ -242,21 +244,22 @@ export const ComposerForStore = observer(function ComposerForStore({
     [fileUploads, store, onScrollToBottom, editorApiRef, setAttachments, annotationDraft, locale, translate]
   );
 
-  const handleSubmit = useCallback(
-    // The store's one send entry (custody; it toasts a failure); a send that cannot be kept goes back in the draft below.
-    // The quote card's quote leads the prompt as its source block (messageQuoteText); the card clears once that send is handed over.
-    (value: string) => {
-      const id = store.draftSubmissionId, quote = getSessionQuote(store);
-      return sendWhenReady(value, (text, files, annotations) => {
-        const sent = store.submitPrompt(quotedSessionPrompt(text, quote), [], files, id, annotations);
-        consumeSessionQuote(store, quote);
-        return sent;
-      });
+  const submitProviderPrompt = useCallback(
+    // The draft and quote stay in the composer until the outbox accepts the send.
+    (value: string, insert = false) => {
+      // A leading quote turns a known command into ordinary text. Leave it for the next message instead.
+      const advertised = store.commands;
+      const keepQuote = CONTEXT_COMMAND.test(value) || (advertised.length > 0 && invokesCommand(value, advertised));
+      const id = store.draftSubmissionId, quote = keepQuote ? null : getSessionQuote(store);
+      return sendWhenReady(value, (text, annotations, onAccepted) =>
+        store.submitPrompt(quotedSessionPrompt(text, quote), [], id, annotations, insert, () => {
+          onAccepted();
+          consumeSessionQuote(store, quote);
+        })
+      );
     },
     [store, sendWhenReady]
   );
-
-  const handleSubmitWhileWorking = handleSubmit;
 
   const handleStop = useCallback(() => {
     onScrollToBottom?.();
@@ -346,7 +349,6 @@ export const ComposerForStore = observer(function ComposerForStore({
     (visible: ComposerAttachment[]) => {
       const next = [...visible, ...attachmentsRef.current.filter(item => isAnnotationImage(item.id) && item.state !== 'error' && !visible.some(kept => kept.id === item.id))];
       fileUploads.keepOnly(new Set(next.map((attachment) => attachment.id)));
-      if (next.every((att) => att.state !== 'error')) setSendHold((hold) => (hold === 'blocked' ? null : hold));
       setAttachments(next);
     },
     [fileUploads, setAttachments]
@@ -366,7 +368,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       agents ? sortAgentsByAvailability(agents).map((a) => ({
         id: a.id,
         name: a.name,
-        icon: <AgentIcon id={a.id} size={14} className="rounded-sm" />,
+        icon: <AgentIcon id={a.id} size={16} className="rounded-sm" />,
         groupLabel: agentGroupLabel(a.reading, translate),
       })) : null,
     [agents, translate]
@@ -381,20 +383,15 @@ export const ComposerForStore = observer(function ComposerForStore({
     ? customModelFastSupported(customReading.value.find(({ id }) => id === runningCustomModel.connectionId), runningCustomModel.modelId, agents?.find((agent) => agent.id === providerId))
     : false;
 
-  // 排队提示的「立即发送」:这家能插话就插进在跑的那一轮,插不了才取消再发(#6574)。
+  // 这家能不能插话(#6574):插不了的,插入就先停当前这一轮,由宿主按同一份能力声明执行。
   const sendNowSteers = agentSteersActiveAcpTurn(providerCapabilities);
   const queuedPrompts = useMemo(
     () => store.queuedPrompts.map((prompt) => ({ ...prompt, sendNowSteers })),
     [store.queuedPrompts, sendNowSteers]
   );
   const handleSendQueuedPromptNow = useCallback(
-    (id: string) => {
-      requestSendQueuedPromptNow({
-        cancelsTurn: store.affordances.isWorking && !sendNowSteers,
-        send: () => store.sendQueuedPromptNow(id, { steers: sendNowSteers }),
-      });
-    },
-    [store, sendNowSteers]
+    (id: string) => store.sendQueuedPromptNow(id),
+    [store]
   );
 
   // 载入期输入框里那句占位话归谁 —— 判据在 `startup-placeholder.ts`。
@@ -402,7 +399,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     historyLoading: store.historyLoading,
     noticeKey: providerCapabilities?.acp.startup?.noticeKey,
   });
-  const startupPlaceholderKeyValue = declaredMessageKey(startupPlaceholder);
+  const startupPlaceholderKeyValue = declaredMessageKey(startupPlaceholder, 'ACP startup notice');
   // 会话内的「咕咕提供的模型」目录 —— 与新建任务那侧同一个 hook、同一份真值。
   // 档位下拉与「当前选中哪一行」必须读同一张表 —— 两处各查一次,改一处漏一处就会
   // 出现「摆着三档,却哪一档都没选中」。
@@ -428,25 +425,14 @@ export const ComposerForStore = observer(function ComposerForStore({
   const declaredEffortOptions = providerCapabilities?.effort.kind === 'selectable'
     ? providerCapabilities.effort.effortOptions
     : null;
-  const handleEffortChange = useCallback(
-    (effortId: string) => {
-      // 还在起的那段,可设的档就是声明的那几档(#6552,同 sessionEffortOptions)。
-      const settable = store.effortOptions ?? (store.starting ? declaredEffortOptions : null);
-      const value = effortId === '' && resetEffortId && settable?.[resetEffortId]
-        ? resetEffortId
-        : effortId;
-      return store.setEffort(value).then((outcome) => {
-        if (outcome?.kind !== 'restart-required') return;
-        reportUnwiredRestart('effort', outcome.requestedValue);
-      });
-    },
-    [store, reportUnwiredRestart, resetEffortId, declaredEffortOptions]
-  );
   const platformCatalog = usePlatformModelCatalog(providerId, 'acp', store.sessionId);
   const route = sessionBillingRoute(platformCatalog.sessionSelection);
   const permissionGroup = usePermissionMenu({ provider: providerId, leg: 'acp', modeMap: providerPermissionModeMap, connectionKnown: route !== 'unknown',
     machine: machineRegistry.machineOf(store.projectId),
     model: composerSelectedOptionId({ platformModel: platformCatalog.sessionSelection?.modelId, model: store.model, customModel: runningCustomModel }) ?? null });
+  // A stopped OpenCode session already has its own persisted tier. If the native option mapping is still
+  // loading, display that tier without claiming that a particular provider row has been selected.
+  const detachedPermissionTier = providerId === 'opencode' ? store.detachedPermissionTier : null;
   const sessionPermissionOptions = sessionPermissionModeOptions(
     permissionGroup ? Object.fromEntries(permissionGroup.available.map(({ id, ...choice }) => [id, choice])) : null,
     providerCapabilities?.acp.liveSettings?.permission,
@@ -462,8 +448,8 @@ export const ComposerForStore = observer(function ComposerForStore({
    * #5808 原样复发。理由全文在 @@@own-model-tier。
    */
   // #6264 会话在别的机器上:这条登录读数也问那台机器(一套工作台)。
-  const { auth: authStatus } = useAgentAuthStatus(route === 'own' ? providerId : null, undefined, {
-    machine: machineRegistry.machineOf(store.projectId),
+  const { auth: authStatus } = useAgentAuthStatus(route === 'own' ? providerId : null, {
+    machine: machineRegistry.machineOf(store.projectId), probe: false,
   });
   const costSource =
     route === 'platform'
@@ -482,7 +468,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   //   开销:主进程按 provider 缓存、不等 harness(冷缓存在后台探);远端按会话所在那台机器问(hook 自己选线)。
   const [catalogMenuSession, setCatalogMenuSession] = useState<string | null>(null);
   const readOwnCatalog = providerId === 'codex' || route !== 'own' || !store.session || catalogMenuSession === store.sessionId;
-  const harnessCatalog = useHarnessModelCatalog(readOwnCatalog ? providerId : null, 'acp');
+  const harnessCatalog = useHarnessModelCatalog(readOwnCatalog ? providerId : null, 'acp', store.sessionId);
   const modelPreparationNotice = useCodexPreparationNotice(harnessCatalog.preparation);
   const onModelMenuOpen = () => {
     platformCatalog.refresh();
@@ -501,6 +487,39 @@ export const ComposerForStore = observer(function ComposerForStore({
     platformCatalog.models.map((entry) => entry.id),
   );
   const runningOn = runningPlatformModel ? 'platform' : 'own';
+  // The create page's levels for a model: the probed catalog, narrowed to what that model's route takes.
+  const targetEfforts = useCallback((optionId: string | undefined) => {
+    const selection = optionId === undefined ? null : composerModelSelection(optionId);
+    return resolveComposerTargetEfforts({
+      state: harnessCatalog.state,
+      effortCapability: providerCapabilities?.effort,
+      staticModelsCapability: providerCapabilities?.models,
+      model: selection?.source === 'own' ? selection.modelId : null,
+      platformModel: selection?.source === 'platform' ? selection.modelId : null,
+      platformModels: platformCatalog.models,
+      customModels: customReading.state === 'value' ? customReading.value : undefined,
+      leg: 'acp',
+    });
+  }, [harnessCatalog.state, providerCapabilities, platformCatalog.models, customReading]);
+  // @@@effort-before-start - Before its agent starts (stopped, or still starting) a chat has no live levels: it offers the
+  // create page's for its model, and the start arms the pick. Once the live session reports its own, those take over.
+  const detached = store.session === null;
+  const beforeStartEfforts = useMemo(() => detached
+    ? targetEfforts(composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel }))?.options ?? null
+    : null, [detached, targetEfforts, runningPlatformModel, store.model, runningCustomModel]);
+  const handleEffortChange = useCallback(
+    (effortId: string) => {
+      const settable = store.effortOptions ?? beforeStartEfforts;
+      const value = effortId === '' && resetEffortId && settable?.[resetEffortId]
+        ? resetEffortId
+        : effortId;
+      return store.setEffort(value).then((outcome) => {
+        if (outcome?.kind !== 'restart-required') return;
+        reportUnwiredRestart('effort', outcome.requestedValue);
+      });
+    },
+    [store, reportUnwiredRestart, resetEffortId, beforeStartEfforts]
+  );
   const retiredModel = unavailablePlatformModelId({ ...platformCatalog, liveModel: store.model });
   const modelSettingNotice = retiredModel ? translate('composer.modelRetired') : null;
 
@@ -539,7 +558,6 @@ export const ComposerForStore = observer(function ComposerForStore({
   // ⚠️ 自家那一档要 memo 住:`harnessCatalogToOptions` 每次都现造一个对象,而本组件是 observer,
   //    回合里每个 usage / stream tick 都重渲染 ⇒ 不 memo 会让下面两层 useMemo 全部落空。
   // #6552 会话还在起 / #7342 停下了:没有活会话报清单,这一段用与新建页同一份探针目录(选择会在下一次启动设进去)。
-  const detached = store.session === null;
   const startupOwnOptions = useMemo(
     () => (detached ? harnessCatalogToOptions(harnessCatalog.state) : null),
     [detached, harnessCatalog.state]
@@ -569,7 +587,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   );
   const modelFooter = useComposerModelFooter(platformCatalog.models, machineRegistry.machineOf(store.projectId) ?? null);
   const merged = useComposerModelOptions(ownTier, platformCatalog.models, providerId, machineRegistry.machineOf(store.projectId) ?? null, runningPlatformModel,
-    composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel }));
+    composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel }),
+    harnessCatalog.state.subscriptionGroups?.find(group => group.current)?.connectionId);
 
   const planForOption = useCallback((id: string) => planModelSwitch({
     selection: composerModelSelection(id),
@@ -581,25 +600,23 @@ export const ComposerForStore = observer(function ComposerForStore({
     liveSetting: providerCapabilities?.acp.liveSettings?.model,
   }), [advertisedModels, platformCatalog.models, runningOn, runningCustomModel, store.model, providerCapabilities]);
 
-  const canSwitchDuringReply = !store.isTransient
-    && store.session?.sessionState.current().lifecycle === 'working'
-    && !!store.runningTurn;
-  const lockedForTurn = !canSwitchDuringReply && store.modelLockedForTurn(providerCapabilities?.acp.liveSettings?.model);
+  const fastModelIds = store.fastModelIds;
+  const canHotSwitchFast = agentOffersFastMode(providerCapabilities) && route !== 'unknown' && !runningCustomModel
+    && !store.loadError;
   const sessionModelOptions = useMemo(() => {
     // 能力声明还没到 ⇒ 还答不出「哪些能当场换」:❌ 不拿「未声明」去判(那会把整张菜单暂时置灰)。
     if ((!merged && !retiredModel && !runningCustomModel) || !providerCapabilities) return null;
-    const selectedOption = composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel });
     const options = Object.fromEntries(
       Object.entries(merged ?? {}).map(([id, option]) => {
         if (option.disabled) return [id, option];
         // 四态见 @@@session-options-disabled。hot / reload 都是"能选",
         // unavailable / unsupported 才置灰 —— ❌ 别按 `platform:` 前缀判,那会把能重开换成的也灰掉。
         const plan = planForOption(id);
-        // Only a mounted task can be reconfigured in place during its reply.
-        if (plan.kind === 'hot' && lockedForTurn && id !== selectedOption) {
-          return [id, { ...option, disabled: true, disabledReason: translate('composer.modelBusy') }];
+        const fastSupported = canHotSwitchFast && plan.kind === 'hot'
+          && fastModelIds.has(plan.wireValue);
+        if (plan.kind !== 'unavailable' && plan.kind !== 'unsupported') {
+          return [id, fastSupported ? { ...option, modelFeatures: { ...option.modelFeatures, fastSupported } } : option];
         }
-        if (plan.kind !== 'unavailable' && plan.kind !== 'unsupported') return [id, option];
         return [
           id,
           {
@@ -630,24 +647,14 @@ export const ComposerForStore = observer(function ComposerForStore({
     }
     return options;
   }, [merged, retiredModel, planForOption, runningCustomModel, runningPlatformModel,
-    providerCapabilities, lockedForTurn, store.model, translate]);
+    providerCapabilities, translate, canHotSwitchFast, fastModelIds]);
 
   const effortOptionsForModel = (optionId: string) => {
     const plan = planForOption(optionId);
     if (plan.kind !== 'hot' && plan.kind !== 'reload') return null;
     const setting = providerCapabilities?.acp.liveSettings?.effort;
     if (plan.kind === 'hot' && (setting?.channel === 'unsupported' || setting?.reloadRequired)) return null;
-    const selection = composerModelSelection(optionId);
-    const resolved = resolveComposerTargetEfforts({
-      state: harnessCatalog.state,
-      effortCapability: providerCapabilities?.effort,
-      staticModelsCapability: providerCapabilities?.models,
-      model: selection.source === 'own' ? selection.modelId : null,
-      platformModel: selection.source === 'platform' ? selection.modelId : null,
-      platformModels: platformCatalog.models,
-      customModels: customReading.state === 'value' ? customReading.value : undefined,
-      leg: 'acp',
-    });
+    const resolved = targetEfforts(optionId);
     return localizeEffortOptions(resolved?.options ?? null, translate);
   };
 
@@ -664,11 +671,12 @@ export const ComposerForStore = observer(function ComposerForStore({
   const [reloading, setReloading] = useState(false);
 
   /**
-   * 权限这一维声明 `reload-session` 的家(dsh:档位在 spawn 那刻进进程,活进程经 ACP 改不了)回 `restart_required`
-   * 是**预期**的,不是声明漂了 —— 走与换模型同一个确认框:说清会重启谁、几秒后接着来,确认后由宿主先写记录再重开。
-   * 其余家仍按上面那条 `reportUnwiredRestart` 响亮报错。
+   * 权限这一维声明 `reload-session` 的家(dsh:档位在 spawn 那刻进进程,活进程经 ACP 改不了),以及有启动参数档
+   * (`atLaunch`,agy 的完全访问)的家,回 `restart_required` 是**预期**的,不是声明漂了 —— 走与换模型同一个确认框:
+   * 说清会重启谁、几秒后接着来,确认后由宿主先写记录再重开。其余家仍按上面那条 `reportUnwiredRestart` 响亮报错。
    */
-  const permissionReloads = providerCapabilities?.acp.liveSettings?.permission?.channel === 'reload-session';
+  const permissionReloads = providerCapabilities?.acp.liveSettings?.permission?.channel === 'reload-session'
+    || launchPermissionTier(providerPermissionModeMap) !== undefined;
   const handleModeChange = useCallback(
     (modeId: string) => {
       void store.setMode(modeId).then((outcome) => {
@@ -727,14 +735,22 @@ export const ComposerForStore = observer(function ComposerForStore({
    * 而用户看到的是「点了没反应」。三态分开之后,能换的当场换、要重开的先问一句、
    * 到不了的直接说 —— 每一种都有下一步。
    */
-  const applyReload = useCallback(async (target: RestartTarget, continueTurnId?: string) => {
+  // #3992 owner 2026-11-26「直接省事不问就好了……切模型后可以程序化让他续跑」, #4846 for every setting that needs a reload:
+  // a reply running by then is interrupted and continued under the new setting (`reloadWorkingModel`). One path for the
+  // model, permission and context restarts; only whether it asks first differs (a model switch doesn't).
+  const applyReload = useCallback(async (target: RestartTarget) => {
+    // "A reply is running" is what the stop button reads (`affordances.canCancel`), less a stop already under way; the
+    // reload interrupts that turn and continues it unless it had finished by then.
+    const reply = !store.isTransient && store.affordances.canCancel
+      && store.session?.sessionState.current().lifecycle !== 'cancelling' ? store.runningTurn : null;
+    if (reply) toast({ tier: 'info', title: translate('chat.reloadContinuing', { target: target.label }), position: 'bottom-right' });
     setReloading(true);
     try {
       const reload = () => requestSessionReload(reloadRequestFor(target, store.sessionId));
-      const result = continueTurnId
+      const result = reply
         ? await reloadWorkingModel({
             reload,
-            turnOutcome: () => store.chatState.transcript.state.committedTurns.find(turn => turn.id === continueTurnId)?.outcome?.kind,
+            turnOutcome: () => store.chatState.transcript.state.committedTurns.find(turn => turn.id === reply.id)?.outcome?.kind,
             continueTurn: () => continueSessionTurn(store, translate('transcript.continueTurnPrompt')),
           })
         : await reload();
@@ -773,15 +789,13 @@ export const ComposerForStore = observer(function ComposerForStore({
     const selection = composerModelSelection(model);
     const source = selection.source === 'platform' ? 'platform' : 'own';
     const label = sessionModelOptions?.[model]?.name ?? selection.modelId;
-    const reply = store.session?.sessionState.current().lifecycle === 'working' ? store.runningTurn : null;
     writingModel.current = true;
     try {
-      if (reply) toast({ tier: 'info', title: translate('chat.modelSwitchContinuing', { model: label }), position: 'bottom-right' });
       const target: RestartTarget = {
         dimension: 'model', value: selection.modelId, source, label, ...(choice && { contextChoice: choice }),
         ...(sessionRecord?.providerSessionId && effort !== undefined ? { effort } : {}),
       };
-      if (!await applyReload(target, reply?.id)) {
+      if (!await applyReload(target)) {
         throw new Error('The session did not apply the context choice');
       }
     } finally {
@@ -793,26 +807,16 @@ export const ComposerForStore = observer(function ComposerForStore({
     // A saved point reaches the harness only at spawn: a session that has started restarts onto it now.
     store.isTransient || !sessionRecord?.providerSessionId ? undefined
       : model => restartForContext(model, sessionRecord.contextChoice?.model === model ? sessionRecord.contextChoice : undefined));
-  // #3992 owner 2026-11-26「直接省事不问就好了……切模型后可以程序化让他续跑」: a model switch that needs a restart restarts
-  // right away, with no confirm. A reply running by then is interrupted and continued on the new model, the same path as
-  // a switch made while replying (`applyReload` with its id, 1b361b96). The MCP, permission and manual restarts still ask.
-  const restartOntoModel = useCallback((target: RestartTarget) => {
-    const reply = !store.isTransient && store.session?.sessionState.current().lifecycle === 'working'
-      ? store.runningTurn : null;
-    if (reply) toast({ tier: 'info', title: translate('chat.modelSwitchContinuing', { model: target.label }), position: 'bottom-right' });
-    return applyReload(target, reply?.id);
-  }, [store, translate, applyReload]);
-
   const handleModelChange = useCallback(
-    (optionId: string, effort?: string, effortPicked?: boolean) => {
+    (optionId: string, effort?: string, effortPicked?: boolean, enableFast?: true) => {
       if (writingModel.current) {
-        toast({ title: translate('composer.modelBusy') });
+        toast({ title: translate('composer.settingChanging') });
         return;
       }
       // gugu-dev#1579 A level picked on the model being switched to is the person's: it follows later switches.
       if (effortPicked && effort) rememberPickedEffort(store.sessionId, effort);
       // 与 `sessionModelOptions` 同一个前提:能力声明没到,菜单本来就没摆出来。
-      if (!providerCapabilities) return;
+      if (!canChangeModel(providerCapabilities, sessionModelOptions, optionId, enableFast)) return;
       if (
         store.loadError
         && !sessionRegistry.get(store.sessionId)?.sessions.get(store.sessionId)?.data.providerSessionId
@@ -831,20 +835,6 @@ export const ComposerForStore = observer(function ComposerForStore({
         return;
       }
       const plan = planForOption(optionId);
-      const session = store.session;
-      const reply = !store.isTransient && session?.sessionState.current().lifecycle === 'working'
-        ? store.runningTurn : null;
-      if (reply && (plan.kind === 'hot' || plan.kind === 'reload')) {
-        const source = composerModelSelection(optionId).source === 'platform' ? 'platform' : 'own';
-        const label = sessionModelOptions?.[optionId]?.name ?? runtimeModelId(plan.modelId) ?? plan.modelId;
-        writingModel.current = true;
-        toast({ tier: 'info', title: translate('chat.modelSwitchContinuing', { model: label }), position: 'bottom-right' });
-        void applyReload({ dimension: 'model', value: plan.modelId, label, source, effort }, reply.id)
-          .finally(() => {
-            writingModel.current = false;
-          });
-        return;
-      }
       if (plan.kind === 'hot') {
         // ⚠️ 下发 `wireValue`,❌ 不是 `modelId`:平台模型在 opencode 上寻址成
         // `gugu-platform/<id>`,递裸 id 会被它当未知模型拒掉(owner 2026-09-13 实测:
@@ -860,18 +850,25 @@ export const ComposerForStore = observer(function ComposerForStore({
         const catalogName = platformCatalog.models
           .find((entry) => entry.id === plan.modelId)?.displayName;
         const source = selection.source === 'platform' ? 'platform' : 'own';
+        const reportTargetUnavailable = () => reportInputFailure(
+          translate('chat.modelUnavailableTitle', { agentName: providerId ?? '' }),
+          undefined, translate('chat.modelSwitchUnsupportedHint'),
+        );
+        const recoverHotSwitch = () => {
+          if (enableFast) return reportTargetUnavailable();
+          return applyReload({
+            dimension: 'model', value: plan.modelId, label: catalogName ?? runtimeModelId(plan.modelId) ?? '', source, effort,
+          });
+        };
+        const applyPickedOptions = async (effectiveValue: string) => {
+          if (effort !== undefined) await handleEffortChange(effort);
+          if (enableFast && effectiveValue !== plan.wireValue) return reportTargetUnavailable();
+          if (enableFast) await store.setFastMode(true);
+          setInputFailure(null);
+        };
         writingModel.current = true;
         void store.setModel(plan.wireValue).then(async (outcome) => {
-          if (outcome?.kind === 'restart-required') {
-            await restartOntoModel({
-              dimension: 'model',
-              value: plan.modelId,
-              label: catalogName ?? runtimeModelId(plan.modelId) ?? '',
-              source,
-              effort,
-            });
-            return;
-          }
+          if (outcome?.kind === 'restart-required') return recoverHotSwitch();
           // 活会话确认生效之后,会话记录跟上(宿主的 `recordLiveModelSwitch`,与 Agent 级改模型同一个写者)。
           // 不跟上:不报当前模型的家(copilot)触发器读的就是旧记录;任何一家冷启动都按旧记录 spawn(#6182)。
           // 运行时分叉视图(`isTransient`)没有会话记录,活会话本身就是它的全部。
@@ -879,11 +876,7 @@ export const ComposerForStore = observer(function ComposerForStore({
             platformCatalog.refresh();
             return;
           }
-          if (store.isTransient) {
-            if (effort !== undefined) await handleEffortChange(effort);
-            setInputFailure(null);
-            return;
-          }
+          if (store.isTransient) return applyPickedOptions(outcome.effectiveValue);
           // 记的是活会话**确认在跑的**那个(`effectiveValue`),不是我们请求的那个 —— provider 可能把别名规范成另一条。
           // 平台模型的生效值是它自己的寻址形式(`gugu-platform/<id>`),翻回规范 id;翻不出就是我们请求的那条(copilot 这类不回读的家)。
           const recorded = source === 'platform'
@@ -903,8 +896,7 @@ export const ComposerForStore = observer(function ComposerForStore({
             reportInputFailure(translate('chat.modelSwitchNotRecordedTitle', { target: catalogName ?? plan.modelId }), error instanceof Error ? error.message : String(error));
             return;
           }
-          if (effort !== undefined) await handleEffortChange(effort);
-          setInputFailure(null);
+          await applyPickedOptions(outcome.effectiveValue);
           platformCatalog.refresh();
         }).finally(() => { writingModel.current = false; });
         return;
@@ -922,7 +914,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       // `source` 与模型一起送到宿主 —— 少了它重开会带着**旧的**那条计费路重来
       //(spawn 读的是每会话那份平台记录,不是 config.model)。见 session-reload.ts 的 modelSource。
       writingModel.current = true;
-      void restartOntoModel({
+      void applyReload({
         dimension: 'model',
         value: plan.modelId,
         label: plan.displayName,
@@ -930,12 +922,14 @@ export const ComposerForStore = observer(function ComposerForStore({
         effort,
       }).finally(() => { writingModel.current = false; });
     },
-    [store, planForOption, platformCatalog, sessionModelOptions, providerCapabilities, reportInputFailure, translate, providerId, switchBeforeFirstStart, handleEffortChange, applyReload, restartOntoModel]
+    [store, planForOption, platformCatalog, sessionModelOptions, providerCapabilities, reportInputFailure, translate, providerId, switchBeforeFirstStart, handleEffortChange, applyReload]
   );
 
   const confirmReload = useCallback(async () => {
     if (pendingReload && await applyReload(pendingReload)) setPendingReload(null);
   }, [pendingReload, applyReload]);
+
+  const [effortMenuRequest, setEffortMenuRequest] = useState(0);
 
   /**
    * `/mcp` —— **咕咕自己的**命令:拦下来开面板,**一个字都不发给 agent**。
@@ -1008,8 +1002,8 @@ export const ComposerForStore = observer(function ComposerForStore({
     const declared = declaredOptions
       ? { options: declaredOptions, defaultId: null }
       : null;
-    // #6552 会话还在起:声明的档位就是启动那一步能设的那几档,照样可选(同一步会把选中的设进去)。
-    const liveOptions = store.effortOptions ?? (store.starting ? declaredOptions : null);
+    // Before the agent starts these are the create page's levels (@@@effort-before-start), pickable like live ones.
+    const liveOptions = store.effortOptions ?? beforeStartEfforts;
     const live = liveOptions && Object.keys(liveOptions).length > 0
       ? { options: liveOptions, defaultId: store.effort }
       : null;
@@ -1027,7 +1021,31 @@ export const ComposerForStore = observer(function ComposerForStore({
       ])
     );
     return liveSettingOptions(options, providerCapabilities?.acp.liveSettings?.effort);
-  }, [runningCustomModel, customFeatures, store.effort, store.effortOptions, store.starting, declaredEffortOptions, providerCapabilities, runningPlatformModel, platformCatalog.models, translate]);
+  }, [runningCustomModel, customFeatures, store.effort, store.effortOptions, beforeStartEfforts, declaredEffortOptions, providerCapabilities, runningPlatformModel, platformCatalog.models, translate]);
+
+  const submitCommandOrPrompt = (value: string, insert: boolean, fromMenu = false) => {
+    const command = clientSlashCommand(value);
+    if (!command) return fromMenu ? undefined : submitProviderPrompt(value, insert);
+    if (!fromMenu) {
+      const editor = editorApiRef.current;
+      if (editor?.getText() === value) editor.clear();
+      if (!editor && store.draftText === value) store.setDraftText('');
+    }
+    switch (command) {
+      case 'mcp': return openMcpPanel();
+      case 'resume': appState.navigation.navigate('session-history'); return;
+      case 'effort':
+        if (!sessionEffortOptions || Object.keys(sessionEffortOptions).length === 0) {
+          reportInputFailure(translate('composer.effort'), translate('composer.effortLocked'));
+          return;
+        }
+        setEffortMenuRequest(current => current + 1);
+        onModelMenuRequest();
+        return;
+      case 'model': onModelMenuRequest(); return;
+    }
+  };
+
   // #7342 停下了、记录里也没记档位(= harness 自己那一档默认):用探针目录报的那一档当默认档画(触发器压一档不透明度),
   // 与新建页同一个来源(`harnessCatalogToModelsCapability` 的 defaultEffortId)。活会话报的就是已生效那一档,用不着它。
   const probedDefaultEffort = detached && !runningPlatformModel && harnessCatalog.state.kind === 'ready'
@@ -1106,8 +1124,8 @@ export const ComposerForStore = observer(function ComposerForStore({
       {agentUserId ? <AgentFailureSlot agentUserId={agentUserId} /> : null}
       {providerId === 'codex' ? <CodexPreparationStatus sessionId={store.runtimeSessionId} /> : null}
       {/* Every send of a task page is in custody until the transcript has it, so its bubbles always show here. */}
-      <SessionInputQueue sessionId={store.runtimeSessionId} waitingForConnection life={life}
-        inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, store.stoppedRowId, ...store.failedRowIds, ...life?.pending.items.filter(input => isTranscriptDelivery(input)).map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
+      <SessionInputQueue sessionId={store.runtimeSessionId} waitingForConnection
+        inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, ...store.failedRowIds, ...life?.pending.items.map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
       <SessionHostQuestion sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
       <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
       {promptEditor.preview}
@@ -1115,23 +1133,22 @@ export const ComposerForStore = observer(function ComposerForStore({
         className={scheduleSlotShown(schedules) ? sessionComposerFrameLiftClassName : undefined}
         hideLockedAgent
         isWorking={a.isWorking}
-        attachmentStatus={sendHold === 'waiting' ? translate('composer.attachmentWaiting') : undefined}
         notice={
-          sendHold === 'blocked'
-            ? { variant: 'error', message: translate('composer.attachmentBlocked'), onDismiss: () => setSendHold(null) }
-            : store.permissionModeChangeNotice
+          attachments.some(att => att.state === 'error')
+            ? { variant: 'error', message: translate('composer.attachmentBlocked') }
+            : undefined
         }
         // Store owns both live sending and pre-session queue admission.
         // 正在用的咕咕模型要会员了(#7056):下一轮之前停下,原因与去路在面板那一行。
         canSubmit={composerCanSubmit({ promptReady: a.canSubmit, isWorking: a.isWorking, reverting: store.reverting, editingMessage: !!store.messageEdit,
           queuesOffline: canQueueNativeInput(store), hasDraft: store.draftText.trim().length > 0 || attachments.length > 0 || annotationDraft.items.length > 0,
-          attachmentWaiting: sendHold === 'waiting', membershipLocked: membershipLockedModel !== null })}
+          membershipLocked: membershipLockedModel !== null })}
         placeholder={startupPlaceholderKeyValue ? translate(startupPlaceholderKeyValue) : undefined}
-        onSubmit={handleSubmit}
+        onSubmit={(value, source) => submitCommandOrPrompt(value, false, source === 'client-command-menu')}
         editorOptions={{ clearOnSubmit: false }}
         onInputChange={(text) => store.setDraftText(text)}
-        onSubmitWhileWorking={handleSubmitWhileWorking}
-        onStop={a.isWorking ? handleStop : undefined}
+        onSubmitWhileWorking={(value, chord) => submitCommandOrPrompt(value, chord === 'enter')}
+        onStop={a.canCancel ? handleStop : undefined}
         permissionRequest={permissionRequest}
         permissionQueueCount={store.permissionQueue.length}
         onResolvePermission={handleResolvePermission}
@@ -1157,10 +1174,10 @@ export const ComposerForStore = observer(function ComposerForStore({
         onModelChange={handleModelChange}
         effortOptionsForModel={effortOptionsForModel}
         registerModelMenuCommand={registerComposerModelCommand}
-        modelMenuOpenRequest={modelMenuRequest}
+        modelMenuOpenRequest={modelMenuRequest} effortMenuOpenRequest={effortMenuRequest}
         permissionMenuOpenRequest={permissionMenuRequest}
         modelSettingNotice={modelSettingNotice}
-        modelMenuNotice={lockedForTurn ? translate('composer.modelBusy') : modelPreparationNotice}
+        modelMenuNotice={modelPreparationNotice}
         onModelMenuOpen={onModelMenuOpen}
         modelCatalogRetry={modelCatalogRetry}
         // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
@@ -1171,7 +1188,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         pickedEffort={pickedEffort(store.sessionId)}
         onEffortChange={effortId => {
           if (writingModel.current) {
-            toast({ title: translate('composer.modelBusy') });
+            toast({ title: translate('composer.settingChanging') });
             return;
           }
           // gugu-dev#1579 Picked by hand: this level follows a model switch ('' = reset to the app's level).
@@ -1188,6 +1205,10 @@ export const ComposerForStore = observer(function ComposerForStore({
           agents?.find((agent) => agent.id === providerId)?.name ?? providerId ?? '',
           providerPermissionModeMap
         ), providerId, runningCustomModel ? 'api-key' : costSource, providerPermissionModeMap)}
+        detachedPermissionLabel={detachedPermissionTier ? {
+          name: translate(PERMISSION_TIER_LABEL_KEYS[detachedPermissionTier]),
+          destructive: detachedPermissionTier === 'full-access',
+        } : undefined}
         selectedPermissionMode={selectedPermissionModeId(
           store.permissionMode ?? (store.recordedPermissionTier ? providerPermissionModeMap?.[store.recordedPermissionTier]?.id : undefined),
           sessionPermissionOptions,
@@ -1204,13 +1225,8 @@ export const ComposerForStore = observer(function ComposerForStore({
         mentionProvider={mentionProvider}
         renderMentionIcon={renderMentionIcon}
         queryCommands={querySlashItems}
-        // 客户端自己的命令在这里被拦下 —— agent 报上来的命令**不进这条分支**,
-        // 照旧由编辑器插进输入框、原样发出去。
-        onCommand={(item) => {
-          if (!isGuguClientCommand(item.id)) return;
-          if (item.id === GUGU_CLIENT_COMMAND_MCP) void openMcpPanel();
-        }}
-        attachmentExtra={annotationDraft.items.length ? <AnnotationTray conversation={{ kind: 'session', sessionId: store.sessionId }} onRemove={id => { if (!sendingRef.current) { const imageId = annotationImageId(id); fileUploads.forget(imageId); setAttachments(current => current.filter(item => item.id !== imageId)); } }} onSend={() => { void handleSubmit(store.draftText); }} enabled={sendHold !== 'waiting' && membershipLockedModel === null && !store.messageEdit && !store.reverting} /> : null}
+        onCommand={runPromptCommand}
+        attachmentExtra={annotationDraft.items.length ? <AnnotationTray conversation={{ kind: 'session', sessionId: store.sessionId }} onRemove={id => { if (!sendingRef.current) { const imageId = annotationImageId(id); fileUploads.forget(imageId); setAttachments(current => current.filter(item => item.id !== imageId)); } }} onSend={() => { void submitCommandOrPrompt(store.draftText, false); }} enabled={membershipLockedModel === null && !store.messageEdit && !store.reverting} /> : null}
         attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')}
         onAttachmentsChange={handleAttachmentsChange}
         inlineImages
@@ -1223,14 +1239,12 @@ export const ComposerForStore = observer(function ComposerForStore({
         }}
         onDirectoriesDropped={attachDirectories}
         onRetryAttachment={fileUploads.retry}
-        onAttachmentQualityChange={id => { if (!sendingRef.current) fileUploads.toggleQuality(id); }}
-        attachmentQualityLocked={sendHold === 'waiting'}
         dataDropTypes={dataDropTypes}
         onDataDropped={onDataDropped}
         onViewAttachment={(att, cell) => {
           const source = fileUploads.draftFile(att.id);
           if (openComposerImage(att, cell, source && ((file, caption) => {
-            if (sendingRef.current) throw new Error(translate('composer.attachmentWaiting'));
+            if (sendingRef.current) throw new Error(translate('composer.stillSending'));
             fileUploads.replaceImage(att.id, source, file);
             if (caption) editorApiRef.current?.insertText(caption, 'end');
           }))) return;

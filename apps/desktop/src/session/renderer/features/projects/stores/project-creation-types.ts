@@ -1,5 +1,5 @@
 import type { Result } from '@gugu/session-shared';
-import type { CreateProjectError } from '@shared/projects';
+import type { CreateProjectError, ProjectPathInspection } from '@shared/projects';
 
 interface BaseModeData {
   name: string;
@@ -32,4 +32,5 @@ export type StartProjectCreationResult =
 
 export interface StartProjectCreationOptions {
   id?: string;
+  inspection?: ProjectPathInspection;
 }

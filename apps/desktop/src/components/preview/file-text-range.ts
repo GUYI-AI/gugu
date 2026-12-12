@@ -7,14 +7,6 @@ export interface FileTextRange {
   text: string
 }
 
-function codeRow(node: Text): Element | null {
-  const code = node.parentElement?.closest('[data-streamdown="code-block-body"] code')
-  if (!code) return null
-  let row = node.parentElement
-  while (row && row.parentElement !== code) row = row.parentElement
-  return row
-}
-
 function texOf(math: Element): string {
   const source = math.querySelector('.katex-mathml')
   const tex = source?.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? source?.textContent ?? ''
@@ -31,21 +23,18 @@ export function fileTextRange(root: HTMLElement, range: Range, content: string, 
   if (kind === 'text') return { startLine: first, endLine: last, text: lines.slice(first - 1, last).join('\n') }
   const scope = range.commonAncestorContainer
   const walker = root.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
-  let selectedText = '', previousRow: Element | null = null, previousMath: Element | null | undefined = null
+  let selectedText = '', previousMath: Element | null | undefined = null
   for (let node: Node | null = scope.nodeType === Node.TEXT_NODE ? scope : walker.nextNode(); node; node = walker.nextNode()) {
     const text = node as Text
     if (!range.intersectsNode(text)) continue
     const start = range.startContainer === text ? range.startOffset : 0
     const end = range.endContainer === text ? range.endOffset : text.length
     if (start >= end) continue
-    const row = codeRow(text)
-    if (row && previousRow && row !== previousRow) selectedText += '\n'
     // A formula is drawn twice (its TeX hidden, its glyphs shown): said once, whole, as its TeX.
     const math = text.parentElement?.closest('.katex')
     if (!math) selectedText += text.data.slice(start, end)
     else if (math !== previousMath) selectedText += texOf(math)
     previousMath = math
-    previousRow = row
   }
   return selectedText.trim() ? { startLine: first, endLine: last, text: selectedText } : null
 }

@@ -17,9 +17,6 @@ import { events } from '@main/lib/events';
 import type { InstallSourceVersions } from '@shared/core/agents/agent-payload';
 import { agentInstallationStatusUpdatedChannel } from '@shared/events/appEvents';
 import { toAgentInstallationStatus } from '../agents/agent-payload-builder';
-import { foldAgentPrograms } from '../agents/agent-programs';
-import { getPlugin } from '../agents/plugin-registry';
-import { agentProgramsOf } from '@gugu/session-core/deps/runtime';
 import type { AgentInstallationStatus } from '@shared/core/agents/agent-payload';
 import { LatestVersionService } from './latest-version-service';
 import { getDependencyDescriptor } from './registry';
@@ -87,10 +84,7 @@ export class AgentUpdateService {
 
   /** Last raw event per depId for re-emitting after async fetch. */
   private storedEvents = new Map<string, StoredEvent>();
-  /**
-   * 每一行依赖最近一次发出去的 DTO —— 一家几个程序时(#6335)要拿**各行最新的那份**折成这一家的,
-   * 而事件是一行一行来的。
-   */
+  /** 每一行依赖最近一次发出去的 DTO:同一个最新版本不重复发。 */
   private lastStatuses = new Map<string, AgentInstallationStatus>();
 
   constructor(options?: { logger?: Logger }) {
@@ -252,7 +246,7 @@ export class AgentUpdateService {
     for (const id of manager.getAll().keys()) {
       const descriptor = getDependencyDescriptor(id);
       if (descriptor?.updates?.kind !== 'supported' || descriptor.updates.releaseSource.kind !== 'npm') continue;
-      if (pluginId && (descriptor.ownerId ?? id) !== pluginId) continue;
+      if (pluginId && id !== pluginId) continue;
       this.checkNpmManagementUpdate(id, descriptor, manager.getHostDependency(id));
     }
   }
@@ -331,15 +325,7 @@ export class AgentUpdateService {
     if (enrichedHostDep) {
       const dto = toAgentInstallationStatus(event.id, enrichedState, enrichedHostDep);
       this.lastStatuses.set(event.id, dto);
-      // 渲染层按**插件**记状态:伴随程序那一行的变化要以属主那一家的合并读数发出去,
-      // ❌ 不发一条 id 叫 `antigravity-cli` 的「插件」状态(#6335)。
-      const pluginId = descriptor?.ownerId ?? event.id;
-      const parts = agentProgramsOf(getPlugin(pluginId));
-      const folded = parts.length > 1
-        ? foldAgentPrograms(parts, (dependencyId) => this.lastStatuses.get(dependencyId))
-        : dto;
-      // 主程序那一行还没来过 = 这一家还没法说清,等它来(它来时会带上这一行)。
-      if (folded) events.emit(agentInstallationStatusUpdatedChannel, folded);
+      events.emit(agentInstallationStatusUpdatedChannel, dto);
     }
   }
 

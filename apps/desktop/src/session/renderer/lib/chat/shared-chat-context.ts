@@ -1,10 +1,12 @@
-import { createChatContext, DEFAULT_CONFIG, type ChatConfig, type ChatContext } from '@gugu/session-chat-ui';
+import { readDevicePreferences, subscribeDevicePreferences } from '@/lib/devicePreferences';
+import { folderPictureSize } from '@/components/markdown/pictureBox';
+import { createChatContext, DEFAULT_CONFIG } from '@gugu/session-chat-ui/headless';
+import type { ChatConfig, ChatContext } from '@gugu/session-chat-ui';
 import { subscribeLocale } from '@/i18n';
 import { installedApps, LOCAL_HOST, peekInstalledApps } from '@renderer/features/apps/installed-apps';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
 import { integrationsCatalog } from '@/components/connections/connection-replicas';
 import { LOCAL_HOST_KEY } from '@renderer/features/library/library-host';
-import { advertisedCommandProvider } from './advertised-command-provider';
 import { senderAvatarUrl, subscribeSenderAvatars } from './sender-avatar';
 import { SESSION_CHAT_FONT_STACK } from './font-stack';
 import { chatMentionProvider, registerIssueMentionIcons } from './chat-mention-provider';
@@ -13,20 +15,26 @@ import { readChatSummary, resolveChatId, subscribeChatNames } from '@/lib/chatSu
 import { chatDisplayName } from './chat-name';
 import { chatActor } from './actor-identity';
 import { billingLinksAvailable } from '@/lib/appLinks';
-import { scaledTextPx } from '@/mobile/textScale';
+import { PHONE_STANDARD_CHAT_PX, scaledChatTextPx } from '@/mobile/textScale';
 
 let shared: ChatContext | null = null;
 let didPreloadIssueMentionIcons = false;
 
 // The transcript measures text on a canvas from these numbers, so they take the system font size the same way CSS does
 // (@@@text-scale, mobile/textScale.ts). Read when a context is created; a change of the setting reloads the page.
-function sessionChatConfig(): ChatConfig {
+function sessionChatConfig(phone: boolean): ChatConfig {
+  const { chatFontSize } = readDevicePreferences();
+  const scale = (px: number) => scaledChatTextPx(px, chatFontSize, phone);
   const roles = Object.fromEntries(Object.entries(DEFAULT_CONFIG.roles).map(([name, role]) => {
-    const factor = scaledTextPx(role.size) / role.size;
-    return [name, { ...role, size: role.size * factor, lineHeight: role.lineHeight * factor }];
+    const original = phone && name.startsWith('body') ? PHONE_STANDARD_CHAT_PX : role.size;
+    const size = scale(original);
+    return [name, { ...role, size, lineHeight: role.lineHeight * (size / original) }];
   })) as ChatConfig['roles'];
   return {
     ...DEFAULT_CONFIG,
+    // Standard preserves legacy metadata and compact Markdown even with a larger phone system font.
+    metadataScale: chatFontSize === 'standard' ? 1 : scale(16) / 16,
+    proseHeadings: chatFontSize === 'standard' ? undefined : { h1: scale(24), h2: scale(20) },
     roles,
     fonts: {
       sans: [...SESSION_CHAT_FONT_STACK.sans],
@@ -56,14 +64,14 @@ export function initSharedChatContext(): ChatContext {
  * own: layout lives on the context (`ChatTranscript`'s `layout` prop sets it), so setting it on the shared one
  * would restyle every other transcript in the window (the phone's delivery cards, thinking rows).
  */
-export function createSessionChatContext(): ChatContext {
-  return createChatContext({
+export function createSessionChatContext(phone = window.__guguFontScale !== undefined): ChatContext {
+  const context = createChatContext({
     actor: chatActor,
+    folderFileSize: folderPictureSize,
     subscribeActors: subscribeSenderAvatars,
     locale: () => getSessionLocaleSnapshot().resolvedLocale,
-    config: sessionChatConfig(),
+    config: sessionChatConfig(phone),
     mentionProvider: chatMentionProvider,
-    commandProvider: advertisedCommandProvider,
     translator: (key, values) => translateSessionMessage(
       key === 'transcript.creditsExhausted' && !billingLinksAvailable()
         ? 'transcript.creditsExhaustedReadonly' : key, values),
@@ -87,11 +95,21 @@ export function createSessionChatContext(): ChatContext {
       const stopLocale = subscribeLocale(listener);
       return () => { stopList(); stopLocale(); };
     },
-    // 群里来的投递写群名(项目群就是项目名,见 chat-name.ts);认不出来是 null,卡上只说「来自群聊」。
+    // 群里来的投递写群名(见 chat-name.ts);认不出来是 null,卡上只说「来自群聊」。
     chatName: chatDisplayName,
     chatKind: id => readChatSummary(resolveChatId(id) ?? id)?.kind ?? null,
     subscribeChatNames,
   });
+  let size = readDevicePreferences().chatFontSize;
+  const unsubscribe = subscribeDevicePreferences(() => {
+    const next = readDevicePreferences().chatFontSize;
+    if (next === size) return;
+    size = next;
+    context.setConfig(sessionChatConfig(phone));
+  });
+  const dispose = context.dispose;
+  context.dispose = () => { unsubscribe(); dispose(); };
+  return context;
 }
 
 /**

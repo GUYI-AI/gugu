@@ -179,9 +179,11 @@ function openLinkStream(line: StreamLine, type: string, request: (offset: number
             if (reply?.requestId !== requestId) return
             // An answer that is an error is the machine refusing this read (its streamer threw: changed, gone, outside,
             // denied): said at once, never retried as if the line had dropped. A dropped link answers nothing (onClosed).
+            // The refusal keeps its code: a link to a server below MIN_SERVER_PROTOCOL answers `server_outdated` itself
+            // (ssh-link.ts), and the preview says that one as "update Gugu there".
             if (reply.error) return finish(/changed/i.test(reply.error.message ?? '')
               ? new Error('Local file changed during read') : !here && OLD_SERVER_REFUSAL.test(reply.error.message ?? '') ? serverOutdated()
-                : new Error(`The machine refused the file read: ${reply.error.message ?? reply.error.code}`))
+                : Object.assign(new Error(`The machine refused the file read: ${reply.error.message ?? reply.error.code}`), reply.error.code ? { code: reply.error.code } : {}))
             finish(here && received === here.size ? 'done' : new Error('File stream ended before its size'))
           },
           onClosed() { finish('again') },

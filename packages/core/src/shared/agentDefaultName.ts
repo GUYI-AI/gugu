@@ -40,7 +40,11 @@ export function parseCreatedAt(value: string | undefined): number | null {
   return Number.isFinite(at) ? at : null
 }
 
-const AGENT_NAMING_WINDOW_MS = 60_000
+/** 从开始起名(签票 + 模型)到落名的预算。过了就放弃,名字留在序号名 / harness 起的名上(apps/desktop/electron/session-title-namer.ts)。 */
+export const SESSION_TITLE_TIMEOUT_MS = 30_000
+
+/** 「正在生成名称…」最多显示 10 秒，之后先显示序号名。起名请求可继续，晚到的名字按原规则落名。 */
+export const AGENT_NAMING_WINDOW_MS = 10_000
 
 /** A display-only deadline, measured from the identity (or session) creation time. */
 export function agentNamingUntil(name: string, agentType: string | null | undefined, createdAt: string | number | undefined, now: number): number | null {
@@ -48,9 +52,10 @@ export function agentNamingUntil(name: string, agentType: string | null | undefi
   if (created === null) return null
   const until = created + AGENT_NAMING_WINDOW_MS
   if (!Number.isFinite(until) || now >= until) return null
-  const isDefault = agentType
+  // No name yet (a just-created session before its row is named) is still being named, like a default one.
+  const isDefault = name.trim() === '' || (agentType
     ? isAgentDefaultName(name, agentType)
-    : VALID_AGENT_TYPES.some(type => isAgentDefaultName(name, type))
+    : VALID_AGENT_TYPES.some(type => isAgentDefaultName(name, type)))
   return isDefault ? until : null
 }
 

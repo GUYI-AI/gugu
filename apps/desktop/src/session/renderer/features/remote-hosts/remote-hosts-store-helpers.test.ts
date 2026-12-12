@@ -16,7 +16,6 @@ import {
   pickableMachineIdsOf,
   projectNameOf,
   remoteSessionKey,
-  syncedMachineIds,
   wakeFailureOf,
 } from './remote-hosts-store-machines';
 
@@ -108,7 +107,7 @@ describe('pickableMachineIdsOf', () => {
       device({ id: 'assistant', machineId: 'home', cloudComputerHost: true }),
       device({ id: 'other', machineId: 'different-hardware' }),
     ].map((host) => ({ device: host }));
-    expect(pickableMachineIdsOf(hosts)).toEqual(['active', 'other']);
+    expect(pickableMachineIdsOf(hosts, 'en')).toEqual(['active', 'other']);
   });
 
   it('keeps devices without a machine id apart, and among offline ones picks the most recently seen', () => {
@@ -118,33 +117,33 @@ describe('pickableMachineIdsOf', () => {
       device({ id: 'seen-earlier', machineId: 'm', isOnline: false, lastSeenAt: '2026-01-01T00:00:00.000Z' }),
       device({ id: 'seen-later', machineId: 'm', isOnline: false, lastSeenAt: '2026-02-01T00:00:00.000Z' }),
     ].map((host) => ({ device: host }));
-    expect(pickableMachineIdsOf(hosts)).toEqual(['a', 'b', 'seen-later']);
+    expect(pickableMachineIdsOf(hosts, 'en')).toEqual(['a', 'b', 'seen-later']);
+  });
+
+  it('lists machines by name, whatever their state, so a machine going offline or updating never moves', () => {
+    const hosts = (studio: Partial<RemoteHostDevice>) => [
+      device({ id: 't', machineId: 't', label: 'Tower' }),
+      device({ id: 's', machineId: 's', label: 'Studio', ...studio }),
+      device({ id: 'l', machineId: 'l', label: 'Laptop', isOnline: false }),
+      device({ id: 'a', machineId: 'a', label: 'Atlas' }),
+    ].map((host) => ({ device: host }));
+    for (const studio of [{}, { isOnline: false }, { sshLink: 'updating' as const }]) {
+      expect(pickableMachineIdsOf(hosts(studio), 'en')).toEqual(['a', 'l', 's', 't']);
+    }
   });
 
   it('reads any iterable, and none gives none', () => {
-    expect(pickableMachineIdsOf(new Map([['x', { device: device({ id: 'x' }) }]]).values())).toEqual(['x']);
-    expect(pickableMachineIdsOf([])).toEqual([]);
-  });
-});
-
-describe('syncedMachineIds', () => {
-  it('lists the machines whose list was read, in order', () => {
-    const hosts = new Map([['a', { synced: true }], ['b', { synced: false }], ['c', { synced: true }]]);
-    expect(syncedMachineIds(hosts.entries())).toEqual(['a', 'c']);
-    expect(syncedMachineIds([])).toEqual([]);
+    expect(pickableMachineIdsOf(new Map([['x', { device: device({ id: 'x' }) }]]).values(), 'en')).toEqual(['x']);
+    expect(pickableMachineIdsOf([], 'en')).toEqual([]);
   });
 });
 
 describe('machineListMissing', () => {
-  it('is true only when a machine was neither read nor has an account copy', () => {
+  it('is true only when a machine was not read yet', () => {
     expect(machineListMissing([])).toBe(false);
-    expect(machineListMissing([{ synced: false, device: device() }])).toBe(true);
-    expect(machineListMissing([{ synced: false, device: device({ projects: [] }) }])).toBe(false);
-    expect(machineListMissing([{ synced: true, device: device() }])).toBe(false);
-    expect(machineListMissing([
-      { synced: true, device: device({ id: 'a' }) },
-      { synced: false, device: device({ id: 'b' }) },
-    ])).toBe(true);
+    expect(machineListMissing([{ synced: false }])).toBe(true);
+    expect(machineListMissing([{ synced: true }])).toBe(false);
+    expect(machineListMissing([{ synced: true }, { synced: false }])).toBe(true);
   });
 });
 
@@ -262,24 +261,55 @@ describe('dialsAfter', () => {
 });
 
 describe('machineConnectionState', () => {
+  const NOW = Date.parse('2026-12-07T14:45:33Z');
+  const state = (input: Parameters<typeof machineConnectionState>[0], wake: Parameters<typeof machineConnectionState>[1] = null) =>
+    machineConnectionState(input, wake, NOW);
+
   it('reads the link and whether the list was read', () => {
-    expect(machineConnectionState({ device: device(), link: 'open', synced: true })).toBe('connected');
-    expect(machineConnectionState({ device: device(), link: 'connecting', synced: false })).toBe('connecting');
-    expect(machineConnectionState({ device: device(), link: 'closed', synced: true })).toBe('reconnecting');
-    expect(machineConnectionState({ device: device({ isOnline: false }), link: 'closed', synced: true })).toBe('offline');
-    expect(machineConnectionState({ device: device({ linkUnknown: true }), link: 'closed', synced: true })).toBe('connecting');
+    expect(state({ device: device(), link: 'open', synced: true })).toBe('connected');
+    expect(state({ device: device(), link: 'connecting', synced: false })).toBe('connecting');
+    expect(state({ device: device(), link: 'closed', synced: true })).toBe('reconnecting');
+    expect(state({ device: device({ isOnline: false }), link: 'closed', synced: true })).toBe('offline');
+    expect(state({ device: device({ linkUnknown: true }), link: 'closed', synced: true })).toBe('connecting');
   });
 
   it('a version mismatch is outdated unless the SSH link says more', () => {
-    expect(machineConnectionState({ device: device(), link: 'tooOld', synced: true })).toBe('outdated');
-    expect(machineConnectionState({ device: device({ notices: [{ kind: 'server-too-old' }] }), link: 'open', synced: true })).toBe('outdated');
-    expect(machineConnectionState({ device: device({ sshLink: 'updating' }), link: 'tooOld', synced: true })).toBe('updating');
+    expect(state({ device: device(), link: 'tooOld', synced: true })).toBe('outdated');
+    expect(state({ device: device({ notices: [{ kind: 'server-too-old' }] }), link: 'open', synced: true })).toBe('outdated');
+    expect(state({ device: device({ sshLink: 'updating' }), link: 'tooOld', synced: true })).toBe('updating');
+  });
+
+  it('a machine updating itself says so while its version does not match, as an SSH machine does', () => {
+    const update = (state: 'downloading' | 'switching' | 'ready' | 'failed') => ({ serverUpdate: { state, version: '2' } });
+    expect(state({ device: device(update('downloading')), link: 'tooOld', synced: true })).toBe('updating');
+    expect(state({ device: device({ ...update('switching'), notices: [{ kind: 'server-too-old' }] }), link: 'open', synced: true })).toBe('updating');
+    expect(state({ device: device(update('failed')), link: 'tooOld', synced: true })).toBe('update-failed');
+    expect(state({ device: device(update('ready')), link: 'tooOld', synced: true })).toBe('outdated');
+    // Its update cannot fix this desktop being the older side; an update of a matching machine is not a blocker.
+    expect(state({ device: device({ ...update('downloading'), notices: [{ kind: 'desktop-too-old' }] }), link: 'open', synced: true })).toBe('outdated');
+    expect(state({ device: device(update('downloading')), link: 'open', synced: true })).toBe('connected');
+  });
+
+  it('a machine switching to its new version reads updating while its line is down, for as long as the report holds', () => {
+    const seen = (secondsAgo: number) => new Date(NOW - secondsAgo * 1000).toISOString();
+    const switching = (extra: Partial<RemoteHostDevice> = {}) =>
+      device({ isOnline: false, lastSeenAt: seen(1), serverUpdate: { state: 'switching', version: '2' }, ...extra });
+    // The row says offline (it went down on purpose to switch) and the line dropped: ❌ "offline".
+    expect(state({ device: switching(), link: 'closed', synced: true })).toBe('updating');
+    expect(state({ device: switching({ isOnline: true }), link: 'connecting', synced: true })).toBe('updating');
+    expect(state({ device: switching({ isOnline: true }), link: 'open', synced: true })).toBe('connected');
+    // Downloading is done by a machine that is still up: a dropped line then is not the update.
+    expect(state({ device: switching({ serverUpdate: { state: 'downloading', version: '2' } }), link: 'closed', synced: true })).toBe('offline');
+    // It died mid-switch: once the server would no longer report it (10 min from its last heartbeat), plain offline.
+    expect(state({ device: switching({ lastSeenAt: seen(10 * 60) }), link: 'closed', synced: true })).toBe('updating');
+    expect(state({ device: switching({ lastSeenAt: seen(10 * 60 + 1) }), link: 'closed', synced: true })).toBe('offline');
+    expect(state({ device: switching({ sshLink: 'unreachable' }), link: 'closed', synced: true })).not.toBe('updating');
   });
 
   it('applies the wake state only to a cloud computer', () => {
-    expect(machineConnectionState({ device: device({ cloudComputer: 'asleep' }), link: 'closed', synced: false })).toBe('asleep');
-    expect(machineConnectionState({ device: device({ cloudComputer: 'asleep' }), link: 'closed', synced: false }, 'waking')).toBe('waking');
-    expect(machineConnectionState({ device: device({ cloudComputer: 'asleep' }), link: 'closed', synced: false }, 'failed')).toBe('wake-failed');
-    expect(machineConnectionState({ device: device(), link: 'open', synced: true }, 'failed')).toBe('connected');
+    expect(state({ device: device({ cloudComputer: 'asleep' }), link: 'closed', synced: false })).toBe('asleep');
+    expect(state({ device: device({ cloudComputer: 'asleep' }), link: 'closed', synced: false }, 'waking')).toBe('waking');
+    expect(state({ device: device({ cloudComputer: 'asleep' }), link: 'closed', synced: false }, 'failed')).toBe('wake-failed');
+    expect(state({ device: device(), link: 'open', synced: true }, 'failed')).toBe('connected');
   });
 });

@@ -94,7 +94,7 @@ beforeEach(() => {
   document.body.appendChild(frame)
   posted = vi.fn()
   Object.defineProperty(frame.contentWindow!, 'postMessage', { value: posted, configurable: true })
-  start(['files:read', 'files:write', 'agents:tools'])
+  start(['files:read', 'files:write', 'agents:tools', 'scripts:run:all-machines'])
 })
 afterEach(() => {
   host?.dispose()
@@ -119,6 +119,7 @@ const gestureCalls: Record<string, Record<string, unknown>> = {
   filesDownload: { ref: { name: 'a.md' } },
   filesForward: { refs: [{ name: 'a.md' }] },
   filesOpenIn: { ref: { name: 'a.md' }, app: 'finder' },
+  filesOpenTerminal: { workspace: 'folder:d-1:/srv/p' },
   showMessage: { id: 'msg-1' },
   showSession: { id: 's-1' },
   dispatch: { text: 'picked' },
@@ -128,7 +129,9 @@ const gestureCalls: Record<string, Record<string, unknown>> = {
   cloudWrite: { name: 'radar_save', args: {} },
   credentialsWrite: { site: 'github.com', method: 'PUT', url: 'https://api.github.com/repos/a/b/pulls/1/merge' },
   credentialsChoose: { site: 'github.com' },
+  chooseDevice: { x: 0, y: 0, width: 9, height: 9, viewport: 9 },
   pickAgent: {},
+  approveScripts: { scripts: [{ name: 'Find', script: 'ls\n' }] },
   taskMessage: { intent: 'pause' },
 }
 
@@ -279,8 +282,8 @@ it('onAgentsChanged observes the existing directory, filters App scope, and stop
 })
 
 it('answers getAppState and pushes actual view changes once, independent of the App context', async () => {
-  expect(await call('getAppState', {})).toMatchObject({ ok: true, value: { activeSessionId: null, activeProjectId: null, panes: [] } })
-  const next = { activeSessionId: 'shown', activeProjectId: 'project', panes: [] }
+  expect(await call('getAppState', {})).toMatchObject({ ok: true, value: { activeSessionId: null, panes: [] } })
+  const next = { activeSessionId: 'shown', panes: [] }
   const clear = showPhoneAppView(next)
   expect(await call('getAppState', {})).toMatchObject({ ok: true, value: next })
   expect(posted.mock.calls.filter(([message]) => message.t === 'event' && message.event?.type === 'appState')).toHaveLength(1)

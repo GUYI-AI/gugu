@@ -8,11 +8,7 @@ import { chatService } from '../../../apps/desktop/src/lib/chat'
 import '@renderer/lib/stores/app-state'
 import { ChatListPanel } from '../../../apps/desktop/src/components/ChatListPanel'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
-import { SidebarStore } from '@renderer/features/sidebar/sidebar-store'
-import { needsYouCount } from '@renderer/features/sidebar/session-groups'
-import { AccountProjectsStore } from '@renderer/features/projects/stores/account-projects-store'
-import { runInAction } from 'mobx'
-import { chat, clickElement, createNode, createReactHarness, renderWithAppProviders, unread } from '../../support/testHarness'
+import { chat, clickElement, createNode, createReactHarness, displayIdentity, renderWithAppProviders, unread } from '../../support/testHarness'
 
 const state = vi.hoisted(() => ({ canDissolve: true, sessions: [] as SessionpageSessionSummary[], statuses: {} as Record<string, AgentDisplayStatus>, read: vi.fn(async (_input: { chats: { id: string }[] }) => ({ failedChats: 0 })), select: vi.fn(), open: vi.fn(async () => {}) }))
 vi.mock('../../../apps/desktop/src/lib/chatUnreadLocator', async original => ({ ...await original<typeof import('../../../apps/desktop/src/lib/chatUnreadLocator')>(), markChatsReadAndRefresh: state.read }))
@@ -22,7 +18,7 @@ vi.mock('../../../apps/desktop/src/hooks/useAgentDisplayStatus', async () => ({
   useAgentDisplayStatuses: () => state.statuses,
 }))
 vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({
-  useDevicesStore: () => ({ devices: [{ device_id: 'mac', is_online: true, projects: [{ localProjectId: 'local', name: 'Planning', createdAt: '2026-10-01', chatId: 'group', folders: [] }] }] }),
+  useDevicesStore: () => ({ devices: [{ device_id: 'mac', is_online: true }] }),
 }))
 vi.mock('../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory', async original => ({
   ...await original<typeof import('../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory')>(),
@@ -68,43 +64,6 @@ it('phone shows one source row, aggregates topic unread, and updates after readi
   expect(row().querySelectorAll('.gg-list-row-line')).toHaveLength(1)
   expect(row().textContent).toContain('2')
   expect(source.calls).toBe(2)
-})
-
-const sessionRow = (id: string, status: 'needs_user' | 'error' | 'working' | 'idle', unseen: boolean, projectId = 'local'): SessionpageSessionSummary => ({
-  conversationId: id, projectId, title: id, harness: 'codex', runtime: 'acp', supported: true, unseen, lastInteractedAt: null,
-  agentStatus: status, status: { status, detail: status === 'needs_user' ? 'approval' : null },
-} as SessionpageSessionSummary)
-/** The desktop count for the same host listing: SidebarStore's remote route, read through the shared rule. */
-function desktopDot(sessions: readonly SessionpageSessionSummary[]): number {
-  const project = { id: 'local', createdAt: '2026-10-01T00:00:00.000Z', mountedProject: { sessionManager: { sessions: new Map() } } }
-  const projects = new Map([['local', project]])
-  // The project row comes from the account project list: this project is bound on mac.
-  const accounts = new AccountProjectsStore()
-  accounts.attach({ projects, machineOf: () => 'mac', connected: () => true })
-  runInAction(() => { accounts.list = [{ chatId: 'chat-local', name: 'local', archived: false, activeAt: '2026-01-01T00:00:00.000Z', bindings: [{ deviceId: 'mac', localProjectId: 'local' }] }] })
-  const store = new SidebarStore({ projects } as unknown as ConstructorParameters<typeof SidebarStore>[0], accounts)
-  store.machines = { machineOf: () => 'mac', label: () => 'mac', homeDir: () => '/work', connected: () => true, sessionsOf: () => ({ live: true, sessions }), session: (_deviceId, id) => sessions.find(session => session.conversationId === id) ?? null }
-  return needsYouCount(store.placement.entries.get('local') ?? [])
-}
-
-it.each([
-  ['an unread failure', true, [sessionRow('f', 'error', true)]],
-  ['a wait', true, [sessionRow('w', 'needs_user', false)]],
-  ['only read failures, working and idle', false, [...Array.from({ length: 40 }, (_, i) => sessionRow(`old-${i}`, 'error', false)), sessionRow('run', 'working', true), sessionRow('rest', 'idle', true)]],
-  ['attention in another project only', false, [sessionRow('elsewhere', 'needs_user', true, 'other')]],
-] as const)('a former project has the standard phone group avatar while task status is still available in the desktop sidebar: %s', async (_name, shown, sessions) => {
-  state.sessions = [...sessions]
-  // A device's task status is separate from the group's aggregate unread messages.
-  state.statuses = { 'task-agent': 'needs_user' }
-  await render(true)
-  expect(desktopDot(sessions) > 0).toBe(shown)
-  expect(row().querySelector('[data-testid="phone-project-waiting"]')).toBeNull()
-  expect(row().querySelector('.gg-avatar-unread-mark')?.textContent).toBe('10')
-})
-it('desktop chat rows carry no phone project badge', async () => {
-  state.sessions = [sessionRow('w', 'needs_user', true)]
-  await render(false)
-  expect(row().querySelector('[data-testid="phone-project-waiting"]')).toBeNull()
 })
 
 it('desktop Chats excludes independent tasks even when an older renderer has published them', async () => {
@@ -199,4 +158,27 @@ it.each([false, true])('hides an empty owned agent and uses message time on desk
     await renderWithAppProviders(h, createNode(ChatListPanel, { mobile, activeTab: 'chats' }), { chat: { chats: [empty, older, newer], activeChatId: null } })
     expect([...h.container.querySelectorAll('[data-chat-row]')].map(row => row.getAttribute('data-chat-row'))).toEqual(['newer-dm', 'older-dm'])
   } finally { remove() }
+})
+
+it.each([false, true])('lists a resolved empty human DM in place before the first message (mobile: %s)', async mobile => {
+  const peer = displayIdentity('new-friend', { display_name: '新朋友' })
+  const friend = chat({ id: 'new-friend-dm', kind: 'dm', peer_user_id: peer.id, created_at: '2026-12-11T09:00:00Z',
+    last_message_at: null, last_message_preview: null, ...unread(0) })
+  const earlier = { ...source, id: 'earlier-group', last_message_at: '2026-12-11T08:00:00Z' }
+  const later = { ...source, id: 'later-group', last_message_at: '2026-12-11T10:00:00Z' }
+  const open = (known: boolean, firstMessage = false) => renderWithAppProviders(h,
+    createNode(ChatListPanel, { mobile, placement: mobile ? 'page' : 'sidebar' }), { chat: {
+      activeChatId: null, identitiesById: known ? { [peer.id]: peer } : {},
+      chats: [earlier, firstMessage ? { ...friend, last_message_at: '2026-12-11T09:01:00Z', last_message_preview: '第一句' } : friend, later],
+    } })
+  const ids = () => [...h.container.querySelectorAll('[data-chat-row]')].map(row => row.getAttribute('data-chat-row'))
+  const friendRow = () => h.container.querySelector('[data-chat-row="new-friend-dm"]')
+  await open(false)
+  expect(ids()).toEqual(['later-group', 'earlier-group'])
+  await open(true)
+  expect(ids()).toEqual(['later-group', friend.id, 'earlier-group'])
+  expect(friendRow()?.textContent).toContain('还没有消息')
+  await open(true, true)
+  expect(ids()).toEqual(['later-group', friend.id, 'earlier-group'])
+  expect(friendRow()?.textContent).toContain('第一句')
 })

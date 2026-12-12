@@ -1,8 +1,8 @@
 import { unwrapPayload } from '@gugu/core/cloud/payload';
 import { callDeviceRpc, subscribeDeviceRpcEvents } from '@/lib/deviceRpc';
 import { rendererLogger } from '@/lib/log';
-import type { ProjectionHostPacket, ProjectionInputOutcome } from '@shared/extensions/projection-protocol';
-import { PROJECTION_REMOTE_RPC, PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE } from '@shared/extensions/projection-remote-rpc';
+import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
+import { PROJECTION_REMOTE_RPC, PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE, remoteProjectionInputOutcome } from '@shared/extensions/projection-remote-rpc';
 import { LIVE_WINDOW_SOURCES_CHANGED } from '@shared/extensions/live-window-protocol';
 import type { LiveWindowTransport } from './transport';
 import { liveWindowDescriptors, viewerOnly } from './transport';
@@ -55,7 +55,11 @@ export function deviceLiveWindowTransport(deviceId: string): LiveWindowTransport
           ...viewerOnly,
           watch: async args => { watch = args.watchId; presentation = args.presentation; await join(args.watchId, presentation); },
           unwatch: async ({ watchId }) => { if (watch === watchId) watch = null; await ask(PROJECTION_REMOTE_RPC.unwatch, { watch: watchId }); },
-          send: async ({ watchId, packet }) => await ask(PROJECTION_REMOTE_RPC.send, { watch: watchId, packet }) as ProjectionInputOutcome,
+          send: async ({ watchId, packet }) => {
+            const { outcome, failure } = remoteProjectionInputOutcome(await ask(PROJECTION_REMOTE_RPC.send, { watch: watchId, packet }));
+            if (failure) log.warn({ failure, status: outcome.status }, 'The watched computer did not apply live picture input');
+            return outcome;
+          },
         },
         onProjection: handler => subscribeDeviceRpcEvents(deviceId, payload => {
           const event = unwrapPayload(payload) as { type?: unknown; watch?: unknown; packet?: ProjectionHostPacket; state?: Parameters<typeof page>[0] };

@@ -15,6 +15,5 @@ export function marketAgentInstallPlan(agent: AgentPayload): MarketAgentInstallP
     managedCopy: agent.installations?.find((entry) => entry.provenance.ours),
     managedInstall,
     registry,
-    companionUpdate: agent.programs?.slice(1).some((entry) => entry.managedUpdateAvailable) ?? false,
   });
 }

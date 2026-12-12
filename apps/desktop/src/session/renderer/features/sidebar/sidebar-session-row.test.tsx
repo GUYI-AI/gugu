@@ -20,7 +20,6 @@ const nextRun: SessionpageScheduleDigest = {
 };
 const defaultProps: RowProps = {
   sessionId: 'fixture-session',
-  rowVariant: 'tree',
   depth: 0,
   hasChildren: false,
   expanded: false,
@@ -76,6 +75,21 @@ describe('session sidebar row', () => {
     await render();
     expect(host.querySelector('[data-status-unavailable]')).toBeNull();
     expect(host.querySelector('[data-session-schedule="pending"]')).not.toBeNull();
+  });
+
+  it('draws the running mark on an idle row only for running sub-agents it folds away', async () => {
+    const running = presentAgentStatus({ reading: { status: 'working', detail: 'running' } });
+    const treeSummary = { total: 3, active: [{ count: 2, presentation: running }] };
+    await render({ hasChildren: true, schedule: null, treeSummary });
+    expect(host.querySelector('[data-row-running="2"] [aria-label="agentStatus.running"]')).not.toBeNull();
+
+    // Unfolded, each sub-agent's row carries its own mark: the idle row does not count as one more running agent.
+    await render({ hasChildren: true, schedule: null, treeSummary, expanded: true });
+    expect(host.querySelector('[aria-label="agentStatus.running"]')).toBeNull();
+
+    await render({ hasChildren: true, schedule: null, treeSummary, expanded: true, presentation: running });
+    expect(host.querySelector('[aria-label="agentStatus.running"]')).not.toBeNull();
+    expect(host.querySelector('[data-row-running]')).toBeNull();
   });
 
   it('keeps ordinary and modifier clicks distinct from keyboard navigation', async () => {

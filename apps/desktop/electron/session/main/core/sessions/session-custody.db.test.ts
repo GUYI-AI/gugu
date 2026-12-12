@@ -44,7 +44,7 @@ describe('custody chain: sender outbox → host session_pending', () => {
     } });
     const outboxIds = () => state().rows.map(row => row.id);
 
-    const input = await enqueueSessionInput({ deviceId: null, sessionId: 's', text: 'hello' });
+    const input = await enqueueSessionInput({ deviceId: null, sessionId: 's', text: 'hello', queued: false });
     await settle();
     // The host has it, but the sender never heard back: it still holds its copy (waiting to send it again).
     expect(hostRows()).toEqual([input.id]);
@@ -54,7 +54,7 @@ describe('custody chain: sender outbox → host session_pending', () => {
     expect(hostRows()).toEqual([input.id]);
     expect(outboxIds()).toEqual([]);
 
-    const second = await enqueueSessionInput({ deviceId: null, sessionId: 's', text: 'hello' });
+    const second = await enqueueSessionInput({ deviceId: null, sessionId: 's', text: 'hello', queued: false });
     await settle();
     // Same words, a new id: a second message, never merged into the first.
     expect(hostRows()).toEqual([input.id, second.id]);

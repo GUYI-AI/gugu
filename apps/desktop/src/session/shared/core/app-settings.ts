@@ -10,8 +10,9 @@ import {
 } from '@shared/core/terminals/terminal-settings';
 import { openInAppIdSchema } from '@shared/openInApps';
 import { SESSION_TITLE_INSTRUCTIONS_MAX } from '@shared/core/sessions/session-title-namer';
+import { ENVIRONMENT_IMPORT_CATEGORIES } from '@shared/core/session-import/environment-import';
 import { COMMANDS } from '@shared/commands';
-import type { DevicePreferences } from '../../../../shared/device-preferences';
+import { CHAT_FONT_SIZES, MESSAGE_DENSITIES, VOICE_INPUT_LANGUAGES, type DevicePreferences } from '../../../../shared/device-preferences';
 import { isGuguPermissionMode, type GuguPermissionMode } from '@gugu/session-core/acp/client';
 
 const projectSettingsSchema = z.object({
@@ -64,14 +65,17 @@ const terminalSettingsSchema = z.object({
 
 /** @@@device-preferences — this device's own preferences (shared/device-preferences.ts); main applies theme, language and tray badge. */
 const devicePreferencesSchema = z.object({
+  chatFontSize: z.enum(CHAT_FONT_SIZES).default('standard'),
+  messageDensity: z.enum(MESSAGE_DENSITIES).default('standard'),
   theme: z.enum(['light', 'dark', 'system']),
   locale: z.enum(['system', 'zh-CN', 'en-US']),
+  voiceInputLanguage: z.enum(VOICE_INPUT_LANGUAGES).default('follow'),
+  voiceInputModel: z.string().min(1).nullable().default(null),
   sidebarTint: z.boolean(),
   trayBadge: z.boolean(),
   chatMessages: z.boolean(),
   chatSound: z.boolean(),
   meetingReminder: z.boolean(),
-  confirmBeforeCancelAndSend: z.boolean().default(true),
   composerListeningHint: z.boolean().default(true),
   composerMentionHint: z.boolean().default(true),
   groupDetailsEntryHint: z.boolean().nullable().default(null),
@@ -149,20 +153,13 @@ const interfaceSettingsSchema = z.object({
   confirmBeforeArchive: z.boolean(),
 
   /**
-   * 回合还在跑时点排队提示的「立即发送」,弹不弹「取消回合并发送」确认框。开(默认)= 先问;
-   * 关 = 直接取消当前回合并发送。与 `confirmBeforeArchive` 同一个形状:确认框自带「不再询问」,
-   * 设置页这一行是反悔的地方(owner 2026-09-23)。
-   */
-  confirmBeforeCancelAndSend: z.boolean(),
-
-  /**
-   * GUYI-AI/gugu#2548 C9: where the one-list sidebar's two-step intro is (renderer `sidebar-intro.ts`). `collapse` = step 1
-   * (侧栏可以收起来, on the collapse button) is next; `history` = step 1 is done with (下一步, or the sidebar was collapsed
-   * once by any route) and step 2 (会话历史) is next; `ended` = 跳过 / 完成 / 打开看看 / Escape, it never comes up again.
-   * Internal, no settings UI. Coming up is not stored: an unfinished intro comes up again, at this step, the first time a
-   * group or project opens while the sidebar is expanded.
+   * GUYI-AI/gugu#2548 C9, the one-list sidebar's two tips (renderer `sidebar-intro.ts`). Named after the two-step intro they
+   * were: `collapse` = 侧栏可以收起 not shown yet (it comes up the first time the sidebar is collapsed); `history` = it was;
+   * `ended` = both were. Internal, no settings UI.
    */
   sidebarIntro: z.enum(['collapse', 'history', 'ended']),
+  /** C9's 智能体历史 tip was shown (it comes up the first time 会话历史 is opened). Also done when `sidebarIntro` is `ended`. */
+  sidebarHistoryTipSeen: z.boolean(),
 });
 
 const changesViewModeSchema = z.object({
@@ -182,6 +179,8 @@ const browserSettingsSchema = z
   .object({
     defaultProfileId: z.union([browserProfileIdSchema, z.literal(BROWSER_ISOLATED_PROFILE_ID)]),
     relaxCorsForLocalhost: z.boolean(),
+    /** The engine new browser tabs use; a tab keeps the one it opened with. */
+    kernel: z.enum(['builtin', 'standalone']),
     profiles: z
       .array(
         z.object({
@@ -212,16 +211,21 @@ const openInSettingsSchema = z.object({
   hidden: z.array(openInAppIdSchema),
 });
 
+/** Categories a page no longer has (ChatGPT `projects` and `memories`) may still be stored: they are dropped on read. */
+const knownImportCategory = (value: unknown) => (ENVIRONMENT_IMPORT_CATEGORIES as readonly unknown[]).includes(value);
 const dataImportSettingsSchema = z.object({
   owners: z.record(z.string(), z.object({
     automatic: z.boolean(),
     sources: z.array(z.string()),
-    categories: z.array(z.enum(['tasks', 'projects', 'memories', 'skills', 'connectors'])).optional(),
+    categories: z.preprocess((value) => Array.isArray(value) ? value.filter(knownImportCategory) : value,
+      z.array(z.enum(ENVIRONMENT_IMPORT_CATEGORIES))).optional(),
     categoryAttempts: z.record(z.string(), z.record(z.string(), z.string())).optional(),
-    categoryResults: z.array(z.object({ providerId: z.string(), finishedAt: z.number(), items: z.array(z.object({
-      id: z.string(), title: z.string(), category: z.enum(['tasks', 'projects', 'memories', 'skills', 'connectors']),
-      status: z.enum(['imported', 'existing', 'conflict', 'skipped', 'failed']).optional(), reason: z.string().optional(),
-    })).max(10000) })).max(50).optional(),
+    categoryResults: z.array(z.object({ providerId: z.string(), finishedAt: z.number(), items: z.preprocess(
+      (value) => Array.isArray(value) ? value.filter((item: unknown) => knownImportCategory((item as { category?: unknown } | null)?.category)) : value,
+      z.array(z.object({
+        id: z.string(), title: z.string(), category: z.enum(ENVIRONMENT_IMPORT_CATEGORIES),
+        status: z.enum(['imported', 'existing', 'conflict', 'skipped', 'failed']).optional(), reason: z.string().optional(),
+      })).max(10000)), sessions: z.number().optional() })).max(50).optional(),
   })),
 });
 
@@ -271,6 +275,14 @@ export function createAppSettingsSchemas(isValidProviderId: (value: unknown) => 
     })
     .default({ lastPicked: null, lastStarted: null, sessionView: DEFAULT_SESSION_VIEW });
 
+  /**
+   * The agents this computer still has to install: kept when the person asks for one (first run, the composer), dropped
+   * once a usable copy is here or they cancel. What is left after a restart is installed then.
+   */
+  const agentInstallsSchema = z
+    .object({ wanted: z.array(z.custom<AgentProviderId>(isValidProviderId)).default([]) })
+    .default({ wanted: [] });
+
   const APP_SETTINGS_SCHEMA_MAP = {
     autoReviewModel: autoReviewModelSchema,
     contextThresholds: contextThresholdsSchema,
@@ -279,6 +291,7 @@ export function createAppSettingsSchemas(isValidProviderId: (value: unknown) => 
     sessions: sessionSettingsSchema,
     defaultAgent: defaultAgentSchema,
     newSessionMemory: newSessionMemorySchema,
+    agentInstalls: agentInstallsSchema,
     dataImport: dataImportSettingsSchema,
     keyboard: keyboardSettingsSchema,
     notifications: notificationSettingsSchema,

@@ -1,7 +1,16 @@
 import {
+  platformModelAcceptsImages,
   type ModelConfigDialect,
   type SessionModelCapability,
 } from '@gugu/session-core/agents/plugins';
+
+/**
+ * 配置里声明的模型,opencode 系按 `modalities.input` 定收不收图,缺省不收(把图换成「不支持图片输入」的报错文字)。
+ * 写了 `modalities` 就要连 text 一起写:缺的那一项按「不收」算。只给目录说收图的平台模型写,其余一个字不写。
+ */
+export function openCodeFamilyImageInput(model: SessionModelCapability, id: string): { modalities?: { input: string[]; output: string[] } } {
+  return platformModelAcceptsImages(model, id) ? { modalities: { input: ['text', 'image'], output: ['text'] } } : {};
+}
 
 /**
  * opencode 系（opencode 本体 + 它的品牌化 fork MiMo-Code）把「用哪个模型」写进配置文档的那段形状。
@@ -149,6 +158,7 @@ export function openCodeFamilyModelConfig(
         : {}),
     },
     ...openCodeFamilyReasoningEntry(spec, model.reasoningEffort),
+    ...openCodeFamilyImageInput(model, selectedModel),
   };
   // 模型的寻址方式是 `provider/model`，所以平台模型只有在同一份文档里连 provider 一起声明
   // 之后才选得中。两半都是会话级的，随进程消亡。

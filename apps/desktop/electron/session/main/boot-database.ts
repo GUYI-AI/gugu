@@ -12,7 +12,6 @@ import { backupBeforeSessionNaming, runSessionNamingOnce } from './migrations/se
 import { tmuxBackendStartupSweepSettled } from './core/pty/tmux-backend-startup-sweep'
 import { runPendingAssistantProjectCleanup } from '@main/core/projects/operations/assistant-project-cleanup'
 import { managedConfigRoot } from '@main/core/agents/harness-connections'
-import { setSessionMessageOutboxReady } from '@main/core/sessions/session-message-router'
 
 export async function initializeSessionHostDatabase(): Promise<void> {
   // Back up before migrating. Export old turns before dropping their table; a failed export stops boot for retry.
@@ -55,7 +54,7 @@ export async function initializeSessionHostDatabase(): Promise<void> {
   } catch (error) {
     log.error('canonical paths: migration failed; retrying next start', { error: String(error) })
   }
-  // Finish file migrations after the tmux sweep and before opening the outbox.
+  // Finish file migrations after the tmux sweep.
   await tmuxBackendStartupSweepSettled()
   const migration = { db: sqlite, userData: app.getPath('userData') }
   await runTaskToSessionOnce(migration).then(
@@ -66,5 +65,4 @@ export async function initializeSessionHostDatabase(): Promise<void> {
     (summary) => { if (summary) log.info('session-naming: segment 2 done', { summary }) },
     (error: unknown) => log.error('session-naming: segment 2 failed; retrying next start', { error: String(error) })
   )
-  await setSessionMessageOutboxReady()
 }

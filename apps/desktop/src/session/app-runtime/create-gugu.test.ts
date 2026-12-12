@@ -65,7 +65,7 @@ type TestFiles = Omit<Files, 'onChanged' | 'openWith'> & {
     origin?: Record<string, number | string>;
   }): Promise<void>;
 };
-type ReaderArea = 'clipboard' | 'messages' | 'chats' | 'prompts' | 'credentials' | 'projects' | 'sessions';
+type ReaderArea = 'clipboard' | 'messages' | 'chats' | 'prompts' | 'credentials' | 'sessions';
 type Request = (...args: unknown[]) => Promise<unknown>;
 type Readers = Record<ReaderArea, Record<string, Request>>;
 type CodedHost = Pick<GuguHost, 'onFilesChanged' | 'appFiles' | 'reportError'>;
@@ -223,7 +223,7 @@ describe('the gugu object', () => {
         clipboard: { writeText: vi.fn<Spy>() }, bindings: { get: vi.fn<Spy>() }, onSchedulesChanged: vi.fn<Spy>(),
         messages: { history: vi.fn<Spy>(), search: vi.fn<Spy>() }, chats: { list: vi.fn<Spy>(), members: vi.fn<Spy>() },
         prompts: { list: vi.fn<Spy>(), save: vi.fn<Spy>(), delete: vi.fn<Spy>() }, credentials: { read: vi.fn<Spy>(), write: vi.fn<Spy>() },
-        projects: { list: vi.fn<Spy>() }, sessions: { index: vi.fn<Spy>(), read: vi.fn<Spy>() }, cloud: { read: vi.fn<Spy>() }, onCloudHeard: vi.fn<Spy>(),
+        sessions: { index: vi.fn<Spy>(), read: vi.fn<Spy>() }, cloud: { read: vi.fn<Spy>() }, onCloudHeard: vi.fn<Spy>(),
         onDownloadProgress: vi.fn<Spy>(),
       },
       appFiles: pageFiles(),
@@ -232,11 +232,11 @@ describe('the gugu object', () => {
     expect(Object.keys(gugu)).toEqual([
       'apiVersion', 'reportError', 'getContext', 'showContextMenu', 'dispatch', 'onContext', 'themeColors',
       'files', 'navigation', 'pages', 'surfaces', 'projection', 'modal', 'compose', 'send', 'messageAgent', 'spawnAgent', 'text',
-      'bind', 'codemirror', 'clipboard', 'bindings', 'messages', 'chats', 'prompts', 'credentials', 'projects', 'sessions', 'cloud',
+      'bind', 'codemirror', 'clipboard', 'bindings', 'messages', 'chats', 'prompts', 'credentials', 'sessions', 'cloud',
       'markdown',
     ]);
     expect(Object.keys(gugu.files)).toEqual([
-      'showSelection', 'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'move', 'onChanged',
+      'showSelection', 'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'rules', 'setRules', 'move', 'onChanged',
       'viewPreferences', 'replace', 'copy', 'readText', 'exists', 'draft', 'writeText', 'canDelete', 'upload',
       'download', 'openWith', 'forward', 'reveal', 'openInApps', 'openIn',
     ]);
@@ -248,7 +248,7 @@ describe('the gugu object', () => {
     const { gugu } = build({ host: { program: true } });
     expect(Object.keys(gugu)).toEqual(['apiVersion', 'reportError', 'files', 'compose', 'send', 'messageAgent', 'spawnAgent', 'text']);
     expect(Object.keys(gugu.files)).toEqual([
-      'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'move', 'onChanged', 'viewPreferences',
+      'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'rules', 'setRules', 'move', 'onChanged', 'viewPreferences',
       'replace', 'copy', 'readText', 'exists', 'draft', 'writeText', 'canDelete', 'upload',
     ]);
   });
@@ -256,7 +256,7 @@ describe('the gugu object', () => {
   it('copies the host’s members: request verbs coded, the rest as they are, its own halves left out', async () => {
     const onContext = vi.fn<Spy>();
     const halves = {
-      navigationClaimBack: vi.fn<Spy>(), onBack: vi.fn<Spy>(), checkPage: { report: vi.fn<Spy>() }, framed: true, theme: 'light',
+      navigationClaimBack: vi.fn<Spy>(), onBack: vi.fn<Spy>(), framed: true, theme: 'light',
       onDownloadProgress: vi.fn<Spy>(), onCloudHeard: vi.fn<Spy>(), onSchedulesChanged: vi.fn<Spy>(), onModalFocus: vi.fn<Spy>(), onProjection: vi.fn<Spy>(),
       onProjectionSource: vi.fn<Spy>(), onTaskPage: vi.fn<Spy>(), onSurface: vi.fn<Spy>(), projectionMedia: {},
     };
@@ -334,14 +334,10 @@ describe('gugu.files: open', () => {
     expect(await refused(gugu.files.open(ENTRY))).toEqual({ code: 'denied', message: 'no files:read' });
   });
 
-  it('refuses what is not a file, and the check page still counts the open as settled', async () => {
-    const report = vi.fn(async (_counts: unknown) => undefined);
-    const { gugu, raw } = build({ host: { checkPage: { report } } });
+  it('refuses what is not a file', async () => {
+    const { gugu, raw } = build();
     expect(await refused(gugu.files.open('a.md'))).toMatchObject({ code: 'invalid' });
     expect(raw.appFiles.open).not.toHaveBeenCalled();
-    expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ opens: 1, opensSettled: 1 }));
-    await gugu.files.open(ENTRY);
-    expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ opens: 2, opensSettled: 2 }));
   });
 });
 
@@ -767,11 +763,11 @@ describe('gugu.bind and gugu.codemirror', () => {
   });
 });
 
-describe('the host’s readers: clipboard, messages, chats, prompts, credentials, projects, sessions', () => {
+describe('the host’s readers: clipboard, messages, chats, prompts, credentials, sessions', () => {
   it('passes each through coded, frozen, with only the members the host has', async () => {
     const members = [
       ['clipboard', ['writeText']], ['messages', ['history', 'search']], ['chats', ['list', 'members']],
-      ['prompts', ['list', 'save', 'delete']], ['credentials', ['read', 'write']], ['projects', ['list']], ['sessions', ['index', 'read']],
+      ['prompts', ['list', 'save', 'delete']], ['credentials', ['read', 'write']], ['sessions', ['index', 'read']],
     ] satisfies [ReaderArea, string[]][];
     type ReaderMocks = Record<string, Mock<(...args: unknown[]) => Promise<string>>>;
     const { gugu, raw } = build({

@@ -54,6 +54,8 @@ export const HOST_CALLS = {
   navigationGo: { verb: 'navigationGo' },
   navigationClaimBack: { verb: 'navigationClaimBack', pack: (claimed: boolean) => ({ claimed }) },
   showContextMenu: { verb: 'showContextMenu' },
+  /** `<gugu-device-picker>` (81) calls it, from its press. */
+  chooseDevice: { verb: 'chooseDevice' },
   getAppState: { verb: 'getAppState' },
   openBrowserTab: { verb: 'openBrowserTab', pack: (url: string, options?: { external?: boolean }) => ({ url, ...(options?.external === true ? { external: true } : {}) }) },
   /** `level: 'hint'` (摩擦单 F62): a note for the App's author, recorded, no red dot. */
@@ -81,8 +83,6 @@ export const HOST_CALLS = {
   // The chats whoever reads is in, and one's members (`chat:read`): `{ chat }` names it.
   'chats.list': { verb: 'chatsList', pack: () => ({}) },
   'chats.members': { verb: 'chatsMembers' },
-  // This computer's projects (`files:read`): each one's folder is a place, `{ project: id }`.
-  'projects.list': { verb: 'projectsList', pack: () => ({}) },
   // `gugu.cloud.*` (31), composed in create-gugu.ts (`on` rides on subscribe + `onCloudHeard`).
   'cloud.read': { verb: 'cloudRead', pack: (name: string, args?: Record<string, unknown>) => ({ name, args }) },
   'cloud.write': { verb: 'cloudWrite', pack: (name: string, args?: Record<string, unknown>) => ({ name, args }) },
@@ -99,6 +99,8 @@ export const HOST_CALLS = {
   // 64: the host's dialog to pick or save the credential the App uses on that website.
   'credentials.choose': { verb: 'credentialsChoose', pack: (site: string, options?: { hint?: string; help?: string }) => ({ site, ...options }) },
   pickAgent: { verb: 'pickAgent' },
+  approveScripts: { verb: 'approveScripts', pack: (scripts: readonly { name: string; script: string }[]) => ({ scripts }) },
+  runScript: { verb: 'runScript', pack: (script: string, options?: { on?: string }) => ({ script, ...options }) },
   readData: { verb: 'readData', pack: (path: string) => ({ path }) },
   writeData: { verb: 'writeData', pack: (path: string, content: string) => ({ path, content }) },
   listData: { verb: 'listData', pack: (dir = '.') => ({ path: dir }) },
@@ -143,11 +145,15 @@ export const HOST_CALLS = {
   'appFiles.rename': { verb: 'filesRename' },
   'appFiles.keep': { verb: 'filesKeep' },
   'appFiles.mkdir': { verb: 'filesMkdir' },
+  'appFiles.rules': { verb: 'filesRules' },
+  'appFiles.setRules': { verb: 'filesSetRules' },
   'appFiles.move': { verb: 'filesMove' },
   'appFiles.writeChunk': { verb: 'filesWriteChunk' },
   'appFiles.reveal': { verb: 'filesReveal' },
   'appFiles.openInApps': { verb: 'filesOpenInApps' },
   'appFiles.openIn': { verb: 'filesOpenIn' },
+  'appFiles.terminalOffer': { verb: 'filesTerminalOffer' },
+  'appFiles.openTerminal': { verb: 'filesOpenTerminal' },
   'appFiles.downloadStop': { verb: 'filesDownloadStop' },
   'appFiles.watch': { verb: 'filesWatch' },
   'appFiles.replace': { verb: 'filesReplace' },

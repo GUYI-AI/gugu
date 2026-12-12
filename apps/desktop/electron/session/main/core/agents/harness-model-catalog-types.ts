@@ -97,6 +97,7 @@ export type SubscriptionModelGroup = {
   connectionId: string;
   name: string;
   current: boolean;
+  plan?: string;
   models: HarnessModelChoice[];
 };
 
@@ -107,8 +108,9 @@ export type HarnessCatalogState = (
    * 探到了。`selected` 是 harness 自己当前选中的那个。
    *
    * `efforts` 来自同一份 `configOptions` 里 `category="thought_level"` 那一项（claude 的
-   * `effort`、codex 的 `reasoning_effort`）。⚠️ 协议把它给成**会话级**而不是每模型一份，所以
-   * 这里也只有一份 —— ❌ 不要伪装成 per-model：那会编出一个协议没说过的事实。
+   * `effort`、codex 的 `reasoning_effort`）。⚠️ 它是探针会话**当前模型**(`selected`)的档位:harness 换模型
+   * 会按新模型重报(agy 1.5.25:Carbon 整项不报),所以只对 `selected` 成立 —— ❌ 当成每个模型都有的那一份。
+   * 别的模型的档位读它自己的目录(`targetModelCatalog`)。
    *
    * 带上它是因为不带就是退化：插件静态表里每个模型都写了 `effortIds`，composer 据此决定要不要
    * 显示强度控件。换源时把它丢掉，等于顺手把强度选择从界面上抹了。
@@ -117,6 +119,8 @@ export type HarnessCatalogState = (
     kind: 'ready';
     models: HarnessModelChoice[];
     selected: string | null;
+    /** Routed selection whose provider and model this snapshot verified. */
+    targetModel?: string;
     efforts: HarnessModelChoice[];
     selectedEffort: string | null;
     /** Native Fast option for this snapshot's selected model only. */
@@ -138,7 +142,7 @@ export type HarnessCatalogState = (
      */
     commands?: SessionCommandDefinition[];
   }
-  /** harness 没装（起不来）。界面引导安装。 */
+  /** 插件不存在或解析器确认 harness 没装。界面引导安装。 */
   | { kind: 'not-installed' }
   /**
    * 这个 agent 压根不说 ACP —— 没有活目录这回事，不是「没装」。
@@ -174,20 +178,25 @@ export type HarnessCatalogState = (
        */
       expired?: boolean;
     }
-  /** 装了、登录了，但这次没读出来。界面说原因的类别(`reasonCode`),原文 `reason` 收在可展开处,并给重试。 */
-  | { kind: 'unavailable'; reason: string; reasonCode?: HarnessCatalogFailure; startupReason?: CodexStartupKind }
+  /** 这次没读出来。界面说原因的类别(`reasonCode`),原文 `reason` 收在可展开处,并给重试。 */
+  | {
+    kind: 'unavailable'; reason: string; reasonCode?: HarnessCatalogFailure; startupReason?: CodexStartupKind;
+    /** Only with `runtime-outdated`: the version read and the floor it is below. */
+    upgrade?: { installedVersion: string; supportedFloor: string };
+  }
 ) & { subscriptionGroups?: SubscriptionModelGroup[] };
 
 /**
  * 一次读取为什么没读出来 —— 按**事实的来源**分,每一类都对应探针里一个确定的出口(gugu-dev#1822):
  *  · `stalled` —— 进程活着却 `INACTIVITY_LIMIT_MS` 不出一个字节;
- *  · `exited` —— 答完之前进程退出;`spawn` —— 起不来(ENOENT 另判为没装);
+ *  · `exited` —— 答完之前进程退出;`spawn` —— 起不来;
  *  · `protocol` —— initialize / session/new 回了 JSON-RPC 错误;
- *  · `runtime-version` —— 起之前的版本核对没过(`--version` 跑失败,或版本低于下限);
+ *  · `runtime-version` —— 起之前的版本核对没读出版本(`--version` 跑失败);
+ *  · `runtime-outdated` —— 读出了版本,低于下限(带 `upgrade`:读到的版本和下限);
  *  · `probe-failed` —— 探针自己抛出(见 `ensureCatalog`)。
  * 落不进任何一类的不编一类:`reasonCode` 缺席,界面只说「读取失败」并给原文。
  */
-export type HarnessCatalogFailure = 'probe-failed' | 'stalled' | 'exited' | 'spawn' | 'protocol' | 'runtime-version';
+export type HarnessCatalogFailure = 'probe-failed' | 'stalled' | 'exited' | 'spawn' | 'protocol' | 'runtime-version' | 'runtime-outdated';
 
 /**
  * 起一个 harness 的 ACP 进程。由组合根注入。
@@ -197,6 +206,8 @@ export type HarnessCatalogFailure = 'probe-failed' | 'stalled' | 'exited' | 'spa
  * 注入之后这个模块只做「起进程 + 说协议」，在任何 node 环境里都能测。
  */
 export type AcpSpawnSpec = {
+  /** What the provider declares of its settings: which options are its depth and its permission (`withDeclaredCategories`). */
+  liveSettings?: import('@gugu/session-core/agents/plugins').LiveSettingsCapability;
   reviewPermission?: { id: string; cliVersion?: string; filter?: (options: readonly import('@agentclientprotocol/sdk').SessionConfigOption[], context: { cliVersion?: string }) => import('@agentclientprotocol/sdk').SessionConfigOption[] };
   command: string;
   args: string[];
@@ -206,10 +217,14 @@ export type AcpSpawnSpec = {
   /** See `catalogModelsInConfigUpdate` on the plugin's ACP behavior. */
   modelsInConfigUpdate?: boolean;
   modelSource?: 'config-options';
+  /** See `withheldCommands` on the plugin's ACP behavior. */
+  withheldCommands?: readonly string[];
   /** 插件的 `acp.authenticateWhenAdvertised`:agent 报了这个方法就先认证、再开探针那条会话(与真会话同一条)。 */
   authenticateWhenAdvertised?: { methodId: string; clientAuthMeta: Record<string, unknown> };
   /** `acp.catalogNeedsSignIn`: the account row's sign-in reading; `null` = cannot read. */
   readSignIn?: () => Promise<AgentAuthStatus | null>;
+  /** The plugin's `AcpSpawnResult.release`: run once the probe process has stopped. */
+  release?: () => void;
 };
 
 /** 第二遍探测要叠上去的东西(由宿主按这家的 Chat UI 注入信封生成,见 `harness-catalog-probe-env.ts`)。 */
@@ -237,7 +252,7 @@ export type ProbePlatformCredentials = {
  * `scratchDir` 是这一趟专用的临时目录:要落盘的文档写在这里,探完由这边整目录删掉。
  * 声明支持却生成不出来就**抛**;没装解析器同样抛。只有明确的 platform-unsupported 读数可跳过。
  */
-export type ProbePlatformEnvResolver = (pluginId: string, scratchDir: string) => Promise<ProbePlatformCredentials>;
+export type ProbePlatformEnvResolver = (pluginId: string, scratchDir: string, model?: string, providerName?: string) => Promise<ProbePlatformCredentials>;
 
 export interface HarnessCatalogLookup {
   /** 此刻手上最好的那份。可能是陈的 —— `refreshing` 会说。 */

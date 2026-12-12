@@ -2,7 +2,7 @@ import { metadataSeparator } from '@/i18n/format'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import '../../i18n/registerMessagingCatalog'
-import { Folder, Monitor, Plus, X } from '@/lib/icons'
+import { Monitor, Plus, X } from '@/lib/icons'
 import { HERE_ALL, type EnablePlace } from '../../session/shared/extensions/host-actions'
 import type { PlaceChange } from '../../session/shared/extensions/app-places'
 import { useMobileShell } from '../../hooks/useMobileShell'
@@ -22,9 +22,9 @@ const placeAvatar = (place: EnablePlace): AvatarProps =>
     ? { name: place.name ?? '', avatarUrl: place.avatar ?? null, seed: place.agentId ?? place.id, isAgent: true }
     : { name: place.name ?? '', avatarUrl: place.avatar ?? null, seed: place.id, variant: 'group' }
 
-const CAPTION = 'flex items-center gap-1 px-1 pt-2 text-[length:var(--font-caption)] text-[var(--text-tertiary)]'
-const BOX = 'flex flex-col gap-px rounded-[var(--radius-document)] border border-[var(--border-color)] bg-[var(--modal-bg)] p-1'
-const QUIET = 'text-[length:var(--font-caption)] leading-normal text-[var(--text-tertiary)]'
+const CAPTION = 'flex items-center gap-1 px-1 pt-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]'
+const BOX = 'flex flex-col gap-px rounded-[var(--radius-document)] border border-[var(--border-color)] bg-[var(--card)] p-1'
+const QUIET = 'text-[length:var(--font-caption)] leading-normal text-[var(--text-secondary)]'
 const TILE = 'flex shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)]'
 
 function Chip({ children, mark }: { children: ReactNode; mark: string }) {
@@ -35,13 +35,12 @@ function Chip({ children, mark }: { children: ReactNode; mark: string }) {
   )
 }
 
-/** The marks after a place's name: 「你的 agent」, 「项目」, 「卡片所在」. */
+/** The marks after a place's name: 「你的 agent」, 「卡片所在」. */
 function PlaceMarks({ place }: { place: EnablePlace }) {
   const { t } = useTranslation('messaging')
   return (
     <>
       {place.kind === 'agent' ? <Chip mark="agent">{t('chatArea.appEnable.agent')}</Chip> : null}
-      {place.project ? <Chip mark="project"><Folder size={11} />{t('chatArea.appEnable.project')}</Chip> : null}
       {place.card ? <Chip mark="card">{t('chatArea.appEnable.cardGroup')}</Chip> : null}
     </>
   )

@@ -150,12 +150,11 @@ describe('resource links share one parser and opener', () => {
     }
   });
 
-  it('hands session and project targets to the existing resource navigation without opening a browser', async () => {
+  it('hands a session target to the existing resource navigation without opening a browser', async () => {
     const value = deps().value;
-    for (const target of [{ kind: 'session' as const, sessionId: 's1' }, { kind: 'project' as const, projectId: 'p1' }]) {
-      await openLinkWith(value, guguLink(target, 'gugu-beta'));
-      expect(value.openResource).toHaveBeenCalledWith(target);
-    }
+    const target = { kind: 'session' as const, sessionId: 's1' };
+    await openLinkWith(value, guguLink(target, 'gugu-beta'));
+    expect(value.openResource).toHaveBeenCalledWith(target);
   });
 
   it('a session the window does not open (only the assistant\'s own task opens there) comes up from the host\'s task list', async () => {

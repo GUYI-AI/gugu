@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { browserAnnotationSpaceChannel } from '@shared/events/browserEvents';
 import { annotationConversationKey, type AnnotationConversation } from '@shared/browser-annotation';
 import { showContentContextMenu } from '@main/core/context-menu/content-context-menu';
@@ -75,6 +76,13 @@ const SITE_DATA_CLEAR_DATA_TYPES = [
 ] as unknown as NonNullable<ClearDataOptions['dataTypes']>;
 
 export class BrowserWebContentsRegistry {
+  /** Holds a page a browser tab opened until its new tab mounts it (browser-page-views.ts sets it). */
+  private keepOpenedPage: ((browserId: string, options: BrowserWindowConstructorOptions) => WebContents) | null = null;
+
+  setOpenedPageKeeper(keep: (browserId: string, options: BrowserWindowConstructorOptions) => WebContents): void {
+    this.keepOpenedPage = keep;
+  }
+
   private readonly sessionsByBrowserId = new Map<string, RegisteredBrowserSession>();
   private readonly webContentsByBrowserId = new Map<string, WebContents>();
   private readonly browserIdByWebContentsId = new Map<number, string>();
@@ -306,10 +314,22 @@ export class BrowserWebContentsRegistry {
         return { action: 'allow', overrideBrowserWindowOptions: BROWSER_POPUP_WINDOW_OPTIONS };
       }
       const sourceBrowserId = this.browserIdByWebContentsId.get(webContents.id);
-      if (sourceBrowserId && isExternalHttpUrl(details.url)) {
-        events.emit(browserOpenInNewTabChannel, { sourceBrowserId, url: details.url });
-      }
-      return { action: 'deny' };
+      const keepOpened = this.keepOpenedPage;
+      if (!sourceBrowserId || !isExternalHttpUrl(details.url) || !keepOpened) return { action: 'deny' };
+      // @@@opened-page-tab - the page the site opened becomes a sibling tab, as itself: Chromium creates it in the
+      // opener's browsing context, so window.opener / postMessage keep working (a sign-in popup can report back).
+      // Loading the URL into a fresh tab instead cuts the opener and breaks every popup sign-in but the ones above.
+      return {
+        action: 'allow',
+        // The tab lives on its own: closing the tab that opened it leaves it open.
+        outlivesOpener: true,
+        createWindow: (options) => {
+          const browserId = randomUUID();
+          const opened = keepOpened(browserId, options);
+          events.emit(browserOpenInNewTabChannel, { sourceBrowserId, url: details.url, browserId });
+          return opened;
+        },
+      };
     });
 
     this.bindAppShortcuts(webContents, (commandId) => this.handleBrowserCommand(webContents, commandId), (direction) => {

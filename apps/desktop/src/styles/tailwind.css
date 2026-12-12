@@ -15,8 +15,13 @@
  * element carries the modality mark then re-styles everything below it when the mark changes (a focusable pane or the
  * message list: one click re-styled the whole chat). Spelled out, only elements with the utility are touched.
  * check-focus-modality.mjs rejects the group-/peer- form. */
-@custom-variant group-kbd-focus (:where(.group):focus-visible:not([data-pointer-focus]) &);
-@custom-variant group-row-kbd-focus (:where(.group\/row):focus-visible:not([data-pointer-focus]) &);
+/* Keyboard focus on the group or on a control inside it: the attribute focus-modality keeps on the focused element and its
+ * ancestors (@@@kbd-focus-within). ❌ focus-within: a mouse click left the revealed control shown after the pointer left. */
+@custom-variant group-kbd-focus (:where(.group)[data-kbd-focus-within] &);
+@custom-variant kbd-focus-within (&[data-kbd-focus-within]);
+@custom-variant group-row-kbd-focus (:where(.group\/row)[data-kbd-focus-within] &);
+@custom-variant group-tile-kbd-focus (:where(.group\/tile)[data-kbd-focus-within] &);
+@custom-variant group-row-actions-kbd-focus (:where(.group\/row-actions)[data-kbd-focus-within] &);
 @custom-variant group-sep-kbd-focus (:where(.group\/sep):focus-visible:not([data-pointer-focus]) &);
 
 /* Tailwind v4 otherwise uses currentColor for unspecified borders.

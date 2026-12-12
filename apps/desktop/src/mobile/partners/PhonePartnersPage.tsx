@@ -28,7 +28,7 @@ import './partners.css'
 
 /** 推在「伙伴」首页上的一页:整屏、没有底栏,返回一步回到下面那一页。 */
 type PartnersPage =
-  | { kind: 'requests' }
+  | { kind: 'requests'; focusGroups?: boolean }
   | { kind: 'add'; seed: { query: string; token: number } | null }
   | { kind: 'friend'; contactId: string }
 
@@ -93,9 +93,9 @@ export function PhonePartnersPage({
     if (!scanSeed) return
     const { route } = scanSeed
     if (route.nav === 'group_join') setGroupInviteJoin({ publicId: route.publicId, joinToken: route.joinToken, token: Date.now() })
+    else if (route.nav === 'new_requests') setStack([{ kind: 'requests', focusGroups: true }])
     else setStack([{ kind: 'add', seed: { query: route.query, token: Date.now() } }])
   }, [scanSeed])
-
 
   const friends = useMemo(() => partnerFriends(contacts), [contacts])
   const groupAgents = useMemo(() => partnerGroupAgents(contacts, sharedGroupAgents, user.id), [contacts, sharedGroupAgents, user.id])
@@ -118,7 +118,7 @@ export function PhonePartnersPage({
     if (!top) return null
     switch (top.kind) {
       case 'requests':
-        return <NewFriendsPanel onOpenGroupChat={onOpenGroupChat} onBack={pop} />
+        return <NewFriendsPanel onOpenGroupChat={onOpenGroupChat} onBack={pop} focusGroups={top.focusGroups} />
       case 'add':
         return <AddFriendSearch seed={top.seed} autoFocus showHeader onBack={pop} />
       case 'friend': {

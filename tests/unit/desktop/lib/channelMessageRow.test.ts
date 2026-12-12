@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
+import { messageItemFromRow, MESSAGES_VIEW_SELECT } from '@gugu/core/cloud/messageItem'
+import { shallowEqualMessage } from '@gugu/core/shared/ui/messageListModels'
 
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
 const { messageFromChannelRow } = await import('../../../../apps/desktop/src/lib/channelMessageRow')
@@ -26,8 +28,36 @@ describe('a message as its conversation\'s channel carries it', () => {
     expect(messageFromChannelRow(shared, A).message).toMatchObject({ is_mine: true, delivery_status: null })
   })
 
+  it('reads one explicit sticker bit through the history and realtime mappers', () => {
+    expect(MESSAGES_VIEW_SELECT.split(', ')).toContain('is_sticker')
+    const attachment = { content_type: 'attachment', file_item_id: 'ordinary-group-file' }
+    for (const bit of [true, false, undefined]) {
+      const raw = row({ ...attachment, ...(bit === undefined ? {} : { is_sticker: bit }) })
+      const expected = messageItemFromRow(raw, B)!
+      expect(expected.is_sticker).toBe(bit)
+      expect(messageFromChannelRow(raw, B).message).toMatchObject(expected)
+      expect(expected.file_item_id).toBe('ordinary-group-file')
+      expect(shallowEqualMessage(expected, { ...expected, is_sticker: bit !== true })).toBe(false)
+    }
+    expect(messageItemFromRow(row({ is_sticker: true }), B)).not.toHaveProperty('is_sticker')
+    expect(messageItemFromRow(row({ ...attachment, is_sticker: 'true' }), B)).not.toHaveProperty('is_sticker')
+  })
+
   it('a deleted message leaves the conversation', () => {
     expect(messageFromChannelRow(row({ ev: 7, deleted_at: '2026-11-29T07:00:00Z', content: '' }), B)).toEqual({ id: 'm-1', chat_id: 'chat-1', seq: 1, ev: 7, message: null })
+  })
+
+  it('a row with a field the client cannot read keeps its place and records why', () => {
+    const bad = row({ id: 'm-bad', content_type: 'attachment', file_metadata: { status: 'ready', source: 'managed-object', sha256: null } })
+    for (let read = 0; read < 2; read++) {
+      const { id, message } = messageFromChannelRow(bad, B)
+      expect(id).toBe('m-bad')
+      expect(message).toMatchObject({ id: 'm-bad', chat_id: 'chat-1', seq: 1, file_metadata: null })
+      expect(message?.unreadable).toEqual(expect.any(String))
+      expect(message?.unreadable).not.toBe('')
+    }
+    expect(messageFromChannelRow(row({ id: 'm-no-sender', sender_user_id: '' }), B).message).toMatchObject({ id: 'm-no-sender', sender_user_id: null, unreadable: 'sender_user_id is missing' })
+    expect(messageFromChannelRow(row(), B).message?.unreadable).toBeUndefined()
   })
 
   it('a row outside the contract fails loudly', () => {

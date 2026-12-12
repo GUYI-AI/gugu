@@ -1,4 +1,5 @@
 const { spawnSync } = require('node:child_process')
+const { createHash } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { createNativeAddonBuildEnv } = require('./native-addon-build-policy.cjs')
@@ -33,6 +34,62 @@ function restoreWindowsConptyPayload({
   return to
 }
 
+/** Root of an installed native package (its main file sits in `lib/`). */
+function nativePackageRoot(name, root) {
+  return path.dirname(path.dirname(require.resolve(name, { paths: [root] })))
+}
+
+/**
+ * @@@native-rebuild-cache - The from-source rebuild of NATIVE_MODULES costs 1-2 min per arch and gives the same
+ * bytes whenever its inputs are the same. With GUGU_NATIVE_REBUILD_CACHE set (a persistent directory on a CI
+ * runner), the `build/Release` trees are kept per key and copied back on a hit. The key is every input of the
+ * compile: target platform and arch, the Electron version (ABI and headers), the lockfile (module versions and
+ * the toolchain packages), the compile-flag policy and the caller's CXXFLAGS. Unset, every build rebuilds.
+ * A miss rebuilds exactly as before and then stores the result.
+ */
+function nativeRebuildCacheKey({ root, platform, arch, env = process.env }) {
+  const electron = JSON.parse(fs.readFileSync(require.resolve('electron/package.json', { paths: [root] }), 'utf8')).version
+  const hash = createHash('sha256')
+  for (const part of [
+    NATIVE_MODULES, platform, arch, electron, env.CXXFLAGS ?? '',
+    fs.readFileSync(path.join(root, 'pnpm-lock.yaml')),
+    fs.readFileSync(path.join(__dirname, 'native-addon-build-policy.cjs')),
+  ]) hash.update(part).update('\0')
+  return `${platform}-${arch}-${hash.digest('hex').slice(0, 32)}`
+}
+
+function cachedNativeRebuild({ root, platform, arch, env = process.env, rebuild }) {
+  const cacheDir = env.GUGU_NATIVE_REBUILD_CACHE
+  if (!cacheDir) return rebuild()
+  const key = nativeRebuildCacheKey({ root, platform, arch, env })
+  const entry = path.join(cacheDir, key)
+  const modules = NATIVE_MODULES.split(',')
+  if (modules.every(name => fs.existsSync(path.join(entry, name)))) {
+    for (const name of modules) {
+      const release = path.join(nativePackageRoot(name, root), 'build', 'Release')
+      fs.rmSync(release, { recursive: true, force: true })
+      fs.cpSync(path.join(entry, name), release, { recursive: true })
+    }
+    console.log(`[native-rebuild-cache] hit ${key}: restored ${modules.join(', ')} build/Release`)
+    return
+  }
+  console.log(`[native-rebuild-cache] miss ${key}: rebuilding from source`)
+  rebuild()
+  // Stage then rename, so an interrupted copy never becomes a hit.
+  const staging = `${entry}.tmp-${process.pid}`
+  fs.rmSync(staging, { recursive: true, force: true })
+  for (const name of modules) {
+    fs.cpSync(path.join(nativePackageRoot(name, root), 'build', 'Release'), path.join(staging, name), { recursive: true })
+  }
+  fs.rmSync(entry, { recursive: true, force: true })
+  fs.renameSync(staging, entry)
+  // One entry per platform-arch: an older key can never be hit again once its inputs changed.
+  for (const name of fs.readdirSync(cacheDir)) {
+    if (name !== key && name.startsWith(`${platform}-${arch}-`)) fs.rmSync(path.join(cacheDir, name), { recursive: true, force: true })
+  }
+  console.log(`[native-rebuild-cache] stored ${key}`)
+}
+
 function runNativeRebuild({
   platform = process.platform,
   env = process.env,
@@ -62,6 +119,8 @@ function runNativeRebuild({
 
 module.exports = {
   NATIVE_MODULES,
+  cachedNativeRebuild,
+  nativeRebuildCacheKey,
   restoreWindowsConptyPayload,
   runNativeRebuild,
 }

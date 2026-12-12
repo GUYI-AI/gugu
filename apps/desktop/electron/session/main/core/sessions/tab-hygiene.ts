@@ -10,7 +10,7 @@ export function tabHygiene(tabs: SessionPaneTab[] | undefined): TabHygieneResult
     tab_count: tabs.length,
     ...(tabs.length < TAB_HYGIENE_THRESHOLD ? {} : {
       tabs,
-      note: `This task has ${tabs.length} open tabs. Follow any tab limit, or no limit, the user explicitly stated in the conversation or your memory. Otherwise, close finished supplementary tabs with catalog_call({tool:"session_close_tab",args:{tab_id:"<id>"}}). Refresh with catalog_call({tool:"session_list_tabs",args:{}}).`,
+      note: `This task has ${tabs.length} open tabs. Follow any tab limit, or no limit, the user explicitly stated in the conversation or your memory. Otherwise, close the ones you are done with: js, cua.getState() lists them, (await cua.getTab(link)).close() closes one.`,
     }),
   };
 }

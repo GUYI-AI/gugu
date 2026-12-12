@@ -10,7 +10,6 @@ import { useAgentDisplayStatuses } from '../../hooks/useAgentDisplayStatus'
 import { useAgentActivityMs } from '../../hooks/useAgentActivityMs'
 import { isMentionQueryActive } from '@/lib/mentionMatch'
 import { rankMentionCandidates } from '@/lib/mentionRanking'
-import { useProjectGroupMembers } from '@/lib/projectGroupChatsBridge'
 import { useContactsStore } from '../../store/contactsContext'
 import { useAuth } from '../../store/auth'
 import { useChatStore, useChatStoreSelect } from '../../store/chatContext'
@@ -40,8 +39,6 @@ export function useGroupMentionProvider({ chatId, isGroupChat, groupMembers, cur
   const { t } = useTranslation('messaging')
   const { contacts } = useContactsStore()
   const groupAvatarUrl = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId)?.avatar ?? null)
-  const sourceChatId = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId)?.source_chat_id ?? null)
-  const projectMemberIds = useProjectGroupMembers().get(sourceChatId ?? chatId ?? '')
   const identitiesById = useChatStoreSelect((store) => store.identitiesById)
   const agentIds = useMemo(() => groupMembers.filter((member) => member.type === 'agent').map((member) => member.id), [groupMembers])
   const activityMs = useAgentActivityMs(agentIds, identitiesById)
@@ -65,7 +62,7 @@ export function useGroupMentionProvider({ chatId, isGroupChat, groupMembers, cur
     isQueryActive: (query: string) => offered && isMentionQueryActive(query, members),
     async search(query: string) {
       if (!offered || !isMentionQueryActive(query, members)) return []
-      return rankMentionCandidates(members, query, { chatId, currentUserId, messages: messages ?? [], projectMemberIds,
+      return rankMentionCandidates(members, query, { chatId, currentUserId, messages: messages ?? [],
         replyToMessageId, activityMs, now: Date.now() }).map((member): MentionItem => ({
         id: member.type === 'all' ? MENTION_ALL_USER_ID : member.id,
         label: member.name, name: member.name, kind: 'custom', role: member.type === 'all' ? undefined : member.type,
@@ -84,7 +81,7 @@ export function useGroupMentionProvider({ chatId, isGroupChat, groupMembers, cur
       const item = await localProvider.resolveSession(id)
       return item ? decorate(item) : null
     },
-  }), [offered, members, agentStatuses, decorate, localProvider, t, chatId, currentUserId, messages, projectMemberIds, replyToMessageId, activityMs])
+  }), [offered, members, agentStatuses, decorate, localProvider, t, chatId, currentUserId, messages, replyToMessageId, activityMs])
   /** The pick a chosen suggestion makes, or null when it is not a member. */
   const pickOf = useCallback((item: MentionItem): MentionTarget | null => {
     const member = members.find((candidate) => candidate.id === item.id || `aid:${candidate.id}` === item.label)

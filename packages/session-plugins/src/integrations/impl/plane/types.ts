@@ -1,4 +1,3 @@
-import type { PlaneClient as PlaneSdkClient, WorkItem } from '@makeplane/plane-node-sdk';
 import z from 'zod';
 import { credentialString } from '../../helpers/credentials';
 import { normalizeHostedInstanceUrl } from '../../helpers/hosted-instance';
@@ -15,9 +14,35 @@ export const planeCredentialsSchema = z.object({
 
 export type PlaneCredentials = z.infer<typeof planeCredentialsSchema>;
 
-export type PlaneClient = PlaneSdkClient;
+/** The fields read from Plane's REST API (`/api/v1`); the rest of each response is ignored. */
+export type PlaneUser = {
+  display_name?: string;
+  first_name?: string;
+  last_name?: string;
+  email?: string;
+};
 
-export type PlaneWorkItemDetail = WorkItem<'assignees' | 'project' | 'state'>;
+export type PlaneWorkItemSearchItem = {
+  id: string;
+  name: string;
+  sequence_id?: number | string;
+  project__identifier?: string;
+};
+
+/** A work item read with `expand=assignees,state,project`. */
+export type PlaneWorkItemDetail = {
+  id: string;
+  name?: string;
+  sequence_id?: number | string;
+  priority?: string;
+  description_stripped?: string | null;
+  description_html?: string | null;
+  created_at?: string;
+  updated_at?: string;
+  assignees: PlaneUser[];
+  state: { name?: string; group?: string };
+  project: { name?: string; identifier?: string };
+};
 
 export type PlaneVerifiedConnection = {
   displayName?: string;

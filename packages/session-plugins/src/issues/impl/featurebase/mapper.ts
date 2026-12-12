@@ -1,7 +1,7 @@
-import type { Post } from 'featurebase-node/resources/feedback/posts/posts';
+import type { FeaturebasePost } from '../../../integrations/impl/featurebase/types';
 import type { IssueData } from '../../types';
 
-export function toIssueData(post: Post): IssueData {
+export function toIssueData(post: FeaturebasePost): IssueData {
   const tags = post.tags.map((tag) => tag.name);
 
   return {

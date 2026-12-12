@@ -226,6 +226,19 @@ describe('提问与勾选(broker)', () => {
     return { b, ask }
   }
 
+  it('人点了取消:ssh 当答错再问的,这一轮里直接当取消、❌ 再弹卡片;新的一轮照常问', async () => {
+    const { b, ask } = broker(true)
+    const first = ask("alice@box's password: ", 'c1')
+    b.answer(first.prompt!.id, null)
+    await expect(first.answer).resolves.toBeNull()
+    const again = ask("alice@box's password: ", 'c1')
+    expect(again.prompt).toBeNull()
+    await expect(again.answer).resolves.toBeNull()
+    expect(b.current()).toBeNull()
+    b.newRound()
+    expect(ask("alice@box's password: ", 'c2').prompt).not.toBeNull()
+  })
+
   it('只有登录密码(含键盘交互的 Password:)带「下次免密」;口令 / 验证码 / 指纹 ❌;卸载那种不带', async () => {
     const { b, ask } = broker(true)
     expect(ask("alice@box's password: ").prompt!.offerKeyInstall).toBe(true)

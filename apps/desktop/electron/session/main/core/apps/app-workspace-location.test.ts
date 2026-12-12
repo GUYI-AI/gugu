@@ -1,33 +1,32 @@
 import * as os from 'node:os';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalPath } from '@gugu/session-core/files';
+import { folderWorkspace } from '@shared/extensions/app-runtime-protocol';
 import { localRootOf } from './app-workspace-location';
 
 const hooks = vi.hoisted(() => ({
-  localProjectOf: vi.fn<(id: string) => Promise<string>>(),
-  rootFolder: vi.fn<(localId: string) => Promise<{ workspaceId: string; path: string } | undefined>>(),
+  isThisDevice: vi.fn<(deviceId: string) => Promise<boolean>>(),
+  resolve: vi.fn(),
 }));
-vi.mock('@main/core/projects/project-public-id', () => ({ machineLocalProjectOf: hooks.localProjectOf }));
-vi.mock('@main/core/projects/operations/project-folders', () => ({ projectRootFolder: hooks.rootFolder }));
+vi.mock('@main/core/sessions/session-family', () => ({ otherMachines: () => ({ isThisDevice: hooks.isThisDevice }) }));
+vi.mock('@main/core/session-timeline/create-session', () => ({ resolveProjectWorkspace: hooks.resolve }));
 
 beforeEach(() => vi.resetAllMocks());
 
-// `project:<id>` in the App API is the project's id, the same an agent says (its project group's chat id): this computer's
-// own row is found for it here, and the row's id never works in its place.
-describe('a project\'s root folder named by an App', () => {
-  it('resolves the project group id to this computer\'s row and its root', async () => {
+// A group's folder is `folder:<device>/<path>`: on this computer, its path, in the engine's path registry.
+describe('a group folder named by an App', () => {
+  it('reads a folder on this computer at its path', async () => {
     const root = canonicalPath(os.tmpdir());
-    hooks.localProjectOf.mockResolvedValue('local-row');
-    hooks.rootFolder.mockResolvedValue({ workspaceId: 'root-w', path: root });
-    expect(await localRootOf({ workspace: 'project:chat-1' })).toEqual({ workspaceRoot: root, projectId: 'local-row', workspaceId: 'root-w' });
-    expect(hooks.localProjectOf).toHaveBeenCalledWith('chat-1');
-    expect(hooks.rootFolder).toHaveBeenCalledWith('local-row');
+    hooks.isThisDevice.mockResolvedValue(true);
+    hooks.resolve.mockResolvedValue({ ok: true, value: { projectId: 'p1', repositoryWorkspaceId: 'w1' } });
+    expect(await localRootOf({ workspace: folderWorkspace('d1', root) })).toEqual({ workspaceRoot: root, projectId: 'p1', workspaceId: 'w1' });
+    expect(hooks.isThisDevice).toHaveBeenCalledWith('d1');
+    expect(hooks.resolve).toHaveBeenCalledWith({ projectPath: root });
   });
 
-  it('refuses this computer\'s row id as not-found, with the message naming the id to use', async () => {
-    const refusal = 'project:local-row is this device\'s local id for "Docs", not a project id; use project:chat-1';
-    hooks.localProjectOf.mockRejectedValue(new Error(refusal));
-    await expect(localRootOf({ workspace: 'project:local-row' })).rejects.toMatchObject({ code: 'not-found', message: refusal });
-    expect(hooks.rootFolder).not.toHaveBeenCalled();
+  it('a folder on another computer is not-found here', async () => {
+    hooks.isThisDevice.mockResolvedValue(false);
+    await expect(localRootOf({ workspace: folderWorkspace('d2', '/srv/x') })).rejects.toMatchObject({ code: 'not-found' });
+    expect(hooks.resolve).not.toHaveBeenCalled();
   });
 });
