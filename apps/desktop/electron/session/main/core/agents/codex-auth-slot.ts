@@ -106,6 +106,16 @@ async function writeAuth(root: string, text: string): Promise<void> {
   await atomicWriteText(join(root, AUTH_FILE), text);
 }
 
+/** Codex keeps the sign-in in a store other than auth.json (`cli_auth_credentials_store`); Gugu reads only the file. */
+export class CodexCredentialStoreError extends Error {
+  constructor(readonly store: string) {
+    super(
+      `Codex keeps its sign-in in "${store}" storage (cli_auth_credentials_store); ` +
+        'switching Codex subscriptions requires the default "file" storage'
+    );
+  }
+}
+
 /** 活动根的凭据不在 auth.json 里时,换文件等于什么都没换。 */
 export async function assertCodexFileCredentialStore(nativeRoot: string): Promise<void> {
   let raw: string;
@@ -121,12 +131,7 @@ export async function assertCodexFileCredentialStore(nativeRoot: string): Promis
   } catch {
     throw new Error(`Cannot read ${join(nativeRoot, 'config.toml')}; Codex subscriptions were not switched`);
   }
-  if (store !== undefined && store !== 'file') {
-    throw new Error(
-      `Codex keeps its sign-in in "${String(store)}" storage (cli_auth_credentials_store); ` +
-        'switching Codex subscriptions requires the default "file" storage'
-    );
-  }
+  if (store !== undefined && store !== 'file') throw new CodexCredentialStoreError(String(store));
 }
 
 /**
