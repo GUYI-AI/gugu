@@ -647,7 +647,7 @@ export default {
       "webhookDeleted": "{{actor}} deleted the webhook “{{name}}”"
     },
     "memberList": {
-      "agentLeave": "Remove the Agent from this group",
+      "agentLeave": "Remove from this group",
       "removeOwnAgentTitle": "Remove {{name}} from this group?",
       "removeOwnAgentConfirm": "Remove",
       "removeOwnAgentStays": "It stays in \"{{group}}\".",
