@@ -40,9 +40,10 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
   const [addPlace, setAddPlace] = useState<HTMLElement | null>(null);
   const [railLabel, setRailLabel] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const columns = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  useFitInScroller(() => panel.current, () => scrollingAncestor(panel.current), true);
+  useFitInScroller(() => columns.current, () => scrollingAncestor(columns.current), true);
   // The folded rail closes on a choice inside it, a press outside it, and Escape.
   useEffect(() => {
     if (!open) return;
@@ -64,26 +65,28 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
       <div className="mk-shell" data-testid="market-shell">
         <div className="mk-bar mk-market-header">{tabs}</div>
         <div className="mk-shell-body">
-          <aside className="mk-rail" ref={panel} data-open={open || undefined}
-            onClick={(event) => { if ((event.target as HTMLElement).closest('.mk-rail-row')) setOpen(false); }}>
-            {scope}
-            <div className="mk-rail-list" ref={setRail} />
-          </aside>
-          <main className="mk-shell-main">
-            <div className="mk-shell-bar">
-              {/* Only drawn where the rail is folded away (app-store.css); it opens the rail over the content. */}
-              <button type="button" className="mk-rail-button" ref={button} aria-expanded={open}
-                onClick={() => setOpen((was) => !was)} data-testid="market-rail-button">
-                {scopeLabel && <span className="mk-rail-button-scope">{scopeLabel}</span>}
-                <span className="mk-rail-button-value">{railLabel}</span>
-                <ChevronDown className="size-4 flex-none" aria-hidden />
-              </button>
-              <div className="mk-shell-search" ref={setSearchPlace}>{search}</div>
-              <div className="mk-shell-tools" ref={setTools} />
-              <div className="mk-shell-add" ref={setAddPlace}>{add}</div>
-            </div>
-            {children}
-          </main>
+          <div className="mk-shell-columns" ref={columns}>
+            <aside className="mk-rail" ref={panel} data-open={open || undefined}
+              onClick={(event) => { if ((event.target as HTMLElement).closest('.mk-rail-row')) setOpen(false); }}>
+              {scope}
+              <div className="mk-rail-list" ref={setRail} />
+            </aside>
+            <main className="mk-shell-main">
+              <div className="mk-shell-bar">
+                {/* Only drawn where the rail is folded away (app-store.css); it opens the rail over the content. */}
+                <button type="button" className="mk-rail-button" ref={button} aria-expanded={open}
+                  onClick={() => setOpen((was) => !was)} data-testid="market-rail-button">
+                  {scopeLabel && <span className="mk-rail-button-scope">{scopeLabel}</span>}
+                  <span className="mk-rail-button-value">{railLabel}</span>
+                  <ChevronDown className="size-4 flex-none" aria-hidden />
+                </button>
+                <div className="mk-shell-search" ref={setSearchPlace}>{search}</div>
+                <div className="mk-shell-tools" ref={setTools} />
+                <div className="mk-shell-add" ref={setAddPlace}>{add}</div>
+              </div>
+              {children}
+            </main>
+          </div>
         </div>
       </div>
     </MarketShellContext.Provider>

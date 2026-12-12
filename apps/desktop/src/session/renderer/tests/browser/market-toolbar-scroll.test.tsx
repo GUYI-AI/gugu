@@ -1,0 +1,39 @@
+import { act } from 'react'
+import { expect, it } from 'vitest'
+import { MarketShell } from '@renderer/features/apps/panel/market-rail'
+import { createReactHarness } from '../../../../../../../tests/support/testHarness'
+import '@/styles/tokens.css'
+import '@renderer/features/apps/panel/app-store.css'
+
+it.each([false, true])('keeps the market controls above scrolling results (detail open: %s)', async (detail) => {
+  const harness = createReactHarness()
+  const { container } = harness
+  try {
+    Object.assign(container.style, { height: '480px', width: '1080px', overflowY: 'auto' })
+    await harness.render(
+      <div className="mk">
+        <MarketShell tabs={<span>Apps</span>} search={<input type="search" />} scope={<button>Installed</button>}>
+          <div className="mk-browse" data-browsing={detail ? '' : undefined}>
+            <div className="mk-browse-list" />
+            <div className="mk-browse-page" style={{ height: 1500 }}>Content</div>
+          </div>
+        </MarketShell>
+      </div>,
+    )
+    const rect = (selector: string) => container.querySelector(selector)!.getBoundingClientRect()
+    const start = rect('input').top
+    const content = rect('.mk-browse-page').top
+    container.scrollTop = 400
+    expect(rect('.mk-browse-page').top).toBe(content - 400)
+    expect(rect('input').top).toBe(start)
+    if (detail) {
+      const filter = container.querySelector<HTMLButtonElement>('.mk-rail-button')!
+      expect(rect('.mk-rail-button').top).toBe(start)
+      await act(async () => filter.click())
+      expect(rect('.mk-rail').top).toBeGreaterThanOrEqual(rect('.mk-rail-button').bottom)
+      expect(rect('.mk-rail').bottom).toBeLessThanOrEqual(container.getBoundingClientRect().bottom)
+    } else {
+      expect(rect('.mk-rail').top).toBeGreaterThanOrEqual(rect('.mk-market-header').bottom)
+    }
+  } finally { harness.cleanup() }
+})
