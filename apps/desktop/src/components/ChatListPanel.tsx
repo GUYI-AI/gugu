@@ -38,6 +38,10 @@ import type { AgentDisplayStatus, ChatItem, NotificationLevel } from '@gugu/core
 import { rendererLogger } from '../lib/log'
 import { nextChatId } from './chat-list-keyboard-nav'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
+import { keyEventWindow } from '@renderer/lib/commands/keyboard-dispatcher'
+import { auxWindows } from '@renderer/app/aux-windows'
+import { raiseWindow } from '@renderer/app/raise-aux-window'
+import { isDom } from '@shared/dom-realm'
 import { deepActiveElement } from '@renderer/features/sidebar/session-navigation-focus'
 import { AddFriendContent, PlusMenuItems } from './chat/chatList/PlusMenu'
 import { ChatRow, type ChatRowActions } from './chat/chatList/ChatRow'
@@ -210,7 +214,8 @@ export function ChatListPanel({
   // 高亮哪一行:侧栏那一份认会话页正看着的那块对话,对话页那一份认它自己打开的那条。
   const selectedChatId = inSidebar ? sidebarView.focusedChatId : activeChatId
   // Topics share their source group's row for both the highlight and keyboard navigation.
-  const selectedRowId = chats.find((chat) => chat.id === selectedChatId && chat.kind === 'topic')?.source_chat_id ?? selectedChatId
+  const rowIdOf = (chatId: string | null) => chats.find((chat) => chat.id === chatId && chat.kind === 'topic')?.source_chat_id ?? chatId
+  const selectedRowId = rowIdOf(selectedChatId)
   const matchesSearch = (chat: ChatItem) => {
     const query = listQuery.trim().toLocaleLowerCase()
     if (!query) return true
@@ -424,8 +429,11 @@ export function ChatListPanel({
   }
   const walkTo = (pick: (rows: readonly WalkRow[], at: number) => WalkRow | undefined): boolean => {
     if (readSidebarNotificationsOpen()) return false
-    const focused = deepActiveElement()
-    const path = focused instanceof HTMLElement ? focused : null
+    // ⌘↑/⌘↓ pressed in a pop-out walk on from the row that window holds: a conversation's window never lights its row here.
+    const view = keyEventWindow()
+    const popOut = view && view !== window ? [...auxWindows.windows.values()].find((aux) => aux.handle === view) : undefined
+    const focused = popOut ? popOut.handle?.document.activeElement : deepActiveElement()
+    const path = isDom(focused, 'HTMLElement') ? focused : null
     if (path?.closest('[role="dialog"], [role="menu"], [data-slot="popover-content"], [data-slot="popover-popup"], [data-slot="sheet-content"]')) return false
     // #2548 on the task page the one list's rows are walked from its composer too, as its old task rows were.
     const composerSelector = `[data-testid="${AUTOMATION_TEST_IDS.chatComposer}"]${inSidebar ? ', [data-testid="prompt-editor"]' : ''}`
@@ -434,8 +442,15 @@ export function ChatListPanel({
     const listbox = path?.closest('[role="listbox"]')
     if (listbox && listbox !== listboxRef.current) return false
     const rows = walkRows()
-    const target = pick(rows, litAt(rows))
+    const poppedRow = popOut?.content.kind === 'chat' ? rowIdOf(popOut.content.chatId) : undefined
+    const from = poppedRow === undefined ? litAt(rows) : rows.findIndex((row) => row.id === poppedRow)
+    const target = pick(rows, from)
     if (!target) return false
+    if (popOut) {
+      // Out of a pop-out the main window comes back to the front; a row drawn in another pop-out raises that one after it.
+      raiseWindow(window)
+      if (target.lit()) return true
+    }
     target.open(insideChatComposer ? 'composer' : 'sidebar')
     return true
   }
@@ -459,7 +474,7 @@ export function ChatListPanel({
         id: `chat.select${n}` as const, execute: () => walkTo((rows) => rows[n - 1]),
       })),
     ],
-  })
+  }, 'global') // pop-outs too: the walk goes on from the window the key was pressed in
 
   // #2548 ⌃X⌃X on the task page archives the open task, then opens the row after the lit one as ⌘↓ does (the one before it
   // at the end); false = no other row, and the task page goes to New task (sidebarChatsBridge.installOneListNeighbour).
