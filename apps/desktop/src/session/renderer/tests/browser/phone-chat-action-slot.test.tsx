@@ -39,9 +39,10 @@ vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicS
 vi.mock('@gugu/core/cloud/config', async original => ({
   ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'synthetic-key',
 }))
+let permissionName = '完全访问'
 vi.mock('@/components/chat/useConversationOptions', () => ({
   useConversationOptions: () => ({
-    props: { permissionModeOptions: { full: { name: '完全访问', destructive: true } }, selectedPermissionMode: 'full' },
+    props: { permissionModeOptions: { full: { name: permissionName, destructive: true } }, selectedPermissionMode: 'full' },
     confirmation: null, steers: false,
   }),
 }))
@@ -735,7 +736,8 @@ it.each(phones)('$surface: keeps actions below a full-width draft and above the 
   const u = view(root)
   const topics = u.get('[data-testid="phone-room-topics"]')
   const agents = u.get('[data-testid="phone-room-agents"]')
-  const roomKeys = surface === 'im' ? [topics, agents] : []
+  const permission = u.get<HTMLButtonElement>('.gg-composer-permission-trigger')
+  const leading = surface === 'im' ? [topics, agents] : [permission]
   const keyboard = (visible: boolean) => window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible }))
   try {
     for (const raised of [false, true]) {
@@ -753,7 +755,7 @@ it.each(phones)('$surface: keeps actions below a full-width draft and above the 
       let edge = input.left
       const keys = [u.mic, u.expression(), u.attach(), ...(raised ? [u.send()] : [])]
       expect([...u.get('[data-slot="composer-phone-chat-tools"]').querySelectorAll(':scope > button')]).toEqual(keys)
-      for (const button of [...roomKeys, ...keys]) {
+      for (const button of [...leading, ...keys]) {
         const box = button.getBoundingClientRect()
         expect(box.width).toBeGreaterThanOrEqual(44)
         expect(box.height).toBe(44)
@@ -767,8 +769,12 @@ it.each(phones)('$surface: keeps actions below a full-width draft and above the 
     if (surface === 'agent') {
       expect(topics).toBeNull()
       expect(agents).toBeNull()
+      expect(permission.getAttribute('aria-label')).toBe('完全访问')
+      await page.elementLocator(permission).click()
+      await until('permission choices open', () => !!document.querySelector('[data-slot="combobox-content"]'))
       return
     }
+    expect(permission).toBeNull()
     expect(topics.getAttribute('aria-label')).toBe('话题')
     expect(agents.getAttribute('aria-label')).toBe('智能体')
     await page.elementLocator(topics).click()
@@ -778,6 +784,33 @@ it.each(phones)('$surface: keeps actions below a full-width draft and above the 
     expect(menu.getBoundingClientRect().bottom).toBeCloseTo(u.input.getBoundingClientRect().top - 8, 0)
   } finally {
     await act(async () => { keyboard(false); u.editor.blur() })
+  }
+})
+
+it('folds only the permission text that cannot fit beside Send, without losing its name or focus', async () => {
+  const scale = document.documentElement.style.getPropertyValue('--text-scale')
+  try {
+    permissionName = 'Full Access only'
+    document.documentElement.style.setProperty('--text-scale', '1.25')
+    const { root } = await mount('agent', 'light', true)
+    const u = view(root)
+    await setText(u.editor, 'Ready to send?')
+    await until('send available', () => !!u.send())
+    const permission = u.get<HTMLButtonElement>('.gg-composer-permission-trigger')
+    const icon = permission.querySelector('svg')!
+    permission.focus()
+    for (const width of [375, 320, 375]) {
+      await page.viewport(width, 444)
+      await waitForEntranceSettled(u.get('[data-slot="composer"]'), { subtree: true })
+      expect(document.activeElement).toBe(permission)
+      expect(permission.getAttribute('aria-label')).toBe(permissionName)
+      expect(u.input.getBoundingClientRect().width).toBe(width - 32)
+      expect(permission.getBoundingClientRect().right).toBeLessThanOrEqual(u.mic.getBoundingClientRect().left)
+      expect(icon.getBoundingClientRect().width > 0).toBe(width === 320)
+    }
+  } finally {
+    permissionName = '完全访问'
+    document.documentElement.style.setProperty('--text-scale', scale)
   }
 })
 

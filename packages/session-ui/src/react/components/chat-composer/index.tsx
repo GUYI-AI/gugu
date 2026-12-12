@@ -112,7 +112,7 @@ import { ComposerMicrophone, ComposerRecordingRow, type ComposerVoice } from './
 import './phone-chat-draft.css';
 import { PhoneEditorKey } from './phone-editor-key';
 import { PhoneGlyphSwap } from './phone-glyph-swap';
-import { PhoneDraftTools } from './phone-draft-tools';
+import { fitPhonePermission, PhoneDraftTools } from './phone-draft-tools';
 export type { ComposerVoice } from './composer-voice';
 
 export type ComposerQueuedPromptEdit = { id: string; text: string; originalDraftText: string; pending?: boolean };
@@ -1017,6 +1017,7 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
       triggerTitle={(selected) => selected?.name ?? detachedPermissionLabel?.name ?? translate('composer.permissions')}
       renderTrigger={(selected) => (
         <span
+          ref={props.phoneChatActions?.signedLayout ? fitPhonePermission : undefined}
           data-slot="composer-permission-mode"
           data-permission-mode-id={selected?.id}
           // 档 2 起名字被收掉、只剩图标:悬停时把名字说出来。

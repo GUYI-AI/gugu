@@ -75,6 +75,14 @@
   position: static; grid-column: 1 / -1; grid-row: 4; justify-content: flex-end; margin-top: 8px;
 }
 [data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) { background: var(--bg); }
+/* Keep the trigger above the full-width tool row, reserving the fourth key through Send's exit. */
+[data-agent-conversation] [data-phone-chat-draft]:is([data-phone-draft-send], :has([data-phone-send-leaving])) { --phone-tool-count: 4; }
+[data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) [data-slot='composer-actions-start'] > button.gg-composer-permission-trigger {
+  grid-row: 4; grid-column: 1 / -1; z-index: 3; max-width: calc(100% - var(--phone-tool-count, 3) * var(--phone-key-width)); height: var(--phone-key-height);
+}
+[data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) [data-slot='composer-permission-mode'] { flex-shrink: 0; }
+[data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) [data-icon-only] > svg { display: inline-flex; position: absolute; }
+[data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) [data-icon-only] > :last-child { visibility: hidden; }
 [data-signed-phone-group] [data-phone-expanded] .gg-phone-room-controls { display: none; }
 [data-signed-phone-group] .gg-phone-room-controls { margin-inline-end: auto; }
 [data-signed-phone-group] .gg-phone-room-controls [data-phone-composer-controls] { margin-bottom: 0; }
