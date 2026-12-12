@@ -256,19 +256,24 @@ describe('one never listed, read by id twice out of order (统筹 12-12)', () =>
     return { go, first }
   }
 
+  // `readNow` does its own confirmation before it returns (after Q770): listed when `first` returns, not after.
   it('the earlier read\'s row after the later read\'s "not there": not listed on it; read once more, and it is listed', async () => {
     const { go, first } = await outOfOrder()
     go(); await first
-    expect(at.names()).not.toContain('nv')
+    expect(at.names()).toContain('nv')
     await at.wait(60_000)
     expect(at.names()).toContain('nv')
     expect(byId('nv')).toBe(3)
   })
 
+  // The read that settles it is `first`'s own confirmation now (after Q770): held, so it is gone before that read's answer.
   it('the same, and gone again before the read that settles it: not listed, and not read again', async () => {
     const { go, first } = await outOfOrder()
-    go(); await first
+    go(); const settle = at.delayNextID()
+    await at.wait(1)
     at.server.close('nv')
+    settle(); await first
+    expect(at.names()).not.toContain('nv')
     await at.wait(60_000)
     expect(at.names()).not.toContain('nv')
     const reads = byId('nv')
