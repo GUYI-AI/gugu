@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { messageForUser } from '@/lib/userFacingError';
 import { SettingsRow, SettingsNote } from '@/components/settings/SettingsPrimitives';
 import { Button } from '@renderer/lib/ui/button';
-import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from '@renderer/lib/ui/popover';
+import { Popover as PopoverParts } from '@/components/ui/Popover';
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@renderer/lib/ui/popover';
 import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { BrowserKernelAction, BrowserKernelStatus } from '@shared/browser-kernel';
@@ -61,9 +62,9 @@ export function BrowserKernelSettings({ status, action, openBrowserUse, onError 
         <PopoverContent align="end" sideOffset={8} className="max-w-[calc(100vw-32px)] w-[340px] gap-2 p-4">
           <PopoverTitle>{translate('browserSettings.kernelConfirmTitle')}</PopoverTitle>
           {status.provider === 'ready' && status.asset ? <>
-            <PopoverDescription className="leading-5">{translate('browserSettings.kernelConfirmDescription', {
+            <PopoverParts.Description className="m-0 leading-5 text-foreground-muted">{translate('browserSettings.kernelConfirmDescription', {
               size: browserKernelSize(status.asset.downloadBytes),
-            })}</PopoverDescription>
+            })}</PopoverParts.Description>
             <div className="mt-1 flex justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => setConsent(false)}>{translate('browserSettings.kernelLater')}</Button>
               <Button size="sm" disabled={saving} onClick={() => perform('download-and-switch')}>
@@ -71,8 +72,8 @@ export function BrowserKernelSettings({ status, action, openBrowserUse, onError 
               </Button>
             </div>
           </> : <>
-            <PopoverDescription className="leading-5">{translate(status.provider === 'missing' ? 'browserSettings.kernelNeedsBrowserUse'
-              : status.provider === 'disabled' ? 'browserSettings.kernelBrowserUseOff' : 'browserSettings.kernelBrowserUseOutdated')}</PopoverDescription>
+            <PopoverParts.Description className="m-0 leading-5 text-foreground-muted">{translate(status.provider === 'missing' ? 'browserSettings.kernelNeedsBrowserUse'
+              : status.provider === 'disabled' ? 'browserSettings.kernelBrowserUseOff' : 'browserSettings.kernelBrowserUseOutdated')}</PopoverParts.Description>
             <div className="mt-1 flex justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => setConsent(false)}>{translate('browserSettings.kernelLater')}</Button>
               <Button size="sm" onClick={() => { setConsent(false); openBrowserUse(); }}>{translate('browserSettings.kernelOpenBrowserUse')}</Button>
