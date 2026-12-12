@@ -2635,12 +2635,21 @@ describe('session orchestration', () => {
 
   it.each([false, true])('stores a chosen parent on a third machine and preserves the spawner (remote caller: %s)', async (remoteCaller) => {
     project2Root();
+    // The chosen parent moved from the old tree to the new one inside the remote list cache window.
+    const list = vi.fn<OtherMachines['sessions']>(async (_since, options) => {
+      const root = options?.fresh ? 'new-root' : 'old-root';
+      const remote = (conversationId: string, parentConversationId: string | null, bornInChatId: string) => ({
+        deviceId: 'device-c', label: 'Third computer', listsAgents: true,
+        session: { conversationId, projectId: 'remote-project', parentConversationId, bornInChatId } as SessionpageSessionSummary,
+      });
+      return {
+        sessions: [...REMOTE_CALLERS, remote('chosen-remote', root, 'chat-9'), remote('old-root', null, 'chat-9'), remote('new-root', null, 'chat-7')],
+        unreached: [{ deviceId: 'device-d', label: 'Offline computer', detail: 'no answer' }],
+      };
+    });
     setOtherMachines({
       devices: async () => [], isThisDevice: async () => false, groupFolders: async () => ['/repo/ws-1', '/other'], appSpawn: vi.fn(),
-      sessions: async () => ({
-        sessions: [...REMOTE_CALLERS, { deviceId: 'device-c', label: 'Third computer', session: { conversationId: 'chosen-remote', projectId: 'remote-project', parentConversationId: null, bornInChatId: 'chat-7' } as SessionpageSessionSummary, listsAgents: true }],
-        unreached: [{ deviceId: 'device-d', label: 'Offline computer', detail: 'no answer' }],
-      }),
+      sessions: list,
       archive: vi.fn(), appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
     });
     const action = { action: 'spawn' as const, prompt: 'x', cwd: '/other', parent_session_id: 'chosen-remote' };
@@ -2648,6 +2657,8 @@ describe('session orchestration', () => {
       ? runRemoteSessionAction({ deviceId: 'device-a', deviceLabel: null, sessionId: 'remote-spawner', agentUserId: null, name: null, harness: 'codex', transport: 'acp', model: null, platformModel: null }, action)
       : runSessionAction(context, action)) as { session_id: string; parent_session_id: string; not_reached: string[]; spawned_by_session_id: string };
     expect(child).toMatchObject({ parent_session_id: 'chosen-remote', chat_id: 'chat-7', spawned_by_session_id: remoteCaller ? 'remote-spawner' : 'caller' });
+    expect(list).toHaveBeenCalledExactlyOnceWith(null, { fresh: true });
+    await expect(sessionBirthGroup(child.session_id)).resolves.toEqual({ chatId: 'chat-7', asTask: true });
     // Its whole tree was reached: the offline computer did not stand in the way.
     expect(child).not.toHaveProperty('not_reached');
     const row = fixture.sqlite.prepare('SELECT parent_session_id, spawned_by_session_id, config FROM sessions WHERE id = ?').get(child.session_id) as { parent_session_id: string | null; spawned_by_session_id: string | null; config: string };
