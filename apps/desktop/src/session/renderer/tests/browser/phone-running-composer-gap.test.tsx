@@ -80,13 +80,13 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
       pill: token ? rect(token) : null, row: rect(row), rowSpacing: spacing(row),
       button: rect(button), composer: rect(composer), composerSpacing: spacing(composer), input: rect(input),
       wrappers: Array.from(dock.children).map(child => ({ box: rect(child), spacing: spacing(child) })),
-      pillToMenu: token && !keyboard ? rect(button).top - rect(token).bottom : null,
-      rowToInput: rect(input).top - rect(row).bottom,
+      pillToInput: token && !keyboard ? rect(input).top - rect(token).bottom : null,
+      inputToRow: rect(row).top - rect(input).bottom,
     }
     expect(dock.hasAttribute('data-running-status')).toBe(count > 0)
     expect(getComputedStyle(dock).backgroundColor).toBe(theme === 'dark' ? 'rgb(15, 15, 15)' : 'rgb(255, 255, 255)')
     expect(rect(button).height).toBe(44)
-    expect(rect(dock).bottom - rect(input).bottom).toBe(8)
+    expect(rect(dock).bottom - rect(row).bottom).toBe(8)
     if (token) {
       expect(rect(token).height).toBe(20)
       expect(getComputedStyle(token).borderTopWidth).toBe('1px')
@@ -106,13 +106,13 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
       expect(rect(slot).height).toBe(rect(token.closest('.rtb-bar')!).height + parseFloat(getComputedStyle(token.closest('[data-running-bar-content]')!).marginTop))
       if (!keyboard) {
         const gap = parseFloat(getComputedStyle(dock).getPropertyValue('--spacing-sm'))
-        expect(data.pillToMenu).toBe(gap)
+        expect(data.pillToInput).toBe(gap)
         // A native button's inline line box can exceed the fixed pill height in
-        // fallback fonts. The visible pill-to-menu gap must stay the same.
+        // fallback fonts. The visible pill-to-draft gap must stay the same.
         const bar = token.closest<HTMLElement>('.rtb-bar')!
         bar.style.fontFamily = 'Arial'
         await document.fonts.ready
-        expect(rect(button).top - rect(token).bottom).toBe(gap)
+        expect(rect(input).top - rect(token).bottom).toBe(gap)
         expect(rect(bar.querySelector('.rtb-more')!).height).toBe(rect(token).height)
         bar.style.removeProperty('font-family')
       }
@@ -123,11 +123,11 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
     }
     if (count === 0) expect(rect(slot).height).toBe(0)
     if (!keyboard) {
-      expect(data.rowToInput).toBe(8)
+      expect(data.inputToRow).toBe(8)
       expect(getComputedStyle(button).lineHeight).toBe('normal')
       const face = getComputedStyle(button, '::before')
-      const visibleBottom = rect(button).bottom - parseFloat(face.bottom)
-      expect(rect(input).top - visibleBottom).toBe(12)
+      const visibleTop = rect(button).top + parseFloat(face.top)
+      expect(visibleTop - rect(input).bottom).toBe(14)
     }
     await page.screenshot({ element: harness.container, path: `__screenshots__/2904-${phase}-${width}-${theme}-${count}-${keyboard}.png` })
   })

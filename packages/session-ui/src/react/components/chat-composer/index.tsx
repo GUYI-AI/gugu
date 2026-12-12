@@ -194,7 +194,7 @@ export interface ChatComposerProps {
   /** Extra control(s) appended to the toolbar-left row, after the permission selector. */
   toolbarExtra?: React.ReactNode;
   /** Compact phone chat row: expressions, then attachment in the same position as Send. */
-  phoneChatActions?: { expressions: React.ReactNode; attachment?: React.ReactNode; signedLayout?: boolean };
+  phoneChatActions?: { expressions: React.ReactNode; attachment?: React.ReactNode; roomControls?: React.ReactNode; signedLayout?: boolean };
   /** Host-owned recipient information immediately before the send action. */
   beforeSubmit?: React.ReactNode;
   /** Render the existing model control in a host-owned phone navigation row. */
@@ -963,6 +963,7 @@ function renderSignedPhoneDraftActions(
   chat: NonNullable<ChatComposerProps['phoneChatActions']>,
 ) {
   return <PhoneDraftTools send={state.showPhoneAttach ? null : renderComposerSendActions(props, state, translate)}>
+    {chat.roomControls}
     {props.voice && <ComposerMicrophone voice={props.voice} disabled={state.disabled} icon={PhoneChatMic} pulse />}
     {chat.expressions}
     {chat.attachment}

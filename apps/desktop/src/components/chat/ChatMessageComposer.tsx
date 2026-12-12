@@ -309,7 +309,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
             id: member.id, label: member.name, name: member.name, role: member.type, kind: 'custom',
           })} />}
           phoneChatActions={mobile ? {
-            signedLayout: signedPhoneGroup,
+            signedLayout: signedPhoneGroup, roomControls: props.roomControls,
             expressions: <PhoneComposerExpressionButton open={expressionsOpen} disabled={!expressionsEnabled} inFlow signedLayout={signedPhoneGroup}
               controls={phonePanelOpen ? phonePanelId : undefined} onClick={() => togglePhonePicker('expressions')} />,
             attachment: <ComposerToolbarButton title={t(attachOpen ? 'composerExpressions.keyboard' : 'composer.attach')}

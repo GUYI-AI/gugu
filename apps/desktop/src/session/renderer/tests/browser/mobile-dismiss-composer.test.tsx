@@ -376,7 +376,7 @@ it.each([
     await traySettled(root)
     expectEdgeToEdgePanel(root, sharedPanel(root)!, signed, attachment)
     expect(trigger.hasAttribute('data-phone-keyboard')).toBe(true)
-    expect([trigger.offsetWidth, trigger.offsetHeight]).toEqual(signed ? [36, 40] : [attachment ? 44 : 40, 44])
+    expect([trigger.offsetWidth, trigger.offsetHeight]).toEqual([signed || attachment ? 44 : 40, 44])
     await page.elementLocator(trigger).hover()
     await until('the toolbar hover transition is settled', () => trigger.getAnimations().every(animation => animation.playState !== 'running'))
     expect.soft(getComputedStyle(trigger).backgroundColor).toBe('rgba(0, 0, 0, 0)')
