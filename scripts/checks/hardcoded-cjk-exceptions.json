@@ -60,7 +60,6 @@
     { "file": "apps/desktop/src/mobile/phone-device/phoneHealth.ts", "class": "D", "reason": "Exercise names inside health data returned to the agent." },
     { "file": "apps/desktop/src/mobile/local-agent/phoneAgentWebAction.ts", "class": "D", "reason": "Device-action outcome messages returned to the phone agent." },
     { "file": "apps/desktop/electron/session/main/core/apps/task-message.ts", "class": "D", "reason": "Words sent to the agent on a person's behalf, chosen by locale." },
-    { "file": "apps/desktop/src/session/shared/extensions/authoring-guide.ts", "class": "D", "reason": "App authoring guide read by agents; the Chinese is example content." },
     { "file": "apps/desktop/src/session/shared/extensions/app-listing.ts", "class": "D", "reason": "Listing checks for App authors (agents); quotes the product page's Chinese section names." },
     { "file": "apps/desktop/src/session/shared/extensions/app-files-core.ts", "class": "D", "reason": "API error for App code; the Chinese is an example folder path." },
     { "file": "apps/desktop/src/session/shared/extensions/app-runtime-protocol.ts", "class": "D", "reason": "API documentation for App code; the Chinese is an example folder path." },
@@ -68,8 +67,7 @@
     { "file": "apps/desktop/src/session/shared/core/sessions/session-title-namer.ts", "class": "D", "reason": "Prompt for the title-naming model; lists Chinese request verbs to leave out." },
 
     { "file": "apps/desktop/src/session/shared/preview/preview-link-script.ts", "class": "E", "reason": "Injected script source; the Chinese is script comments." },
-    { "file": "apps/desktop/src/session/renderer/features/sample-project/content/zh-CN.ts", "class": "E", "reason": "Chinese sample project content, chosen for the zh-CN locale." },
-    { "file": "apps/desktop/src/session/renderer/features/sample-project/content/en-US.ts", "class": "E", "reason": "Sample project content: the agent's recorded Chinese search queries." },
+    { "file": "packages/session-chat-ui/src/lib/message-citation.ts", "text": "(?:第 [0-9]+(?:–[0-9]+)? 行|Line [0-9]+|Lines [0-9]+–[0-9]+)", "class": "E", "reason": "Matches file line labels already persisted in annotations before the structured source field existed; does not author or translate UI copy." },
     { "file": "apps/desktop/src/lib/messages/systemNoticeText.ts", "class": "E", "reason": "Matches the Chinese sentences the server writes, to translate them." },
     {"file": "apps/desktop/src/lib/platform/localizedStoredValue.ts", "text": "已加入群聊", "class": "E", "reason": "Matches a stored group join value before resolving a localized label."},
     {"file": "apps/desktop/src/lib/platform/localizedStoredValue.ts", "text": "已加入话题", "class": "E", "reason": "Matches a stored topic join value before resolving a localized label."},

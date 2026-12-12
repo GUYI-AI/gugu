@@ -260,6 +260,30 @@ describe('AgentConfigRuntime', () => {
     await runtime.dispose();
   });
 
+  it('gives terminal sign-in the same ten-minute deadline and releases its PTY before retry', async () => {
+    vi.useFakeTimers();
+    const ptySpawner = new FakePtySpawner();
+    const { runtime } = makeRuntime({ ptySpawner });
+    try {
+      expect(await runtime.startLogin('claude', 'login', SELECTED_CLI)).toEqual(ok(undefined));
+      await vi.advanceTimersByTimeAsync(10 * 60_000 - 1);
+      expect(ptySpawner.processes[0]?.killed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ptySpawner.processes[0]?.killed).toBe(true);
+      expect(runtime.install.getAuth('claude').login?.outcome).toMatchObject({ kind: 'failed', reason: 'browser-timeout' });
+      expect(await runtime.startLogin('claude', 'login', SELECTED_CLI)).toEqual(ok(undefined));
+      expect(ptySpawner.processes).toHaveLength(2);
+      expect(ptySpawner.processes[1]?.killed).toBe(false);
+      await runtime.cancelLogin('claude');
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(runtime.install.getAuth('claude').login).toBeNull();
+      expect(ptySpawner.processes[1]?.killed).toBe(true);
+    } finally {
+      await runtime.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it('uses the native authority only for login while status keeps the managed conversation environment', async () => {
     const ptySpawner = new FakePtySpawner();
     const authCheckStatus = vi.fn(async (_ctx: AgentAuthContext) => ({ kind: 'authenticated' as const }));
@@ -300,6 +324,8 @@ describe('AgentConfigRuntime', () => {
       exitCode: 1,
       tail: expect.stringContaining('OAuth error: invalid code'),
     });
+    // The code signs a computer in: the failure lines (shown and logged) go out without it.
+    expect(runtime.install.getAuth('claude').login?.exit?.tail).not.toContain('ABCD-EFGH');
     await runtime.dispose();
   });
 
@@ -1218,6 +1244,34 @@ it('a failed refresh preserves the last successful figures and timestamp without
   await runtime.dispose();
 });
 
+it('a reading that refuses its figures replaces the last ones instead of keeping them as stale', async () => {
+  const usage = vi.fn(async (): Promise<SubscriptionUsageReading> => ({ kind: 'windows', readAt: 123, windows: [{ usedPercent: 42, windowMinutes: 300 }] }));
+  const { runtime } = makeRuntime({ subscriptionUsage: usage, usageRefresh: 'on-open' });
+  await runtime.readSubscriptionUsage('claude', SELECTED_CLI, false);
+  const later = pastUsageReuseWindow();
+  usage.mockResolvedValue({ kind: 'unavailable', reason: 'error', readAt: 456, message: 'no account', replacesPrevious: true });
+  const read = await runtime.readSubscriptionUsage('claude', SELECTED_CLI, false);
+  expect(read).toMatchObject({ data: { kind: 'unavailable', reason: 'error', readAt: 456, message: 'no account' } });
+  expect(read).not.toHaveProperty('data.windows');
+  later.mockRestore();
+  await runtime.dispose();
+});
+
+it('a usage reading that names the account makes the next sign-in read probe again', async () => {
+  const status = vi.fn(async (): Promise<AgentAuthStatus> => ({ kind: 'authenticated', credentialKind: 'subscription' }));
+  const usage = vi.fn(async (): Promise<SubscriptionUsageReading> => ({ kind: 'windows', readAt: 123, account: 'user@example.com', windows: [{ usedPercent: 42, windowMinutes: 300 }] }));
+  const { runtime } = makeRuntime({ authCheckStatus: status, subscriptionUsage: usage, usageRefresh: 'on-open' });
+  await runtime.refreshAuthStatus('claude', SELECTED_CLI);
+  const probes = status.mock.calls.length;
+  await runtime.refreshAuthStatus('claude', SELECTED_CLI);
+  expect(status.mock.calls.length).toBe(probes);
+  await runtime.readSubscriptionUsage('claude', SELECTED_CLI, false);
+  const afterUsage = status.mock.calls.length;
+  await runtime.refreshAuthStatus('claude', SELECTED_CLI);
+  expect(status.mock.calls.length).toBe(afterUsage + 1);
+  await runtime.dispose();
+});
+
 it('a failed host refresh also preserves successful quota in its original connection only', async () => {
   const usage = vi.fn(async (): Promise<SubscriptionUsageReading> => ({ kind: 'windows', readAt: 123, windows: [{ usedPercent: 42, windowMinutes: 300 }] }));
   const { runtime } = makeRuntime({ subscriptionUsage: usage, usageRefresh: 'on-open' });
@@ -1239,7 +1293,7 @@ it('refuses to start login over an authenticated account without clearing its st
   const existing = { ...SELECTED_CLI, connectionId: 'existing' };
   await runtime.refreshAuthStatus('claude', existing);
   await runtime.readSubscriptionUsage('claude', existing, true);
-  expect((await runtime.startLogin('claude', 'login', existing, {}, 'existing')).success).toBe(false);
+  expect(await runtime.startLogin('claude', 'login', existing, {}, 'existing')).toMatchObject({ success: false, error: { type: 'invalid-state', loginReason: 'already-signed-in' } });
   expect(ptySpawner.processes).toHaveLength(0);
   expect(runtime.install.getAuth('claude').status).toMatchObject({ kind: 'authenticated', account: 'existing@example.test' });
   expect(await runtime.readSubscriptionUsage('claude', existing, false)).toMatchObject({ data: { kind: 'windows', readAt: 123 } });
@@ -1262,7 +1316,7 @@ it('refuses an explicit native connection login even if a stale UI claims it is 
   const check = vi.fn(async (): Promise<AgentAuthStatus> => ({ kind: 'unauthenticated' }));
   const { runtime } = makeRuntime({ ptySpawner, authCheckStatus: check });
   const result = await runtime.startLogin('claude', 'login', { ...SELECTED_CLI, connectionId: 'native' }, {}, 'native');
-  expect(result.success).toBe(false);
+  expect(result).toMatchObject({ success: false, error: { type: 'invalid-state', loginReason: 'native-login-refused' } });
   expect(ptySpawner.processes).toHaveLength(0);
   await runtime.dispose();
 });

@@ -3,6 +3,7 @@ import { replaceEqualDeep } from '@tanstack/react-query'
 import { shareRows } from '@/lib/chatProjectionAlgebra'
 import { memoizeByReference } from '@/lib/memoizeByReference'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
+import type { NativeAgentChat } from '@/lib/chatLineUnread'
 import { agentConversationOf, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
 import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
@@ -10,7 +11,7 @@ import { useActivityPreviewText } from './useActivityPreviewText'
 import { hasPreviewActivity } from '@gugu/session-core/session-record/preview-activity'
 
 /** Ordinary replies keep their native journal; explicit owner notifications also light the numeric badge. */
-export function useNativeAgentChats(chats: readonly ChatItem[]): ChatItem[] {
+export function useNativeAgentChats(chats: readonly ChatItem[]): NativeAgentChat[] {
   const directory = useLiveDeviceSessions()
   const devices = useDirectoryDevices()
   useOwnedAgentEntries()
@@ -26,7 +27,7 @@ export function useNativeAgentChats(chats: readonly ChatItem[]): ChatItem[] {
     for (const bucket of Object.values(byAgent)) bucket.sort((a, b) => (b.lastInteractedAt ?? '').localeCompare(a.lastInteractedAt ?? ''))
     return previousBuckets.current = replaceEqualDeep(previousBuckets.current, byAgent)
   }, [devices, directory])
-  const project = useMemo(() => memoizeByReference((chat: ChatItem, sessions: SessionpageSessionSummary[] | undefined) => {
+  const project = useMemo(() => memoizeByReference((chat: ChatItem, sessions: SessionpageSessionSummary[] | undefined): NativeAgentChat => {
     if (!sessions) return chat
     // An older task can have the latest reply for this agent.
     const last = sessions.reduce<SessionpageSessionSummary['nativeLastMessage']>((latest, session) => {
@@ -36,12 +37,12 @@ export function useNativeAgentChats(chats: readonly ChatItem[]): ChatItem[] {
       return !latest || at > Date.parse(latest.at) ? reply : latest
     }, undefined)
     const notifications = sessions[0]?.nativeOwnerNotificationUnreadCount ?? 0
-    const withNotifications = notifications ? { ...chat, calls: chat.calls + notifications } : chat
+    const withNotifications = notifications ? { ...chat, calls: chat.calls + notifications, nativeOwnerNotificationUnreadCount: notifications } : chat
     return last && Date.parse(last.at) >= (chat.last_message_at ? Date.parse(chat.last_message_at) : 0)
       ? { ...withNotifications, last_message_preview: activityText(last.activity) ?? last.text, last_message_at: last.at, last_message_notice: null }
       : withNotifications
   }), [activityText])
-  const shared = useRef<ChatItem[]>([])
+  const shared = useRef<NativeAgentChat[]>([])
   shared.current = shareRows(shared.current, chats.map(chat =>
     project(chat, sessionsByAgent[agentConversationOf(chat.kind, chat.peer_user_id) ?? ''])))
   return shared.current

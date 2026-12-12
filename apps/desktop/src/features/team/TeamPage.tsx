@@ -24,7 +24,7 @@ import { capObservationIsConsistent, capSeatNeedsRead, type CapSeatObservation }
 import { TeamSeatCapDialog, type SeatCapTarget } from './TeamSeatCapDialog'
 import { TeamMemberCommandDialog, TeamMemberMenu, type TeamMemberCommand } from './TeamMembers'
 import { TeamInviteDialog } from './TeamMemberCommands'
-import type { TeamDirectoryUsageMember, TeamMember, TeamTopupRecord } from './types'
+import type { TeamDirectoryUsageMember, TeamMember, TeamTopupRecord } from '../../session/shared/team/types'
 import { TeamWorkbench } from './TeamWorkbench'
 import './team.css'
 

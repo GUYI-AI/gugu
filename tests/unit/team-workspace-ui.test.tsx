@@ -3,7 +3,7 @@ import { act, useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { i18n } from '@/i18n'
 import { pressBack } from '@/components/ui/sheetStack'
-import { TeamApiError } from '@/features/team/errors'
+import { TeamApiError } from '@/session/shared/team/errors'
 import { OPEN_LINK_TARGET, type LinkNavigation } from '@/lib/guguLinks'
 import { refreshTag } from '@/lib/replica'
 import { TEAM } from '@/features/team/replicas'
@@ -14,7 +14,7 @@ import { WORKSPACE } from '@/features/team/teamWorkspaceApi'
 import { mockTeamApi, teamApiDouble, teamUser } from '../fixtures/teamEdition'
 import { until as waitUntil } from '../support/awaitCondition'
 import { chat, createReactHarness, renderWithAppProviders } from '../support/testHarness'
-import type { TeamRole } from '@/features/team/types'
+import type { TeamRole } from '@/session/shared/team/types'
 
 const rpc = vi.hoisted(() => vi.fn<(name: string, args: Record<string, unknown>) => unknown>())
 vi.mock('@/features/team/runtime', async () => (await import('../fixtures/teamEdition')).teamRuntimeDouble)

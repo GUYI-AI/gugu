@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron';
+import { BrowserWindow, dialog, shell, type WebContents } from 'electron';
 import { resolveGuguHome, userIdFromSupabaseAccessToken } from '@gugu/core';
 import { attachmentFileRef } from '@gugu/core/shared/ui/attachmentModels';
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
@@ -48,6 +48,7 @@ import {
 } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
 import { dialogWindowFor } from '@main/app/window';
+import { defaultDownloadPath } from '@main/core/download-path';
 import { fileServiceUrl, fileSync, localFileService } from '@main/core/apps/file-sync';
 import { createLocalAppFiles, workingCopyEntry, type LocalSurface } from '@main/core/apps/local-files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
@@ -878,10 +879,10 @@ export const viewedAmong = files.viewedAmong;
 export const mayOpen = (page: DesktopFilePage, itemId: string): void => files.mayName(chatSurface(page), itemId, 'opening');
 
 /** An App opened in a chat other than as a page of its own: the file it names there (made the first time), or its files there. */
-export function appInChat(chatId: string, appId: string) {
+export function appInChat(chatId: string, appId: string, existingOnly = false) {
   const service = appsService();
   const manifest = service.list().extensions.find((entry) => entry.manifest.id === appId && service.isEnabled(appId))?.manifest;
-  return files.appInChat(chatId, manifest);
+  return files.appInChat(chatId, manifest, existingOnly);
 }
 
 /**
@@ -1212,8 +1213,7 @@ export async function downloadAppFile(page: DesktopFilePage, args: { ref?: unkno
 
 /**
  * One file where the person says, in the host's save dialog (inside their gesture); `null` = they cancelled. It opens in
- * Downloads, as a browser's does: a bare name opens wherever the process stands, which on a fresh Windows profile is the
- * app's own data folder, so a plain Save hid the file there.
+ * Downloads, as a browser's does.
  */
 async function saveAsked(window: BrowserWindow | null, source: SaveSource, write: (filePath: string) => Promise<void>): Promise<string | null> {
   const target = await askSaveTarget(window?.webContents ?? null, source.name);
@@ -1225,8 +1225,7 @@ async function saveAsked(window: BrowserWindow | null, source: SaveSource, write
 /** The save dialog alone, for a file whose writer is elsewhere (a chat file's Download, `desktopFileAccess`): where, or `null`. */
 export async function askSaveTarget(owner: WebContents | null, name: string): Promise<string | null> {
   const window = dialogWindowFor(owner ? BrowserWindow.fromWebContents(owner) : null);
-  // basename: a name carrying separators (`../x`) must not point the dialog outside Downloads.
-  const options = { defaultPath: path.join(app.getPath('downloads'), path.basename(name)) };
+  const options = { defaultPath: defaultDownloadPath(name) };
   const target = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
   return target.canceled || !target.filePath ? null : target.filePath;
 }

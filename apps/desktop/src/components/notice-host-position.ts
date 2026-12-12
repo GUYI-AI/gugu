@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from 'react'
 import { isElementVisible } from '@/lib/elementVisibility'
+import { isDom } from '@shared/dom-realm'
 
 // The phone bar's actual box includes its token height, lower gap and safe area.
 const ANCHORS = '[data-slot="composer"], [data-phone-shell] [data-phone-tabbar]'
@@ -12,19 +13,19 @@ const NOTICE = '[data-sonner-toast]'
 type NoticeAnchor = { bottom: number; center: number }
 
 /** One rule (desktop and phone): the strip is centred on the composer (or phone bar) it sits 8px above. */
-function readNoticeComposerAnchor(anchors: Iterable<Element> = document.querySelectorAll(ANCHORS)): NoticeAnchor | undefined {
-  let top = window.innerHeight
+function readNoticeComposerAnchor(anchors: Iterable<Element>, view: Window): NoticeAnchor | undefined {
+  let top = view.innerHeight
   let center: number | undefined
   for (const composer of anchors) {
     // Retained task/chat surfaces keep their layout while content-visibility hides them.
     if (!isElementVisible(composer, { opacity: true })) continue
     const rect = composer.getBoundingClientRect()
-    if (rect.width <= 0 || rect.height <= 0 || rect.right <= 0 || rect.left >= window.innerWidth || rect.bottom <= 0 || rect.top >= window.innerHeight) continue
+    if (rect.width <= 0 || rect.height <= 0 || rect.right <= 0 || rect.left >= view.innerWidth || rect.bottom <= 0 || rect.top >= view.innerHeight) continue
     if (center !== undefined && rect.top >= top) continue
     top = rect.top
     center = Math.round(rect.left + rect.width / 2)
   }
-  return center === undefined ? undefined : { bottom: window.innerHeight - top + COMPOSER_GAP, center }
+  return center === undefined ? undefined : { bottom: view.innerHeight - top + COMPOSER_GAP, center }
 }
 
 // Inline style only matters here when it hides or shows a box in place (a retained surface: content-visibility,
@@ -34,10 +35,11 @@ const hidingStyle = (style: string | null) => style?.match(/(?:content-)?visibil
 const showsOrHides = (record: MutationRecord) => hidingStyle(record.oldValue) !== hidingStyle((record.target as Element).getAttribute('style'))
 
 /** The single outlet follows actual composer/navigation geometry, including retained/split surfaces. */
-export function useNoticeComposerAnchor(active: boolean): NoticeAnchor | undefined {
+export function useNoticeComposerAnchor(doc: Document): NoticeAnchor | undefined {
   const [anchor, setAnchor] = useState<NoticeAnchor>()
   useLayoutEffect(() => {
-    if (!active) return
+    const view = doc.defaultView
+    if (!view) return
     let frame = 0
     const observed = new Set<Element>()
     let anchors: Element[] = []
@@ -45,7 +47,7 @@ export function useNoticeComposerAnchor(active: boolean): NoticeAnchor | undefin
     // (the mutation filter below). A resize or scroll re-reads the anchors already found: ❌ a whole-document query there. A
     // fold resizes the page every frame, and that query grew with every mounted message row (~116k nodes at 120 rows).
     const read = () => {
-      const value = readNoticeComposerAnchor(anchors)
+      const value = readNoticeComposerAnchor(anchors, view)
       setAnchor((previous) => previous?.bottom === value?.bottom && previous?.center === value?.center ? previous : value)
     }
     // Only a height can move the composer's top: a pane narrowing or widening (every frame of a panel's move) is no reason
@@ -61,7 +63,7 @@ export function useNoticeComposerAnchor(active: boolean): NoticeAnchor | undefin
       if (moved) read()
     })
     const scan = () => {
-      anchors = [...document.querySelectorAll(ANCHORS)]
+      anchors = [...doc.querySelectorAll(ANCHORS)]
       const next = new Set<Element>()
       // A parent can move the composer without changing its own size (pane/layout changes).
       for (const composer of anchors) for (let element: Element | null = composer; element; element = element.parentElement) next.add(element)
@@ -70,11 +72,11 @@ export function useNoticeComposerAnchor(active: boolean): NoticeAnchor | undefin
       read()
     }
     let rescan = false
-    const schedule = (again: boolean) => { rescan ||= again; if (!frame) frame = requestAnimationFrame(() => { frame = 0; const scanNow = rescan; rescan = false; if (scanNow) scan(); else read() }) }
+    const schedule = (again: boolean) => { rescan ||= again; if (!frame) frame = view.requestAnimationFrame(() => { frame = 0; const scanNow = rescan; rescan = false; if (scanNow) scan(); else read() }) }
     const reread = () => schedule(false)
-    const contains = (node: EventTarget | null, selector: string) => node instanceof Element && (node.matches(selector) || node.querySelector(selector) !== null)
+    const contains = (node: EventTarget | null, selector: string) => isDom(node, 'Element') && (node.matches(selector) || node.querySelector(selector) !== null)
     // A scroll moves the composer only if the box scrolled holds it (❌ the transcript beside it, which scrolls as it rewraps).
-    const scrolled = (event: Event) => { if (event.target === document || contains(event.target, ANCHORS)) reread() }
+    const scrolled = (event: Event) => { if (event.target === doc || contains(event.target, ANCHORS)) reread() }
     const mutations = new MutationObserver((records) => {
       // Streaming transcript rows and Sonner's own style updates do not change the anchor.
       if (records.some((record) => record.type === 'attributes'
@@ -83,17 +85,17 @@ export function useNoticeComposerAnchor(active: boolean): NoticeAnchor | undefin
       // A notice appearing reads where it sits now: the composer may have moved sideways since the last read.
       else if (records.some((record) => [...record.addedNodes].some(node => contains(node, NOTICE)))) read()
     })
-    mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['class', 'style', 'hidden', 'data-state'] })
-    window.addEventListener('resize', reread)
-    document.addEventListener('scroll', scrolled, true)
+    mutations.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['class', 'style', 'hidden', 'data-state'] })
+    view.addEventListener('resize', reread)
+    doc.addEventListener('scroll', scrolled, true)
     scan()
     return () => {
-      if (frame) cancelAnimationFrame(frame)
+      if (frame) view.cancelAnimationFrame(frame)
       resize.disconnect()
       mutations.disconnect()
-      window.removeEventListener('resize', reread)
-      document.removeEventListener('scroll', scrolled, true)
+      view.removeEventListener('resize', reread)
+      doc.removeEventListener('scroll', scrolled, true)
     }
-  }, [active])
+  }, [doc])
   return anchor
 }

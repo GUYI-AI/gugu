@@ -9,7 +9,7 @@ import { refreshFailure, useReplica, type Reading } from '@/lib/replica'
 import { orgDepartments, refreshOrgPath, refreshOrgRoot, workspaceScope, type OrgDepartment, type OrgPage } from './teamWorkspaceApi'
 import { WorkspacePager, WorkspaceRead, WorkspaceRemoteSearch } from './TeamWorkspaceUi'
 import { teamWorkspaceValue, useWorkspacePager, useWorkspaceSearch, workspaceErrorCode } from './teamWorkspaceUiModels'
-import type { CurrentTeamContext } from './types'
+import type { CurrentTeamContext } from '../../session/shared/team/types'
 
 type BranchProps = {
   context: CurrentTeamContext

@@ -1,3 +1,6 @@
+import { devicesModel } from '@/store/devicesCache'
+import { useSessionMessages } from '@renderer/localization/use-session-messages'
+import { machineUnavailableReason } from '@renderer/features/remote-hosts/connection-status'
 import { useRef } from 'react'
 import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
@@ -31,6 +34,7 @@ export const InstalledManager = observer(function InstalledManager({
   onOpenAgent: (id: string, deviceId?: string) => void
   onOpenApp: (id: string, deviceId?: string) => void
 }) {
+  const { translate } = useSessionMessages()
   const { t, i18n } = useTranslation('main')
   const itemsRef = useRef<HTMLDivElement>(null)
   const layout = place.layout ?? (section === 'apps' || section === 'skills' ? 'list' : 'grid')
@@ -57,6 +61,13 @@ export const InstalledManager = observer(function InstalledManager({
     <>
       {section === 'skills' && <MarketShellSlot slot="add"><AddSkillButton /></MarketShellSlot>}
       <InstalledItems key={`${machine.id}:${section}`} items={items} {...state} offline={host.remote?.online === false}
+        offlineReason={deviceId ? machineUnavailableReason(remoteHostsStore.connectionState(deviceId), machine.label,
+          translate, undefined, device?.signInExpiredAt) : undefined}
+        onRetry={deviceId ? async () => {
+          await devicesModel.refresh()
+          const reading = devicesModel.peek()
+          return reading.state === 'value' && !reading.error && reading.value.some(row => row.device_id === deviceId && row.is_online)
+        } : undefined}
         section={section} layout={layout} setLayout={setLayout}
         remoteLabel={deviceId ? machine.label : undefined} itemsRef={itemsRef} scroll={place.scroll} focusId={place.focusId}
         query={place.query ?? ''} setQuery={(query) => onPlace({ ...place, query, focusId: undefined })}
@@ -79,7 +90,8 @@ export const InstalledManager = observer(function InstalledManager({
                 icon={Monitor} title={choice.label} label={choice.label} testId={`installed-device-${choice.id}`}
                 trailing={choice.isLocal ? undefined : (
                   <span className="mk-rail-dot" data-online={choice.isOnline || undefined} role="img"
-                    aria-label={choice.isOnline ? t('installedManager.online') : t('installedManager.offlineStatus')} />
+                    aria-label={choice.isOnline ? t('installedManager.online') : remoteHostsStore.connectionState(choice.id) === 'offline'
+                      ? t('installedManager.offlineStatus') : machineUnavailableReason(remoteHostsStore.connectionState(choice.id), choice.label, translate)} />
                 )}>
                 {choice.label}
               </MarketRailRow>

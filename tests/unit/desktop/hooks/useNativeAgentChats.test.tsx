@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { useNativeAgentChats } from '../../../../apps/desktop/src/hooks/useNativeAgentChats'
+import { chatLinesWithExplicitCalls } from '../../../../apps/desktop/src/lib/chatLineUnread'
 import { installOwnedAgentEntry } from '../../../../apps/desktop/src/lib/ownedAgentConversation'
 import {
   publishDirectoryDevices,
@@ -80,6 +81,19 @@ it('takes the newest preview across owned tasks and counts notifications from th
   const previous = projected
   await act(async () => publishSessions([recentSession, otherSession, session('unbound', { agent: null })]))
   expect(projected).toBe(previous)
+})
+
+it('includes native owner notifications in mentions until cleared, while ordinary DM calls stay unread only', async () => {
+  const ownedChat = chat({ id: 'owned', peer_user_id: 'owned-agent', calls: 2, first_call: null })
+  const dm = chat({ id: 'dm', peer_user_id: 'human', calls: 1, first_call: null })
+  const task = session('task')
+  publishSessions([{ ...task, nativeOwnerNotificationUnreadCount: 1 }])
+  await harness.render(<Probe chats={[ownedChat, dm]} />)
+  expect(projected[0]).toMatchObject({ calls: 3, first_call: null })
+  expect([...chatLinesWithExplicitCalls(projected)]).toEqual(['owned'])
+  await act(async () => publishSessions([task]))
+  expect(projected[0]?.calls).toBe(2)
+  expect(chatLinesWithExplicitCalls(projected).size).toBe(0)
 })
 
 it('keeps the cloud preview when native text is older or lacks activity classification', async () => {

@@ -1,8 +1,8 @@
 import { ExternalLink } from '@/lib/icons';
 import { useEffect, useRef, useState } from 'react';
 import { AcpAuthLoginBinding } from '@renderer/lib/acp/auth-login-binding';
+import { rendererLogger } from '@/lib/log';
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
-import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link';
 import { Button } from '@renderer/lib/ui/button';
 import {
   DialogContentArea,
@@ -11,8 +11,8 @@ import {
   DialogTitle,
 } from '@renderer/lib/ui/dialog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { acpLoginAttemptSucceeded, acpLoginView, type AcpLoginView } from './login-success';
-import { SignInLinkBody } from './SignInLinkBody';
+import { acpLoginAttemptSucceeded, acpLoginView, loginFailureText, loginStartFailure, type AcpLoginView, type LoginFailure } from './login-success';
+import { SignInLinkBody, useSignInBrowserLink } from './SignInLinkBody';
 
 type Props = BaseModalProps<void> & {
   providerId: string;
@@ -42,7 +42,7 @@ export function AcpAuthenticateSignIn({
   const { translate } = useSessionMessages();
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState<AcpLoginView>({ phase: 'starting', fallbackUrl: null });
-  const [startError, setStartError] = useState<string | null>(null);
+  const [startError, setStartError] = useState<LoginFailure | null>(null);
   const bindingRef = useRef<AcpAuthLoginBinding | null>(null);
   // 父组件每次渲染都可能给一个新的 onSuccess;❌ 不能让它进 effect 依赖 —— 那会把一趟正在等浏览器的
   // 登录取消掉重来。
@@ -75,7 +75,8 @@ export function AcpAuthenticateSignIn({
         });
       },
       (error: unknown) => {
-        if (!disposed) setStartError(error instanceof Error ? error.message : String(error));
+        rendererLogger('settings/agent-sign-in').warn({ error, providerId }, 'login start failed');
+        if (!disposed) setStartError(loginStartFailure(error));
       }
     );
     return () => {
@@ -86,8 +87,11 @@ export function AcpAuthenticateSignIn({
     };
   }, [attempt, methodId, providerId]);
 
-  const failure = startError ?? (view.phase === 'failed' ? view.message : null);
+  const failed = startError !== null || view.phase === 'failed';
+  const detail = startError ?? (view.phase === 'failed' ? view.failure : null);
+  const failure = detail ? loginFailureText(detail, translate) : null;
   const link = view.phase === 'waiting' ? view.fallbackUrl : null;
+  const browser = useSignInBrowserLink(link, attempt);
 
   // 与终端登录同一个样子(#2507):一句等待说明 + 复制链接,底部「打开授权页」。厂商已经自己开过浏览器,
   // 这颗按钮就是从前那句「如果浏览器没打开,点这里」—— ❌ 自动再开一次。
@@ -96,17 +100,18 @@ export function AcpAuthenticateSignIn({
       <DialogHeader>
         <DialogTitle>{translate('agentsPage.signInToProvider', { provider: providerName })}</DialogTitle>
       </DialogHeader>
-      <DialogContentArea className="pt-1" data-testid={failure ? 'acp-sign-in-error' : 'acp-sign-in-waiting'}>
+      <DialogContentArea className="pt-1" data-testid={failed ? 'acp-sign-in-error' : 'acp-sign-in-waiting'}>
         <SignInLinkBody
-          phase={failure ? 'failed' : view.phase === 'starting' ? 'starting' : 'waiting'}
+          phase={failed ? 'failed' : view.phase === 'starting' ? 'starting' : 'waiting'}
           link={link}
           userCode={null}
           codeEntry={null}
           failure={failure}
+          browserOpenFailed={browser.failed}
         />
       </DialogContentArea>
       <DialogFooter>
-        {failure ? (
+        {failed ? (
           <>
             <Button variant="outline" onClick={onClose}>
               {translate('common.close')}
@@ -131,7 +136,7 @@ export function AcpAuthenticateSignIn({
               variant="default"
               disabled={!link}
               data-testid="acp-sign-in-fallback"
-              onClick={() => link && openExternalLinkInBrowser(link)}
+              onClick={browser?.open}
             >
               <ExternalLink className="h-4 w-4" />
               {translate('agentsPage.signInOpenPage')}

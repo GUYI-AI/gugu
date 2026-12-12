@@ -1,3 +1,4 @@
+import { sidebarTrafficLightPosition } from '@shared/window-chrome-native';
 import { useMotionValue, useMotionValueEvent, type MotionValue } from 'framer-motion';
 import { flushSync } from 'react-dom';
 import { clampPaneWidth, definePaneWidth, readPaneWidth, writePaneWidth } from '@/lib/paneWidth';
@@ -169,6 +170,29 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
 
   const [track] = useState(() => new PanelTrack([{ id: 'list', at: listTarget() }]));
   const leftProgress = useMotionValue(listProgress(track.drawn('list'), leftWidth.get()));
+  useLayoutEffect(() => {
+    if (document.documentElement.dataset.platform !== 'mac') return;
+    const send = window.desktopWindow?.setSidebarProgress;
+    if (!send) return;
+    let frame: number | undefined;
+    let sent: ReturnType<typeof sidebarTrafficLightPosition> | undefined;
+    const sync = () => {
+      frame = undefined;
+      const progress = leftProgress.get();
+      const position = sidebarTrafficLightPosition(progress);
+      if (sent?.x === position.x && sent?.y === position.y) return;
+      sent = position;
+      send(progress);
+    };
+    sync();
+    const unsubscribe = leftProgress.on('change', () => {
+      frame ??= requestAnimationFrame(sync);
+    });
+    return () => {
+      unsubscribe();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [leftProgress]);
   const leftRailLayout = useMotionValue(sidebarRailLayout(track.content('list')));
   // @@@rail-follow - the one per-frame relay left: the sidebar's rail fade (useSidebarProgressFollow) writes each
   // element's own opacity, padding and mask from the list's progress, as the slots resize and when the track lands.

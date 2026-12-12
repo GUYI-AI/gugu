@@ -11,7 +11,7 @@ import { orgAgentRooms, orgAgents, orgRoomActivity, workspaceScope, type OrgAgen
 import { TeamRoomOpenButton } from './TeamRoomOpenButton'
 import { WorkspacePanel, WorkspacePager, WorkspaceRead, WorkspaceRemoteSearch } from './TeamWorkspaceUi'
 import { teamWorkspaceValue, useWorkspacePager, useWorkspaceSearch, workspaceErrorCode } from './teamWorkspaceUiModels'
-import type { CurrentTeamContext } from './types'
+import type { CurrentTeamContext } from '../../session/shared/team/types'
 import type { WorkspaceAgentFilter } from './TeamWorkspaceOrganization'
 
 export function TeamWorkspaceAgents({ context, filter, onClear }: { context: CurrentTeamContext; filter: WorkspaceAgentFilter | null; onClear: () => void }) {

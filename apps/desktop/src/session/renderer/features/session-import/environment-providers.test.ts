@@ -1,13 +1,30 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+import { enqueueImport } from '@/components/settings/data-import/import-queue';
+import type { TFunction } from 'i18next';
 import type { ImportProvider } from '@/components/settings/data-import/import-providers';
 import { outsideEnvironmentProviders, withCodexTaskImport } from '@/components/settings/data-import/environment-import-providers';
-import { categoryHistoryReading, currentCategoryResults, groupCategories, groupImportProviders, syncCategoryEnabled } from '@/components/settings/data-import/environment-import-view';
+import { currentCategoryResults, groupCategories, groupImportProviders, syncCategoryEnabled } from '@/components/settings/data-import/environment-import-view';
 
 const calls = vi.hoisted(() => ({ scan: vi.fn(), run: vi.fn(), cancel: vi.fn(), scanSessions: vi.fn(), sessions: vi.fn(), cancelSessions: vi.fn(), preparation: vi.fn() }));
 vi.mock('@renderer/lib/ipc', () => ({ rpcOn: () => ({ sessionImport: {
   scanEnvironmentImport: calls.scan, importEnvironmentCategory: calls.run, cancelEnvironmentImport: calls.cancel,
   scanCodexTasks: calls.scanSessions, importCodexTasks: calls.sessions, cancelCodexTaskImport: calls.cancelSessions, codexTaskImportProgress: calls.preparation,
 } }) }));
+const queue = vi.hoisted(() => ({ notify: vi.fn(), save: vi.fn() }));
+vi.mock('@/lib/notices', () => ({ notify: queue.notify }));
+vi.mock('@/lib/log', () => ({ rendererLogger: () => ({ warn: vi.fn() }) }));
+vi.mock('@renderer/lib/shell-port', () => ({ shellPort: vi.fn() }));
+vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: {
+  getSnapshot: () => ({ user: { id: 'fixture-owner' } }), subscribe: () => () => {},
+} }));
+vi.mock('@/components/settings/data-import/import-replicas', () => ({
+  importSourceCounts: { refresh: vi.fn() }, importedSourceHistory: { refresh: vi.fn() },
+}));
+vi.mock('@/components/settings/data-import/import-sync-preferences', () => ({ updateImportSettings: queue.save }));
+vi.mock('@/components/settings/data-import/import-failure-copy', () => ({
+  importFailureDescription: (reason: unknown) => typeof reason === 'string' ? reason : undefined,
+  knownImportFailure: () => undefined,
+}));
 beforeEach(() => {
   vi.clearAllMocks();
   calls.cancel.mockResolvedValue(undefined); calls.cancelSessions.mockResolvedValue(undefined);
@@ -132,32 +149,18 @@ const completedHistory = { providerId: 'codex:skills', finishedAt: 2, items: [
   { id: 'skill', title: 'Skill', category: 'skills' as const, status: 'imported' as const },
 ] }
 
-it.each(['unknown', 'error'] as const)('keeps %s history visibly unread while retaining current completed imports', state => {
-  const read = categoryHistoryReading([completedHistory], { state }, 'owner')
-  expect(read.state).toBe(state)
-  expect(read.items).toEqual([completedHistory])
-})
-
-it.each(['unknown', 'error'] as const)('keeps the history placeholder for %s even without current imports', state => {
-  const read = categoryHistoryReading([], { state }, 'owner')
-  expect(read.state).not.toBe('value')
-  expect(read.items).toEqual([])
-})
-
-it('only treats a read owner without category results as a confirmed empty history', () => {
-  const read = categoryHistoryReading([], { state: 'value', value: { owners: { owner: { automatic: false, sources: [] } } } }, 'owner')
-  expect(read).toEqual({ state: 'value', items: [] })
-  expect(categoryHistoryReading([], { state: 'value', value: { owners: {} } }, 'owner')).toEqual(read)
-})
-
-it('merges history when a background read recovers and shows one current result per category', () => {
+it('shows one current result per category, the latest first', () => {
   const earlier = { ...completedHistory, finishedAt: 1 }
   const configuration = { providerId: 'codex:configuration', finishedAt: 0, items: [{ id: 'config.toml', title: 'config.toml', category: 'configuration' as const, status: 'imported' as const }] }
-  const read = categoryHistoryReading([completedHistory], { state: 'value', value: { owners: { owner: {
-    automatic: false, sources: [], categoryResults: [completedHistory, earlier, configuration],
-  } } } }, 'owner')
-  expect(read.state).toBe('value')
-  expect(read.items).toEqual([completedHistory, configuration])
+  expect(currentCategoryResults([completedHistory, earlier, configuration])).toEqual([completedHistory, configuration])
+})
+
+it('replaces a failed session import with the later one that brought every session in', () => {
+  const failed = { providerId: 'codex', finishedAt: 1, items: [{ id: 'one', title: 'One', category: 'tasks' as const, status: 'failed' as const }] }
+  const complete = { providerId: 'codex', finishedAt: 2, items: [], sessions: 3 }
+  expect(currentCategoryResults([failed, complete])).toEqual([complete])
+  const oneMore = { providerId: 'codex', finishedAt: 3, items: [], sessions: 1 }
+  expect(currentCategoryResults([oneMore, complete])).toEqual([{ ...oneMore, sessions: 4 }])
 })
 
 it('keeps no result for an import that found everything already here, and drops such runs already stored', () => {
@@ -165,10 +168,6 @@ it('keeps no result for an import that found everything already here, and drops 
   // Repeating an import that brings nothing new leaves the category's result as it was.
   expect(currentCategoryResults([nothingNew, completedHistory])).toEqual([completedHistory])
   expect(currentCategoryResults([nothingNew])).toEqual([])
-  const read = categoryHistoryReading([nothingNew], { state: 'value', value: { owners: { owner: {
-    automatic: false, sources: [], categoryResults: [{ ...nothingNew, finishedAt: 2.5 }, completedHistory],
-  } } } }, 'owner')
-  expect(read.items).toEqual([completedHistory])
 })
 
 it('counts a genuinely absent Codex index as zero without starting an import', async () => {
@@ -198,4 +197,48 @@ it('Grok Bot and WorkBuddy offer only skills and connectors, read from their own
   await grok.capture!().importAll(null, progress(), new AbortController().signal);
   expect(calls.run.mock.calls[0]![0]).toMatchObject({ source: 'grok-bot', category: 'skills' });
   expect(outsideEnvironmentProviders.find(p => p.id === 'workbuddy:connectors')!.doneNoteKey).toBe('settings.dataImport.connectorGuideSaved');
+});
+
+it('keeps preflight exclusions in the row but counts only attempted failures in the import notice', async () => {
+  const provider = withCodexTaskImport(transcript());
+  const blocked = [
+    { id: 'without-original', title: 'Missing original', reason: 'missing-original' },
+    { id: 'without-history', title: 'Missing history', reason: 'missing-history' },
+  ];
+  const rows = Array.from({ length: 22 }, (_, i) => ({ id: `found-${i}`, title: `Found ${i}`, revision: 'r1' }));
+  const translate = vi.fn((key: string) => key);
+  const t = translate as unknown as TFunction<'main'>;
+  queue.save.mockImplementation(async (_owner, update) => update({ sources: [] }));
+
+  calls.scanSessions.mockResolvedValueOnce({ status: 'ready', rows, blocked });
+  calls.sessions.mockResolvedValueOnce({ items: rows.map(({ id }) => ({
+    id, status: 'imported', projectId: 'fixture-project', sessionId: id,
+  })) });
+  await provider.scan(null);
+  enqueueImport('fixture-owner', { provider, devices: [{ deviceId: null, deviceName: 'fixture', count: 22 }] }, t);
+  await vi.waitFor(() => expect(queue.save).toHaveBeenCalledOnce());
+  const first = queue.save.mock.results[0]!.value;
+  expect((await first).categoryResults[0]).toMatchObject({ sessions: 22, items: blocked.map(({ id, title, reason }) => ({
+    id, title, reason, category: 'tasks', status: 'skipped',
+  })) });
+  expect(calls.sessions).toHaveBeenNthCalledWith(1, rows.map(({ id, revision }) => ({ id, revision })), undefined);
+  await vi.waitFor(() => expect(queue.notify).toHaveBeenLastCalledWith(expect.objectContaining({
+    tier: 'success', title: 'settings.dataImport.result', description: undefined,
+  })));
+  expect(translate).toHaveBeenCalledWith('settings.dataImport.result', { count: 22 });
+
+
+  const attempted = rows.slice(0, 3);
+  calls.scanSessions.mockResolvedValueOnce({ status: 'ready', rows: attempted, blocked });
+  calls.sessions.mockResolvedValueOnce({ items: [
+    { id: attempted[0]!.id, status: 'changed' },
+    { id: attempted[1]!.id, status: 'failed', message: 'fixture failure' },
+    { id: attempted[2]!.id, status: 'missing' },
+  ] });
+  await provider.scan(null);
+  enqueueImport('fixture-owner', { provider, devices: [{ deviceId: null, deviceName: 'fixture', count: 3 }] }, t);
+  await vi.waitFor(() => expect(queue.notify).toHaveBeenLastCalledWith(expect.objectContaining({
+    tier: 'warning', title: 'settings.dataImport.partialSummary',
+  })));
+  expect(translate).toHaveBeenCalledWith('settings.dataImport.partialSummary', { count: 0, failed: 3 });
 });

@@ -102,11 +102,15 @@ export const agentConfigUnknownProviderErrorSchema = z.object({
   type: z.literal('unknown-provider'),
   providerId: z.string(),
 });
+const loginRefusalReasonSchema = z.enum(['native-login-refused', 'already-signed-in']);
+export type LoginRefusalReason = z.infer<typeof loginRefusalReasonSchema>;
+
 export const agentConfigInvalidStateErrorSchema = z.object({
   type: z.literal('invalid-state'),
   message: z.string(),
   // 因「这一家有会话正在工作」没切订阅:界面据此按自己的语言写提示;没有这个字段(旧主机)就照 `message` 显示。
   sessionsBusy: z.object({ providerId: z.string(), count: z.number().int() }).optional(),
+  loginReason: loginRefusalReasonSchema.optional(),
 });
 export const agentConfigIoErrorSchema = z.object({
   type: z.literal('io'),
@@ -172,6 +176,9 @@ export const authPendingUrlSchema = z.object({
   url: z.url(),
 });
 
+const authLoginFailureReasonSchema = z.enum(['spawn-failed', 'exited-before-completion', 'browser-timeout']);
+export type AuthLoginFailureReason = z.infer<typeof authLoginFailureReasonSchema>;
+
 /**
  * 协议登录(`acp-authenticate`)那一趟的结局 —— 终端登录没有这一格(它的结局就是进程退出码)。
  *
@@ -179,7 +186,7 @@ export const authPendingUrlSchema = z.object({
  */
 export const authLoginOutcomeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('succeeded') }),
-  z.object({ kind: z.literal('failed'), message: z.string() }),
+  z.object({ kind: z.literal('failed'), message: z.string(), reason: authLoginFailureReasonSchema.optional() }),
   z.object({ kind: z.literal('cancelled') }),
 ]);
 

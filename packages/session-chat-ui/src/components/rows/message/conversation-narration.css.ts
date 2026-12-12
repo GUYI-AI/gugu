@@ -7,4 +7,5 @@ export const trigger = style({ display: 'block', width: '100%', height: 32, boxS
   overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', color: 'inherit',
   fontFamily: vars.fontSans, fontSize: 14, lineHeight: '20px', cursor: 'pointer',
   selectors: { '&:disabled': { cursor: 'default' }, '&:focus-visible:not([data-pointer-focus])': { outline: `1px solid ${vars.fgMuted}`, outlineOffset: -1 } } });
+export const expandedTrigger = style({ height: 'auto', padding: '6px 0 0', whiteSpace: 'normal', overflow: 'visible', userSelect: 'text' });
 export const body = style({ padding: '0 0 6px 20px', vars: { [vars.fgBody]: vars.fgMuted } });

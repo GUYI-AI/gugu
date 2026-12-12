@@ -18,7 +18,7 @@ let harness: ReturnType<typeof createReactHarness>
 afterEach(() => harness?.cleanup())
 
 const MATH_MESSAGE = [
-  '吉米 4178：$I = \\iint_{\\mathbb{R}^2} e^{ax^2+2bxy+cy^2+2dx+2ey+f}\\,dxdy$，$x$ 是实数。',
+  '吉米 4178：$I = \\iint_{\\mathbb{R}^2} e^{ax^2+2bxy+cy^2+2dx+2ey+f+gx^2y^2+hx^3+ky^3}\\,dxdy$，$x$ 是实数。',
   '',
   '$$ax^2+2(by+d)x = a\\left(x+\\frac{by+d}{a}\\right)^2 - \\frac{(by+d)^2}{a}$$',
   '',
@@ -51,6 +51,7 @@ it('keeps every formula of a phone message reachable inside its bubble', async (
     expect(box.left - formula.left, 'a display formula starts left of its scroll box, where no scroll reaches').toBeLessThanOrEqual(0.5)
   }
   expect(wide.scrollWidth, 'the wide display formula does not scroll').toBeGreaterThan(wide.clientWidth)
+  expect(getComputedStyle(wide).overflowX, 'the wide display formula is cut off').toBe('auto')
   const fittingBox = fitting.getBoundingClientRect()
   const fittingFormula = fitting.querySelector<HTMLElement>('.katex')!.getBoundingClientRect()
   expect(Math.abs((fittingFormula.left - fittingBox.left) - (fittingBox.right - fittingFormula.right)), 'a display formula that fits is off centre').toBeLessThanOrEqual(1)
@@ -58,6 +59,7 @@ it('keeps every formula of a phone message reachable inside its bubble', async (
   const [integral, short] = [...harness.container.querySelectorAll<HTMLElement>('p .katex')]
   expect(integral.getBoundingClientRect().right, 'the wide inline formula ran out of the message body').toBeLessThanOrEqual(body.right + 0.5)
   expect(integral.scrollWidth, 'the wide inline formula does not scroll').toBeGreaterThan(integral.clientWidth)
+  expect(getComputedStyle(integral).overflowX, 'the wide inline formula is cut off').toBe('auto')
   expect(short.scrollWidth, 'an inline formula that fits became a scroll box').toBe(short.clientWidth)
 
   // An inline formula sits on the text's baseline: a probe on the paragraph's line and one on the formula's own

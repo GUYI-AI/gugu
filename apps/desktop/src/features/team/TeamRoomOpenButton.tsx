@@ -5,7 +5,7 @@ import { openLinkTarget } from '@/lib/guguLinks'
 import { useChatStoreReader } from '@/store/chatContext'
 import { confirmTeamRoomOpen } from './teamWorkspaceApi'
 import { workspaceErrorCode } from './teamWorkspaceUiModels'
-import type { CurrentTeamContext } from './types'
+import type { CurrentTeamContext } from '../../session/shared/team/types'
 
 export function TeamRoomOpenButton({ context, agentId, roomId, ready, onAccessLost }: {
   context: CurrentTeamContext; agentId: string; roomId: string; ready: boolean; onAccessLost: () => void

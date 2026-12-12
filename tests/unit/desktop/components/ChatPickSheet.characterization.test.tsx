@@ -16,7 +16,7 @@ afterEach(() => harness.cleanup())
 const sheet = () => document.body.querySelector('[data-testid="test-picker"]')!
 const action = () => sheet().querySelector<HTMLButtonElement>('[data-testid="test-picker-action"]')
 
-it('keeps a nested topic selected while its chat is filtered out', async () => {
+it('discloses topics independently of selection and keeps the topic chip on collapse and search', async () => {
   const onToggle = vi.fn()
   const onMoreTopics = vi.fn()
   const props = {
@@ -26,6 +26,12 @@ it('keeps a nested topic selected while its chat is filtered out', async () => {
     actionLabel: 'Forward', onAction: vi.fn(), selected: new Set<string>(), top: <span>Recent chats</span>,
   }
   await harness.render(<ChatPickSheet {...props} />)
+  const disclosure = () => sheet().querySelector<HTMLButtonElement>('[data-pick-disclosure="chat"]')!
+  expect(sheet().querySelector('[data-pick-row="topic"]')).toBeNull()
+  expect(disclosure().getAttribute('aria-expanded')).toBe('false')
+  await clickElement(disclosure())
+  expect(onToggle).not.toHaveBeenCalled()
+  expect(disclosure().getAttribute('aria-expanded')).toBe('true')
   const topic = sheet().querySelector<HTMLElement>('[data-pick-row="topic"]')!
   await clickElement(topic)
   expect(onToggle).toHaveBeenCalledExactlyOnceWith('topic')
@@ -33,6 +39,19 @@ it('keeps a nested topic selected while its chat is filtered out', async () => {
   expect(more.getAttribute('aria-expanded')).toBe('false')
   await clickElement(more)
   expect(onMoreTopics).toHaveBeenCalledExactlyOnceWith('chat')
+
+  await harness.render(<ChatPickSheet {...props} selected={new Set(['topic'])} />)
+  await clickElement(disclosure())
+  expect(sheet().querySelector('[data-pick-row="topic"]')).toBeNull()
+  expect([...sheet().querySelectorAll('button')].some(button => button.textContent === 'Release notes')).toBe(true)
+  await harness.render(<ChatPickSheet {...props} query="release" />)
+  expect(sheet().querySelector('[data-pick-row="topic"]')).not.toBeNull()
+  await harness.render(<ChatPickSheet {...props} />)
+  expect(sheet().querySelector('[data-pick-row="topic"]')).toBeNull()
+  await clickElement(disclosure())
+  await harness.render(<ChatPickSheet {...props} open={false} />)
+  await harness.render(<ChatPickSheet {...props} open />)
+  expect(disclosure().getAttribute('aria-expanded')).toBe('false')
 
   await harness.render(<ChatPickSheet {...props} rows={[]} query="missing" selected={new Set(['topic'])} />)
   expect(sheet().querySelector('[data-pick-row="topic"]')).toBeNull()
@@ -50,7 +69,7 @@ it('keeps mobile single-select immediately actionable through the row', async ()
     <ChatPickSheet
       testId="test-picker" title="Pick a chat" placeholder="Find chats" empty="No matching chats"
       query="" onClose={vi.fn()} onQuery={vi.fn()} onToggle={onToggle}
-      rows={[{ id: 'chat', name: 'Team chat' }]} selected={new Set(['chat'])}
+      rows={[{ id: 'chat', name: 'Team chat', topics: [{ id: 'topic', name: 'Release notes' }] }]} selected={new Set(['chat'])}
       actionLabel="Forward" onAction={vi.fn()} single
     />,
   )
@@ -61,4 +80,5 @@ it('keeps mobile single-select immediately actionable through the row', async ()
   expect(row.getAttribute('aria-selected')).toBe('true')
   await clickElement(row)
   expect(onToggle).toHaveBeenCalledExactlyOnceWith('chat')
+  expect(sheet().querySelector('[data-pick-disclosure="chat"]')?.getAttribute('aria-expanded')).toBe('false')
 })

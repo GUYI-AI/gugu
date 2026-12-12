@@ -155,7 +155,7 @@ describe('ChatComposer wiring', () => {
     const send = node<HTMLButtonElement>('button[aria-label="composer.sendMessage"]');
     expect(send.disabled).toBe(false);
     await act(async () => send.click());
-    expect(whileWorking).toHaveBeenCalledExactlyOnceWith('');
+    expect(whileWorking).toHaveBeenCalledExactlyOnceWith('', 'enter');
     expect(submit).not.toHaveBeenCalled();
   });
 

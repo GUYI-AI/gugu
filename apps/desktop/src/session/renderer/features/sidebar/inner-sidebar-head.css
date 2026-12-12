@@ -1,5 +1,5 @@
 /*
- * Inner sidebar, v16 design (group / project / sample columns share it). Numbers are the design's, measured from the left
+ * Inner sidebar, v16 design (group / project columns share it). Numbers are the design's, measured from the left
  * edge of the 220px column, whose 1px left border is the line between it and the zero list (the design's .list): head block 9px in, 58px tall, radius 12, 40px avatar, collapse button outside the block;
  * section headers 13px with the label 27px in; empty lines 12.5px, 9px in; 14px between sections.
  * Scoped to the column so the zero-level list keeps its own rows.
@@ -43,11 +43,8 @@
   flex-wrap: wrap;
   overflow: hidden;
 }
-/* The name comes first (design 12-06): it keeps at least 88px (about 「Weekend…」 or four CJK characters). The chip shows only
-   when it fits whole after that; otherwise it wraps onto a second line the fixed height hides (never half a chip). The
-   sample's own row in the list already says 「Sample」. */
+/* The name keeps the existing four-character minimum. */
 .gg-inner-head-double [data-inner-head-open] > span > .truncate { flex: 1 0 0; min-width: 88px; max-width: max-content; }
-.gg-inner-head-double [data-inner-head-open] > span > .gg-chip { flex-shrink: 0; }
 .gg-inner-head-double [data-inner-head-open] > span > span:first-child {
   position: absolute;
   inset-inline-start: 6px;

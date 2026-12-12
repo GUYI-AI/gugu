@@ -1,8 +1,8 @@
-import { readSignal, replica, valueOf } from '@/lib/replica'
+import { replica, valueOf } from '@/lib/replica'
 import { TeamCheckoutError, type TeamTopupOrder } from '../../../shared/team-topup'
-import { TeamApiError } from './errors'
+import { TeamApiError } from '../../session/shared/team/errors'
 import { teamApi } from './runtime'
-import type { CurrentTeamContext, TeamDirectorySummary, TeamMemberState, TeamProfile } from './types'
+import type { CurrentTeamContext, TeamDirectorySummary, TeamMemberState, TeamProfile } from '../../session/shared/team/types'
 
 /** Every team read: a change the team makes (a member, a cap, a top-up) reads them all again (`refreshTag(TEAM)`). */
 export const TEAM = 'team'
@@ -33,8 +33,8 @@ export const teamDirectoryPage = replica({
   scope: 'account',
   rereadStopsOnRefreshFailure: true,
   tags: [TEAM],
-  read: async (_owner, teamId: string, _revision: number, _role: string, search: string, cursor: string | null) => {
-    const page = await teamApi.directorySummary({ query: search || undefined, cursor: cursor ?? undefined, limit: 50 }, readSignal())
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, _role: string, search: string, cursor: string | null) => {
+    const page = await teamApi.directorySummary({ query: search || undefined, cursor: cursor ?? undefined, limit: 50 }, signal)
     if (page.team_id !== teamId) throw new TeamApiError('team_identity_required')
     return { ...page, requestCursor: cursor }
   },

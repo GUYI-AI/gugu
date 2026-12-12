@@ -34,6 +34,27 @@ describe('catalog thinking levels belong to the model they were read on', () => 
     expect(Object.keys(efforts('gemini-4-neon', neonRead)?.options ?? {})).toEqual(['medium']);
   });
 
+  it('reads the platform model through its provider table and ignores another model’s levels', () => {
+    const input = {
+      state: catalog, model: 'platform:glm-5.4', platformModel: { reasoningEfforts: ['low', 'high', 'max'] },
+      effortCapability: { kind: 'model-catalog' }, staticModelsCapability: undefined, leg: 'acp' as const,
+    };
+    expect(resolveCreateEfforts(input)).toBeNull();
+    const selected = 'gugu-platform\\glm-5.4';
+    expect(Object.keys(resolveCreateEfforts({ ...input, state: { ...catalog, selected, targetModel: input.model } })?.options ?? {}))
+      .toEqual(['low', 'high']);
+  });
+
+  it('keeps another connection with the same model id from contributing levels', () => {
+    const model = 'custom:11111111-2222-3333-4444-555555555555:glm-5.4';
+    const input = {
+      model, platformModel: { reasoningEfforts: ['high', 'max'] }, effortCapability: { kind: 'model-catalog' },
+      staticModelsCapability: undefined, leg: 'acp' as const,
+    };
+    expect(resolveCreateEfforts({ ...input, state: { ...catalog, targetModel: 'custom:11111111-2222-3333-4444-666666666666:glm-5.4' } })).toBeNull();
+    expect(Object.keys(resolveCreateEfforts({ ...input, state: { ...catalog, targetModel: model } })?.options ?? {})).toEqual(['high']);
+  });
+
   it('puts them on the selected model only in the models capability', () => {
     const capability = harnessCatalogToModelsCapability(catalog, ['low', 'high']);
     expect(capability?.modelOptions['gemini-4-hydrogen']).toMatchObject({ effortIds: ['low', 'high'], defaultEffortId: 'high' });

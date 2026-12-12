@@ -195,7 +195,7 @@ export function SessionKeyboardNavListener() {
       hideFromPalette: sessionKeyboardNav.cursor?.kind !== 'conversation',
       execute: (session) => sessionKeyboardNav.startRename(session ? { kind: 'conversation', ...session } : undefined),
     }],
-  });
+  }, 'window');
 
   const hotkeys = useMemo<SessionNavHotkeys>(() => {
     const map: SessionNavHotkeys = {};

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
-import { folderItem, type PanelItem } from './chat-panel-item';
-import { askChat, chatAlone, chatTabShown, chatLayoutOf, chatPaneOf, closeChatTab, closeInfoTab, focusedChatTab, infoTabOf, openInfoTab, openPanelItem, panelFull, panelTabsOf, setPanelFull, showChatOnly, showChatTab, takeChatAsk, updateFileNames } from './chat-layouts';
+import { describe, expect, it, vi } from 'vitest';
+import { folderItem, groupPageSlot, type PanelItem } from './chat-panel-item';
+import { askChat, chatPageOrigin, chatAlone, chatTabShown, chatLayoutOf, chatPaneOf, closeChatTab, closeInfoTab, focusedChatTab, infoTabOf, openInfoTab, openPanelItem, panelFull, panelTabsOf, setPanelFull, showChatOnly, showChatTab, takeChatAsk, updateFileNames } from './chat-layouts';
 import { openChatWorkspaceNewTab } from '../../tabs/chat-workspace-new-tab';
 import { browserSessionStore } from '../../browser/browser-session-store';
 import type { BrowserState } from '../../browser/browser-tab-provider';
@@ -14,6 +14,16 @@ const board: PanelItem = { kind: 'kanban.board', title: 'Board' };
 const count = (id: string) => chatLayoutOf(id).groups.reduce((sum, { pane }) => sum + pane.tabOrder.length, 0);
 
 describe('chat navigation uses the same page history and real panes as tasks', () => {
+  it('recognizes only the current phone page as a navigation origin', () => {
+    const id = 'phone-page-origin';
+    const tab = openPanelItem(id, folderItem())!;
+    const origin = { chatId: id, tabId: tab, pane: chatPaneOf(id, tab) };
+    expect(chatPageOrigin(groupPageSlot(id, tab, 0))).toEqual(origin);
+    openPanelItem(id, file('notes'), { from: tab });
+    expect(chatPageOrigin(groupPageSlot(id, tab, 0))).toBeNull();
+    expect(chatPageOrigin(groupPageSlot(id, tab, 1))).toEqual(origin);
+    expect(chatPageOrigin(groupPageSlot(id, tab))).toEqual(origin); // Desktop stamps the tab itself.
+  });
   it.each(['dm', 'group'])('keeps the folder context and real layout while browsing in %s', (kind) => {
     const id = `history-${kind}`;
     const layout = chatLayoutOf(id);
@@ -90,6 +100,45 @@ describe('chat navigation uses the same page history and real panes as tasks', (
     expect(focusedChatTab(id)?.tabId).toBe(next);
     closeChatTab(id, first);
     expect(restored).toBe(1);
+  });
+  it.each(['button', 'strip'])('restores only after the last tab leaves its animated pane via %s', async (path) => {
+    const id = `animated-close-${path}`;
+    const layout = chatLayoutOf(id);
+    layout.setDimensions(1400, 800);
+    const restored = vi.fn(() => chatPaneOf(id, tab) === null);
+    const tab: string = openPanelItem(id, file('notes'), { restore: restored })!;
+    const detach = layout.attachMotion();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      if (path === 'strip') chatPaneOf(id, tab)!.requestCloseTab(tab);
+      else closeChatTab(id, tab);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(layout.closingPaneId).toBeDefined();
+      expect(restored).not.toHaveBeenCalled();
+      layout.panesLanded();
+      layout.panesLanded();
+      expect(restored).toHaveBeenCalledTimes(1);
+      expect(restored).toHaveReturnedWith(true);
+    } finally {
+      detach();
+      vi.useRealTimers();
+    }
+  });
+  it('closing another page of the tab does not restore a page in its history', () => {
+    const id = 'restore-visible-page';
+    const restored = vi.fn();
+    const tab = openPanelItem(id, board, { restore: restored })!;
+    expect(openPanelItem(id, file('next'), { from: tab })).toBe(tab);
+    closeChatTab(id, tab);
+    expect(restored).not.toHaveBeenCalled();
+  });
+  it('finishes removing the pane even if the caller fails to restore', () => {
+    const id = 'restore-failure';
+    const layout = chatLayoutOf(id);
+    const tab = openPanelItem(id, board, { restore: () => { throw new Error('restore failed'); } })!;
+    expect(layout.groups).toHaveLength(2);
+    closeChatTab(id, tab);
+    expect(layout.groups).toHaveLength(1);
   });
   it('showing the conversation and fullscreen leave its companion tree intact', () => {
     const id = 'visibility-chat'; const layout = chatLayoutOf(id); const page = openPanelItem(id, board)!;

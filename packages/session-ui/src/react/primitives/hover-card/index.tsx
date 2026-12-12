@@ -386,7 +386,8 @@ export function HoverCard({
 
   const onOpenChange = useCallback(
     (next: boolean, eventDetails: PopoverRootChangeEventDetails) => {
-      if (!next && isEventInsideInteractiveLayer(eventDetails.event, ownPopup ?? null)) {
+      // Focus and presses inside the card keep it open; Escape there still closes it.
+      if (!next && eventDetails.reason !== 'escape-key' && isEventInsideInteractiveLayer(eventDetails.event, ownPopup ?? null)) {
         eventDetails.cancel();
         return;
       }

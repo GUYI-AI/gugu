@@ -38,7 +38,6 @@ import {
   type ChatHighlighter,
   type HighlightResult,
 } from './highlight/highlighter';
-import type { CommandProvider } from './markdown/command-provider';
 import type { Block } from './markdown/document';
 import type { FileLinkReadings } from './markdown/to-html';
 import type { MentionProvider } from './markdown/mention-provider';
@@ -180,8 +179,8 @@ export type SharedCaches = {
    * The height an ```html-render page last reported, by source; undefined before it has run once. A reactive read:
    * a row measuring the page re-measures when its page reports (bounded LRU, 200 entries).
    */
-  htmlRenderHeight(source: string): number | undefined;
-  setHtmlRenderHeight(source: string, height: number): void;
+  htmlRenderHeight(source: string, width: number): number | undefined;
+  setHtmlRenderHeight(source: string, width: number, height: number): void;
 };
 
 // ── ParseCaches ───────────────────────────────────────────────────────────────
@@ -252,7 +251,7 @@ export function createSharedCaches(highlighter?: ChatHighlighter): SharedCaches 
   // Mermaid SVG LRU — keyed by source.
   const mermaidCache = new Map<string, string>();
 
-  // html-render page heights — keyed by source; one signal for all, since a page reports once per load or resize.
+  // A page wraps at the reader's width. Its measurements are reusable only at that width.
   const htmlRenderHeights = new Map<string, number>();
   const [htmlRenderReports, setHtmlRenderReports] = createSignal(0);
 
@@ -328,14 +327,15 @@ export function createSharedCaches(highlighter?: ChatHighlighter): SharedCaches 
       clearMathMeasure();
     },
 
-    htmlRenderHeight(source) {
+    htmlRenderHeight(source, width) {
       htmlRenderReports();
-      return htmlRenderHeights.get(source);
+      return htmlRenderHeights.get(`${Math.round(width)}\x00${source}`);
     },
 
-    setHtmlRenderHeight(source, height) {
-      if (htmlRenderHeights.get(source) === height) return;
-      lruSet(htmlRenderHeights, source, height, HTML_RENDER_HEIGHTS_MAX);
+    setHtmlRenderHeight(source, width, height) {
+      const key = `${width}\x00${source}`;
+      if (htmlRenderHeights.get(key) === height) return;
+      lruSet(htmlRenderHeights, key, height, HTML_RENDER_HEIGHTS_MAX);
       setHtmlRenderReports((n) => n + 1);
     },
   };
@@ -359,7 +359,6 @@ function readingsKey(blocks: readonly Block[], files: FileLinkReadings | undefin
 
 export function createParseCaches(
   mentionProvider?: MentionProvider,
-  commandProvider?: CommandProvider,
   uri?: string,
   /** What the host read of the chat files messages link (`ChatSessionState.setFileReading`); read reactively. */
   fileLinks?: () => FileLinkReadings
@@ -386,7 +385,7 @@ export function createParseCaches(
         blockCache.set(id, hit);
         return hit.blocks;
       }
-      const blocks = parseMarkdownToBlocks(id, markdown, mentionProvider, commandProvider, 0, uri, files);
+      const blocks = parseMarkdownToBlocks(id, markdown, mentionProvider, 0, uri, files);
       lruSet(blockCache, id, { text: markdown, files: readingsKey(blocks, files), blocks }, BLOCK_CACHE_MAX);
       return blocks;
     },
@@ -417,7 +416,6 @@ export function createParseCaches(
           id,
           settledChunk,
           mentionProvider,
-          commandProvider,
           rec.counter,
           uri
         );
@@ -435,7 +433,6 @@ export function createParseCaches(
             id,
             growingChunk,
             mentionProvider,
-            commandProvider,
             rec.counter,
             uri
           )
@@ -467,11 +464,10 @@ export function createParseCaches(
 
 export function createChatCaches(
   highlighter?: ChatHighlighter,
-  mentionProvider?: MentionProvider,
-  commandProvider?: CommandProvider
+  mentionProvider?: MentionProvider
 ): ChatCaches {
   const shared = createSharedCaches(highlighter);
-  const parse = createParseCaches(mentionProvider, commandProvider);
+  const parse = createParseCaches(mentionProvider);
   return { ...shared, ...parse };
 }
 

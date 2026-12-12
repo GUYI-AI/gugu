@@ -1,4 +1,5 @@
 export default {
+  "cardActions": { "mention": "@ Mention", "openSession": "Open session" },
   "common": {
     "add": "Add",
     "back": "Back",
@@ -164,8 +165,8 @@ export default {
     "share": {
       "copied": "Copied",
       "copy": "Copy",
+      "disable": "Turn off external sharing",
       "enable": "Enable external sharing",
-      "enableFailed": "Could not enable external sharing",
       "enabling": "Enabling…",
       "external": "External sharing",
       "forward": "Forward to contact",

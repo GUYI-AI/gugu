@@ -76,14 +76,10 @@ it('stops offscreen and starts again; pauses on inert retained surfaces and resu
   expect(strips(host)[0]).toBe(animation);
 });
 
-it('keeps the first glyph still under reduced motion, including a live preference change', async () => {
-  const host = mount(<CLISpinner />);
-  await until('spinner runs', () => strips(host).length === 1);
+it('keeps turning under reduced motion: its first frame is one dot, which says nothing', async () => {
   await cdp().send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-  await until('motion is disabled', () => strips(host).length === 0);
+  const host = mount(<CLISpinner />);
+  await until('spinner runs', () => strips(host)[0]?.playState === 'running');
   const strip = host.querySelector<HTMLElement>('.gg-running-glyph__strip')!;
-  expect(getComputedStyle(strip).transform).toBe('none');
   expect(getComputedStyle(strip, '::before').content.replace(/[^\u2800-\u28ff]/gu, '')).toBe('⠈⠉⠋⠓⠒⠐⠐⠒⠖⠦⠤⠠⠠⠤⠦⠖⠒⠐⠐⠒⠓⠋⠉⠈');
-  await cdp().send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
-  await until('motion resumes', () => strips(host)[0]?.playState === 'running');
 });

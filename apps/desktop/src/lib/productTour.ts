@@ -1,70 +1,82 @@
 import { ownSettings, updateOwnSettingsKey, useOwnUserSetting } from './ownSettings'
 import type { Reading } from './replica'
+import { GROUP_BUILD_STEPS, GROUP_INSIDE_STEPS } from './groupTour'
+import type { TourLaunch } from './productTourTask'
 
-/**
- * 功能栏导览(规范 4.1 第 6 步):七步,按侧栏从上到下的顺序。每一步指着一个真实存在的入口;
- * 当前界面上找不到的那一步跳过,总步数跟着少(规范 2.3)。咕咕是 App 那一组的第一个(owner 11-12),紧跟「App」。
- * 第 2 步「按项目建群」指着侧栏的「+」(新建群聊引导,owner 12-05)。
- */
-export const TOUR_STEPS = ['tasks', 'group', 'chats', 'contacts', 'apps', 'assistant', 'settings'] as const
-export type TourStepId = (typeof TOUR_STEPS)[number]
-/** The order the first version's progress counted its bubbles in (`index`). */
-const V1_STEPS: readonly TourStepId[] = ['assistant', 'tasks', 'chats', 'contacts', 'apps', 'apps', 'settings']
+/** Recognize old saved positions without reconnecting the retired sidebar tour. */
+export const SIDEBAR_TOUR_STEPS = ['chats', 'resizeSidebar', 'contacts', 'apps', 'assistant', 'settings'] as const
+type SidebarTourStep = (typeof SIDEBAR_TOUR_STEPS)[number]
+export const FIRST_AGENT_STEPS = [...GROUP_BUILD_STEPS, 'task', 'working', 'result'] as const
+export const INTERFACE_TOUR_STEPS = ['interfaceChats', 'interfaceResize', 'interfaceSplit', 'interfaceAvatar'] as const
+export type InterfaceTourStep = (typeof INTERFACE_TOUR_STEPS)[number]
+export const TOUR_STEPS = [...FIRST_AGENT_STEPS, ...INTERFACE_TOUR_STEPS] as const
 
-/** 功能短片:「通用 / 编程」那一段随 #634 去掉的切换一起下线,剩三段。只从「帮助与导览」里看。 */
+export function interfaceTourStep(step: TourStepId): step is InterfaceTourStep {
+  return INTERFACE_TOUR_STEPS.some(at => at === step)
+}
+export type TourStepId = (typeof TOUR_STEPS)[number] | (typeof GROUP_INSIDE_STEPS)[number] | SidebarTourStep
+const V1_STEPS = ['assistant', 'tasks', 'chats', 'contacts', 'apps', 'apps', 'settings'] as const
+
 export const TOUR_FILMS = ['split', 'contacts', 'report'] as const
 
-/**
- * 导览进度,记在账号上(换设备也接得上)。
- * - active:正在看(中途退出 ❌ 下次自动重放,只在「帮助与导览」里给「继续」—— 规范 4.3)
- * - skipped:按了「跳过」或 Esc,停在 step;❌ 再自动弹出
- * - done:走完
- */
-export type ProductTourState = { step: TourStepId; status: 'active' | 'skipped' | 'done' }
+/** A saved active/ended guide never auto-starts. Help can resume it, including its real group. */
+export type ProductTourState = { step: TourStepId; status: 'active' | 'skipped' | 'done'; chatId?: string; launch?: TourLaunch }
 const KEY = 'productTour'
 
-/** 没有 = 没看过。格式坏了 throw:❌ 悄悄当成没看过、把人家的进度清零。 */
+function oldStep(step: unknown, status: ProductTourState['status']): ProductTourState {
+  if (step === 'tasks' || step === 'group') return { step: status === 'done' ? 'settings' : 'menu', status: status === 'done' ? 'done' : 'skipped' }
+  const current = step === 'library' ? 'apps' : step
+  if (!SIDEBAR_TOUR_STEPS.includes(current as SidebarTourStep)) throw new Error('Invalid product tour progress')
+  return { step: current as SidebarTourStep, status }
+}
+
+/** An unknown record is an error, never mistaken for a new account. */
 function parseProductTourState(config: Record<string, unknown>): ProductTourState | null {
   const value = config[KEY]
   if (value === undefined) return null
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid product tour progress')
   const record = value as Record<string, unknown>
-  if (record.version === 2) {
+  if (record.version === 2 || record.version === 3) {
     const status = record.status
-    const step = record.step === 'library' ? 'apps' : record.step
-    if (!TOUR_STEPS.includes(step as TourStepId) || (status !== 'active' && status !== 'skipped' && status !== 'done')) throw new Error('Invalid product tour progress')
-    return { step: step as TourStepId, status }
+    if (status !== 'active' && status !== 'skipped' && status !== 'done') throw new Error('Invalid product tour progress')
+    if (record.version === 2) return oldStep(record.step, status)
+    const step = record.step === 'mention' || record.step === 'topic' ? 'details' : record.step
+    if (![...TOUR_STEPS, ...GROUP_INSIDE_STEPS, ...SIDEBAR_TOUR_STEPS].includes(step as TourStepId) || (record.chatId !== undefined && (typeof record.chatId !== 'string' || !record.chatId))) throw new Error('Invalid product tour progress')
+    return { step: step as TourStepId, status, ...readLaunch(record.launch), ...(record.chatId ? { chatId: record.chatId as string } : {}) }
   }
-  // 第 1 版(七个气泡 + 四段短片,点「下一步」走):停在气泡上的按跳过算,能从那一步接着看;到了短片阶段的算看完。
-  // 它记的是气泡的序号,按当时的顺序(咕咕在最前)读。
-  if (record.version === 1) {
-    const { phase, index } = record
-    if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) throw new Error('Invalid product tour progress')
-    if (phase === 'modules' && index < V1_STEPS.length) return { step: V1_STEPS[index], status: 'skipped' }
-    if (phase === 'features' && index < 4) return { step: TOUR_STEPS[TOUR_STEPS.length - 1], status: 'done' }
-  }
+  if (record.version === 1) return numericProgress(record)
+  throw new Error('Invalid product tour progress')
+}
+
+function readLaunch(value: unknown): { launch?: TourLaunch } {
+  const launch = value as Partial<TourLaunch> | undefined
+  return launch && typeof launch.cardId === 'string' && typeof launch.sessionId === 'string' ? { launch: launch as TourLaunch } : {}
+}
+
+function numericProgress({ phase, index }: Record<string, unknown>): ProductTourState {
+  if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) throw new Error('Invalid product tour progress')
+  if (phase === 'modules' && index < V1_STEPS.length) return oldStep(V1_STEPS[index], 'skipped')
+  if (phase === 'features' && index < 4) return { step: 'settings', status: 'done' }
   throw new Error('Invalid product tour progress')
 }
 
 export async function saveProductTourState(userId: string, state: ProductTourState): Promise<void> {
-  await updateOwnSettingsKey(userId, 'user', KEY, () => ({ version: 2, ...state }))
+  await updateOwnSettingsKey(userId, 'user', KEY, () => ({ version: 3, ...state }))
 }
 
-/** 「帮助与导览」发来的请求(UI_EVENTS.reopenProductTour 的 detail)。`group` = 群导览(lib/groupTour)。 */
-export type ProductTourRequest = { mode: 'restart' } | { mode: 'resume'; step: TourStepId } | { mode: 'films' } | { mode: 'group' }
+export type ProductTourRequest = { mode: 'restart' } | ({ mode: 'resume' } & Pick<ProductTourState, 'step' | 'chatId' | 'launch'>) | { mode: 'films' } | { mode: 'group' }
 
-/** 「帮助与导览」能不能「从第 n 步继续」:读 ownSettings 的 `user`;格式坏了是 error(❌ 当成没看过)。 */
 export function useProductTourState(userId: string | null): Reading<ProductTourState | null> {
   return useOwnUserSetting(userId, parseProductTourState)
 }
 
-/** 导览自己往前走时,这一行先在本地跟上(写入在后面串行存;存好的那一行回来会盖上它)。 */
 export function rememberProductTourState(state: ProductTourState): void {
   if (!ownSettings.key('user')) return
-  ownSettings.set(['user'], (config) => (config ? { ...config, [KEY]: { version: 2, ...state } } : config))
+  ownSettings.set(['user'], (config) => (config ? { ...config, [KEY]: { version: 3, ...state } } : config))
 }
 
-/** 从 state 起算「从第几步继续」;看完的、没看过的都没有可继续的。 */
 export function resumableStep(state: ProductTourState | null | undefined): TourStepId | null {
-  return state && state.status !== 'done' ? state.step : null
+  if (!state || state.status === 'done') return null
+  if (state.step === 'agent') return 'task'
+  return TOUR_STEPS.some((step) => step === state.step) ? state.step : null
 }

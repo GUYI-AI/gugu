@@ -7,7 +7,7 @@ import { useWorkspaceSearch, workspaceErrorCode } from './teamWorkspaceUiModels'
 import { Departments } from './TeamWorkspaceDepartments'
 import { TeamDialog } from './TeamPrimitives'
 import { mutateOrg, type OrgAction, type OrgDepartment, type OrgEdit } from './teamWorkspaceApi'
-import type { CurrentTeamContext } from './types'
+import type { CurrentTeamContext } from '../../session/shared/team/types'
 
 export interface WorkspaceEditTarget { action: OrgAction; target?: string; parent?: string; label?: string; originalParent?: string | null }
 

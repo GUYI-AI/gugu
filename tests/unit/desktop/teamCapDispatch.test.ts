@@ -4,7 +4,7 @@ import { creditDecimal } from '@gugu/core/billing/creditAmount'
 import { authBoundedFetch, setRejectedAccessTokenRecovery } from '@/lib/authBoundedFetch'
 import { keepAuthSessionBoundary, resetAuthSessionBoundary } from '@/lib/authSessionLoss'
 import { publishRendererSession } from '@/lib/sessionPublication'
-import { createTeamApi } from '@/features/team/api'
+import { createTeamApi } from '@/session/shared/team/api'
 import { teamHttpTransport } from '@/features/team/runtime'
 import { teamContext, teamSignIn } from '../../fixtures/teamEdition'
 

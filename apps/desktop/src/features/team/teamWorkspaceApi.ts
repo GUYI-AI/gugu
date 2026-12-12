@@ -1,6 +1,6 @@
 import { dataClient, getCurrentAuthUserId } from '@/lib/supabase'
-import { readSignal, replica } from '@/lib/replica'
-import type { CurrentTeamContext, TeamRole } from './types'
+import { replica } from '@/lib/replica'
+import type { CurrentTeamContext, TeamRole } from '../../session/shared/team/types'
 
 export interface OrgDepartment { id: string; name: string; parent_id: string | null; has_children?: boolean }
 export interface OrgPerson { id: string; identity_id: string; name: string; role: TeamRole; avatar: string | null; gugu_number: number | null; unit_id: string | null }
@@ -96,10 +96,10 @@ async function call(owner: string, build: () => ReturnType<typeof dataClient.rpc
 function orgReplica<T>(name: string, parse: (value: unknown) => T, verify?: (page: OrgPage<T>, unit: string | null) => void) {
   return replica({
     name, scope: 'account', tags: [WORKSPACE], keep: 0, refreshOnFocus: true,
-    read: async (owner, team: string, _memberRevision: number, _role: string, view: OrgView, unit: string | null,
+    networkRead: async ({ signal }, owner, team: string, _memberRevision: number, _role: string, view: OrgView, unit: string | null,
       query: string, expected: number | null, cursor: string | null) => {
       const page = validatePage(await call(owner, () => dataClient.rpc('team_org_page', { p_view: view, p_container_id: unit,
-        p_query: query, p_expected_revision: expected, p_after: cursor }), readSignal()), team, parse)
+        p_query: query, p_expected_revision: expected, p_after: cursor }), signal), team, parse)
       if (expected !== null && page.revision !== expected) throw new WorkspaceError('version_conflict')
       verify?.(page, unit)
       return page
@@ -152,16 +152,16 @@ export function refreshOrgRoot(context: CurrentTeamContext, section: 'directory'
 
 export const orgAgents = replica({
   name: 'teamOrgAgents', scope: 'account', tags: [WORKSPACE], keep: 0, refreshOnFocus: true,
-  read: async (owner, team: string, _memberRevision: number, _role: string, seat: string | null, unit: string | null,
+  networkRead: async ({ signal }, owner, team: string, _memberRevision: number, _role: string, seat: string | null, unit: string | null,
     unassigned: boolean, query: string, cursor: string | null) =>
     validatePage(await call(owner, () => dataClient.rpc('team_agents_page', { p_owner_id: seat, p_unit_id: unit, p_unassigned: unassigned, p_query: query,
-      p_after: cursor }), readSignal()), team, agent),
+      p_after: cursor }), signal), team, agent),
 })
 
 export const orgAgentRooms = replica({
   name: 'teamOrgAgentRooms', scope: 'account', tags: [WORKSPACE], keep: 0, refreshOnFocus: true,
-  read: async (owner, team: string, _memberRevision: number, _role: string, agentId: string, cursor: string | null) => {
-    const raw = await call(owner, () => dataClient.rpc('team_agent_rooms_page', { p_agent_id: agentId, p_after: cursor }), readSignal())
+  networkRead: async ({ signal }, owner, team: string, _memberRevision: number, _role: string, agentId: string, cursor: string | null) => {
+    const raw = await call(owner, () => dataClient.rpc('team_agent_rooms_page', { p_agent_id: agentId, p_after: cursor }), signal)
     if (raw.agent_id !== agentId) invalid()
     return validatePage(raw, team, room)
   },
@@ -178,8 +178,8 @@ async function readRoomActivity(owner: string, team: string, agentId: string, ro
 
 export const orgRoomActivity = replica({
   name: 'teamOrgRoomActivity', scope: 'account', keep: 0, refreshOnFocus: true,
-  read: (owner, team: string, _memberRevision: number, _role: string, agentId: string, roomId: string, cursor: string | null) =>
-    readRoomActivity(owner, team, agentId, roomId, cursor, readSignal()),
+  networkRead: ({ signal }, owner, team: string, _memberRevision: number, _role: string, agentId: string, roomId: string, cursor: string | null) =>
+    readRoomActivity(owner, team, agentId, roomId, cursor, signal),
 })
 
 export async function confirmTeamRoomOpen(context: CurrentTeamContext, agentId: string, roomId: string, signal: AbortSignal) {
@@ -206,9 +206,9 @@ function recentPost(value: unknown): OrgRecentPost {
 }
 export const orgRecentActivity = replica({
   name: 'teamOrgRecentActivity', scope: 'account', tags: [WORKSPACE], keep: 0, refreshOnFocus: true,
-  read: async (owner, team: string, _memberRevision: number, _role: string, unitId: string | null,
+  networkRead: async ({ signal }, owner, team: string, _memberRevision: number, _role: string, unitId: string | null,
     agentId: string | null, days: OrgRecentDays, cursor: string | null) => {
-    const raw = await call(owner, () => dataClient.rpc('team_agent_activity_overview', { p_unit_id: unitId, p_agent_id: agentId, p_days: days, p_after: cursor }), readSignal())
+    const raw = await call(owner, () => dataClient.rpc('team_agent_activity_overview', { p_unit_id: unitId, p_agent_id: agentId, p_days: days, p_after: cursor }), signal)
     if (raw.days !== days || raw.source !== 'recent_shared_posts') invalid()
     return validatePage(raw, team, recentPost)
   },

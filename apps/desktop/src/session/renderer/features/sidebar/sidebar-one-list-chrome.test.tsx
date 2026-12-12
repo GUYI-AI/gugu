@@ -124,7 +124,8 @@ vi.mock('@/lib/sidebarChatsBridge', () => ({
   },
 }));
 // The tooltip's text and side are what matter here; Base UI draws it only on hover.
-vi.mock('@/components/ui/Tooltip', () => ({
+vi.mock('@/components/ui/Tooltip', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/ui/Tooltip')>()),
   Hint: ({ label, side, children }: { label: string; side?: string; children: ReactElement }) => <span data-hint={label} data-hint-side={side}>{children}</span>,
 }));
 // The search box as it is, tested where it lives (it opens the search panel).
@@ -154,9 +155,12 @@ vi.mock('@/components/ui/Popover', () => {
 const { SidebarOneListFoot, SidebarOneListHead, SidebarOneListTop, followTopRow } = await import('./sidebar-one-list-chrome');
 /** The sidebar's chrome as LeftSidebar stacks it: the head (its band and the fold row), the foot (the list between is not needed). */
 function Chrome() {
+  useSyncExternalStore(state.subscribe, state.version);
   return (
-    <div data-region="left-sidebar">
+    <div data-region="left-sidebar" data-workspace-shell="">
+      <div data-sidebar-resize-handle="" data-testid="test-resize-edge" />
       <SidebarOneListHead />
+      <SidebarOneListTop collapsed={!state.open} onCreateAgent={() => {}} />
       <SidebarOneListFoot />
     </div>
   );
@@ -191,28 +195,6 @@ const click = (element: HTMLElement) => act(async () => { element.click(); await
 const change = (apply: () => void) => act(async () => { apply(); state.emit(); });
 
 describe('the top: 创建智能体 and the 「+」 menu', () => {
-  it('a fold reads the row\'s width once, ❌ in every frame (each read laid the page out again mid-frame)', () => {
-    const row = document.createElement('div');
-    const plus = row.appendChild(document.createElement('button'));
-    let reads = 0;
-    Object.defineProperty(row, 'clientWidth', { get: () => { reads += 1; return 260; } });
-    Object.defineProperty(plus, 'offsetWidth', { get: () => 34 });
-    // From 260 − 12 − 34 to the rail row's inset, (68 − 34) / 2 = 17 (the 「+」 on the avatars' axis): 197 to travel, with the
-    // fold from its first frame (@@@onto-rail).
-    followTopRow(row, 1, false);
-    expect(plus.style.transform).toBe('');
-    followTopRow(row, 0.9, false);
-    expect(Number(/translate\((-?[\d.]+)px/.exec(plus.style.transform)?.[1])).toBeCloseTo(-19.7);
-    for (const progress of [0.6, 0.4, 0.3, 0.2, 0.1, 0]) followTopRow(row, progress, false);
-    expect(plus.style.transform).toBe('translate(-197px, 0px)');
-    expect(reads).toBe(1);
-    followTopRow(row, 0, true);
-    expect(plus.style.transform).toBe('');
-    // The next fold reads again (the list may have been resized in between).
-    for (const progress of [1, 0.2]) followTopRow(row, progress, false);
-    expect(reads).toBe(2);
-  });
-
   it('创建智能体 runs what 新建任务 runs (the caller hands it handleNewSession)', async () => {
     const create = vi.fn();
     await render(<SidebarOneListTop collapsed={false} onCreateAgent={create} />);
@@ -255,34 +237,37 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     expect(document.activeElement).toBe(plus);
   });
 
-  it('collapsing keeps the top row\'s layout until it lands on the rail and fades 创建智能体 with the progress, ❌ a jump at the start', async () => {
-    await render(<SidebarOneListTop collapsed={false} onCreateAgent={vi.fn()} />);
-    const top = document.querySelector<HTMLElement>('[data-sidebar-one-list-top]')!;
-    // 12px gutter and a 4px gap expanded, 20px and no gap on the rail: the 「+」 lands on x = 36. In between the row keeps
-    // the expanded layout (the 「+」 slides by a transform of the laid-out row, which jsdom has none of).
-    expect(top.style.paddingInline).toBe('12px');
-    expect(top.style.gap).toBe('4px');
-    expect(q('sidebar-create-agent')!.style.opacity).toBe('1');
-    await change(() => (state.progress = 0.5));
-    expect(top.style.paddingInline).toBe('12px');
-    expect(top.style.gap).toBe('4px');
-    expect(q('sidebar-create-agent')!.style.opacity).toBe('0');
-    expect(top.className).not.toMatch(/\b(px-3|pl-5|gap-1)\b/);
-    const button = q('sidebar-create-agent')!;
-    expect(button.className).toMatch(/\bflex-1\b/);
-    expect(button.classList.contains('hidden')).toBe(false);
-    expect(button.style.paddingInline).toBe('0px');
-    expect(button.hasAttribute('inert')).toBe(false);
-    await change(() => { state.open = false; state.progress = 0; });
-    // (68 − 34) / 2: the 「+」 centred on the avatars' axis, where its ride ends.
-    expect(top.style.paddingInline).toBe('17px');
-    expect(top.style.gap).toBe('0px');
+  it('slides the same plus button to the rail axis at the same height', () => {
+    const row = document.createElement('div');
+    const plus = row.appendChild(document.createElement('button'));
+    Object.defineProperty(row, 'clientWidth', { value: 260 });
+    followTopRow(row, 0.5, false);
+    expect(plus.style.transform).toBe('translate(-100.5px, 0px)');
+    followTopRow(row, 0, true);
+    expect(plus.style.transform).toBe('');
+    expect(row.style.paddingInline).toBe('17px');
   });
 
-  it('collapsed (the rail): the 「+」 stays, 创建智能体 is inert (its width already 0) and leads the 「+」 menu instead', async () => {
+  it('reveals the same search button before Create Agent and reverses the sequence on collapse', async () => {
+    state.open = false;
+    state.progress = 0;
+    await render(<Chrome />);
+    const search = q('sidebar-search-trigger')!;
+    const create = q('sidebar-create-agent')!;
+    const opacity = () => [search.parentElement!.style.opacity, create.parentElement!.style.opacity];
+    const steps = [[0, '0', '0'], [0.375, '0.5', '0'], [0.5, '1', '0'], [0.75, '1', '0.5'], [1, '1', '1']] as const;
+    for (const [progress, searchOpacity, createOpacity] of [...steps, ...steps.slice(0, -1).reverse()]) {
+      await change(() => { state.progress = progress; });
+      expect(opacity()).toEqual([searchOpacity, createOpacity]);
+      expect(q('sidebar-search-trigger')).toBe(search);
+    }
+  });
+
+  it('the rail’s top menu leads with 创建智能体', async () => {
+    state.open = false;
+    state.progress = 0;
     const create = vi.fn();
     await render(<SidebarOneListTop collapsed onCreateAgent={create} />);
-    expect(q('sidebar-create-agent')!.hasAttribute('inert')).toBe(true);
     await click(q('sidebar-create-menu')!);
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     expect(items.map((item) => item.textContent)).toEqual(['sidebar.createAgent', 'sidebar.newGroupChat', 'sidebar.addContact']);
@@ -298,29 +283,16 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
 });
 
 describe('the sidebar head', () => {
-  it('collapse: chevrons only, the tooltip says what it does with the shortcut, and it runs the collapse action', async () => {
-    await render(<SidebarOneListHead />);
-    const fold = q('sidebar-fold')!;
-    expect(fold.textContent).toBe('');
-    expect(fold.getAttribute('aria-label')).toBe('sidebar.collapseSidebar');
-    const hint = fold.closest<HTMLElement>('[data-hint]')!;
-    expect(hint.dataset.hint).toBe('sidebar.collapseSidebar ([Mod+Shift+S])');
-    // The row is the window's top band: its tooltips open below it.
-    expect(hint.dataset.hintSide).toBe('bottom');
-    await click(fold);
-    expect(state.toggleLeft).toHaveBeenCalledTimes(1);
-  });
-
-  it('open: 「«」 ends the search field\'s row, 已安排 · 会话历史 · the bell are in the foot after my avatar', async () => {
+  it('puts search between Create agent and the plus menu', async () => {
     await render(<Chrome />);
-    const head = document.querySelector<HTMLElement>('[data-sidebar-head]')!;
-    // The window's drag band, as tall as the window's controls need (--sidebar-head-height); it holds no control.
-    expect(head.hasAttribute('data-sidebar-space')).toBe(true);
-    expect(head.className).toMatch(/!h-\(--sidebar-head-height\)/);
-    expect(head.children).toHaveLength(0);
-    const row = document.querySelector('[data-sidebar-rail-row]')!;
-    expect(row.contains(q('sidebar-search-trigger'))).toBe(true);
-    expect(row.contains(q('sidebar-fold'))).toBe(true);
+    expect(q('sidebar-fold')).toBeNull();
+    const actions = document.querySelector('[data-sidebar-one-list-top]')!;
+    const search = q('sidebar-search-trigger')!;
+    const create = q('sidebar-create-agent')!;
+    const plus = q('sidebar-create-menu')!;
+    expect(actions.contains(search)).toBe(true);
+    expect(create.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(search.compareDocumentPosition(plus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const foot = document.querySelector<HTMLElement>('[data-sidebar-foot]')!;
     const order = [foot.querySelector('[data-me-slot]')!, q('sidebar-scheduled')!, q('sidebar-session-history')!, foot.querySelector('[data-notification-slot="toggle"]')!];
     const all = [...foot.querySelectorAll('*')];
@@ -331,26 +303,13 @@ describe('the sidebar head', () => {
     expect(q('sidebar-session-history')!.closest<HTMLElement>('[data-hint]')!.dataset.hintSide).toBe('top');
   });
 
-  it('collapsing to the rail: the fold button is not left in the faded search field\'s element (it showed invisible on the rail)', async () => {
-    await render(<Chrome />);
-    // Halfway the search field has faded out (followNames writes its opacity inline)…
-    await change(() => (state.progress = 0.5));
-    // …then the rail lands: the fold button must sit in an element of its own, not in the field's faded one.
-    await change(() => { state.open = false; state.progress = 0; });
-    const faded: Element[] = [];
-    for (let e: Element | null = q('sidebar-fold'); e; e = e.parentElement) if ((e as HTMLElement).style?.opacity === '0') faded.push(e);
-    expect(faded, 'the rail\'s fold button inherited the field\'s opacity 0').toHaveLength(0);
-  });
-
-  it('on the rail: 「»」 in the row under the head, no search, 已安排 or 会话历史; the foot is the bell above my avatar', async () => {
+  it('on the rail: no fold button, search, 已安排 or 会话历史; the foot is the bell above my avatar', async () => {
     state.open = false;
     state.progress = 0;
     await render(<Chrome />);
-    const head = document.querySelector<HTMLElement>('[data-sidebar-head]')!;
-    expect(head.children).toHaveLength(0);
-    expect(document.querySelector('[data-sidebar-rail-row]')!.contains(q('sidebar-fold'))).toBe(true);
-    expect(q('sidebar-fold')!.closest<HTMLElement>('[data-hint]')!.dataset.hint).toBe('sidebar.expandSidebar ([Mod+Shift+S])');
-    for (const testId of ['sidebar-search-trigger', 'sidebar-scheduled', 'sidebar-session-history']) expect(q(testId)).toBeNull();
+    expect(q('sidebar-fold')).toBeNull();
+    expect(q('sidebar-search-trigger')!.closest('[inert]')).not.toBeNull();
+    for (const testId of ['sidebar-scheduled', 'sidebar-session-history']) expect(q(testId)).toBeNull();
     const foot = document.querySelector<HTMLElement>('[data-sidebar-foot]')!;
     expect(foot.className).toMatch(/\bflex-col-reverse\b/);
     expect(foot.querySelector<HTMLElement>('[data-me-slot]')!.dataset.meSlot).toBe('rail');
@@ -412,12 +371,12 @@ describe('C9: two tips, each the first time it is used, in the feature tour\'s c
     expect(bubble()).toBeNull();
   });
 
-  it('the first collapse brings up 侧栏可以收起 beside the fold button on the rail: no 「1 / 1」, the shortcut, only 完成', async () => {
+  it('the first collapse brings up 侧栏可以收起 beside the resize edge: no 「1 / 1」, the shortcut, only 完成', async () => {
     await render(<Chrome />);
     await collapse();
     const card = bubble()!;
     expect(card.dataset.testid).toBe('sidebar-intro-collapse');
-    expect(anchorOf(card)).toBe('sidebar-fold');
+    expect(anchorOf(card)).toBe('test-resize-edge');
     expect(placementOf(card)).toEqual({ side: 'right', align: 'start' });
     expect(card.querySelector('.product-tour-kicker')).toBeNull();
     expect(card.querySelector('h2')!.textContent).toBe('sidebar.introCollapseTitle');

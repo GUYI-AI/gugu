@@ -23,7 +23,7 @@ export function RowMoreMenu({ actions, testId }: { actions: RowMoreAction[]; tes
         onClick={event => event.stopPropagation()}>
         <MoreHorizontal aria-hidden="true" className="size-4" />
       </Button>} />
-    {open && <DropdownMenu.Content side="bottom" align="end" sideOffset={4} zIndex="var(--z-settings-modal)" className="min-w-[168px]">
+    {open && <DropdownMenu.Content side="bottom" align="end" sideOffset={4} zIndex="var(--z-settings-modal)">
       {plain.map(item)}
       {plain.length > 0 && danger.length > 0 && <MenuSeparator />}
       {danger.map(item)}

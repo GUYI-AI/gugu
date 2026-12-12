@@ -157,7 +157,7 @@ it.each(['dark', 'light'] as const)('%s: the shared agent composer keeps phone g
   }
 })
 
-it.each([320, 390])('keeps permission, model and attachment controls separate on a %ipx agent composer', async (width) => {
+it.each([320, 390])('keeps permission, model and send controls separate on a %ipx agent composer', async (width) => {
   await page.viewport(width, 844)
   host = document.body.appendChild(document.createElement('div'))
   host.setAttribute('data-phone-shell', '')
@@ -173,13 +173,13 @@ it.each([320, 390])('keeps permission, model and attachment controls separate on
   )
   await until('the agent options have mounted', () => !!host?.querySelector('[data-slot="composer-permission-mode"]'))
   const permission = host.querySelector<HTMLElement>('[data-slot="composer-permission-mode"]')!.closest('button')!
-  const attach = [...host.querySelectorAll<HTMLButtonElement>('[data-slot="composer-actions-start"] > button')].find(button => button !== permission)!
   const input = host.querySelector<HTMLElement>('[data-slot="composer-input"]')!
   const model = host.querySelector<HTMLElement>('[data-testid="composer-model-trigger"]')!
   const inputEditor = input.querySelector<HTMLElement>('[contenteditable]')!
   ;(inputEditor as HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }).editor.commands.setContent('<p>第一行</p><p>第二行</p>')
-  await until('two-line attachment moves beside the send button', () => attach.getBoundingClientRect().left >= inputEditor.getBoundingClientRect().right)
-  const controls = [permission, attach, model]
+  await until('the draft turns the attachment slot into Send', () => !!host?.querySelector('[data-phone-send]'))
+  const send = host.querySelector<HTMLElement>('[data-phone-send]')!
+  const controls = [permission, send, model]
   for (const [index, control] of controls.entries()) {
     const box = control.getBoundingClientRect()
     expect(box.width).toBeGreaterThan(0)
@@ -189,10 +189,10 @@ it.each([320, 390])('keeps permission, model and attachment controls separate on
       const next = other.getBoundingClientRect()
       const overlap = Math.min(box.right, next.right) - Math.max(box.left, next.left) > 1
         && Math.min(box.bottom, next.bottom) - Math.max(box.top, next.top) > 1
-      expect(overlap, 'each option and the attachment button keeps its own visible target').toBe(false)
+      expect(overlap, 'each option and the send button keeps its own visible target').toBe(false)
     }
   }
   const editor = input.querySelector<HTMLElement>('[contenteditable]')!.getBoundingClientRect()
-  expect(editor.right).toBeLessThanOrEqual(attach.getBoundingClientRect().left)
+  expect(editor.right).toBeLessThanOrEqual(send.getBoundingClientRect().left)
   expect(editor.right).toBeLessThanOrEqual(input.getBoundingClientRect().right - 44)
 })

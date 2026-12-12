@@ -17,7 +17,7 @@ export function CreateDeliveryError({ failure, noticeKey = 'session-create' }: {
   if (failure) previousKey.current = key;
   useSessionInputNotice(key, failure ? {
     title: creationFailureCopy(failure, translate), diagnostic: failure, attempt: failure,
-    ...(failure.kind === 'harness-unavailable' ? { priority: 1, inheritAction: failure.reason !== 'updating' } : {}),
+    ...(failure.kind === 'harness-unavailable' ? { priority: 1, inheritAction: failure.reason === 'missing' } : {}),
   } : null);
   return null;
 }

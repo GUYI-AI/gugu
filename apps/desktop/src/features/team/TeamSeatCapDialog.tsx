@@ -7,11 +7,12 @@ import { formatCredits } from '@/lib/billing/spendingPowerCopy'
 import { creditUnits, type CreditDecimal } from '@gugu/core/billing/creditAmount'
 import { useTeamApi } from './context'
 import { teamRoleLabel } from './copy'
-import { TeamApiError } from './errors'
-import { capObservationIsConsistent, exactTeamCapReceipt, parseTeamCap, sameTeamCap, type CapObservationFloor } from './operations'
+import { TeamApiError } from '../../session/shared/team/errors'
+import { capObservationIsConsistent, parseTeamCap, type CapObservationFloor } from './operations'
+import { exactTeamCapReceipt, sameTeamCap } from '../../session/shared/team/readers'
 import { teamDirectoryPage } from './replicas'
 import { TeamCheckbox, TeamDialog } from './TeamPrimitives'
-import type { TeamCapActor, TeamCapResult, TeamDirectoryUsageMember, TeamMonthScope } from './types'
+import type { TeamCapActor, TeamCapResult, TeamDirectoryUsageMember, TeamMonthScope } from '../../session/shared/team/types'
 
 export type SeatPageArgs = [team: string, revision: number, role: TeamCapActor['role'], search: string, cursor: string | null]
 export type SeatCapTarget = { row: TeamDirectoryUsageMember; scope: TeamMonthScope; page: SeatPageArgs; locator: string }

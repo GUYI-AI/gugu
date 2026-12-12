@@ -1,4 +1,4 @@
-import { dispatchKey } from '@renderer/lib/commands/keyboard-dispatcher';
+import { dispatchKey, trackCommandContext } from '@renderer/lib/commands/keyboard-dispatcher';
 import { isAnimationWindowVisible } from '@gugu/session-shared/animation-visibility';
 
 /**
@@ -70,9 +70,13 @@ export function mirrorDocument(from: Document, to: Document): () => void {
  * 谁此刻生效、在输入框里让不让,都由分发器按同一套规则决定。
  */
 export function bridgeHotkeys(doc: Document): () => void {
+  const stopContext = trackCommandContext(doc);
   const onKeyDown = (event: KeyboardEvent) => {
     if (!event.defaultPrevented) dispatchKey(event, 'aux');
   };
   doc.addEventListener('keydown', onKeyDown);
-  return () => doc.removeEventListener('keydown', onKeyDown);
+  return () => {
+    doc.removeEventListener('keydown', onKeyDown);
+    stopContext();
+  };
 }

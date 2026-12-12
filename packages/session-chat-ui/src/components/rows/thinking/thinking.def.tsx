@@ -107,7 +107,7 @@ function ThinkingHeader(props: {
       active={props.item.status === 'thinking'}
       height={props.headerH}
       trailing={
-        <Show when={summary()}>
+        <Show when={!props.expanded && summary()}>
           {(text) => <span class={thinkingSummaryText}>{text()}</span>}
         </Show>
       }

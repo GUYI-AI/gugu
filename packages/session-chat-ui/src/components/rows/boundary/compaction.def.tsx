@@ -39,7 +39,7 @@ import { formatElapsed } from '@session-chat/lib/format-elapsed';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { useViewShown } from '@session-chat/view-visibility';
 import { CollapseHeader } from '@session-chat/components/primitives/CollapseHeader';
-import { ConversationTextBody, conversationNarrationHeight, conversationTextKey } from '../message/ConversationNarration';
+import { ConversationTextBody, conversationTextBodyHeight, conversationTextKey } from '../message/ConversationNarration';
 import { boundaryAction, boundaryLabel, boundaryRow, boundaryRule } from './boundary.css';
 import * as stepStyles from '../conversation-step/conversation-step.css';
 
@@ -144,7 +144,7 @@ const hasSummary = (data: TranscriptCompaction) => data.status === 'completed' &
 /** A compaction as a step of the turn's process (conversation layout): its label, and the summary it leaves behind. */
 export const compactionStepUnitDef = defineUnit<TranscriptCompaction, Record<string, never>>({
   kind: 'compaction-step', margin: { top: 0, bottom: 0 }, vars: {},
-  measure: (data, ctx) => conversationNarrationHeight(summaryOf(data), ctx, hasSummary(data)),
+  measure: (data, ctx) => 32 + conversationTextBodyHeight(summaryOf(data), ctx, hasSummary(data)),
   Render(props) {
     const translate = useChatTranslator();
     const commands = useCommands();

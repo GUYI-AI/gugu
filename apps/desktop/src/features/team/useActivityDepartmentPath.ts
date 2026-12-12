@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, t
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { orgDepartments, readActivityDepartmentPath, WorkspaceError, type OrgDepartment } from './teamWorkspaceApi'
 import { teamWorkspaceValue } from './teamWorkspaceUiModels'
-import type { CurrentTeamContext } from './types'
+import type { CurrentTeamContext } from '../../session/shared/team/types'
 
 export interface ActivityDepartmentOrigin {
   unit: OrgDepartment

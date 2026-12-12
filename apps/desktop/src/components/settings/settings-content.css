@@ -31,7 +31,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 }
 .gg-settings-detail:not([data-mobile]) .gg-settings-row-description { max-width: var(--settings-row-description-max-width); }
 /* Let Chinese descriptions beside compact controls use the text column. */
-.gg-settings-detail:not([data-mobile]) div.gg-settings-row:lang(zh):has(> .gg-settings-row-control :is([data-slot='switch'], select.gg-settings-select)) {
+.gg-settings-detail:not([data-mobile]) div.gg-settings-row:lang(zh):has(> .gg-settings-row-control :is([data-slot='switch'], select.gg-settings-select), > .gg-settings-row-main > .gg-settings-row-control :is([data-slot='switch'], select.gg-settings-select)) {
   --settings-row-description-max-width: none;
 }
 .gg-settings-detail:not([data-mobile]) .gg-settings-row + .gg-settings-row {
