@@ -109,21 +109,17 @@ it('resumes turn waiters without sweeping expired launches; current generation s
   })
 })
 
-it.each(['qwen', 'pi'])('waits for a controlled stop of a pre-relay %s terminal, then resumes on a new lease', async (providerId) => {
+it.each(['qwen', 'pi', 'codebuddy', 'copilot', 'kimi', 'qoder'])('requires a person only for a pre-relay %s platform terminal', async (providerId) => {
   installHostLocaleStore(new HostLocaleStore(() => ['en-US']))
-  const { hooks } = fixture()
+  const { hooks, held } = fixture()
   const session = {
-    ...info('legacy'), providerId, baseCommand: providerId, baseArgs: [], workspaceId: 'workspace',
-    isResuming: true, resumeProviderSessionId: 'native-session',
+    ...info('legacy'), providerId, baseCommand: providerId, baseArgs: [], workspaceId: 'workspace', start: 'reattach' as const,
   }
-  // A pre-relay host left the CLI in tmux without a persisted route. The new host settled its old lease.
-  const attach = () => hooks.ptyPlatform({ ...session, start: 'reattach' })
-  await expect(attach()).rejects.toMatchObject({ awaitsPerson: true })
-  await expect(attach()).rejects.toMatchObject({ awaitsPerson: true })
+  await expect(hooks.ptyPlatform(session)).rejects.toMatchObject({ awaitsPerson: true })
   expect(credentials.platformModelForSession).not.toHaveBeenCalled()
-  // The person's Stop removed tmux. Only now can a spawn consume a new route.
-  const resumed = await hooks.ptyPlatform({ ...session, start: 'fresh' })
-  expect(resumed.reusedHeld).toBe(false)
-  await expect(attach()).resolves.toEqual({ platform: resumed.platform, reusedHeld: true })
-  expect(credentials.platformModelForSession).toHaveBeenCalledTimes(1)
+  held.set('legacy', generation('restored'))
+  await expect(hooks.ptyPlatform(session)).resolves.toEqual({ platform: held.get('legacy'), reusedHeld: true })
+  expect(credentials.platformModelForSession).not.toHaveBeenCalled()
+  vi.mocked(credentials.platformModelForSession).mockResolvedValue({ ...generation('own'), accessSessionId: null, model: null })
+  await expect(hooks.ptyPlatform({ ...session, sessionId: 'own', platformModel: null })).resolves.toMatchObject({ reusedHeld: false })
 })

@@ -9,7 +9,6 @@
 //
 // ⚠️ 本模块 ❌ 不碰 BrowserWindow / ipcMain / app,只被宿主接线调用。
 import { cachedAgentModelSelection, type RuntimeAuthProvider } from '@gugu/core'
-import { hostCopy } from '../host-locale-store'
 import { localAgentForSession } from './sessionpage-session-agent'
 import { hasCredentialSink, requireInjectionContract, shouldReuseHeldPlatformToken } from '../engine-injection-contract'
 import { findInjectionContract } from '../engine-injection-contract'
@@ -424,18 +423,22 @@ function codexAcpLaunch(
   }
 }
 
+// Historical TUI process-config / child-process-env deliveries. The current contracts describe
+// new launches, not what a detached terminal inherited before the relay migration.
+const STATIC_TICKET_TERMINALS = new Set(['codebuddy', 'copilot', 'kimi', 'pi', 'qoder', 'qwen'])
+
 // A previous host could detach these CLIs with a static ticket and no relay route. A tmux attach
 // cannot replace their settings. Never interrupt active work: only the person's Stop, followed by
 // a normal fresh spawn of the same conversation, can install a new route and resume its native id.
 async function requireAttachableTerminal(context: PlatformHooksContext, info: EmdashPtySessionpageStartInfo) {
-  if (info.start !== 'reattach' || (info.providerId !== 'qwen' && info.providerId !== 'pi')) return
+  if (info.start !== 'reattach' || !STATIC_TICKET_TERMINALS.has(info.providerId)) return
   if (info.platformModel === null) return
   if (info.platformModel === undefined) {
     const owner = (await context.authProvider()?.getAuth())?.userId
     const agent = await localAgentForSession(info.sourceSessionId ?? info.sessionId, context.env, owner)
     if (!agent || cachedAgentModelSelection(agent).source !== 'platform') return
   }
-  throw Object.assign(new Error(hostCopy().sessionPlatform.stopOldTerminal), { awaitsPerson: true })
+  throw Object.assign(new Error(guguCatalogReasonCode('previous-terminal')), { awaitsPerson: true })
 }
 
 async function resolvePtyPlatform(context: PlatformHooksContext, info: EmdashPtySessionpageStartInfo) {

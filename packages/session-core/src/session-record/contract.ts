@@ -1092,6 +1092,7 @@ export type GuguCatalogReason =
   | 'not-routable'
   | 'no-identity-chat'
   | 'no-identity-terminal'
+  | 'previous-terminal'
   | 'runtime-not-connected'
   | 'host-not-ready'
   | 'none-for-agent'
@@ -1133,7 +1134,7 @@ const LEGACY_GUGU_CATALOG_REASONS: ReadonlyArray<[string, GuguCatalogReason]> = 
 ];
 
 const GUGU_CATALOG_REASONS = new Set<GuguCatalogReason>([
-  'not-routable', 'no-identity-chat', 'no-identity-terminal', 'runtime-not-connected', 'host-not-ready',
+  'not-routable', 'no-identity-chat', 'no-identity-terminal', 'previous-terminal', 'runtime-not-connected', 'host-not-ready',
   'none-for-agent', 'signed-out', 'service-unavailable', 'unreachable', 'membership-required', 'model-unavailable',
   'conversion-add-provider-timeout', 'conversion-switch-provider-timeout', 'conversion-listen-timeout', 'conversion-start-failed',
   'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing',
