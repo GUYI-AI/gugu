@@ -654,3 +654,46 @@ describe('while the link is down, joins and leaves wait (冷审 12-12)', () => {
     expect([channels.stands('a'), channels.stands('b'), channels.stands('c')]).toEqual([true, false, true])
   })
 })
+
+describe('let go while the link is down, then listened to again (统筹 12-12)', () => {
+  /** a and b stand; the OS says offline over a socket that is open but cut. */
+  async function downWithB() {
+    const started = start()
+    const heard: unknown[] = []
+    started.listen('a')
+    const stopB = started.channels.listen('b', 'head', payload => heard.push(payload))
+    await wait(300)
+    server.cut = true
+    started.link.os(false)
+    return { ...started, heard, stopB, socket: server.sockets[0]! }
+  }
+
+  it('let go and listened to again before the link is back: b stands, joined once more, and hears what is said on it', async () => {
+    const { channels, link, heard, stopB, socket } = await downWithB()
+    const joinsBefore = socket.frames.filter(frame => frame.event === 'phx_join' && frame.topic === 'b').length
+    stopB()
+    channels.listen('b', 'head', payload => heard.push(payload))
+    await wait(500)
+    server.cut = false
+    link.os(true)
+    await wait(500)
+    expect(channels.stands('b')).toBe(true)
+    expect(socket.frames.filter(frame => frame.event === 'phx_join' && frame.topic === 'b').length - joinsBefore).toBe(1)
+    socket.push('b', 'head', { n: 1 })
+    await wait(10)
+    expect(heard).toEqual([{ n: 1 }])
+  })
+
+  it('let go, listened to, let go again before the link is back: b is not there, and nothing more is said than its leave', async () => {
+    const { channels, link, stopB, socket } = await downWithB()
+    stopB()
+    channels.listen('b', 'head', () => undefined)()
+    await wait(500)
+    server.cut = false
+    const before = socket.frames.length
+    link.os(true)
+    await wait(500)
+    expect(channels.stands('b')).toBe(false)
+    expect(socket.frames.slice(before).filter(frame => frame.event !== 'heartbeat').map(frame => `${frame.topic} ${frame.event}`)).toEqual(['b phx_leave'])
+  })
+})
