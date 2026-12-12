@@ -74,14 +74,11 @@ export function useMentionJump(input: Input) {
         }
         const seq = currentCallStop(here)
         if (seq === undefined) return
-        const pass = () => update(cursor => passCallStop(cursor, seq))
-        const message = messages.find(row => row.chat_id === chatId && row.seq === seq && !row.thread_root_id)
-          ?? await readMainMessageAt(accountId, chatId, seq)
+        const message = await stopMessage(messages, accountId, chatId, seq)
         if (!current()) return
-        if (!message || message.retracted_at || message.unreadable) { pass(); continue }
-        await requestUnreadMessageReveal({ chatId, locator: { message_id: message.id, message_seq: seq, first_call: null } }, current, viewport)
-        pass()
-        return
+        if (message) await requestUnreadMessageReveal({ chatId, locator: { message_id: message.id, message_seq: seq, first_call: null } }, current, viewport)
+        update(cursor => passCallStop(cursor, seq))
+        if (message) return
       }
     } catch (error) {
       if (current() && !(error instanceof DOMException && error.name === 'AbortError')) onError(error)
@@ -93,4 +90,11 @@ export function useMentionJump(input: Input) {
   return {
     mentionJump: presented && count > 0 ? <MentionJump count={count} mobile={input.mobile} onJump={() => void jump()} busy={busy} /> : null,
   }
+}
+
+/** The message at a stop, from what is loaded or read from the server; null when it is gone or hidden from me. */
+async function stopMessage(messages: readonly MessageItem[], accountId: string, chatId: string, seq: number): Promise<MessageItem | null> {
+  const message = messages.find(row => row.chat_id === chatId && row.seq === seq && !row.thread_root_id)
+    ?? await readMainMessageAt(accountId, chatId, seq)
+  return message && !message.retracted_at && !message.unreadable ? message : null
 }
