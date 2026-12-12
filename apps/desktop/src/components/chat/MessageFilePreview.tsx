@@ -184,12 +184,14 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const currentId = openedFile.source.kind === 'item' ? openedFile.source.itemId : null
   const resource = openedFile.source.kind === 'hosted' ? openedFile.source.key : sourceKeyOf(openedFile.source)
   const shownResource = useRef(resource)
-  const [read, setRead] = useState<PreviewRead | null>(null)
+  // A retry has no result to show, but unlike the first read it must keep following the current revision.
+  const [result, setRead] = useState<PreviewRead | 'rereading' | null>(null)
+  const read = result === 'rereading' ? null : result
   const latest = useReplica(chatFileMetadata, currentId ? [currentId] : null)
   const fetchingMetadata = useReplicaFetching(chatFileMetadata, currentId ? [currentId] : null)
   const metadata = valueOf(latest)
   // Always start with the opener's bytes (local-first), even if a newer metadata read is already available.
-  const revision = read !== null && shownResource.current === resource && metadata?.status === 'ready' ? metadata.revision : null
+  const revision = result !== null && shownResource.current === resource && metadata?.status === 'ready' ? metadata.revision : null
   const latestFailure = refreshFailure(latest)
   const refusal = useMemo(() => metadataRefusal(metadata, latestFailure), [latestFailure, metadata])
   const readingFile = currentId && revision ? { ...openedFile, fileName: revision.file_name, mimeType: revision.content_type, sizeBytes: revision.size_bytes, fileMetadata: metadata,
@@ -276,7 +278,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     if (!currentId || shownResource.current !== resource) {
       setRead(null)
       void shownRelease.current?.(); shownRelease.current = undefined
-    }
+    } else if (read?.error) setRead('rereading')
     shownResource.current = resource
     setProgress(undefined)
     setSlow(false)
@@ -285,8 +287,13 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     // A read that lands after the preview closed is released below; a failure then is not read again.
     if (refusal) { void shownRelease.current?.(); shownRelease.current = undefined; setRead(previewFailure(refusal, t)) }
     else if (readingKind !== 'unsupported' || readsUnknown) void readOnce(async () => {
-      try { return await readPreview(readingFile, readingKind, (done, total, stalled) => { if (live) setProgress({ done, total, stalled }) }) }
-      catch (error) {
+      // Sibling chunks can finish after a failed attempt, even while its replacement is reading.
+      let reading = true
+      try {
+        return await readPreview(readingFile, readingKind, (done, total, stalled) => {
+          if (live && reading) setProgress({ done, total, stalled })
+        }).finally(() => { reading = false })
+      } catch (error) {
         if (!live) throw error
         const holder = source.kind === 'item' ? await unreadableHolder(source.itemId) : null
         if (holder) throw new OfflinePreviewRead(holder, error)
