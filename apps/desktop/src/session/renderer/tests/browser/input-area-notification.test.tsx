@@ -1,6 +1,6 @@
 import { onlineManager } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
+import { cdp, page, userEvent } from 'vitest/browser'
 import { notificationAudience } from '@/components/chat/notificationAudience'
 import { composerCitedEditors } from '@/lib/citedFileEditors'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
@@ -535,3 +535,44 @@ if (evidence) for (const [width, height] of [[1440, 900], [390, 844]]) for (cons
     })
   }
 }
+
+it('keeps Send visible in a 375px 125% phone group HTML reply while the IME is composing', async () => {
+  await page.viewport(375, 812)
+  const html = document.documentElement
+  const previousScale = html.style.getPropertyValue('--text-scale')
+  html.setAttribute('data-phone-shell', '')
+  html.style.setProperty('--text-scale', '1.25')
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end'
+  const ime = cdp() as unknown as { send(method: string, params: Record<string, unknown>): Promise<unknown> }
+  const source = {
+    messageId: 'quoted-html',
+    senderName: 'Agent 2',
+    content: 'sample-report.html',
+    attachment: { kind: 'file' as const, fileName: 'sample-report.html', mimeType: 'text/html', sizeBytes: 4096,
+      source: { kind: 'message' as const, messageId: 'quoted-html' } },
+    source: { sender_user_id: members[2].id, to_user_ids: ['user-1'], is_whisper: false },
+  }
+  try {
+    await mount(agents, source, { chatId: 'html-reply-ime-send', signedPhoneGroup: true })
+    const input = page.getByTestId('chat-composer')
+    await expect.element(page.getByText('sample-report.html', { exact: true })).toBeVisible()
+    expect(sendButton().elements()).toHaveLength(0)
+    await input.click()
+    const editor = input.element()
+    const ended = vi.fn()
+    editor.addEventListener('compositionend', ended)
+    await ime.send('Input.imeSetComposition', { text: '请确认这份报告', selectionStart: 7, selectionEnd: 7 })
+    await expect.element(page.getByTestId('composer-notification')).toBeVisible()
+    expect(label().textContent).toBe('只通知 Agent 2')
+    expect(editor.textContent).toBe('请确认这份报告')
+    expect(ended).not.toHaveBeenCalled()
+    await expect.element(sendButton()).toBeVisible()
+    const rect = sendButton().element().getBoundingClientRect()
+    expect(rect.left).toBeGreaterThanOrEqual(0)
+    expect(rect.right).toBeLessThanOrEqual(375)
+    expect(document.activeElement).toBe(editor)
+  } finally {
+    await ime.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
+    html.style.setProperty('--text-scale', previousScale)
+  }
+})
