@@ -97,7 +97,16 @@ try {
       const context = await launch();
       try {
         const host = await context.newCDPSession(context.pages()[0] ?? await context.newPage());
-        await operation((method, params) => host.send(method, params));
+        await operation((method, params, signal) => {
+          signal?.throwIfAborted();
+          if (method === 'Network.clearBrowserCache') return host.send('Network.clearBrowserCache');
+          if (method === 'Network.clearBrowserCookies') return host.send('Network.clearBrowserCookies');
+          const { storageKey, storageTypes } = params ?? {};
+          if (method === 'Storage.clearDataForStorageKey' && typeof storageKey === 'string' && typeof storageTypes === 'string') {
+            return host.send('Storage.clearDataForStorageKey', { storageKey, storageTypes });
+          }
+          throw new Error('Unexpected command in the synthetic Chrome fixture');
+        });
       } finally { await context.close(); }
     }),
   }, 'persist:gugu-browser-profile-fixture', 'siteData', CHROME155_LAYOUT);
