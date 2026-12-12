@@ -17,6 +17,8 @@ allowBuilds:
   # ⚠️ 改动它必须同步改 apps/desktop/session-tooling/node-deps/package.json:那份是 DB 测试用的
   # system-node 副本,版本一旦漂开,测试跑的就不是出厂跑的那个大版本。
   better-sqlite3: true
+  # The standalone Chrome adapter may only load the published N-API prebuild.
+  classic-level: false
   node-pty: true
   # @@@sessionpage — the session-page fs-watch worker require()s it at runtime; N-API (prebuilt, ABI-stable →
   # no electron-rebuild). Must be a gugu dep so it resolves from the bundle's require path (#confirmed
