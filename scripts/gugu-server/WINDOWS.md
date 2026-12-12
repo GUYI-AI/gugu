@@ -4,16 +4,16 @@ Use a 64-bit PowerShell on the computer you want to add. The installer uses Wind
 
 ## Install locally
 
-Use the PowerShell installer from the same trusted release as the archive. In an elevated shell under the Windows account that will own the agent, run
+Use the PowerShell installer from the same trusted release as the archive. Start an elevated shell under the Windows account that will own the agent. From a verified source checkout, run the following in the installer directory. The policy applies to that process only. Follow your administrator's signing policy on managed machines.
 
 ```powershell
-.\install.ps1 -Channel beta
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -Channel beta
 ```
 
 For a local archive, supply its version and the expected SHA-256 from a trusted release manifest.
 
 ```powershell
-.\install.ps1 -Channel beta -Package $archive -Version $version -Sha256 $expectedHash
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -Channel beta -Package $archive -Version $version -Sha256 $expectedHash
 ```
 
 Windows Task Scheduler requests the current account's Windows password for unattended startup. A Windows Hello PIN cannot be used for that logon. Gugu does not store the password. The startup task runs with limited privileges as that account. Its agents have access to the account's files. Use a dedicated Windows account if you want to isolate that access.
