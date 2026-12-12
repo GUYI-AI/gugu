@@ -1,4 +1,4 @@
-import type { MessageItem } from '@gugu/core/shared/types/chat'
+import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import { callAlbum, callsMe, type LiveCall } from './liveCalls'
 
 /**
@@ -39,6 +39,14 @@ export function withServerCalls(cursor: CallStopCursor, seqs: readonly number[],
   const added = seqs.filter(seq => !known.has(seq) && !cursor.seen.has(seq))
   return { ...cursor, seqs: added.length ? [...cursor.seqs, ...added].sort((a, b) => a - b) : cursor.seqs,
     asked: seqs.length ? seqs[seqs.length - 1]! : cursor.asked, more: seqs.length === batch }
+}
+
+/**
+ * The last seq a list row's `calls` covers: its public tail, or a later call that reached only me (a whisper in a group
+ * moves the calls and `latest_call`, never the group's tail).
+ */
+export function callsThrough(chat: Pick<ChatItem, 'next_message_seq' | 'latest_call'>): number {
+  return Math.max(chat.next_message_seq - 1, chat.latest_call?.seq ?? 0)
 }
 
 /** A later count for the same opening (same first call), from a snapshot reaching `through`: it may only grow the count. */

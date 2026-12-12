@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import { requestUnreadMessageReveal, type CapturedUnreadEntry } from '@/lib/chatUnreadLocator'
 import {
-  callStopsAhead, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, retainOpeningCount, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
+  callStopsAhead, callsThrough, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, retainOpeningCount, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
   type CallStopCursor,
 } from '@/lib/messages/callStopCursor'
 import { watchLiveCalls } from '@/lib/messages/liveCalls'
@@ -69,7 +69,7 @@ export function useMentionJump(input: Input) {
   const listedRow = (activeChat: ChatItem | null | undefined) => activeChat && activeChat.id === cursor?.chatId
     && activeChat.first_call && activeChat.first_call.seq === cursor.first ? activeChat : null
   const listed = useChatStoreSelect(({ activeChat }) => listedRow(activeChat)?.calls ?? 0)
-  const listedThrough = useChatStoreSelect(({ activeChat }) => (listedRow(activeChat)?.next_message_seq ?? 1) - 1)
+  const listedThrough = useChatStoreSelect(({ activeChat }) => { const row = listedRow(activeChat); return row ? callsThrough(row) : 0 })
   useEffect(() => {
     if (listed) setCursor(now => now && retainOpeningCount(now, listed, listedThrough))
   }, [listed, listedThrough, cursor?.opening])

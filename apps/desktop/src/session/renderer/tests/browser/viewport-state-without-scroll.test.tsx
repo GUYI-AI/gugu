@@ -79,12 +79,16 @@ it.each([390, 1100])('an opening whose first unread is a mention already on scre
   const consume = vi.fn()
   await open({ chatId: 'group', consume, calls: 1, through: 40, locator: { message_id: 'm40', message_seq: 40, first_call: { message_id: 'm40', seq: 40 } } })
   const scroller = harness.container.querySelector<HTMLElement>('[data-unread-stream-surface="main"]')!
+  await until('the opening lands on the tail and sees the mention', () => consume.mock.calls.length > 0)
+  // From here on nothing scrolls (the landing's own pin to the tail is done): the pill must already be right.
+  await frames(2)
   const scrolls = vi.fn()
   scroller.addEventListener('scroll', scrolls)
-  await until('the opening lands on the tail and sees the mention', () => consume.mock.calls.length > 0)
+  const top = scroller.scrollTop
   await frames(10)
   expect(pill()).toBeNull()
   expect(scrolls).not.toHaveBeenCalled()
+  expect(scroller.scrollTop).toBe(top)
 })
 
 it('the reading turn is the last one once the transcript shrinks to its end, with no scroll', async () => {

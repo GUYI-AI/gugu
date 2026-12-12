@@ -12,6 +12,7 @@ import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { chatPreviewText } from '../lib/systemNoticeText'
 import { imSelectors, type AccountImRepository, type IdentityPublication } from '../lib/imRepository'
 import { prepareProjectedReadWatermark } from './chatRealtimeMutations'
+import { callsThrough } from '../lib/messages/callStopCursor'
 import { announceLiveCalls } from '../lib/messages/liveCalls'
 import { currentAuthSessionSignal } from '../lib/authSessionLoss'
 import { publishChatRemovalFacts } from '../lib/chatRemovalBridge'
@@ -196,7 +197,7 @@ function acknowledgeOnScreenChatRows(
     // count to the matching opening only; never put it back into the list or change the read position.
     const listed = context.serviceById.get(chat.id) ?? chat
     if (listed.first_call && listed.calls > row.calls) {
-      announceLiveCalls([], { accountId: context.accountId, chatId: chat.id, firstSeq: listed.first_call.seq, count: listed.calls, through: listed.next_message_seq - 1 })
+      announceLiveCalls([], { accountId: context.accountId, chatId: chat.id, firstSeq: listed.first_call.seq, count: listed.calls, through: callsThrough(listed) })
     }
     return row
   })

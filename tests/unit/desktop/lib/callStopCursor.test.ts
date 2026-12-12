@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import {
-  callStopsAhead, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, retainOpeningCount, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
+  callStopsAhead, callsThrough, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, retainOpeningCount, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
 } from '../../../../apps/desktop/src/lib/messages/callStopCursor'
 import { liveCallsOf } from '../../../../apps/desktop/src/lib/messages/liveCalls'
 import type { ChannelMessage } from '../../../../apps/desktop/src/lib/channelMessageRow'
@@ -137,6 +137,12 @@ describe('a stop seen on screen is no longer a stop', () => {
     const refreshed = retainOpeningCount(read, 3, 41)
     expect(remainingCallStops(refreshed)).toBe(2)
     expect(retainOpeningCount(refreshed, 2, 45)).toBe(refreshed)
+  })
+
+  it('a row\'s calls cover its public tail, or a later call that reached only me', () => {
+    expect(callsThrough({ next_message_seq: 41, latest_call: null })).toBe(40)
+    expect(callsThrough({ next_message_seq: 41, latest_call: { message_id: 'm41', seq: 41, chat_id: 'c', created_at: '', preview: '' } })).toBe(41)
+    expect(callsThrough({ next_message_seq: 43, latest_call: { message_id: 'm41', seq: 41, chat_id: 'c', created_at: '', preview: '' } })).toBe(42)
   })
 
   it('the opening keeps its first call once that stop was seen, so a later count still finds it', () => {

@@ -182,6 +182,36 @@ it.each([1100,375])('a later count that includes the mention read at the bottom 
   expect(pill()).toBeNull()
 })
 
+// A whisper naming me in the group raises the row's calls but not the group's tail: the count covers it through
+// latest_call. Read as it lands, it is never shown, neither then nor after the next public message (Dot's review).
+it.each([1100,375])('a whisper naming me, read at the bottom, never adds to the pill at %i', async width=>{
+  const {entry,show,chatsRef,list}=await open(width,2,21)
+  const whisper=message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:'Message 41.',to_user_ids:[who],is_whisper:true})
+  const latest_call={message_id:'m41',seq:41,chat_id:'group',created_at:'2026-11-19T08:00:00Z',preview:'Message 41.'}
+  announceLiveCalls([{chatId:'group',seq:41}])
+  await show(entry,[...list,whisper])
+  await until('the whisper is read at the bottom',()=>{const row=rect(41),view=viewport().getBoundingClientRect();return !!row&&row.top>=view.top&&row.bottom<=view.bottom})
+  await settled()
+  const labels=new Set<string>()
+  const watch=new MutationObserver(()=>labels.add(pill()?.textContent ?? ''))
+  watch.observe(harness.container,{subtree:true,childList:true,characterData:true})
+  cleanups.push(()=>watch.disconnect())
+  chatsRef.current=[{...listed(3),next_message_seq:41,latest_call}]
+  await show(entry,[...list,whisper])
+  await settled()
+  expect(pill()?.textContent).toContain('2 mentions')
+  const publicNext=message({id:'m42',seq:42,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:'Message 42.'})
+  chatsRef.current=[{...listed(3),next_message_seq:43,latest_call}]
+  await show(entry,[...list,whisper,publicNext])
+  await settled()
+  expect(pill()?.textContent).toContain('2 mentions')
+  expect([...labels].filter(label=>label.includes('3 mentions'))).toEqual([])
+  await clickTo(7)
+  expect(pill()?.textContent).toContain('1 mention')
+  await clickTo(21)
+  expect(pill()).toBeNull()
+})
+
 // The opening is known by its first mention as it opened. Seeing that mention in passing ends its stop, not the opening:
 // a later count anchored at it still belongs here and brings the pill back for the mention not yet seen.
 it.each([1100,375])('a later count still finds the opening after its first mention was seen in passing at %i', async width=>{

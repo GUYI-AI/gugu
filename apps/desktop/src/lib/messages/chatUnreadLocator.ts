@@ -77,7 +77,7 @@ export type OpenableUnreadTarget = {
 
 /**
  * The 「↑ 新消息」 entry of one opening. calls: what called on you when it opened (the list's red number): the pill shows it and
- * the locator lands on the first of those; 0 = only news. through: the tail seq of the row those calls were counted in.
+ * the locator lands on the first of those; 0 = only news. through: the last seq those calls cover (callsThrough).
  * consume: ends the entry (seen, jumped to, or no longer presented);
  * a newer entry for the chat survives it.
  */
