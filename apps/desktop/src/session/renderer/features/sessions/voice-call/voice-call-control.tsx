@@ -51,33 +51,6 @@ const realtimeAvailability = replica({
 
 type CallError = 'mic' | 'connect' | 'transcribe' | 'playback' | 'send' | CallSessionFailure
 
-async function interruptSessionAgent(store: AcpChatStore, signal: AbortSignal): Promise<void> {
-  const session = store.session
-  if (!session || !store.affordances.canCancel) return
-  const result = await session.cancelTurn()
-  if (!result.success) throw new Error('Agent turn could not be cancelled')
-  if (session.sessionState.current().activeTurnId === null) return
-  await new Promise<void>((resolve, reject) => {
-    let settled = false
-    const finish = (error?: Error) => {
-      if (settled) return
-      settled = true
-      unsubscribe()
-      signal.removeEventListener('abort', abort)
-      if (error) reject(error)
-      else resolve()
-    }
-    const abort = () => finish(signal.reason instanceof Error ? signal.reason : new DOMException('Voice call ended', 'AbortError'))
-    const check = () => {
-      if (session.sessionState.current().activeTurnId === null) finish()
-    }
-    const unsubscribe = session.sessionState.onChange(check)
-    signal.addEventListener('abort', abort, { once: true })
-    if (signal.aborted) abort()
-    else check()
-  })
-}
-
 export function VoiceCallControl({ store, eligible, anchor }: { store: AcpChatStore; eligible: boolean; anchor: HTMLElement }) {
   return <VoiceCallEntry key={store.runtimeSessionId} eligible={eligible} sessionId={store.runtimeSessionId}
     deviceId={null} panel={anchor.closest<HTMLElement>('[data-session-chat-surface]')} store={store}
@@ -247,7 +220,6 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
             return { message: translate('voice.call.task.notFound') }
           },
         } : undefined,
-        interruptAgent: signal => store ? interruptSessionAgent(store, signal) : Promise.resolve(),
         error: (kind, detail) => setError({ kind, detail: detail ? messageForUser(new Error(detail)) : undefined }),
         activity: level => { if (owner) windowCall.update(owner, { level }); else setLevel(level) },
         closed: () => {

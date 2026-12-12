@@ -12,6 +12,10 @@ import { RealtimeReports, type TaskReport } from './realtime-reports'
 import workletUrl from './capture-worklet.mjs?url'
 
 const log = rendererLogger('voice-call')
+const replyBatchLimit = 200
+const replyAudioAheadSeconds = 5
+
+type PlaybackChunk = { buffer: AudioBuffer; offset: number }
 
 interface CallOptions {
   sessionId: string
@@ -26,7 +30,6 @@ interface CallOptions {
   closed: () => void
   activity: (level: number) => void
   realtime?: { acknowledgement: (task: string) => string; cancel: (id: string, turnId?: string) => Promise<{ message: string; removed?: boolean }>; needsPermission: (turnId: string) => boolean }
-  interruptAgent: (signal: AbortSignal) => Promise<void>
 }
 
 export class AgentVoiceCall {
@@ -36,14 +39,14 @@ export class AgentVoiceCall {
   private readonly inputs = new Set<string>()
   private readonly ownedTurns = new Set<string>()
   private recognitionTail = Promise.resolve()
-  private cancellation = Promise.resolve()
   private recognition?: AbortController
   private readonly transcriptParts: string[] = []
   private generation = 0
   private queuedUtterances = 0
   private readonly heard = new Map<string, SpokenText>()
   private readonly suppressed = new Set<string>()
-  private readonly playing = new Set<AudioBufferSourceNode>()
+  private readonly playing = new Map<AudioBufferSourceNode, PlaybackChunk & { start: number }>()
+  private pausedAudio: PlaybackChunk[] | undefined
   private readonly queue: string[] = []
   private readonly detector = new UtteranceDetector(this.context.sampleRate, () => this.interrupt(), frames => this.capture(frames))
   private readonly lifetime = new AbortController()
@@ -84,7 +87,6 @@ export class AgentVoiceCall {
   private nextAudio = 0
   private closed = false
   private muted = false
-  private speaking = false
   private registered = false
   private preferences: VoiceCallPreferences = { speaker: 'default', rate: 0 }
   private lastMeterAt = 0
@@ -174,7 +176,7 @@ export class AgentVoiceCall {
       // Start listening first so speech at pickup can suppress the greeting.
       if (this.options.greetOnConnect !== false) {
         this.greetingTimer = setTimeout(() => {
-          if (this.closed || this.synthesis || this.playing.size) return
+          if (this.closed || this.pausedAudio || this.synthesis || this.playing.size) return
           this.synthesize(this.options.greeting(), this.preferences, true)
         }, 400)
       }
@@ -464,33 +466,60 @@ export class AgentVoiceCall {
     }
     for (const track of this.mic?.getTracks() ?? []) track.enabled = !muted
     this.detector.reset()
-    this.speaking = false
+    this.recording = false
+    if (muted && this.pausedAudio) {
+      this.generation++
+      this.recognition?.abort()
+      this.transcriptParts.length = 0
+      this.resumeAudio()
+    }
   }
 
   private interrupt(): void {
-    this.speaking = true
     this.recording = true
     this.generation++
     this.recognition?.abort()
     this.transcriptParts.length = 0
-    if (this.currentTurn) this.suppressed.add(this.currentTurn)
-    this.stopAudio()
-    const previous = this.cancellation
-    this.cancellation = previous.then(async () => {
-      if (!this.closed) await this.options.interruptAgent(this.lifetime.signal)
-    }).catch(() => {
-      if (!this.closed) this.connectionLost()
-    })
+    clearTimeout(this.greetingTimer)
+    this.pauseAudio()
+  }
+
+  private pauseAudio(): void {
+    if (this.pausedAudio) return
+    const now = this.context.currentTime
+    this.pausedAudio = []
+    for (const { buffer, offset, start } of this.playing.values()) {
+      const nextOffset = offset + Math.max(0, now - start)
+      if (nextOffset < buffer.duration) this.pausedAudio.push({ buffer, offset: nextOffset })
+    }
+    this.stopPlayback()
+    this.options.activity(0)
+  }
+
+  private resumeAudio(): void {
+    const chunks = this.pausedAudio
+    this.pausedAudio = undefined
+    for (const chunk of chunks ?? []) this.scheduleAudio(chunk)
+    this.pump()
+  }
+
+  private stopPlayback(): void {
+    for (const source of this.playing.keys()) {
+      source.onended = null
+      source.stop()
+      source.disconnect()
+    }
+    this.playing.clear()
+    this.nextAudio = 0
   }
 
   private stopAudio(): void {
     clearTimeout(this.greetingTimer)
     this.queue.length = 0
+    this.pausedAudio = undefined
     this.stopSynthesis()
     this.previewing = false
-    for (const entry of this.playing) entry.stop()
-    this.playing.clear()
-    this.nextAudio = 0
+    this.stopPlayback()
   }
 
   private stopSynthesis(): void {
@@ -506,9 +535,7 @@ export class AgentVoiceCall {
   }
 
   private capture(frames: Float32Array[]): void {
-    this.speaking = false
     this.recording = false
-    this.pump()
     if (this.queuedUtterances >= 2) {
       this.options.error('transcribe')
       return
@@ -532,17 +559,21 @@ export class AgentVoiceCall {
       } finally {
         if (this.recognition === recognition) this.recognition = undefined
         this.queuedUtterances--
-        if (this.queuedUtterances === 0) void this.submitTranscript(generation)
+        if (this.queuedUtterances === 0) void this.submitTranscript(this.generation)
       }
     })
   }
 
   private async submitTranscript(generation: number): Promise<void> {
-    await this.cancellation
     if (this.closed || generation !== this.generation || this.recording || this.queuedUtterances > 0) return
     const text = this.transcriptParts.join(' ').trim()
     this.transcriptParts.length = 0
-    if (!text) return
+    if (!/[\p{L}\p{N}]/u.test(text)) {
+      this.resumeAudio()
+      return
+    }
+    if (this.currentTurn) this.suppressed.add(this.currentTurn)
+    this.stopAudio()
     const id = crypto.randomUUID()
     this.inputs.add(id)
     try { await this.options.send(text, id) }
@@ -611,7 +642,7 @@ export class AgentVoiceCall {
   }
 
   preview(text: string, preferences: VoiceCallPreferences): boolean {
-    if (this.closed || this.synthesis || this.playing.size || this.speaking || this.recording || this.queuedUtterances > 0) return false
+    if (this.closed || this.pausedAudio || this.synthesis || this.playing.size || this.recording || this.queuedUtterances > 0) return false
     this.detector.reset()
     this.previewing = true
     this.synthesize(text, preferences)
@@ -619,8 +650,14 @@ export class AgentVoiceCall {
   }
 
   private pump(): void {
-    if (this.closed || this.speaking || this.synthesis || this.playing.size || !this.queue.length) return
-    this.synthesize(this.queue.shift()!, this.preferences)
+    if (this.closed || this.pausedAudio || this.previewing || this.synthesis || !this.queue.length) return
+    // Fetch the next batch while audio plays, with only one synthesis request in flight.
+    if (this.nextAudio - this.context.currentTime > replyAudioAheadSeconds) return
+    let text = this.queue.shift()!
+    while (this.queue.length && text.length + 1 + this.queue[0]!.length <= replyBatchLimit) {
+      text += ` ${this.queue.shift()!}`
+    }
+    this.synthesize(text, this.preferences)
   }
 
   private synthesize(text: string, preferences: VoiceCallPreferences, prompt = false): void {
@@ -631,7 +668,7 @@ export class AgentVoiceCall {
     this.synthesisLifetime = lifetime
     void this.options.transport.request({ type: 'synthesize', id, text, preferences }, lifetime.signal).catch(() => {
       if (this.synthesis === id && !prompt) {
-        this.stopAudio()
+        if (!this.pausedAudio) this.stopAudio()
         this.options.error('playback')
       }
     }).finally(() => {
@@ -654,10 +691,18 @@ export class AgentVoiceCall {
     const buffer = this.context.createBuffer(1, pcm.byteLength / 2, sampleRate)
     const samples = buffer.getChannelData(0)
     for (let i = 0; i < samples.length; i++) samples[i] = data.getInt16(i * 2, true) / 32768
+    const chunk = { buffer, offset: 0 }
+    if (this.pausedAudio) this.pausedAudio.push(chunk)
+    else this.scheduleAudio(chunk)
+  }
+
+  private scheduleAudio({ buffer, offset }: PlaybackChunk): void {
     const source = this.context.createBufferSource()
+    const now = this.context.currentTime
+    const start = this.nextAudio > now ? this.nextAudio : now + 0.015
     source.buffer = buffer
     source.connect(this.context.destination)
-    this.playing.add(source)
+    this.playing.set(source, { buffer, offset, start })
     this.options.activity(0.7)
     source.onended = () => {
       this.playing.delete(source)
@@ -669,9 +714,8 @@ export class AgentVoiceCall {
       this.pump()
       this.reportPlaybackDrained()
     }
-    const start = Math.max(this.nextAudio, this.context.currentTime + 0.015)
-    source.start(start)
-    this.nextAudio = start + buffer.duration
+    source.start(start, offset)
+    this.nextAudio = start + buffer.duration - offset
   }
 
   close(): void {

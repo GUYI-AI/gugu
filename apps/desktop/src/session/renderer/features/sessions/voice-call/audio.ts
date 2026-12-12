@@ -26,9 +26,32 @@ export function wavBase64(frames: Float32Array[], sampleRate: number): string {
   return btoa(binary)
 }
 
+// A lightweight voiced-speech gate: look for pitch-range periodicity in the
+// waveform after removing DC. Short impulses and broadband noise rarely match.
+function hasVoicePeriod(frame: Float32Array, sampleRate: number): boolean {
+  const step = Math.max(1, Math.round(sampleRate / 8_000))
+  const minLag = Math.ceil(sampleRate / (400 * step)) * step
+  const maxLag = Math.min(frame.length / 2, sampleRate / 75)
+  for (let lag = minLag; lag <= maxLag; lag += step) {
+    let cross = 0
+    let leftEnergy = 0
+    let rightEnergy = 0
+    for (let i = step; i + lag < frame.length; i += step) {
+      const left = frame[i]! - frame[i - step]!
+      const right = frame[i + lag]! - frame[i + lag - step]!
+      cross += left * right
+      leftEnergy += left * left
+      rightEnergy += right * right
+    }
+    if (cross > 0 && cross >= 0.65 * Math.sqrt(leftEnergy * rightEnergy)) return true
+  }
+  return false
+}
+
 export class UtteranceDetector {
   private frames: Float32Array[] = []
   private lead: Float32Array[] = []
+  private loud = 0
   private voiced = 0
   private silent = 0
   private duration = 0
@@ -39,7 +62,7 @@ export class UtteranceDetector {
   reset(): void {
     this.frames = []
     this.lead = []
-    this.voiced = this.silent = this.duration = 0
+    this.loud = this.voiced = this.silent = this.duration = 0
   }
 
   push(frame: Float32Array): void {
@@ -48,8 +71,10 @@ export class UtteranceDetector {
     if (!this.frames.length) {
       this.lead.push(frame)
       while (this.lead.length > Math.ceil(250 / ms)) this.lead.shift()
-      this.voiced = loud ? this.voiced + ms : 0
-      if (this.voiced < 100) return
+      this.loud = loud ? this.loud + ms : 0
+      this.voiced = loud && hasVoicePeriod(frame, this.sampleRate)
+        ? this.voiced + ms : Math.max(0, this.voiced - ms)
+      if (this.loud < 100 || this.voiced < 55) return
       this.frames = this.lead
       this.lead = []
       this.duration = this.frames.length * ms
