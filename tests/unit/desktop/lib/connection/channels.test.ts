@@ -9,7 +9,7 @@ const joins = (socket = server.sockets.at(-1)!) => socket.frames.filter(frame =>
 const beats = (socket = server.sockets.at(-1)!) => socket.frames.filter(frame => frame.event === 'heartbeat').length
 
 beforeEach(resetServer)
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 function start() {
   const sign = { token: 't1', expired: false, renewed: () => {} }
@@ -54,6 +54,9 @@ describe('how often the socket is tried in an outage', () => {
   }
 
   it('somebody waits: 2 s at the longest for 2 minutes, then 10 s; what the person does starts that over', async () => {
+    // The tries are spread by Math.random (not everybody back at once). Fixed here, so where the tries fall is the same each
+    // run: a return while one is out sends none (that try is its try), and the count below would hang on that chance.
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
     const { link, channels } = await away(true)
     expect(await gap(118_000)).toBeLessThanOrEqual(2_050)
     await wait(4_000)
