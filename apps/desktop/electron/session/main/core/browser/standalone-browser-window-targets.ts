@@ -1,3 +1,4 @@
+import { decideWindowOpen, windowOpenDisposition } from './browser-window-open';
 import { windowPauser, WINDOW_DECISION_MS, type PauserConnection, type WindowPauser, type WindowClaim } from './session-window-pause';
 
 type OpenRequest = { url: string; features?: string[] };
@@ -5,11 +6,25 @@ type PausedWindow = { id: string; url: string; opener: boolean; deadline: number
 type WindowOpen = OpenRequest & { popup: string; opener: boolean };
 type PendingOpen = { timer: ReturnType<typeof setTimeout>; deadline: number };
 
+/** Identical ordinary tabs do not require distinguishing which request owns which target. */
+function interchangeableTabs(requests: OpenRequest[], windows: PausedWindow[]): boolean {
+  const first = requests[0];
+  if (!first || windows.length > requests.length) return false;
+  const disposition = windowOpenDisposition(first.features);
+  const features = [...first.features ?? []].sort().join('\0');
+  return decideWindowOpen({ url: first.url, disposition }) === 'tab'
+    && requests.every(request => [...request.features ?? []].sort().join('\0') === features)
+    && windows.every(window => window.opener === windows[0]?.opener);
+}
+
 /** The opener's Page.windowOpen has features but no ID; its paused target has an ID but no features. */
 export class PageWindows {
   private readonly requests = new Map<OpenRequest, PendingOpen>();
   private readonly paused = new Map<string, PausedWindow>();
   private pauser?: WindowPauser;
+  // An unpaired expired request can still produce a late blank target. With no
+  // protocol request ID, that target is indistinguishable until Chrome reports its address.
+  private requireAddress = false;
 
   constructor(private readonly connection: PauserConnection, readonly targetId: string,
     private readonly announce: (event: WindowOpen) => void, private readonly report: (error: unknown) => void) {}
@@ -22,10 +37,15 @@ export class PageWindows {
   request(request: OpenRequest): void {
     if (!this.pauser) return;
     const deadline = Date.now() + WINDOW_DECISION_MS;
-    const timer = setTimeout(() => this.requests.delete(request), WINDOW_DECISION_MS);
+    const timer = setTimeout(() => this.expire(request), WINDOW_DECISION_MS);
     timer.unref?.();
     this.requests.set(request, { timer, deadline });
     this.match();
+  }
+
+  private expire(request: OpenRequest): void {
+    clearTimeout(this.requests.get(request)?.timer);
+    if (this.requests.delete(request)) this.requireAddress = true;
   }
 
   windowPaused(id: string, _session: string, details: Pick<PausedWindow, 'url' | 'opener'>): void {
@@ -54,20 +74,26 @@ export class PageWindows {
   private match(): void {
     const now = Date.now();
     const windows = [...this.paused.values()].filter(window => window.deadline > now);
-    const requests = [...this.requests.keys()].filter(request => this.requests.get(request)!.deadline > now);
+    // Check wall time as well as the timer callback; protocol events can run first.
+    for (const [request, pending] of this.requests) if (pending.deadline <= now) this.expire(request);
+    const requests = [...this.requests.keys()];
 
-    // Page.windowOpen has no target ID. Consume only unique address evidence before
-    // considering a single blank target. Identical addresses with different dispositions are not distinguishable.
-    for (const window of windows) {
-      if (window.url === 'about:blank') continue;
-      if (windows.filter(candidate => candidate.url === window.url).length !== 1) continue;
-      const matches = requests.filter(request => request.url === window.url);
-      if (matches.length === 1) this.claim(window, matches[0]!);
+    // Exact addresses are stronger than ordering. Multiple equal targets can share
+    // the same address only if their ordinary-tab requests are interchangeable.
+    const addresses = new Set(windows.map(window => window.url));
+    addresses.delete('about:blank');
+    for (const address of addresses) {
+      const candidates = windows.filter(window => window.url === address);
+      const matches = requests.filter(request => request.url === address);
+      if (matches.length === 1 && candidates.length === 1) this.claim(candidates[0]!, matches[0]!);
+      else if (interchangeableTabs(matches, candidates)) {
+        candidates.forEach((window, index) => this.claim(window, matches[index]!));
+      }
     }
 
     const remaining = requests.filter(request => this.requests.has(request));
     const unresolved = windows.filter(window => this.paused.has(window.id));
-    if (remaining.length === 1 && unresolved.length === 1 && unresolved[0]!.url === 'about:blank') {
+    if (!this.requireAddress && remaining.length === 1 && unresolved.length === 1 && unresolved[0]!.url === 'about:blank') {
       this.claim(unresolved[0]!, remaining[0]!);
       return;
     }

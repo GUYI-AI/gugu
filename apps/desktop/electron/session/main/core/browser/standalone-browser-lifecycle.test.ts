@@ -410,13 +410,63 @@ describe('standalone Chrome pipe joined to the desktop policy', () => {
       expect(host.openInNewTab).not.toHaveBeenCalled();
       expect(host.openLoginWindow).not.toHaveBeenCalled();
 
-      const address = loginFirst ? { targetId: 'regular', url: regular } : { targetId: 'login', url: login };
-      chrome.deliver({ method: 'Target.targetInfoChanged', params: { targetInfo: address } });
+      const firstAddress = loginFirst ? { targetId: 'regular', url: regular } : { targetId: 'login', url: login };
+      const secondAddress = loginFirst ? { targetId: 'login', url: login } : { targetId: 'regular', url: regular };
+      chrome.deliver({ method: 'Target.targetInfoChanged', params: { targetInfo: firstAddress } });
+      await turn();
+      // The expired request still has no identity, so the other blank target isn't
+      // evidence for the remaining request. It must report its own address.
+      expect(host.openInNewTab).toHaveBeenCalledTimes(loginFirst ? 1 : 0);
+      expect(host.openLoginWindow).toHaveBeenCalledTimes(loginFirst ? 0 : 1);
+      chrome.deliver({ method: 'Target.targetInfoChanged', params: { targetInfo: secondAddress } });
       await turn();
       expect(host.openLoginWindow).toHaveBeenCalledExactlyOnceWith(login, 'login');
       expect(host.openInNewTab).toHaveBeenCalledExactlyOnceWith(regular, 'regular');
       expect(chrome.commands.filter(command => command.method === 'Runtime.runIfWaitingForDebugger')).toHaveLength(2);
     } finally { vi.useRealTimers(); }
+  });
+
+  it('does not give an expired ordinary request’s late target to a newer login', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture(() => false);
+      const page = await f.open('opener') as PageTarget;
+      const chrome = f.chromes[0]!;
+      const host = pageFeatureHost();
+      await wireStandalonePageFeatures(page, host);
+      const ordinary = 'https://fixture.test/expired';
+      const login = 'https://github.com/login/oauth/authorize';
+      chrome.deliver(windowRequest(page.targetId, ordinary, TAB));
+      await vi.advanceTimersByTimeAsync(2_100);
+      chrome.deliver(windowRequest(page.targetId, login, POPUP), pausedWindow(page.targetId, 'stale-tab', 'about:blank'));
+      await turn();
+      const beforeAddress = host.openLoginWindow.mock.calls.slice();
+      chrome.deliver({ method: 'Target.targetInfoChanged', params: { targetInfo: { targetId: 'stale-tab', url: ordinary } } },
+        pausedWindow(page.targetId, 'real-login', login));
+      await turn();
+      expect(beforeAddress).toEqual([]);
+      expect(host.openLoginWindow).toHaveBeenCalledExactlyOnceWith(login, 'real-login');
+      expect(host.openInNewTab).not.toHaveBeenCalled();
+      expect(chrome.commands.filter(command => command.method === 'Runtime.runIfWaitingForDebugger').map(command => command.sessionId)).toEqual(['held-real-login']);
+      await vi.advanceTimersByTimeAsync(2_100);
+      expect(chrome.commands.some(command => command.method === 'Target.closeTarget' && command.params.targetId === 'stale-tab')).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('claims two identical ordinary requests one-to-one in target arrival order', async () => {
+    const f = fixture(() => false);
+    const page = await f.open('opener') as PageTarget;
+    const chrome = f.chromes[0]!;
+    const host = pageFeatureHost();
+    await wireStandalonePageFeatures(page, host);
+    const url = 'https://fixture.test/ordinary';
+    chrome.deliver(windowRequest(page.targetId, url, TAB), windowRequest(page.targetId, url, TAB),
+      pausedWindow(page.targetId, 'first', url), pausedWindow(page.targetId, 'second', url));
+    await turn();
+    expect(host.openInNewTab.mock.calls).toEqual([[url, 'first'], [url, 'second']]);
+    expect(host.openLoginWindow).not.toHaveBeenCalled();
+    expect(chrome.commands.filter(command => command.method === 'Runtime.runIfWaitingForDebugger').map(command => command.sessionId)).toEqual(['held-first', 'held-second']);
+    expect(chrome.commands.some(command => command.method === 'Target.closeTarget')).toBe(false);
   });
 
   it('does not guess when two requests have the same address and different window kinds', async () => {
