@@ -11,7 +11,7 @@ import { messageUnitDef } from './message.def';
 
 vi.mock('../readable-label', async (original) => ({
   ...await original<typeof import('../readable-label')>(),
-  conversationLabel: (text: string, _ctx: MeasureCtx, _width: number, size: number, lineHeight: number) => ({
+  readableLabel: (text: string, _ctx: MeasureCtx, _width: number, size: number, lineHeight: number) => ({
     text, width: text.length * 8, height: lineHeight, size, lineHeight,
   }),
 }));
