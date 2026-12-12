@@ -20,6 +20,7 @@ import { requests } from '../connection/clock'
 import { link } from '../connection/link'
 import { attachMyCopies, isConversationCurrent } from '../conversationChannel'
 import { imSelectors, storeConversations, storeRosters, type AccountImRepository } from '../imRepository'
+import { IdentityWriteError } from '../localSyncDb'
 import { rendererLogger } from '../log'
 import { announceMessageArrivals } from '../messageArrivals'
 import { announceMessageGone } from '../messageGone'
@@ -255,7 +256,12 @@ export function createAccountList(at: {
   })
 
   const rosters = createRosters({
-    table, connection: channels, link, clock: requests, people, unnamed,
+    table, connection: channels, link, clock: requests, unnamed,
+    people: (rows, sent) => people(rows, sent).catch((error: unknown) => {
+      if (!(error instanceof IdentityWriteError)) throw error
+      repository.snapshot() // Still open: a local cache failure does not invalidate the seats.
+      failed('roster identities could not be stored')(error.cause)
+    }),
     lined: id => hasLine(viewerId, id),
     read: ids => ask(chatDb.rpc('list_rosters', { p_chat_ids: [...ids] })),
     changed: ids => announceRosterCells(viewerId, ids),

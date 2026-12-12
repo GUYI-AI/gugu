@@ -45,6 +45,9 @@ export type LocalImDbOperation =
   | { type: 'delete'; store: ImStoreName; key: IDBValidKey }
   | { type: 'clearAccount'; accountId: string }
 
+/** An identity-only write failed after IndexedDB confirmed the owner is not retired. */
+export class IdentityWriteError extends Error {}
+
 export interface LocalImDbAdapter {
   loadAccount(accountId: string): Promise<Record<ImStoreName, LocalImRow[]>>
   commit(operations: readonly LocalImDbOperation[]): Promise<void>
@@ -544,7 +547,14 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
           if (--pending === 0) enqueue()
         }
       }
-      await done.catch((error: unknown) => { throw enqueueError ?? error })
+      await done.catch((error: unknown) => {
+        const cause = enqueueError ?? error
+        if (pending || touched.length !== 1 || touched[0] !== 'identity') throw cause
+        // Keep cancellations, invalid keys and unclassified failures on the rejection path.
+        const fault = enqueueError ?? transaction.error ?? error
+        if (!(fault instanceof DOMException) || !['QuotaExceededError', 'UnknownError'].includes(fault.name)) throw cause
+        throw new IdentityWriteError(String(fault), { cause: fault })
+      })
     },
     async retireAccount(accountId) {
       assertId(accountId, 'accountId')

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { server as sockets } from '../../../../support/realtimeServer'
-import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
+import { IDBFactory, IDBObjectStore as FakeObjectStore, IDBKeyRange } from 'fake-indexeddb'
 import { olderDatabase, olderRow } from './olderBuild'
 import { asked, backend, counts, goOffline, goOnline, logs, push, pushOpen, resetBackend, startAccount, wait } from './account'
 
@@ -325,6 +325,57 @@ describe('a last message that quotes another', () => {
 
 describe('who sits in a room', () => {
   const seats = (v: number, ...ids: string[]) => backend.rosters.set('g1', { v, seats: ids.map(id => [id, 'member', 'human', null]) })
+  describe('roster identity storage', () => {
+    beforeEach(async () => {
+      vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+      disk = await openLocalSyncDb(new IDBFactory())
+      const account = await start()
+      await wait(1_000)
+      await account.repository.transaction(() => {}) // drain the opening list's writes before injecting a fault
+      counts()
+      seats(1, 'ann')
+    })
+    afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); disk.close() })
+
+    function failWrite(reason: DOMException): void {
+      const original = FakeObjectStore.prototype.put
+      vi.spyOn(FakeObjectStore.prototype, 'put').mockImplementation(function(this: InstanceType<typeof FakeObjectStore>, ...args: Parameters<typeof original>) {
+        if (this.name === 'identity') throw reason
+        return original.apply(this, args)
+      })
+    }
+
+    it('a local write fails: still draw the seats, with no extra read or uncommitted name', async () => {
+      failWrite(new DOMException('no space left', 'QuotaExceededError'))
+      const error = vi.spyOn(console, 'error')
+      const stop = lookAtRosters(['g1'])
+      try {
+        const room = await rosterCell('me', 'g1')
+        expect(room?.seats.map(seat => seat.user_id)).toEqual(['ann'])
+        expect(heldRoster('me', 'g1')).toBe(room)
+        await at!.repository.transaction(() => {})
+        expect(at!.repository.snapshot().roster[0]?.id).toBe('g1')
+        expect(imSelectors.identitiesById(at!.repository.snapshot()).ann).toBeUndefined()
+        await wait(12_000)
+        expect(counts()).toEqual({ list_rosters: 1 })
+        expect(error).toHaveBeenCalledExactlyOnceWith('[sync/account] roster identities could not be stored', { error: expect.stringContaining('no space left') })
+      } finally { stop() }
+    })
+
+    it('a retired owner cannot publish a roster', async () => {
+      await disk.retireAccount!('me')
+      await expect(rosterCell('me', 'g1')).rejects.toThrow('retired')
+      expect(heldRoster('me', 'g1')).toBeUndefined()
+    })
+
+    it.each(['AbortError', 'DataError'])('does not turn %s into a successful read', async name => {
+      const reason = new DOMException('refused', name)
+      failWrite(reason)
+      await expect(rosterCell('me', 'g1')).rejects.toBe(reason)
+      expect(heldRoster('me', 'g1')).toBeUndefined()
+    })
+  })
+
   /** A first run that read and stored the seats of g1. */
   async function held(): Promise<void> {
     const first = await start()
