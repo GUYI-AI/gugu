@@ -155,7 +155,7 @@ export function createCellTable(viewerId: string, onGap: (group: string) => void
   return {
     /** The clock a read takes with it as `sent`, its own: of two reads the one that went out later wins. */
     send: (): number => clock += 1,
-    /** The one write. Answers which of the messages in it are to be announced (@@@announced). */
+    /** The one write. Answers which of the messages in it are announced for the first time (@@@announced). */
     write(changes: readonly Change[]): Array<{ id: string; message: NewMessage }> {
       const rings: Array<{ id: string; message: NewMessage }> = []
       touched = new Set()

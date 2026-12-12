@@ -320,10 +320,10 @@ describe('what is announced', () => {
     const sent = at.server.message('g1', 'bo', true)
     at.push(sent); at.push(sent)
     at.push(at.server.message('g2/other', 'bo', false))
-    expect(at.announced.map(({ id, message }) => [id, message.seq])).toEqual([['g1', 1]])
+    expect(at.announced.filter(({ first }) => first).map(({ id, message }) => [id, message.seq])).toEqual([['g1', 1]])
     at.server.message('dm1', 'bo', true)
     await at.list.refresh()
-    expect(at.announced).toHaveLength(1)
+    expect(at.announced.filter(({ first }) => first)).toHaveLength(1)
   })
 })
 

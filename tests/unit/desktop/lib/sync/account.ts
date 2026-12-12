@@ -165,8 +165,8 @@ export function resetBackend(): void {
 }
 
 /** Starts the account on this disk, as the app does when it is signed in or started again. */
-/** `viewer`: the account it opens the repository for (another sign-in than ME). */
-export async function startAccount(adapter: unknown, options: { atEnd?: (id: string) => boolean; newest?: (id: string) => number; viewer?: string } = {}) {
+/** `viewer`: the account it opens the repository for (another sign-in than ME); `alerts`: banners on. */
+export async function startAccount(adapter: unknown, options: { atEnd?: (id: string) => boolean; newest?: (id: string) => number; viewer?: string; alerts?: boolean } = {}) {
   const { openImRepository } = await import('../../../../../apps/desktop/src/lib/imRepository')
   const { createAccountList } = await import('../../../../../apps/desktop/src/lib/sync/accountList')
   const { createAccountListeners } = await import('../../../../../apps/desktop/src/lib/account/accountLog')
@@ -176,7 +176,7 @@ export async function startAccount(adapter: unknown, options: { atEnd?: (id: str
   const listeners = createAccountListeners(requests)
   const account = createAccountList({
     repository, listeners, publish: rows => published.push(rows), load: load => loads.push(load),
-    removed: id => removed.push(id), unreadable: id => unreadable.push(id), alerts: () => ({ chatMessages: false, chatSound: false }),
+    removed: id => removed.push(id), unreadable: id => unreadable.push(id), alerts: () => ({ chatMessages: options.alerts ?? false, chatSound: false }),
     atEnd: options.atEnd ?? (() => false), newest: options.newest ?? (() => 0),
   })
   const rows = () => published.at(-1) ?? []

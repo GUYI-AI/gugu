@@ -28,7 +28,8 @@ const OWED = 'list:owed'
 const BATCH = 200
 const log = rendererLogger('sync/list')
 
-export type Announced = { id: string; message: NewMessage }
+/** A message a push brought; `first`: the first push of it (@@@announced), what App packages take. Banners take every one. */
+export type Announced = { id: string; message: NewMessage; first: boolean }
 /** One event as it came, for what is drawn outside the list. `group` null: my own channel. */
 export type ListNotice = { group: string | null; event: string; payload: unknown }
 
@@ -240,10 +241,11 @@ export function createListRead(at: ListReadPorts) {
     }
     const { people, unnamed } = readPeople(said.people, said.changes.map(change => change.kind === 'row' ? change.row.peer_user_id : null))
     if (people.length) void at.people(people).catch((error: unknown) => log.error({ error: String(error) }, 'the people of an event could not be stored'))
-    const rung = table.write(said.changes)
+    const firsts = new Set(table.write(said.changes).map(({ message }) => message))
     at.unnamed(unnamed)
     // A topic's messages reach every member of its group: one I do not list announces nothing.
-    at.announce(rung.filter(({ id }) => isListed(table.get(id))))
+    at.announce(said.changes.flatMap(change => change.kind === 'message' && isListed(table.get(change.id))
+      ? [{ id: change.id, message: change.message, first: firsts.has(change.message) }] : []))
     at.told({ group, event, payload })
     later()
   }

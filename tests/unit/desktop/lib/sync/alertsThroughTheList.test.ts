@@ -1,0 +1,70 @@
+// @vitest-environment jsdom
+// Banners and App packages through the whole list (Q970): the table says whether a push is a message's first, App
+// packages take only that one, and every push reaches the alerts, which claim a banner once it is due (#4493's order).
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { backend, push, resetBackend, startAccount, wait } from './account'
+import type { Sent } from './server'
+
+vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => (await import('./account')).supabaseMock())
+vi.mock('../../../../../apps/desktop/src/lib/readWriter', async (original) => ({
+  ...await original<typeof import('../../../../../apps/desktop/src/lib/readWriter')>(), writeRead: (await import('./account')).writeRead,
+}))
+
+const { publishRendererSession } = await import('../../../../../apps/desktop/src/lib/sessionPublication')
+const { createMemoryLocalSyncDb } = await import('../../../../../apps/desktop/src/lib/localSyncDb')
+const { platform } = await import('../../../../../apps/desktop/src/platform')
+const { subscribeMessageArrivals } = await import('../../../../../apps/desktop/src/lib/messageArrivals')
+
+type Account = Awaited<ReturnType<typeof startAccount>>
+let at: Account | null = null
+let packages: string[] = []
+let stopArrivals = (): void => undefined
+const banners = vi.fn(async (_payload: unknown) => undefined)
+
+beforeEach(async () => {
+  resetBackend()
+  publishRendererSession('SIGNED_IN', { access_token: 't1', user: { id: 'me' }, expires_at: Math.floor(Date.now() / 1_000) + 360_000 } as never)
+  backend.server.add('g1', 'group'); backend.server.add('g2', 'group')
+  vi.spyOn(platform, 'capabilities', 'get').mockReturnValue({ ...platform.capabilities, notifications: true, conversationNotifications: false })
+  vi.spyOn(platform, 'showNotification').mockImplementation(banners)
+  banners.mockClear()
+  packages = []
+  stopArrivals = subscribeMessageArrivals((_viewer, arrivals) => packages.push(...arrivals.map(a => a.id)))
+  at = await startAccount(createMemoryLocalSyncDb(), { alerts: true })
+  await wait(1_000)
+})
+afterEach(async () => { stopArrivals(); await at?.stop(); at = null; await wait(2_000); vi.restoreAllMocks(); vi.useRealTimers() })
+
+/** The same message as my own channel's call says it (named: I was @-ed). */
+const callOf = ([head]: readonly Sent[]): Sent => {
+  const p = head!.payload
+  return { channel: 'user:me', event: 'call', payload: { chat_id: 'g1', reason: 'named', row: { id: p.message_id, seq: p.seq, is_whisper: false }, preview: p.preview } }
+}
+const calling = (calls: boolean): Sent[] => backend.server.message('g1', 'ann', true).map(sent => calls ? sent : { ...sent, payload: { ...sent.payload, calls: [] } })
+
+describe('a banner per message, an App package per message', () => {
+  it('Q970: muted when it first came, said again once unmuted: one banner', async () => {
+    push(backend.server.settings('g1', { level: 'none' }))
+    await wait()
+    const sent = calling(true)
+    push(sent)
+    await wait()
+    expect(banners).toHaveBeenCalledTimes(0)
+    push(backend.server.settings('g1', { level: 'all' }))
+    await wait()
+    push(sent)
+    await wait()
+    expect(banners).toHaveBeenCalledTimes(1)
+    expect(packages).toEqual([sent[0]!.payload.message_id])
+  })
+  it.each([
+    ['its head without my call, then my call', false, 'head-first'],
+    ['its head with my call, then my call', true, 'head-first'],
+    ['my call, then its head', true, 'call-first'],
+  ] as const)('%s: one banner, one package', async (_name, headCalls, order) => {
+    const head = calling(headCalls), call = callOf(head)
+    for (const sent of order === 'head-first' ? [head, [call]] : [[call], head]) { push(sent); await wait() }
+    expect(banners).toHaveBeenCalledTimes(1)
+    expect(packages).toEqual([head[0]!.payload.message_id])
+  })
+})

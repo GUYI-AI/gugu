@@ -217,8 +217,9 @@ export function createAccountList(at: {
   function announce(messages: readonly Announced[]): void {
     if (!messages.length) return
     view.flush()
+    // An App package is read once per message; a banner's claim is the alerts' (a message said again may now be due).
+    announceMessageArrivals(viewerId, messages.filter(({ first }) => first).flatMap(arrivalOf))
     const arrivals = messages.flatMap(arrivalOf)
-    announceMessageArrivals(viewerId, arrivals)
     const rows = new Map(view.rows().map(row => [row.id, row])), identities = imSelectors.identitiesById(repository.snapshot())
     for (const message of arrivals) {
       const chat = rows.get(message.chat_id)
