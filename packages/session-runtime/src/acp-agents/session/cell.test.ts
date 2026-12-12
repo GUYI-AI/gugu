@@ -3780,9 +3780,9 @@ it('keeps the own-account reviewer selectable through the native authority', asy
 });
 
 describe('Q540 person Stop does not replay native steering', () => {
-  function rig(providerId: string) {
+  function rig(providerId: string, extra: Record<string, unknown> = {}) {
     const agent = new FakeAcpAgent();
-    const { cell } = makeCell(agent, { providerId, supportsSteering: true });
+    const { cell } = makeCell(agent, { providerId, supportsSteering: true, ...extra });
     const foreground = Promise.withResolvers<{ stopReason: 'cancelled' }>();
     agent.prompt = vi.fn().mockImplementationOnce(() => foreground.promise).mockResolvedValue({ stopReason: 'end_turn' });
     agent.extMethod = vi.fn().mockResolvedValue({ outcome: 'injected' });
@@ -3796,6 +3796,49 @@ describe('Q540 person Stop does not replay native steering', () => {
       await flushDrains();
     } };
   }
+
+  it.each(['resolved', 'rejected'])('returns an unsent host steer to the host when Stop precedes attachment preparation (%s)', async result => {
+    const file = Promise.withResolvers<{ data: string; mimeType: string }>();
+    const resolveAttachment = vi.fn(() => file.promise);
+    const r = rig('codex', { resolveAttachment });
+    try {
+      await r.start();
+      const input = { text: 'with a file', origin: 'manual' as const, clientMessageId: 'held-steer',
+        attachments: [{ type: 'attachment' as const, id: 'a1', mimeType: 'image/png' as const }] };
+      const steer = r.cell.promptDetached(input, { steerIfBusy: true, noQueue: true });
+      await vi.waitFor(() => expect(resolveAttachment).toHaveBeenCalledOnce());
+      await r.cell.cancel(undefined, true);
+      await r.stopped();
+      if (result === 'resolved') file.resolve({ data: 'image-bytes', mimeType: 'image/png' });
+      else file.reject(new Error('attachment stopped'));
+      const busy = { success: false, error: { type: 'session_busy' } };
+      await expect(steer.admission).resolves.toMatchObject(busy);
+      await expect(steer.completion).resolves.toMatchObject(busy);
+      await flushDrains();
+      expect(r.agent.extMethod).not.toHaveBeenCalled();
+      expect(r.agent.prompt).toHaveBeenCalledOnce();
+      expect(r.cell.sessionState.queuedPrompts).toEqual([]);
+      expect(r.cell.history().active).toBeNull();
+      expect(r.cell.history().committed.at(-1)?.outcome?.kind).toBe('cancelled');
+    } finally { r.cell.dispose(); }
+  });
+
+  it('does not tell the host to queue again if a dispatched steer loses its receipt after Stop', async () => {
+    const r = rig('codex');
+    const receipt = Promise.withResolvers<{ outcome: 'injected' }>();
+    try {
+      await r.start();
+      r.agent.extMethod = vi.fn().mockReturnValueOnce(receipt.promise);
+      const steer = r.cell.promptDetached({ text: 'already dispatched' }, { steerIfBusy: true, noQueue: true });
+      await vi.waitFor(() => expect(r.agent.extMethod).toHaveBeenCalledOnce());
+      await r.cell.cancel(undefined, true);
+      await r.stopped();
+      receipt.reject(new Error('lost receipt'));
+      await expect(steer.admission).resolves.toMatchObject({ success: false, error: { type: 'prompt_failed' } });
+      expect(r.agent.prompt).toHaveBeenCalledOnce();
+      expect(r.cell.sessionState.queuedPrompts).toEqual([]);
+    } finally { r.cell.dispose(); }
+  });
 
   it.each(['codex','claude'])('%s: person Stop retires both admitted but unconfirmed steers', async providerId => {
     const r = rig(providerId);
