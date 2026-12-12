@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createTeamApi, type TeamRequest } from '../../../apps/desktop/src/session/shared/team/api'
-import { TeamApiError } from '../../../apps/desktop/src/session/shared/team/errors'
+import { TeamApiError, TeamResponseError } from '../../../apps/desktop/src/session/shared/team/errors'
 import { myUsage, currentContext, members, profile, directorySummary } from '../../../apps/desktop/src/session/shared/team/readers'
 import { creditDecimal as cd } from '@gugu/core/billing/creditAmount'
 import { mockTeamApi, teamContext, teamSignIn, teamProfile } from '../../fixtures/teamEdition'
@@ -72,10 +72,10 @@ describe('team HTTP contract boundary', () => {
     for (const changed of [{ rank: 10 }, { member_id: 'one' }, { active_agent_count: 22 }, { unit_ids: ['a', 'a'] },
       { agent_count_bucket: 'unknown' }, { used_credits: '-1' }]) {
       data.rows = [first, { ...second, ...changed }]
-      await expect(api.usageMemberPage(filter, 2)).rejects.toMatchObject({ code: 'invalid_response' })
+      await expect(api.usageMemberPage(filter, 2)).rejects.toBeInstanceOf(TeamResponseError)
     }
     data.rows = [first]
-    await expect(api.usageMemberPage(filter, 2)).rejects.toMatchObject({ code: 'invalid_response' })
+    await expect(api.usageMemberPage(filter, 2)).rejects.toBeInstanceOf(TeamResponseError)
     await expect(api.usageMemberPage(filter, 0)).rejects.toMatchObject({ code: 'invalid_request' })
   })
 
