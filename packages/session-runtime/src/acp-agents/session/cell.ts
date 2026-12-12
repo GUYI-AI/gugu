@@ -136,6 +136,7 @@ type PromptAttempt = {
   started: boolean;
   steered: boolean;
   nativeSteer: boolean;
+  hostSteer: boolean;
   requestId: string;
   request: PromptRequest;
   turnContext: string | null;
@@ -2128,10 +2129,10 @@ export class SessionCell {
     const confirmPreparation = () => void prepared?.accepted().catch(() => {
       this.deps.logger.warn('Native prompt preparation checkpoint will retry', { sessionId: this.sessionId });
     });
-    // A host-owned insert is still in the durable queue. Until we call steer, even an
+    // A host-owned insert is still in the durable queue. Until either transport takes it, an
     // attachment failure after Stop is definite non-delivery, never a lost receipt.
-    let steeringStarted = false;
-    const stoppedBeforeSteer = () => nativeSteer && opts?.noQueue && !steeringStarted
+    let dispatchStarted = false;
+    const stoppedBeforeSteer = () => attempt.hostSteer && !dispatchStarted
       && personStopGeneration !== this.nativePersonStopGeneration;
     const returnToHost = async () => {
       this.requests.delete(requestId);
@@ -2163,10 +2164,8 @@ export class SessionCell {
       const { promptRequest, sessionContext } = this.buildProviderPrompt(prompt, resolvedAttachments, prepared, turnContext);
       this.projectProviderPrompt(attempt, promptRequest, sessionContext);
       const preparation = { releasePreparation, confirmPreparation };
-      if (nativeSteer) {
-        steeringStarted = true;
-        return await this.sendNativeSteer(attempt, promptRequest, personStopGeneration, preparation);
-      }
+      dispatchStarted = true;
+      if (nativeSteer) return await this.sendNativeSteer(attempt, promptRequest, personStopGeneration, preparation);
       return this.dispatchProviderPrompt(attempt, promptRequest, preparation);
     } catch (error) {
       if (stoppedBeforeSteer()) return returnToHost();
@@ -2308,7 +2307,9 @@ export class SessionCell {
       if (alreadyRecorded) return;
       this.push(submittedMessage, true);
     };
-    if (!nativeSteer) recordUserMessage();
+    // A host insert is still visible in its queue. Project it only at dispatch, never into a turn Stop may already have sealed.
+    const hostSteer = steered && opts?.noQueue === true;
+    if (!nativeSteer && !hostSteer) recordUserMessage();
     this.projectPromptTurnContext(messageId, turnContext);
     const requestId = started ? this.latestTurnEnvelope!.requestId : crypto.randomUUID();
     // One line per outcome of this send, keyed by the host message id: inserted = the provider echoed it natively;
@@ -2321,7 +2322,7 @@ export class SessionCell {
     this.requests.set(requestId, request);
     // Restore the tentative projection if the provider refuses before admission.
     const refuse = (error: unknown) => this.refusePromptAttempt(requestId, request, started, before, error);
-    return { kind: 'attempt', prompt, opts, started, steered, nativeSteer, requestId, request, turnContext, admit, refuse, recordUserMessage, logReceipt };
+    return { kind: 'attempt', prompt, opts, started, steered, nativeSteer, hostSteer, requestId, request, turnContext, admit, refuse, recordUserMessage, logReceipt };
   }
 
   private startPromptTurn(opts: SendPromptOptions | undefined): void {
@@ -2425,7 +2426,7 @@ export class SessionCell {
         const ref = resolvedAttachments[index]?.ref;
         return ref ? [ref] : attachment.type === 'attachment' ? [{ id: attachment.id, name: attachment.name ?? `image-${index + 1}`, mimeType: attachment.mimeType }] : [];
       });
-      if (!nativeSteer) recordUserMessage();
+      if (!nativeSteer && !attempt.hostSteer) recordUserMessage();
     }
   }
 
@@ -2491,7 +2492,7 @@ export class SessionCell {
     // the native prompt, and the host restores what the person sent from this receipt (`host-prompts.ts`).
     submittedMessage._meta = { ...submittedMessage._meta, ...nativePromptMeta(promptRequest.prompt),
       ...(sessionContext ? { [SESSION_CONTEXT_SENT]: { digest: nativePromptDigest(sessionContext), providerSessionId: this.acpSessionId } } : {}) };
-    if (!nativeSteer) this.push({ ...submittedMessage, steering: true, trigger: undefined }, true);
+    if (!nativeSteer && !attempt.hostSteer) this.push({ ...submittedMessage, steering: true, trigger: undefined }, true);
     this.rawLog.record({
       kind: 'prompt',
       sessionId: this.acpSessionId,
@@ -2602,6 +2603,7 @@ export class SessionCell {
     this.promptEchoes.register(request);
     // The native receipt is the only admission: no deadline, so a slow receipt never cancels the agent's work.
     const pendingReceipt = agent.prompt(promptRequest, { requestId, message: submittedMessage });
+    if (attempt.hostSteer) attempt.recordUserMessage();
     if (steered) this.deps.callbacks?.onPromptSteered?.();
     // Prepared context is consumed by the model only when its turn completes; a failure, or a cancelled turn
     // that ends without acting on what it carried (#881), releases it for the next turn.
