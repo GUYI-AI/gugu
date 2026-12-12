@@ -21,6 +21,7 @@ import * as platform from '../../../../sessionpage/sessionpage-platform-model';
 import { hydrateSession } from './hydrateSession';
 import { SessionLife } from './session-life';
 import { lifeStore } from './session-pending';
+import { forgetSessionProcess, recordSessionProcess } from './session-process';
 import { stopSessionByPerson } from './session-transport-stop';
 
 const mocks = vi.hoisted(() => ({ stopping: undefined as Promise<void> | undefined, db: undefined as AppDb | undefined, life: undefined as SessionLife | undefined, exec: vi.fn(), settled: vi.fn() }));
@@ -115,6 +116,7 @@ it.for(['qwen', 'pi-placeholder', 'pi-missing', 'pi-damaged', 'pi-record', 'pi-b
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const view = document.createElement('div');
   const root = createRoot(view);
+  let mounts = 0;
   const page = new SessionHydrationReconciler({
     sessionId: 's', log: noopLogger,
     getSessions: () => ({
@@ -122,7 +124,7 @@ it.for(['qwen', 'pi-placeholder', 'pi-missing', 'pi-damaged', 'pi-record', 'pi-b
       dehydrateSession: async () => {},
     }),
     onHydrateError: (sessionId, error) => root.render(createElement(MessageProvider, {
-      locale: 'en-US', translate: translateSessionMessage,
+      key: ++mounts, locale: 'en-US', translate: translateSessionMessage,
       children: createElement(SessionStartFailedView, {
         failure: { sessionId, message: (error as Error).message, retrying: false, runtimeUpgrade: null },
         onRetry: () => page.retry(sessionId),
@@ -140,6 +142,19 @@ it.for(['qwen', 'pi-placeholder', 'pi-missing', 'pi-damaged', 'pi-record', 'pi-b
   await act(async () => page.sync(['s']));
   expect(owner.read('s').awaitsPerson).toBe(true);
   expect(view.textContent).toContain('previous terminal');
+  expect(view.textContent).toContain('may have been interrupted');
+  if (scenario === 'qwen') {
+    await expect(hydrateSession('p', 's')).rejects.toThrow('gugu-models:previous-terminal');
+    recordSessionProcess('s', { home: 'tmux', start: 'reattach' });
+    try {
+      await expect(hydrateSession('p', 's')).rejects.toThrow('gugu-models:previous-terminal');
+    } finally {
+      forgetSessionProcess('s');
+    }
+    mocks.exec.mockRejectedValueOnce(new Error('fixture cannot read tmux'));
+    await expect(hydrateSession('p', 's')).rejects.toThrow('fixture cannot read tmux');
+    expect(counts()).toEqual([0, 0, 0]);
+  }
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   // A passive reattachment (e.g. registry disappears and comes back) races the settled status.
   // No interaction with the view between Stop and Retry.
@@ -172,10 +187,13 @@ it.for(['qwen', 'pi-placeholder', 'pi-missing', 'pi-damaged', 'pi-record', 'pi-b
   await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
   await owner.quiescent('s');
   expect(counts()).toEqual([0, 0, 0]);
-  expect(page.getFailure('s')).toMatchObject({ message: 'gugu-models:previous-terminal' });
+  expect(mounts).toBe(2);
+  expect(page.getFailure('s')).toMatchObject({ message: 'gugu-models:previous-terminal-stopped' });
+  expect(owner.read('s').awaitsPerson).toBe(true);
   expect(button('stop')).toBeNull();
   expect(view.textContent).toContain('has stopped');
   expect(view.textContent).not.toContain('previous terminal');
+  expect(view.textContent).not.toContain('interrupted');
   await act(async () => button('retry')!.click());
   await owner.quiescent('s');
   expect(counts()).toEqual([1, 1, 1]);

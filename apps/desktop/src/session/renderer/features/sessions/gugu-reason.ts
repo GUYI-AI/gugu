@@ -25,6 +25,7 @@ const GUGU_REASONS: Record<GuguCatalogReason, GuguReasonCopy> = {
   'host-not-ready': { copy: 'guguCatalog.reason.host-not-ready', action: 'retry' },
   'none-for-agent': { copy: 'guguCatalog.reason.none-for-agent', action: null },
   'signed-out': { copy: 'guguCatalog.reason.signed-out', action: 'sign-in' },
+  'previous-terminal-stopped': { copy: 'sessionError.previousTerminalStopped', action: 'retry' },
   'previous-terminal': { copy: 'guguCatalog.reason.previous-terminal', action: 'retry' },
   'service-unavailable': { copy: 'guguCatalog.reason.service-unavailable', action: 'retry' },
   'conversion-add-provider-timeout': { copy: 'guguCatalog.reason.conversion-add-provider-timeout', action: 'retry' },

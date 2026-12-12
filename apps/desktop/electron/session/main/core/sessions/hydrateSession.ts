@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { isProviderSessionMissingError } from '@gugu/session-core/acp';
+import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { sessionRowInProject } from './session-row-in-project';
@@ -8,6 +9,7 @@ import { mapSessionRowToSession } from './utils';
 import { clearProviderSessionMissing, markProviderSessionMissing } from './mark-provider-session-missing';
 import { clearProviderSessionId, setProviderSessionId } from './set-session-id';
 import { sessionLife } from './session-life';
+import { sessionEngine } from './session-process';
 
 /**
  * Bring a session up for whoever asked (a page opening it, a restart, a delivery waking it). Life owns the start of a
@@ -20,7 +22,16 @@ export async function hydrateSession(
 ): Promise<void> {
   const row = await sessionRowInProject(projectId, sessionId);
   if (row.runtime === 'acp') return;
-  return sessionLife().startAndAwait(sessionId, origin === 'retry' ? 'retry' : 'user-open');
+  try {
+    await sessionLife().startAndAwait(sessionId, origin === 'retry' ? 'retry' : 'user-open');
+  } catch (error) {
+    // A remounted page lost its Stop receipt. The hold still blocks launch; only the host can say the pane is gone.
+    if (!origin && error instanceof Error && error.message === guguCatalogReasonCode('previous-terminal')
+      && await sessionEngine(sessionId) === 'gone') {
+      throw new Error(guguCatalogReasonCode('previous-terminal-stopped'));
+    }
+    throw error;
+  }
 }
 
 /**
