@@ -9,8 +9,7 @@ import { groupAnnouncements } from '../../lib/groupAnnouncements'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { ChatManagementActions } from './ChatManagementActions'
 import { GroupHeader } from './GroupHeader'
-import { GroupAliasRow } from './GroupAliasRow'
-import { GroupMembersBlock } from './GroupInfoRows'
+import { GroupAliasRow, GroupMembersBlock, firstLine } from './GroupInfoRows'
 
 interface GroupDetailsMainProps {
   chat: ChatItem
@@ -35,11 +34,6 @@ interface GroupDetailsMainProps {
   /** null: this viewer can neither leave nor dissolve it. */
   exit: { owner: boolean; busy: boolean; confirming: boolean; setConfirming: (on: boolean) => void; run: () => void } | null
   errorLine: ReactNode
-}
-
-function firstLine(text: string | null | undefined): string | null {
-  const line = text?.split('\n').find((part) => part.trim())
-  return line?.trim() || null
 }
 
 /**

@@ -6,14 +6,18 @@ import { openPanelItem } from '../../session/renderer/features/chats/chat-tabs/c
 import { folderItem } from '../../session/renderer/features/chats/chat-tabs/chat-panel-item'
 import { useChatStore } from '../../store/chatContext'
 import { Avatar } from '../Avatar'
+import { AliasInput } from '../contacts/AliasInput'
+import { DetailsRow } from '../details/DetailsParts'
+import { updateDisplayAlias } from '../../lib/displayOverrides'
+import { useAuth } from '../../store/auth'
 import { useChatFolderName } from './chatFolderName'
 import { GroupAddMenu } from './GroupAddMenu'
 import { TopicAddButton } from './RoomCardActions'
 import { SettingsNavRow } from './groupSettingsUi'
 import { Unknown } from '../ui/Unknown'
-import { ChevronRight } from '@/lib/icons'
+import { ChevronRight, Tag } from '@/lib/icons'
 
-// 群信息主页上的两行:群成员(头像、「+」、人数)和这个群的文件夹。从 GroupMembersSection 拆出来,各自只做一件事。
+// 群信息主页上的行:群成员(头像、「+」、人数)、这个群的文件夹、我给它的备注。从 GroupMembersSection 拆出来,各自只做一件事。
 
 // The faces give way on a narrow row: whole ones that do not fit wrap onto a second line this box does not show (paddingLeft
 // keeps the first face's -6px overlap inside it); 「+」 and the count keep their room.
@@ -102,4 +106,28 @@ export function GroupMembersBlock({ chatId, settings, memberIds, total, people, 
       <ChevronRight className="size-3.5 shrink-0 text-[var(--faint-fg)]" />
     </div>
   )
+}
+
+/** The first non-empty line of a rules or description text: the value at the end of its row. */
+export function firstLine(text: string | null | undefined): string | null {
+  const line = text?.split('\n').find((part) => part.trim())
+  return line?.trim() || null
+}
+
+/** My private alias for a group: the same field a person's or an agent's card has, as a row of the group's details. */
+export function GroupAliasRow({ chat, mobile = false }: { chat: ChatItem; mobile?: boolean }) {
+  const { t } = useTranslation('contacts')
+  const { user } = useAuth()
+  const { patchChat } = useChatStore('patchChat')
+  const save = async (alias: string) => {
+    if (!user) throw new Error('An authenticated account is required')
+    await updateDisplayAlias(user.id, { kind: 'group', id: chat.id }, alias)
+    patchChat(chat.id, { alias: alias || null })
+  }
+  // key: a draft never carries over to the next group.
+  const input = <AliasInput key={chat.id} data-testid="group-alias-input" aria-label={t('profile.alias')} alias={chat.alias} onSave={save}
+    className={`min-w-0 max-w-full rounded-[var(--radius-document)] border border-[var(--border-subtle)] bg-transparent px-2 text-end text-[var(--fg)] outline-none [font-family:inherit] placeholder:text-[var(--muted-fg)] focus:border-[var(--border-strong)] aria-invalid:border-[var(--danger)] ${mobile ? 'h-6 w-[160px] text-[length:var(--font-body)]' : 'h-7 w-[180px] text-[length:var(--font-caption)]'}`} />
+  return mobile
+    ? <SettingsNavRow title={t('profile.alias')} testId="group-alias-row" value={input} />
+    : <DetailsRow icon={<Tag />} label={t('profile.alias')} testId="group-alias-row" end={input} />
 }

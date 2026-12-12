@@ -3,9 +3,8 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import type { ChatItem, GroupCollabSnapshot, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { GroupChatFolderRow, GroupMembersRow } from './GroupInfoRows'
+import { GroupAliasRow, GroupChatFolderRow, GroupMembersRow, firstLine } from './GroupInfoRows'
 import { GroupHeader } from './GroupHeader'
-import { GroupAliasRow } from './GroupAliasRow'
 import { GroupDetailsMain } from './GroupDetailsMain'
 import { GroupFoldersPage } from './GroupFoldersPage'
 import { useGroupFolderDetails } from './useGroupFolderDetails'
@@ -35,11 +34,6 @@ const confirmStyle: CSSProperties = { marginTop: 20 }
 const confirmTextStyle: CSSProperties = { fontSize: 'var(--font-body)', color: 'var(--text-secondary)', margin: '0 0 8px' }
 const confirmActionsStyle: CSSProperties = { display: 'flex', gap: 8 }
 const confirmButtonStyle: CSSProperties = { flex: 1 }
-
-function firstLine(text: string | null | undefined): string | null {
-  const line = text?.split('\n').find((part) => part.trim())
-  return line?.trim() || null
-}
 
 interface GroupMembersSectionProps {
   chat: ChatItem
