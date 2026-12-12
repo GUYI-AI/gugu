@@ -4,7 +4,7 @@ import { customComposerOptions, ownModelTag } from './custom-model-options';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { subscriptionPlan } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { subscriptionPlans } from '@gugu/session-core/models/provider-presets';
-import { customModelOptionId, nativeModelMenuOptions, runtimeModelId, subscriptionModelRefFromOption, type CustomModelConnection, type CustomModelRef } from '@gugu/session-core/models/custom-model';
+import { customModelOptionId, nativeModelMenuOptions, runtimeModelId, type CustomModelConnection, type CustomModelRef } from '@gugu/session-core/models/custom-model';
 import { useMemo } from 'react';
 import { vendorName } from '@/i18n/vendorName';
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
@@ -14,7 +14,6 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { translateSessionMessage, type SessionMessageValues } from '@renderer/localization/locale-store';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import { platformModelIdFromOption, platformOptionId } from '@/session/shared/platform-model-id';
-import { PLATFORM_GROUP_HEADING_KEY } from '@/session/shared/platform-model-labels';
 import { composerModelOptions, type PlatformModelRow } from './platform-model-options';
 import { modelProviderIcon } from './model-provider-icon';
 import { billingLinksAvailable } from '@/lib/appLinks';
@@ -103,15 +102,14 @@ export function assembleComposerModelOptions(
   const visibleHarness = custom ? nativeModelMenuOptions(providerId, connections, harnessOptions) : harnessOptions;
   const optionsWithSubscriptions = visibleHarness ?? (harnessOptions && Object.fromEntries(
     Object.entries(harnessOptions).flatMap(([id, option]) => {
-      const account = subscriptionModelRefFromOption(id);
-      if (!account) return [];
+      if (!option.subscription) return [];
       return [[id, { ...option, tag: option.tag ?? ownModelTag('codex') }]];
     })
   ));
   const base = composerModelOptions(
     optionsWithSubscriptions,
     platformModels,
-    { ownTierLabel: composerTierLabel('own', agentName, translate), icon: modelProviderIcon, providerName: vendorName, ownTag },
+    { ownTierLabel: translate('harnessCatalog.ownModelsGroup', { name: agentName }), icon: modelProviderIcon, providerName: vendorName, ownTag },
     currentPlatformModelId
   );
   const options = { ...base, ...(custom?.agent && customComposerOptions(connections, custom.agent, translate, custom.repairMachine)) };
@@ -120,17 +118,6 @@ export function assembleComposerModelOptions(
   if (current && !options[current]) options[current] = { ...harnessOptions?.[current],
     name: harnessOptions?.[current]?.name ?? runtimeModelId(current) ?? current, hiddenFromPicker: true };
   return Object.keys(options).length ? options : null;
-}
-
-/** 一档的组头。某一档空着、清单里没有条目可带组头时(手机新建页要写「这一组为什么空」),也取这一份。 */
-export function composerTierLabel(
-  tier: ComposerModelSelection['source'],
-  agentName: string,
-  translate: Translate = translateSessionMessage
-): string {
-  return tier === 'own'
-    ? translate('harnessCatalog.ownModelsGroup', { name: agentName })
-    : translate(PLATFORM_GROUP_HEADING_KEY);
 }
 
 /**

@@ -1,12 +1,13 @@
-import { useSyncExternalStore } from 'react';
-import { senderAvatarUrl, subscribeSenderAvatars } from '@renderer/lib/chat/sender-avatar';
+import { useEffect } from 'react';
+import { observer } from 'mobx-react-lite';
+import { Avatar } from '@/components/Avatar';
+import { useAvatarIdentity } from '@/lib/avatarIdentity';
+import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 
 /** Scheduled agents use the same identity and avatar as their conversation. */
-export function AutomationAgentAvatar({ sessionId }: { sessionId: string | undefined }) {
-  const url = useSyncExternalStore(
-    subscribeSenderAvatars,
-    () => sessionId ? senderAvatarUrl(`session:${sessionId}`) : null,
-    () => null,
-  );
-  return url ? <img src={url} alt="" className="size-4 shrink-0 rounded-full object-cover" /> : null;
-}
+export const AutomationAgentAvatar = observer(function AutomationAgentAvatar({ sessionId }: { sessionId: string | undefined }) {
+  useEffect(() => sessionAgentBindings.start(), []);
+  const owner = sessionId && sessionAgentBindings.bindingFor(sessionId)?.agentUserId;
+  const identity = useAvatarIdentity(owner ?? '');
+  return identity ? <Avatar name="" seed={identity.id} avatarUrl={identity.avatar} isAgent size={16} /> : null;
+});

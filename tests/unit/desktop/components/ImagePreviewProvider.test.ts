@@ -62,6 +62,21 @@ async function openViewer(options: { toast?: ToastContextValue['toast']; images?
 }
 
 describe('ImagePreviewProvider', () => {
+  it('quotes the viewed image from the phone toolbar', async () => {
+    platformMock.platform.kind = 'capacitor'
+    const quote = vi.fn()
+    const instances = await capturePhotoSwipe()
+    await openViewer({ images: [{ ...IMAGES[0], quote }] })
+    await waitForCondition(() => instances[0]?.opener.isOpen, 'the viewer never opened')
+    const more = document.querySelector<HTMLElement>('.gg-image-viewer__bar button[aria-haspopup="menu"]')
+    expect(more).toBeTruthy()
+    await clickElement(more!)
+    const rows = document.querySelectorAll<HTMLElement>('[role=menuitem]')
+    expect(rows).toHaveLength(1)
+    await clickElement(rows[0])
+    expect(quote).toHaveBeenCalledOnce()
+  })
+
   it.each([1, 4])('keeps the current image rectangle when an original at %sx resolution arrives', async (resolution) => {
     vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1280)
     const { default: PhotoSwipeCtor } = await import('photoswipe')

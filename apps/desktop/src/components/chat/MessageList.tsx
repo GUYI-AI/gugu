@@ -23,6 +23,9 @@ import { useLocale } from '@/i18n/useLocale'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { MemberProfileOpener } from '../memberProfileModels'
 import { Button } from '../ui/Button'
+import { IconButton } from '../ui/IconButton'
+import { X } from '@/lib/icons'
+import type { MentionPill } from './useMentionJump'
 import { Chip } from '../ui/Chip'
 import { MessageRow } from './MessageRow'
 import { MessageSenderProvider } from './MessageSenderProvider'
@@ -36,7 +39,7 @@ import { visibleReplyQuoteIds } from './replyQuoteVisibility'
 import { MESSAGE_SEEN_THRESHOLDS, messageSeen } from './messageSeen'
 import { useStructurallyShared } from '@/hooks/useStructurallyShared'
 import { useLongPress } from '@/hooks/useLongPress'
-import { collapseSendGroups, newestDelivered, sameAlbums } from './messageAlbum'
+import { collapseSendGroups, albumMemberPosition, newestDelivered, sameAlbums } from './messageAlbum'
 import { MessageAlbumContext } from './MessageAlbumContext'
 import { MessageQuoteSourceContext } from './messageQuoteSource'
 
@@ -220,6 +223,8 @@ const RowStoreContext = createContext<SelectStore<ListView> | null>(null)
 
 function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>): Map<string, RowView> {
   const views = new Map<string, RowView>()
+  // The signed phone group draws today's first normal message with its bubble clock only.
+  const phoneToday = props.mobile && props.isGroupChat ? new Date() : undefined
   rows.forEach((row, index) => {
     const msg = row.message
     const album = albums.get(msg.id)
@@ -229,7 +234,7 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
     const nextRow = rows[index + 1]
     // 连续消息合组：同一发送者、无时间分隔线切断、双方都是普通消息时，后续消息隐藏头像+名字/时间行，
     // 只留气泡（间距也收紧）。whisper 形态特殊，不参与合组。
-    const showTimeDivider = shouldShowTimeDivider(props.messages, index)
+    const showTimeDivider = shouldShowTimeDivider(props.messages, index, phoneToday)
     const prevMsg = prevRow?.message ?? null
     const view: RowView = {
       msg,
@@ -364,7 +369,11 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
 
   return (
     // The row element itself (MessageRow) is drawn by the list: its position and flash change without this row's view.
-    <div ref={anchorRef} style={ROW_CONTENTS_STYLE} {...mentionGestures}>
+    // The files of a send drawn as this one row: a jump to any of them (messageRowElement) lands here.
+    <div ref={anchorRef} style={ROW_CONTENTS_STYLE} {...mentionGestures}
+      data-mention-album-members={!msg.retracted_at && !msg.unreadable && album
+        ? album.filter(member => !member.retracted_at && !member.unreadable)
+          .map(member => albumMemberPosition(member.id, member.seq)).join(' ') : undefined}>
       {view.showTimeDivider && (
         /* @@@ui-ruler 时间分隔 = Chip(小标签的唯一实现:18px 药丸、caption 字号、muted 底)。
            原来是这里自己拍的 10px 圆角 + 2/10 内距 + 裸 11px。 */
@@ -413,7 +422,7 @@ const MessageListSlot = memo(function MessageListSlot({ id, flash, seenRows, par
   )
 })
 const ROW_CONTENTS_STYLE: CSSProperties = { display: 'contents' }
-const ROW_STYLE: CSSProperties = { paddingBottom: 'max(0px, calc(var(--spacing-xs) + var(--message-density-padding, 0px)))' }
+const ROW_STYLE: CSSProperties = { paddingBottom: 'max(0px, calc(var(--gg-message-row-gap, var(--spacing-xs)) + var(--message-density-padding, 0px)))' }
 // Keep this row out of the stream, but not display:none: Chromium would also suppress its open top-layer popover.
 const PARKED_STYLE: CSSProperties = { position: 'absolute', width: 0, height: 0, overflow: 'hidden', visibility: 'hidden' }
 // 分页的起点下标(prepend 时往下减);列表本身已按文档流排,这个数只剩窗口记账用。
@@ -423,7 +432,33 @@ const LIST_FRAME_STYLE: CSSProperties = { position: 'relative', display: 'flex',
 // gg-chat-list: the chat's width, which decides how many message action buttons show (messageBubbleChrome.css @@@message-actions).
 const LIST_SCROLLER_STYLE: CSSProperties = { flex: 1, minHeight: 0, position: 'relative', overflowX: 'hidden', overflowY: 'auto', outline: 'none', container: 'gg-chat-list / inline-size' }
 // 与底部「N 条新消息 ↓」同一身份(强调色药丸 + 浮层阴影),位置照微信放右上角。
-const UNREAD_ABOVE_STYLE: CSSProperties = { position: 'absolute', top: 'var(--spacing-md)', right: 'var(--spacing-md)', zIndex: 'var(--z-float)', borderRadius: 'var(--radius-xl)', fontSize: 'var(--font-caption)', boxShadow: 'var(--shadow-lift)' }
+const UNREAD_ABOVE_PLACE: CSSProperties = { position: 'absolute', top: 'var(--spacing-md)', right: 'var(--spacing-md)', zIndex: 'var(--z-float)', display: 'flex', alignItems: 'center', gap: 'var(--spacing-xs)' }
+const UNREAD_ABOVE_STYLE: CSSProperties = { borderRadius: 'var(--radius-xl)', fontSize: 'var(--font-caption)', boxShadow: 'var(--shadow-lift)' }
+const UNREAD_DISMISS_STYLE: CSSProperties = { borderRadius: 'var(--radius-xl)', background: 'var(--bg)', boxShadow: 'var(--shadow-lift)' }
+
+/**
+ * The 「↑ New messages」 pill (@@@6530) and its ×. While calls are left (`mentions`) it says how many and which way the
+ * next is, and each press goes to the next; then it is the plain pill again, shown while the first unread is above.
+ */
+function UnreadAbovePill({ unreadAbove, shown, mentions }: { unreadAbove: UnreadAbove | null | undefined; shown: boolean; mentions: MentionPill | null | undefined }) {
+  const { t } = useTranslation('messaging')
+  const pill = mentions
+    ? { label: t(mentions.below ? 'chatArea.unreadMentionsBelow' : 'chatArea.unreadMentionsAbove', { count: mentions.count }), calls: 0,
+        onJump: mentions.onJump, onDismiss: mentions.onDismiss, busy: mentions.busy }
+    : unreadAbove && shown ? { label: t('chatArea.unreadAbove'), calls: unreadAbove.calls, onJump: unreadAbove.onJump, onDismiss: unreadAbove.onDismiss, busy: false } : null
+  if (!pill) return null
+  return (
+    <div style={UNREAD_ABOVE_PLACE}>
+      <Button variant="primary" size="sm" data-unread-above="" data-unread-mention={mentions ? '' : undefined} aria-busy={pill.busy || undefined}
+        style={UNREAD_ABOVE_STYLE} onClick={() => { if (!pill.busy) pill.onJump() }}>
+        {pill.label}<TopicAttention calls={pill.calls} unread={false} />
+      </Button>
+      {pill.onDismiss && <IconButton size="sm" data-unread-dismiss="" aria-label={t('chatArea.dismissUnread')} title={t('chatArea.dismissUnread')}
+        style={UNREAD_DISMISS_STYLE} onClick={pill.onDismiss}><X /></IconButton>}
+    </div>
+  )
+}
+type UnreadAbove = { messageId: string; messageSeq: number; calls: number; onJump: () => void; onSeen?: () => void; onDismiss?: () => void }
 
 /**
  * 列表本体:整个消息窗口按文档流排(store 已把窗口限在 MAX_WINDOW 行内),滚动机制在 lib/flowList.ts。
@@ -446,6 +481,7 @@ export function MessageList({
   onStartReached,
   style,
   unreadAbove,
+  mentions,
   footer,
   readOnly = false,
 }: {
@@ -461,13 +497,14 @@ export function MessageList({
   style?: CSSProperties
   /** @@@6530 这次打开时的第一条未读:在视口上方时右上角出「↑ 新消息」,点了跳过去。 */
   /** The first unread (or first call) above the viewport; calls > 0 shows their count, as the list's red number. */
-  unreadAbove?: { messageId: string; messageSeq: number; calls: number; onJump: () => void; onSeen?: () => void } | null
+  unreadAbove?: UnreadAbove | null
+  /** The calls left to step through, from the same pill (useMentionJump). */
+  mentions?: MentionPill | null
   /** 接在最后一条后面、随消息流一起滚的那一格(助理聊天里它在处理时的打字气泡);窗口没到最新处时不画。 */
   footer?: ReactNode
   /** A list only looked at (a preview): its rows take no input and report no reads; rowProps from readOnlyRowProps. */
   readOnly?: boolean
 }): ReactNode {
-  const { t } = useTranslation('messaging')
   const accountId = useAuth().user?.id
   const scope = JSON.stringify([accountId, resetKey])
   const shown = useContext(SurfaceShownContext)
@@ -583,15 +620,15 @@ export function MessageList({
     <MessageQuoteSourceContext.Provider value={quoteSources}>
     <div style={frameStyle}>
       {/* 每换一条线(resetKey)换一个滚动容器:落点、贴底电平、锚定都从这条线自己的第一帧开始。 */}
-      <div key={scope} ref={handleScrollerRef} tabIndex={0} data-testid={AUTOMATION_TEST_IDS.chatMessageList} data-unread-stream-surface="main" data-chat-dock-reads="" data-message-avatars="true" data-image-gallery="" className="gg-scroll-top-fade" style={LIST_SCROLLER_STYLE}>
-        <div ref={contentRef} inert={readOnly || undefined}>
+      <div key={scope} ref={handleScrollerRef} tabIndex={0} data-testid={AUTOMATION_TEST_IDS.chatMessageList} data-unread-stream-surface="main" data-phone-chat-list={rowProps.mobile || undefined} data-chat-dock-reads="" data-message-avatars="true" data-image-gallery="" className="gg-scroll-top-fade" style={LIST_SCROLLER_STYLE}>
+        <div ref={contentRef} data-message-list-flow="" inert={readOnly || undefined}>
           {slots.map(({ id, parked }) => <MessageListSlot key={id} id={id} parked={parked} flash={id === rowProps.flashMessageId} seenRows={seenRows} />)}
           {end >= rows.length ? footer : null}
           {/* 会话底部那一摞浮在消息流上(ChatBottomDock 写的 --chat-dock-h),滚到底的最后一条落在它上面;没有它就是 0。 */}
           <div aria-hidden data-chat-dock-reads="" data-chat-dock-padding="" className="h-[var(--chat-dock-h,0px)]" />
         </div>
       </div>
-      {unreadAbove && showUnreadAbove && <Button variant="primary" size="sm" data-unread-above="" style={UNREAD_ABOVE_STYLE} onClick={unreadAbove.onJump}>{t('chatArea.unreadAbove')}<TopicAttention calls={unreadAbove.calls} unread={false} /></Button>}
+      <UnreadAbovePill unreadAbove={unreadAbove} shown={showUnreadAbove} mentions={mentions} />
     </div>
     </MessageQuoteSourceContext.Provider>
     </MessageAlbumContext.Provider>

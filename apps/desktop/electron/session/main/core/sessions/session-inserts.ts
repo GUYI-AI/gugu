@@ -1,6 +1,7 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { drawnWith, InsertPlaces, type HeldInsert } from '@gugu/session-core/session-record/inserts';
-import { lifeInserts } from '@shared/core/sessions/session-life';
+import { lifeInserts, waitingMessage, type LifeView } from '@shared/core/sessions/session-life';
 import { log } from '@main/lib/logger';
 import { onSessionLifeView } from './host-session-feeds';
 import { sessionLife } from './session-life';
@@ -14,18 +15,21 @@ import { isLifeSession } from './session-pending';
  */
 const places = new Map<string, InsertPlaces>();
 const running = new Map<string, TranscriptTurn>();
+const drawings = new Map<string, { turn: TranscriptTurn; inserts: readonly HeldInsert[]; items: TranscriptTurn['items'] }>();
 const listeners = new Set<(sessionId: string) => void>();
 
-function hold(sessionId: string): InsertPlaces | null {
+function hold(sessionId: string, published?: LifeView): InsertPlaces | null {
   if (!isLifeSession(sessionId)) return places.get(sessionId) ?? null;
   let one = places.get(sessionId);
   if (!one) places.set(sessionId, one = new InsertPlaces());
-  if (one.hold(lifeInserts(sessionLife().read(sessionId)), running.get(sessionId) ?? null)) for (const listener of listeners) listener(sessionId);
+  const view = published ?? sessionLife().read(sessionId);
+  const waiting = view.pending.items.filter(waitingMessage).map(row => row.messageId);
+  if (one.hold(lifeInserts(view), running.get(sessionId) ?? null, waiting)) for (const listener of listeners) listener(sessionId);
   return one;
 }
 
 /** The session's inserts now, each where it stands. */
-export function sessionInserts(sessionId: string): HeldInsert[] {
+export function sessionInserts(sessionId: string): readonly HeldInsert[] {
   return hold(sessionId)?.list() ?? [];
 }
 
@@ -42,13 +46,27 @@ export function runningTurnIs(sessionId: string, turn: TranscriptTurn | null): v
 
 /** `turn` as it is drawn: with the messages that stand in it. */
 export function turnAsDrawn(sessionId: string, turn: TranscriptTurn): TranscriptTurn {
-  return drawnWith(turn, sessionInserts(sessionId),
+  // Life publishes a complete view on every change. Only the first drawing may predate our subscription.
+  const inserts = places.get(sessionId)?.list() ?? sessionInserts(sessionId);
+  if (!inserts.length) return turn;
+  // The commit crosses IPC separately. Only the items are drawn, never reuse the copy's outcome or timestamps.
+  const prior = drawings.get(sessionId);
+  if (prior?.inserts === inserts && prior.turn.id === turn.id && prior.turn.startedAt === turn.startedAt
+    && isDeepStrictEqual(prior.turn.items, turn.items)) return { ...turn, items: prior.items };
+  const drawn = drawnWith(turn, inserts,
     (insert) => log.warn('sessionInserts: the item an insert stood after is gone from its turn', { sessionId, turnId: turn.id, insertId: insert.id }));
+  if (!turn.outcome && turn.endedAt === undefined) drawings.set(sessionId, { turn, inserts, items: drawn.items });
+  return drawn;
 }
 
-/** A turn of the session ended (after it was written as drawn). */
-export function turnEnded(sessionId: string, turnId: string): void {
-  if (running.get(sessionId)?.id === turnId) running.delete(sessionId);
+/** A revision of an older turn must leave the current turn and its placements alone. */
+export function turnEnded(sessionId: string, turn: TranscriptTurn): void {
+  const same = (other: TranscriptTurn) => other.id === turn.id && other.startedAt === turn.startedAt;
+  const drawing = drawings.get(sessionId);
+  if (drawing && same(drawing.turn)) drawings.delete(sessionId);
+  const current = running.get(sessionId);
+  if (current && !same(current)) return;
+  running.delete(sessionId);
   const one = places.get(sessionId);
   if (!one) return;
   one.ended();
@@ -58,5 +76,6 @@ export function turnEnded(sessionId: string, turnId: string): void {
 
 /** From host start: a message is placed when the host holds it, whether or not anybody reads the session. */
 export function watchSessionInserts(): () => void {
-  return onSessionLifeView((view) => { hold(view.sessionId); });
+  const stop = onSessionLifeView((view) => { hold(view.sessionId, view); });
+  return () => { stop(); drawings.clear(); running.clear(); };
 }

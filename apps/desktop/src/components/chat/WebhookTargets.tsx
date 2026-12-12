@@ -7,6 +7,7 @@ import { useChatStore } from '../../store/chatContext'
 import { GROUP_WEBHOOK_TARGET_MAX, type WebhookMember } from '../../lib/groups/groupWebhooks'
 import { ChatPickSheet } from './ChatPickSheet'
 import { personPickRow } from './forwardMessageUtils'
+import { pickSections } from '@/lib/pick/pickSections'
 
 // #3934 Webhook 的「指向」(owner 11-26 21:28):建时设、存在 Webhook 上,可选;调地址的一方改不了。
 // 只能选本群现在的成员(人或 agent),最多 20 位;已退群的指向灰着标「已退群」,全退了发来的消息会被拒收(409)。
@@ -31,12 +32,12 @@ export function WebhookTargetSheet({ members, initial, actionLabel, busy = false
   const needle = query.trim().toLocaleLowerCase()
   const rows = members
     .map((member) => personPickRow({ id: member.id, name: identitiesById[member.id]?.display_name ?? '', avatar: identitiesById[member.id]?.avatar, isAgent: member.type === 'agent' }))
-    .filter((row) => !needle || String(row.name).toLocaleLowerCase().includes(needle))
+    .filter((row) => !needle || row.name.toLocaleLowerCase().includes(needle))
   const toggle = (id: string) => setPicked((ids) => ids.includes(id) ? ids.filter((entry) => entry !== id) : ids.length >= GROUP_WEBHOOK_TARGET_MAX ? ids : [...ids, id])
   return (
     <ChatPickSheet title={t('group.webhooks.targetsTitle')} testId="group-webhook-targets-picker" onClose={() => { if (!busy) onClose() }}
       above={<p className={cn('!m-0', captionClass)}>{t('group.webhooks.targetsBody', { max: GROUP_WEBHOOK_TARGET_MAX })}</p>}
-      rows={rows} selected={new Set(picked)} onToggle={toggle} query={query} onQuery={setQuery} placeholder={t('group.memberList.search')}
+      sections={pickSections([{ id: 'members', items: rows }])} selected={new Set(picked)} onToggle={toggle} query={query} onQuery={setQuery} placeholder={t('group.memberList.search')}
       empty={query ? t('group.memberList.noMatches', { query }) : t('group.webhooks.targetsNone')}
       picked={full ? t('group.webhooks.targetsLimit', { max: GROUP_WEBHOOK_TARGET_MAX }) : t('group.webhooks.targetsPicked', { count: picked.length, max: GROUP_WEBHOOK_TARGET_MAX })}
       actionLabel={actionLabel} actionDisabled={busy} onAction={() => onSave(picked)} error={error} />

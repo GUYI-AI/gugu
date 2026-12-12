@@ -82,15 +82,35 @@ const devicePreferencesSchema = z.object({
   composerListeningIntroSeen: z.boolean().default(false),
 }) satisfies z.ZodType<DevicePreferences>;
 
-const keyboardSettingsSchema = z
+/** Commands folded into another one: a key the user gave the old one is the other's, unless that has its own. */
+const MERGED_COMMANDS = {
+  'session.viewTerminals': 'session.newTerminal',
+  'session.tabRename': 'session.rename',
+  'task.pin': 'session.pinHighlighted',
+  'task.archive': 'session.archiveHighlighted',
+  'app.zenMode': 'app.toggleLeftSidebar',
+  'session.projectHome': 'app.newSession',
+} as const satisfies Record<string, keyof typeof COMMANDS>;
+
+function withMergedKeys(stored: unknown): unknown {
+  if (typeof stored !== 'object' || stored === null) return stored;
+  const keys: Record<string, unknown> = { ...stored };
+  for (const [old, now] of Object.entries(MERGED_COMMANDS)) {
+    if (typeof keys[old] === 'string' && keys[now] === undefined) keys[now] = keys[old];
+  }
+  return keys;
+}
+
+// The store reads and writes the row through this schema: the next write keeps the moved keys and drops the old ids.
+const keyboardSettingsSchema = z.preprocess(withMergedKeys, z
   .optional(
     z.object(
       Object.fromEntries(
         Object.keys(COMMANDS).map((k) => [k, z.string().nullable().optional()])
       ) as Record<keyof typeof COMMANDS, z.ZodOptional<z.ZodNullable<z.ZodString>>>
-    )
+    ).extend({ vimNavigation: z.boolean().optional() })
   )
-  .default({});
+  .default({}));
 
 /**
  * Per-provider execution settings stored as host-agnostic overrides.
@@ -179,6 +199,8 @@ const browserSettingsSchema = z
   .object({
     defaultProfileId: z.union([browserProfileIdSchema, z.literal(BROWSER_ISOLATED_PROFILE_ID)]),
     relaxCorsForLocalhost: z.boolean(),
+    /** The engine new browser tabs use; a tab keeps the one it opened with. */
+    kernel: z.enum(['builtin', 'standalone']),
     profiles: z
       .array(
         z.object({
@@ -273,6 +295,14 @@ export function createAppSettingsSchemas(isValidProviderId: (value: unknown) => 
     })
     .default({ lastPicked: null, lastStarted: null, sessionView: DEFAULT_SESSION_VIEW });
 
+  /**
+   * The agents this computer still has to install: kept when the person asks for one (first run, the composer), dropped
+   * once a usable copy is here or they cancel. What is left after a restart is installed then.
+   */
+  const agentInstallsSchema = z
+    .object({ wanted: z.array(z.custom<AgentProviderId>(isValidProviderId)).default([]) })
+    .default({ wanted: [] });
+
   const APP_SETTINGS_SCHEMA_MAP = {
     autoReviewModel: autoReviewModelSchema,
     contextThresholds: contextThresholdsSchema,
@@ -281,6 +311,7 @@ export function createAppSettingsSchemas(isValidProviderId: (value: unknown) => 
     sessions: sessionSettingsSchema,
     defaultAgent: defaultAgentSchema,
     newSessionMemory: newSessionMemorySchema,
+    agentInstalls: agentInstallsSchema,
     dataImport: dataImportSettingsSchema,
     keyboard: keyboardSettingsSchema,
     notifications: notificationSettingsSchema,

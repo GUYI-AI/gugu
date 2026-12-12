@@ -46,16 +46,19 @@ async function capture(id: string, pane: HTMLElement, body: HTMLElement) {
 }
 
 it.each([
-  { width: 1280, appearanceLines: 1 },
-  { width: 390, appearanceLines: 1 },
-  { width: 320, appearanceLines: 2 },
-])('retains the existing Appearance layout at $width px while adding font and density settings', async ({ width, appearanceLines }) => {
+  { width: 1280, locale: 'zh-CN', scale: 1 },
+  { width: 390, locale: 'zh-CN', scale: 1 },
+  { width: 320, locale: 'zh-CN', scale: 1 },
+  { width: 375, locale: 'zh-CN', scale: 1 },
+  { width: 375, locale: 'en-US', scale: 1.25 },
+] as const)('keeps appearance, font-size and density options usable at $width px in $locale at $scale×', async ({ width, locale, scale }) => {
   const mobile = width < 720
   await page.viewport(width, width === 320 ? 720 : mobile ? 844 : 900)
   document.documentElement.toggleAttribute('data-phone-root', mobile)
   writeDevicePreferences({ theme: 'light', chatFontSize: 'standard', messageDensity: 'standard' })
-  setLocalePreference('zh-CN')
-  await i18n.changeLanguage('zh-CN')
+  document.documentElement.style.setProperty('--text-scale', String(scale))
+  setLocalePreference(locale)
+  await i18n.changeLanguage(locale)
   const harness = createReactHarness()
   try {
     await renderWithAppProviders(harness, <LocalizationProvider><ThemeProvider>{mobile ? (
@@ -75,11 +78,12 @@ it.each([
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     await paint()
     const role = mobile ? 'tablist' : 'radiogroup'
-    const appearance = controls(pane, role, '外观')!
-    const fonts = controls(pane, role, '字体大小')
-    const densities = controls(pane, role, '消息密度')
+    const label = (key: string) => i18n.t(`settings.general.${key}`, { ns: 'main' })
+    const appearance = controls(pane, role, label('theme'))!
+    const fonts = controls(pane, role, label('chatFontSize'))
+    const densities = controls(pane, role, label('messageDensity'))
     const options = [...appearance.querySelectorAll<HTMLButtonElement>('button')]
-    expect(options.map(button => button.textContent)).toEqual(['浅色', '深色', '跟随系统'])
+    expect(options.map(button => button.textContent)).toEqual(['light', 'dark', 'system'].map(label))
     const geometry = options.map(button => {
       const text = labelRects(button), box = rect(button)
       return { label: button.textContent, lines: new Set(text.map(r => r.top)).size,
@@ -87,24 +91,40 @@ it.each([
         inBounds: text.every(r => r.left >= box.left - 0.5 && r.right <= box.right + 0.5) && box.left >= rect(body).left && box.right <= rect(body).right,
       }
     })
-    if (phase) await capture(mobile ? `phone-${width}` : 'desktop', pane, body)
+    const captureId = width === 375 ? `phone-${width}-${locale}-${scale}` : mobile ? `phone-${width}` : 'desktop'
+    if (phase) await capture(captureId, pane, body)
     // The proof captures old dev and the original feature before enforcing the new acceptance gate.
     if (phase === 'baseline' || phase === 'feature-start') return
-    expect(geometry.map(g => g.lines)).toEqual([appearanceLines, appearanceLines, appearanceLines])
+    expect(geometry.map(g => g.lines)).toEqual([1, 1, 1])
     expect(geometry.every(g => g.inBounds)).toBe(true)
     expect(fonts).not.toBeNull()
     expect(densities).not.toBeNull()
     const fontOptions = [...fonts!.querySelectorAll<HTMLButtonElement>('button')]
-    expect(fontOptions.map(button => button.textContent)).toEqual(['小', '标准', '大', '更大', '特大'])
+    const sizes = ['small', 'standard', 'large', 'larger', 'largest'] as const
+    const densityOptions = [...densities!.querySelectorAll<HTMLButtonElement>('button')]
+    expect(fontOptions.map(button => button.textContent)).toEqual(sizes.map(size => label(`chatFontSizeOptions.${size}`)))
+    expect(densityOptions.map(button => button.textContent)).toEqual(['compact', 'standard', 'loose'].map(density => label(`messageDensityOptions.${density}`)))
+    if (mobile) {
+      const bounds = rect(fonts!.closest('.gg-settings-card')!)
+      for (const option of [...fontOptions, ...densityOptions]) {
+        const box = rect(option)
+        const text = labelRects(option)
+        expect(box.left).toBeGreaterThanOrEqual(bounds.left)
+        expect(box.right).toBeLessThanOrEqual(bounds.right)
+        expect(box.height).toBeGreaterThanOrEqual(44)
+        expect(text).toHaveLength(1)
+        expect(text[0].left).toBeGreaterThanOrEqual(box.left)
+        expect(text[0].right).toBeLessThanOrEqual(box.right)
+      }
+    }
     const selected = mobile ? 'aria-selected' : 'aria-checked'
     expect(fontOptions[1].getAttribute(selected)).toBe('true')
-    await userEvent.click(fontOptions[3])
-    expect(readDevicePreferences().chatFontSize).toBe('larger')
-    expect(fontOptions[3].getAttribute(selected)).toBe('true')
-    await userEvent.click(fontOptions[4])
-    expect(readDevicePreferences().chatFontSize).toBe('largest')
-    expect(getComputedStyle(fonts!.closest('.gg-settings-row')!.querySelector('.gg-settings-row-title')!).fontSize).toBe(mobile ? '16px' : '14px')
-    expect(fontOptions[4].getAttribute(selected)).toBe('true')
+    for (const [index, size] of sizes.entries()) {
+      await userEvent.click(fontOptions[index])
+      expect(readDevicePreferences().chatFontSize).toBe(size)
+      expect(fontOptions[index].getAttribute(selected)).toBe('true')
+    }
+    expect(getComputedStyle(fonts!.closest('.gg-settings-row')!.querySelector('.gg-settings-row-title')!).fontSize).toBe(mobile ? `${16 * scale}px` : '14px')
     const compact = densities!.querySelector<HTMLButtonElement>('button')!
     compact.focus()
     await userEvent.keyboard('{Enter}')
@@ -118,6 +138,7 @@ it.each([
   } finally {
     harness.cleanup()
     document.documentElement.removeAttribute('data-phone-root')
+    document.documentElement.style.removeProperty('--text-scale')
     await act(async () => writeDevicePreferences({ chatFontSize: 'standard', messageDensity: 'standard' }))
   }
 }, 20000)

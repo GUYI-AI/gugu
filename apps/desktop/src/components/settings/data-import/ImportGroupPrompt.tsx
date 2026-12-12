@@ -9,7 +9,8 @@ import { useChatStore } from '@/store/chatContext'
 import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
 import { ChatPickSheet } from '@/components/chat/ChatPickSheet'
-import { sendableConversations, sendablePickRows } from '@/components/chat/forwardMessageUtils'
+import { sendableConversations } from '@/components/chat/forwardMessageUtils'
+import { pickSections } from '@/lib/pick/pickSections'
 
 const name = (chat: Parameters<typeof chatDisplayName>[0]) => chatDisplayName(chat, undefined)
 
@@ -31,8 +32,7 @@ export function ImportGroupPrompt({ source, count, onPick, onClose }: {
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
   const [query, setQuery] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const groups = (search: string) => sendableConversations(chats.filter((chat) => chat.kind === 'group'),
-    { ownerId: user?.id, query: search, displayName: name, identitiesById, topics: false })
+  const groups = sendableConversations(chats.filter((chat) => chat.kind === 'group'), { ownerId: user?.id, displayName: name, identitiesById })
 
   async function createGroup() {
     if (busy || !user) return
@@ -47,7 +47,7 @@ export function ImportGroupPrompt({ source, count, onPick, onClose }: {
 
   if (query !== null) return (
     <ChatPickSheet title={t('settings.dataImport.groupPick.existingTitle')} testId="import-group-existing" zIndex="var(--z-settings-modal)"
-      single rows={sendablePickRows(groups(query), name, identitiesById)} selected={new Set()}
+      single sections={pickSections([{ id: 'groups', items: groups }], query)} selected={new Set()}
       onToggle={(chatId) => onPick({ chatId, asTask: false })} query={query} onQuery={setQuery}
       placeholder={messaging('forward.searchChats')} empty={messaging('forward.noResults')} actionLabel="" onAction={() => {}}
       onClose={() => setQuery(null)} />
@@ -63,7 +63,7 @@ export function ImportGroupPrompt({ source, count, onPick, onClose }: {
             {t('settings.dataImport.groupPick.new')}
           </Button>
           <Button className="w-full" data-testid="import-group-alone" disabled={busy} onClick={() => onPick(null)}>{t('settings.dataImport.groupPick.alone')}</Button>
-          {groups('').chats.length > 0 && <Button variant="ghost" className="w-full" data-testid="import-group-existing-open" disabled={busy}
+          {groups.length > 0 && <Button variant="ghost" className="w-full" data-testid="import-group-existing-open" disabled={busy}
             onClick={() => setQuery('')}>{t('settings.dataImport.groupPick.existing')}</Button>}
         </div>
       </div>

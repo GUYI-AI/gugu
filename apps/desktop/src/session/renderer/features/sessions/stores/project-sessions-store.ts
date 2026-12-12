@@ -1,5 +1,5 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
-import { customModelRefFromOption, runtimeModelId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import { customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { makeObservable, observable, reaction, runInAction, toJS } from 'mobx';
 import { notify } from '@/lib/notices';
 import { match } from 'ts-pattern';
@@ -78,6 +78,7 @@ function createSessionFailure(error: CreateSessionError): SessionFailure {
       providerId: e.providerId,
       harnessName: e.harnessName,
       detail: e.detail,
+      ...(e.installError && { installError: e.installError }),
     }))
     .with({ type: 'provision-failed' }, (e) => ({ kind: 'raw' as const, detail: e.message }))
     .with({ type: 'provision-timeout' }, (e) => ({
@@ -91,11 +92,11 @@ function provisionWorkspaceFailure(error: ProvisionWorkspaceError): SessionFailu
   return match<ProvisionWorkspaceError, SessionFailure>(error)
     .with({ type: 'no-intent' }, () => ({ kind: 'workspace-no-intent' }))
     .with({ type: 'missing-workspace' }, () => ({ kind: 'workspace-missing' }))
+    .with({ type: 'workspace-folder-missing' }, ({ path }) => ({ kind: 'workspace-folder-missing', path }))
     .with({ type: 'setup-failed' }, (e) => ({
       kind: 'setup-step-failed',
       stepKind: e.stepKind,
       stepErrorType: e.stepErrorType,
-      ...(e.message ? { detail: e.message } : {}),
     }))
     .exhaustive();
 }
@@ -263,8 +264,10 @@ export class ProjectSessionsStore {
       runInAction(() => registerCreated(held));
       return;
     }
-    if (held) return;
+    // Losing the create reply can leave a failed optimistic row even though the host committed it.
+    if (held && held.phase !== 'create-error') return;
     runInAction(() => {
+      held?.dispose();
       this.sessions.set(session.id, createUnprovisionedSession(session));
       // Acquire conversation/terminal managers inside the same action so the
       // WorkspaceViewModel's reaction on `sessions.size` registers the
@@ -329,11 +332,13 @@ export class ProjectSessionsStore {
     const { sessions, gitByWorkspace } = await this._readProject();
     runInAction(() => {
       for (const session of sessions) {
-        if (!this.sessions.has(session.id)) {
+        const held = this.sessions.get(session.id);
+        if (!held) {
           this._adopt(session, session.workspaceId ? gitByWorkspace.get(session.workspaceId) : undefined);
           continue;
         }
-        sessionRegistry.get(session.id)?.reconcile([session]);
+        if (held.phase === 'create-error') this.acceptCreatedSession(session);
+        else sessionRegistry.get(session.id)?.reconcile([session]);
       }
     });
   }
@@ -380,7 +385,7 @@ export class ProjectSessionsStore {
       createdAt: now,
       lastInteractedAt: now,
       ...(ic.permissionMode !== undefined && { permissionMode: ic.permissionMode }),
-      model: subscriptionModelRefFromOption(ic.model) ? ic.model : runtimeModelId(ic.model),
+      model: runtimeModelId(ic.model),
       customModel: customModelRefFromOption(ic.model) ?? undefined,
       effort: ic.effort,
       initialQueue: ic.initialQueue,

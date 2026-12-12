@@ -7,7 +7,7 @@ import { SessionLocalizationProvider } from '@renderer/localization/localization
 import { fastModeHint } from '@renderer/features/sessions/session-config/fast-mode-hint'
 import { Tooltip } from '@/components/ui/Tooltip'
 import { i18n } from '@/i18n'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -46,15 +46,14 @@ async function renderMenu(props: Parameters<typeof Fixture>[0] = {}) {
   await page.getByTestId('composer-model-trigger').click()
   await until('model menu mounted', () => document.querySelector('[data-slot="combobox-content"]') != null)
   const panel = document.querySelector<HTMLElement>('[data-slot="combobox-content"]')!
-  await until('model menu entered', () => !panel.hasAttribute('data-starting-style'))
-  await Promise.all(panel.getAnimations().map(animation => animation.finished))
+  await waitForEntranceSettled(panel)
   if (props.phoneActions ?? props.mobile) {
     await until('phone thinking slider mounted', () => document.querySelector('[data-slot="composer-effort-indicator"]') != null)
   } else {
     await page.getByRole('option', { name: 'Native model' }).hover()
     const detailSelector = '[data-hover-card]:has([data-slot="composer-model-detail"])'
-    await until('desktop model details entered', () => document.querySelector(`${detailSelector}:not([data-starting-style])`) != null)
-    await Promise.all(document.querySelector(detailSelector)!.getAnimations().map(animation => animation.finished))
+    await until('desktop model details mounted', () => document.querySelector(detailSelector) != null)
+    await waitForEntranceSettled(document.querySelector(detailSelector)!)
   }
 }
 

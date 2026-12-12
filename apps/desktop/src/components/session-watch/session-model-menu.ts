@@ -1,4 +1,4 @@
-import { subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model'
+import { legacySubscriptionModelId } from '@gugu/core/shared/agentModelSelection'
 import { ownModelTag } from '@renderer/features/sessions/session-config/custom-model-options'
 import { type ComposerModelItem, type ComposerModelOption } from '@gugu/session-ui/react/components'
 import type { SessionOptionGroup, SessionpageSessionCreateModels } from '@gugu/session-core/session-record/contract'
@@ -28,8 +28,12 @@ export function createModelOptions(
   const own = Object.fromEntries(
     models.models
       .filter((model) => model.source === 'harness')
-      .map((model) => [model.id, { name: model.name, ...(model.description ? subscriptionModelRefFromOption(model.id)
-        ? { tag: model.description } : { description: model.description } : {}) }])
+      // An older host needs the qualified ID back, including when two accounts advertise the same model.
+      .map((model) => {
+        const subscription = model.subscription || (models.harness === 'codex' && legacySubscriptionModelId(model.id))
+        return [model.id, { name: model.name, ...(subscription
+          ? { subscription: true as const, tag: model.description } : { description: model.description }) }]
+      })
   )
   const gugu = models.models
     .filter((model) => model.source === 'gugu')
@@ -82,7 +86,7 @@ export function sessionModelView(menu: SessionModelMenu, live: SessionOptionGrou
   )
   // 正在用的那条要会员了、或被他在设置里关掉了也照列(与桌面会话菜单同一条,见 `composerModelOptions`)。
   const credentialKind = menu.ownAuth?.status.kind === 'authenticated' ? menu.ownAuth.status.credentialKind : undefined
-  const selectedId = composerSelectedOptionId({ platformModel: runningPlatformModel, model: menu.subscriptionModel ?? live.selected, customModel: menu.customModel })
+  const selectedId = composerSelectedOptionId({ platformModel: runningPlatformModel, model: live.selected, customModel: menu.customModel })
   const options = assembleComposerModelOptions(
     own, menu.platformModels, menu.agentName, undefined, runningPlatformModel, ownModelTag(menu.providerId, { credentialKind }), {
       connections: menu.customModels ?? [], currentOptionId: selectedId,
@@ -95,7 +99,7 @@ export function sessionModelView(menu: SessionModelMenu, live: SessionOptionGrou
       selection: composerModelSelection(optionId),
       advertised,
       catalog: menu.platformModels,
-      runningCustomModel: menu.customModel, currentModel: menu.subscriptionModel ?? live.selected,
+      runningCustomModel: menu.customModel, currentModel: live.selected,
       runningOn: runningPlatformModel ? 'platform' : 'own',
       liveSetting: menu.liveSetting,
     })

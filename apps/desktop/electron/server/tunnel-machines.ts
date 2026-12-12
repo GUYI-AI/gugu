@@ -101,6 +101,14 @@ function freeLoopbackPort(): Promise<number> {
   })
 }
 
+/**
+ * frpc 起不来 → 原因码:系统不让跑(EPERM / EACCES:Windows 安全中心拦住「可能不需要的应用」时 spawn 就这样,GUYI-AI/gugu-dev#1342)
+ * = frpcBlocked;别的(文件没了……)= local。纯函数。
+ */
+export function frpcSpawnProblem(code: string | null): TunnelProblem {
+  return code === 'EPERM' || code === 'EACCES' ? 'frpcBlocked' : 'local'
+}
+
 /** tunnel.open 的应答(或失败)→ 原因码。纯函数。 */
 export function classifyOpenFailure(response: DeviceRpcResponse<unknown> | null): TunnelProblem {
   const code = response?.error?.code
@@ -327,7 +335,7 @@ export function createTunnelMachines(deps: {
       tunnel.frpc = frpc
       const up = await frpc.waitUp(VISITOR_UP_TIMEOUT_MS)
       lap('visitor')
-      if (!up.ok) return fail(tunnel, 'visitorFailed', `${up.reason}: ${up.detail}`)
+      if (!up.ok) return fail(tunnel, up.reason === 'spawn' ? frpcSpawnProblem(up.code) : 'visitorFailed', `${up.reason}: ${up.detail}`)
       if (!current(tunnel)) return teardown(tunnel)
 
       const target = tunnelSshTarget({
