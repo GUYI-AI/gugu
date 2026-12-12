@@ -1,3 +1,6 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { egress } from '@gugu/core/shared/egress'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { describe, expect, it, vi } from 'vitest'
@@ -130,6 +133,25 @@ describe('desktop social MCP bridge', () => {
     await expect(granted.canReadOwnedStickerLibrary?.()).rejects.toThrow('sticker authorization could not be verified')
   })
 
+  it('requires a current owned team Agent before offering the delegated team reader', async () => {
+    const fixture = bridgeFixture()
+    await fixture.build()
+    const granted = fixture.socialContext()
+    const { signal } = new AbortController()
+    loadIdentities.mockReset()
+    await expect(granted.getTeamReadAuth?.(signal)).resolves.toBeNull()
+    expect(loadIdentities).not.toHaveBeenCalled()
+    const payload = Buffer.from(JSON.stringify({ app_metadata: { gugu_account_kind: 'team_member' } })).toString('base64url')
+    const teamAuth = { ...ownerAuth, accessToken: `test.${payload}.test` }
+    fixture.getAuth.mockResolvedValue(teamAuth)
+    loadIdentities.mockResolvedValueOnce([{ id: 'test-agent', display_name: 'Agent', gugu_number: null }])
+      .mockResolvedValueOnce([{ id: 'test-agent', display_name: 'Agent', gugu_number: null, session_archived_at: '2026-12-10T00:00:00Z' }])
+    await expect(granted.getTeamReadAuth?.(signal)).resolves.toEqual(teamAuth)
+    await expect(granted.getTeamReadAuth?.(signal)).resolves.toBeNull()
+    fixture.getAuth.mockResolvedValue({ ...teamAuth, userId: 'different fixture owner' })
+    await expect(granted.getTeamReadAuth?.(signal)).rejects.toThrow('owner changed')
+  })
+
   it('preserves cancellation before and during an auth read', async () => {
     const fixture = bridgeFixture()
     await fixture.build()
@@ -228,6 +250,63 @@ describe('media tools: tools/list and the catalog say the same', () => {
     } finally {
       await client.close()
       await host.dispose()
+    }
+  })
+})
+
+// This uses the normal HTTP MCP endpoint; only the per-role team backend is a fixture.
+describe('team tools through the existing desktop catalog', () => {
+  it('stays out of native tools/list and stops discovering/calling after the team context ends', async () => {
+    let team = true
+    const fakeOwner = { userId: 'test-owner', accessToken: 'fixture-owner-token' }
+    const calls: string[] = []
+    const backend = createServer((request, response) => {
+      const url = new URL(request.url!, 'http://127.0.0.1')
+      calls.push(url.pathname)
+      expect(request.headers.authorization).toBe('Bearer fixture-owner-token')
+      const data = url.pathname.endsWith('team-billing') ? { ok: true, data: team ? {
+        kind: 'team', team_id: 'test-team', team_name: 'Team fixture', member_id: 'test-seat',
+        member_identity_id: fakeOwner.userId, role: 'member', member_state: 'active', membership_revision: 2,
+        region: 'cn', cap_credits: null, used_credits: '2', cap_revision: 0, stop_reason: null,
+        scope: { label: '2026-12', timezone: 'Asia/Shanghai', starts_at: '2026-11-30T16:00:00Z', ends_at: '2026-12-31T16:00:00Z' },
+      } : { kind: 'personal' } } : { groups: 'self', agents: 'team', activity: 'self' }
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(data))
+    })
+    await new Promise<void>(resolve => backend.listen(0, '127.0.0.1', resolve))
+    const backendAddress = backend.address() as AddressInfo
+    const origin = `http://127.0.0.1:${backendAddress.port}`
+    const fetch = vi.spyOn(egress, 'fetch').mockImplementation((input, options) => {
+      if (new URL(String(input)).origin !== origin) throw new Error('Unexpected request outside this fixture.')
+      return globalThis.fetch(input, options)
+    })
+    const host = createDesktopGuguMcpHost()
+    const client = new Client({ name: 'fixture', version: '1.0.0' })
+    try {
+      await host.start()
+      const grant = await host.grant('fixture-team', {
+        kind: 'social', expectedOwnerUserId: fakeOwner.userId, subjectId: 'test-agent', agentId: 'test-agent', guguHome: '/unused-fixture',
+        getAccessToken: async () => fakeOwner.accessToken, supabaseUrl: origin, anonKey: 'fixture-anon',
+        getTeamReadAuth: async () => fakeOwner,
+      })
+      await client.connect(new StreamableHTTPClientTransport(new URL(grant.url), {
+        requestInit: { headers: { Authorization: `Bearer ${grant.capability}` } },
+      }))
+      expect((await client.listTools()).tools.map(({ name }) => name)).not.toContain('team_info')
+      const exact = await client.callTool({ name: 'catalog_list', arguments: { name: 'team_info' } })
+      expect(JSON.stringify(exact.content)).toContain('Read your owner')
+      const queried = await client.callTool({ name: 'catalog_call', arguments: { tool: 'team_info', args: {} } })
+      expect(queried.isError).not.toBe(true)
+      expect(JSON.stringify(queried.content)).toContain('Team fixture')
+      const readDisclosures = calls.filter(path => path.endsWith('/team_disclosure_settings')).length
+      team = false
+      const refused = await client.callTool({ name: 'catalog_call', arguments: { tool: 'team_info', args: {} } })
+      expect(refused.isError).toBe(true)
+      expect(calls.filter(path => path.endsWith('/team_disclosure_settings'))).toHaveLength(readDisclosures)
+    } finally {
+      await client.close()
+      await host.dispose()
+      fetch.mockRestore()
+      await new Promise<void>(resolve => backend.close(() => resolve()))
     }
   })
 })

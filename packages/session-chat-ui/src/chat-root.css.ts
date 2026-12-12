@@ -151,7 +151,6 @@ export const unitRowWrapper = style({
   top: 0,
   left: 0,
   width: '100%',
-  willChange: 'transform',
   contain: 'layout paint style',
 });
 

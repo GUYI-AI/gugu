@@ -1,4 +1,4 @@
-import { conversationLink, guguLinkScheme, parseGroupFileLink, parseGuguLink, parseShortRef, SHORT_REF_IN_TEXT } from '@gugu/core/shared/ui/guguLink';
+import { conversationLink, guguLinkScheme, linkPillTarget, parseGroupFileLink, parseGuguLink, parseShortRef, SHORT_REF_IN_TEXT } from '@gugu/core/shared/ui/guguLink';
 import { uuidPrefixRange } from '@gugu/core/shared/idPrefix';
 import { publicWebUrl } from '@gugu/core/shared/publicWebHost';
 /**
@@ -19,9 +19,10 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import remarkParse from 'remark-parse';
 import { unified, type Pluggable, type PluggableList } from 'unified';
-import { normalizeWindowsMarkdownFileLinks } from './mention-grammar';
+import { CJK_URL_STOPS, GUGU_SCHEME, GUGU_LINK_IN_TEXT, normalizeWindowsMarkdownFileLinks, trimBareGuguLink } from './mention-grammar';
 import { remarkPandocDollarMath } from './pandoc-dollar-math';
 import { remarkHtmlRenderFenceSources } from './html-render-fence';
+import { remarkWindowsPathBackslash } from './windows-path-backslash';
 
 export { hookLinkIconFallback, rehypeLinkIcons } from './link-icons';
 
@@ -53,17 +54,7 @@ export function normalizeMarkdownSourceWithLines(text: string): { text: string; 
   return { text: normalizeWindowsMarkdownFileLinks(math.text), lineOf: math.lineOf };
 }
 
-// CJK sentence punctuation ends a bare URL: GFM autolinks would otherwise swallow `。` / `，` into the link.
-const CJK_URL_STOPS = new Set('。．，、？！：；（）【】「」『』〈〉《》');
-/**
- * Any gugu scheme as written in text — gugu-file / gugu-chat / gugu-widget, and a build's own (`gugu://session/<id>`, …).
- * Which of them is a link is parseGuguLink's call alone; no list of kinds is kept here.
- */
-const GUGU_SCHEME = String.raw`gugu(?:-[a-z0-9-]+)?:\/\/`;
 const BARE_URL = new RegExp(String.raw`^(https?:\/\/|mailto:|www\.|${GUGU_SCHEME})`, 'i');
-/** gugu's own links as an agent writes them bare. */
-const GUGU_LINK_IN_TEXT = new RegExp(String.raw`${GUGU_SCHEME}[^\s()[\]<>"'\x60]+`, 'gi');
-
 function remarkCjkAutolinkBoundary() {
   return (tree: Root) => {
     const visit = (parent: Parent) => {
@@ -113,19 +104,26 @@ function linkProse(tree: Root, split: (node: Text) => Array<Text | Link>) {
 /** Resolve short references in the message's own chat and in the reader's sessions. */
 function remarkShortRefLinks(chatId: string) {
   return (tree: Root) => linkProse(tree, (node) => splitProseLinks(node, SHORT_REF_IN_TEXT, (label) => {
-    const ref = parseShortRef(label);
-    if (!ref) return null;
-    const url = ref.kind === 'msg' && !uuidPrefixRange(ref.id) ? conversationLink(chatId, ref.id) : `${ref.kind}:${ref.id}`;
-    return { url, label };
+    const url = shortRefHref(label, chatId);
+    return url ? { url, label } : null;
   }));
+}
+
+function shortRefHref(label: string, chatId: string): string | null {
+  const ref = parseShortRef(label);
+  if (!ref) return null;
+  return ref.kind === 'msg' && !uuidPrefixRange(ref.id) ? conversationLink(chatId, ref.id) : ref.kind + ':' + ref.id;
+}
+
+function bareGuguHref(text: string): string | null {
+  const url = trimBareGuguLink(text);
+  return parseGuguLink(url) ? url : null;
 }
 
 function bareGuguLinks(node: Text): Array<Text | Link> {
   return splitProseLinks(node, GUGU_LINK_IN_TEXT, (text) => {
-    const chars = [...text];
-    const stop = chars.findIndex((ch) => CJK_URL_STOPS.has(ch));
-    const url = (stop < 0 ? text : chars.slice(0, stop).join('')).replace(/[.,:;!?]+$/, '');
-    return parseGuguLink(url) ? { url, label: url } : null;
+    const url = bareGuguHref(text);
+    return url ? { url, label: url } : null;
   });
 }
 
@@ -163,6 +161,7 @@ const GRAMMAR: PluggableList = [
   remarkCjkAutolinkBoundary,
   [remarkMath, { singleDollarTextMath: true }],
   remarkPandocDollarMath,
+  remarkWindowsPathBackslash,
 ];
 
 const parser = unified().use(remarkParse).use(GRAMMAR).freeze();
@@ -246,9 +245,7 @@ export function markdownMentionReferences(text: string): Array<{ start: number; 
         const start = node.position?.start.offset;
         const end = node.position?.end.offset;
         if (previous?.type !== 'text' || !previous.value.endsWith('@') || start == null || end == null) return;
-        let slashes = 0;
-        for (let at = start - 2; at >= 0 && text[at] === '\\'; at--) slashes++;
-        if (text[start - 1] === '@' && slashes % 2 === 0) {
+        if (mentionMarkStart(text, start)) {
           references.push({ start: start - 1, end, label: labelOf(node), target: node.url });
         }
       } else if ('children' in node) {
@@ -258,6 +255,50 @@ export function markdownMentionReferences(text: string): Array<{ start: number; 
   };
   walk(parseMarkdown(text));
   return references;
+}
+
+function mentionMarkStart(text: string, start: number): boolean {
+  let slashes = 0;
+  for (let at = start - 2; at >= 0 && text[at] === '\\'; at--) slashes++;
+  return text[start - 1] === '@' && slashes % 2 === 0;
+}
+
+export type LinkPillReference = { start: number; end: number; href: string; target: NonNullable<ReturnType<typeof linkPillTarget>> };
+
+/** Source spans of the message dialect's inline reference pills, before any Markdown decoration. */
+export function linkPillReferences(source: string, messageChat?: string): LinkPillReference[] {
+  if (!source.includes(':')) return [];
+  const links: LinkPillReference[] = [];
+  const add = (start: number, end: number, href: string) => {
+    const target = linkPillTarget(href);
+    if (target && (target.kind !== 'msg' || messageChat)) links.push({ start, end, href, target });
+  };
+  const walk = (node: Nodes) => {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (start != null && end != null && node.type === 'link') {
+      add(mentionMarkStart(source, start) ? start - 1 : start, end, node.url);
+    } else if (start != null && end != null && node.type === 'text') {
+      const raw = source.slice(start, end);
+      for (const match of raw.matchAll(GUGU_LINK_IN_TEXT)) {
+        const href = bareGuguHref(match[0]);
+        if (href) add(start + match.index, start + match.index + href.length, href);
+      }
+      if (messageChat) for (const match of raw.matchAll(SHORT_REF_IN_TEXT)) {
+        const href = shortRefHref(match[0], messageChat);
+        if (href) add(start + match.index, start + match.index + match[0].length, href);
+      }
+    } else if ('children' in node) {
+      node.children.forEach(walk);
+    }
+  };
+  walk(parseMarkdown(source));
+  // A short reference inside the fragment of a full URL belongs to that URL.
+  const disjoint: LinkPillReference[] = [];
+  for (const link of links.sort((a, b) => a.start - b.start || b.end - a.end)) {
+    if ((disjoint.at(-1)?.end ?? 0) <= link.start) disjoint.push(link);
+  }
+  return disjoint;
 }
 
 function imageLiteral(node: Nodes): string {

@@ -1,14 +1,13 @@
 import path from 'node:path';
-import { PHONE_VIEWPORT_WIDTH } from '@gugu/core/shared/ui/messageBubbleLayout';
 import { BrowserWindow, type WebContents } from 'electron';
 import { APP_RUNTIME_VERSION } from '@shared/extensions/app-runtime-protocol';
-import type { AppPicture } from '@shared/extensions/extension-check';
+import type { AppPicture } from '@shared/extensions/app-picture';
 import { log } from '@main/lib/logger';
 import { appRuntimeDir } from './app-runtime-dir';
 
 /**
- * Pictures of an App page as a person would see it, for the agent that wrote it (`app_check`) and for the guide that
- * shows the look (`guide_read apps-ui`). An agent had never seen what it made; now it looks before it says it is done.
+ * Pictures of an App page as a person would see it, for the agent that wrote it (`html_preview` of a card) and for the
+ * guide that shows the look (`guide_read apps/ui`).
  *
  * Taken off screen: the page's own hidden window, its width set through the DevTools protocol (device metrics — the
  * window is never resized or shown), touch at a phone's width so the touch sizes apply.
@@ -30,20 +29,7 @@ export interface PictureSize {
   touch: boolean;
   says: string;
 }
-/**
- * Where an App's page shows (owner 10-13), as wide as it is there: a group's App tab opens beside the group, half its
- * block (484 in the 1280-wide window; the picture keeps 520); a phone's slot is its screen; a task page's tab is as wide
- * as its pane — 952 in the 1280-wide window it opens at, beside the 260 sidebar (mac1 10-13, `session_open_in_tab`).
- */
-export const GROUP_PANEL: PictureSize = { width: 520, touch: false, says: '520 wide (a group\'s side panel)' };
-export const PHONE: PictureSize = { width: PHONE_VIEWPORT_WIDTH, touch: true, says: '412 wide (a phone, touch)' };
-/** A tab on the task page: `shown`, its width there now if it is open, else one pane of the window it opens at. */
-export function sessionPane(shown: number | null): PictureSize {
-  return shown === null
-    ? { width: 952, touch: false, says: '952 wide (a tab on the task page)' }
-    : { width: shown, touch: false, says: `${shown} wide (its tab on the task page, as wide as it is shown now)` };
-}
-export const PICTURE_MAX_HEIGHT = 900;
+const PICTURE_MAX_HEIGHT = 900;
 const PICTURE_QUALITY = 60;
 /** Long enough for a re-layout and the fonts' swap, and ~15 animation frames with `keepPainting` on. */
 const SETTLE_MS = 250;
@@ -76,7 +62,7 @@ export async function keepPainting(contents: WebContents): Promise<void> {
     debug.sendCommand('Page.screencastFrameAck', { sessionId: params.sessionId }).catch((error: unknown) => {
       if (!debug.isAttached() || warned) return;
       warned = true;
-      log.warn('app_check: a screencast frame was not acknowledged, so the hidden page may stop drawing', { message: error instanceof Error ? error.message : String(error) });
+      log.warn('App picture: a screencast frame was not acknowledged, so the hidden page may stop drawing', { message: error instanceof Error ? error.message : String(error) });
     });
   };
   debug.on('message', ack);
@@ -93,7 +79,7 @@ export async function keepPainting(contents: WebContents): Promise<void> {
   painting.add(contents);
 }
 
-/** The page laid out at `size`, a picture's full height: its width, and touch at a phone's — as `app_check`'s steps run. */
+/** The page laid out at `size`, a picture's full height: its width, and touch at a phone's. */
 export async function showAtSize(contents: WebContents, size: PictureSize): Promise<void> {
   const debug = contents.debugger;
   if (!debug.isAttached()) debug.attach('1.3');
@@ -112,7 +98,7 @@ export async function pictureOf(contents: WebContents, size: PictureSize, label:
   } catch (error) {
     // Pictures still, as they were before frames were asked for (a hidden window on Windows: its first step); said in
     // gugu's log — ❌ every picture lost to it.
-    log.warn('app_check could not keep the page drawing for its pictures', { label, message: error instanceof Error ? error.message : String(error) });
+    log.warn('An App page could not be kept drawing for its picture', { label, message: error instanceof Error ? error.message : String(error) });
   }
   await showAtSize(contents, size);
   const metrics = (height: number) =>
@@ -132,31 +118,6 @@ export async function pictureOf(contents: WebContents, size: PictureSize, label:
   return { label, mimeType: 'image/jpeg', data: image.toJPEG(PICTURE_QUALITY).toString('base64') };
 }
 
-/** The context with the other theme reaches the page and its ui.js takes it: well within this. */
-const THEME_WAIT_MS = 2000;
-const POLL_MS = 100;
-
-/**
- * `app_check`'s pictures: the page in light, then dark — `showInTheme` sends it the context every page gets, and ui.js
- * sets `data-gugu-theme` from it — at each of `sizes`. Waits for the page to take the theme before the pictures, and
- * leaves it in the person's theme at the first size, as it was (owner 10-13: a page is gone on with).
- */
-export async function picturesOf(contents: WebContents, sizes: readonly PictureSize[], showInTheme: (theme: 'light' | 'dark' | null) => void): Promise<AppPicture[]> {
-  const pictures: AppPicture[] = [];
-  for (const theme of ['light', 'dark'] as const) {
-    showInTheme(theme);
-    const until = Date.now() + THEME_WAIT_MS;
-    while ((await contents.executeJavaScript('document.documentElement.dataset.guguTheme', false)) !== theme) {
-      if (Date.now() >= until) throw new Error(`the page did not take the ${theme} theme within ${THEME_WAIT_MS} ms`);
-      await delay(POLL_MS);
-    }
-    for (const size of sizes) pictures.push(await pictureOf(contents, size, `${size.says}, ${theme}`));
-  }
-  showInTheme(null);
-  await showAtSize(contents, sizes[0]!);
-  return pictures;
-}
-
 /** Lets the page go back to its own size once the pictures are taken, and its screencast end (`keepPainting`). */
 export function endPictures(contents: WebContents): void {
   if (!contents.isDestroyed() && contents.debugger.isAttached()) contents.debugger.detach();
@@ -171,7 +132,7 @@ const LOOK_PICTURE_MAX_HEIGHT = 1600;
 
 /**
  * The picture of gugu's look (`gallery.html` of this build's runtime: every element, class and component, captioned
- * with its markup) — what `guide_read apps-ui` shows. Rendered from this build the first time it is asked for, so it is
+ * with its markup) — what `guide_read apps/ui` shows. Rendered from this build the first time it is asked for, so it is
  * never out of date with the look it shows; kept for the life of the process.
  */
 export function lookGalleryPicture(): Promise<AppPicture> {

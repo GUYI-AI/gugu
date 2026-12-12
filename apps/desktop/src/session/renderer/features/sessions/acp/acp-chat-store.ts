@@ -56,10 +56,6 @@ import { watchRunningSession, type RunningSessionWatch } from '@renderer/lib/acp
 import { machineLinkHandingOff, machineLinkState, onMachineReconnected } from '@renderer/lib/machine-clients';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
-import {
-  registerSessionCommands,
-  unregisterSessionCommands,
-} from '@renderer/lib/chat/advertised-command-provider';
 import { getSharedChatContext } from '@renderer/lib/chat/shared-chat-context';
 import { sideChatOwnTurns } from './history-composition';
 import { TimelineFeed } from './timeline-feed';
@@ -69,6 +65,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import { failureReason, failureText } from '../gugu-reason';
+import { messageForUser, serverDenial } from '@/lib/account/userFacingError';
 import type { ModelSettingRejection } from '../session-config/model-setting-rejection';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
@@ -186,6 +183,7 @@ export class AcpChatStore {
   private _unwatchSenderInputs: (() => void) | null = null;
   /** Opened on a stopped session: nothing to attach to until it runs again. */
   private _attachWhenReady = false;
+  private _creationDispatch: string | null = null;
   private _attachmentAbort: AbortController | null = null;
   /**
    * The custody row the transcript draws as the next turn (`pendingPrompt`), while it waits for that turn: from the
@@ -344,11 +342,9 @@ export class AcpChatStore {
     const historyFailed = (error: unknown) => this._toastError('acpFailure.refreshHistory', error);
     this._history = runtimeView ? null : new TimelineFeed(sessionId, machineRegistry.machineOf(sessionId) ?? null, historyChanged, historyFailed);
     if (this._history) this.hostSettlements = this._history.state.settlements;
-    registerSessionCommands(runtimeSessionId, () =>
-      this.commands.map((command) => command.name)
-    );
 
-    makeObservable<this, '_timelineRunningTurn' | '_nextTurnStart' | '_bootstrapped' | '_bootstrapsInFlight' | '_runtimeBackgroundTaskIds' | '_runtimeLiveSubagentIds' | '_runtimeLiveSubagents' | '_storedQueue' | '_loadError' | '_lifeRetriedVersion' | '_senderInputs'>(this, {
+    makeObservable<this, '_creationDispatch' | '_timelineRunningTurn' | '_nextTurnStart' | '_bootstrapped' | '_bootstrapsInFlight' | '_runtimeBackgroundTaskIds' | '_runtimeLiveSubagentIds' | '_runtimeLiveSubagents' | '_storedQueue' | '_loadError' | '_lifeRetriedVersion' | '_senderInputs'>(this, {
+      _creationDispatch: observable,
       _senderInputs: observable.ref,
       _timelineRunningTurn: observable.ref,
       _bootstrapped: observable,
@@ -391,6 +387,7 @@ export class AcpChatStore {
       canRevertHistory: computed,
       model: computed,
       modelOptions: computed,
+      fastModelIds: computed,
       permissionMode: computed,
       permissionModeOptions: computed,
       detachedPermissionTier: computed,
@@ -468,6 +465,11 @@ export class AcpChatStore {
         { name: option.name, description: option.description },
       ])
     );
+  }
+
+  get fastModelIds(): ReadonlySet<string> {
+    return new Set(this.session?.config.current().modelOptions?.available
+      .filter(option => option.features?.fastSupported).map(option => option.id));
   }
 
   get permissionMode(): string | null {
@@ -781,9 +783,9 @@ export class AcpChatStore {
     const turn = this.runningTurn;
     if (turn) return turn.items.every(item => item.kind === 'message' && item.role === 'user') ? next : undefined;
     void this.transcriptRevision; // `pendingPrompt` is solid-js state: see `affordances`.
-    const delivery = this.chatState.session.state.pendingPrompt?.delivery?.state;
-    const ownDrawn = this.transcriptPendingId !== null && delivery !== 'waiting' && delivery !== 'failed' && delivery !== 'unknown';
-    return ownDrawn || view?.pending.items.some(row => !row.waits && row.state !== 'failed') ? next : undefined;
+    const delivery = this.chatState.session.state.pendingPrompt?.delivery;
+    const ownDrawn = this.transcriptPendingId !== null && delivery?.state !== 'waiting' && inputSendLook(delivery) !== 'failed';
+    return ownDrawn || this._creationDispatch || view?.pending.items.some(row => !row.waits && row.state !== 'failed' && row.state !== 'unknown') ? next : undefined;
   }
 
   /**
@@ -847,9 +849,27 @@ export class AcpChatStore {
       this._attachWhenReady = false;
       void this._open();
     }
+    runInAction(() => { this._creationDispatch = this._startingCreation(view); });
     const sender = queuedSessionInputs(this.runtimeSessionId);
     if (!isDeepEqual(this._senderInputs, sender)) runInAction(() => { this._senderInputs = sender; });
     this._projectLifeHead(view, sender);
+  }
+
+  // Life drops an accepted row before the live session necessarily shows working (#2302). Bridge only the
+  // dispatch we saw on the creating page. An old accepted receipt can outlive a turn; it proves nothing here.
+  private _startingCreation(view: LifeView | null): string | null {
+    if (view?.kind !== 'ready' || view.hold !== null || view.resumes || this.runtimeView || this.runningTurn) return null;
+    if (!this._creationDispatch && !view.pending.items.length) return null;
+    const state = this.session?.sessionState.current();
+    if (state && (state.lifecycle !== 'ready' || state.lastTurnOutcome !== 'none' || state.isGenerating)) return null;
+    const page = getSessionPageStore(this.projectId, this.sessionId);
+    if (!page?.bornHere) return null;
+    // The stand-in mirrors the first words, not an actual completed turn.
+    if (this.chatState.transcript.state.committedTurns.some(turn => turn.id !== `stand-in-${this.sessionId}`)) return null;
+    const id = creationMessageId(page.data, 0);
+    const row = view.pending.items.find(item => item.messageId === id);
+    if (row) return row.state === 'dispatching' && !row.waits ? id : null;
+    return this._creationDispatch === id ? id : null;
   }
 
   private _projectLifeHead(view: LifeView | null, sender: readonly SessionInput[]): void {
@@ -1401,7 +1421,6 @@ export class AcpChatStore {
     this._awaitingRegistration = null;
     this._attachmentAbort?.abort();
     this._history?.close();
-    unregisterSessionCommands(this.runtimeSessionId);
     if (this._draftTimer !== null) {
       window.clearTimeout(this._draftTimer);
       this._draftTimer = null;
@@ -2245,8 +2264,10 @@ export class AcpChatStore {
       const transcript = this.chatState.transcript;
       const view = this._historyView();
       const ended = this._timelineRunningTurn;
-      transcript.history.seed(view.turns);
-      // history.seed resets activeTurn by contract: put back what is drawn there.
+      // Seed only when a finished turn changed: a seed clears the running turn, and the next set would draw every row of it
+      // anew. Left in place, it is patched row by row.
+      const drawnHistory = transcript.history.get();
+      if (view.turns.length !== drawnHistory.length || view.turns.some((turn, at) => turn !== drawnHistory[at])) transcript.history.seed(view.turns);
       transcript.activeTurn.set(view.activeTurn);
       this._timelineRunningTurn = view.activeTurn;
       if (ended && ended.id !== view.activeTurn?.id) {
@@ -2569,17 +2590,17 @@ export class AcpChatStore {
   }
 
   /**
-   * Input actions show repair copy; their complete causes stay in the existing diagnostic log.
+   * A setting that fails shows repair copy; a refused send says why, as on every other surface. Complete causes stay in the diagnostic log.
    * @internal Also called by the edit / revert group in acp-chat-store-edit.ts.
    */
   _toastError(title: AcpFailureTitle, error: unknown, displayReason?: string, attempt?: MessageFailureAttempt): void {
     const cause = describeFailureCause(error);
     const errorType = error && typeof error === 'object' && 'type' in error ? error.type : undefined;
     log.error('ACP chat action failed', { sessionId: this.sessionId, title, errorType, error: cause });
-    // Export/history/revert feedback is outside this input-surface batch.
-    const inputAction = title !== 'acpFailure.exportTranscript' && title !== 'acpFailure.refreshHistory' && title !== 'acpFailure.revert';
+    const inputAction = title !== 'acpFailure.sendMessage' && title !== 'acpFailure.exportTranscript' && title !== 'acpFailure.refreshHistory' && title !== 'acpFailure.revert';
     const description = errorType === 'conversation_not_found'
       ? translateSessionMessage('acpFailure.sessionUnavailable')
+      : serverDenial(error) ? messageForUser(error)
       : !inputAction || failureReason(displayReason ?? cause ?? '')
         ? failureText(displayReason ?? cause ?? '', translateSessionMessage)
         : translateSessionMessage('sessionError.settingFailedRetry');

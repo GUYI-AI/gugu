@@ -19,7 +19,7 @@ vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: { getSnapshot: 
 vi.mock('@/components/settings/data-import/import-replicas', () => ({ importSourceCounts: { refresh: vi.fn() }, importedSourceHistory: { refresh: vi.fn() } }))
 vi.mock('@/components/settings/data-import/import-sync-preferences', () => ({ updateImportSettings: vi.fn(async () => {}) }))
 
-const base: ImportProvider = { id: 'codex', label: 'ChatGPT', iconId: 'codex', scan: async () => null,
+const base: ImportProvider = { id: 'codex', label: 'Codex', iconId: 'codex', scan: async () => null,
   importAll: async () => ({ imported: [], existing: 0, failed: 0 }) }
 const row = { id: 'one', title: 'Example task', revision: 'r1' }
 let harness: ReturnType<typeof createReactHarness>
@@ -86,6 +86,6 @@ it('localizes unavailable index errors and refuses to turn unknown diagnostics i
   api.scanCodexTasks.mockResolvedValue({ status: 'unavailable', reason: 'unsupported-index', rows: [], blocked: [] })
   const provider = withCodexTaskImport(base)
   await expect(provider.scan(null)).rejects.toThrow('codex-import-index-unreadable:')
-  expect(importFailureDescription(new Error('Error: codex-import-index-unreadable:'))).toContain('local ChatGPT task index')
+  expect(importFailureDescription(new Error('Error: codex-import-index-unreadable:'))).toContain('local Codex task index')
   expect(importFailureDescription(new Error('EACCES /private/source'))).toBeUndefined()
 })

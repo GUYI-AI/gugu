@@ -36,6 +36,7 @@ export function composerSubmitState(input: {
   hasText: boolean;
   attachmentCount: number;
   hostCanSubmit: boolean | undefined;
+  hasAttachmentExtra?: boolean;
   phoneActions: boolean | undefined;
   phoneSubmitting: boolean;
   phoneCommittedText?: boolean;
@@ -44,14 +45,15 @@ export function composerSubmitState(input: {
   /** The host gave a stop action: no stop is offered without one (Send stays). */
   stoppable: boolean;
 }): { hasContent: boolean; canSubmit: boolean; showStop: boolean | undefined; showPhoneAttach: boolean } {
-  const { hasText, attachmentCount, hostCanSubmit, phoneActions, phoneSubmitting, phoneCommittedText, submitsWhileWorking, isWorking, stoppable } = input;
-  const hasContent = hasText || attachmentCount > 0;
+  const { hasText, attachmentCount, hostCanSubmit, hasAttachmentExtra, phoneActions, phoneSubmitting, phoneCommittedText, submitsWhileWorking, isWorking, stoppable } = input;
+  const hasExtraContent = !!hasAttachmentExtra && hostCanSubmit === true;
+  const hasContent = hasText || attachmentCount > 0 || hasExtraContent;
   const canSubmit = (hostCanSubmit ?? true) && (!phoneActions || (hasContent && !phoneSubmitting));
   // A host that can queue while the agent runs (phone, or desktop's onSubmitWhileWorking) swaps Stop for Send once there is
   // something to send; a host that cannot queue keeps Stop for the whole run.
   const queuesWhileWorking = !!phoneActions || submitsWhileWorking;
   const showStop = isWorking && stoppable && (!queuesWhileWorking || (!hasContent && !phoneSubmitting));
-  const showPhoneAttach = !!phoneActions && !(phoneCommittedText ?? hasText) && attachmentCount === 0 && !phoneSubmitting && !showStop;
+  const showPhoneAttach = !!phoneActions && !(phoneCommittedText ?? hasText) && attachmentCount === 0 && !hasExtraContent && !phoneSubmitting && !showStop;
   return { hasContent, canSubmit, showStop, showPhoneAttach };
 }
 

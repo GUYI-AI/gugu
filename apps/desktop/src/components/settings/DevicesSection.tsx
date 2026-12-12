@@ -701,7 +701,7 @@ function DeviceRow({
       }}>
       {bootFailures.map((failure) => (
         <div key={`${failure.operation}:${failure.taskId}`} role="alert" className="mt-1 text-[length:var(--font-caption)] text-[var(--danger-fg)]" data-testid="settings-device-boot-failure">
-          {t('devices.bootTaskFailed', { session: failure.taskId, operation: failure.operation, message: failure.message })}
+          {t('devices.bootTaskFailed')}
         </div>
       ))}
 

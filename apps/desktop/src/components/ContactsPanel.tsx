@@ -709,14 +709,31 @@ export const ContactsPanel = memo(function ContactsPanel({
     })
   }, [contacts, selectedContactIds.size])
 
+  const closeDetail = useCallback(() => { setSelectedContactId(null); setSelectedSidebarGroupId(null) }, [])
+  const finishContactSelectionMode = useCallback(() => {
+    setContactSelectionMode(false)
+    setSelectedContactIds(new Set())
+  }, [])
+  const selectNav = useCallback((next: LeftSel, seed?: string) => navigateMobile(() => {
+    setSelectedNav(next)
+    setSelectedContactId(null)
+    finishContactSelectionMode()
+    // @@@add-friend-unify 从 nav 点进 add_friend = 空态搜索；清掉扫码残留 seed（同 onSelectAddFriend）。
+    if (next === 'add_friend') setAddFriendSeed(seed ? { query: seed, token: Date.now() } : null)
+    if (mobile) setMobilePane('index')
+  }, 'push'), [mobile, finishContactSelectionMode])
+  const selectNewFriends = useCallback(() => {
+    setQuery('')
+    closeDetail()
+    selectNav('new_friends')
+  }, [closeDetail, selectNav])
+
   // @@@scan-seed (#537) - a QR decoded by the chat-list "+" scan (MainLayout owns the camera + tab
   useEffect(() => {
     if (!scanSeed) return
     const { route } = scanSeed
-    setSelectedContactId(null)
-    // @@@1944 nav 高亮同源清理：new_friends 行按 selectedNav 高亮，群行按 selectedSidebarGroupId
-    // 高亮——扫码路由切到 new_friends 时必须一并清群选中，否则双高亮。
-    setSelectedSidebarGroupId(null)
+    if (route.nav === 'new_requests') return selectNewFriends()
+    closeDetail()
     if (route.nav === 'group_join') {
       // #1169 (b): a scanned/pasted group invite QR → token-gated join-confirm modal (bypasses the
       // removed 群号 search box). The route carries the unguessable join_token from the QR payload.
@@ -729,7 +746,7 @@ export const ContactsPanel = memo(function ContactsPanel({
       // @@@1944 移动端 add_friend 直达 AddFriendSearch（住在 index pane，无中间列表）
       if (mobile) setMobilePane('index')
     }
-  }, [scanSeed, mobile])
+  }, [scanSeed, mobile, selectNewFriends, closeDetail])
 
   // ── three-section sidebar derived state ────────────────────────────────────
   const selectedSidebarContact = useMemo(
@@ -759,16 +776,6 @@ export const ContactsPanel = memo(function ContactsPanel({
         ? ct('common.groups')
         : (selectedGroup?.name ?? ct('panel.allContacts'))
 
-  const selectNav = (next: LeftSel, seed?: string) => navigateMobile(() => {
-    setSelectedNav(next)
-    setSelectedContactId(null)
-    setContactSelectionMode(false)
-    setSelectedContactIds(new Set())
-    // @@@add-friend-unify 从 nav 点进 add_friend = 空态搜索；清掉扫码残留 seed（同 onSelectAddFriend）。
-    if (next === 'add_friend') setAddFriendSeed(seed ? { query: seed, token: Date.now() } : null)
-    if (mobile) setMobilePane('index')
-  }, 'push')
-
   const selectContact = (contact: ContactUser) => navigateMobile(() => {
     setSelectedContactId(contact.id)
     if (mobile) setMobilePane('detail')
@@ -788,11 +795,6 @@ export const ContactsPanel = memo(function ContactsPanel({
   const enterContactSelectionMode = () => {
     setSelectedNav('contacts')
     setContactSelectionMode(true)
-    setSelectedContactIds(new Set())
-  }
-
-  const finishContactSelectionMode = () => {
-    setContactSelectionMode(false)
     setSelectedContactIds(new Set())
   }
 
@@ -941,7 +943,6 @@ export const ContactsPanel = memo(function ContactsPanel({
       return null
     })()
     const section = sections.find((s) => s.key === selectedSectionKey) ?? sections[0]!
-    const closeDetail = () => { setSelectedContactId(null); setSelectedSidebarGroupId(null) }
     const cpaneRight = search.pane ? search.pane
       : selectedNav === 'add_friend' ? <AddFriendSearch seed={addFriendSeed} autoFocus showHeader mode={addFriendMode} />
       : selectedNav === 'new_friends' ? <NewFriendsPanel onOpenGroupChat={onOpenGroupChat} />
@@ -962,13 +963,7 @@ export const ContactsPanel = memo(function ContactsPanel({
           onEnterSelectionMode={enterContactSelectionMode}
           onFinishSelectionMode={finishContactSelectionMode}
           onCreateGroupFromSelection={() => setShowGroupModal(true)}
-          onSelectNewFriends={() => {
-            setQuery('')
-            setContactSelectionMode(false)
-            setSelectedContactIds(new Set())
-            setSelectedNav('new_friends')
-            closeDetail()
-          }}
+          onSelectNewFriends={selectNewFriends}
           onSelectAddFriend={selectAddFriendDesktop}
         />
         {cpaneRight}

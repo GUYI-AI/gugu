@@ -9,6 +9,8 @@ export const agentHomeIssueSchema = z.object({
   reason: z.enum(['symlink', 'sensitive', 'database', 'tooLarge', 'sourceChanged', 'unreadable', 'excluded', 'historyLimit', 'kept']),
 });
 const historyImportSchema = z.object({ imported: z.number(), skipped: z.number(), sessionBytes: z.number(), limitBytes: z.number() });
+/** First run's answer for an agent: use the terminal's own sign-in, or sign in to Gugu separately. */
+export const agentSignInSourceSchema = z.enum(['terminal', 'gugu']);
 export const agentHomeScanSchema = z.object({
   providerId: z.string(), name: z.string(), userRoot: z.string(), sourceReadable: z.boolean(),
   importedAt: z.string().nullable(), needsImport: z.boolean(), sourceUpdated: z.boolean(),
@@ -22,6 +24,9 @@ export const agentHomeScanSchema = z.object({
   /** `imported`: the person took this group in (ticked it at the import); only such a group follows the terminal by itself. */
   groups: z.array(z.object({ id: agentHomeGroupIdSchema, count: z.number(), mcpCount: z.number().optional(), imported: z.boolean().optional() })),
   issues: z.array(agentHomeIssueSchema),
+  /** First run only: the terminal holds a sign-in Gugu can use as it is. */
+  signedIn: z.boolean().optional(),
+  signInSource: agentSignInSourceSchema.optional(),
   mcpSecrets: z.array(z.string()), projectMcpCount: z.number(), unmarkedMcp: z.array(z.string()).optional(),
 });
 export const agentHomeImportResultSchema = z.object({

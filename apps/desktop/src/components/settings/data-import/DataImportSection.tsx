@@ -1,74 +1,29 @@
-import { categoryLabelKey, categoryHistoryReading, outcomeLabelKey } from './environment-import-view'
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key'
-import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react'
 import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
 import { RefreshCw } from '@/lib/icons'
-import { notify } from '@/lib/notices'
-import { openLink } from '@/lib/guguLinks'
 import { useAuth } from '@/store/auth'
-import { useReplicas } from '@/lib/replica'
 import { Button } from '@/components/ui/Button'
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store'
 import { LOCAL_DEVICE_SCOPE, settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
 import { DeviceScopePicker, DeviceScopeStatus } from '@renderer/features/remote-hosts/device-scope-picker'
 import { importDeviceChoices } from '@renderer/features/session-import/import-device'
-import { FoldingRow, ImportSourceIcon, LocalImportSources, RemoteImportSources, type ModelImports } from './ImportSourceRows'
+import { agentHomeUpgradeResults } from '@renderer/features/settings/subscriptions/agent-home-upgrade-notice'
+import { currentCategoryResults } from './environment-import-view'
+import { LocalImportSources, RemoteImportSources, type ModelImports } from './ImportSourceRows'
 import { importedSourceHistory, importSourceCounts } from './import-replicas'
-import { importJobs, type ImportedEntry } from './import-queue'
-import { importProviders, locateImportProvider, registerExtraImportProviders, type ImportProvider } from './import-providers'
+import { importJobs } from './import-queue'
+import { importProviders, registerExtraImportProviders, type ImportProvider } from './import-providers'
 import { ImportSyncSettings } from './ImportSyncSettings'
-import { SettingsGroup, SettingsPage, SettingsRow } from '../SettingsPrimitives'
-import type { EnvironmentImportCategory } from '@shared/core/session-import/environment-import'
+import { SettingsPage } from '../SettingsPrimitives'
 import './data-import.css'
-import { importFailureDescription } from './import-failure-copy'
-
-type HistoryGroup = { id: string; provider: ImportProvider; finishedAt: number; entries: readonly ImportedEntry[] }
-
-function HistoryEntry({ group, onClose }: { group: HistoryGroup; onClose: () => void }) {
-  const { t, i18n } = useTranslation('main')
-  const [open, setOpen] = useState(false)
-  const date = new Date(group.finishedAt)
-  const timestamp = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short', timeStyle: 'short' }).format(date)
-  const { entries, provider } = group
-
-  async function openSession(session: ImportedEntry) {
-    try {
-      if (provider.openImportedSession) {
-        await provider.openImportedSession(session, session.deviceId)
-        return
-      } else if (session.projectId) {
-        await openLink({ kind: 'session', projectId: session.projectId, sessionId: session.sessionId,
-          ...(session.deviceId ? { deviceId: session.deviceId } : {}) })
-      } else {
-        notify({ tier: 'error', title: t('settings.dataImport.openFailed') })
-        return
-      }
-      onClose()
-    } catch {
-      notify({ tier: 'error', title: t('settings.dataImport.openFailed') })
-    }
-  }
-
-  return (
-    <FoldingRow label={provider.label} open={open} onToggle={() => setOpen(!open)}
-      leading={<ImportSourceIcon provider={provider} />} title={provider.label}
-      description={<>{timestamp} · {t('settings.dataImport.result', { count: entries.length })}</>}>
-      {entries.map((session) => (
-        <SettingsRow key={`${session.deviceId ?? ''}:${session.sessionId}`} title={<span className="truncate" title={session.title}>{session.title}</span>}
-          control={session.deviceName ? <span className="gg-settings-row-value">{session.deviceName}</span> : undefined}
-          onClick={() => { void openSession(session) }} />
-      ))}
-    </FoldingRow>
-  )
-}
 
 const NO_EXTRA_PROVIDERS: readonly ImportProvider[] = []
 
 export const DataImportSection = observer(function DataImportSection({
-  onClose, extraProviders = NO_EXTRA_PROVIDERS, localDetails, modelImports,
-}: { onClose: () => void; extraProviders?: readonly ImportProvider[]; modelImports?: ModelImports; localDetails?: ReactNode }) {
+  extraProviders = NO_EXTRA_PROVIDERS, modelImports,
+}: { extraProviders?: readonly ImportProvider[]; modelImports?: ModelImports }) {
   const { t } = useTranslation('main')
   const { user } = useAuth()
   const importSettings = useAppSettingsKey('dataImport').settings
@@ -76,37 +31,18 @@ export const DataImportSection = observer(function DataImportSection({
   const selectedMachine = settingsDeviceStore.effective((id) => remoteHostsStore.hosts.has(id))
   const jobs = useSyncExternalStore(importJobs.subscribe, importJobs.getSnapshot)
   const ownerJobs = jobs.filter(({ ownerId }) => ownerId === user?.id)
-  const completedCategories = ownerJobs.flatMap(job => job.finishedAt && job.result?.details.length
-    ? [{ providerId: job.provider.id, finishedAt: job.finishedAt, items: job.result.details }] : [])
-  const categoryHistory = categoryHistoryReading(completedCategories, importSettings.state === 'value'
-    ? { state: 'value', value: importSettings.value.value } : importSettings, user?.id)
+  const local = selectedMachine === LOCAL_DEVICE_SCOPE
+  // Each row's own result: kept in the settings for this computer; another machine's are this run's only.
+  const stored = user && importSettings.state === 'value' ? importSettings.value.value.owners[user.id]?.categoryResults : undefined
+  const results = local ? stored ?? [] : currentCategoryResults(ownerJobs.flatMap(({ provider, devices, finishedAt, result }) =>
+    finishedAt && result && devices.some(({ deviceId }) => deviceId === selectedMachine)
+      ? [{ providerId: provider.id, finishedAt, items: result.details, sessions: result.imported.length }] : []))
   useEffect(() => { remoteHostsStore.start() }, [])
   // Registered before the rows below read them: a read of an unregistered source would keep its null.
   useLayoutEffect(() => registerExtraImportProviders(extraProviders), [extraProviders])
   const machines = importDeviceChoices(t('settings.dataImport.thisComputer'),
     [...remoteHostsStore.hosts.values()].map(({ device }) => device)).filter((machine) => !machine.isLocal)
   const providers = [...importProviders, ...extraProviders]
-  const durableProviders = providers.filter((provider) => provider.listHistory)
-  const durable = useReplicas(importedSourceHistory, durableProviders.map(({ id }) => [id]))
-  const local = selectedMachine === LOCAL_DEVICE_SCOPE
-  const history: HistoryGroup[] = ownerJobs.flatMap((job) => {
-    if (!job.finishedAt || !job.result) return []
-    const entries = job.result.imported.filter(({ deviceId }) => (deviceId === null) === local)
-    return entries.length ? [{ id: job.id, provider: job.provider, finishedAt: job.finishedAt, entries }] : []
-  })
-  if (local) {
-    for (const [index, provider] of durableProviders.entries()) {
-      const reading = durable[index]
-      if (reading.state !== 'value' || reading.value.length === 0) continue
-      const shownIds = new Set(history.filter((group) => group.provider.id === provider.id).flatMap((group) => group.entries.map(({ sessionId }) => sessionId)))
-      const entries = reading.value.filter(({ sessionId }) => !shownIds.has(sessionId))
-      if (entries.length > 0) history.push({
-        id: provider.id, provider, finishedAt: Math.max(...entries.map(({ importedAt }) => importedAt)),
-        entries: entries.map((session) => ({ ...session, deviceId: null })),
-      })
-    }
-  }
-  history.sort((a, b) => b.finishedAt - a.finishedAt)
 
   return (
     <SettingsPage className="gg-data-import">
@@ -116,48 +52,19 @@ export const DataImportSection = observer(function DataImportSection({
           <DeviceScopeStatus store={settingsDeviceStore} />
         </span>
         <Button variant="ghost" size="sm" onClick={() => {
-          void importSourceCounts.refresh(); void importedSourceHistory.refresh(); modelImports?.refresh?.()
+          void importSourceCounts.refresh(); void importedSourceHistory.refresh(); void agentHomeUpgradeResults.refresh(); modelImports?.refresh?.()
         }}><RefreshCw size={14} />{t('settings.dataImport.refresh')}</Button>
       </div>
       <div className="gg-settings-page">
         {user && (local ? (
           <>
-            <LocalImportSources modelImports={modelImports} providers={providers} ownerId={user.id} jobs={ownerJobs} />
-            {localDetails}
+            <LocalImportSources modelImports={modelImports} providers={providers} ownerId={user.id} jobs={ownerJobs} results={results} />
             <ImportSyncSettings ownerId={user.id} />
           </>
         ) : (
-          <RemoteImportSources machine={machines.find(({ id }) => id === selectedMachine)} providers={providers.filter((provider) => !provider.localOnly)} ownerId={user.id} jobs={ownerJobs} />
+          <RemoteImportSources machine={machines.find(({ id }) => id === selectedMachine)} providers={providers.filter((provider) => !provider.localOnly)} ownerId={user.id} jobs={ownerJobs} results={results} />
         ))}
-        {local && user && (categoryHistory.state !== 'value' || categoryHistory.items.length > 0) && <SettingsGroup title={t('settings.dataImport.categoryResults')}>
-          {categoryHistory.state !== 'value' && <SettingsRow title={t('settings.dataImport.reading')} control={<LoadingIndicator size="inline" />} />}
-          {categoryHistory.items.map(group => <CategoryResult key={`${group.providerId}:${group.finishedAt}`} source={locateImportProvider(group.providerId)} items={group.items} />)}
-        </SettingsGroup>}
-        {history.length > 0 && (
-          <SettingsGroup title={t('settings.dataImport.history')}>
-            {history.map((group) => <HistoryEntry key={group.id} group={group} onClose={onClose} />)}
-          </SettingsGroup>
-        )}
       </div>
     </SettingsPage>
   )
 })
-
-type CategoryItems = readonly { id: string; title: string; category: EnvironmentImportCategory; status?: string; reason?: string }[]
-
-/** One category's latest result, named by its app too: two apps can each have the same category. */
-function CategoryResult({ items, source }: { items: CategoryItems; source: ImportProvider | undefined }) {
-  const { t } = useTranslation('main')
-  const [open, setOpen] = useState(false)
-  const category = items[0] ? t(categoryLabelKey(items[0].category)) : ''
-  const app = source?.sourceLabel ?? source?.label
-  const label = app ? `${app} · ${category}` : category
-  const failed = items.filter(item => item.status && !['imported', 'existing'].includes(item.status)).length
-  return (
-    <FoldingRow label={label} open={open} onToggle={() => setOpen(!open)} title={label}
-      description={t('settings.dataImport.categoryResultSummary', { count: items.filter(item => item.status === 'imported').length, existing: items.filter(item => item.status === 'existing').length, failed })}>
-      {items.map(item => <SettingsRow key={item.id} title={item.title} control={<span className="gg-settings-row-value">{importFailureDescription(item.reason) ?? t(outcomeLabelKey(item.status, item.reason))}</span>} />)}
-      {items.some(item => item.category === 'connectors') && <SettingsRow description={t('settings.dataImport.configurationOnly')} />}
-    </FoldingRow>
-  )
-}

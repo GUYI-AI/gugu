@@ -106,6 +106,8 @@ jobs:
             while IFS= read -r file; do
               [ -n "$file" ] || continue
               case "$file" in
+                # The App interface reference ships in the client and is checked against its source.
+                docs/guides/apps/*) ;;
                 *.md|docs/*) continue ;;
               esac
               tests=true

@@ -57,6 +57,7 @@ import {
 } from './subscription-queries'
 import { NEARLY_USED_PERCENT, payerLine, planText, windowLabel } from './subscription-view'
 import { nativeConfigured, useConnectionDetails, useListedConnections } from './listed-connections'
+import { useActiveQuotaWindows } from '@/components/settings/subscription-quota-windows'
 import { SwitchNoticeLine } from './SwitchNoticeLine'
 import './subscriptions.css'
 
@@ -198,10 +199,11 @@ export function SubscriptionConnections({
     const nativePayer = nativeDetails?.plan?.payer
     const nativeStatus = nativeDetails?.status
     const credentialKind = nativeStatus?.kind === 'authenticated' ? nativeStatus.credentialKind : undefined
-    // Coding Plan only lists the existing CLI connection when there is subscription evidence.
-    const nativeHasPlan = nativePayer !== 'api-key' && nativePayer !== 'custom-endpoint' && credentialKind !== 'api-key'
-      && (nativePayer === 'subscription' || credentialKind === 'subscription'
-        || (nativeStatus?.kind === 'unauthenticated' && nativeStatus.reason === 'expired'))
+    // Codex's verified ChatGPT login is independent of the model route's payer.
+    // Other providers still support plan-only evidence when their auth status has no credential kind.
+    const nativeHasPlan = credentialKind === 'subscription'
+      || (nativeStatus?.kind === 'unauthenticated' && nativeStatus.reason === 'expired')
+      || (agent.id !== 'codex' && credentialKind === undefined && nativePayer === 'subscription')
     return listed?.filter(connection => connection.id !== 'native' || nativeHasPlan)
   })()
   const empty = listed?.length === 0
@@ -272,10 +274,9 @@ export function SubscriptionConnections({
   const signOut = method?.kind === 'cli-login' && !!method.logoutArgs
   const removable = (connection: HarnessConnection) => connection.kind !== 'native' || signOut
   const confirm = useSurfaceModal('confirmActionModal')
-  const remove = ({ id, kind }: HarnessConnection) => {
+  const remove = ({ id, kind, terminal = agent.id === 'codex' }: HarnessConnection) => {
     if (kind !== 'native') return action.mutate({ kind: 'remove', id })
-    // Codex reads the terminal's own CODEX_HOME; Claude Code's sign-in here is Gugu's own config root, apart from ~/.claude.
-    const terminal = agent.id === 'codex'
+    // The host says whose sign-in this is; one from an earlier release does not, and there only Codex used the terminal's.
     confirm({
       title: translate(terminal ? 'subscriptions.connections.removeTerminalTitle' : 'subscriptions.connections.removeOwnCopyTitle', { agent: agent.name }),
       description: translate(terminal ? 'subscriptions.connections.removeTerminalBody' : 'subscriptions.connections.removeOwnCopyBody', { agent: agent.name }),
@@ -684,9 +685,9 @@ function ConnectionOption({
   // 没登录的号没有额度可读;API key 的余量只在厂商后台。
   const usage = useSubscriptionUsage(machine, agent.id, connection.id, details?.status.kind === 'authenticated',
     details?.status.kind === 'authenticated' ? details.status.account : undefined)
-  const windows = usage.state === 'value' && usage.value.kind === 'windows' ? usage.value.windows : null
-  const quota = windows ? remainingLine(windows, translate) : null
-  const nearlyUsed = !!windows && windows.some((window) => window.usedPercent >= NEARLY_USED_PERCENT)
+  const windows = useActiveQuotaWindows(usage.state === 'value' && usage.value.kind === 'windows' ? usage.value.windows : [])
+  const quota = remainingLine(windows, translate)
+  const nearlyUsed = windows.some((window) => window.usedPercent >= NEARLY_USED_PERCENT)
   const status = details?.status
   const canSignIn = !!onSignIn && canSignInAccount(status)
   const signInLabel = translate(accountSignInLabel(status))

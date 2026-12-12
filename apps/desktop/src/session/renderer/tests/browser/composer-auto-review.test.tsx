@@ -143,7 +143,10 @@ it('lists five modes without a search field, still picked by the keyboard; twelv
   const long = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`mode-${i}`, { name: `模式 ${i + 1}` }]))
   root.render(<SessionLocalizationProvider><ChatComposer permissionModeOptions={long} selectedPermissionMode="mode-0"
     onPermissionModeChange={changed} onSubmit={() => {}} onStop={() => {}} /></SessionLocalizationProvider>)
-  await page.elementLocator(container.querySelector<HTMLElement>('.gg-composer-permission-trigger')!).click()
+  // A locator is named after the button as it is now: wait for the new mode, or it goes on looking for the old one.
+  const trigger = container.querySelector<HTMLElement>('.gg-composer-permission-trigger')!
+  await until('the trigger names the new mode', () => trigger.getAttribute('aria-label') === '模式 1')
+  await page.elementLocator(trigger).click()
   await until('long menu mounted', () => document.querySelectorAll('[data-slot="combobox-content"] [role="option"]').length === 12)
   const longPopup = document.querySelector<HTMLElement>('[data-slot="combobox-content"]')!
   expect(longPopup.querySelector('input')).not.toBeNull()

@@ -13,6 +13,7 @@ import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { htmlSelectionRect } from '../preview/html-preview-selection'
 import { fileTextRange } from '../preview/file-text-range'
 import { linesPlace } from '../preview/quote-preview-file'
+import { MobileFileContextMenu } from '../preview/MobileFileContextMenu'
 import { FileTextContent, type FileTextSelection } from '../preview/FileTextContent'
 import type { HtmlPreviewAnnotationContext } from '../preview/use-html-preview-annotations'
 import type { DocumentPreviewKind } from './documentPreview'
@@ -118,7 +119,8 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
           {meta && <span>{meta}</span>}{meta && connection ? ' ' : null}{connection}</span> : null}
       </span>}
         leading={<IconButton size="lg" aria-label={t(onBack ? 'common.back' : 'common.close')} onClick={onBack ?? onClose}>{onBack ? <ChevronLeft /> : <X />}</IconButton>}
-        actions={actions.map(item => <IconButton key={item.key} size="lg" aria-label={item.label} title={item.label} disabled={item.disabled} onClick={item.onSelect}><item.icon /></IconButton>)} />
+        actions={<>{actions.map(item => <IconButton key={item.key} size="lg" aria-label={item.label} title={item.label} disabled={item.disabled} onClick={item.onSelect}><item.icon /></IconButton>)}
+          {viewerRef && <MobileFileContextMenu label={translate('tabs.more')} />}</>} />
     }
     return <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '16px 18px 12px', borderBottom: '1px solid var(--border-subtle)', flexShrink: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>

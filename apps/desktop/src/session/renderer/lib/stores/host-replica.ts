@@ -1,12 +1,15 @@
 import { useReplica, type Reading, type Replica } from '@/lib/replica';
+import { machineRegistry } from '@renderer/lib/machine-routing';
 import { useLibraryHost } from '@renderer/features/library/library-host';
 
 /**
- * The library host's machine (null = this computer); one not connected is not asked (its last answer stays drawn).
+ * An existing session follows its host; new sessions follow the library host (null = this computer); one not connected is not asked (its last answer stays drawn).
  */
-export function useHostMachine(): { machine: string | null; online: boolean } {
+export function useHostMachine(sessionId?: string | null): { machine: string | null; online: boolean } {
   const remote = useLibraryHost().remote;
-  return { machine: remote?.deviceId ?? null, online: remote?.online !== false };
+  const hostMachine = remote?.deviceId ?? null;
+  const machine = sessionId ? machineRegistry.machineOf(sessionId) : hostMachine;
+  return { machine, online: machine === null || machine !== hostMachine || remote?.online !== false };
 }
 
 /** A reading of the library host's machine (@@@agent-readings: the machine is every such model's first argument); null = nothing to read. */

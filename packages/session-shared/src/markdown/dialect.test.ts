@@ -34,6 +34,30 @@ const textOf = (node: Nodes): string =>
       : '';
 
 describe('markdown dialect', () => {
+  it.each([
+    ['%USERPROFILE%\\.codex', '%USERPROFILE%\\.codex'],
+    ['粘贴 %USERPROFILE%\\.codex 回车', '粘贴 %USERPROFILE%\\.codex 回车'],
+    ['C:\\Users\\me\\.codex\\_old\\-x', 'C:\\Users\\me\\.codex\\_old\\-x'],
+    ['打开C:\\_a_\\b', '打开C:\\_a_\\b'],
+    ['$env:APPDATA\\.gugu and ~\\.ssh', '$env:APPDATA\\.gugu and ~\\.ssh'],
+    ['C:\\$Recycle.Bin costs $5', 'C:\\$Recycle.Bin costs $5'],
+    ['del C:\\temp\\*', 'del C:\\temp\\*'],
+    ['**C:\\me\\.codex**', 'C:\\me\\.codex'],
+    // Markdown escapes stay escapes.
+    ['snake\\_case 1\\. \\*x\\*', 'snake_case 1. *x*'],
+    ['C:\\temp then snake\\_case', 'C:\\temp then snake_case'],
+    ['C:\\\\Users\\\\me\\\\.codex', 'C:\\Users\\me\\.codex'],
+    ['100%\\_x', '100%_x'],
+  ])('keeps the backslashes of a Windows path: %s', (source, shown) => {
+    const tree = run(source, { trust: 'chat' });
+    expect(textOf(tree)).toBe(shown);
+    expect(collect(tree, 'emphasis')).toEqual([]);
+  });
+
+  it('leaves a Windows path in code as written', () => {
+    expect(textOf(run('`C:\\me\\.codex`', { trust: 'chat' }))).toBe('C:\\me\\.codex');
+  });
+
   it('closes emphasis next to CJK punctuation (plain CommonMark leaves it literal)', () => {
     const source = '**重要提示（Important）：**请注意';
     expect(collect(parseMarkdown(source), 'strong').map(textOf)).toEqual(['重要提示（Important）：']);

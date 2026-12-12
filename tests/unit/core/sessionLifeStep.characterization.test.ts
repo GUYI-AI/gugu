@@ -5,7 +5,7 @@ import { pending } from './sessionLife/cases'
 
 const next: Gen = { auth: 1 as AuthEpoch, attempt: 2 as Attempt }
 
-it('applies the persisted stop barrier after sign-in and clears it before a newer row starts', () => {
+it('applies the persisted stop barrier after sign-in and keeps holding its rows while a newer row starts', () => {
   const prior = { reason: 'user-stop' as const, barrier: 10 as Seq }
   const state = hydrateLife({ archived: false, hold: { reason: 'sign-out', ownerUserId: 'owner', prior } })
   const event = { k: 'signed-in', userId: 'owner' } as const
@@ -14,8 +14,8 @@ it('applies the persisted stop barrier after sign-in and clears it before a newe
     { kind: 'dormant', hold: prior, lastExit: null }, [{ e: 'write-hold', hold: prior }],
   ])
   expect(step(state, event, pending([10, 11]), { next })).toEqual([
-    { kind: 'starting', gen: next, progress: { at: 'identity', have: {} }, told: null },
-    [{ e: 'write-hold', hold: null }, { e: 'run-stage', gen: next, at: 'identity', have: {} }],
+    { kind: 'starting', gen: next, progress: { at: 'identity', have: {} }, told: null, held: prior },
+    [{ e: 'write-hold', hold: prior }, { e: 'run-stage', gen: next, at: 'identity', have: {} }],
   ])
 })
 
@@ -33,7 +33,7 @@ it('tears down the failed generation before clearing the hold for a new configur
   ])
 })
 
-it('a stop still settling keeps a delivery for its held rows; a start lets the stop go once it has stopped', () => {
+it('a stop still settling keeps a delivery for its held rows; a start goes on holding them once it has stopped', () => {
   const q = pending([5, 10])
   // A first message stopped while its session starts: the stop holds every row so far.
   const [starting] = step(hydrateLife({ archived: false, hold: null }), { k: 'deliver', seq: 5 as Seq }, q, { next })
@@ -42,8 +42,9 @@ it('a stop still settling keeps a delivery for its held rows; a start lets the s
 
   expect(step(stopping, { k: 'deliver', seq: 5 as Seq }, q, { next })[0]).toBe(stopping)
   const [restart] = step(stopping, { k: 'start', origin: 'user-open' }, q, { next })
-  expect(restart).toMatchObject({ kind: 'stopping', destination: { kind: 'rest', wakeAfter: true } })
+  const stop = { reason: 'user-stop', barrier: 10, messageIds: ['5', '10'] }
+  expect(restart).toMatchObject({ kind: 'stopping', destination: { kind: 'rest', wakeAfter: true, stopped: stop } })
   const [after, effects] = step(restart, { k: 'settled', gen: next }, q, { next })
-  expect(after.kind).toBe('starting')
-  expect(effects).toContainEqual({ e: 'write-hold', hold: null })
+  expect(after).toMatchObject({ kind: 'starting', held: stop })
+  expect(effects).toContainEqual({ e: 'write-hold', hold: stop })
 })

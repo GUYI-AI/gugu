@@ -9,27 +9,6 @@
   padding-bottom: 0;
 }
 
-.gg-aw .gg-aw-thread-host .aui-thread-root {
-  min-height: 0;
-  min-width: 0;
-}
-
-.gg-aw .gg-aw-thread-host [data-slot='aui_thread-viewport'] {
-  overscroll-behavior-y: contain;
-  scrollbar-gutter: auto;
-  scroll-padding-block: var(--spacing-lg);
-}
-
-.gg-aw .gg-aw-thread-host [data-slot='aui_thread-viewport'] > div {
-  padding: var(--spacing-lg) var(--spacing-sm) 0;
-}
-
-.gg-aw .gg-aw-thread-host .aui-thread-viewport-footer {
-  gap: var(--spacing-sm);
-  padding: var(--spacing-sm) 0 max(var(--spacing-sm), env(safe-area-inset-bottom));
-  background: var(--bg);
-}
-
 .gg-aw .gg-aw-thread-host [data-slot='composer-attachments'] {
   flex-wrap: nowrap;
   overflow-x: auto;
@@ -43,11 +22,6 @@
   background: transparent;
   font-size: var(--font-caption);
   font-weight: var(--font-weight-regular);
-}
-
-.gg-aw .gg-aw-create-intro {
-  margin-block: auto;
-  padding: var(--spacing-2xl) var(--spacing-sm);
 }
 
 /* A directory is a set of conversations, not a table of devices. */
@@ -98,10 +72,6 @@
 .gg-aw .gg-aw-placeholder {
   gap: var(--spacing-sm);
   text-align: center;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .gg-aw .gg-aw-thread-host [data-slot='aui_thread-viewport'] { scroll-behavior: auto; }
 }
 
 /* #1036: transcript facts stay readable at phone widths. Child steps keep their own disclosure. */

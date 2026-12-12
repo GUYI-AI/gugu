@@ -9,12 +9,14 @@ import '@/i18n/registerAgentsCatalog'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
-// The session target passed to the running preview is the same one used by the profile card. The stand-in renders
-// an action only when the viewer can open the session; agent-card-actions.test.tsx covers the real shared row.
+// A running pill's hover card: its top line (who, state, tool calls) opens the agent's session, through the same entry as
+// the agent's profile card (onOpenUserChat with the session). The card's content and the session directory are not this
+// contract: the card is a stand-in that draws the top line only when it is given something to open, and the lookup finds a
+// session for the viewer's own agent only.
 vi.mock('@/components/Avatar', () => ({ Avatar: () => <span /> }))
 vi.mock('@/components/MessagePreviewCard', () => ({
   MessagePreviewCard: ({ onOpenSession }: { onOpenSession?: () => void }) => <div data-testid="card">
-    {onOpenSession ? <button type="button" data-preview-open="" onClick={onOpenSession}>Open session</button> : null}
+    {onOpenSession ? <button type="button" data-preview-open="" onClick={onOpenSession}>top line</button> : <div>top line</div>}
   </div>,
 }))
 vi.mock('@/components/session-watch/useAgentSessionRow', () => ({
@@ -48,7 +50,7 @@ async function openCard(id: string) {
   await until('the card opens', () => card() !== null)
 }
 
-it('opens the own agent\'s session from the card action, and offers nothing for someone else\'s agent', async () => {
+it('opens the own agent\'s session from the card\'s top line, and offers nothing for someone else\'s agent', async () => {
   const onTokenOpen = vi.fn()
   harness = createReactHarness()
   await harness.render(<>

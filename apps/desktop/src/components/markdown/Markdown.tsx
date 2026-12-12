@@ -19,6 +19,7 @@ import { filePictureKey, pictureBox, webPictureKey } from './pictureBox'
 import { displayAgentReferences, isMentionMarkerUrl } from '../../lib/mentionMdast'
 import { FILE_PILL_CLASS, hookFilePillCopy, rehypeGroupFilePills } from './filePills'
 import { LINK_PILL_CLASS, linkPillTarget, rehypeLinkPills } from './linkPills'
+import { rehypeWholeNames } from './wholeNames'
 import { useAuth } from '../../store/auth'
 import { useChatStore } from '../../store/chatContext'
 import { MentionPill } from './MentionPill'
@@ -33,6 +34,8 @@ import { besideLink, followLink } from '../../lib/guguLinks'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { useOpenWebLink, type WebLinkClick } from '@/hooks/useOpenWebLink'
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
+import { mayContainFluentEmoji, rehypeFluentEmojiText, revealFluentStill } from '../chat/fluentEmojiText'
+import '../chat/fluent-emoji.css'
 
 export type MarkdownDensity = 'compact' | 'comfortable'
 
@@ -58,6 +61,8 @@ interface MarkdownProps {
   sourceLines?: boolean
   /** A chat message: its `msg:` / `session:` ids are pills, messages resolved in this chat (the dialect's messageChat). */
   messageChat?: string
+  /** A phone bubble: file names and paths wrap whole. */
+  wholeNames?: boolean
 }
 
 const EXTERNAL_LINK = /^(https?:|mailto:|tel:)/i
@@ -101,7 +106,7 @@ function host(from: Element, data: { kind: string; href: string; text: string })
   from.replaceWith(made)
 }
 
-/** Idempotent: what is already a host stays one, so a second pass over the same HTML finds the same slots. */
+/** What is already a host stays one: a second pass finds the same slots, as long as nothing is drawn in them yet. */
 function takeSlots(root: HTMLElement, { chat, pictures }: { chat: boolean; pictures: boolean }): Slot[] {
   for (const link of root.querySelectorAll<HTMLAnchorElement>(`a.${FILE_PILL_CLASS}, a.${LINK_PILL_CLASS}`)) {
     host(link, { kind: link.classList.contains(FILE_PILL_CLASS) ? 'file-pill' : 'link-pill', href: link.getAttribute('href') ?? '', text: link.textContent })
@@ -184,6 +189,7 @@ export const Markdown = memo(function Markdown({
   className,
   sourceLines = false,
   messageChat,
+  wholeNames = false,
 }: MarkdownProps) {
   const { t } = useTranslation(['common', 'messaging'])
   const openWebLink = useOpenWebLink()
@@ -194,12 +200,16 @@ export const Markdown = memo(function Markdown({
   useEffect(() => hookLinkIconFallback(), [])
 
   // One object per HTML: React puts `__html` in the page again whenever the object is another one, which would drop the hosts.
+  const decorateEmoji = trust === 'chat' && !!message && !sourceLines && mayContainFluentEmoji(content)
   const html = useMemo(
     () => ({ __html: documentToHtml(displayAgentReferences(content), { trust, hardBreaks, frontmatter, messageChat, sourceLines },
-      [rehypeMemberMentions(mentionMarker), ...(trust === 'chat' ? CHAT_MARKS : DOCUMENT_MARKS)]) }),
-    [content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker])
+      [rehypeMemberMentions(mentionMarker), ...(trust === 'chat' ? CHAT_MARKS : DOCUMENT_MARKS),
+        ...(decorateEmoji ? [rehypeFluentEmojiText] : []), ...(wholeNames ? [rehypeWholeNames] : [])]) }),
+    [content, trust, hardBreaks, frontmatter, messageChat, sourceLines, mentionMarker, decorateEmoji, wholeNames])
   const pictures = !!renderImage
-  // Before the first paint: the hosts are in place and their components drawn in the same frame as the words.
+  // Before the first paint: the hosts are in place and their components drawn in the same frame as the words. Once per HTML:
+  // a drawn pill is itself a link that takeSlots takes, and React still holds it.
+  useLayoutEffect(() => { if (root.current) setSlots(takeSlots(root.current, { chat: trust === 'chat', pictures })) }, [html, trust, pictures])
   useLayoutEffect(() => {
     const painted = root.current
     if (!painted) return
@@ -207,9 +217,6 @@ export const Markdown = memo(function Markdown({
     for (const button of painted.querySelectorAll('[data-gg-copy]')) { button.setAttribute('aria-label', copy); button.setAttribute('title', copy) }
     // A link nobody claims is left to the browser (`linkClick`): it opens outside, never in this window.
     for (const link of painted.querySelectorAll<HTMLAnchorElement>('a[href]:not([href^="#"])')) { link.target = '_blank'; link.rel = 'noopener noreferrer' }
-    // The same hosts are the same slots: painting again (another language, a caller's new `t`) draws nothing anew.
-    const taken = takeSlots(painted, { chat: trust === 'chat', pictures })
-    setSlots((held) => (held.length === taken.length && held.every((slot, index) => slot.host === taken[index]!.host) ? held : taken))
     // The transcript's own words for a diagram and a page: one figure, one name.
     return shown ? finish(painted, {
       diagram: translateSessionMessage('transcript.mermaidDiagram'),
@@ -221,7 +228,7 @@ export const Markdown = memo(function Markdown({
       closePage: translateSessionMessage('transcript.htmlRenderClose'),
       svgFailed: (reason) => t(`messaging:message.svgFigure.${SVG_FAILURE[reason]}`),
     }) : undefined
-  }, [html, trust, pictures, t, shown])
+  }, [html, t, shown])
 
   /** A link's click: the message's chat, the host, the web-link policy, in that order; true when one of them took it. */
   const follow = (href: string, event: WebLinkClick): boolean => {
@@ -277,7 +284,7 @@ export const Markdown = memo(function Markdown({
   if (!content) return null
   return <>
     <div ref={root} className={['gg-md', `gg-md--${density}`, onAccent && 'gg-md--on-accent', className].filter(Boolean).join(' ')}
-      onClick={onClick} dangerouslySetInnerHTML={html} />
+      onClick={onClick} onLoadCapture={decorateEmoji ? revealFluentStill : undefined} dangerouslySetInnerHTML={html} />
     {slots.map((slot, index) => createPortal(draw(slot), slot.host, String(index)))}
   </>
 }, sameMarkdownProps)

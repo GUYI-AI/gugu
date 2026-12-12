@@ -177,9 +177,9 @@ describe('SidebarStore', () => {
       (manager.projects.get(home) as unknown as { data: { kind?: string } }).data = { kind: 'workspace' };
       const store = new SidebarStore(manager);
       runInAction(() => { sessionAgentBindings.isLoaded = false; });
-      expect(store.standaloneSessions, 'not known yet: none rather than a row that is about to move').toEqual([]);
+      expect(store.standaloneSessions(() => false), 'not known yet: none rather than a row that is about to move').toEqual([]);
       runInAction(() => { sessionAgentBindings.isLoaded = true; });
-      expect(store.standaloneSessions).toEqual([
+      expect(store.standaloneSessions(() => false)).toEqual([
         { projectId: home, sessionId: 'no-identity-new', agentUserId: null, time: Date.parse('2026-01-01T00:00:03.000Z') },
         { projectId: home, sessionId: 'with-identity', agentUserId: 'agent-1', time: Date.parse('2026-01-01T00:00:02.000Z') },
         { projectId: home, sessionId: 'no-identity-old', agentUserId: null, time: Date.parse('2026-01-01T00:00:01.000Z') },

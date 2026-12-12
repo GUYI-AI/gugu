@@ -150,6 +150,9 @@ export type SegmentCtx = {
   /** A chat-folder file's pixel size, once its host has read it (`ChatState.session.setFolderFileSizes`). */
   folderFileSize?: (itemId: string) => { width: number; height: number } | undefined;
   agentConversation?: boolean;
+  messageDensity?: number;
+  /** `ChatLayout.phone`. */
+  phone?: boolean;
   caches: ChatCaches;
   expanded: (id: string) => boolean;
   active: boolean;
@@ -177,17 +180,6 @@ export type SegmentCtx = {
    * 一条都没有 ⇒ null。
    */
   backgroundTasks?: () => (BackgroundTasks & { expanded: boolean }) | null;
-  /**
-   * 一轮的过程行折到一个 `turn-process` 头后面（#4874）。宿主按布局档位决定
-   * （Base 视图开、经典关）。
-   *
-   * ⚠️ 名字里没有 `settled`：**正在跑的那一轮也折**（#4981 #12）。上游
-   * `elements-tool-timeline` 的 `streaming` 是这条时间线自己的一个 prop —— 它在
-   * 整个回合期间都在，只是把标签从 `restingLabel`（N 步 · M 个文件）换成会微光的
-   * `activeLabel`（工作中）。owner 验收截图（2026-09-05）里正是相反的样子：上面
-   * 一摞折好的头，最底下吊着两行没人认领的裸工具行。
-   */
-  foldTurnProcess?: boolean;
   /** 某个 `turn-process` 头当前是否展开；缺省一律折叠。 */
   isTurnProcessExpanded?: (processId: string) => boolean;
   /** 读者展开过的对话气泡(`conversationBubbleKey`);它下面的尾行有「收起全文」,决定下一行的间距。 */

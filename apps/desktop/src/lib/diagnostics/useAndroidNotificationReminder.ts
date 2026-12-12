@@ -39,7 +39,8 @@ export function useAndroidNotificationReminder(active: boolean): void {
       notify({
         key: NOTICE_KEY,
         tier: 'warning',
-        title: t(ANDROID_NOTIFICATION_PROBLEM_COPY[problem]),
+        title: t('settings.general.notifications'),
+        description: t(ANDROID_NOTIFICATION_PROBLEM_COPY[problem]),
         action: {
           label: t('settings.general.notificationsAndroidOpen'),
           onClick: () => { void openAndroidNotificationSettings(silent, problem) },

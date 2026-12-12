@@ -1,7 +1,7 @@
 import { mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
-import lockfile from '../../lib/proper-lockfile';
+import { lockLocalFile } from '../../lib/proper-lockfile';
 import { managedMiseBinDir } from './managed-agent-home';
 
 /** Preparation and ordinary installs share the final launchers, even when their
@@ -10,11 +10,7 @@ export async function withManagedLauncherPublication<T>(work: (assertOwned: () =
   const directory = managedMiseBinDir();
   await mkdir(directory, { recursive: true });
   let compromised: Error | undefined;
-  const release = await lockfile.lock(path.join(directory, '.publication'), {
-    realpath: false, stale: 30_000, update: 10_000,
-    retries: { retries: 80, factor: 1, minTimeout: 500, maxTimeout: 500 },
-    onCompromised: error => { compromised = error; },
-  });
+  const release = await lockLocalFile(path.join(directory, '.publication'), 'launcherPublication', error => { compromised = error; });
   const assertOwned = () => { if (compromised) throw compromised; };
   let result: T;
   try { result = await work(assertOwned); }

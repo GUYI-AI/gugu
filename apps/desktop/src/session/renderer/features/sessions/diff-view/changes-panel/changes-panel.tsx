@@ -1,3 +1,4 @@
+import { MachineConnectionEmpty } from '@/components/connection/MachineConnectionNotice';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useState } from 'react';
@@ -88,7 +89,10 @@ const ChangesPanelState = observer(function ChangesPanelState() {
   const surface = useWorkspaceSurface();
   const git = useWorkspace().gitWorktree;
   const problem = git.problem;
-  if (surface.unreachableLabel) return <EmptyState label={surface.unreachableLabel} />;
+  if (surface.unreachableLabel) return <MachineConnectionEmpty reason={surface.unreachableLabel} onRetry={async () => {
+    await git.resync();
+    return !surface.unreachableLabel;
+  }} />;
   if (problem?.kind === 'too-many-files') return <EmptyState label={translate('changes.tooManyChanges')} />;
   if (problem?.kind === 'failed') {
     return (

@@ -9,8 +9,9 @@ import { SubscriptionConnections } from './SubscriptionConnections';
 
 const host = vi.hoisted(() => ({
   listed: [] as HarnessConnection[],
+  quota: [] as { windowMinutes: number; usedPercent: number; resetsAt?: number }[],
   payer: 'subscription',
-  credential: 'oauth',
+  credential: 'subscription',
   addAccount: false,
   vendorKey: false,
   signIn: vi.fn(),
@@ -32,12 +33,12 @@ vi.mock('./listed-connections', () => ({
   }),
   useConnectionDetails: (_machine: string | null, _provider: string, id: string | undefined) => id === 'expired'
     ? { state: 'value', value: { status: { kind: 'unauthenticated', reason: 'expired' } } }
-    : { state: 'value', value: { status: { kind: 'authenticated', credentialKind: 'oauth' } } },
+    : { state: 'value', value: { status: { kind: 'authenticated', credentialKind: 'subscription' } } },
   nativeConfigured: () => true,
 }));
 vi.mock('./subscription-queries', async original => ({
   ...await original<typeof import('./subscription-queries')>(),
-  useSubscriptionUsage: () => ({ state: 'unknown' }),
+  useSubscriptionUsage: () => ({ state: 'value', value: { kind: 'windows', windows: host.quota } }),
 }));
 vi.mock('@renderer/localization/use-session-messages', () => ({
   useSessionMessages: () => ({ translate: (key: string) => key }),
@@ -99,8 +100,9 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   host.listed = [native, expired];
+  host.quota = [];
   host.payer = 'subscription';
-  host.credential = 'oauth';
+  host.credential = 'subscription';
   host.addAccount = false;
   host.vendorKey = false;
   node = document.body.appendChild(document.createElement('div'));
@@ -213,4 +215,22 @@ it('creates a vendor-key connection and adopts it when no connection is current'
     providerId: agent.id, kind: 'account', name: 'Personal', apiKey: 'example-fixture-key',
   });
   expect(host.refreshModels).toHaveBeenCalledWith(agent.id, 'acp', null);
+});
+
+it('drops an expired percentage and clears the warning in the connection menu', async () => {
+  vi.useFakeTimers();
+  try {
+    host.quota = [
+      { windowMinutes: 300, usedPercent: 99, resetsAt: Date.now() + 1000 },
+      { windowMinutes: 10080, usedPercent: 40 },
+    ];
+    await render({ open: true });
+    const quota = () => node.querySelector('[data-testid="connection-quota-native"]');
+    expect(quota()?.textContent).toContain('1%');
+    expect(quota()?.getAttribute('data-warning')).toBe('true');
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(quota()?.textContent).not.toContain('1%');
+    expect(quota()?.textContent).toContain('60%');
+    expect(quota()?.hasAttribute('data-warning')).toBe(false);
+  } finally { vi.useRealTimers(); }
 });

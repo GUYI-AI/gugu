@@ -68,6 +68,7 @@ it('keeps whitespace-only drafts unsent and refreshes the list after creating a 
 })
 
 it('rolls back an optimistic pause that the service refused', async () => {
+  using warnings = vi.spyOn(console, 'warn')
   const id = 'pause-test-agent'
   service.list.mockResolvedValue([session(id)])
   const pending = Promise.withResolvers<void>()
@@ -81,7 +82,22 @@ it('rolls back an optimistic pause that the service refused', async () => {
   expect(service.setEnabled).toHaveBeenCalledExactlyOnceWith('scheduled-task', false)
   expect(toggle()?.textContent).toBe(enable)
 
-  await act(async () => pending.reject(new Error('Could not save task')))
+  await act(async () => pending.reject(Object.assign(new Error('Could not save task'), { code: 'EIO' })))
   expect(toggle()?.textContent).toBe(pause)
-  expect(harness.container.textContent).toContain('Could not save task')
+  expect(harness.container.textContent).toContain('操作失败')
+  expect(harness.container.textContent).not.toContain('Could not save task')
+  expect(warnings).toHaveBeenCalledWith('[agents/tasks-operationFailed] operation failed', { name: 'Error', code: 'EIO' })
+})
+
+it('keeps task controls from submitting an enclosing form and removes only the selected row', async () => {
+  const id = 'remove-test-agent'
+  service.list.mockResolvedValue([session(id), { ...session(id), id: 'other', prompt: 'Keep this one' }])
+  service.remove.mockResolvedValue(undefined)
+  await renderWithAppProviders(harness, <AgentTasksPane agent={agent(id)} />, { auth: { id: owner } })
+  await settled(() => expect(element('row')).not.toBeNull())
+  await clickElement(element('add')!)
+  expect(['add', 'save', 'toggle', 'delete'].map(name => element<HTMLButtonElement>(name)?.type)).toEqual(Array(4).fill('button'))
+  await clickElement(element('delete')!)
+  expect(service.remove).toHaveBeenCalledExactlyOnceWith('scheduled-task')
+  await settled(() => expect(element('row')?.textContent).toContain('Keep this one'))
 })

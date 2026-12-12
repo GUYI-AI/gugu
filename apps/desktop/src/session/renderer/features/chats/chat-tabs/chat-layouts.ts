@@ -1,3 +1,4 @@
+import type { ComputerPaneTab } from '@shared/events/appEvents';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { OpenSuperseded } from '@/lib/guguLinks';
 import { action, reaction, runInAction } from 'mobx';
@@ -18,8 +19,9 @@ import { TabViewPersistor } from '@renderer/features/tabs/tab-view-persistor';
 import { readChatSummary } from '@/lib/chatSummariesBridge';
 import { groupParticipantPanes } from '../group-participant-panes';
 import { returnToScreen } from '@renderer/app/screen-layout-actions';
+import type { StagedAppTab } from '../../apps/app-agent-stage';
 import { groupPageSlot, isWaitingItem, type PanelItem } from './chat-panel-item';
-import { keepRestore, takeRestore } from './chat-tab-restores';
+import { keepRestore, stageTabRestore } from './chat-tab-restores';
 import {
   CHAT_INFO_TAB_KIND,
   CHAT_PANEL_TAB_KIND,
@@ -194,10 +196,8 @@ export const closeChatTab = action(function closeChatTab(chatId: string, tabId: 
   const pane = paneHolding(chatLayoutOf(chatId), tabId);
   const entry = pane?.entries.get(tabId);
   if (!pane || !entry || entry.kind === CHAT_TAB_KIND) return;
-  // Now, not after a confirm round (none of these asks one); what closing hands back runs once the tab is gone, as its × does.
-  const restore = entry.kind === CHAT_PANEL_TAB_KIND ? takeRestore(chatId, entry.state as PanelItem) : undefined;
+  if (entry.kind === CHAT_PANEL_TAB_KIND) stageTabRestore(chatId, tabId, entry.state as PanelItem);
   pane.closeTab(tabId);
-  restore?.();
 });
 
 /** A tab clicked or asked for: it is the one shown (beside the chat when the two are a pair). */
@@ -375,4 +375,27 @@ export function takeChatAsk(chatId: string | null | undefined): ChatOpenAsk | nu
   const what = asks.get(chatId) ?? null;
   asks.delete(chatId);
   return what;
+}
+
+/** Existing layouts only; browsing the internal directory never opens a conversation. */
+export function computerChatTabs(chatIds: readonly string[]): (ComputerPaneTab & { pane: Pick<PaneStore, 'requestCloseTabs'>; app?: StagedAppTab })[] {
+  return chatIds.flatMap(chatId => {
+    const layout = layouts.get(chatId);
+    if (!layout) return [];
+    // A pane whose last tab closed still holds it while it moves off the screen.
+    const leaving = layout.groups.find(({ paneId }) => paneId === layout.closingPaneId)?.pane;
+    return tabsOf(layout).flatMap(({ tab, pane }): ReturnType<typeof computerChatTabs> => {
+      const entry = pane.entries.get(tab.tabId);
+      if (!entry || pane === leaving) return [];
+      const base = { pane, scope: 'chat' as const, scopeId: chatId, tabId: tab.tabId };
+      if (tab.kind === 'browser') {
+        const state = entry.state as { browserId?: string; session?: { title?: string; currentUrl?: string } };
+        return [{ ...base, kind: 'browser', title: state.session?.title || state.session?.currentUrl || 'Browser', browserId: state.browserId }];
+      }
+      if (tab.kind !== CHAT_PANEL_TAB_KIND) return [];
+      const item = entry.state as PanelItem;
+      const slot = groupPageSlot(chatId, tab.tabId);
+      return [{ ...base, title: item.title || item.kind || '', kind: item.kind ? 'app' : 'file', slot, ...(item.kind ? { app: { tabKind: item.kind, slot, chatId, itemId: item.itemId } } : {}) }];
+    });
+  });
 }

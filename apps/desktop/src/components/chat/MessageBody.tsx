@@ -18,7 +18,11 @@ import { parseQuotedContent, partialQuotedContent } from './messageQuoteContent'
 import { QuestionCardView } from './QuestionCardView'
 import type { MentionRender } from './useMentionRender'
 import { WidgetBubble } from './WidgetBubble'
-import { MessageAnnotationCards } from './MessageAnnotationCards'
+import { MessageAnnotations } from './MessageAnnotations'
+import { MessageQuoteFrame } from './MessageQuoteFrame'
+import { InlineFluentText, StandaloneFluentEmoji } from './FluentEmoji'
+import { standaloneMessageEmoji } from './fluentEmojiMessage'
+import { fluentEmojiAsset } from '@gugu/session-chat-ui/fluent-emoji-assets'
 
 /**
  * What one message says, drawn by its content_type: card, question, widget, attachment (voice / media), text.
@@ -27,8 +31,10 @@ import { MessageAnnotationCards } from './MessageAnnotationCards'
  */
 type MessageBodyProps = {
   message: MessageItem
+  singleEmoji?: string | null
   /** Phone layout. */
   compact: boolean
+  streaming?: boolean
   isGroup: boolean
   senderName: string
   /** Cards render their own timestamp and its actions. */
@@ -42,6 +48,7 @@ type MessageBodyProps = {
   onOpenWorkspaceFile?: (link: Extract<ReturnType<typeof classifyFileLink>, { kind: 'workspace-file' }>) => void
   /** History nobody acts on any more (an old private chat): a question takes no answer, a widget is its text, ❌ its live App. */
   readOnly?: boolean
+  onShowAnnotationSource?: (messageId: string) => void
 }
 
 /** A message's body; the comments it was sent with (on a send of several files, its captioned file's) are drawn above it. */
@@ -51,13 +58,17 @@ export function MessageBody(props: MessageBodyProps) {
   // @@@pending-agent-card - a card on its way is drawn as the card it will be (its type, when known, is its engine).
   const pending = props.message.local_agent_card
   if (pending) return <PendingAgentCardView messageId={props.message.id} text={props.message.content ?? ''} time={props.time} agentType={typeof pending === 'string' ? pending : undefined} />
-  const body = <MessageBodyContent {...props} album={album} />
+  const unicode = props.singleEmoji === undefined ? standaloneMessageEmoji(props.message, props.streaming)?.unicode : props.singleEmoji
+  const asset = unicode ? fluentEmojiAsset(unicode) : undefined
+  const body = unicode && !annotations?.length
+    ? (asset ? <StandaloneFluentEmoji unicode={unicode} asset={asset} /> : <span className="gg-message-single-emoji">{unicode}</span>)
+    : <MessageBodyContent {...props} album={album} />
   if (!annotations?.length) return body
   // Comments sent without words are the whole message: no empty text under them.
   const words = props.message.content_type !== 'text' || !!props.message.content?.trim()
   return (
-    <div className="flex min-w-0 max-w-full flex-col items-start gap-2">
-      <MessageAnnotationCards annotations={annotations} />
+    <div className="flex min-w-0 max-w-full flex-col items-start gap-2" data-annotation-only={!words || undefined}>
+      <MessageAnnotations annotations={annotations} mine={props.message.is_mine} chatId={props.message.chat_id} onShowSource={props.onShowAnnotationSource} />
       {words && body}
     </div>
   )
@@ -87,31 +98,15 @@ function MessageBodyContent({
     if (quoted && quoted.replyText) {
       return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
-          <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{quoted.replyText}</div>
-          {/* overflow:hidden + maxWidth together cap max-content contribution to parent fit-content */}
-          <div style={{
-            display: 'inline-block',
-            overflow: 'hidden',
-            borderLeft: `3px solid ${msg.is_mine ? 'var(--bubble-quote-bar-mine)' : 'var(--bubble-quote-bar-other)'}`,
-            paddingLeft: '7px',
-            maxWidth: '160px',
-          }}>
-            {quoted.senderName && (
-              <div style={{ fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', fontWeight: 600, opacity: 0.6, marginBottom: '1px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {quoted.senderName}
-              </div>
-            )}
-            <div style={{ fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', opacity: 0.55, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {quoted.quoteText}
-            </div>
-          </div>
+          <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}><InlineFluentText text={quoted.replyText} /></div>
+          <MessageQuoteFrame mine={msg.is_mine} head={quoted.senderName} text={quoted.quoteText} />
         </div>
       )
     }
     // #1515 段内软换行渲成 <br>:人手打的和 agent 发的一样(agent 群消息是给人在手机上看的,换行都是有意分行;与会话 transcript 一致)。
     // @@@2017 群内定向消息:渲染注入 nonce marker 后的正文(mention.content),并把本次 marker 传下 →
     // 只有被 to_user_ids 背书的 @Name 才渲成 mention;非群/whisper → content=undefined 用原始 raw、marker 空。
-    return <MessageReferenceContent content={partial ? raw : mention?.content ?? raw} chatId={msg.chat_id} slotMessageId={msg.id} renderText={content => <Markdown trust="chat" content={content} message={msg} onAccent={msg.is_mine} hardBreaks messageChat={msg.chat_id} mentionMarker={mention?.mentionMarker} onOpenLink={href => {
+    return <MessageReferenceContent content={partial ? raw : mention?.content ?? raw} chatId={msg.chat_id} slotMessageId={msg.id} renderText={content => <Markdown trust="chat" content={content} message={msg} onAccent={msg.is_mine} hardBreaks wholeNames={compact} messageChat={msg.chat_id} mentionMarker={mention?.mentionMarker} onOpenLink={href => {
       const link = classifyFileLink(href)
       if (link.kind !== 'workspace-file') return false
       if (onOpenWorkspaceFile) onOpenWorkspaceFile(link)
