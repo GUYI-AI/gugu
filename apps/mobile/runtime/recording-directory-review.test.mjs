@@ -222,7 +222,9 @@ test('H: a committed chunk with a lost ACK reconciles once and recovers only its
   await f.pulse(31_000)
   const recovered = f.events.filter(event => event.frameComplete)
   assert.equal(recovered.length, 1)
-  assert.equal(recovered[0].bytes, 417)
+  assert.equal(recovered[0].bytes, 0)
+  const credited = f.events.filter(event => event.recordingId === recovered[0].recordingId && event.offset === 1_251 && event.bytes > 0)
+  assert.deepEqual(credited.map(event => event.bytes), [417])
   assert.equal(recovered[0].offset, 1_251)
   assert.ok(pending.includes(recovered[0].recordingId))
   assert.equal(f.counts.chunk, 3)
@@ -416,5 +418,57 @@ for (const [label, tail] of [
     if (label !== 'partial MPEG frame') return
     f.put(mp3('ABCD')); await f.pulse(); await f.pulse(31_000)
     assert.deepEqual(await f.received(true), [{ data: mp3('ABCD'), interrupted: false }])
+  })
+}
+
+const id3v2 = Buffer.concat([Buffer.from([73, 68, 51, 3, 0, 0, 0, 0, 0, 53]), Buffer.alloc(53)])
+const resumeMatrix = ['online', 'offline', 'lost ACK', 'offline and lost ACK']
+
+async function expectRecovery(f, audio, warnings) {
+  const recovered = f.events.filter(event => event.frameComplete)
+  assert.deepEqual(await f.received(true), [{ data: audio, interrupted: false }])
+  assert.equal(recovered.length, warnings.length ? 1 : 0)
+  if (!warnings.length) return
+  assert.equal(recovered[0].bytes, 0)
+  assert.equal(recovered[0].offset, audio.length)
+  assert.ok(warnings.every(event => event.recordingId === recovered[0].recordingId))
+}
+
+for (const head of [false, true]) for (const tail of [false, true]) for (const mode of resumeMatrix) {
+  test(`R: ID3v2=${head} ID3v1=${tail} transport=${mode}`, async t => {
+    const f = await fixture(t)
+    const audio = mp3('ABC')
+    const prefix = head ? id3v2 : Buffer.alloc(0)
+    f.put(Buffer.concat([prefix, mp3('A')])); await f.pulse()
+    const drop = mode.includes('offline')
+    if (drop) f.offline(true)
+    if (mode.includes('ACK')) f.loseAck()
+    f.put(Buffer.concat([prefix, audio, tail ? id3v1 : Buffer.alloc(0)])); await f.pulse()
+    f.offline(false)
+    await f.pulse(31_000)
+    await f.pulse(31_000)
+    await f.pulse(2_000)
+    assert.ok(!f.reports.includes('recording_pending_frame'))
+    await expectRecovery(f, audio, f.events.filter(event => event.failed))
+    assert.equal(f.counts.chunk, 1)
+  })
+}
+
+for (const mode of ['same process', 'restart', 'already published']) {
+  test(`S: partial ID3v1 recovery after ${mode}`, async t => {
+    const f = await fixture(t)
+    const audio = mp3('ABC')
+    f.put(mp3('A')); await f.pulse()
+    if (mode === 'already published') {
+      f.put(audio); await f.pulse(); await f.pulse(31_000)
+    }
+    f.put(Buffer.concat([audio, id3v1.subarray(0, 127)])); await f.pulse(); await f.pulse(31_000)
+    const warnings = f.events.filter(event => event.code === 'recording_pending_frame')
+    assert.equal(warnings.length, 1)
+    assert.equal((await f.received(true)).length, mode === 'already published' ? 1 : 0)
+    if (mode === 'restart') f.restart()
+    f.put(Buffer.concat([audio, id3v1])); await f.pulse(); await f.pulse(31_000); await f.pulse(31_000)
+    await expectRecovery(f, audio, warnings)
+    assert.equal(f.counts.chunk, 1)
   })
 }
