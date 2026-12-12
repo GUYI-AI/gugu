@@ -728,7 +728,7 @@ function renderSessionComposer(
       onRetryAttachment={uploads.retry} onFilesDropped={addFiles} onImageFilesDropped={addFiles}
       phoneChatActions={mobile ? sessionPhoneActions(expressions, { disabled: sending, onClick: () => input.current?.click() }) : undefined}
       voiceButton={mobile ? undefined : ComposerToolbarButton}
-      toolbarExtra={mobile ? undefined : <ComposerAttachButton disabled={sending} mobile={false} onPickFile={() => input.current?.click()} />} />
+      toolbarExtra={mobile ? undefined : <ComposerAttachButton disabled={sending} onPickFile={() => input.current?.click()} />} />
   </>
 }
 

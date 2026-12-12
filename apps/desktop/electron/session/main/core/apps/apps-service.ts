@@ -129,9 +129,7 @@ const isReleaseProof = (value: unknown) => !!value && typeof value === 'object'
 /**
  * Who made each conversation binding (#1927), as `{ [<owner>/<publisher>/<id>]: 'person' | { host: handle | null } }`: the
  * person in the App's permissions (their chooser, a pick or a removal), or the host itself for the retired assistant's App,
- * with the handle it wrote (records from before the retirement). A binding the host did not write — the person's, or one from before
- * this record — is the person's choice, and the host never writes over it (owner: automation never overrides an explicit
- * choice). Pruned on uninstall and when another publisher's App replaces it, like the bindings.
+ * with the handle it wrote before retirement. Pruned on uninstall or publisher change, like the bindings.
  */
 const BINDING_AUTHORS_FILENAME = '.conversation-binding-authors.json';
 type BindingAuthor = 'person' | { host: string | null };
@@ -365,41 +363,19 @@ export class AppsService {
     this.unreadAuthorities.delete(appId);
   }
 
-  /**
-   * Only the host's common permission UI calls this (`by` person: the person's own pick or removal), after validating
-   * current membership — or the host's binding of the trusted assistant App (`by` host, assistant-app-entry.ts), which is
-   * refused over a binding the person chose (`conversationBindingChosenByPerson`).
-   */
-  setConversationUnreadBinding(ownerId: string, appId: string, name: string, chatId: string | null, by: 'person' | 'host' = 'person'): void {
+  /** The person's pick or removal in App permissions, after validating membership. */
+  setConversationUnreadBinding(ownerId: string, appId: string, name: string, chatId: string | null): void {
     this.conversationUnreadBinding(ownerId, appId, name);
-    if (by === 'host' && this.conversationBindingChosenByPerson(ownerId, appId, name)) {
-      throw Object.assign(new Error('The person chose this App\'s conversation; the host does not change it'), { code: 'denied' });
-    }
     const key = unreadBindingKey(ownerId, appKey(this.identityOf(appId)!));
     const stored = this.unreadBindingsFile.read();
-    const handle = chatId === null ? null : randomUUID();
     if (chatId === null) delete stored[key];
-    else stored[key] = { ownerId, name, chatId: z.string().uuid().parse(chatId), handle: handle! };
+    else stored[key] = { ownerId, name, chatId: z.string().uuid().parse(chatId), handle: randomUUID() };
     this.unreadBindingsFile.write(readUnreadBindings(stored));
     const authors = this.bindingAuthorsFile.read();
-    authors[key] = by === 'person' ? 'person' : { host: handle };
+    authors[key] = 'person';
     this.bindingAuthorsFile.write(authors);
     this.forgetAuthorities(appId);
     this.bindingAuthorityChanged(appId);
-  }
-
-  /**
-   * Whether this account's binding of this App is the person's choice: they picked or removed it in the App's permissions,
-   * or a binding is there that the host did not write (one from before the record was kept counts as theirs). No binding
-   * and no pick: nobody chose — the host may bind the trusted assistant App (assistant-app-entry.ts).
-   */
-  conversationBindingChosenByPerson(ownerId: string, appId: string, name: string): boolean {
-    const binding = this.conversationUnreadBinding(ownerId, appId, name);
-    const key = unreadBindingKey(ownerId, appKey(this.identityOf(appId)!));
-    const authors = this.bindingAuthorsFile.read();
-    const author = Object.hasOwn(authors, key) ? authors[key]! : undefined;
-    if (author === 'person') return true;
-    return binding !== null && author?.host !== binding.handle;
   }
 
   private forgetConversationUnreadBindings(appId: string): void {

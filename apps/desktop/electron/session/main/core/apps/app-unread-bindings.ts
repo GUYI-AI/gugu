@@ -219,7 +219,7 @@ export async function setUnreadBinding(input: unknown): Promise<void> {
   await current(ownerId);
   assertAuthority();
   // The person's own choice.
-  appsService().setConversationUnreadBinding(ownerId, args.extensionId, args.name, args.chatId, 'person');
+  appsService().setConversationUnreadBinding(ownerId, args.extensionId, args.name, args.chatId);
 }
 
 /** Host projection reads a validated, current account association, never a page-supplied chat. */

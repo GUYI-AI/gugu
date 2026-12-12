@@ -324,14 +324,9 @@ const enUSCoreMessages = {
   // #1927: the same conversation as `chat:unread`'s, never another.
   'apps.permissionsChatFiles': 'Read only the files of the conversation you select, without changing them',
   'apps.permissionsChatDraft': 'Put a draft into the conversation you select; only you can send it',
-  // #1927 (42): your personal assistant, when that conversation is your private one with it. {kinds}: only what this App
-  // lists (`extensions.resourceKind.*`).
   // #1928: only when that conversation is your private one with an agent of yours.
   'apps.permissionsChatSchedules': 'See only the schedules of your agent in the conversation you select, without changing them',
   'apps.permissionsChatSchedulesControl': 'Add, change, pause or remove the schedules of your agent in the conversation you select',
-  // #1925: that conversation's assistant, only when it is the person's own.
-  // #1925 (46): only when that conversation is the person's chat with their own assistant; a task's conversation is drawn by gugu.
-  // #1927 (47): the host records; the App starts and stops it and draws the bar.
   'apps.unreadBindingChoose': 'Choose conversation',
   'apps.unreadBindingSearch': 'Search conversations',
   'apps.unreadBindingEmpty': 'No available conversations',
