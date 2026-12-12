@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { RunningBarSlot, RunningTokenBar, type RunningToken } from '@/components/RunningTokenBar'
 import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { i18n } from '@/i18n'
 import '@/i18n/registerAgentsCatalog'
 import '@/styles/tokens.css'
@@ -97,6 +97,19 @@ describe('running strip: one row, +N opens a grouped, capped, scrolling panel', 
     } finally { style.remove() }
   })
 
+  it('only trims a wide first name at the row edge and keeps the overflow control visible', async () => {
+    const [first, second] = tokens(2, () => false)
+    await mount(375, [{ ...first!, name: 'Long agent name for the finance and reconciliation team that will not fit' }, second!])
+    const [firstPill, more] = shown('.rtb-bar > .rtb-tok, .rtb-bar > .rtb-more')
+    const label = firstPill!.querySelector<HTMLElement>('.rtb-nm')!
+    const row = firstPill!.parentElement!.getBoundingClientRect()
+    expect(more!.textContent).toBe('+1')
+    expect(more!.getBoundingClientRect().right).toBeLessThanOrEqual(row.right + 1)
+    expect(more!.getBoundingClientRect().left).toBeLessThanOrEqual(firstPill!.getBoundingClientRect().right + 9)
+    expect(firstPill!.getBoundingClientRect().width).toBeGreaterThan(row.width * 0.8)
+    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth)
+  })
+
   for (const width of [320, 900]) for (const count of [1, 20, 60]) {
     it(`${width}px, ${count} agents`, async () => {
       const onTokenClick = vi.fn()
@@ -117,7 +130,7 @@ describe('running strip: one row, +N opens a grouped, capped, scrolling panel', 
       await until('the panel opens above the strip', () => (panel()?.getBoundingClientRect().height ?? 0) > 0
         && panel()!.closest('[data-slot="popover-positioner"]')?.getAttribute('data-side') === 'top')
       const popup = panel()!
-      await Promise.all(popup.getAnimations().map(animation => animation.finished)) // the entry scale settles
+      await waitForEntranceSettled(popup) // the entry scale settles
       const box = popup.getBoundingClientRect()
       expect(Math.abs(box.width - bar.width)).toBeLessThanOrEqual(1)
       inComposer(popup)

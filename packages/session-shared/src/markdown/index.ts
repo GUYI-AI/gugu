@@ -6,7 +6,6 @@ export {
   pillCite,
   fileLabelParts,
   normalizeWindowsMarkdownFileLinks,
-  AT_BARE_PATTERN,
-  SLASH_PATTERN
+  AT_BARE_PATTERN
 } from './mention-grammar';
 export type { MentionKind, MentionSyntax } from './mention-grammar';

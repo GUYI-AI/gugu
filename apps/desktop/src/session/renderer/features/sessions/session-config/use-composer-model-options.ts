@@ -14,10 +14,10 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { translateSessionMessage, type SessionMessageValues } from '@renderer/localization/locale-store';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import { platformModelIdFromOption, platformOptionId } from '@/session/shared/platform-model-id';
-import { PLATFORM_GROUP_HEADING_KEY } from '@/session/shared/platform-model-labels';
 import { composerModelOptions, type PlatformModelRow } from './platform-model-options';
 import { modelProviderIcon } from './model-provider-icon';
-import { billingLinksAvailable, openBillingPage } from '@/lib/appLinks';
+import { billingLinksAvailable } from '@/lib/appLinks';
+import { openDashboard } from '@/lib/session/openDashboard';
 import type { ComposerModelUpgrade } from '@gugu/session-ui/react/components';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
 import { platform } from '@/platform';
@@ -109,7 +109,7 @@ export function assembleComposerModelOptions(
   const base = composerModelOptions(
     optionsWithSubscriptions,
     platformModels,
-    { ownTierLabel: composerTierLabel('own', agentName, translate), icon: modelProviderIcon, providerName: vendorName, ownTag },
+    { ownTierLabel: translate('harnessCatalog.ownModelsGroup', { name: agentName }), icon: modelProviderIcon, providerName: vendorName, ownTag },
     currentPlatformModelId
   );
   const options = { ...base, ...(custom?.agent && customComposerOptions(connections, custom.agent, translate, custom.repairMachine)) };
@@ -118,17 +118,6 @@ export function assembleComposerModelOptions(
   if (current && !options[current]) options[current] = { ...harnessOptions?.[current],
     name: harnessOptions?.[current]?.name ?? runtimeModelId(current) ?? current, hiddenFromPicker: true };
   return Object.keys(options).length ? options : null;
-}
-
-/** 一档的组头。某一档空着、清单里没有条目可带组头时(手机新建页要写「这一组为什么空」),也取这一份。 */
-export function composerTierLabel(
-  tier: ComposerModelSelection['source'],
-  agentName: string,
-  translate: Translate = translateSessionMessage
-): string {
-  return tier === 'own'
-    ? translate('harnessCatalog.ownModelsGroup', { name: agentName })
-    : translate(PLATFORM_GROUP_HEADING_KEY);
 }
 
 /**
@@ -148,10 +137,10 @@ export function composerOwnTierAgentName(
 /**
  * 要会员那一行上的「开通会员」(#7056 / #7092)⇒ 去网页面板。买会员只在网页面板做
  * (`GUGU_BILLING_URL` 抬头写了为什么),❌ app 里不开第二个购买界面、不报价格。
- * 怎么打开见 `openBillingPage`(三端同一条路)。
+ * 怎么打开见 `openDashboard`(三端同一条路，带着这里的登录)。
  */
 export function openMembershipPage(): void {
-  openBillingPage();
+  openDashboard();
 }
 
 /**

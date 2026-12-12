@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { loadPendingDeliveryHistory, projectSessionPendingDeliveries, settledHostRow } from '@/lib/pendingSessionDeliveries'
 import { projectSessionPendingInput } from '@/lib/pendingSessionInput'
+import { setLocalePreference } from '@/i18n'
 import type { SessionInput } from '@/lib/sessionInput'
 import { activeTurnWithInputs, projectPendingMessages, type PendingMessageProjectionCache } from '@session-chat/state/pending-prompt'
 import type { LifeView } from '@/session/shared/core/sessions/session-life'
@@ -99,6 +100,13 @@ describe('incoming delivery custody', () => {
     expect(failed[0]?.delivery).toMatchObject({ state: 'failed', retryable: true })
     const stillUnknown = projectSessionPendingDeliveries(unknown, { ...view([row('a', 1, 'unknown')]), hold: 'start-failed', kind: 'failed' }, [])
     expect(stillUnknown[0]?.delivery).toMatchObject({ state: 'unknown', retryable: false })
+  })
+
+  it('says in words why a withheld permission command was not sent', () => {
+    const failed = { ...row('w', 1, 'failed'), text: '/yolo', failure: 'permission_command_withheld' }
+    setLocalePreference('zh-CN')
+    expect(projectSessionPendingDeliveries([], view([failed]), [])[0]?.delivery?.error)
+      .toBe('这条命令会绕过咕咕的权限设置，没有发送。')
   })
 
   it('offers resend and discard on a failed host row the host marks resendable and discardable', () => {

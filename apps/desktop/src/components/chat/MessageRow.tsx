@@ -40,7 +40,7 @@ export function MessageRow({ messageId, children, flash = false, parked = false,
     <div ref={ownRef} data-parked-message={parked || undefined} role={parked ? undefined : 'listitem'} data-msg-id={parked ? undefined : messageId} className={flash ? 'gg-msg-row msg-src-flash' : 'gg-msg-row'} style={style}>
       {/* z-[1]: the body's containment makes it a stacking context painted as z-index 0, after the track; above it, the avatar
           is drawn and hit beside its own bubble. */}
-      {wantsTrack && <div ref={setTrack} data-avatar-track="" className="pointer-events-none absolute z-[1] flex flex-col justify-end" />}
+      {wantsTrack && <div ref={setTrack} data-avatar-track="" className="pointer-events-none absolute z-[1] flex select-none flex-col justify-end" />}
       {/* Contain the date divider's margins so the row's box (flow-list anchoring) covers the whole
           row when an older page changes which message owns that divider. */}
       <div {...{ [ROW_BODY_ATTR]: '' }} className="flow-root">

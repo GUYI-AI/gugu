@@ -2,18 +2,18 @@ import type { ChatMessage } from '@session-chat/model';
 import type { MeasureCtx } from '@session-chat/core/define';
 import { conversationGaps } from '@session-chat/core/spacing';
 import { conversationReferenceInBubble, conversationShowsName, messageReplyReference } from '@session-chat/state/conversation-density';
-import { readableLabel } from '../readable-label';
+import { conversationLabel } from '../readable-label';
 import { processButtonLayout, processRowHeight, backgroundPillLayout } from './process-row-layout';
 
 // @@@sender-label-once — a sender line is laid out again for every measure of its row. Unwrapped, the label depends on its
 // text, the theme and the font epoch alone, so the most recently asked keep theirs.
 const SENDER_LABELS_KEPT = 4096;
-const senderLabels = new WeakMap<MeasureCtx['theme'], Map<string, ReturnType<typeof readableLabel>>>();
-function senderLabel(text: string, ctx: MeasureCtx): ReturnType<typeof readableLabel> {
+const senderLabels = new WeakMap<MeasureCtx['theme'], Map<string, ReturnType<typeof conversationLabel>>>();
+function senderLabel(text: string, ctx: MeasureCtx): ReturnType<typeof conversationLabel> {
   let kept = senderLabels.get(ctx.theme);
   if (!kept) senderLabels.set(ctx.theme, kept = new Map());
   const key = `${ctx.measureEpoch ?? 0}\n${text}`;
-  const label = kept.get(key) ?? readableLabel(text, ctx, Number.MAX_SAFE_INTEGER, 12, 18, 650);
+  const label = kept.get(key) ?? conversationLabel(text, ctx, Number.MAX_SAFE_INTEGER, 12, 18, 650);
   kept.delete(key);
   if (kept.size >= SENDER_LABELS_KEPT) kept.delete(kept.keys().next().value!);
   kept.set(key, label);

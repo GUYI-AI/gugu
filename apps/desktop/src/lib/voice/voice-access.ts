@@ -4,6 +4,10 @@ import { getRendererSession } from '@/lib/sessionPublication'
 export class VoiceAccessError extends Error {
   constructor(readonly reason: string, readonly retryable = false) { super('Voice access failed') }
 }
+// A local account-bound fact, never accepted as a string from the model gateway.
+export class DeviceFreeCreditsFullError extends VoiceAccessError {
+  constructor() { super('no_credits') }
+}
 export interface VoiceAccess {
   connect(): Promise<VoiceConnection>
   dispose(): void
@@ -93,10 +97,12 @@ export function createVoiceAccess(invoke: VoiceAccessInvoke, chooseModel: () => 
         void request('revoke', sessionId).catch(() => {})
         throw new DOMException('Cancelled', 'AbortError')
       }
-      if (result.spend_blocked) {
+      const blocked = result.spend_blocked
+      if (blocked) {
         void request('revoke', sessionId).catch(() => {})
         attemptedIssue = false
-        throw new VoiceAccessError('credits_exhausted')
+        const neverHadCredits = typeof blocked === 'object' && 'reason' in blocked && blocked.reason === 'no_credits'
+        throw new VoiceAccessError(neverHadCredits ? 'no_credits' : 'credits_exhausted')
       }
       try {
         const { ticket, url } = readTicket(result, sessionId, model)

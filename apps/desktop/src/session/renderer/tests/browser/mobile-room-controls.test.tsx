@@ -12,7 +12,7 @@ import { PhoneRoomComposerControls } from '@/mobile/chat/PhoneRoomComposerContro
 import type { TopicSummary } from '@gugu/core/shared/types/chat'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { chat, createReactHarness, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
@@ -66,7 +66,7 @@ it('marks a topic that calls you in red and other unread with the grey dot, then
  await until('the topics menu',()=>sheet()!==null&&!!topicRow('topic-0'))
  const panel=sheet()!
  const button=harness!.container.querySelector<HTMLButtonElement>('[data-testid="phone-room-topics"]')!
- await Promise.all(panel.getAnimations().map(animation=>animation.finished))
+ await waitForEntranceSettled(panel)
  // The shared menu, from its button: 300 wide, 6 px above it, no title, close button or search for two topics.
  expect(panel.getBoundingClientRect().width).toBe(300)
  expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(6,0)
@@ -88,7 +88,7 @@ it('opens the existing profile card for another person’s Agent without enterin
  // The same menu as Topics, above the Agents control; the row has no trailing chevron.
  const panel=sheet()!
  const button=harness!.container.querySelector<HTMLButtonElement>('[data-testid="phone-room-agents"]')!
- await Promise.all(panel.getAnimations().map(animation=>animation.finished))
+ await waitForEntranceSettled(panel, { subtree: true })
  expect(panel.getBoundingClientRect().width).toBe(300)
  expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(6,0)
  expect(panel.querySelector('[data-testid="phone-room-agent"]')!.lastElementChild!.tagName.toLowerCase()).not.toBe('svg')
@@ -111,7 +111,7 @@ it('keeps the menu in a narrow viewport and exposes a real failed read with Retr
  await expect.element(page.getByRole('alert')).toHaveTextContent('暂时无法读取群里的智能体')
  await page.getByRole('button',{name:'重试',exact:true}).click();expect(retry).toHaveBeenCalledOnce()
  const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
- await Promise.all(panel.getAnimations().map(a=>a.finished));const box=panel.getBoundingClientRect()
+ await waitForEntranceSettled(panel);const box=panel.getBoundingClientRect()
  // The shared menu keeps 8 px from the screen's edges.
  expect(box.left).toBeGreaterThanOrEqual(8);expect(box.right).toBeLessThanOrEqual(312);expect(box.bottom).toBeLessThanOrEqual(640)
  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320)

@@ -29,7 +29,7 @@
 import { egress } from '../shared/egress'
 import { CloudComputerError, cloudComputerErrorFromResponse, isCloudComputerNotOpen } from './cloudComputer'
 import { anySignal } from '../shared/anySignal'
-import { withServerClock } from '../shared/serverClock'
+import { serverNow, withServerClock } from '../shared/serverClock'
 import { parsePlatformConnectionReceipt, type PlatformConnectionReceipt } from './connections'
 
 type PlatformIntegrationAccount = {
@@ -145,9 +145,28 @@ export function isPlatformServiceMissing(error: unknown): boolean {
     || error instanceof CloudComputerError && error.status === 404 && error.code === 'http_404'
 }
 
+type PlatformOAuthStatus = { state: 'pending' | 'connected' | 'failed'; error?: string }
+
+/** Poll only this attempt. Callers own the route, confirmation, error mapping and cleanup. */
+export async function pollPlatformOAuthStatus(expiresAt: number, signal: AbortSignal, read: () => Promise<PlatformOAuthStatus>) {
+  while (serverNow() < expiresAt) {
+    signal.throwIfAborted()
+    const result = await read()
+    if (result.state !== 'pending') return result
+    // A cancellation during the read will not fire again when we subscribe.
+    signal.throwIfAborted()
+    await new Promise<void>((resolve, reject) => {
+      const cancel = () => { clearTimeout(timer); reject(signal.reason) }
+      const timer = setTimeout(() => { signal.removeEventListener('abort', cancel); resolve() }, 1_000)
+      signal.addEventListener('abort', cancel, { once: true })
+    })
+  }
+  return null
+}
+
 export type PlatformIntegrationsClient = {
   beginOAuth?(provider: string, signal?: AbortSignal): Promise<{ attemptId: string; authorizationUrl: string; expiresAt: number }>
-  oauthStatus?(provider: string, attemptId: string, signal?: AbortSignal): Promise<{ state: 'pending' | 'connected' | 'failed'; error?: string }>
+  oauthStatus?(provider: string, attemptId: string, signal?: AbortSignal): Promise<PlatformOAuthStatus>
   cancelOAuth?(provider: string, attemptId: string, signal?: AbortSignal): Promise<void>
   list(signal?: AbortSignal): Promise<PlatformIntegrationProvider[]>
   /** 连接页:`{ connect: 'manual' }`;#649 搬上来的 key:`{ migration }`。 */

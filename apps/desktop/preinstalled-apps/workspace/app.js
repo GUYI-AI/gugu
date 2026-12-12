@@ -2508,7 +2508,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     ...(!folder && canForward() ? [{ text: copy ? t.sendToChat : t.forward, run: () => forwardEntries([entry]) }] : []),
     ...(!folder || copy ? [{ text: t.download, run: () => downloadEntry(entry) }] : []),
     // No link names a working copy's file: it goes by its path (Copy ›).
-    ...(!folder && !copy ? [{ text: t.copyLink, run: () => copyLink(entry) }] : []),
+    ...(!folder && !copy && !(touch && head) ? [{ text: t.copyLink, run: () => copyLink(entry) }] : []),
     ...(copy ? [{ text: t.copy, children: [
       ...(folder || entry.type === 'binary' ? [] : [{ text: t.copyContent, run: () => copyContent(entry, copied) }]),
       ...(absolutePathOf(entry) ? [{ text: t.copyPath, run: () => copied(absolutePathOf(entry)) }] : []),
@@ -4021,7 +4021,7 @@ async function sharedMenu(x, y, items) {
 }
 
 // The item picked in the host's shared menu, or null when it closed without one.
-async function sharedPick(x, y, items) {
+async function sharedPick(x, y, items, file) {
   const picks = []
   const entries = (list) => list.map((given) => {
     const item = Array.isArray(given) ? { text: given[0], run: given[1], ask: given[2] } : given
@@ -4043,7 +4043,7 @@ async function sharedPick(x, y, items) {
       ...(nested ? { items: entries(nested) } : {}),
     }
   })
-  const picked = await gugu.showContextMenu({ x, y, items: entries(items) })
+  const picked = await gugu.showContextMenu({ x, y, items: entries(items), ...(file ? { file } : {}) })
   return picked === null ? null : picks[Number(picked)] ?? null
 }
 
@@ -4137,8 +4137,8 @@ function blockLinks(current, pick) {
 function contentMenu(event, inPreview) {
   const current = state.current
   if (!current || current.previewPending) return
-  // A finger's long press in the source keeps the platform's own selection handles.
-  if (!inPreview && event.pointerType === 'touch') return
+  // Touch selects text. A phone reading view can receive contextmenu before selectionchange, even without pointerType.
+  if (event.pointerType === 'touch' || (inPreview && !event.pointerType && touchPane?.matches)) return
   // On a Mac a right press on a word outside the selection selects it, as the system's menu does (taken over here).
   const view = current.view, at = !inPreview && view ? view.posAtCoords({ x: event.clientX, y: event.clientY }) : null
   if (at !== null && /Mac/.test(navigator.platform) && !view.state.selection.ranges.some((range) => !range.empty && range.from <= at && at <= range.to)) {
@@ -4146,8 +4146,6 @@ function contentMenu(event, inPreview) {
     if (word) view.dispatch({ selection: { anchor: word.from, head: word.to } })
   }
   const picks = picksInPreview === inPreview ? state.picks.filter((pick) => pick.lines && pick.text) : []
-  // A phone's long press selects a word and then sends this: that selection's own bar (Copy, Cite) is its menu.
-  if (event.pointerType === 'touch' && picks.length) return event.preventDefault()
   event.preventDefault()
   // A text file's lines are its places (each with its fingerprint, found again once the file changes); a JSON view's lines
   // are not the file's, so its words go alone and the link is the file's.
@@ -4218,7 +4216,7 @@ function editorTheme(cm, prose = true) {
     '.cm-selectionMatch': { backgroundColor: 'var(--em-hover)' },
     '&.cm-focused': { outline: 'none' },
   })
-  if (!prose) return look
+  if (!prose) return [look, cm.code.highlighting]
   const { tags: t } = cm.lezerHighlight
   const writing = cm.language.HighlightStyle.define([
     { tag: t.heading1, fontSize: '1.5em', fontWeight: '600' },
@@ -4665,7 +4663,7 @@ function showSyncWord() {
 // An item that asks first (`ask`: Delete) says its question in a menu of its own, in red.
 // An item: `[text, run, ask]`, or `{ text, run, ask, checked, disabled, title, person, children }`; `{ separator: true }`
 // sets groups apart. A `checked` one is one of a choice; `person` (a member's id) is drawn as that member.
-function toggleMenu(anchor, items, context = {}) {
+function toggleMenu(anchor, items, { file, ...context } = {}) {
   const again = state.menuAnchor === anchor || state.menuPressed === anchor
   state.menuPressed = null
   closeMenu()
@@ -4675,7 +4673,7 @@ function toggleMenu(anchor, items, context = {}) {
   const opened = state.menuOpened = {}
   state.menuAnchor = anchor
   anchor.setAttribute('aria-expanded', 'true')
-  void sharedPick(at.x, at.y, items).then(async (picked) => {
+  void sharedPick(at.x, at.y, items, file).then(async (picked) => {
     if (state.menuOpened !== opened) return
     closeMenu()
     if (picked?.ask) return toggleMenu(anchor, [{ text: picked.ask, danger: true, run: picked.run }], context)
@@ -5056,7 +5054,7 @@ function start() {
     // 对照 (side by side) is the open text's third way to show itself: a checked item here, where the pane has room.
     const split = state.current?.file.type === 'text' && document.body.dataset.kind !== 'json' && !narrowPane?.matches
       ? [{ text: state.t.split, checked: state.mode === 'split', run: () => setMode(state.mode === 'split' ? 'preview' : 'split') }, { separator: true }] : []
-    if (entry) showFileMenu($('more'), entry, (yes) => [...split, ...fileMenuItems($('doc-title'), entry, { canDelete: yes, head: true })])
+    if (entry) showFileMenu($('more'), entry, (yes) => [...split, ...fileMenuItems($('doc-title'), entry, { canDelete: yes, head: true })], { file: touchPane?.matches && !inCopy(entry) ? entry : undefined })
   }
   document.addEventListener('pointerdown', (event) => {
     // A press on the control of the open menu: its click closes the menu (the host's menu may already have closed itself).

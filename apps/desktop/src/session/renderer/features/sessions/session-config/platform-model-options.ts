@@ -11,11 +11,9 @@ import type { ModelProvider } from './model-provider';
 // 因为黑盒 e2e 也要引它们来定位平台模型那一段,而经本文件引就得连整张 renderer 模块图
 // 一起加载。原路径继续导出,产品侧的 import 一个字不用改。
 export {
-  PLATFORM_GROUP_HEADING_KEY,
   PLATFORM_RATE_KEY,
 } from '@/session/shared/platform-model-labels';
 import {
-  PLATFORM_GROUP_HEADING_KEY,
   PLATFORM_RATE_KEY,
 } from '@/session/shared/platform-model-labels';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -59,17 +57,7 @@ function platformOptionRowLabel(model: PlatformModelRow): string {
   return model.displayName;
 }
 
-/**
- * 平台条目的**第二行**:只留倍率。
- *
- * ⚠️ `composer.platformModelRate` 原文是整句「咕咕提供的模型,按积分计费(相对倍率 ×0.7)」——
- * 那是**没有组头时**的写法。现在这一段有组头、组头已经把计费口径说过一遍,第二行再抄一遍
- * 只是噪声,而且在 288px 的面板里会被省略号截掉。⇒ 词表那条一并收短成倍率本身
- * (该 key **只有这一处**在用,实测)。
- *
- * 倍率取不到就没有第二行(上游的 description 本来也是可选的),❌ 不猜一个数 ——
- * 「花不花积分」由组头承载,不靠这一行。
- */
+/** Keep the localized rate for rows or consumers that show a description. */
 function platformOptionRowDescription(model: PlatformModelRow): string | undefined {
   const multiplier = formatCreditMultiplier(model.creditMultiplier);
   return multiplier ? translateSessionMessage(PLATFORM_RATE_KEY, { multiplier }) : undefined;
@@ -92,8 +80,7 @@ function platformComposerOption(model: PlatformModelRow): ComposerModelOption {
       // levels) arms it, as for the harness's own models, so the restart shows and runs it instead of no level.
       ...(model.defaultReasoningEffort ? { defaultEffortId: model.defaultReasoningEffort } : {}),
     } }),
-    groupLabel: translateSessionMessage(PLATFORM_GROUP_HEADING_KEY),
-    // 底栏那颗按钮和设置面板的「模型」行都用 shortName,那两处看不见组头;留一个「咕咕」
+    // 底栏按钮和设置的「模型」行用 shortName;留一个「咕咕」
     // 前缀,收起状态下也看得出这条会话在花积分。
     shortName: translateSessionMessage('composer.platformModelShortName', {
       model: model.displayName,

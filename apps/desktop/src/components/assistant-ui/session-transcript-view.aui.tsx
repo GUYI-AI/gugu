@@ -84,7 +84,7 @@ function SessionTranscriptContent({
     let created: Model | null = null
     void loadChatUi().then(({ createChatState }) => {
       if (!live) return
-      const context = createSessionChatContext()
+      const context = createSessionChatContext(mobile)
       created = { uri, context, state: createChatState(context, { uri }) }
       written.current = []
       setModel(created)
@@ -97,7 +97,7 @@ function SessionTranscriptContent({
       }
       setModel(null)
     }
-  }, [uri])
+  }, [uri, mobile])
 
   // 画之前写进去:❌ 先画一帧空转录、下一帧才长出正文。
   // 转录、pendingPrompt、pendingMessages 是同一次写入(一个 Solid batch,#2296):分成三次的话,输入落地那一拍

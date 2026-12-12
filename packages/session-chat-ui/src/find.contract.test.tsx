@@ -4,7 +4,6 @@ import { createChatContext } from '@session-chat/chat-context';
 import { createChatView, type ChatView } from '@session-chat/chat-view';
 import type { ChatMessage, TranscriptTurn } from '@session-chat/model';
 import { createChatState } from '@session-chat/state/chat-state';
-import { turnProcessId } from '@session-chat/state/flatten';
 import { until, untilStable } from '../../../tests/support/awaitCondition';
 
 const NEEDLE = 'needle-4417';
@@ -31,7 +30,7 @@ const turn = (id: string, items: unknown[]): TranscriptTurn => ({
 
 /** 40 output lines, the match on line 30: outside the expanded output window. */
 const OUTPUT = Array.from({ length: 40 }, (_, i) => (i === 29 ? `FAIL ${NEEDLE.toUpperCase()}` : `ok line ${i + 1}`)).join('\n');
-/** Two commands in a row fold into one tool run, and the run sits behind the turn's process header. */
+/** The first command's output is folded even when the tool rows themselves are visible. */
 const FOLDED = turn('t0', [
   msg('u0', 'user', 'Please run the suite'),
   exec('e1', 'make test', OUTPUT),
@@ -52,7 +51,6 @@ const highlightedRow = () =>
   highlighted()?.startContainer.parentElement?.closest<HTMLElement>('[data-item-id]')?.dataset.itemId;
 
 async function mount(turns: TranscriptTurn[]) {
-  // The double-column layout folds each turn's process behind a header.
   const ctx = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', userGutter: 72 } });
   const state = createChatState(ctx);
   state.transcript.history.seed(turns);
@@ -68,7 +66,7 @@ async function mount(turns: TranscriptTurn[]) {
     view.dispose();
     host.remove();
   };
-  return { state, view, scroller, row, dispose };
+  return { view, scroller, row, dispose };
 }
 
 function expectInside(inner: DOMRect, outer: DOMRect, what: string) {
@@ -91,7 +89,6 @@ describe('ChatView find', () => {
       const range = highlighted() as Range;
       const e1 = m.row('e1');
       expect(range.toString().toLowerCase()).toBe(NEEDLE);
-      expect(m.state.viewState.isCollapsed(turnProcessId('t0'))).toBe(true);
       expect(e1?.querySelector('[data-collapse-id="e1"]')?.getAttribute('aria-expanded')).toBe('true');
       expect(e1?.contains(range.startContainer)).toBe(true);
 

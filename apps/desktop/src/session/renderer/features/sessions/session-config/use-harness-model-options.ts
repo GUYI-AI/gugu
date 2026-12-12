@@ -19,9 +19,10 @@ import { harnessCatalogToOptions } from './harness-model-field';
 export function useHarnessModelOptions(
   providerId: string | null | undefined,
   /** 替哪条腿读(#6246):两条腿的配置根可能不同,清单也就可能不同。 */
-  leg: SessionpageLeg
+  leg: SessionpageLeg,
+  sessionId?: string,
 ) {
-  const catalog = useHarnessModelCatalog(providerId, leg);
+  const catalog = useHarnessModelCatalog(providerId, leg, sessionId);
   const agents = valueOf(useAgents());
   const capabilities = providerId
     ? (agents?.find((agent) => agent.id === providerId)?.capabilities ?? null)

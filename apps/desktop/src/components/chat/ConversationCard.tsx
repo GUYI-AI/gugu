@@ -67,7 +67,7 @@ export function ConversationCard({ avatar, name, subtitle, onRename, notify, act
 function CardRow({ icon, label, end, testId, run, className = '' }: ConversationCardRow) {
   return (
     <div role="button" tabIndex={0} data-testid={testId} onClick={run}
-      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); run() } }}
+      onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); run() } }}
       className={`flex h-9 cursor-pointer items-center gap-[10px] rounded-lg px-[10px] text-[length:var(--font-body)] hover:bg-row-hover ${className}`}>
       <span className="flex shrink-0">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>

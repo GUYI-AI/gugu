@@ -114,7 +114,7 @@ export const SessionHistoryRow = memo(function SessionHistoryRow({
   previewSource,
   describePreviewError,
   machineLabel,
-  offline,
+  machineStatus,
   actionDisabled,
   selectable = false,
   picked = false,
@@ -141,7 +141,7 @@ export const SessionHistoryRow = memo(function SessionHistoryRow({
   /** 这一行在哪台机器上;列表只有一台机器时为 null(不标)。 */
   machineLabel: string | null;
   /** 那台机器离线:这一行来自它的心跳摘要。 */
-  offline: boolean;
+  machineStatus?: string;
   /** 离线机器上点不开的那几行(rowOpens 为假)。 */
   actionDisabled: boolean;
   /** 能不能勾(咕咕的活跃 / 已归档行、在问得到的机器上);不能勾就不长勾选框。 */
@@ -202,9 +202,9 @@ export const SessionHistoryRow = memo(function SessionHistoryRow({
                 {machineLabel}
               </span>
             ) : null}
-            {offline ? (
+            {machineStatus ? (
               <span className="shrink-0 text-foreground-passive" data-testid="session-history-row-offline">
-                {translate('machinePicker.offline')}
+                {machineStatus}
               </span>
             ) : null}
           </div>

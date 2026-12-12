@@ -29,13 +29,8 @@ vi.mock('../../../../apps/desktop/src/lib/agentModelSelection', async () => {
     setPlatformModelHidden: (...args: unknown[]) => setPlatformModelHidden(...args),
   }
 })
-const openBillingPage = vi.fn()
-vi.mock('../../../../apps/desktop/src/lib/appLinks', async () => {
-  const actual = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/appLinks')>(
-    '../../../../apps/desktop/src/lib/appLinks',
-  )
-  return { ...actual, openBillingPage: () => openBillingPage() }
-})
+const openDashboard = vi.fn()
+vi.mock('../../../../apps/desktop/src/lib/session/openDashboard', () => ({ openDashboard: (...args: unknown[]) => openDashboard(...args) }))
 
 import { ModelSection } from '../../../../apps/desktop/src/components/settings/ModelSection'
 // Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
@@ -56,7 +51,7 @@ beforeEach(() => { readModelNotify.setScheduler((callback) => { callback() }); q
     model('retired', 'Retired', { enabled: false }),
   ])
   setPlatformModelHidden.mockReset().mockResolvedValue(undefined)
-  openBillingPage.mockReset()
+  openDashboard.mockReset()
 })
 afterEach(() => { harness.cleanup() })
 
@@ -85,7 +80,8 @@ describe('设置「模型」页', () => {
     const findUpgrade = () => document.querySelector<HTMLElement>('[data-testid="settings-model-provided-upgrade"]')
     await waitForCondition(() => !!findUpgrade(), 'upgrade button did not appear')
     await clickElement(findUpgrade()!)
-    expect(openBillingPage).toHaveBeenCalledTimes(1)
+    expect(openDashboard).toHaveBeenCalledTimes(1)
+    expect(openDashboard).toHaveBeenCalledWith()
   })
   it('lists usable models with switches reflecting what he hid, and members-only ones apart without switches', async () => {
     await harness.render(createNode(ModelSection))

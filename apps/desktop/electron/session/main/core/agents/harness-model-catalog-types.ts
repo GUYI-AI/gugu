@@ -142,7 +142,7 @@ export type HarnessCatalogState = (
      */
     commands?: SessionCommandDefinition[];
   }
-  /** harness 没装（起不来）。界面引导安装。 */
+  /** 插件不存在或解析器确认 harness 没装。界面引导安装。 */
   | { kind: 'not-installed' }
   /**
    * 这个 agent 压根不说 ACP —— 没有活目录这回事，不是「没装」。
@@ -178,7 +178,7 @@ export type HarnessCatalogState = (
        */
       expired?: boolean;
     }
-  /** 装了、登录了，但这次没读出来。界面说原因的类别(`reasonCode`),原文 `reason` 收在可展开处,并给重试。 */
+  /** 这次没读出来。界面说原因的类别(`reasonCode`),原文 `reason` 收在可展开处,并给重试。 */
   | {
     kind: 'unavailable'; reason: string; reasonCode?: HarnessCatalogFailure; startupReason?: CodexStartupKind;
     /** Only with `runtime-outdated`: the version read and the floor it is below. */
@@ -189,7 +189,7 @@ export type HarnessCatalogState = (
 /**
  * 一次读取为什么没读出来 —— 按**事实的来源**分,每一类都对应探针里一个确定的出口(gugu-dev#1822):
  *  · `stalled` —— 进程活着却 `INACTIVITY_LIMIT_MS` 不出一个字节;
- *  · `exited` —— 答完之前进程退出;`spawn` —— 起不来(ENOENT 另判为没装);
+ *  · `exited` —— 答完之前进程退出;`spawn` —— 起不来;
  *  · `protocol` —— initialize / session/new 回了 JSON-RPC 错误;
  *  · `runtime-version` —— 起之前的版本核对没读出版本(`--version` 跑失败);
  *  · `runtime-outdated` —— 读出了版本,低于下限(带 `upgrade`:读到的版本和下限);
@@ -206,8 +206,8 @@ export type HarnessCatalogFailure = 'probe-failed' | 'stalled' | 'exited' | 'spa
  * 注入之后这个模块只做「起进程 + 说协议」，在任何 node 环境里都能测。
  */
 export type AcpSpawnSpec = {
-  /** The provider's depth option id when it is not filed under `thought_level` (`liveSettings.effort.configId`). */
-  effortConfigId?: string;
+  /** What the provider declares of its settings: which options are its depth and its permission (`withDeclaredCategories`). */
+  liveSettings?: import('@gugu/session-core/agents/plugins').LiveSettingsCapability;
   reviewPermission?: { id: string; cliVersion?: string; filter?: (options: readonly import('@agentclientprotocol/sdk').SessionConfigOption[], context: { cliVersion?: string }) => import('@agentclientprotocol/sdk').SessionConfigOption[] };
   command: string;
   args: string[];
@@ -217,6 +217,8 @@ export type AcpSpawnSpec = {
   /** See `catalogModelsInConfigUpdate` on the plugin's ACP behavior. */
   modelsInConfigUpdate?: boolean;
   modelSource?: 'config-options';
+  /** See `withheldCommands` on the plugin's ACP behavior. */
+  withheldCommands?: readonly string[];
   /** 插件的 `acp.authenticateWhenAdvertised`:agent 报了这个方法就先认证、再开探针那条会话(与真会话同一条)。 */
   authenticateWhenAdvertised?: { methodId: string; clientAuthMeta: Record<string, unknown> };
   /** `acp.catalogNeedsSignIn`: the account row's sign-in reading; `null` = cannot read. */

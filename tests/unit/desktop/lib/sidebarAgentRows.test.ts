@@ -1,22 +1,24 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { agentTaskHomes, oneListShows, sidebarFreshLines, withoutAgentDm, sidebarPinnedRows } from '@/lib/sidebarOneList'
+import { compareChatsByActivityDesc, createOptimisticDmChat, isChatListed } from '@gugu/core/shared/ui/chatModels'
 import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation'
 
 let uninstall = () => {}
 afterEach(() => uninstall())
 
-const session = (conversationId: string, agentId: string, parentConversationId?: string) =>
-  ({ conversationId, projectId: 'p', agent: { userId: agentId }, parentConversationId }) as never
-const rows = (sessions: never[]) =>
+const session = (conversationId: string, agentId: string, parentConversationId?: string, bornInChatId?: string | null) =>
+  ({ conversationId, projectId: 'p', agent: { userId: agentId }, parentConversationId, bornInChatId })
+type Task = ReturnType<typeof session>
+const rows = (sessions: Task[]) =>
   agentTaskHomes([{ sessions }])
 
 describe('agent rows', () => {
   it('places a fork under its listed parent or on its own row if the parent is missing', () => {
     const fork = session('fork', 'agent-f', 'parent')
     const parent = session('parent', 'agent-p')
-    expect(rows([parent, fork]).onlyForks.has('agent-f')).toBe(true)
-    expect(rows([fork]).withTopLevelSession.has('agent-f')).toBe(true)
+    expect(rows([parent, fork]).onlyNested.has('agent-f')).toBe(true)
+    expect(rows([fork]).withRowSession.has('agent-f')).toBe(true)
   })
 
   it('uses the DM for a pin even when hidden, and the session row only when there is no DM', () => {
@@ -35,7 +37,7 @@ describe('agent rows', () => {
   })
 
   it('one rule for every list (desktop sidebar, phone Messages, web): an agent of mine that lives in a group is no row', () => {
-    const homes = { withTopLevelSession: new Set(['standalone']), onlyForks: new Set<string>(),
+    const homes = { withRowSession: new Set(['standalone']), onlyNested: new Set<string>(),
       inGroups: new Set(['in-group', 'pinned']), pinned: new Set(['pinned']) }
     uninstall = installOwnedAgentEntry({ open: () => false, owns: (id) => id !== 'person' })
     const dm = (peer: string) => ({ kind: 'dm' as const, peer_user_id: peer })
@@ -45,6 +47,70 @@ describe('agent rows', () => {
     expect(oneListShows(dm('person'), true, homes)).toBe(true)
     expect(oneListShows(dm('person'), false, homes), 'an empty DM with a person is not a row yet').toBe(false)
     expect(oneListShows({ kind: 'topic', peer_user_id: null }, true, homes)).toBe(false)
+  })
+})
+
+describe('private conversations with legacy children created outside a group', () => {
+  const root = session('root', 'parent', undefined, null)
+  const child = session('child', 'assistant', 'root', null)
+  const grandchild = session('leaf', 'helper', 'child', null)
+  beforeEach(() => { uninstall = installOwnedAgentEntry({ open: () => false, owns: () => true }) })
+  const shown = (peer: string, machines: Task[][], listed = false) => {
+    const homes = agentTaskHomes(machines.map(sessions => ({ sessions })))
+    return oneListShows({ kind: 'dm', peer_user_id: peer }, listed, {
+      ...homes, inGroups: new Set(), pinned: new Set(),
+    })
+  }
+
+  it('keeps the DM opened from Contacts when its parent arrives and after switching away', () => {
+    expect(shown('assistant', [[child]], true)).toBe(true)
+    expect(shown('assistant', [[child], [root]], true)).toBe(true)
+    expect(shown('assistant', [[root, child]])).toBe(true)
+  })
+
+  it('keeps grandchildren reachable across devices and after the root is archived', () => {
+    expect(shown('helper', [[grandchild], [child, root]])).toBe(true)
+    expect(shown('helper', [[grandchild, child]])).toBe(true)
+    expect(shown('assistant', [[child]])).toBe(true)
+  })
+
+  it('follows the current parent on reparenting and leaves group trees nested', () => {
+    const group = session('group', 'host', undefined, 'chat')
+    const moved = session('child', 'assistant', 'group', null)
+    expect(shown('helper', [[root, group, child, grandchild]])).toBe(true)
+    expect(shown('helper', [[root, group, moved, grandchild]], true)).toBe(false)
+    expect(shown('assistant', [[root, session('child', 'assistant', 'root', 'chat')]], true)).toBe(false)
+  })
+
+  it('does not infer no group from an old host or a parent cycle', () => {
+    expect(shown('assistant', [[session('root', 'parent'), child]], true)).toBe(false)
+    expect(shown('assistant', [[session('root', 'parent', 'child', null), child]], true)).toBe(false)
+  })
+})
+
+describe('empty direct conversations in the desktop and phone one list', () => {
+  const human = { type: 'human' as const }
+  const agent = { type: 'agent' as const }
+  const dm = { ...createOptimisticDmChat('new-human-dm', 'peer'), created_at: '2026-12-11T09:00:00Z' }
+  const homes = { withRowSession: new Set<string>(), onlyNested: new Set<string>(), inGroups: new Set<string>(), pinned: new Set<string>() }
+  const shown = (peer?: typeof human | typeof agent) => oneListShows(dm, isChatListed(dm, { identitiesById: { peer } }), homes)
+
+  it('shows a known human, but never guesses while an empty DM peer is unknown', () => {
+    expect(shown()).toBe(false)
+    expect(shown(agent)).toBe(false)
+    expect(shown(human)).toBe(true)
+    expect(isChatListed({ ...dm, status: 'archived' }, { identitiesById: { peer: human } })).toBe(false)
+    expect(isChatListed(dm, { identitiesById: { peer: { ...human, removed_at: '2026-12-11T08:00:00Z' } } })).toBe(false)
+  })
+
+  it('places an empty human DM by creation time and keeps its row when the first message lands', () => {
+    const order = (last_message_at: string | null) => [
+      { ...dm, id: 'later', created_at: '2026-12-11T10:00:00Z' },
+      { ...dm, last_message_at },
+      { ...dm, id: 'earlier', created_at: '2026-12-11T08:00:00Z' },
+    ].filter(chat => isChatListed(chat, { identitiesById: { peer: human } })).sort(compareChatsByActivityDesc).map(chat => chat.id)
+    expect(order(null)).toEqual(['later', dm.id, 'earlier'])
+    expect(order('2026-12-11T09:01:00Z')).toEqual(order(null))
   })
 })
 

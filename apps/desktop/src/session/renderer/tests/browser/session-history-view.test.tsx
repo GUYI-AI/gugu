@@ -1,3 +1,4 @@
+import { waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { useRef, type ReactNode } from 'react';
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
 import { useFindBar } from '@renderer/lib/ui/use-find-bar';
@@ -112,7 +113,10 @@ vi.mock('@renderer/features/remote-hosts/remote-hosts-store', async () => {
       },
       syncProjects: mocks.syncProjects,
       sessionsOf: (id: string) => ({ sessions: world.digests[id] ?? [], live: false }),
-      connectionState: () => 'connected',
+      connectionState(id: string) {
+        const host = this.hosts.get(id);
+        return host ? host.device.isOnline ? 'connected' : 'offline' : null;
+      },
       // #7199 选了睡着的云电脑才会叫醒 / 读叫醒没成的原因;这几台都不是云电脑。
       wakeCloudComputer: async () => false,
       wakeFailure: () => null,
@@ -162,6 +166,8 @@ import { setLocalePreference } from '@/i18n';
 import { setPortalContainer } from '@renderer/lib/portal-container';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { SessionHistoryMainPanel } from '@renderer/features/session-history/session-history-view';
+import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
+import { runInAction } from 'mobx';
 import { SESSION_HISTORY_IMPORT_PART } from '@renderer/features/session-history/session-history-import-part';
 import { followRendererSession, queryClient } from '@/lib/replica';
 import { thisDeviceId } from '@/store/thisDevice';
@@ -395,6 +401,48 @@ describe('会话历史(按目录分节)核心合同', () => {
     });
   });
 
+  it('aggregates offline and failed directory reads, and keeps the offline machine selectable', async () => {
+    mocks.remoteListDirectories.mockImplementation((machine: string) => machine === 'dev-d22'
+      ? Promise.reject(new Error('raw RPC after 12000 ms'))
+      : Promise.resolve(directoryPageOf([], { directories: [] })));
+    render();
+    const banner = screen.getByTestId('machine-connection-notice');
+    await expect.element(banner).toHaveTextContent('2 台机器暂时连不上');
+    await expect.element(banner).not.toHaveTextContent('12000');
+    await banner.getByRole('button', { expanded: false }).click();
+    await expect.element(banner.getByText('off 离线。')).toBeVisible();
+    await expect.element(banner.getByText('暂时连不上 d22。')).toBeVisible();
+
+    click('session-history-machine');
+    const offline = screen.getByTestId('session-history-machine-dev-off');
+    await expect.element(offline).toBeVisible();
+    await expect.element(offline).toHaveTextContent('离线');
+    expect(offline.element().matches('[aria-disabled="true"], :disabled')).toBe(false);
+    expect(offline.element().parentElement?.lastElementChild).toBe(offline.element());
+    await offline.click();
+    await expect.element(screen.getByTestId('machine-connection-empty')).toBeVisible();
+  });
+
+  it('does not claim an empty agent history when any machine in view is offline', async () => {
+    const offline = remoteHostsStore.hosts.get('dev-off');
+    if (!offline) throw new Error('Expected the offline machine fixture');
+    runInAction(() => remoteHostsStore.hosts.delete('dev-off'));
+    try {
+      setLocalePreference('en-US');
+      mocks.listDirectories.mockResolvedValue(directoryPageOf([], { directories: [] }));
+      render();
+      const empty = screen.getByTestId('session-history-empty');
+      await expect.element(empty).toHaveTextContent('No agents yet');
+      await expect.element(screen.getByTestId('machine-connection-notice')).not.toBeInTheDocument();
+
+      runInAction(() => remoteHostsStore.hosts.set('dev-off', offline));
+      await expect.element(screen.getByTestId('machine-connection-notice')).toHaveTextContent('off is offline.');
+      await expect.element(empty).not.toBeInTheDocument();
+    } finally {
+      runInAction(() => remoteHostsStore.hosts.set('dev-off', offline));
+    }
+  });
+
   it('k4/k5 routes find by focus while the real history SearchInput stays mounted', async () => {
     const findShortcut = isMacHost() ? '{Meta>}f{/Meta}' : '{Control>}f{/Control}';
     render(<><KeyboardDispatcher /><TranscriptFindControl /></>);
@@ -506,8 +554,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     await expect.element(source).toBeVisible();
     if (locale === 'en-US') await expect.element(source).toHaveTextContent('Claude Code · Not imported');
     const popup = source.element().closest<HTMLElement>('[role="menu"]')!;
-    await vi.waitFor(() => expect(popup.hasAttribute('data-starting-style')).toBe(false));
-    await Promise.all(popup.getAnimations().map(animation => animation.finished));
+    await waitForEntranceSettled(popup);
     expect(popup.getBoundingClientRect().width).toBe(240);
     const label = source.element().querySelector<HTMLElement>('.gg-menu-item-label')!;
     expect(getComputedStyle(label).whiteSpace).toBe('nowrap');

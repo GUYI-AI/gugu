@@ -6,7 +6,7 @@ import { HOST_ELEMENTS, type HostElement } from '../../../../apps/desktop/src/se
 import { createGugu } from '../../../../apps/desktop/src/session/app-runtime/create-gugu'
 import { messageHost } from '../../../../apps/desktop/src/session/app-runtime/framed-host'
 import { BRIDGE_ERRORS, BRIDGE_VERBS, type ExtensionBridgeMethod } from '../../../../apps/desktop/src/session/shared/extensions/bridge-protocol'
-import { APP_CHECK_ARGS, APP_INSTALL_ARGS, APP_MANAGE_ARGS, APP_PACK_ARGS } from '../../../../apps/desktop/src/session/shared/extensions/app-tool-args'
+import { APP_INSTALL_ARGS, APP_MANAGE_ARGS, APP_PACK_ARGS } from '../../../../apps/desktop/src/session/shared/extensions/app-tool-args'
 import { HOST_LINKS } from '../../../../apps/desktop/src/session/shared/extensions/host-links'
 import { HOST_CALLS, hostMembers } from '../../../../apps/desktop/src/session/shared/extensions/host-calls'
 import { CAPABILITY_SAYS, extensionManifestSchema } from '../../../../apps/desktop/src/session/shared/extensions/manifest'
@@ -134,7 +134,7 @@ function manifestTable([path, ...names]: string[]): string {
 }
 
 /** A tool's arguments in the words its own schema has; one without words is for the page to say (appGuideApi.test.ts). */
-export const TOOL_ARGS = { app_install: APP_INSTALL_ARGS, app_check: APP_CHECK_ARGS, app_pack: APP_PACK_ARGS, app_manage: APP_MANAGE_ARGS } as unknown as Record<string, Record<string, Schema>>
+export const TOOL_ARGS = { app_install: APP_INSTALL_ARGS, app_pack: APP_PACK_ARGS, app_manage: APP_MANAGE_ARGS } as unknown as Record<string, Record<string, Schema>>
 function argsTable(tool: string): string {
   return Object.entries(TOOL_ARGS[tool]!).flatMap(([name, schema]) => {
     const says = schema.description ?? inner(schema).description
@@ -160,8 +160,10 @@ function tokensTable(): string {
   for (const [name] of APP_PALETTE_SCALES) {
     const value = css.slice(css.indexOf(`${name}: `) + name.length + 2).split(';', 1)[0]!
     const [, family, step] = /^(--em-.+)-([^-]+)$/.exec(name) ?? [null, name, null]
-    if (step === null) families.set(`\`${name}\``, [value])
-    else families.set(`\`${family}-*\``, [...(families.get(`\`${family}-*\``) ?? []), /^[\d.]+(px|ms)$/.test(value) ? `${step} ${value}` : step!])
+    const scaled = /^calc\(([\d.]+px) \* var\(--(text|title)-scale, 1\)\)$/.exec(value)
+    const size = scaled ? `${scaled[1]} (${scaled[2] === 'text' ? 'follows the phone’s system text size' : 'grows more gently with the phone’s system text size'})` : value
+    if (step === null) families.set(`\`${name}\``, [size])
+    else families.set(`\`${family}-*\``, [...(families.get(`\`${family}-*\``) ?? []), scaled || /^[\d.]+(px|ms)$/.test(value) ? `${step} ${size}` : step!])
   }
   return [
     ...[...uses].map(([says, names]) => `- ${names.join(', ')}: ${says}`),

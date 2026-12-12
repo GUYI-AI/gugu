@@ -36,10 +36,9 @@ function sourceForSideSession(projectId: string, pageSessionId: string) {
   const sessionId = activeChatSessionId(paneLayout);
   if (!sessionId) return undefined;
   const source = sessionRegistry.get(sessionId)?.sessions.get(sessionId)?.data;
-  if (!source) return undefined;
-  const forkFromProviderSessionId = source.providerSessionId ?? (source.runtime === 'pty' ? source.id : undefined);
-  if (!forkFromProviderSessionId) return undefined;
-  return { source, forkFromProviderSessionId };
+  // Only a chat session: the host opens a side chat from an ACP session and refuses a terminal one.
+  if (source?.runtime !== 'acp' || !source.providerSessionId) return undefined;
+  return { source, forkFromProviderSessionId: source.providerSessionId };
 }
 
 /** Open a side chat and surface capability drift instead of silently creating a new session. */
@@ -52,7 +51,6 @@ export function startSideSession(projectId: string, sessionId: string): void {
   // 能不能分叉问会话所在的那台机器(别的机器上的会话,agent 装在那台机器上)。
   void agentMetadata.reread(machineRegistry.machineOf(source.id), source.providerId)
     .then((agent) => {
-      // Side chat is an ACP runtime tab whatever the source's runtime: it needs the ACP leg's fork.
       if (!agentForksOn(agent?.capabilities, 'acp')) {
         throw new Error(
           translateSessionMessage('chat.forkUnsupported', {

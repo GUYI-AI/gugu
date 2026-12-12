@@ -2,7 +2,7 @@ import type { WorkingCopyPart } from '@shared/extensions/working-copy-upload';
 import type { TabOpenIntent } from '@shared/view-state';
 import { fileRefOf, type AppFileChunk, type AppFileEntry, type AppFolderRules, type AppFileOpened, type AppFileSearch, type AppFileRef,
   type AppFileText, type AppFileUpload, type AppPlace, type ChatListOptions } from '@shared/extensions/app-runtime-protocol';
-import type { BridgeErrorCode, ErrorDetail, ExtensionFileChangeBatch, PageCounts } from '@shared/extensions/bridge-protocol';
+import type { BridgeErrorCode, ErrorDetail, ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import type { AppSessionIndexOptions, AppSessionIndex, AppSessionReadOptions, AppSessionRead } from '@shared/extensions/app-sessions';
 import type { ProjectionHost } from './projection-source';
 import type { SessionAppPageHost } from '@shared/extensions/session-app-page-protocol';
@@ -58,8 +58,6 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
   readonly theme?: 'light' | 'dark';
   /** With `theme`, the person's color theme for that first paint (`ExtensionHostContext.themeColors`). */
   readonly themeColors?: Readonly<Record<string, string>>;
-  /** The page `app_check` runs (摩擦单 F69, `CHECK_PAGE_ARG`): it says how often it wrote, set presence and opened files. */
-  readonly checkPage?: { report(counts: PageCounts): Promise<void> };
   /** `level: 'hint'` (摩擦单 F62): for the App's author, not a sign it is broken — recorded, but no red dot. Default `error`. */
   reportError(message: string, options?: { level?: 'error' | 'hint' }): Promise<void>;
   onFilesChanged(handler: (watchId: string, change: ExtensionFileChangeBatch) => void): () => void;

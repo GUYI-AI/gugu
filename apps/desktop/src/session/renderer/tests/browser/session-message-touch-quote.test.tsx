@@ -10,7 +10,7 @@ import type { RendererContentContextMenu, RendererMessageMenu } from '@/lib/cont
 import { FORWARD_PIECES_OPEN } from '@/components/chat/forwardToChats';
 import { platform } from '@/platform';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
-import { until } from '../../../../../../../tests/support/awaitCondition';
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react';
 import { userEvent } from 'vitest/browser';
@@ -43,14 +43,45 @@ async function mountMessage(phone = true) {
     return <div ref={parent} style={{ width: 390, height: 500 }} />;
   }
   harness = createReactHarness();
-  await harness.render(<Harness />);
-  await until('real conversation bubble is mounted', () => !!harness.container.querySelector('[data-user-card="source"]'));
-  // A hold is cancelled by any scroll. The list settles its scroll position in the frame the bubble mounts, and the
-  // browser reports that scroll on the next frame: a finger cannot land inside that frame, so the hold starts after it.
-  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  const bubble = harness.container.querySelector<HTMLElement>('[data-user-card="source"]')!;
+  const findBubble = () => harness.container.querySelector<HTMLElement>('[data-user-card="source"]');
+  const findViewport = () => findBubble()?.closest<HTMLElement>('[data-chat-scroll]');
+  let deliveredScrolls = 0;
+  let deliveredTop = 0;
+  const onScroll = (event: Event) => {
+    deliveredScrolls++;
+    const viewport = findViewport();
+    if (viewport && event.target === viewport) deliveredTop = viewport.scrollTop;
+  };
+  document.addEventListener('scroll', onScroll, true);
+  try {
+    await harness.render(<Harness />);
+    // The browser can write the layout's scrollTop before delivering the scroll event that cancels a hold.
+    // Wait for the real viewport and that delivery, then for its geometry and scroll events to stop changing.
+    await until('the measured message viewport has delivered its scroll position', () => {
+      const viewport = findViewport();
+      return { height: viewport?.clientHeight, scrollTop: viewport?.scrollTop, deliveredTop };
+    }, ({ height, scrollTop, deliveredTop }) => !!height && scrollTop === deliveredTop);
+    await untilStable('the message bubble and native scroll delivery have settled', () => {
+      const viewport = findViewport();
+      const rect = findBubble()?.getBoundingClientRect();
+      return { rect: rect?.toJSON(), scrollTop: viewport?.scrollTop, scrollHeight: viewport?.scrollHeight, deliveredScrolls };
+    });
+  } finally { document.removeEventListener('scroll', onScroll, true); }
+  const bubble = findBubble()!;
   const text = bubble.querySelector<HTMLElement>('[data-conversation-text]')!;
   return { store, bubble, text };
+}
+
+// Solid's conditional children can emit empty Text markers before the actual message.
+function messageWords(text: HTMLElement): Text {
+  const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT, {
+    acceptNode: node => node.textContent === 'Original message words'
+      ? NodeFilter.FILTER_ACCEPT
+      : NodeFilter.FILTER_SKIP,
+  });
+  const words = walker.nextNode();
+  if (!(words instanceof Text)) throw new Error('Original message words were not rendered as text');
+  return words;
 }
 
 function touch(target: HTMLElement, type: string, x = 20, y = 20) {
@@ -137,7 +168,7 @@ it('offers copying for selected text on Android and keeps its handle adjustments
     const request = (capture.mock.calls[0][0] as CustomEvent<RendererContentContextMenu>).detail;
     expect(request.items.filter(item => 'id' in item).map(item => item.id)).toEqual(['copy']);
     expect(!!request.selectionRange).toBe(true);
-    const node = document.createTreeWalker(text, NodeFilter.SHOW_TEXT).nextNode()!;
+    const node = messageWords(text);
     selection.setBaseAndExtent(node, 0, node, 8);
     finishRendererContentMenu(request.requestId, 'copy');
     await Promise.resolve();
@@ -209,7 +240,7 @@ it('offers 引用 and 评论 on a desktop selection: the comment at the selectio
   window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
   try {
     const range = document.createRange();
-    const words = document.createTreeWalker(text, NodeFilter.SHOW_TEXT).nextNode()!;
+    const words = messageWords(text);
     range.setStart(words, 0); range.setEnd(words, 'Original message'.length);
     document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
     const box = range.getBoundingClientRect();
