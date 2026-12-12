@@ -51,7 +51,7 @@ export type AgentPreview = { id: string; name: string; avatar: string | null; bu
 export type AgentMatch = AgentPreview & { owner: { member_id: string; name: string } }
 export type AgentMatches = Envelope & { rows: AgentMatch[]; total_count: number; total_is_estimate: boolean }
 export type AssignmentReceipt = Envelope & { changed_count: number; selected_count: number }
-export type TeamAgentsPage = Envelope & Pagination & { rows: AgentPreview[] }
+export type TeamAgentsPage = Envelope & Pagination & { rows: AgentPreview[]; total_is_estimate?: boolean }
 export type TeamOrgRpc = (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>
 
 function jsonDate(value: unknown, field: string): string | null {
@@ -212,10 +212,10 @@ export function createTeamOrgApi(rpc: TeamOrgRpc = async () => { throw new TeamA
       if (row.request_id !== requestId) throw new TeamResponseError('department settings')
       return envelope(row)
     },
-    async memberBirthGroups(memberId: string, page: number, archived: boolean, signal?: AbortSignal): Promise<BirthGroupsPage> {
-      const size = archived ? 1 : 6
+    async memberBirthGroups(memberId: string, page: number, archived: boolean, signal?: AbortSignal, list?: { query: string; size: number }): Promise<BirthGroupsPage> {
+      const size = archived ? 1 : list?.size ?? 6
       const row = read.object(await rpc('team_member_agent_groups_page', { p_member_id: memberId,
-        p_lifecycle: archived ? 'archived' : 'active', p_page: page, p_page_size: size }, signal), 'birth groups')
+        p_lifecycle: archived ? 'archived' : 'active', ...(list?.query ? { p_query: list.query } : {}), p_page: page, p_page_size: size }, signal), 'birth groups')
       const rows = read.list(row.rows, 'rows').map((item): BirthGroup => {
         const value = read.object(item, 'birth group')
         return { kind: 'group', id: read.text(value.id, 'group.id'), name: read.text(value.name, 'group.name'), counts: agentCounts(value.counts) }
@@ -238,11 +238,21 @@ export function createTeamOrgApi(rpc: TeamOrgRpc = async () => { throw new TeamA
       return { ...envelope(row), rows, total_count: count(row.total_count, 'total_count'), total_is_estimate: bool(row.total_is_estimate, 'total_is_estimate') }
     },
     /** A person's agents: all of them, or those born in one group or in private chats. */
-    async memberAgents(memberId: string, group: BirthGroup | null, page: number, size: number, signal?: AbortSignal): Promise<TeamAgentsPage> {
+    async memberAgents(memberId: string, group: BirthGroup | null, page: number, size: number, signal?: AbortSignal, query = ''): Promise<TeamAgentsPage> {
       if (group?.kind === 'restricted') throw new TeamApiError('not_authorized')
-      const row = read.object(await rpc('team_agents_page', { p_owner_id: memberId,
+      const scope = { p_owner_id: memberId, p_page: page,
         ...(group?.kind === 'group' ? { p_birth_group_ids: [group.id] } : {}),
-        ...(group?.kind === 'private' ? { p_include_private: true } : {}), p_page: page, p_page_size: size }, signal), 'member agents')
+        ...(group?.kind === 'private' ? { p_include_private: true } : {}) }
+      if (query) {
+        const row = read.object(await rpc('team_agents_search_page', { ...scope, p_query: query, p_limit: size }, signal), 'member agent search')
+        const rows = read.list(row.rows, 'rows').map(agentPreview)
+        if (row.page !== page || row.page_size !== size || rows.length > size || (row.has_more && rows.length !== size)) {
+          throw new TeamResponseError('member agent search')
+        }
+        return { ...envelope(row), rows, page, page_size: size, total_count: count(row.total_count, 'total_count'),
+          total_is_estimate: bool(row.total_is_estimate, 'total_is_estimate'), has_next: bool(row.has_more, 'has_more') }
+      }
+      const row = read.object(await rpc('team_agents_page', { ...scope, p_page_size: size }, signal), 'member agents')
       const rows = read.list(row.rows, 'rows').map(agentPreview)
       return { ...envelope(row), ...pagination(row, page, size, rows), rows }
     },

@@ -85,11 +85,12 @@ function OrganizationContent({ context, tree, view, phone = false, onDrawerChang
   const more = (unitId: string | null) => openMembers(unitId ? { unit_ids: [unitId] } : { include_unassigned: true })
   const search = <OrganizationSearch context={context} tree={tree} onPerson={openPerson} onDepartment={openDepartment} />
   const cards = { context, tree, organization, openPerson, openMore: more }
+  const desktopSky = view === 'sky' && !phone
   return <>
     {view === 'tree' && organization.failed && <TeamReadFailed reading={organization.failed} />}
-    {view === 'sky' ? <TeamOrganizationSky {...cards} search={search} phone={phone} focus={focus} setFocus={setFocus} />
+    {view === 'sky' ? <TeamOrganizationSky {...cards} search={search} phone={phone} focus={focus} setFocus={openDepartment} target={desktopSky ? target : null} closePerson={close} />
       : phone ? <TeamOrganizationList {...cards} search={search} /> : <TeamOrganizationCanvas {...cards} search={search} drawerOpen={target !== null} />}
-    {target && <SeatDrawer key={target.id} context={context} tree={tree} target={target} phone={phone} close={close} onDrawerChange={onDrawerChange} />}
+    {target && !desktopSky && <SeatDrawer key={target.id} context={context} tree={tree} target={target} phone={phone} close={close} onDrawerChange={onDrawerChange} />}
   </>
 }
 

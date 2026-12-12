@@ -87,3 +87,36 @@ button.gg-team-sky-item { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .gg-team-sky-star, .gg-team-sky-star circle, .gg-team-sky-near, .gg-team-sky-edge, .gg-team-sky-row > *, .gg-team-sky-word { transition: none; } .gg-team-sky-star, .gg-team-sky-scene, .gg-team-sky-dust circle, .gg-team-sky-flow circle { animation: none !important; } .gg-team-sky-flow { display: none; } }
 .gg-team-panel-heading > .gg-team-organization-view { width: 136px; margin-inline: auto 22px; }
 .gg-team-organization-view .gg-segtab { flex: 1; justify-content: center; }
+
+/* The desktop map keeps the selected person or department at the left of their list. */
+.gg-team-sky-detail { position: absolute; inset: 0 0 20px; display: flex; align-items: center; padding-inline: 33% 4%; }
+.gg-team-sky-detail > svg { pointer-events: none; }
+.gg-team-sky-hub { position: absolute; left: 13%; top: 50%; width: 24%; transform: translate(-50%, -21px); display: grid; justify-items: center; gap: 4px; color: var(--team-secondary); font-size: var(--font-caption); }
+.gg-team-sky-hub > i { width: 26px; height: 26px; margin: 8px; background: var(--fg); border-radius: 50%; }
+.gg-team-sky-hub > strong, .gg-team-sky-card header strong { font-size: var(--font-title); font-weight: var(--font-weight-semibold); color: var(--fg); }
+.gg-team-sky-hub > *, .gg-team-sky-card :is(strong, span) { min-width: 0; max-width: 100%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.gg-team-sky-card { position: relative; width: 100%; max-width: 500px; max-height: calc(100% - 36px); overflow-y: auto; overscroll-behavior: contain; padding: 10px 16px 14px; border: 1px solid var(--border-strong); border-radius: 18px; background: color-mix(in srgb, var(--muted) 60%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--border-color) 45%, transparent); font-size: var(--font-body); }
+.gg-team-sky-card :is(header, footer, [data-port], .gg-team-sky-agent) { display: flex; align-items: center; width: 100%; min-height: 36px; gap: 8px; }
+.gg-team-sky-card :is(header, footer) { min-height: 40px; }
+.gg-team-sky-card :is(header strong, [data-port] strong, .gg-team-sky-agent span) { flex: 1; text-align: start; }
+.gg-team-sky-card :is(small, footer) { color: var(--team-secondary); font-size: var(--font-caption); }
+.gg-team-sky-card footer button:first-of-type { margin-inline-start: auto; }
+.gg-team-sky-card svg:not(.gg-team-agent-segments) { position: static; width: 16px; height: 16px; }
+.gg-team-sky-card .gg-team-agent-segments { position: static; display: block; height: 8px; }
+.gg-team-sky-card .gg-team-agent-legend { flex-wrap: wrap; }
+.gg-team-sky-card > [data-slot=search-field] { margin: 6px 0; background: var(--card); }
+.gg-team-sky-card [data-port] { height: auto; position: relative; padding: 0 12px 0 18px; font-weight: var(--font-weight-regular); }
+.gg-team-sky-card [data-port] .gg-team-agent-meter { width: 26%; flex: none; }
+.gg-team-sky-card [data-tone=working], .gg-team-sky-card [data-port=working] { --tone: var(--team-working); }
+.gg-team-sky-card [data-tone=waiting], .gg-team-sky-card [data-port=waiting] { --tone: var(--team-waiting); }
+.gg-team-sky-card [data-tone=idle], .gg-team-sky-card [data-port=idle] { --tone: var(--team-idle); }
+.gg-team-sky-card [data-port]::before, .gg-team-sky-agent > i, .gg-team-sky-card [data-port] > i { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--tone, var(--fg)); flex: none; }
+.gg-team-sky-card [data-port]::before { position: absolute; left: -4px; box-shadow: 0 0 7px var(--tone, var(--faint-fg)); }
+.gg-team-sky-card > [data-card] { margin-block: 8px; min-height: 48px; background: var(--card); border: 1px solid var(--border-color); border-radius: 10px; }
+.gg-team-sky-card > button[data-card]:hover { background: var(--hover); }
+.gg-team-sky-card > button[data-card=true] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2px 10px; padding-block: 7px; min-height: 56px; text-align: start; }
+.gg-team-sky-card > button[data-card=true] .gg-team-agent-meter { grid-area: 2 / 2; width: 100%; }
+.gg-team-sky-card > button[data-card=true] small { grid-area: 1 / 2; text-align: end; }
+.gg-team-sky-card > button[data-card=true] > span { font-size: var(--font-caption); color: var(--team-secondary); }
+.gg-team-sky-card .gg-team-sky-agent { min-height: 30px; padding-inline: 10px; }
+.gg-team-sky-card .gg-team-sky-agent small { color: var(--tone); }

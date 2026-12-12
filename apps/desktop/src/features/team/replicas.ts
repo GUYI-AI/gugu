@@ -90,14 +90,14 @@ export const teamAgentSearch = replica({
 })
 export const teamBirthGroups = replica({
   name: 'teamBirthGroups', scope: 'account', tags: [TEAM],
-  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, memberId: string, page: number, archived: boolean) =>
-    sameTeam(await teamApi.memberBirthGroups(memberId, page, archived, signal), teamId),
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, memberId: string, page: number, archived: boolean, list?: { query: string; size: number }) =>
+    sameTeam(await teamApi.memberBirthGroups(memberId, page, archived, signal, list), teamId),
   keep: 60_000,
 })
 export const teamMemberAgents = replica({
   name: 'teamMemberAgents', scope: 'account', tags: [TEAM],
-  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, memberId: string, group: BirthGroup | null, page: number, size: number) =>
-    sameTeam(await teamApi.memberAgents(memberId, group, page, size, signal), teamId),
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, memberId: string, group: BirthGroup | null, page: number, size: number, query?: string) =>
+    sameTeam(await teamApi.memberAgents(memberId, group, page, size, signal, query), teamId),
   keep: 60_000,
 })
 
