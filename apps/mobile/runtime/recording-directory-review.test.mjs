@@ -86,11 +86,13 @@ async function fixture(t) {
     appendDuringRead(data) { duringRead = () => put(data) },
     remove(id = 'same.mp3') { generation += 1; files.delete(id) },
     async pulse(elapsed = 0) { time += elapsed; await stream.pulse() },
-    async received() {
+    async received(published = false) {
       const destination = join(output, ownerId)
       const paths = await readdir(destination).catch(error => { if (error.code === 'ENOENT') return []; throw error })
-      return Promise.all(paths.filter(file => file.endsWith('.mp3')).map(async file => ({
-        data: await readFile(join(destination, file)), interrupted: paths.includes(`${file}.interrupted`),
+      const staged = paths.filter(file => file.endsWith('.mp3.pending'))
+      const recordings = published || !staged.length ? paths.filter(file => file.endsWith('.mp3')) : staged
+      return Promise.all(recordings.map(async file => ({
+        data: await readFile(join(destination, file)), interrupted: paths.includes(`${file.replace(/\.pending$/, '')}.interrupted`),
       })))
     },
   }
@@ -243,27 +245,25 @@ test('I: 60 rounds of continuous normal growth still append all bytes with bound
   assert.ok(Math.max(...scans) <= 12)
 })
 
-test('J: a stable prefix beyond one audit budget continues on the next scan, with no unchecked append', async t => {
+test('J: the audit advances across a large prefix without withholding a staged, unpublished append', async t => {
   const f = await fixture(t)
   f.put(mp3('A')); await f.pulse()
   const base = mp3('A'.repeat(2_115))
   f.put(base); await f.pulse()
   for (let n = 0; n < 10; n += 1) await f.pulse(2_000)
-  assert.deepEqual(await f.received(), [{ data: base, interrupted: false }])
-  const before = f.counts.read
   const next = Buffer.concat([base, mp3('D')])
+  const before = f.counts.read
   f.put(next); await f.pulse()
-  assert.equal(f.counts.read - before, 8)
-  assert.deepEqual(await f.received(), [{ data: base, interrupted: false }])
-  await f.pulse(2_000)
-  assert.deepEqual(await f.received(), [{ data: next, interrupted: false }])
+  assert.ok(f.counts.read - before <= 14)
+  assert.ok((await f.received())[0].data.equals(next))
+  assert.deepEqual(await f.received(true), [])
 
   const mutated = Buffer.concat([next, mp3('E')])
   mutated[base.length - 100] ^= 1
-  f.put(mutated); await f.pulse()
-  assert.deepEqual(await f.received(), [{ data: next, interrupted: false }])
-  await f.pulse(2_000)
-  assert.deepEqual(await f.received(), [{ data: next, interrupted: true }])
+  f.put(mutated)
+  for (let n = 0; n < 5; n += 1) await f.pulse(2_000)
+  assert.ok((await f.received())[0].interrupted)
+  assert.deepEqual(await f.received(true), [])
 })
 
 test('K: an inode swap between list and descriptor acquisition uses the replacement size as the fresh baseline', async t => {
@@ -325,4 +325,65 @@ test('M: growth within a read leaves later bytes for the next round without star
   assert.equal(f.accepted(), 12 * 77 * 417)
   await f.pulse(2_000)
   assert.deepEqual(await f.received(), [{ data: mp3('A'.repeat(12 * 77 + 1)), interrupted: false }])
+})
+
+test('N: 180 continuous rounds reach every captured boundary and removal preserves the staged tail as interrupted', async t => {
+  const f = await fixture(t)
+  f.put(mp3('A')); await f.pulse()
+  let target
+  let firstLag = 0
+  let maxReads = 0
+  for (let n = 1; n <= 180; n += 1) {
+    const before = f.counts.read
+    target = mp3('A'.repeat(1 + 77 * n))
+    f.put(target); await f.pulse()
+    if (!firstLag && f.accepted() !== target.length) firstLag = n
+    maxReads = Math.max(maxReads, f.counts.read - before)
+  }
+  t.diagnostic(JSON.stringify({ firstLag, source: target.length, received: f.accepted(), sends: f.counts.chunk, reads: f.counts.read, bytes: f.counts.readBytes, maxReads }))
+  assert.equal(firstLag, 0)
+  assert.equal(f.counts.chunk, 180)
+  assert.ok(maxReads <= 14)
+  assert.deepEqual(await f.received(true), [])
+  f.remove(); await f.pulse()
+  const [staged, ...extra] = await f.received()
+  assert.equal(extra.length, 0)
+  assert.ok(staged?.data.equals(target) && staged.interrupted, 'the complete received tail remains recoverable, not published')
+  assert.deepEqual(await f.received(true), [])
+})
+
+test('O: rewriting an already audited middle block cannot compose the pending tail into a playable file', async t => {
+  const f = await fixture(t)
+  f.put(mp3('A')); await f.pulse()
+  for (let n = 1; n <= 25; n += 1) { f.put(mp3('A'.repeat(1 + 77 * n))); await f.pulse() }
+  f.put(mp3('A'.repeat(1 + 77 * 25) + 'B'.repeat(77))); await f.pulse()
+  const altered = 'A'.repeat(500) + 'X' + 'A'.repeat(1 + 77 * 25 - 501) + 'B'.repeat(77) + 'C'.repeat(77)
+  f.put(mp3(altered)); await f.pulse()
+  assert.equal((await f.received(true)).length, 0, 'no mixed old-prefix/new-tail MP3 is exposed')
+  for (let n = 0; n < 6; n += 1) await f.pulse(2_000)
+  const old = await f.received()
+  assert.equal(old.length, 1)
+  assert.ok(old[0].interrupted)
+  assert.deepEqual(await f.received(true), [])
+
+  const next = mp3(altered + 'D')
+  f.put(next); await f.pulse()
+  assert.deepEqual(await f.received(true), [])
+  for (let n = 0; n < 30; n += 1) await f.pulse(2_000)
+  const published = await f.received(true)
+  assert.equal(published.length, 1)
+  assert.ok(published[0].data.equals(next) && !published[0].interrupted, 'only byte-exact replacement is published')
+})
+
+test('P: publishing a quiet verified snapshot never exposes the next staged append in-place', async t => {
+  const f = await fixture(t)
+  f.put(mp3('A')); await f.pulse()
+  f.put(mp3('AB')); await f.pulse()
+  assert.deepEqual(await f.received(true), [])
+  await f.pulse(31_000)
+  assert.deepEqual(await f.received(true), [{ data: mp3('AB'), interrupted: false }])
+  f.put(mp3('ABC')); await f.pulse()
+  assert.deepEqual(await f.received(true), [{ data: mp3('AB'), interrupted: false }])
+  await f.pulse(31_000)
+  assert.deepEqual(await f.received(true), [{ data: mp3('ABC'), interrupted: false }])
 })

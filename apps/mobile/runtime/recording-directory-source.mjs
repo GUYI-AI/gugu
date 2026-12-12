@@ -16,10 +16,13 @@ function handle(row, proof, persist, read, snapshot, now) {
   return {
     ownerId: proof.ownerId, epoch: proof.epoch, id: row.generation, startedAt: row.startedAt, consentedOffset: 0,
     revision: `${row.size}:${row.time}:${quiet}`, quiet,
+    captureSize: row.size,
+    contentRevision: `${row.size}:${row.time}`,
     read: (offset, length, cancellation) => read(proof, row.sourceId, offset, Math.min(length, Math.max(0, row.size - offset)), cancellation, row.fileIdentity, row.size),
-    stillCurrent: async signal => {
+    stillCurrent: async (signal, exact = false) => {
       const sample = await snapshot(proof, row.sourceId, signal)
-      return sample?.identity === row.fileIdentity && sample.size >= row.size
+      if (sample?.identity !== row.fileIdentity || sample.size < row.size) return false
+      return !exact || (sample.size === row.size && sample.time === row.time)
     },
     invalidate: () => persist({ ...row, generation: randomUUID(), eligible: false, changedAt: now, startedAt: row.time || now }),
   }

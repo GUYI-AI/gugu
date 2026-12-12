@@ -721,7 +721,7 @@ const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
   recordings: SERVER_MODE ? {} : createRecordingStreamHandlers({
     directory: join(app.getPath('userData'), 'recordings'),
     ownerId: async () => (await readAuth())?.userId ?? null,
-    logged: event => recordingLog.info(event, 'phone recording chunk appended'),
+    logged: event => recordingLog.info(event, 'phone recording chunk staged'),
   }),
 })
 

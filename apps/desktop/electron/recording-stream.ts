@@ -1,11 +1,12 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { mkdir, open, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 
 export const RECORDING_CHUNK = 'recording-stream.chunk'
 export const RECORDING_STATUS = 'recording-stream.status'
+export const RECORDING_PUBLISH = 'recording-stream.publish'
 export const RECORDING_INTERRUPT = 'recording-stream.interrupt'
 const CHUNK_BYTES = 96 * 1024
 const EDGE_BYTES = 64
@@ -85,6 +86,29 @@ async function append(path: string, offset: number, bytes: Buffer, logged?: (eve
   } finally { await file.close() }
 }
 
+async function publish(path: string, payload: unknown) {
+  const { offset } = payload as { offset?: number }
+  if (!Number.isSafeInteger(offset) || !offset || offset < 1) return refused('invalid_payload', 'Invalid recording length')
+  if (await present(`${path}.interrupted`)) return refused('recording_interrupted', 'Recording has been interrupted')
+  const stage = `${path}.pending`
+  const file = await open(stage, constants.O_RDONLY | constants.O_NOFOLLOW)
+  try {
+    const stored = await file.stat()
+    if (!stored.isFile() || stored.size !== offset) return fileChanged()
+  } finally { await file.close() }
+
+  // Publish a separate immutable snapshot. Future chunks must never extend it in place.
+  const temporary = `${path}.${randomUUID()}.tmp`
+  try {
+    await copyFile(stage, temporary, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
+    const copy = await open(temporary, constants.O_RDWR | constants.O_NOFOLLOW)
+    try { await copy.sync() }
+    finally { await copy.close() }
+    await rename(temporary, path)
+    return { result: { offset } }
+  } finally { await rm(temporary, { force: true }) }
+}
+
 /** Receiver engine. The device RPC entry point needs an authenticated producer before it is enabled. */
 export function createRecordingStreamHandlers(deps: {
   directory: string
@@ -113,10 +137,11 @@ export function createRecordingStreamHandlers(deps: {
   return {
     [RECORDING_STATUS]: handle(async path => {
       if (await present(`${path}.interrupted`)) return { result: { interrupted: true } }
-      return status(path)
+      return status(`${path}.pending`)
     }),
+    [RECORDING_PUBLISH]: handle((path, _dir, payload) => publish(path, payload)),
     [RECORDING_INTERRUPT]: handle(async path => {
-      if (await present(path)) await writeFile(`${path}.interrupted`, '', { mode: 0o600, flush: true, flag: 'wx' })
+      if (await present(`${path}.pending`)) await writeFile(`${path}.interrupted`, '', { mode: 0o600, flush: true, flag: 'wx' })
         .catch(error => { if (error.code !== 'EEXIST') throw error })
       return { result: { interrupted: true } }
     }),
@@ -125,7 +150,7 @@ export function createRecordingStreamHandlers(deps: {
       if (!part) return refused('invalid_payload', 'Invalid recording bytes')
       if (await present(`${path}.interrupted`)) return refused('recording_interrupted', 'Recording has been interrupted')
       await mkdir(dir, { recursive: true, mode: 0o700 })
-      return append(path, part.offset, part.bytes, deps.logged)
+      return append(`${path}.pending`, part.offset, part.bytes, deps.logged)
     }),
   }
 }
