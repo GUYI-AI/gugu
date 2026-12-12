@@ -391,6 +391,7 @@ export class LocalSessionProvider implements SessionProvider {
       const launch = await this.preparePtyLaunch(attempt, preparation);
       const colorEnv = await getTerminalColorEnv();
       mark('terminal-color');
+      spawnToken.assertCurrent();
       const { pty, hookSource, spawnEnv, spawnedAt, readHarnessSessionId } = this.spawnPreparedPty(
         attempt, preparation, launch, colorEnv
       );
@@ -403,6 +404,11 @@ export class LocalSessionProvider implements SessionProvider {
         }
         return;
       }
+      recordSessionProcess(session.id, {
+        home: attempt.tmuxEnabled ? 'tmux' : 'host',
+        start: launch.start,
+        releaseTerminalFiles: launch.sessionpageOverride?.releaseTerminalFiles,
+      });
       attempt.spawnAccepted = true;
       this.attachStartedPty(attempt, preparation, launch, {
         pty, hookSource, spawnEnv, spawnedAt, readHarnessSessionId,
@@ -829,7 +835,7 @@ export class LocalSessionProvider implements SessionProvider {
   }
 
   private sessionpageStartRequest(
-    { session, forkFromProviderSessionId, ptySessionId, tmuxEnabled }: LocalStart,
+    { session, forkFromProviderSessionId, ptySessionId, tmuxEnabled, spawnToken }: LocalStart,
     preparation: LocalStartPreparation,
     launch: {
       start: PtyLaunch['start'];
@@ -842,6 +848,7 @@ export class LocalSessionProvider implements SessionProvider {
     const { start, agentCommand, launchEffort, permissionMode } = launch;
     return {
         sessionId: session.id,
+        assertCurrentStart: spawnToken.assertCurrent,
         start,
         providerId: session.providerId,
         cwd: this.sessionPath,
@@ -1015,7 +1022,6 @@ export class LocalSessionProvider implements SessionProvider {
     });
     attempt.releaseUnspawnedFiles = undefined;
     const releaseTerminalFiles = sessionpageOverride?.releaseTerminalFiles;
-    recordSessionProcess(session.id, { home: tmuxEnabled ? 'tmux' : 'host', start, releaseTerminalFiles });
     // For a direct launch only PTY exit proves death, not kill() or an invalidated supervisor token.
     if (!tmuxEnabled && releaseTerminalFiles) pty.onExit(() => {
       void releaseTerminalFiles().catch(error => log.error('Failed to remove terminal files', { error }));
@@ -1346,6 +1352,8 @@ export class LocalSessionProvider implements SessionProvider {
     // No PTY was created (or its onExit never fired), so clean up the temp file here.
     void attempt.spill?.cleanup();
     const failedCurrentSpawn = this.supervisor.failSpawn(ptySessionId, spawnToken);
+    // A superseded terminal can only roll back its own documents, never tear down the new host by id.
+    if (!failedCurrentSpawn && attempt.releaseUnspawnedFiles) attempt.sessionpageHostLifecycleStarted = false;
     if (!this.ptysBySession.has(ptySessionId)) this.restoreDeliveryAfterPtyLoss(attempt);
     return failedCurrentSpawn;
   }
@@ -1433,13 +1441,34 @@ export class LocalSessionProvider implements SessionProvider {
     return this.knownPtySessionIds.has(makePtySessionId(this.projectId, sessionId, sessionId));
   }
 
-  private async stopTmux(ptySessionId: string, sessionId: string): Promise<void> {
-    const owner = sessionProcess(sessionId);
-    if (owner?.home !== 'tmux') return;
-    const stopped = await killTmuxSession(this.ctx, makeTmuxSessionName(ptySessionId));
-    if (sessionProcess(sessionId) !== owner || !owner.releaseTerminalFiles) return;
-    if (!stopped) throw new Error('Could not confirm terminal exit');
-    await owner.releaseTerminalFiles();
+  private async finishStop(ptySessionId: string, sessionId: string, owner: ReturnType<typeof sessionProcess>): Promise<boolean> {
+    const current = () => sessionProcess(sessionId) === owner && !this.supervisor.hasStartInFlight(ptySessionId);
+    if (!current()) return false;
+    if (owner?.home === 'tmux') {
+      // Missing target and refused kill have the same exit code. A failed listing is not absence.
+      const stopped = await killTmuxSession(this.ctx, makeTmuxSessionName(ptySessionId));
+      if (!current()) return false;
+      if (!stopped) {
+        const live = sessionsAliveInTmux(await listTmuxSessionNames(this.ctx));
+        if (!current()) return false;
+        if (live.has(sessionId)) throw new Error('Could not confirm terminal exit');
+      }
+      await owner.releaseTerminalFiles?.();
+      if (!current()) return false;
+    }
+    this.knownPtySessionIds.delete(ptySessionId);
+    // The agent process is gone either way now, so its hook credentials stop being valid here.
+    this.hookSourcesByPtySession.get(ptySessionId)?.dispose();
+    this.hookSourcesByPtySession.delete(ptySessionId);
+    forgetSessionProcess(sessionId);
+    this.supervisor.forget(ptySessionId);
+    // @@@sessionpage TASKPAGE-FUSION — conversation truly ended → let the gugu host dispose the codex
+    // app-server it started for this conversation (kill the process, drop the delivery registration). No-op
+    // if this wasn't a diverted session-page codex conversation. detachSession does NOT call this (a detached
+    // tab may reopen and reuse the same app-server/thread to preserve history).
+    await notifyGuguPtySessionpageEnded(sessionId);
+    await closeRuntimeForkOwnershipForRuntimeSession(sessionId);
+    return true;
   }
 
   async stopSession(sessionId: string): Promise<void> {
@@ -1453,20 +1482,7 @@ export class LocalSessionProvider implements SessionProvider {
     // identity removal releases it, so keep an offline blocker across both the PTY-present and no-PTY races.
     preserveLocalSessionDeliveryForSession(ptySessionId);
     this.unregisterAndKillPty(ptySessionId, pty);
-    if (owner?.home === 'tmux') await this.stopTmux(ptySessionId, sessionId);
-    if (sessionProcess(sessionId) !== owner) return;
-    this.knownPtySessionIds.delete(ptySessionId);
-    // The agent process is gone either way now, so its hook credentials stop being valid here.
-    this.hookSourcesByPtySession.get(ptySessionId)?.dispose();
-    this.hookSourcesByPtySession.delete(ptySessionId);
-    forgetSessionProcess(sessionId);
-    this.supervisor.forget(ptySessionId);
-    // @@@sessionpage TASKPAGE-FUSION — conversation truly ended → let the gugu host dispose the codex
-    // app-server it started for this conversation (kill the process, drop the delivery registration). No-op
-    // if this wasn't a diverted session-page codex conversation. detachSession does NOT call this (a detached
-    // tab may reopen and reuse the same app-server/thread to preserve history).
-    await notifyGuguPtySessionpageEnded(sessionId);
-    await closeRuntimeForkOwnershipForRuntimeSession(sessionId);
+    if (!await this.finishStop(ptySessionId, sessionId, owner)) return;
     // #6095 —— 进程是我们杀的,harness 因此打不回任何一条 stop 边沿。「这一轮在不在跑」交给它唯一的
     // 写入者(spec agent-status),**放在最后**:记下来的事实不能跑在现实前面。
     // 「还有没有运行时」❌ 不落成事实(#6546):进程在不在不是 agent 的事实,下一条消息会按原会话唤醒它。
@@ -1481,27 +1497,22 @@ export class LocalSessionProvider implements SessionProvider {
   async destroyAll(): Promise<void> {
     const ptySessionIds = Array.from(this.knownPtySessionIds);
     // 销毁 = 这些会话的属主放弃了它们:在飞的启动一并取消,否则独立进程组里的版本探针会活过应用退出(#6183)。
-    for (const ptySessionId of ptySessionIds) this.supervisor.cancelStart(ptySessionId);
-    const sessionIds = ptySessionIds.flatMap((ptySessionId) => {
-      const parsed = parsePtySessionId(ptySessionId);
-      return parsed ? [parsed.leafId] : [];
+    for (const ptySessionId of ptySessionIds) {
+      if (this.supervisor.cancelStart(ptySessionId)) this.supervisor.stop(ptySessionId);
+    }
+    const sessions = ptySessionIds.flatMap(ptySessionId => {
+      const id = parsePtySessionId(ptySessionId)?.leafId;
+      return id ? [{ ptySessionId, id, owner: sessionProcess(id) }] : [];
     });
     await this.detachAll();
-    for (const ptySessionId of ptySessionIds) this.detachedPtySessionIds.delete(ptySessionId);
-    await Promise.all(sessionIds.map((id) => this.stopTmux(makePtySessionId(this.projectId, id, id), id)));
-    for (const ptySessionId of ptySessionIds) {
-      this.supervisor.forget(ptySessionId);
-    }
-    // destroyAll tears down transport but does not delete the persisted session-page identities. Keep every
-    // local-session blocker until identity removal (archive, permanent delete) releases the roster row.
-    await Promise.all(sessionIds.map(async (id) => {
-      await notifyGuguPtySessionpageEnded(id);
-      await closeRuntimeForkOwnershipForRuntimeSession(id);
+    // Keep the offline delivery blockers installed by detachAll. A failed kill retains only
+    // its own process and hook source for retry; let every other session settle first.
+    const results = await Promise.allSettled(sessions.map(({ ptySessionId, id, owner }) => {
+      this.detachedPtySessionIds.delete(ptySessionId);
+      return this.finishStop(ptySessionId, id, owner);
     }));
-    this.knownPtySessionIds.clear();
-    for (const source of this.hookSourcesByPtySession.values()) source.dispose();
-    this.hookSourcesByPtySession.clear();
-    for (const id of sessionIds) forgetSessionProcess(id);
+    const failures = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
+    if (failures.length) throw new AggregateError(failures, 'Failed to stop all terminal sessions');
   }
 
   async detachAll(): Promise<void> {

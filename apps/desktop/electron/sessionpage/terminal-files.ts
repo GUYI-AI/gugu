@@ -83,11 +83,13 @@ export async function sweepStoppedTerminalFiles(): Promise<void> {
 }
 
 export async function trackTerminalFiles(
-  { sessionId, start, tmuxSessionName }: { sessionId: string; start: 'fresh' | 'reattach'; tmuxSessionName?: string },
+  { sessionId, start, tmuxSessionName, assertCurrentStart }: { assertCurrentStart?: () => void; sessionId: string; start: 'fresh' | 'reattach'; tmuxSessionName?: string },
   write: (terminal: { start: 'fresh' | 'reattach'; record(file: string): Promise<void> }) => Promise<void>,
 ): Promise<(() => Promise<void>) | undefined> {
   let cleanup: (() => Promise<void>) | undefined
   await oneWriterAtATime(key(sessionId), async () => {
+    // A cancelled bundle can finish after its replacement and enter the writer queue last.
+    assertCurrentStart?.()
     let dir: string | undefined
     let owner: Owner | undefined
     async function record(file: string) {

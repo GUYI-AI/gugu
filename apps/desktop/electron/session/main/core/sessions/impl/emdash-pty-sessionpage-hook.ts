@@ -29,6 +29,7 @@ export interface EmdashPtySessionpageStartInfo {
    * 拿到的那一套(能力、平台票、rendezvous 通道),宿主 ❌ 再做新起才做的事。
    */
   start: 'fresh' | 'reattach';
+  assertCurrentStart?: () => void;
   /** The first user turn when this fresh session uses the provider's delivery-bridge startup channel. */
   initialPrompt?: string;
   /** Provider-native source session requested by a fork spawn. A host that replaces the provider argv
