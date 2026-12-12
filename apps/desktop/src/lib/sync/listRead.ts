@@ -78,10 +78,11 @@ export function createListRead(at: ListReadPorts) {
   /**
    * @@@first-whole - the group channels the first whole read brought, until each has had a first answer (stood, refused,
    * unanswered, fell), on the connection they were joined on. Meanwhile nothing is read by id for their standing; once
-   * the last has answered, the list is read once more (`reading`), and that read answers for them. Retries after that,
-   * and other channels, are no matter of it.
+   * the last has answered, the list is read once more, and the first whole read sent since that answers ends it (one out
+   * before does not, and one that fails is tried again on the clock). Retries of the channels, and other channels, are no
+   * matter of it.
    */
-  let firstHeads: { breaks: number; brought: ReadonlySet<string>; left: Set<string>; reading?: Promise<void> } | null = null
+  let firstHeads: { breaks: number; brought: ReadonlySet<string>; left: Set<string> } | null = null
   const keys = new Set<string>()
   const heads = new Map<string, () => void>()
   /** Groups whose channel refused me since it last stood: asked about once. */
@@ -118,7 +119,9 @@ export function createListRead(at: ListReadPorts) {
   function readWhole(): Promise<void> {
     at.whole('reading')
     const since = at.connection.settled() ? at.link.breaks() : null
-    const run = read(null).then(() => done(WHOLE), (error: unknown) => {
+    // Sent after the first channels all answered: it answers for them (@@@first-whole).
+    const answers = firstHeads && !firstHeads.left.size ? firstHeads : null
+    const run = read(null).then(() => { done(WHOLE); if (answers && firstHeads === answers) firstHeads = null }, (error: unknown) => {
       if (stopped) return
       log.error({ error: String(error) }, 'my list could not be read')
       // One that another has followed is nobody's any more.
@@ -207,6 +210,7 @@ export function createListRead(at: ListReadPorts) {
       const theirs = (id: string): boolean => { const chat = table.get(id)?.chat?.value; return brought.has(chat?.kind === 'topic' ? chat.source_chat_id ?? id : id) }
       const sought = table.unsettled(table.all().map(c => c.id)).filter(id => !theirs(id) && !reading.has(id) && !clock.waiting(`${WHOLE}:${id}`))
       for (let i = 0; i < sought.length; i += BATCH) readIds(sought.slice(i, i + BATCH))
+      readForFirst()
       return
     }
     const owed = table.owed()
@@ -277,10 +281,12 @@ export function createListRead(at: ListReadPorts) {
     if (!firstHeads?.left.has(group)) return
     if (firstHeads.breaks !== at.link.breaks()) { firstHeads = null; return }
     firstHeads.left.delete(group)
-    if (firstHeads.left.size || firstHeads.reading) return
-    if (whole || clock.waiting(WHOLE)) { firstHeads = null; return }
-    const ending = firstHeads
-    ending.reading = readWhole().catch(() => undefined).finally(() => { if (firstHeads === ending) firstHeads = null; pay() })
+    readForFirst()
+  }
+  /** The first channels have all answered: the list once more, unless a whole read is out or waits for its turn (then
+   * once that is over: a read out from before answers for none of them, and a failed one is tried again on the clock). */
+  function readForFirst(): void {
+    if (firstHeads && !firstHeads.left.size && !whole && !clock.waiting(WHOLE)) tryWhole()
   }
   const topicsHeld = (group: string): string[] => table.listed().filter(c => c.chat?.value.source_chat_id === group).map(c => c.id)
 

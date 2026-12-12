@@ -791,6 +791,41 @@ describe('a first sign-in: the list after the channels it brought (@@@first-whol
     expect([headsAnswered(), lists()]).toEqual([true, [null, null]])
   })
 
+  it('a refresh out when the first channels have all answered: once it is over, the list once more, nothing by id', async () => {
+    manyGroups(40)
+    backend.held = []
+    const account = await start()
+    await wait(3_000)
+    for (const answer of backend.held.splice(0)) answer()
+    await wait(0) // the first answer is in; its channels are being joined
+    const refreshed = account.account.refresh() // sent before they stand, held
+    await wait(5_000)
+    expect([headsAnswered(), lists()]).toEqual([true, [null, null]])
+    for (const answer of backend.held.splice(0)) answer()
+    backend.held = null
+    await refreshed
+    await wait(60_000)
+    expect(lists()).toEqual([null, null, null])
+    expect(account.names()).toContain('many39')
+  })
+
+  it('the read after the first channels fails: it is tried again on the clock, and nothing is read by id', async () => {
+    manyGroups(40)
+    backend.held = []
+    await start()
+    await wait(3_000)
+    for (const answer of backend.held.splice(0)) answer() // the first answer; the next one asked is held
+    await wait(5_000)
+    expect([headsAnswered(), lists()]).toEqual([true, [null, null]])
+    backend.heldFail = true
+    for (const answer of backend.held.splice(0)) answer()
+    backend.held = null
+    await wait(1)
+    backend.heldFail = false
+    await wait(60_000)
+    expect(lists()).toEqual([null, null, null])
+  })
+
   it('one group channel always refused: the list twice all the same, and nothing by id (the second list answers for it)', async () => {
     sockets.refused.add('chat:g1:head')
     await start()
