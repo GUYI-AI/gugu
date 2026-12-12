@@ -31,12 +31,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function mount(resolve: PromptLinkResolver, mentionProvider?: ContextMentionProvider) {
+async function mount(resolve: PromptLinkResolver, mentionProvider?: ContextMentionProvider, chatHost = false) {
   const api: { current: PromptEditorRef | null } = { current: null }
   const submitted: string[] = []
   host = document.createElement('div')
   host.className = 'gugu-skin'
   host.style.width = 'min(680px, 100vw)'
+  // A chat's composer (ChatMessageComposer) sits in this host; an agent session's composer does not.
+  if (chatHost) host.setAttribute('data-chat-composer-host', '')
   document.body.append(host)
   root = createRoot(host)
   root.render(
@@ -82,15 +84,23 @@ describe('Gugu links in the real composer editor', () => {
     const pill = pills(editable)[0]!
     expect(pill.textContent).toBe(names[file])
     expect(pill.getAttribute('data-link-mark')).toBe('file')
-    // Drawn as the sent bubble draws it (`.gg-md a.gg-file-pill`): a link-tinted fill, no ring.
-    expect(getComputedStyle(pill)).toMatchObject({ borderRadius: '3px', paddingLeft: '3px', paddingRight: '3px', boxShadow: 'none' })
-    expect(getComputedStyle(pill).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+    expect(getComputedStyle(pill)).toMatchObject({ borderRadius: '4px', paddingLeft: '4px', paddingRight: '4px' })
+    expect(getComputedStyle(pill).boxShadow).not.toBe('none')
     expect(editable.querySelector('a')).toBeNull()
     expect(editor.getText()).toBe('先看 ' + file + '。')
     expect(await clipboardText(editable)).toBe('先看 ' + file + '。')
     await userEvent.keyboard('{Enter}')
     await until('original text was sent', () => submitted.length === 1)
     expect(submitted).toEqual(['先看 ' + file + '。'])
+  })
+
+  it('draws a pasted link in a chat composer as the sent bubble draws it, tinted with no ring', async () => {
+    const { editable } = await mount(resolved, undefined, true)
+    paste(editable, '先看 ' + file + '。')
+    await until('existing mention atom renders', () => pills(editable).length === 1)
+    const style = getComputedStyle(pills(editable)[0]!)
+    expect(style).toMatchObject({ borderRadius: '3px', paddingLeft: '3px', paddingRight: '3px', boxShadow: 'none' })
+    expect(style.backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
   })
 
   it('restores all four subjects and ordinary URL and email remain plain, including explicit Markdown around a Gugu link', async () => {
