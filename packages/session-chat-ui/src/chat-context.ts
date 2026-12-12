@@ -138,8 +138,6 @@ export type ChatContext = {
   bumpEpoch(): void;
   /** Swap the layout preset for every view sharing this context (bumps measureEpoch on change). */
   setLayout(layout: ChatLayout): void;
-  /** Update measured typography and the matching paint in one invalidation. */
-  setConfig(config: ChatConfig): void;
   /** Dispose the context's reactive root. Safe to call after all views are disposed. */
   dispose(): void;
 };
@@ -255,7 +253,7 @@ export function createChatContext(opts: ChatContextOptions): ChatContext {
     get theme() {
       return themeSignal.theme();
     },
-    get config() { return themeSignal.theme().config; },
+    config,
     mentionProvider: opts.mentionProvider,
     translate,
     locale,
@@ -267,11 +265,6 @@ export function createChatContext(opts: ChatContextOptions): ChatContext {
     sharedCaches,
     measureEpoch,
     bumpEpoch,
-    setConfig(config) {
-      themeSignal.setTheme(buildChatTheme(config, themeSignal.theme().layout));
-      sharedCaches.clearTextMeasure();
-      bumpEpoch();
-    },
     setLayout(layout) {
       if (themeSignal.setLayout(layout)) bumpEpoch();
     },

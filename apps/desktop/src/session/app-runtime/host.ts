@@ -19,9 +19,6 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
     get(name: string): Promise<import('@shared/extensions/unread-binding').AppUnreadBinding>;
     list?(name: string, options?: { folder?: string }): Promise<import('@shared/extensions/unread-binding').AppBoundList>;
     read?(name: string, path: string): Promise<import('@shared/extensions/unread-binding').AppBoundRead>;
-    surface?(name: string): Promise<import('@shared/extensions/unread-binding').AppBindingSurface>;
-    setPanel?(name: string, options: { collapsed: boolean }): Promise<import('@shared/extensions/unread-binding').AppBindingSurface>;
-    onSurface?(listener: (surface: import('@shared/extensions/unread-binding').AppBindingSurface) => void): () => void;
     /** #1928 (43): the bound agent's schedules; `onSchedulesChanged` is composed of `watchSchedules` and the event. */
     schedules?(name: string): Promise<import('@shared/extensions/bound-schedules').AppBoundSchedules>;
     watchSchedules?(name: string, on: boolean): Promise<unknown>;

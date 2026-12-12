@@ -82,7 +82,7 @@ const CALL_OF: Record<string, keyof typeof HOST_CALLS> = {
   'cloud.on': 'cloud.subscribe', 'bindings.onSchedulesChanged': 'bindings.watchSchedules',
 }
 /** What listens needs the permission of what it tells of. */
-const EVENT_NEEDS: Record<string, string> = { onAgentsChanged: 'agents:read', onProgramNotification: 'agents:tools', 'bindings.onSurface': 'chat:surface' }
+const EVENT_NEEDS: Record<string, string> = { onAgentsChanged: 'agents:read', onProgramNotification: 'agents:tools' }
 function factsOf(name: string): string[] {
   const call = CALL_OF[name] ?? name.replace(/^files\./, 'appFiles.')
   const row = Object.hasOwn(HOST_CALLS, call) ? BRIDGE_VERBS[HOST_CALLS[call as keyof typeof HOST_CALLS].verb as ExtensionBridgeMethod] as { needs: unknown; gesture?: unknown } : null

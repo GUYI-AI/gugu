@@ -45,9 +45,11 @@ import {
   platformProtocolForEngine,
   needsSettingsDocument,
   settingsDocumentGoesOnVisibleClientArgv,
+  terminalSettingsOnly,
   type InjectionSurface,
 } from '../engine-injection-contract'
 import {
+  adoptedPlatformAccessForSession,
   checkpointPlatformModelAccess,
   claimPlatformAccessForThisProcess,
   issuePlatformModelAccess,
@@ -928,7 +930,7 @@ export async function assertUserModelAllowed(
  * 留到自然过期。❌ 不按时间粗暴清扫:同机可能有另一个咕咕实例正在用它自己的文件。判据是写文件的
  * 那个 pid 还在不在。
  */
-export async function sweepStalePlatformSettingsFiles(): Promise<void> {
+export async function sweepStalePlatformSettingsFiles(scope?: 'terminal'): Promise<void> {
   const keep = persistedRelayFiles()
   let entries: string[]
   try {
@@ -943,6 +945,8 @@ export async function sweepStalePlatformSettingsFiles(): Promise<void> {
     const isCredential = name.startsWith(CREDENTIAL_FILE_PREFIX)
       && ['.curlrc', '.sh', '.cmd', '.token'].some((suffix) => name.endsWith(suffix))
     if (!isSettings && !isCredential) continue
+    // The headless host has no desktop tmux ledger; it may only reap file-only terminals.
+    if (scope && !(isSettings && name.endsWith(`-${scope}.json`))) continue
     // #6264 写它的宿主已经不在,但那条会话还在 tmux 里用它、下一个宿主要认回来:不收。
     if (keep.has(join(tmpdir(), name))) continue
     const prefix = isSettings ? SETTINGS_FILE_PREFIX : CREDENTIAL_FILE_PREFIX
@@ -1174,7 +1178,7 @@ export interface SessionpagePlatformModel {
   accessSessionId: string | null
   /** Server wall-clock expiry for this generation; null when the session is not on platform quota. */
   expiresAt: string | null
-  /** Provider env for this session; empty when the session is not on platform quota. */
+  /** Relay environment; empty for non-platform sessions and file-only injection. */
   env: Record<string, string>
   /**
    * The model this session's quota designates, or null when not on platform quota.
@@ -1702,7 +1706,11 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   // 而不是等到已经开始花额度之后。
   //
   // 方言真值原由已退役的引擎表提供；现随插件代码编译。
-  const modelGoesToConfigFile = providerDeliversModelViaConfigFile(
+  // A file-only terminal has no separate credential channel. Materialize once here, where
+  // the lease owns its lifetime, not later inside the desktop-only bundle.
+  const contract = findInjectionContract(input.providerId, input.surface)
+  const documentOnly = terminalSettingsOnly(contract)
+  const modelGoesToConfigFile = !documentOnly && providerDeliversModelViaConfigFile(
     input.providerId,
     input.surface === 'tui' ? 'tui' : 'acp',
   )
@@ -1799,8 +1807,8 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   //    模型走的是 `modelCapability` → bundle → 配置文件那条路。这时还照旧抛,等于禁掉那条路。
   if (
     !modelGoesToConfigFile
-    && !materialized.extraArgs?.length
-    && !Object.keys(materialized.spawnEnv ?? {}).length
+    && ((!materialized.extraArgs?.length && !Object.keys(materialized.spawnEnv ?? {}).length)
+      || (documentOnly && !materialized.settingsOverride))
   ) {
     throw platformRefusal(
       'not-routable',
@@ -1815,7 +1823,6 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   // 写不写这份 0600 settings 文档、写了之后挂哪儿,都由这一格的注入契约说了算。两个界面都要这份
   // 文档(理由同一个:用户 settings 的 env 块压得住进程环境),但**去处不同** —— 终端会话挂上可见
   // 进程自己的 argv,Chat UI 把路径放进 `_meta` 交给适配器(`--settings` 对 ACP 适配器是个不认识的参数)。
-  const contract = findInjectionContract(input.providerId, input.surface)
   // 表上没有这个引擎(插件引擎)→ 沿用改动前那条按方言判的老规矩,行为不变。
   const legacyVisibleClientArgv = input.surface === 'tui'
     && dialectModelArgsTargetVisibleClient(dialect)
@@ -1837,13 +1844,13 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
             : materialized.settingsOverride,
           credentialFiles.helperCommand,
         )
-      : input.surface === 'tui'
+      : input.surface === 'tui' && !documentOnly
         ? { ...CLAUDE_TUI_BASE_SETTINGS, ...materialized.settingsOverride }
         : materialized.settingsOverride
     : undefined
   let settingsPath: string | undefined
   try {
-    settingsPath = settingsDocument ? await writeSessionSettingsFile(settingsDocument) : undefined
+    settingsPath = settingsDocument ? await writeSessionSettingsFile(settingsDocument, documentOnly ? 'terminal' : undefined) : undefined
   } catch (error) {
     if (credentialFiles) {
       await Promise.all([
@@ -1866,7 +1873,8 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   const result: SessionpagePlatformModel = {
     accessSessionId: launch.access.accessSessionId,
     expiresAt: launch.access.expiresAt,
-    env: dynamicClaude
+    // Do not pass the protocol environment into either the provider bundle or the final PTY.
+    env: documentOnly ? {} : dynamicClaude
       ? stripClaudeStaticCredentials(launch.env as Record<string, string>)
       : usesCredentialProxy
         ? credentialProxyEnv(launch.env as Record<string, string>, launch.access, platformProvider)
@@ -1937,8 +1945,12 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
  * token. The held launch therefore remains reusable while the route resolves each real request
  * against the current lease generation.
  */
-export function heldPlatformModelForSession(sessionId: string): SessionpagePlatformModel | null {
-  return activeAccessSessions.get(sessionId)?.launch ?? null
+export function heldPlatformModelForSession(sessionId: string, reattachingProvider?: string): SessionpagePlatformModel | null {
+  const launch = activeAccessSessions.get(sessionId)?.launch
+  if (launch || !reattachingProvider || !terminalSettingsOnly(findInjectionContract(reattachingProvider, 'tui'))) return launch ?? null
+  // A running document-only client already read its settings. Reuse the adopted generation, not a new launch file.
+  const adopted = adoptedPlatformAccessForSession(sessionId)
+  return adopted ? { ...NOT_ON_PLATFORM, ...adopted } : null
 }
 
 /** Host-only metadata for the Claude search tool; credentials stay in the runtime lease. */
@@ -2095,29 +2107,24 @@ export async function releasePlatformModelsForSurface(surface: InjectionSurface)
 /**
  * 宿主退出:结清本进程手里的令牌,只留下「会话还在 tmux 里跑、且凭据不经宿主供给」的那几张。
  *
- * tmux detach 的意义就是让进程活得比宿主久。凭据写进进程环境的会话(没有 credentialRoute)退出后照样能用它的票,
+ * tmux detach 的意义就是让进程活得比宿主久。凭据在启动时交给进程的会话(环境或一次性文档)退出后照样能用它的票,
  * 这时撤掉就是让它正在跑的那一轮当场失败 ⇒ 不撤,账本行标 detached,由下次启动的宿主接回续期或结清。
  * 不撤的代价有界:宿主是唯一续期者,没人接回的票至多一个续期周期后自然失效,而账本里有它。
- * 凭据由宿主供给的会话(credentialRoute:取票 helper 或回环代理)在宿主退出那一刻就断了粮,留着票也没人能用 ⇒ 照撤。
+ * 依赖宿主供票的会话(取票 helper 或回环代理)只有路由已落盘、下个宿主能接回时才保留。
  * 退出窗口里没撤完的,账本行仍在,下次启动结清。
  */
-/**
- * 这条会话的票能不能留给下一个宿主:凭据写进进程环境的一直能;宿主供给的(取票脚本 / 回环代理 / 宿主写的文件)
- * 只有配了落盘(#6264)、且它那一行确实写进了盘时才能 —— 否则下一个宿主认不回来,留着就是断粮。
- */
-function canOutliveHost(sessionId: string, held: { credentialRoute?: string; settingsPath?: string; credentialConfigPath?: string; helperPath?: string }): boolean {
-  const hostSupplied = Boolean(held.credentialRoute || held.settingsPath || held.credentialConfigPath || held.helperPath)
-  if (!hostSupplied) return true
-  return Boolean(held.credentialRoute)
-    && (relayPersistence?.sessions.list().some((record) => record.key === sessionId) ?? false)
+function canOutliveHost(sessionId: string, held: ActiveRuntimeAccess): boolean {
+  if (held.credentialRoute) return relayPersistence?.sessions.list().some((record) => record.key === sessionId) ?? false
+  if (held.credentialConfigPath || held.helperPath) return false
+  // A document-only terminal reads its settings once. File ownership is for cleanup, not ongoing delivery.
+  return !held.settingsPath || terminalSettingsOnly(findInjectionContract(held.providerId, 'tui'))
 }
 
 export async function releasePlatformModelsAtExit(liveDetachedSessions: ReadonlySet<string> | null): Promise<void> {
   // The local custom-model forwarders and conversion routers go with the host (a second call finds nothing to stop).
   releaseCustomModelForwarders()
   releaseConversionRouters()
-  // 只有终端会话能活在 tmux 里;凭据或文件由宿主供给(取票 route / 回环代理 / 宿主写的 0600 文件)的会话,
-  // 宿主一走就断粮,而那些文件下次启动会被收尸 ⇒ 不保留。
+  // 只有终端会话能活在 tmux 里。
   // `liveDetachedSessions` 为 null = 读不出 tmux:候选全部保留、标 detached,交给下次启动判定 ——
   // 错留一张至多占一个续期周期,错撤一张会让那一轮当场失败。
   const kept = [...activeAccessSessions.entries()].filter(([sessionId, held]) =>

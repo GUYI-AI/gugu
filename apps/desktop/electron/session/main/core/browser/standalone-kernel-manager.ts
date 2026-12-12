@@ -2,7 +2,7 @@ import type { BrowserKernelError, BrowserKernelKind, BrowserKernelProvider, Brow
 import type { StandaloneKernelAsset, StandaloneKernelInstallation, StandaloneKernelProgress } from './standalone-kernel-installer';
 
 type Dependencies = {
-  /** The Browser Use installer, and what it would download here (null: no build for this computer). */
+  /** The Computer Use installer, and what it would download here (null: no build for this computer). */
   source(): Promise<{ provider: BrowserKernelProvider; asset: StandaloneKernelAsset | null }>;
   selection(): Promise<BrowserKernelKind>;
   select(value: BrowserKernelKind): Promise<void>;
@@ -85,7 +85,7 @@ export class StandaloneKernelManager {
       this.error = null;
       const { provider, asset } = await this.dependencies.source();
       if (intent !== this.intent) return;
-      if (provider !== 'ready') throw new Error('Install and turn on the Browser Use App to download the standalone browser');
+      if (provider !== 'ready') throw new Error('Install and turn on the Computer Use App to download the standalone browser');
       if (!asset) throw new Error('The standalone browser is not available on this computer');
       if (!pin || asset.sha256 !== pin) throw new Error('The browser download changed. Review the new download first.');
       const installed = await this.dependencies.installation();
