@@ -324,8 +324,6 @@ const enUSCoreMessages = {
   // #1927: the same conversation as `chat:unread`'s, never another.
   'apps.permissionsChatFiles': 'Read only the files of the conversation you select, without changing them',
   'apps.permissionsChatDraft': 'Put a draft into the conversation you select; only you can send it',
-  // #1925: gugu draws that conversation beside the App's page; the App sees none of it.
-  'apps.permissionsChatSurface': 'Show its page beside the conversation you select; the App cannot see that conversation',
   // #1927 (42): your personal assistant, when that conversation is your private one with it. {kinds}: only what this App
   // lists (`extensions.resourceKind.*`).
   // #1928: only when that conversation is your private one with an agent of yours.
@@ -1733,7 +1731,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'apps.permissionsChatUnread': '仅获取你选定的一条会话是否有未读消息',
   'apps.permissionsChatFiles': '仅读取你选定的会话中的文件，不做修改',
   'apps.permissionsChatDraft': '仅在你选定的会话输入框中放入草稿，是否发送由你决定',
-  'apps.permissionsChatSurface': '在你选定的会话旁显示它的页面，应用无法查看该会话',
   'apps.permissionsChatSchedules': '仅查看你选定的会话中你的智能体的已安排，不做修改',
   'apps.permissionsChatSchedulesControl': '添加、修改、暂停或删除你选定的会话中你的智能体的已安排',
   'apps.unreadBindingChoose': '选择会话',

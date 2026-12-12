@@ -270,7 +270,6 @@ export class AppsService {
   private readonly credentialChoicesFile: JsonFile<Record<string, Record<string, string>>>;
   private readonly approvedScriptsFile: JsonFile<Record<string, string[]>>;
   private readonly unreadAuthorities = new Map<string, { scope: string; value: string }>();
-  private readonly surfaceAuthorities = new Map<string, { scope: string; value: string }>();
   /** #1927 (42): who holds a binding's authority past one call (resource subscriptions), told when it may have changed. */
   private readonly bindingAuthorityListeners = new Set<(appId: string) => void>();
   private readonly readings = new Map<string, { stamps: { file: string; stamp: FileStamp | null }[]; installed: InstalledApp }>();
@@ -323,7 +322,7 @@ export class AppsService {
 
   /**
    * Host-only (#1927): the same binding, for one more of its actions — declared on it, and that action's own capability
-   * still granted (`chat:files`, `chat:draft`, `chat:surface`) on top of everything the unread grant needs. Refused
+   * still granted (`chat:files`, `chat:draft`) on top of everything the unread grant needs. Refused
    * otherwise, as that is.
    */
   conversationBinding(ownerId: string, appId: string, name: string, action: Exclude<ConversationBindingAction, 'unread'>): StoredUnreadBinding | null {
@@ -362,21 +361,8 @@ export class AppsService {
     return stampOf(this.unreadAuthorities, appId, scope);
   }
 
-  /**
-   * Host-only stamp (#1925) of what lets the window draw the conversation beside this App's page: the account, this
-   * installation, its switch, its `chat:unread` and `chat:surface` grants, the selection. A new one when any of them changes
-   * for this App, and only then: another App installed, updated, granted or removed leaves it as it is, and so does this
-   * App's `chat:files` / `chat:draft`.
-   */
-  conversationSurfaceAuthority(ownerId: string, appId: string, name: string): string {
-    const binding = this.conversationBinding(ownerId, appId, name, 'surface');
-    const scope = JSON.stringify([ownerId, appKey(this.identityOf(appId)!), this.get(appId).manifestDigest, name, binding?.handle ?? null]);
-    return stampOf(this.surfaceAuthorities, appId, scope);
-  }
-
   private forgetAuthorities(appId: string): void {
     this.unreadAuthorities.delete(appId);
-    this.surfaceAuthorities.delete(appId);
   }
 
   /**
@@ -1063,7 +1049,6 @@ export class AppsService {
     // A binding's other grants (#1927) change what a pending selection authorizes: a chooser drawn before must ask again.
     // The selection itself stays: it is `chat:unread`'s, and each of these is checked again on every call.
     if (permission === 'chat:files' || permission === 'chat:draft') this.unreadAuthorities.delete(appId);
-    if (permission === 'chat:surface') this.forgetAuthorities(appId);
     if (permission === 'chat:schedules' || permission === 'chat:schedules:control') this.unreadAuthorities.delete(appId);
   }
 
