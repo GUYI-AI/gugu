@@ -516,6 +516,40 @@ describe('ImagePreviewProvider', () => {
     frame.remove()
   })
 
+  // shuxue 12-12: a click on the blank band under the picture closed the image window, though it was inside the window.
+  it.each([false, true])('a click beside the picture closes the viewer only over the app (own window: %s)', async (ownWindow) => {
+    const frame = document.createElement('iframe')
+    document.body.append(frame)
+    const view = frame.contentWindow as Window & typeof globalThis
+    Object.assign(view, { matchMedia: window.matchMedia })
+    const close = vi.fn(async () => {})
+    if (ownWindow) vi.stubGlobal('__GUGU_SESSIONPAGE_VIEW_REQUESTS__', { openChat: vi.fn(), openImageWindow: async () => ({ win: view, drawn() {}, close }) })
+    const thumb = view.document.createElement('img')
+    view.document.body.append(thumb)
+    try {
+      await renderWithAppProviders(harness, createNode(ImagePreviewProvider, null))
+      await act(async () => openImageViewer([{ ...IMAGES[0], thumb }], 0))
+      const backdrop = () => view.document.querySelector<HTMLElement>('.pswp__item')
+      await waitForCondition(() => backdrop() !== null, 'viewer did not open')
+      // A mouse press and release on the backdrop, as PhotoSwipe's gestures read it.
+      const press = (type: 'down' | 'up') => view.PointerEvent
+        ? new view.PointerEvent(`pointer${type}`, { bubbles: true, cancelable: true, button: 0, clientX: 40, clientY: 40, pointerId: 1, pointerType: 'mouse', isPrimary: true })
+        : new view.MouseEvent(`mouse${type}`, { bubbles: true, cancelable: true, button: 0, clientX: 40, clientY: 40 })
+      await act(async () => {
+        backdrop()!.dispatchEvent(press('down'))
+        backdrop()!.dispatchEvent(press('up'))
+      })
+      if (ownWindow) {
+        expect(backdrop()).not.toBeNull()
+        expect(close).not.toHaveBeenCalled()
+      } else {
+        await waitForCondition(() => backdrop() === null, 'a click on the backdrop did not close the overlay')
+      }
+    } finally {
+      frame.remove()
+    }
+  })
+
   it('gives the thumbnail strip room in its own window and restores the previous width on close', async () => {
     const frame = document.createElement('iframe')
     document.body.append(frame)
