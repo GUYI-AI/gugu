@@ -272,6 +272,31 @@ it('lists the same organization on the phone with the same commands', async () =
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390)
 })
 
+it('keeps the leader name and department visible side by side at the larger phone text size', async () => {
+  await page.viewport(375, 812)
+  await i18n.changeLanguage('en')
+  const style = document.documentElement.style, previous = style.getPropertyValue('--text-scale')
+  const name = 'International Commercialization & Strategic Partnerships'
+  const api = spied()
+  await api.changeDepartment({ action: 'department.rename', payload: { unit_id: 'unit-design', name } }, 1, 'rename')
+  style.setProperty('--text-scale', '1.25')
+  try {
+    await mount(api, <TeamMobilePage />)
+    await userEvent.click(page.getByRole('tab', { name: 'Tree', exact: true }))
+    await userEvent.click(page.getByRole('button', { name: `Manage ${name}`, exact: true }))
+    await userEvent.click(page.getByRole('button', { name: 'Set leader', exact: true }))
+    const dialog = page.getByRole('dialog', { name: `Leader of ${name}` })
+    await expect.element(dialog.getByRole('button', { name: /^许澄/ })).toBeVisible()
+    const row = dialog.getByRole('button', { name: /^许澄/ }).element()
+    const person = row.querySelector('span')!, unit = row.querySelector('small')!
+    expect(person.clientWidth).toBeGreaterThan(unit.clientWidth)
+    expect(unit.clientWidth).toBeGreaterThan(0)
+    expect(unit.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right)
+    const title = dialog.element().querySelector('h3')!, css = getComputedStyle(title)
+    expect(title.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)).toBeLessThanOrEqual(2 * parseFloat(css.lineHeight))
+  } finally { style.setProperty('--text-scale', previous) }
+})
+
 it('opens the other pages from the team at the foot of the phone, and goes back to the organization', async () => {
   await page.viewport(390, 844)
   harness = createReactHarness(); teamApiDouble.current = mockTeamApi('admin')

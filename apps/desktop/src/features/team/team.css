@@ -456,6 +456,7 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-leader-picker .gg-team-filter-choice { flex: none; gap: 8px; height: 35px; }
 .gg-team-leader-picker .gg-team-filter-choice > svg { color: var(--team-blue); }
 .gg-team-leader-picker .gg-team-filter-choice > span:first-child { flex: 1; text-align: start; }
+.gg-team-leader-picker .gg-team-filter-choice > small { max-width: 44%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-team-read-failed .gg-team-state { min-height: 48px; flex-direction: row; }
 .gg-team-organization > [data-refresh-failed], .gg-team-roster > [data-refresh-failed] { padding-inline: 18px; }
 
