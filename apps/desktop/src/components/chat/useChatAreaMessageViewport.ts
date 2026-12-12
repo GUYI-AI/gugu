@@ -1,9 +1,15 @@
-import { useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useRef, useState, type MouseEvent } from 'react'
 import { isDom } from '@shared/dom-realm'
+import { useMentionJump, type MentionJumpScope } from './useMentionJump'
 import { useMessageListViewport } from './useMessageListViewport'
 
-export function useChatAreaMessageViewport(options: Parameters<typeof useMessageListViewport>[0]) {
+export function useChatAreaMessageViewport(options: Parameters<typeof useMessageListViewport>[0], mentionScope: MentionJumpScope) {
   const viewport = useMessageListViewport(options)
+  const { mentions, dismissUnread, onAtBottomChange: mentionsAtBottom } = useMentionJump({ ...mentionScope, chatId: options.chatId,
+    entry: options.line.unreadEntry, messages: options.line.messages, isAtBottomRef: options.isAtBottomRef, scrollerRef: viewport.scrollerRef,
+    atTail: viewport.atTail, onError: options.onError })
+  const listAtBottom = viewport.onAtBottomChange
+  const onAtBottomChange = useCallback((atBottom: boolean) => { listAtBottom(atBottom); mentionsAtBottom(atBottom) }, [listAtBottom, mentionsAtBottom])
   const emptyMessageViewport = useRef<HTMLDivElement>(null)
   const dismissMobileComposer = useRef<(() => void) | null>(null)
   const [phonePickerOpen, setPhonePickerOpen] = useState(false)
@@ -18,5 +24,5 @@ export function useChatAreaMessageViewport(options: Parameters<typeof useMessage
     dismissMobileComposer.current?.()
   }
 
-  return { ...viewport, emptyMessageViewport, dismissMobileComposer, phonePickerOpen, setPhonePickerOpen, onMessageAreaTap }
+  return { ...viewport, onAtBottomChange, mentions, dismissUnread, emptyMessageViewport, dismissMobileComposer, phonePickerOpen, setPhonePickerOpen, onMessageAreaTap }
 }

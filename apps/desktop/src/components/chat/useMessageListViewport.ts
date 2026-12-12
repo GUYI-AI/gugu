@@ -47,5 +47,7 @@ export function useMessageListViewport({ line, chatId, messageIds, listedMessage
     enabled: !unreadNavigationPending, messageWindow, scrollerRef, listRef, isAtBottomRef,
     isPreservingPosition, prepareForSavedPosition, forgetSavedPosition, returnToLatest: returnToLatestMessages, onError })
   const followTail = !unreadNavigationPending && !messageWindow?.hasNewer && messageWindow?.change !== 'newer'
-  return { scrollerRef, setScrollerRef, openLocation, revealMessage, unreadNavigationPending, onAtBottomChange, pinToBottom, followTail }
+  // At the conversation's real tail (useFollowingTail's `following`): the bottom of the loaded window is not, while newer is still to load.
+  const atTail = viewportAtBottom && !unreadNavigationPending && !messageWindow?.hasNewer && !messageWindow?.loading
+  return { scrollerRef, setScrollerRef, openLocation, revealMessage, unreadNavigationPending, onAtBottomChange, pinToBottom, followTail, atTail }
 }
