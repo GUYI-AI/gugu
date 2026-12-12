@@ -62,6 +62,17 @@ interface PhoneAgentHostConfig {
   deviceRow: ReturnType<typeof phoneDeviceRow>
 }
 
+export type RecordingFolder = 'Recordings' | 'Call Recordings'
+export interface RecordingSyncStatus {
+  supported: boolean
+  permission: boolean
+  notifications: boolean
+  enabled: boolean
+  configured: boolean
+  folder: RecordingFolder
+  target?: string
+}
+
 export interface PhoneAgentWebAction {
   id: string
   ownerId: string
@@ -73,6 +84,7 @@ export interface PhoneAgentWebAction {
 export const nativeAgent = registerPlugin<{
   configure(input: PhoneAgentHostConfig): Promise<PhoneAgentHostState>
   hostState(input: { ownerId: string }): Promise<PhoneAgentHostState>
+  recordingSync(input: { ownerId: string; action: 'status' | 'permission' | 'start' | 'stop'; target?: string; folder?: RecordingFolder }): Promise<RecordingSyncStatus>
   hostCall(input: PhoneAgentHostCall): Promise<PhoneAgentHostReply>
   stopHost(input: { ownerId: string; clearCredentials?: boolean }): Promise<void>
   resumeAfterAccountClosure(input: { ownerId: string }): Promise<{ resumed: true }>

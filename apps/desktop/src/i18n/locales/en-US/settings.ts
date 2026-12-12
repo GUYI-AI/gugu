@@ -392,6 +392,20 @@ export default {
     "configurationCount": "{{count}} versions",
     "versionNames": { "production": "Gugu", "beta": "Gugu Beta" },
     "phoneActions": {
+      "recordingSync": {
+        "title": "Send recordings to a computer",
+        "description": "Send new MP3 data in the selected folder to your computer as it is written. Gugu does not record or turn on speakerphone.",
+        "chooseDesktop": "Choose a receiving computer",
+        "folder": "Recording folder",
+        "permission": "Allow all files access",
+        "needNotifications": "Enable the phone host notification to see when recording sync is active.",
+        "needHost": "Enable the phone host first.",
+        "start": "Start syncing",
+        "stop": "Stop syncing",
+        "on": "Recording sync is on",
+        "paused": "Recording sync is paused because a permission is missing",
+        "failed": "Could not update recording sync settings"
+      },
       "setupLater": "Use Gugu first",
       "setupUnavailable": "Could not open phone settings",
       "host": {

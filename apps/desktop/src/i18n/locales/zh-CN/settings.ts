@@ -392,6 +392,20 @@ export default {
     "configurationCount": "{{count}} 个版本",
     "versionNames": { "production": "咕咕", "beta": "咕咕 Beta" },
     "phoneActions": {
+      "recordingSync": {
+        "title": "录音同步到电脑",
+        "description": "把所选目录中新增的 MP3 实时传给你的电脑。咕咕不会开始录音或开启免提。",
+        "chooseDesktop": "选择接收电脑",
+        "folder": "录音目录",
+        "permission": "允许所有文件访问",
+        "needNotifications": "请开启手机宿主通知，以便在后台看到录音同步状态。",
+        "needHost": "请先启用这台手机的宿主。",
+        "start": "开始同步",
+        "stop": "停止同步",
+        "on": "录音同步已开启",
+        "paused": "权限不足，录音同步已暂停",
+        "failed": "无法更新录音同步设置"
+      },
       "setupLater": "先使用咕咕",
       "setupUnavailable": "暂时无法打开手机设置",
       "host": {

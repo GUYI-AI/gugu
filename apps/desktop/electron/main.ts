@@ -281,6 +281,7 @@ import './working-directory' // load order only: used by ./desktop-startup-envir
 import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
 import { installDesktopFileHost } from './sessionpage/desktop-file-host'
 import { createPrimaryDeviceRpcHost } from './sessionpage/primary-device-rpc-host'
+import { createRecordingStreamHandlers } from './recording-stream'
 import { createShellChannelRegistry, registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
 import { configureAutoUpdater, createUpdateHost } from './update-host'
 import { installSshMachines } from './ssh-machines-host'
@@ -714,8 +715,14 @@ const {
   appActionsFor,
 })
 
+const recordingLog = createLogger('recording-stream')
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
   loadEmdashBridge, projectionDeviceRuntime, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles,
+  recordings: SERVER_MODE ? {} : createRecordingStreamHandlers({
+    directory: join(app.getPath('userData'), 'recordings'),
+    ownerId: async () => (await readAuth())?.userId ?? null,
+    logged: event => recordingLog.info(event, 'phone recording chunk appended'),
+  }),
 })
 
 // @@@payment-window (#1907) - 支付在专用 BrowserWindow 原生 POST 落地,主窗不再被支付页顶掉。

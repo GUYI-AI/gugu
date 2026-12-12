@@ -208,6 +208,7 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- #7504 用户按类别主动授权后的只读数据；不发送短信、不监听来信、不启动录音。 -->
     <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />

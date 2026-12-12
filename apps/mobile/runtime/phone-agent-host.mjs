@@ -26,6 +26,7 @@ import { phoneCalendarEventView } from '../../desktop/src/mobile/phone-device/ph
 import { phoneChatReadTools } from './phone-agent-chat.mjs'
 import { phoneFileTools } from './phone-agent-files.mjs'
 import { phoneWebTool } from './phone-agent-web.mjs'
+import { startRecordingStream } from './recording-stream.mjs'
 import { cleanupStaleRemoteFileDirectories } from '../../../packages/core/src/local/files/remoteFileOpen.ts'
 import { phoneMemoryTools } from './phone-agent-memory.mjs'
 import { createPhoneSessionTools } from './phone-agent-sessions.mjs'
@@ -292,6 +293,27 @@ function startPhoneHostTimers(host, tick, reconcileInboxes) {
   }, 30_000)
 }
 
+function setRecordingStream(host, enabled) {
+  if (!enabled) { host.recordingStream?.stop(); host.recordingStream = null; return }
+  if (host.recordingStream) return
+  const { ownerId, deviceId, nativeCall, emit } = host
+  host.recordingStream = startRecordingStream({
+    signal: host.abort.signal,
+    config: async () => {
+      if (host.signingOut) return null
+      const reply = await nativeCall('recording_sync.configuration', {}, host.abort.signal, { ownerId, sessionId: stableId('recording-stream', deviceId) })
+      return reply.ok && reply.data?.enabled ? reply.data : null
+    },
+    send: async (target, part, signal) => {
+      const reply = await host.rpcHost.requester.call(target, 'recording-stream.chunk', part, { timeoutMs: 6_000, signal })
+      if (reply.error) throw Object.assign(new Error('Desktop refused recording chunk'), { code: reply.error.code })
+      return reply.result?.offset
+    },
+    report: event => emit({ type: 'recording_sync_log', ownerId, ...event }),
+  })
+  void host.recordingStream.pulse()
+}
+
 async function startPhoneHost(host, { actionFactory, rpcFactory, provider, tick, reconcileInboxes, handle, state }) {
   const { ownerId, deviceId, store, nativeCall, emit } = host
   host.publish()
@@ -311,6 +333,7 @@ async function startPhoneHost(host, { actionFactory, rpcFactory, provider, tick,
     await host.heartbeat()
     void host.flushFailureNotices().catch(() => host.warn('手机任务失败交代恢复失败'))
     startPhoneHostTimers(host, tick, reconcileInboxes)
+    setRecordingStream(host, host.config.recordingSyncEnabled === true)
     void host.drain().catch((error) => host.warn(error.message))
     return { close: host.close, handle, state, invoke: host.invoke }
   } catch (error) {
@@ -1105,6 +1128,7 @@ function closePhoneHost(host) {
   host.stopped = true; host.ready = false; abort.abort(new Error('手机宿主已停止'))
   inboxScans.clear()
   clearInterval(host.heartbeatTimer); clearInterval(host.reconciliationTimer)
+  host.recordingStream?.stop()
   if (host.activeJob) cancelTurn(store.state.agents[host.activeJob.agentUserId]?.sessionId)
   // host_stop and native pipe EOF can arrive while the first cleanup is awaiting I/O.
   // Every caller must join it; EOF may terminate the process as soon as close resolves.
@@ -1131,6 +1155,10 @@ async function handlePhoneHostCommand(host, command) {
     const next = command.config ?? command
     if (next.deviceId !== deviceId || next.ownerId !== ownerId) throw new Error('不能在当前手机宿主上切换账号或设备')
     await host.cloud.configure(next); host.config = { ...next }; await host.heartbeat(); host.publish(); return
+  }
+  if (command.type === 'recording_sync_enabled') {
+    setRecordingStream(host, command.enabled === true)
+    return
   }
   if (command.type === 'auth_request') {
     const operation = completePhoneAuthRequest.bind(null, host, command)

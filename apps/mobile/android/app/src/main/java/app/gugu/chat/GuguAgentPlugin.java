@@ -67,6 +67,28 @@ public class GuguAgentPlugin extends Plugin {
             call.resolve(GuguAgentHostService.readState(getContext(), owner));
         } catch (Exception error) { call.reject(GuguAgentHostPolicy.publicMessage(error.getMessage(), call.getString("accessToken"), call.getString("refreshToken"), call.getString("supabaseAnonKey")), "failed"); }
     }
+    @PluginMethod public void recordingSync(PluginCall call) {
+        try {
+            String owner = owner(call);
+            String action = call.getString("action", "status");
+            if (!"status".equals(action)) {
+                var activity = foregroundActivity();
+                if (activity == null || !activity.hasWindowFocus()) throw new SecurityException("请在前台操作录音同步");
+                if ("permission".equals(action)) GuguRecordingSync.requestPermission(activity);
+                else if ("start".equals(action) || "stop".equals(action)) {
+                    boolean start = "start".equals(action);
+                    if (start && !GuguAgentHostService.readState(getContext(), owner).optBoolean("ready"))
+                        throw new IllegalStateException("请先启动本机的手机宿主");
+                    GuguRecordingSync.set(getContext(), owner, start ? call.getString("target", "") : null, call.getString("folder", ""));
+                    GuguAgentHostService.refreshRecordingSync(owner);
+                } else throw new IllegalArgumentException("不支持的录音同步操作");
+            }
+            var status = GuguRecordingSync.configuration(getContext(), owner);
+            status.remove("directory");
+            status.remove("enabledAt");
+            call.resolve(status);
+        } catch (Exception error) { call.reject(error.getMessage(), "recording_sync_failed"); }
+    }
     @PluginMethod public void hostState(PluginCall call) {
         try { call.resolve(GuguAgentHostService.readState(getContext(), owner(call))); }
         catch (Exception error) { call.reject(error.getMessage(), "failed"); }

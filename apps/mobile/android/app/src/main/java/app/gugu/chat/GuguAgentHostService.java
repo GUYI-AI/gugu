@@ -50,6 +50,15 @@ public class GuguAgentHostService extends Service {
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
+    static void refreshRecordingSync(String owner) {
+        GuguAgentHostService service = active;
+        HostRun run = service == null ? null : service.current;
+        if (run == null || !run.owner.equals(owner) || !run.isCurrent()) return;
+        run.send(new JSObject().put("type", "recording_sync_enabled").put("ownerId", owner)
+            .put("enabled", GuguRecordingSync.enabled(service, owner)));
+        run.refreshNotification();
+    }
+
     static void reserveOwner(String owner) {
         synchronized (LOCK) { reservedOwner = GuguAgentHostPolicy.owner(owner); }
     }
@@ -406,6 +415,9 @@ public class GuguAgentHostService extends Service {
                     if (event.optJSONObject("error") != null) result.put("error", new JSONObject(redact(event.getJSONObject("error").toString())));
                     pending.result.complete(result);
                 }
+            } else if ("recording_sync_log".equals(type)) {
+                if (event.optBoolean("failed")) android.util.Log.w("GuguRecordingSync", "chunk unavailable");
+                else android.util.Log.i("GuguRecordingSync", "sent bytes=" + event.optInt("bytes") + " offset=" + event.optLong("offset"));
             } else if ("native_tool".equals(type)) {
                 if (event.optString("sessionId").isEmpty() || event.optString("id").isEmpty()) throw new SecurityException("手机工具缺少会话归属");
                 work.execute(() -> executeTool(event));
@@ -453,7 +465,8 @@ public class GuguAgentHostService extends Service {
 
         void sendConfiguration() {
             if (!isCurrent()) return;
-            try { send(new JSObject(config.toString()).put("type", "configure")); }
+            try { send(new JSObject(config.toString()).put("type", "configure")
+                .put("recordingSyncEnabled", GuguRecordingSync.enabled(GuguAgentHostService.this, owner))); }
             catch (Exception error) { state("failed", false, "无法发送手机宿主配置"); }
         }
 
@@ -468,7 +481,10 @@ public class GuguAgentHostService extends Service {
                     args = args.optJSONObject("args");
                     if (args == null) args = new JSONObject();
                 }
-                if ("phone.native".equals(name)) {
+                if ("recording_sync.configuration".equals(name)) {
+                    toolResult(event, new JSObject().put("ok", true)
+                        .put("data", GuguRecordingSync.configuration(GuguAgentHostService.this, owner)));
+                } else if ("phone.native".equals(name)) {
                     executeRaw(event, args);
                 } else if ("permissions.preflight".equals(name) || "permissions.check".equals(name)) {
                     JSONArray requested = args.getJSONArray("groups");
@@ -673,6 +689,7 @@ public class GuguAgentHostService extends Service {
         }
         String title = PhoneAgentNotificationPolicy.title(run.notificationHostStatus, run.notificationReady, execution, run.notificationWaitingTasks);
         String text = PhoneAgentNotificationPolicy.detail(run.notificationHostStatus, run.notificationReady, execution, run.notificationWaitingTasks);
+        if (GuguRecordingSync.enabled(this, run.owner)) text = "录音同步已开启 · " + text;
         String identity = run.notificationNonce + (execution == null ? "" : ":" + execution.sessionId + ":" + execution.jobId + ":" + execution.phase);
         foreground(title, text, cancel, identity);
     }
