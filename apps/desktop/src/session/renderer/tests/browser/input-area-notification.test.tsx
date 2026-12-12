@@ -538,6 +538,7 @@ if (evidence) for (const [width, height] of [[1440, 900], [390, 844]]) for (cons
 
 it('keeps Send visible in a 375px 125% phone group HTML reply while the IME is composing', async () => {
   await page.viewport(375, 812)
+  setLocalePreference('en-US')
   const html = document.documentElement
   const previousScale = html.style.getPropertyValue('--text-scale')
   html.setAttribute('data-phone-shell', '')
@@ -556,22 +557,33 @@ it('keeps Send visible in a 375px 125% phone group HTML reply while the IME is c
     await mount(agents, source, { chatId: 'html-reply-ime-send', signedPhoneGroup: true })
     const input = page.getByTestId('chat-composer')
     await expect.element(page.getByText('sample-report.html', { exact: true })).toBeVisible()
-    expect(sendButton().elements()).toHaveLength(0)
+    const sendAction = () => harness.container.querySelector<HTMLElement>('[data-phone-send]')
+    expect(sendAction()).toBeNull()
     await input.click()
+    await page.viewport(375, 520)
+    window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: true }))
     const editor = input.element()
     const ended = vi.fn()
     editor.addEventListener('compositionend', ended)
     await ime.send('Input.imeSetComposition', { text: '请确认这份报告', selectionStart: 7, selectionEnd: 7 })
     await expect.element(page.getByTestId('composer-notification')).toBeVisible()
-    expect(label().textContent).toBe('只通知 Agent 2')
+    expect(label().textContent).toContain('Agent 2')
     expect(editor.textContent).toBe('请确认这份报告')
     expect(ended).not.toHaveBeenCalled()
-    await expect.element(sendButton()).toBeVisible()
-    const rect = sendButton().element().getBoundingClientRect()
+    const action = sendAction()
+    console.info('D16-SEND-OBSERVED', JSON.stringify({
+      phase: 'dev', width: innerWidth, height: innerHeight, text: editor.textContent, composing: ended.mock.calls.length === 0,
+      recipient: label().textContent, sendMounted: !!action, attachmentMounted: !!harness.container.querySelector('[data-phone-attachment]'),
+    }))
+    expect(action).not.toBeNull()
+    const rect = action!.getBoundingClientRect()
+    expect(rect.width).toBeGreaterThan(0)
+    expect(rect.bottom).toBeLessThanOrEqual(520)
     expect(rect.left).toBeGreaterThanOrEqual(0)
     expect(rect.right).toBeLessThanOrEqual(375)
     expect(document.activeElement).toBe(editor)
   } finally {
+    window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false }))
     await ime.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
     html.style.setProperty('--text-scale', previousScale)
   }
