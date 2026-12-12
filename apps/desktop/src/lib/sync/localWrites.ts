@@ -9,8 +9,6 @@ import { lineOf, readTo, type Setting } from './conversation'
 
 const log = rendererLogger('sync/local-writes')
 
-export type LocalWrites = ReturnType<typeof createLocalWrites>
-
 export function createLocalWrites(at: {
   table: CellTable
   /** My seat's pin or mute; answers the settings version it committed. */

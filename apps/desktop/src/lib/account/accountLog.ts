@@ -99,8 +99,6 @@ export function headOf(payload: unknown): string | null {
   return typeof said === 'string' && /^(0|[1-9]\d*)$/.test(said) ? said : null
 }
 
-export type AccountLog = ReturnType<typeof createAccountLog>
-
 export function createAccountLog(at: {
   accountId: string
   listen: typeof listenAccount

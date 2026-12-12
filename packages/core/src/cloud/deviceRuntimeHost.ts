@@ -1299,7 +1299,6 @@ class DeviceRuntimeLoop {
       )
     }
     this.stopped = false
-    // A failed backend write elsewhere in this process asks for a heartbeat now: if the backend is down, the edge arms.
     this.unbindBackendProbe = bindBackendProbe(this.scheduleHeartbeat)
     // ⚠️ 先装监督节拍再发首轮:首轮 tick 结尾的排空跟进以「监督节拍已装上」判定宿主在长跑。
     this.superviseTimer = setInterval(() => {

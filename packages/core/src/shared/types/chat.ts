@@ -441,9 +441,6 @@ export interface AgentConversationActivity {
 // ❌ 不要再加第三档:再加之前先说得出它与这两档在**行为**上的区别。
 export type ListenMode = 'passive' | 'active'
 export const LISTEN_MODES: ListenMode[] = ['passive', 'active']
-export function isListenMode(v: unknown): v is ListenMode {
-  return v === 'passive' || v === 'active'
-}
 
 export interface GroupAgentItem extends GroupMemberItem {
   // #857 Listen Mode：默认 active（新成员），存量 passive。

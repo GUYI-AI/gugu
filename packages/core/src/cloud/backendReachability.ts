@@ -5,7 +5,6 @@
 // 认证的退避不在这里:令牌被拒是另一种失败,归会话协调器。
 //
 // 只认「失败 → 答上」这条边:后端一直通着时,一条因别的原因失败的写不会被反复重投(那是死循环,不是恢复)。
-// 一条写失败时请本进程的节拍立刻再拉一次(probe):后端真断着,这一拉也失败,边就挂上了 —— 比一个节拍短的中断也看得见。
 
 type Listener = () => void
 
@@ -26,12 +25,6 @@ export function subscribeBackendRecovered(listener: Listener): () => void {
   return () => { listeners.delete(listener) }
 }
 
-/** 一次后端请求(读或写)失败了:请节拍现在就拉一次,好知道后端是不是断了。 */
-export function noteBackendRequestFailed(): void {
-  probe?.()
-}
-
-/** 节拍的主人接上「现在拉一次」;撤掉时(换号 / 宿主停)回到「后端可达」的初值。 */
 export function bindBackendProbe(pull: () => void): () => void {
   probe = pull
   return () => {

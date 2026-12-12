@@ -76,8 +76,6 @@ function insert(rows: ChatItem[], row: ChatItem): void {
   rows.splice(low, 0, row)
 }
 
-export type ListView = ReturnType<typeof createListView>
-
 export function createListView(at: {
   table: CellTable
   /** The lines of messages that quote something, their labels read. */

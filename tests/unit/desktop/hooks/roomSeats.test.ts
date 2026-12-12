@@ -49,6 +49,7 @@ describe('a room as drawn', () => {
 
   it('an agent whose stored seat says adaptive, a mode since retired, listens actively', () => {
     const agent = (user_id: string, listen_mode: string): RosterSeat => ({ user_id, role: 'member', type: 'agent', listen_mode })
-    expect(rosterSnapshot([agent('a', 'adaptive'), agent('b', 'passive')]).agents.map(({ id, listen_mode }) => [id, listen_mode])).toEqual([['a', 'active'], ['b', 'passive']])
+    const { agents } = rosterSnapshot([agent('a', 'adaptive'), agent('b', 'passive'), agent('c', 'active')])
+    expect(agents.map(({ id, listen_mode }) => [id, listen_mode])).toEqual([['a', 'active'], ['b', 'passive'], ['c', 'active']])
   })
 })

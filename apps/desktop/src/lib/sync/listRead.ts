@@ -65,8 +65,6 @@ export type ListReadPorts = {
   decided: (id: string, readable: boolean) => void
 }
 
-export type ListRead = ReturnType<typeof createListRead>
-
 export function createListRead(at: ListReadPorts) {
   const { viewerId, table, clock, server } = at
   let stopped = false

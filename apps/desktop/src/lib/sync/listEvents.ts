@@ -9,9 +9,6 @@ import type { Change } from './cells'
 import type { OutReason, SeatFacts } from './conversation'
 import { count, decimal, optionalText, readChatFacts, readListRow, readPreview, record, text } from './wire'
 
-export const HEAD_EVENTS = ['head', 'row', 'roster'] as const
-export const USER_EVENTS = ['call', 'sent', 'head', 'self', 'list', 'row'] as const
-
 /** One event's writes. `people`: the direct peer a carried row draws (identity rows, as the answer's people). */
 export type ListEvent = { changes: Change[]; people: readonly unknown[] }
 const only = (...changes: Change[]): ListEvent => ({ changes, people: [] })
