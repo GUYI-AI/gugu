@@ -289,18 +289,26 @@ it('preserves new A words after A to B to A during a delayed file send', async (
   expect(input.element().textContent?.trim()).toBe('next thought')
 })
 
-it('reopens the unsent draft while the first file editor lookup is pending', async () => {
+it.each([
+  { scenario: 'without edits', edits: [] },
+  { scenario: 'immediately after typing', edits: ['next'] },
+  { scenario: 'after deleting the new text', edits: ['next', ''] },
+])('reopens the unsent draft while the first file editor lookup is pending ($scenario)', async ({ edits }) => {
   const { input, submitted, release } = await beginDelayedFileSend()
   const old = input.element()
+  const expected = [submitted, edits.at(-1)].filter(Boolean).join('\n')
   try {
+    for (const edit of edits) writeComposer(old, edit)
+    expect(readChatDrafts('cite-me').texts['cite-room']).toBe(expected)
     root.unmount()
     root = createRoot(host)
     expect(old.isConnected).toBe(false)
-    expect(readChatDrafts('cite-me').texts['cite-room']).toBe(submitted)
+    const stored = readChatDrafts('cite-me').texts['cite-room']
     switchDraftRoom('cite-room')
-    await until('a fresh store restores A from disk', () => input.elements().length === 1 && readComposer(input.element()).trim() === submitted)
+    await until('a fresh store restores A from disk', () => input.elements().length === 1 && readComposer(input.element()).trim() === (stored ?? ''))
     expect(input.element()).not.toBe(old)
     expect(onSend).not.toHaveBeenCalled()
+    expect({ stored, editor: readComposer(input.element()).trim() }).toEqual({ stored: expected, editor: expected })
   } finally { release() }
   await until('the held submission settles', () => onSend.mock.calls.length === 1)
 })

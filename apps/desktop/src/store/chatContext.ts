@@ -395,7 +395,12 @@ export function useTextDraftStore(accountId: string | null = null): {
   const { value: drafts, ref, replace } = useAccountDrafts(accountId, (account) => readChatDrafts(account).texts)
   // During a file-author lookup the editor shows only the next draft, but reopening must recover both.
   const held = useMemo(() => accountId ? new Map<string, { sent: string; next: string }>() : null, [accountId])
-  useLayoutEffect(() => () => held?.clear(), [held])
+  // Each edit is already on disk. A retiring composer's final mirror flush must not overwrite it after the hold is gone.
+  const active = useRef(held)
+  useLayoutEffect(() => {
+    active.current = held
+    return () => { active.current = null; held?.clear() }
+  }, [held])
   const holdDraft = useCallback((chatId: string, sent: string) => {
     if (!held) return () => {}
     const entry = { sent, next: '' }
@@ -407,6 +412,7 @@ export function useTextDraftStore(accountId: string | null = null): {
     }
   }, [held, accountId])
   const keepDraft = useCallback((chatId: string, { text, mentions }: { text?: string; mentions?: DraftMention[] }) => {
+    if (active.current !== held) return
     const entry = held?.get(chatId)
     if (entry && text !== undefined) {
       entry.next = text
