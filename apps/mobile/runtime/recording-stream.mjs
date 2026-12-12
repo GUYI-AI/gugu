@@ -141,13 +141,13 @@ function stateForScope({ checkpoint, remote, proof, report: emit, signal, author
     return { row, data, partial: partial && !trailer, more: raw.length === CHUNK_BYTES }
   }
 
-  async function readyToPublish(recording, row) {
-    if (!recording.quiet || !row.offset || row.pending) return false
+  async function atAudioEnd(recording, row, offset) {
+    if (!recording.quiet || !offset) return false
     if (recording.metadataOnly && row.start && !matchesId3v2Range(await recording.read(0, 10, signal), row.start)) return false
-    const audioEnd = row.start + row.offset
+    const audioEnd = row.start + offset
     const remaining = recording.captureSize - audioEnd
     if (!remaining) return true
-    if (!row.aligned || remaining !== ID3V1_BYTES) return false
+    if (!(row.aligned || row.pending) || remaining !== ID3V1_BYTES) return false
     return isId3v1Trailer(Buffer.from(await recording.read(audioEnd, ID3V1_BYTES, signal)))
   }
 
@@ -156,11 +156,16 @@ function stateForScope({ checkpoint, remote, proof, report: emit, signal, author
     return completed?.revision === recording.contentRevision && completed?.offset === row.offset
   }
 
-  async function verifyHistory(recording, row) {
+  function reusableAudit(row, revision, resumeMetadata) {
+    return revision === null || (row.publishedOffset === row.offset && !needsRecovery(row) && !resumeMetadata)
+  }
+
+  async function verifyHistory(recording, row, resumeMetadata) {
     if (row.offset === 0 || (row.publishedOffset === row.offset && !needsRecovery(row) && !recording.metadataOnly)) return 'checked'
     if (!row.blocks?.length) return 'rewritten'
-    const revision = await readyToPublish(recording, row) ? recording.contentRevision : null
-    if ((revision === null || (row.publishedOffset === row.offset && !needsRecovery(row))) && auditFresh(recording, row)) return 'checked'
+    const auditSnapshot = resumeMetadata || (!row.pending && await atAudioEnd(recording, row, row.offset))
+    const revision = auditSnapshot ? recording.contentRevision : null
+    if (reusableAudit(row, revision, resumeMetadata) && auditFresh(recording, row)) return 'checked'
     const previous = verifications.get(row.id)
     const prior = previous?.revision === revision ? previous
       : { revision, sample: recording.contentRevision, index: 0, limit: row.blocks.length }
@@ -205,16 +210,24 @@ function stateForScope({ checkpoint, remote, proof, report: emit, signal, author
 
   async function transfer(recording, initial) {
     let row = await reconcile(initial)
-    const history = await verifyHistory(recording, row)
+    const resumeMetadata = recording.metadataOnly && row.pending
+      && await atAudioEnd(recording, row, row.pending.end)
+    const history = await verifyHistory(recording, row, resumeMetadata)
     if (history === 'rewritten' || !await safeBoundary(recording, row)) {
       await resetRecording(recording, row)
       return
+    }
+    if (resumeMetadata && (history === 'verified' || !row.offset)) {
+      // Resume only the previously registered final fragment, never new bytes inferred from metadata.
+      const data = Buffer.from(await recording.read(row.start + row.offset, row.pending.end - row.offset, signal))
+      await stageChunk(recording, row, { data, partial: false, more: false }, true)
+      return true
     }
     if (history === 'verified') {
       await publishVerified(recording, row)
       return true
     }
-    // An equal-length mutation may only publish bytes already durably acknowledged.
+    // With equal length, pause new uploads; only a verified pending receipt can be retried.
     if (recording.metadataOnly) return history === 'pending' || auditOutstanding(recording, row)
     // Historical audit and receipt are separate. Pending fragments stay invisible to
     // playback and never wait for a whole-prefix sweep to be received.
@@ -229,7 +242,7 @@ function stateForScope({ checkpoint, remote, proof, report: emit, signal, author
     return chunk.more || history === 'pending' || auditOutstanding(recording, row)
   }
 
-  async function stageChunk(recording, row, chunk) {
+  async function stageChunk(recording, row, chunk, exactSnapshot = false) {
     const data = row.pending ? chunk.data.subarray(0, row.pending.end - row.offset) : chunk.data
     if (row.pending && digest(data) !== row.pending.digest) {
       await resetRecording(recording, row)
@@ -239,7 +252,8 @@ function stateForScope({ checkpoint, remote, proof, report: emit, signal, author
     const edges = await edgeDigests(recording, row.start, row.start + end, signal)
     if (!edges) throw conflict('recording_source_changed')
     if (digest(await recording.read(row.start + row.offset, data.length, signal)) !== digest(data)) throw conflict('recording_source_changed')
-    if (recording.stillCurrent && !await recording.stillCurrent(signal)) return
+    if (exactSnapshot && !sameEdges(edges, row.pending.edges)) throw conflict('recording_source_changed')
+    if (recording.stillCurrent && !await recording.stillCurrent(signal, exactSnapshot)) return
     if (!row.pending) row = await save({ ...row, pending: { end, edges, digest: digest(data) } })
     const received = await call('chunk', row, { offset: row.offset, data: data.toString('base64') })
     if (received.offset !== end) throw conflict('recording_conflict')

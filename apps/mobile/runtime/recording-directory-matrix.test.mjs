@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { strict as assert } from 'node:assert'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
@@ -273,3 +274,67 @@ test('directory recovery after host restart does not clear an independent incomp
   assert.equal(nativeStatus(f.events), 'ok')
   assert.deepEqual(await f.received(true), [{ data: mp3('AB'), interrupted: false }])
 })
+
+const metadataPlans = [
+  { label: 'mtime', allowed: true },
+  { label: 'title', title: true, allowed: true },
+  { label: 'title after restart', title: true, restart: true, allowed: true },
+  { label: 'lost ACK after desktop write', title: true, afterWrite: true, restart: true, allowed: true },
+  { label: 'edited pending audio', editAt: 955 },
+  { label: 'edited acknowledged prefix', editAt: 512 },
+  { label: 'same-name different identity', replacement: true },
+  { label: 'invalid leading tag range', badHeader: true },
+]
+
+function alteredMetadata(complete, plan) {
+  const source = Buffer.from(complete)
+  if (plan.title) source[source.indexOf('Fixture')] ^= 1
+  if (plan.editAt) source[lead.length + plan.editAt] ^= 1
+  if (plan.badHeader) source[9] += 1
+  return source
+}
+
+async function pendingAudio(f) {
+  const rows = await f.transfers()
+  return rows.find(row => row.pending)
+}
+
+for (const plan of metadataPlans) {
+  test(`final pending fragment after equal-length change: ${plan.label}`, async t => {
+    const f = await fixture(t)
+    const firstTwoFrames = 835
+    f.put(concat(lead, audio.subarray(0, 417))); await f.pulse()
+    f.put(concat(lead, audio.subarray(0, firstTwoFrames))); await f.pulse()
+    assert.equal(f.accepted(), firstTwoFrames)
+    const complete = concat(lead, audio, tag)
+    if (plan.afterWrite) f.loseAck()
+    else f.offline(true)
+    f.put(complete); await f.pulse()
+    const before = await pendingAudio(f)
+    assert.equal(before.offset, firstTwoFrames)
+    assert.equal(before.pending.end, audio.length)
+    const digest = createHash('sha256').update(audio.subarray(firstTwoFrames)).digest('hex')
+    assert.equal(before.pending.digest, digest)
+    const received = plan.afterWrite ? audio.length : firstTwoFrames
+    assert.equal(f.accepted(), received)
+    assert.deepEqual(await f.received(), [{ data: audio.subarray(0, received), interrupted: false }])
+    f.offline(false)
+    f.put(alteredMetadata(complete, plan), undefined, plan.replacement ? 'distinct inode' : 'original')
+    if (plan.restart) f.restart()
+    for (let i = 0; i < 60; i += 1) await f.pulse(2_000)
+    const published = await f.received(true)
+    t.diagnostic(JSON.stringify({ before: received, after: f.accepted(), published: published.map(file => file.data.length), sends: f.counts.chunk }))
+    if (!plan.allowed) {
+      assert.equal(f.accepted(), firstTwoFrames)
+      assert.deepEqual(published, [])
+      assert.equal(f.counts.chunk, 1)
+      return
+    }
+    assert.deepEqual(published, [{ data: audio, interrupted: false }])
+    assert.equal(await pendingAudio(f), undefined)
+    assert.deepEqual(f.events.filter(event => event.bytes > 0).map(event => [event.bytes, event.recordingId]),
+      [[firstTwoFrames, before.id], [audio.length - firstTwoFrames, before.id]])
+    assert.equal(f.counts.chunk, 2)
+    assert.deepEqual(f.events.filter(event => event.frameComplete).map(event => [event.bytes, event.recordingId]), [[0, before.id]])
+  })
+}

@@ -88,6 +88,7 @@ export async function fixture(t) {
   t.after(() => stream.stop())
   return {
     counts, reports, events, proof,
+    transfers: () => recordingCheckpoints(join(dir, 'transfers')).list(proof),
     losePublish() { losePublish = true },
     publishedCount: () => publishedCount,
     failOnce(where) { fault = where },
