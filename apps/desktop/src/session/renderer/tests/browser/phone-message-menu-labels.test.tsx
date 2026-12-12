@@ -73,7 +73,8 @@ it('on a landscape phone the opened 更多 stays on screen and scrolls to its la
   harness.container.className = 'gugu-skin emlight'
   const bubble = createRef<HTMLDivElement>()
   await renderWithAppProviders(harness, <>
-    <div ref={bubble} style={{ position: 'fixed', left: 8, top: 120, width: 200, height: 40 }}>Short.</div>
+    {/* A long message: the screen has room only for the bubble's minimum preview. */}
+    <div ref={bubble} style={{ position: 'fixed', left: 8, top: 40, width: 200, height: 200 }}>Long.</div>
     <EveryAction bubble={bubble} reactions />
   </>)
   await until('menu laid out', () => document.querySelector<HTMLElement>('[data-testid="message-action-menu"]')?.style.visibility === '')
@@ -88,9 +89,11 @@ it('on a landscape phone the opened 更多 stays on screen and scrolls to its la
   const row = last.getBoundingClientRect()
   expect(row.bottom, 'last row reachable on screen').toBeLessThanOrEqual(320 - 8 + 0.5)
   expect(row.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top - 0.5)
-  const preview = document.querySelector<HTMLElement>('.gg-phone-menu-preview')!.getBoundingClientRect()
-  expect(preview.height, 'the bubble keeps its minimum preview').toBeGreaterThanOrEqual(40)
-  expect(preview.top).toBeGreaterThanOrEqual(0)
+  const preview = document.querySelector<HTMLElement>('.gg-phone-menu-preview')!
+  // offsetHeight is the unscaled box (the lift scales it 1.035): the 48px minimum itself, not a scaled look-alike.
+  expect(preview.offsetHeight, 'clipped to the minimum preview').toBeLessThan(200)
+  expect(preview.offsetHeight, 'the bubble keeps its 48px minimum preview').toBeGreaterThanOrEqual(48)
+  expect(preview.getBoundingClientRect().top).toBeGreaterThanOrEqual(0)
 })
 
 it.each([
