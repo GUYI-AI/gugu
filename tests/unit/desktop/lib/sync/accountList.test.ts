@@ -707,3 +707,16 @@ describe('a read refused, then the socket closed by the server (r1, 统筹 12-12
     stop()
   })
 })
+
+describe('one socket after the server closes it (统筹 12-12)', () => {
+  it.each([['the OS says nothing', false], ['the OS said offline', true]] as const)('%s: one live socket after, each channel joined once on it', async (_case, offline) => {
+    await start()
+    await wait(2_000)
+    if (offline) link.os(false)
+    sockets.sockets.at(-1)!.drop()
+    await wait(60_000)
+    const live = sockets.sockets.filter(socket => socket.readyState === 1)
+    expect(live).toHaveLength(1)
+    expect(live[0]!.frames.filter(frame => frame.event === 'phx_join').map(frame => frame.topic).sort()).toEqual(['chat:g1:head', 'chat:g2:head', 'gugu:user:me:events', 'user:me'])
+  })
+})

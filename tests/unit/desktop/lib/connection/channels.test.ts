@@ -20,7 +20,7 @@ function start() {
   const joinClock = createClock(() => link.state() === 'up')
   link.onBack(joinClock.wake)
   const channels = createChannels({
-    realtime, link, joinClock, socketClock: createClock(link.online, [1_000, 2_000, 5_000, 10_000]),
+    realtime, link, joinClock, socketClock: createClock(() => true, [1_000, 2_000, 5_000, 10_000]),
     token: () => sign.token, expired: () => sign.expired, probe,
   })
   channels.credentialChanged()
@@ -29,7 +29,7 @@ function start() {
   link.onBack(back)
   const states: string[] = []
   const listen = (topic: string) => channels.listen(topic, 'head', () => undefined, (state) => { states.push(`${topic} ${state}`) })
-  return { channels, link, sign, realtime, settled, back, states, listen }
+  return { channels, link, sign, realtime, joinClock, settled, back, states, listen }
 }
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
@@ -255,17 +255,33 @@ describe('a break', () => {
     expect(server.sockets).toHaveLength(sockets + 1)
   })
 
-  it('offline by the OS: no attempt at all; online: one at once', async () => {
+  it('offline by the OS and never online again, the socket closed by the server: probed on the next turn, back, and what waited is read (统筹 12-12)', async () => {
+    const { listen, link, channels, joinClock, back } = start()
+    listen('a')
+    await wait(200)
+    link.os(false)
+    server.sockets[0]!.drop()
+    const read = vi.fn()
+    joinClock.failed('roster', read)
+    await wait(1_100)
+    expect(server.probes).toBe(1)
+    expect([link.state(), link.online(), back.mock.calls.length, read.mock.calls.length]).toEqual(['up', true, 1, 1])
+    await wait(100)
+    expect(server.sockets).toHaveLength(2)
+    expect(joins()).toEqual(['a'])
+    expect(channels.stands('a')).toBe(true)
+  })
+
+  it('online from the OS: one attempt at once, before the turn', async () => {
     const { listen, link } = start()
     listen('a')
     await wait(200)
     link.os(false)
     server.sockets[0]!.drop()
-    await wait(60_000)
-    expect(server.sockets).toHaveLength(1)
+    await wait(300)
     link.os(true)
     await wait(50)
-    expect(server.sockets).toHaveLength(2)
+    expect([server.sockets.length, server.probes]).toEqual([2, 0])
   })
 
   it('the network swallows every handshake: each attempt is over after 10 s, said so, and the next is on the clock', async () => {
@@ -415,11 +431,24 @@ describe('@@@probe: the socket\'s turn while the link is not up', () => {
     expect([channels.stands('a'), told.mock.calls.length - backs]).toEqual([true, 1])
   })
 
-  it('offline by the OS: no probe either', async () => {
-    const { link, probes } = await broken(true)
+  it('offline by the OS and a dead network: a probe each turn, 2 s for 2 minutes then 10 s, no socket, back only once it answers (统筹 12-12)', async () => {
+    const { link, channels, sockets, back: told, backs } = await broken(true)
     link.os(false)
-    await wait(60_000)
-    expect(server.probes - probes).toBeLessThanOrEqual(1)
+    const at: number[] = [], until = Date.now() + 180_000
+    for (let seen = server.probes; Date.now() < until;) {
+      await wait(10)
+      if (server.probes > seen) { seen = server.probes; at.push(Date.now()) }
+    }
+    expect(at.length).toBeGreaterThan(60)
+    const gaps = at.slice(1).map((time, i) => [at[i]! - at[0]!, time - at[i]!] as const)
+    expect(Math.max(...gaps.filter(([from]) => from < 115_000).map(([, gap]) => gap))).toBeLessThanOrEqual(2_050)
+    const late = gaps.filter(([from]) => from > 130_000).map(([, gap]) => gap)
+    expect(Math.min(...late)).toBeGreaterThan(9_900)
+    expect(Math.max(...late)).toBeLessThan(10_100)
+    expect([server.sockets.length - sockets, told.mock.calls.length - backs, link.state()]).toEqual([0, 0, 'down'])
+    server.reachable = 'yes'
+    await wait(10_200)
+    expect([channels.stands('a'), told.mock.calls.length - backs]).toEqual([true, 1])
   })
 })
 

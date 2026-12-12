@@ -58,7 +58,7 @@ export function createChannels(at: {
   realtime: RealtimeClient
   link: Link
   /** The socket's reconnects: they run while the link is unknown or down (they, or the probe in their turn, are how that is
-   * found out), not offline. */
+   * found out), whatever the OS says: an offline it never takes back would hold them for good. */
   socketClock: Clock
   joinClock: Clock
   token: () => string | null
@@ -93,7 +93,7 @@ export function createChannels(at: {
   // ── The socket ───────────────────────────────────────────────────────────
 
   function connect(): void {
-    if (socket !== 'none' || topics.size === 0 || !link.online() || !at.token()) return
+    if (socket !== 'none' || topics.size === 0 || !at.token()) return
     socket = 'waiting'
     void closing.then(() => {
       if (socket !== 'waiting') return

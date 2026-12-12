@@ -13,7 +13,7 @@ import { link, signInExpired } from './link'
 const channels = createChannels({
   realtime: dataClient.realtime, link,
   // 10 s at the longest: after a long break with nothing else asking, its turns (@@@probe) are how the link is found again.
-  socketClock: createClock(link.online, [1_000, 2_000, 5_000, 10_000], link.onOnline),
+  socketClock: createClock(() => true, [1_000, 2_000, 5_000, 10_000]),
   joinClock: requests, token: getRendererAccessToken, expired: signInExpired,
   // Answered by the sign-in service without sign-in or key, 107 bytes, no cache headers; asked never to come from one.
   probe: signal => egress.fetch(new URL('/auth/v1/health', getSupabaseUrl()), { cache: 'no-store', signal }),

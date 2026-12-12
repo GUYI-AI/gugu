@@ -118,21 +118,6 @@ describe('@@@parked: a try whose turn came while it might not run goes once it m
     expect({ back: back.mock.calls.length, run: run.mock.calls.length }).toEqual({ back: 0, run: 1 })
   })
 
-  it('the socket: online again (the OS had said offline) without a back: its try goes', async () => {
-    const link = createLink({ online: true, expired: () => true, onCredential: () => {} })
-    const back = vi.fn()
-    link.onBack(back)
-    const clock = createClock(link.online, [1_000, 2_000, 5_000, 10_000], link.onOnline)
-    const connect = vi.fn()
-    link.os(false)
-    clock.failed('socket', connect)
-    vi.advanceTimersByTime(60_000)
-    expect(connect).not.toHaveBeenCalled()
-    link.request()('answered')
-    await vi.advanceTimersByTimeAsync(0)
-    expect({ back: back.mock.calls.length, connect: connect.mock.calls.length }).toEqual({ back: 0, connect: 1 })
-  })
-
   it('a back still holds the reads for what was written first (@@@writes-first)', async () => {
     const link = createLink({ online: true, expired: () => false, onCredential: () => {} })
     const clock = createClock(() => link.state() === 'up' && !link.writing(), undefined, readsMayChange(link))
