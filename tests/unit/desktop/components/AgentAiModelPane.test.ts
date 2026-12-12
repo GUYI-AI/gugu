@@ -134,6 +134,23 @@ describe('AgentAiModelPane', () => {
     expect(harness.container.querySelector('button')).toBeNull()
   })
 
+  it('ends the post-save read with the old pane without cancelling the write or the next agent', async () => {
+    await harness.render(createNode(AgentAiModelPane, { agent }))
+    await waitForCondition(() => harness.container.querySelectorAll('option').length === 2, 'options')
+    const pending = Promise.withResolvers<unknown>()
+    readAgentModelSelection.mockReturnValueOnce(pending.promise)
+    await selectValue(harness.container.querySelector('select')!, 'platform:glm-5.2')
+    await waitForCondition(() => readAgentModelSelection.mock.calls.length === 2, 'post-save read')
+    const signal = readAgentModelSelection.mock.calls[1]![1] as AbortSignal
+    expect(signal.aborted).toBe(false)
+    await harness.render(createNode(AgentAiModelPane, { agent: { ...agent, id: 'agent-b' } }))
+    await waitForCondition(() => readAgentModelSelection.mock.calls.length === 3, 'next agent')
+    expect(signal.aborted).toBe(true)
+    expect(readAgentModelSelection.mock.calls[2]![1].aborted).toBe(false)
+    expect(setAgentModelSelection).toHaveBeenCalledOnce()
+    pending.reject(signal.reason)
+  })
+
   it('ignores a late apply outcome after moving to another agent', async () => {
     let finish!: (value: unknown) => void
     setAgentModelSelection.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))

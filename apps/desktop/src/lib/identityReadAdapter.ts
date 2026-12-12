@@ -12,10 +12,11 @@ export async function readDisplayIdentities(ids: readonly string[], signal: Abor
   const rows = await fetchInChunks([...new Set(ids.filter(Boolean))], async (chunk) => { const { data, error } = await identityDb.from('users').select(DISPLAY_IDENTITY_SELECT).in('id', chunk).abortSignal(signal); if (error) throw new Error(error.message); return data ?? [] })
   return rows.map(displayIdentityFromRow)
 }
-export async function readRequiredDisplayIdentities(ids: readonly string[]): Promise<DisplayIdentity[]> {
+export const readRequiredDisplayIdentities = (ids: readonly string[]) => requireDisplayIdentities(ids, readDisplayIdentities)
+export async function requireDisplayIdentities(ids: readonly string[], read: (ids: string[]) => Promise<DisplayIdentity[]>): Promise<DisplayIdentity[]> {
   if (ids.some((id) => typeof id !== 'string' || id.trim() === '')) throw new Error('Canonical identity candidate has no id')
   const required = [...new Set(ids)]
-  const identities = await readDisplayIdentities(required)
+  const identities = await read(required)
   const byId = new Map(identities.map((identity) => [identity.id, identity]))
   return required.map((id) => { const identity = byId.get(id); if (!identity) throw new Error(`Canonical identity ${id} was not returned`); return identity })
 }
@@ -31,8 +32,8 @@ export async function readDeviceDisplayIdentities(deviceId: string): Promise<Dis
  * Agent types of the given owned agents, read by their ids (chunked). The owner's whole profile set is not a bound:
  * archived and removed agents keep their profiles, so it outgrows the server's row cap (PostgREST `max_rows`).
  */
-export async function readAgentProfileTypes(ownerId: string, agentIds: readonly string[]): Promise<{ id: string; agent_type: 'codex' | 'claude-code' | null }[]> {
-  return fetchInChunks([...new Set(agentIds)], async (chunk) => { const { data, error } = await identityDb.from('agent_profiles').select('id, agent_type').eq('owner_id', ownerId).in('id', chunk); if (error) throw new Error(error.message); return (data ?? []) as { id: string; agent_type: 'codex' | 'claude-code' | null }[] })
+export async function readAgentProfileTypes(ownerId: string, agentIds: readonly string[], signal: AbortSignal): Promise<{ id: string; agent_type: 'codex' | 'claude-code' | null }[]> {
+  return fetchInChunks([...new Set(agentIds)], async (chunk) => { const { data, error } = await identityDb.from('agent_profiles').select('id, agent_type').eq('owner_id', ownerId).in('id', chunk).abortSignal(signal); if (error) throw new Error(error.message); return (data ?? []) as { id: string; agent_type: 'codex' | 'claude-code' | null }[] })
 }
 /** #7348 首次引导走到哪:本人那一行的 onboarded_at(null = 还没走完)。读不到 = throw,门口如实说读不到。 */
 export async function readOwnOnboardedAt(userId: string, signal: AbortSignal = currentAuthSessionSignal()): Promise<string | null> { const { data, error } = await identityDb.from('users').select('onboarded_at').eq('id', userId).abortSignal(signal).single(); if (error) throw new Error(error.message); return (data as { onboarded_at: string | null }).onboarded_at }

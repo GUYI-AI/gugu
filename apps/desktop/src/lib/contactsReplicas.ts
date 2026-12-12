@@ -20,8 +20,8 @@ const relationOf = ({ id, alias, agent_type, project_path }: ContactUser): Conta
 export const contactRelations = replica({
   name: 'contactRelations',
   scope: 'account',
-  read: async (owner: string): Promise<ContactRelation[]> => {
-    const data = await contactsService.getContacts(owner)
+  networkRead: async ({ signal }, owner: string): Promise<ContactRelation[]> => {
+    const data = await contactsService.getContacts(owner, signal)
     await (await openedImRepository(owner)).putIdentities(data)
     return data.map(relationOf)
   },
@@ -72,8 +72,8 @@ export const userSearch = replica({
   name: 'userSearch',
   scope: 'account',
   keep: 0,
-  read: async (owner: string, query: string): Promise<ContactUser[]> => {
-    const found = await contactsService.searchUsers(query, owner)
+  networkRead: async ({ signal }, owner: string, query: string): Promise<ContactUser[]> => {
+    const found = await contactsService.searchUsers(query, owner, signal)
     await (await openedImRepository(owner)).putIdentities(found)
     return found
   },

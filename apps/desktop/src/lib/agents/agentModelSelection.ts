@@ -120,11 +120,11 @@ export function setPlatformModelHidden(modelId: string, hidden: boolean): Promis
 }
 let visibilityWrites: Promise<void> = Promise.resolve()
 
-export async function readAgentModelSelection(agentUserId: string): Promise<AgentModelSelectionState> {
+export async function readAgentModelSelection(agentUserId: string, signal: AbortSignal): Promise<AgentModelSelectionState> {
   const { data, error } = await identityDb
     .from('agent_model_selections')
     .select('desired, applied, applied_at, apply_error')
-    .eq('agent_user_id', agentUserId)
+    .eq('agent_user_id', agentUserId).abortSignal(signal)
     .maybeSingle()
   if (error) throw new Error(error.message)
   const row = data as { desired: unknown; applied: unknown; applied_at: unknown; apply_error: unknown } | null

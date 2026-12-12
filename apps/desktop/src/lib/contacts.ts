@@ -1,4 +1,5 @@
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
+import { anySignal } from '@gugu/core/shared/anySignal'
 import { archiveOwnedAgent, type AgentArchiveOptions } from './archiveOwnedAgent'
 import { updateDisplayAlias } from './displayOverrides'
 import { messageForUser } from './userFacingError'
@@ -11,7 +12,7 @@ import { replacedAgentAvatarPath, setOwnedAgentAvatar } from '@gugu/core/cloud/a
 import type { GroupMemberRole } from '@gugu/core/shared/types/chat'
 import { i18n } from '@/i18n'
 
-import { DISPLAY_IDENTITY_SELECT, readAgentProfileTypes, readDisplayIdentities, readOwnedDisplayIdentities, readRequiredDisplayIdentities } from './identityReadAdapter'
+import { DISPLAY_IDENTITY_SELECT, readAgentProfileTypes, readDisplayIdentities, readOwnedDisplayIdentities, requireDisplayIdentities } from './identityReadAdapter'
 import type {
   AcceptFriendRequestResult,
   ContactGroup,
@@ -52,14 +53,14 @@ type GroupChatRow = {
 }
 
 // @@@1752 — getCommonGroupChats 的「分批取活跃群 + last_message_at 客户端重排」。fail-loud：任一 chunk error 即整体 throw（原语义）。
-async function fetchActiveGroupChats(ids: string[]): Promise<GroupChatRow[]> {
+async function fetchActiveGroupChats(ids: string[], signal: AbortSignal): Promise<GroupChatRow[]> {
   const rows = await fetchInChunks(ids, async (chunk) => {
     const { data, error } = await chat()
       .from('chats')
       .select(`${GROUP_CHAT_SELECT}, last_message_at`)
       .in('id', chunk)
       .in('kind', ['group'])
-      .eq('status', 'active')
+      .eq('status', 'active').abortSignal(signal)
     if (error) throw new Error(messageForUser(error), { cause: error })
     return (data as GroupChatRow[] | null) ?? []
   })
@@ -151,7 +152,8 @@ type DiscoverableGroupRpcRow = {
 async function normalizeAcceptFriendRequestResult(data: AcceptFriendRequestRow | AcceptFriendRequestRow[] | null): Promise<AcceptFriendRequestResult> {
   const row = firstRpcRow(data)
   const chatId = row?.chat_id ?? null
-  const memberCount = chatId ? requireChatMemberCount(await loadChatMemberIds([chatId]), chatId) : null
+  // The accepted request owns its receipt through completion, independent of any common-groups observer.
+  const memberCount = chatId ? requireChatMemberCount(await loadChatMemberIds([chatId], anySignal([])), chatId) : null
   return {
     chatId,
     name: row?.name ?? null,
@@ -161,7 +163,7 @@ async function normalizeAcceptFriendRequestResult(data: AcceptFriendRequestRow |
   }
 }
 
-async function loadChatMemberIds(chatIds: string[]): Promise<Map<string, string[]>> {
+async function loadChatMemberIds(chatIds: string[], signal: AbortSignal): Promise<Map<string, string[]>> {
   if (chatIds.length === 0) return new Map()
   // @@@exact-member-count - UI labels this as an exact member count, so avoid paginated
   // row-counting. Tally per chat_id client-side.
@@ -172,7 +174,7 @@ async function loadChatMemberIds(chatIds: string[]): Promise<Map<string, string[
       .select('chat_id, user_id, joined_at')
       .in('chat_id', chunk)
       .order('joined_at', { ascending: true })
-      .order('user_id', { ascending: true })
+      .order('user_id', { ascending: true }).abortSignal(signal)
     if (error) throw new Error(messageForUser(error), { cause: error })
     return (rows as { chat_id: string; user_id: string }[] | null) ?? []
   })
@@ -244,7 +246,7 @@ function firstRpcRow<T>(data: T | T[] | null): T | null {
   return Array.isArray(data) ? data[0] ?? null : data
 }
 
-async function enrichAgentMetadata(users: ContactUser[], currentUserId: string): Promise<ContactUser[]> {
+async function enrichAgentMetadata(users: ContactUser[], currentUserId: string, signal: AbortSignal): Promise<ContactUser[]> {
   const ownedAgentIds = new Set(users
     .filter((user) => user.type === 'agent' && user.owner_user_id === currentUserId)
     .map((user) => user.id))
@@ -252,7 +254,7 @@ async function enrichAgentMetadata(users: ContactUser[], currentUserId: string):
   if (ownedAgentIds.size === 0) return users
 
   const profileById = new Map(
-    (await readAgentProfileTypes(currentUserId, [...ownedAgentIds]) as AgentProfileRow[])
+    (await readAgentProfileTypes(currentUserId, [...ownedAgentIds], signal) as AgentProfileRow[])
       .map((profile) => [profile.id, profile]),
   )
 
@@ -419,11 +421,11 @@ export const contactsService = {
   },
 
   /** Fetch human friends plus agents owned by the current user. */
-  async getContacts(userId: string): Promise<ContactUser[]> {
+  async getContacts(userId: string, signal: AbortSignal): Promise<ContactUser[]> {
     const { data: friendships, error: friendshipError } = await identity()
       .from('active_friendships')
       .select('user_a_id, user_b_id')
-      .or(`user_a_id.eq.${userId},user_b_id.eq.${userId}`)
+      .or(`user_a_id.eq.${userId},user_b_id.eq.${userId}`).abortSignal(signal)
 
     if (friendshipError) throw new Error(messageForUser(friendshipError), { cause: friendshipError })
 
@@ -431,8 +433,8 @@ export const contactsService = {
       .map(f => f.user_a_id === userId ? f.user_b_id : f.user_a_id))
 
     const [friendUsers, agentUsers] = await Promise.all([
-      readDisplayIdentities([...friendIds]),
-      readOwnedDisplayIdentities(userId),
+      readDisplayIdentities([...friendIds], signal),
+      readOwnedDisplayIdentities(userId, signal),
     ])
 
     const usersById = new Map<string, ContactUser>()
@@ -446,7 +448,7 @@ export const contactsService = {
     const { data: overrides, error: overridesError } = await identity()
       .from('contact_overrides')
       .select('target_id, alias')
-      .eq('owner_user_id', userId).eq('target_kind', 'contact')
+      .eq('owner_user_id', userId).eq('target_kind', 'contact').abortSignal(signal)
 
     if (overridesError) throw new Error(messageForUser(overridesError), { cause: overridesError })
 
@@ -459,7 +461,7 @@ export const contactsService = {
     return enrichAgentMetadata([...usersById.values()].map((user) => ({
       ...user,
       alias: aliasById.get(user.id) ?? null,
-    })), userId)
+    })), userId, signal)
   },
 
   /** Agents owned by somebody else are contacts only while both sides share an active group. */
@@ -469,15 +471,16 @@ export const contactsService = {
    *  search keys run server-side in the SECURITY DEFINER RPC `identity.search_users`, which reads
    *  email only to EQUALITY-match a whitelisted full address and never returns it. Substring/wildcard
    *  email probes match nothing (#635 stays enforced); exact-email discovery stays working (#2030). */
-  async searchUsers(query: string, currentUserId: string): Promise<ContactUser[]> {
+  async searchUsers(query: string, currentUserId: string, signal: AbortSignal): Promise<ContactUser[]> {
     const q = query.trim()
     if (!q) return []
     // p_query is a bound parameter (not a PostgREST filter), so the `*`→`%` translation that made
     // the old client-side filter dangerous cannot happen; the RPC does its own LIKE escaping.
-    const { data, error }: PostgrestSingleResponse<{ id?: unknown }[]> = await identityDb.rpc('search_users', { p_query: q })
+    const { data, error }: PostgrestSingleResponse<{ id?: unknown }[]> = await identityDb.rpc('search_users', { p_query: q }).abortSignal(signal)
     if (error) throw new Error(messageForUser(error), { cause: error })
     // The RPC only discovers candidates. The approved adapter owns complete display rows.
-    return enrichAgentMetadata(await readRequiredDisplayIdentities((data ?? []).map(row => String(row.id ?? ''))), currentUserId)
+    const users = await requireDisplayIdentities((data ?? []).map(row => String(row.id ?? '')), ids => readDisplayIdentities(ids, signal))
+    return enrichAgentMetadata(users, currentUserId, signal)
   },
 
   async setAgentPublic(agentUserId: string, agentPublic: boolean): Promise<ContactUser> {
@@ -669,11 +672,11 @@ export const contactsService = {
     if (error) throw new Error(messageForUser(error), { cause: error })
   },
 
-  async getCommonGroupChats(userId: string, contactUserId: string): Promise<ContactGroupChat[]> {
+  async getCommonGroupChats(userId: string, contactUserId: string, signal: AbortSignal): Promise<ContactGroupChat[]> {
     const { data: myRows, error: myError } = await chat()
       .from('active_members')
       .select('chat_id, notification_level')
-      .eq('user_id', userId)
+      .eq('user_id', userId).abortSignal(signal)
 
     if (myError) throw new Error(messageForUser(myError), { cause: myError })
     const myMemberMap = new Map(((myRows ?? []) as ChatMemberMuteRow[]).map(row => [row.chat_id, row]))
@@ -686,17 +689,17 @@ export const contactsService = {
         .from('active_members')
         .select('chat_id')
         .eq('user_id', contactUserId)
-        .in('chat_id', chunk)
+        .in('chat_id', chunk).abortSignal(signal)
       if (error) throw new Error(messageForUser(error), { cause: error })
       return (data as { chat_id: string }[] | null) ?? []
     })
     const commonIds = [...new Set(peerRows.map((row) => row.chat_id))]
     if (commonIds.length === 0) return []
 
-    const groupRows = await fetchActiveGroupChats(commonIds)
+    const groupRows = await fetchActiveGroupChats(commonIds, signal)
     const groupIds = groupRows.map((row) => row.id)
     const mutedByChat = new Map(groupIds.map((groupId) => [groupId, requireChatMemberMuted(myMemberMap, groupId)]))
-    const members = await loadChatMemberIds(groupIds)
+    const members = await loadChatMemberIds(groupIds, signal)
 
     return groupRows.map((row) => ({
       id: row.id,

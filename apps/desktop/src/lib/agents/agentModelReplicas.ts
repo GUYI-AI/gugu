@@ -50,7 +50,7 @@ export function followCatalogChanges(refresh: () => void): () => void {
 export const agentModelSelection = replica({
   name: 'agentModelSelection',
   scope: 'account',
-  read: (_owner, agentUserId: string) => readAgentModelSelection(agentUserId),
+  networkRead: ({ signal }, _owner, agentUserId: string) => readAgentModelSelection(agentUserId, signal),
   // The two agents opened last.
   persist: { maxBytes: 1024, maxEntries: 2 },
 })

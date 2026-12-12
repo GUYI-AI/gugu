@@ -12,13 +12,13 @@ const KEEP_MS = 30 * 60_000
 const messageReference = replica({
   name: 'messageReference',
   scope: 'account',
-  read: (owner: string, target: MessageReferenceTarget) => readMessageReference(target, owner),
+  networkRead: ({ signal }, owner: string, target: MessageReferenceTarget) => readMessageReference(target, owner, signal),
   keep: KEEP_MS,
 })
 const widgetOriginal = replica({
   name: 'widgetOriginal',
   scope: 'account',
-  read: (_owner: string, message: WidgetOriginMessage) => widgetForOriginal(message),
+  networkRead: ({ signal }, _owner: string, message: WidgetOriginMessage) => widgetForOriginal(message, signal),
   keep: KEEP_MS,
 })
 

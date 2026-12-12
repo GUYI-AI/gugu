@@ -69,7 +69,7 @@ export function previewLinkName(account: string | undefined, getStore: ReadChatS
   return name === null ? unavailableName(link.target).name : name?.trim() ? name : i18n.t('messaging:' + kindLabel[linkKind(link.target)])
 }
 
-export async function readName(account: string, getStore: ReadChatStore, { href, target }: Parameters<PromptLinkResolver>[0], messageChat?: string): Promise<DraftLinkName | null> {
+export async function readName(account: string, getStore: ReadChatStore, { href, target }: Parameters<PromptLinkResolver>[0], messageChat: string | undefined, signal: AbortSignal): Promise<DraftLinkName | null> {
   const named = (name: string | null, mark: LinkMark) => name?.trim() ? { name, mark } : unavailableName(target)
   switch (target.kind) {
     case 'file': {
@@ -83,7 +83,7 @@ export async function readName(account: string, getStore: ReadChatStore, { href,
     case 'msg': {
       if (!messageChat) return null
       if (!uuidPrefixRange(target.prefix)) return named(messageName(await messageById.fetch(target.prefix), messageChat, getStore), 'message')
-      const rows = await messagesByIdPrefix(messageChat, target.prefix, account)
+      const rows = await messagesByIdPrefix(messageChat, target.prefix, account, signal)
       return rows.length > 1 ? null : named(messageName(rows[0] ?? null, messageChat, getStore), 'message')
     }
     case 'session': {

@@ -1,3 +1,4 @@
+import { anySignal } from '@gugu/core/shared/anySignal'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { parseGuguLink, type FilePlace, type GuguLinkTarget, type LinkPlace, type OpenTarget } from '@gugu/core/shared/ui/guguLink'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
@@ -87,7 +88,8 @@ export async function openTarget(target: OpenTarget, groupParticipantRequestId?:
   if (target.kind === 'widget') {
     const [{ readMessageReference }, { getCurrentAuthUserId }] = await Promise.all([import('../widgetRegistry'), import('../supabase')])
     const account = await getCurrentAuthUserId()
-    const origin = await readMessageReference(target, account)
+    // A click outlives the card; no observer owns this navigation.
+    const origin = await readMessageReference(target, account, anySignal([]))
     if (account !== await getCurrentAuthUserId()) return true
     if (origin.status !== 'readable') throw new Error('Widget reference is unavailable')
     await openLinkTarget({ kind: 'chat', chatId: origin.message.chat_id, messageId: origin.message.id })

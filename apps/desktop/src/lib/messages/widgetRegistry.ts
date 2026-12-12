@@ -15,9 +15,9 @@ interface RegisteredWidget extends Pick<WidgetMessage, 'app' | 'view' | 'text'> 
   created_by: string | null
 }
 
-async function registeredWidgetBy(column: 'id' | 'message_id', value: string): Promise<RegisteredWidget | null> {
+async function registeredWidgetBy(column: 'id' | 'message_id', value: string, signal: AbortSignal): Promise<RegisteredWidget | null> {
   const { data, error }: PostgrestSingleResponse<RegisteredWidget | null> = await chatDb.from('widgets')
-    .select('id,chat_id,message_id,app,view,text,data,created_by').eq(column, value).maybeSingle()
+    .select('id,chat_id,message_id,app,view,text,data,created_by').eq(column, value).abortSignal(signal).maybeSingle()
   if (error) throw new Error(error.message)
   return data
 }
@@ -31,9 +31,9 @@ function resolvedOf(row: RegisteredWidget, parsed: WidgetMessage): ResolvedWidge
 }
 
 /** An original as the registry binds it (by its message); one it does not know is shown as text only. */
-export async function widgetForOriginal(message: WidgetOriginMessage): Promise<ResolvedWidget | null> {
+export async function widgetForOriginal(message: WidgetOriginMessage, signal: AbortSignal): Promise<ResolvedWidget | null> {
   const parsed = parseWidgetMessage(message.content)
-  const row = parsed ? await registeredWidgetBy('message_id', message.id) : null
+  const row = parsed ? await registeredWidgetBy('message_id', message.id, signal) : null
   return parsed && row ? resolvedOf(row, parsed) : null
 }
 
@@ -43,22 +43,22 @@ export type MessageReferenceRead =
   | { status: 'readable'; message: MessageItem; widget?: ResolvedWidget }
 
 /** Both navigation and cards read as the viewing account, including cold references. */
-export async function readMessageReference(target: MessageReferenceTarget, userId: string): Promise<MessageReferenceRead> {
+export async function readMessageReference(target: MessageReferenceTarget, userId: string, signal: AbortSignal): Promise<MessageReferenceRead> {
   if (target.kind === 'message') {
-    const message = await chatService.getMessageById(target.messageId, userId)
+    const message = await chatService.getMessageById(target.messageId, userId, signal)
     if (!message || message.chat_id !== target.chatId) return { status: 'unreadable' }
     if (message.retracted_at) return { status: 'retracted', widget: message.content_type === 'widget' }
     // An ordinary message has no widget, while a widget original requires a registry entry.
-    const widget = message.content_type === 'widget' ? await widgetForOriginal(message) : undefined
+    const widget = message.content_type === 'widget' ? await widgetForOriginal(message, signal) : undefined
     return widget === null ? { status: 'unreadable' } : { status: 'readable', message, ...(widget && { widget }) }
   }
-  const row = await registeredWidgetBy('id', target.widgetId)
+  const row = await registeredWidgetBy('id', target.widgetId, signal)
   if (!row) {
-    const { data, error }: PostgrestSingleResponse<Array<{ is_retracted?: unknown }> | null> = await chatDb.rpc('widget_origin', { p_widget_id: target.widgetId })
+    const { data, error }: PostgrestSingleResponse<Array<{ is_retracted?: unknown }> | null> = await chatDb.rpc('widget_origin', { p_widget_id: target.widgetId }).abortSignal(signal)
     if (error) throw new Error(error.message)
     return data?.[0]?.is_retracted ? { status: 'retracted', widget: true } : { status: 'unreadable' }
   }
-  const message = await chatService.getMessageById(row.message_id, userId)
+  const message = await chatService.getMessageById(row.message_id, userId, signal)
   if (!message || message.chat_id !== row.chat_id || message.content_type !== 'widget') return { status: 'unreadable' }
   if (message.retracted_at) return { status: 'retracted', widget: true }
   const parsed = parseWidgetMessage(message.content)

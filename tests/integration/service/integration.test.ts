@@ -208,12 +208,12 @@ describe('Chat Service', () => {
 
 describe('Contacts Service', () => {
   it('getContacts returns an array (may be empty for new user)', async () => {
-    const contacts = await contactsService.getContacts(aliceId)
+    const contacts = await contactsService.getContacts(aliceId, new AbortController().signal)
     expect(Array.isArray(contacts), 'getContacts should return an array').toBe(true)
   })
 
   it('searchUsers with a query returns an array', async () => {
-    const results = await contactsService.searchUsers('alice', aliceId)
+    const results = await contactsService.searchUsers('alice', aliceId, new AbortController().signal)
     expect(Array.isArray(results), 'searchUsers should return an array').toBe(true)
     // Results should NOT contain the current user
     const selfInResults = results.some((u) => u.id === aliceId)
@@ -221,7 +221,7 @@ describe('Contacts Service', () => {
   })
 
   it('searchUsers with empty string returns empty array', async () => {
-    const results = await contactsService.searchUsers('', aliceId)
+    const results = await contactsService.searchUsers('', aliceId, new AbortController().signal)
     expect(results, 'empty query should return []').toEqual([])
   })
 })
