@@ -106,7 +106,7 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
           {renderPhoneMenuRows(grid.more, onClose)}
         </> : (
           // Five cells or fewer make one row; more make rows of four (two at most: phoneMenuGrid).
-          <div className="gg-phone-menu-grid" style={{ '--gg-phone-menu-columns': cells <= 5 ? cells : 4 } as CSSProperties}>
+          <div className="gg-phone-menu-grid" data-one-row={cells <= 5 || undefined}>
             {grid.cells.map((item) => <PhoneMenuCell key={item.key} item={item} onClose={onClose} />)}
             {grid.more.length > 0 && (
               <MenuItem icon={<MoreHorizontal size={22} />} closeOnClick={false} className="gg-phone-menu-cell" data-testid="message-action-more"

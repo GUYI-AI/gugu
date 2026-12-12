@@ -67,7 +67,8 @@
 /* The actions under the bubble: cells of icon over label, at most two rows of four (owner 12-12), so the menu stays short
    and the bubble keeps the height. Full width on a phone; a wide window keeps a phone-sized panel beside the bubble. */
 .gg-phone-menu-list { box-sizing: border-box; width: min(400px, calc(100vw - 16px)); padding: 6px; border-radius: var(--radius-surface); animation-delay: 40ms; }
-.gg-phone-menu-grid { display: grid; grid-template-columns: repeat(var(--gg-phone-menu-columns), minmax(0, 1fr)); gap: 2px; }
+.gg-phone-menu-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
+.gg-phone-menu-grid[data-one-row] { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 /* A cell is a menu row (Menu.tsx MenuItem: highlight, danger, disabled) stood on end. Unlayered, so it beats the row recipe. */
 .gg-phone-menu-cell { flex-direction: column; justify-content: flex-start; gap: 4px; min-height: 60px; padding: 9px 2px 7px; text-align: center; }
 .gg-phone-menu-cell .gg-menu-item-icon,
