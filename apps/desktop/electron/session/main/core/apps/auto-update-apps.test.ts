@@ -31,16 +31,10 @@ vi.mock('./app-market-install', () => ({
     return { installed: true };
   },
 }));
-vi.mock('./app-bridge', () => ({ hasOpenPage: (id: string) => h.open.has(id), onLastPageClosed: () => undefined }));
+vi.mock('./app-bridge', () => ({ hasOpenPage: (id: string) => h.open.has(id) }));
 
 const offered: Record<string, string> = { kanban: '2.1.0', radar: '0.4.0' };
 const market = {
-  refreshes: 0,
-  refresh: async () => {
-    market.refreshes += 1;
-    return { outcome: 'unchanged' as const, fetchedAt: '2026-11-30T00:00:00.000Z' };
-  },
-  onRefreshed: () => () => undefined,
   updatesFor: async (installed: { id: string; version: string }[]) => ({
     checkedAt: '2026-11-30T00:00:00.000Z',
     updates: Object.fromEntries(installed.filter(({ id, version }) => offered[id] !== version).map(({ id }) => [id, { version: offered[id] }])),
@@ -51,7 +45,7 @@ const market = {
 };
 vi.mock('./market-catalog-root', () => ({ cloudAppMarket: () => market }));
 
-const { autoUpdateApps, autoUpdateAppsOnce, autoUpdateAtBoot, MARKET_REFRESH_MS, pageClosed } = await import('./auto-update-apps');
+const { autoUpdateApps, autoUpdateAppsOnce, pageClosed } = await import('./auto-update-apps');
 
 describe('autoUpdateAppsOnce', () => {
   beforeEach(() => {
@@ -92,24 +86,5 @@ describe('autoUpdateAppsOnce', () => {
     pageClosed('radar');
     await autoUpdateApps();
     expect(h.emitted).toEqual([]);
-  });
-});
-
-// A version listed in the public index reaches a running host within MARKET_REFRESH_MS, with no window open to ask for it.
-describe('autoUpdateAtBoot', () => {
-  it('fetches the index at start and again every MARKET_REFRESH_MS', async () => {
-    vi.useFakeTimers();
-    try {
-      market.refreshes = 0;
-      autoUpdateAtBoot(true);
-      await vi.waitFor(() => expect(market.refreshes).toBe(1));
-      await vi.advanceTimersByTimeAsync(MARKET_REFRESH_MS);
-      expect(market.refreshes).toBe(2);
-      await vi.advanceTimersByTimeAsync(MARKET_REFRESH_MS);
-      expect(market.refreshes).toBe(3);
-    } finally {
-      vi.clearAllTimers();
-      vi.useRealTimers();
-    }
   });
 });
