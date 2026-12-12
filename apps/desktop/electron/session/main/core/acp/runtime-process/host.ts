@@ -898,15 +898,11 @@ function exposeRendererWire(): () => void {
   );
 }
 
-/** A window's cancel is the person's Stop: what waits for the agent then waits for them (session-life `stopTurn`). */
+/** A window's cancel stops the active turn, not the host queue. */
 function personStops(client: AcpRuntimeClient): AcpRuntimeClient {
   return {
     ...client,
-    cancelTurn: async (input, meta) => {
-      const { sessionLife } = await import('@main/core/sessions/session-life');
-      sessionLife().stopTurn(input.sessionId);
-      return client.cancelTurn({ ...input, personStop: true }, meta);
-    },
+    cancelTurn: (input, meta) => client.cancelTurn({ ...input, personStop: true }, meta),
   };
 }
 
