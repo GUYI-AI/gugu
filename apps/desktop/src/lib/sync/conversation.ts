@@ -78,22 +78,12 @@ export type Conversation = {
   soughtAt: number
   /** Whether I may still read its messages, when that had to be asked (access.ts). */
   readable: { at: number; value: boolean } | null
-  /**
-   * @@@opened - I opened it here and the server has not listed it yet (a direct conversation with nothing in it is in no
-   * list of the server's): a whole read that lacks it does not take it out; an out does, and so does a read of it by id
-   * that has no row for it. Once the server lists it, it is as the server says. Never stored: started again, the
-   * server's list holds.
-   */
-  opened?: true
 }
 
 export const emptyConversation = (id: string): Conversation => ({
   id, listed: null, chat: null, peer_user_id: null, settings_v: 0, seat: { settings_version: 0 }, mine: {}, base: null, tail: [],
   rung: null, readAt: 0, pushedAt: 0, doubtAt: 0, soughtAt: 0, readable: null,
 })
-
-/** As it goes to disk (@@@opened is of this run only). */
-export const toStore = ({ opened: _opened, ...c }: Conversation): Conversation => c
 
 /** As loaded from disk: the clock started over, so nothing in it is later than a read of this run. A setting whose write
  * was still out is as the server has it; how far I read is a fact of mine and stays (readWriter pushes it). */
@@ -263,9 +253,8 @@ export function withRow(c: Conversation, row: ListRow, sent: number | null, now:
     preview_mine: row.preview?.sender_user_id === viewerId, at: now,
     first_unread: row.first_unread, calls: row.calls, first_call: row.first_call, latest_call: row.latest_call, short_at: null,
   }, seat.read.seq)
-  const { opened: _opened, ...listedBy } = c
   return settled({
-    ...listedBy,
+    ...c,
     listed: says ? { v, out: null, at: sent ?? now } : c.listed,
     chat: raise(c.chat, chatOrder(row.chat, v, row.head_seq), row.chat),
     peer_user_id: row.peer_user_id ?? c.peer_user_id,
@@ -320,15 +309,12 @@ export function withSettingEnded(c: Conversation, set: Setting, until: number | 
 export const withRead = (c: Conversation, seq: number): Conversation => seq > readTo(c) ? { ...c, mine: { ...c.mine, read: seq } } : c
 
 /** The server said why it left my list; `v` null: in answer to my own leaving or archiving, so later than what I hold. */
-export function withOut(c: Conversation, v: string | null, out: OutReason, now: number): Conversation {
-  if (v !== null && c.listed && compareVersion(c.listed.v, v) >= 0) return c
-  const { opened: _opened, ...said } = c
-  return { ...said, listed: { v: v ?? c.listed?.v ?? '0', out, at: now } }
-}
+export const withOut = (c: Conversation, v: string | null, out: OutReason, now: number): Conversation =>
+  v !== null && c.listed && compareVersion(c.listed.v, v) >= 0 ? c : { ...c, listed: { v: v ?? c.listed?.v ?? '0', out, at: now } }
 
-/** A read sent at `sent` that answers for this conversation did not list it (`whole`: my whole list). Anything said since stands. */
-export function withoutRow(c: Conversation, sent: number, whole: boolean): Conversation {
+/** A read sent at `sent` that answers for this conversation did not list it. Anything said since stands. */
+export function withoutRow(c: Conversation, sent: number): Conversation {
   const next = { ...c, readAt: Math.max(c.readAt, sent) }
-  return !c.listed || c.listed.at > sent || (c.opened && whole) ? next
+  return !c.listed || c.listed.at > sent ? next
     : { ...next, listed: c.listed.out === null ? { v: c.listed.v, out: 'unlisted', at: sent } : c.listed }
 }

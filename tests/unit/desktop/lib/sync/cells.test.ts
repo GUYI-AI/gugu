@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { cacheFate } from '../../../../../apps/desktop/src/lib/sync/access'
 import { createCellTable, type CellTable, type Change } from '../../../../../apps/desktop/src/lib/sync/cells'
-import { isListed, lineOf, readTo, toStore, type Conversation } from '../../../../../apps/desktop/src/lib/sync/conversation'
+import { isListed, lineOf, readTo, type Conversation } from '../../../../../apps/desktop/src/lib/sync/conversation'
 import { readMyList } from '../../../../../apps/desktop/src/lib/sync/listAnswers'
 import { doubtOf, readHeadEvent, readUserEvent } from '../../../../../apps/desktop/src/lib/sync/listEvents'
 import { createServer, ME, type Sent } from './server'
@@ -462,45 +462,27 @@ describe('what stays readable', () => {
   })
 })
 
-describe('@@@opened: one I opened here before the server lists it (统筹 12-12; dev #5280)', () => {
-  /** A direct conversation just opened with somebody: the server lists none such until something is in it. */
-  function opened() {
+describe('one I just opened, around a whole read (统筹 12-12)', () => {
+  /** A direct conversation opened here: the server lists it before open_dm returns, and the row is drawn after that. */
+  function opening() {
     const server = world(), table = createCellTable(ME)
-    const withIt = world()
-    withIt.add('new', 'dm')
-    const row = readMyList(withIt.myList(null)).rows.find(each => each.id === 'new')!
-    table.write([ask(server, table, null)(), { kind: 'opened', row }])
-    return { server, table, withIt }
+    table.write([ask(server, table, null)()])
+    const before = ask(server, table, null) // sent before the conversation exists
+    server.add('new', 'dm')
+    const row = readMyList(server.myList(null)).rows.find(each => each.id === 'new')!
+    table.write([{ kind: 'opened', row }])
+    return { server, table, before }
   }
 
-  it('a whole read that lacks it does not take it out', () => {
-    const { server, table } = opened()
-    table.write([ask(server, table, null)()])
+  it('a whole read sent before it was opened, answered after without it: the row stays', () => {
+    const { table, before } = opening()
+    table.write([before()])
     expect(isListed(table.get('new'))).toBe(true)
   })
 
-  it('the server saying it is out takes it out', () => {
-    const { table } = opened()
-    table.write([{ kind: 'out', id: 'new', list_v: '99', reason: 'left' }])
-    expect(table.get('new')!.listed).toMatchObject({ out: 'left' })
-  })
-
-  it('once the server listed it, a whole read that lacks it takes it out', () => {
-    const { server, table, withIt } = opened()
-    table.write([ask(withIt, table, null)()])
-    expect(isListed(table.get('new'))).toBe(true)
+  it('a whole read sent after it was opened has it: it stays', () => {
+    const { server, table } = opening()
     table.write([ask(server, table, null)()])
-    expect(table.get('new')!.listed).toMatchObject({ out: 'unlisted' })
-  })
-
-  it('it is not stored: started again, the first whole read that lacks it takes it out', () => {
-    const { server, table } = opened()
-    const stored = toStore(table.get('new')!)
-    expect(stored).not.toHaveProperty('opened')
-    const again = createCellTable(ME)
-    again.restore([stored])
-    expect(isListed(again.get('new'))).toBe(true)
-    again.write([ask(server, again, null)()])
-    expect(again.get('new')!.listed).toMatchObject({ out: 'unlisted' })
+    expect(isListed(table.get('new'))).toBe(true)
   })
 })

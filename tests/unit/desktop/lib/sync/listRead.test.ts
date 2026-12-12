@@ -459,7 +459,7 @@ describe('a whole read answered after a later one (冷审 12-12)', () => {
   })
 })
 
-describe('@@@opened and a read by id (冷审 12-12)', () => {
+describe('one I just opened, then read by id (冷审 12-12)', () => {
   /** One I just made or joined here: its row drawn at once, before the server's. */
   const openedRow = (id: string) => readMyList(at.server.myList([id])).rows.find(row => row.id === id)!
 
@@ -477,19 +477,5 @@ describe('@@@opened and a read by id (冷审 12-12)', () => {
     expect(at.asks).toContain('seat g3')
     expect(at.decided).toContainEqual(['g3', false])
     expect(at.listeners.has(HEAD('g3'))).toBe(false)
-  })
-
-  it('a direct conversation just opened here that the server does not list yet: no read by id goes for it, and a whole read keeps it', async () => {
-    await standing()
-    at.server.add('d3', 'dm')
-    const row = openedRow('d3')
-    at.server.close('d3') // the server's list does not have it (open_dm publishes it at once; this is the lag case)
-    at.table.write([{ kind: 'opened', row }])
-    await at.wait(60_000)
-    expect(at.asked.filter(ids => ids?.includes('d3'))).toEqual([])
-    at.fall(); await at.stand() // my channel stood again: the whole list is read
-    await at.wait(5_000)
-    expect(at.asked).toContainEqual(null)
-    expect(at.names()).toContain('d3')
   })
 })
