@@ -1,12 +1,29 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { currentDirectory, pointCurrent } from '../../../../apps/desktop/electron/server/server-boot.cjs'
 import { packageCommand } from '../../../../apps/desktop/electron/server/server-account-versions'
 import { platformKey } from '../../../../apps/desktop/electron/server/server-updater'
 import { ptyAttachSocketPath } from '../../../../apps/desktop/electron/foundation/server/attach-protocol'
 import { windowsLauncher } from '../../../../scripts/gugu-server/launcher.mjs'
+
+import { killServerDescendantsSync } from '../../../../apps/desktop/electron/server/server-processes'
+import { signalProcessDescendantsSync } from '@gugu/session-core/acp/node'
+
+vi.mock('@gugu/session-core/acp/node', () => ({ signalProcessDescendantsSync: vi.fn() }))
+
+it('terminates only registered worker roots on Windows, including during early shutdown', () => {
+  vi.stubGlobal('process', { ...process, platform: 'win32' })
+  try {
+    killServerDescendantsSync([70001, 70002])
+    expect(signalProcessDescendantsSync).toHaveBeenLastCalledWith([70001, 70002], 'SIGKILL')
+    killServerDescendantsSync()
+    expect(signalProcessDescendantsSync).toHaveBeenLastCalledWith([], 'SIGKILL')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
 
 const homes: string[] = []
 function home() {
