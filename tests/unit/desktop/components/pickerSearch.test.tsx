@@ -41,13 +41,17 @@ async function openBindingPicker() {
   return { input, setUnreadBinding }
 }
 
-it.each(['🚀', '!!!'])('does not bind the first chat on Enter when %s folds to an empty key', async query => {
+it.each([
+  { query: '🚀', expected: [] },
+  { query: '!!!', expected: [] },
+  { query: '   ', expected: ['room-0', 'room-1'] },
+])('does not bind the first chat on Enter when "$query" has no searchable characters', async ({ query, expected }) => {
   const { input, setUnreadBinding } = await openBindingPicker()
   expect(ids()).toEqual(['room-0', 'room-1'])
   await typeInto(input, query)
   await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
   expect(setUnreadBinding).not.toHaveBeenCalled()
-  expect(ids()).toEqual([])
+  expect(ids()).toEqual(expected)
   await typeInto(input, '')
   expect(ids()).toEqual(['room-0', 'room-1'])
 })
