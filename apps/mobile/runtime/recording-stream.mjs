@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { anySignal } from '../../../packages/core/src/shared/anySignal.ts'
-import { wholeFrames } from './recording-frames.mjs'
+import { ID3V1_BYTES, isId3v1Trailer, wholeFrames } from './recording-frames.mjs'
 
 const CHUNK_BYTES = 96 * 1024
 const INTERVAL_MS = 2_000
@@ -117,12 +117,19 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
     const raw = Buffer.from(await recording.read(row.start + row.offset, CHUNK_BYTES, signal))
     const { data, partial, skip } = wholeFrames(raw, row.aligned || row.pending !== null, recording.finished)
     if (skip) row = await save({ ...row, start: row.start + skip })
-    return { row, data, partial, more: raw.length === CHUNK_BYTES }
+    const atCapturedEnd = row.start + row.offset + raw.length === recording.captureSize
+    const trailer = recording.quiet && atCapturedEnd && (row.aligned || data.length > 0)
+      && isId3v1Trailer(raw.subarray(skip + data.length))
+    return { row, data, partial: partial && !trailer, more: raw.length === CHUNK_BYTES }
   }
 
-  function readyToPublish(recording, row) {
-    return recording.quiet && row.offset > 0 && !row.pending && row.start + row.offset === recording.captureSize
-      && row.publishedOffset !== row.offset
+  async function readyToPublish(recording, row) {
+    if (!recording.quiet || !row.offset || row.pending || row.publishedOffset === row.offset) return false
+    const audioEnd = row.start + row.offset
+    const remaining = recording.captureSize - audioEnd
+    if (!remaining) return true
+    if (!row.aligned || remaining !== ID3V1_BYTES) return false
+    return isId3v1Trailer(Buffer.from(await recording.read(audioEnd, ID3V1_BYTES, signal)))
   }
 
   function auditFresh(recording, row) {
@@ -133,7 +140,7 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
   async function verifyHistory(recording, row) {
     if (row.offset === 0 || row.publishedOffset === row.offset) return 'checked'
     if (!row.blocks?.length) return 'rewritten'
-    const revision = readyToPublish(recording, row) ? recording.contentRevision : null
+    const revision = await readyToPublish(recording, row) ? recording.contentRevision : null
     if (revision === null && auditFresh(recording, row)) return 'checked'
     const previous = verifications.get(row.id)
     const prior = previous?.revision === revision ? previous

@@ -2,6 +2,13 @@ const MPEG1_BITRATE = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 2
 const MPEG2_BITRATE = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]
 const RATE = [44100, 48000, 32000]
 
+export const ID3V1_BYTES = 128
+
+/** ID3v1 has a TAG signature and fixed-width fields, with no checksum or length field. */
+export function isId3v1Trailer(bytes) {
+  return bytes.length === ID3V1_BYTES && bytes.subarray(0, 3).equals(Buffer.from('TAG'))
+}
+
 function frameSize(input, index) {
   const version = (input[index + 1] >> 3) & 3
   const layer = (input[index + 1] >> 1) & 3

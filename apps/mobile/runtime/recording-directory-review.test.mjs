@@ -387,3 +387,34 @@ test('P: publishing a quiet verified snapshot never exposes the next staged appe
   await f.pulse(31_000)
   assert.deepEqual(await f.received(true), [{ data: mp3('ABC'), interrupted: false }])
 })
+
+const id3v1 = Buffer.alloc(128)
+id3v1.write('TAGFixture')
+id3v1[127] = 255
+
+for (const [label, tail] of [
+  ['complete ID3v1', id3v1],
+  ['truncated ID3v1', id3v1.subarray(0, 127)],
+  ['non-TAG trailing bytes', Buffer.alloc(128)],
+  ['ID3v1 plus an unexpected byte', Buffer.concat([id3v1, Buffer.alloc(1)])],
+  ['partial MPEG frame', mp3('D').subarray(0, 128)],
+]) {
+  test(`Q: ${label} at an exact MPEG frame boundary`, async t => {
+    const f = await fixture(t)
+    const audio = mp3('ABC')
+    f.put(mp3('A')); await f.pulse()
+    f.put(Buffer.concat([audio, tail])); await f.pulse()
+    for (let i = 0; i < 60; i += 1) await f.pulse(2_000)
+    assert.equal(f.accepted(), audio.length)
+    if (label === 'complete ID3v1') {
+      assert.deepEqual(await f.received(true), [{ data: audio, interrupted: false }])
+      assert.ok(!f.reports.includes('recording_pending_frame'))
+      return
+    }
+    assert.deepEqual(await f.received(true), [])
+    assert.ok(f.reports.includes('recording_pending_frame'))
+    if (label !== 'partial MPEG frame') return
+    f.put(mp3('ABCD')); await f.pulse(); await f.pulse(31_000)
+    assert.deepEqual(await f.received(true), [{ data: mp3('ABCD'), interrupted: false }])
+  })
+}
