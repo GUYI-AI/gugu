@@ -388,3 +388,69 @@ describe('readNow waits for one confirmation, and no longer', () => {
     expect(ended).toBe('timed out')
   })
 })
+
+// From the fifth independent review (Q818), moved here as they were (the same client as the probes above).
+// C8b: the original C8 overlap, a confirmation itself held and crossed by a newer lack, which C8 above no longer covers.
+// C8b: explicitly hold the original confirmation, not a fresh readNow.
+// While one is in flight, a second readNow on the same ID coalesces (C19), so deliver
+// the same missing result via a whole-list read and let the next confirmation run.
+for(const overlaps of [0,1,5]) it('C8b crossed confirmation vs newer missing whole: '+overlaps,async()=>{
+ await standing()
+ at.server.add('n','dm',null,false)
+ const firstGo=at.delayNextID()
+ let done=false
+ const first=at.list.readNow(['n']).then(()=>{done=true})
+ await at.list.readNow(['n'])
+ at.server.join('n')
+ let releaseNext=at.delayNextID()
+ firstGo()
+ await at.wait(10)
+ expect([done,reads('n'),at.names().includes('n')]).toEqual([false,3,false])
+ for(let i=0;i<overlaps;i++){
+  expect(reads('n')).toBe(3+i)
+  at.server.close('n')
+  await at.list.refresh()
+  expect(at.names()).not.toContain('n')
+  reopenDM('n')
+  const releaseCurrent=releaseNext
+  releaseNext=at.delayNextID()
+  releaseCurrent()
+  await at.wait(10)
+  expect([done,reads('n'),at.names().includes('n')]).toEqual([true,4+i,false])
+ }
+ releaseNext();await first;await at.wait(120000)
+ dump('C8b '+overlaps,'n')
+ expect(at.names()).toContain('n')
+ const before=at.asked.length;await at.wait(120000)
+ expect([at.asked.length,before,reads('n')]).toEqual([3+2*overlaps,3+2*overlaps,3+overlaps])
+})
+
+// Mixed: one call naming two conversations (a file lookup asks for two) shares the confirmation already out for each.
+// Same missing X,Y, first reads sent while an earlier whole is in flight.
+// Browser links may request one id; folder lookup may request two.
+for (const scenario of ['waiting','sent','failed'] as const) it('mixed '+scenario, async()=>{
+  await standing()
+  at.holding(true)
+  const whole=at.list.refresh()
+  at.server.add('x','dm');at.server.add('y','dm')
+  const x=at.list.readNow(['x'])
+  const y=at.list.readNow(['y'])
+  at.held.shift()!();await whole
+  at.held.shift()!();await at.wait(10) // X first replies, X confirmation held; Y first still held
+  expect([reads('x'),reads('y')]).toEqual([2,1])
+  const yAnswer=at.held.shift()!
+  if(scenario==='waiting'){yAnswer();await at.wait(10)}
+  let result='pending'
+  const mixed=at.list.readNow(['x','y']).then(()=>{result='ok'},(e:Error)=>{result=e.message})
+  await at.wait(10)
+  if(scenario!=='waiting'){yAnswer();await at.wait(10)}
+  expect([reads('x'),reads('y'),result,at.held.length]).toEqual([2,2,'pending',2])
+  // X and Y both have known confirmations in flight here. Let X answer first.
+  if(scenario==='failed') at.fail.ids.add('y') // only a NEW duplicate Y will fail
+  at.held.shift()!();await x;await at.wait(10)
+  const whileYheld=[reads('x'),reads('y'),result,at.held.length]
+  at.fail.ids.clear();at.holding(false);await release();await y;await mixed
+  const names=at.names().filter(n=>['x','y'].includes(n))
+  console.log('mixed '+scenario, JSON.stringify({whileYheld,result,names,asked:at.asked}))
+  expect([whileYheld,result,names]).toEqual([[2,2,'pending',1],'ok',['x','y']])
+})
