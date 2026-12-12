@@ -36,7 +36,7 @@ export type ListReadPorts = {
   viewerId: string
   table: CellTable
   connection: Pick<Channels, 'listen' | 'settled' | 'onSettled'>
-  link: Pick<Link, 'onLook' | 'breaks'>
+  link: Pick<Link, 'onLook' | 'breaks' | 'state'>
   clock: Clock
   server: {
     /** chat.my_list: these conversations, or my whole list. */
@@ -69,7 +69,8 @@ export function createListRead(at: ListReadPorts) {
   let stopped = false
   /** The whole read that is out. `since`: how often the link had broken when it went, if every join was answered by then. */
   let whole: { since: number | null; run: Promise<void> } | null = null
-  const reading = new Set<string>()
+  /** Reads by id on their way that settle what is owed (the list's own, a caller's confirmation): each id to its read. */
+  const reading = new Map<string, Promise<void>>()
   const keys = new Set<string>()
   const heads = new Map<string, () => void>()
   /** Groups whose channel refused me since it last stood: asked about once. */
@@ -121,13 +122,31 @@ export function createListRead(at: ListReadPorts) {
    */
   function look(): void { if (!whole) tryWhole() }
 
+  /** One read of these ids, known as theirs while it is out: another for them waits for it instead of going too. */
+  function readOf(ids: readonly string[]): Promise<void> {
+    const run = read(ids).finally(() => { for (const id of ids) if (reading.get(id) === run) reading.delete(id) })
+    for (const id of ids) reading.set(id, run)
+    return run
+  }
+
   function readIds(ids: readonly string[]): void {
-    for (const id of ids) reading.add(id)
-    read(ids).then(() => { for (const id of ids) done(`${WHOLE}:${id}`) }, (error: unknown) => {
+    readOf(ids).then(() => { for (const id of ids) done(`${WHOLE}:${id}`) }, (error: unknown) => {
       log.error({ error: String(error), conversations: ids.length }, 'conversations could not be read')
       // What failed together comes due together, and goes again as one request.
       for (const id of ids) retry(`${WHOLE}:${id}`, later)
-    }).finally(() => { for (const id of ids) reading.delete(id); pay() })
+    }).finally(pay)
+  }
+
+  /** These ids read once, now: a settling read already out for an id is its read (waited for; failed, this one goes).
+   * `settles`: this one is a settling read too, and known as theirs while it is out. */
+  async function readNamed(ids: readonly string[], settles: boolean): Promise<void> {
+    const out = new Map<string, Promise<void>>()
+    for (const id of ids) { const run = reading.get(id); if (run) out.set(id, run) }
+    const failed = new Set<Promise<void>>()
+    // Nothing to wait for: it goes in this moment, as a read always did.
+    if (out.size) await Promise.all([...new Set(out.values())].map(run => run.catch(() => { failed.add(run) })))
+    const go = ids.filter(id => !out.has(id) || failed.has(out.get(id)!))
+    for (let i = 0; i < go.length; i += BATCH) await (settles ? readOf : read)(go.slice(i, i + BATCH))
   }
 
   let soon = false
@@ -280,10 +299,19 @@ export function createListRead(at: ListReadPorts) {
     },
     /** Somebody asks for the whole list now; it goes whatever is known of the link, and its failure is theirs to hear. */
     refresh: (): Promise<void> => whole?.run ?? readWhole(),
-    /** Somebody names conversations that may not be in the list yet: read now, their failure theirs to hear. */
+    /**
+     * Somebody names conversations that may not be in the list yet: read now, their failure theirs to hear. A row it could
+     * not order (@@@two-orders) is read again by id before it returns, once: the caller takes what it finds then for the
+     * answer. Not while the link is down, and not a second time; what is still owed then is read as the list's own.
+     */
     async readNow(ids: readonly string[]): Promise<void> {
-      // What it leaves owed (a row it could not order, @@@two-orders) is read as the list's own.
-      try { for (let i = 0; i < ids.length; i += BATCH) await read(ids.slice(i, i + BATCH)) } finally { later() }
+      try {
+        // Another person's ask out for these ids is not waited for: it may have gone on a connection that died.
+        await readNamed(ids, false)
+        const owed = table.owed()
+        const again = owed === 'all' || at.link.state() === 'down' ? [] : ids.filter(id => owed.includes(id))
+        if (again.length) await readNamed(again, true)
+      } finally { later() }
     },
     /** Something was written that may have to be read. */
     pay: later,
