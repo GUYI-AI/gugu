@@ -41,8 +41,8 @@ importers:
   .:
     dependencies:
       '@agentclientprotocol/claude-agent-acp':
-        specifier: npm:@gugu-acp/claude-agent-acp@1.7.4
-        version: '@gugu-acp/claude-agent-acp@1.7.4(@anthropic-ai/sdk@0.129.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))'
+        specifier: npm:@gugu-acp/claude-agent-acp@1.7.5
+        version: '@gugu-acp/claude-agent-acp@1.7.5(@anthropic-ai/sdk@0.129.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))'
       '@agentclientprotocol/sdk':
         specifier: 1.9.0
         version: 1.9.0(zod@4.6.7)
@@ -74,8 +74,8 @@ importers:
         specifier: 6.12.3
         version: 6.12.3
       '@gugu-acp/compat':
-        specifier: 1.0.25
-        version: 1.0.25
+        specifier: 1.0.26
+        version: 1.0.26
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@4.6.7)
@@ -868,8 +868,8 @@ importers:
   packages/session-plugins:
     dependencies:
       '@agentclientprotocol/claude-agent-acp':
-        specifier: npm:@gugu-acp/claude-agent-acp@1.7.4
-        version: '@gugu-acp/claude-agent-acp@1.7.4(@anthropic-ai/sdk@0.129.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))'
+        specifier: npm:@gugu-acp/claude-agent-acp@1.7.5
+        version: '@gugu-acp/claude-agent-acp@1.7.5(@anthropic-ai/sdk@0.129.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))'
       '@agentclientprotocol/sdk':
         specifier: 1.9.0
         version: 1.9.0(zod@4.6.7)
@@ -2445,13 +2445,13 @@ packages:
       '@modelcontextprotocol/sdk':
         optional: true
 
-  '@gugu-acp/claude-agent-acp@1.7.4':
-    resolution: {integrity: sha512-JLfTNXFpchWH/+TFs6hjgak0bqkRg2fQ0Lj/tHj7bhkyuYdn9fjmpc3l3oUhs58JoH8ksgTuFNjy7AKbicFnRA==}
+  '@gugu-acp/claude-agent-acp@1.7.5':
+    resolution: {integrity: sha512-J3gtjYdfMXRQ7JYfzgCV066EvB6PPIVvxH98CXuoe6OE56V3bJCWpDWMroCaIzc8m43s6YYXAdx28TK9gRebKA==}
     engines: {node: '>=22'}
     hasBin: true
 
-  '@gugu-acp/compat@1.0.25':
-    resolution: {integrity: sha512-SSBa7/kFIFL/+s4xWxb9jiW/f7Y52h5GIAI0oqVZ3rpgnqUcps1sdqOaeZWmXZJilSbHT7Bwvjsv8UAEQId0Jw==}
+  '@gugu-acp/compat@1.0.26':
+    resolution: {integrity: sha512-LU8FVl/XrrvCTAWkBLZRwpPZEZ6FcWZYvXKUk6vRXT/LfZHJv0XP4uDYs4tnCrrvOL7sudkY6MUXoUpKYK2BIg==}
 
   '@gugu-acp/files-core@0.1.0':
     resolution: {integrity: sha512-5V7KGpdhYospds8VLq50zNrppfkqFGg5xl20jEx4KwtsHC7MPcWVDzJwDZg8xOmQm9xb6eGQJnx2vzfJ0T/ScQ==}
@@ -4651,7 +4651,9 @@ packages:
   '@smithy/core@3.36.2':
     resolution: {integrity: sha512-oRw0rB9QSUiCZfEs23G5F4Af+b2rQt1lItIICWu5IejFNd+uPM8SWqiKLMpQ6bX1Q7slsLbjuoE2niErFtkVPQ==}
     engines: {node: '>=18.0.0'}
-    deprecated: Deprecated due to a bug in custom logger data redaction. See https://github.com/aws/aws-sdk-js-v3/issues/8393.
+    deprecated: |-
+      Deprecated due to a bug in custom logger data redaction. Upgrade to the latest version. If you used a custom logger with this
+        version, review your logs and rotate any credentials or other secrets. See https://github.com/aws/aws-sdk-js-v3/issues/8393.
 
   '@smithy/credential-provider-imds@4.5.2':
     resolution: {integrity: sha512-A9uSdn72ozbRUSit0eib0TW7nXuNPlaeM0zcGkJ+nE6tFcSDbnmtwoxbTCFBukVQcszDAyvsd7+rTduPTXpygg==}
@@ -7350,6 +7352,7 @@ packages:
   glob@13.0.7:
     resolution: {integrity: sha512-wfsFgXQ8A3SEI9XGf7Nl3Y9l7ffSrGh7SUCT7vU/2CzYPep9kjxAn1S40F9OPKxAMGCVl7HtNlJhrCJUeUq83g==}
     engines: {node: 18 || 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   glob@7.2.3:
     resolution: {integrity: sha512-nFR0zLpU2YCaRxwoCJvL6UvCH2JFyFVIvwTLsIf21AuHlMskA1hhTdk+LlYJtOlYt9v6dvszD2BGRqBL+iQK9Q==}
@@ -12497,7 +12500,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@gugu-acp/claude-agent-acp@1.7.4(@anthropic-ai/sdk@0.129.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))':
+  '@gugu-acp/claude-agent-acp@1.7.5(@anthropic-ai/sdk@0.129.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))':
     dependencies:
       '@agentclientprotocol/sdk': 2.4.0(zod@4.6.7)
       '@anthropic-ai/claude-agent-sdk': 0.3.318(@anthropic-ai/sdk@0.129.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(zod@4.6.7)
@@ -12508,7 +12511,7 @@ snapshots:
       - '@modelcontextprotocol/sdk'
       - '@modelcontextprotocol/server'
 
-  '@gugu-acp/compat@1.0.25': {}
+  '@gugu-acp/compat@1.0.26': {}
 
   '@gugu-acp/files-core@0.1.0(yjs@13.6.33)':
     dependencies:
