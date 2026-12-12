@@ -1799,9 +1799,9 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'integrations.credentialsSavedPlaceholder': '{label}已保存，留空则保留',
   'integrations.credentialsShow': '显示凭据',
   'integrations.credentialsHide': '隐藏凭据',
-  'integrations.featureIssues': 'Issues',
-  'integrations.featurePullRequests': 'Pull Requests',
-  'integrations.featureRepositories': 'Repositories',
+  'integrations.featureIssues': '议题',
+  'integrations.featurePullRequests': '拉取请求',
+  'integrations.featureRepositories': '仓库',
 
   // ── composer · harness 模型目录（四态）──────────────────────────────────────
   'harnessCatalog.loading': '正在读取可用模型…',
