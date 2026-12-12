@@ -655,32 +655,44 @@ describe('打开会话的第一帧', () => {
     { reads: { a1: 1 }, expected: { a1: 1 } },
     { reads: {}, expected: {} },
   ])('paints warm group reads only for display before the next answer $reads', async ({ reads, expected }) => {
-    list.rows = [{ ...chatA, kind: 'group' }]
+    const chatId = 'warm-group-reads'
+    list.rows = [{ ...chatA, id: chatId, kind: 'group' }]
+    messagesByChat = { [chatId]: [{ ...msgA1, chat_id: chatId }] }
     network.resolve()
     const answer = deferred<Record<string, number>>()
     const known = { a1: 3, left: 1 }
-    readSeqs.mockResolvedValueOnce(known).mockReturnValueOnce(answer.promise)
+    // A previous window may still finish a read after unmount. Its reply must not consume this window's fixture.
+    let opened = false
+    readSeqs.mockReset().mockImplementation(async id => {
+      if (id !== chatId) return {}
+      if (opened) return answer.promise
+      opened = true
+      return known
+    })
     const harness = await mount()
     try {
-      await act(async () => { select('chatA') })
-      await vi.waitFor(() => expect(framesOf('chatA').at(-1)?.memberReadSeqs).toEqual(known), WAIT)
+      await act(async () => { select(chatId) })
+      // The listener proves the open is attached; otherwise conversationOpened resolves immediately.
+      expect(channelListeners.get(`chat:${chatId}|*`)?.size).toBe(1)
+      await act(async () => { await conversationOpened('user1', chatId) })
+      expect(framesOf(chatId).at(-1)?.memberReadSeqs).toEqual(known)
       await act(async () => { select(null) })
       frames.length = 0
-      await act(async () => { select('chatA') })
-      const first = framesOf('chatA')[0]!
+      await act(async () => { select(chatId) })
+      const first = framesOf(chatId)[0]!
       expect(first.messages.map(row => row.id)).toEqual(['msgA1'])
       expect(first.memberReadSeqs).toEqual(known)
-      expect(sharedAccess.read('chatA').memberReadSeqs).toEqual({})
+      expect(sharedAccess.read(chatId).memberReadSeqs).toEqual({})
       await act(async () => {
         if ('live' in reads) {
-          for (const receive of channelListeners.get('chat:chatA|*')!) receive({ user_id: 'live', last_read_seq: 8 }, 'read')
+          for (const receive of channelListeners.get(`chat:${chatId}|*`)!) receive({ user_id: 'live', last_read_seq: 8 }, 'read')
         }
         answer.resolve(reads)
-        await conversationOpened('user1', 'chatA')
+        await conversationOpened('user1', chatId)
       })
-      expect(framesOf('chatA').at(-1)?.memberReadSeqs).toEqual(expected)
+      expect(framesOf(chatId).at(-1)?.memberReadSeqs).toEqual(expected)
       expect(openConversation).toHaveBeenCalledTimes(2)
-    } finally { answer.resolve({}); harness.cleanup() }
+    } finally { answer.resolve({}); harness.cleanup(); readSeqs.mockReset() }
   })
 
   it.each(['user2', null])('forgets warm group reads on a roster change, window removal and switching account to %s', async id => {
