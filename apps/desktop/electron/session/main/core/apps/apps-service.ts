@@ -1171,7 +1171,7 @@ export class AppsService {
     const text = readManifestText(bundleDir);
     const parsed = safeParseExtensionManifest(parseManifestJson(text, bundleDir));
     if (!parsed.ok) {
-      throw new Error(`Invalid manifest:\n- ${parsed.issues.join('\n- ')}`);
+      throw new Error(`Invalid manifest: ${parsed.issues.join('; ')}`);
     }
     if (parsed.manifest.id !== dirName) {
       throw new Error(
