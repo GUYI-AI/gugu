@@ -14,7 +14,7 @@ export { createServerUpdateStateWriter } from './server-update-state'
 import type { FailureCause, Outcome } from '@gugu/core/shared/serverVersionOutcome'
 import { serverDownloadBase } from './server-download'
 import { downloadServerPackage, DownloadSiteUnreachableError } from './server-package-download'
-import { touchVersion, versionManifestUrl } from './server-account-versions'
+import { packageBinary, packageCommand, touchVersion, versionBinary, versionManifestUrl } from './server-account-versions'
 import { legacyGuardActive } from './server-startup'
 import { controllerOwnsUpdates, readInstallation } from './server-package-environment.mts'
 
@@ -57,10 +57,10 @@ export function managedLayout(env: NodeJS.ProcessEnv = process.env): Layout | nu
   return { home, versions, current: path.join(home, 'current'), running: realRunning, version }
 }
 
-function platformKey(): string {
-  const os = process.platform === 'darwin' ? 'darwin' : 'linux'
-  const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
-  return `${os}-${arch}`
+export function platformKey(platform = process.platform, arch = process.arch): string {
+  if (platform === 'win32' && arch === 'x64') return 'windows-x64'
+  if ((platform === 'darwin' || platform === 'linux') && (arch === 'x64' || arch === 'arm64')) return `${platform}-${arch}`
+  throw new Error(`Unsupported server platform: ${platform}-${arch}`)
 }
 
 function readChannel(home: string): string {
@@ -120,7 +120,7 @@ async function sha256File(file: string): Promise<string> {
 
 async function stageVersion({ versions }: Pick<Layout, 'versions'>, manifest: ServerManifest): Promise<void> {
   const target = path.join(versions, manifest.version)
-  if (fs.existsSync(path.join(target, 'bin', 'gugu-server'))) return
+  if (fs.existsSync(packageBinary(target))) return
   const tmp = fs.mkdtempSync(path.join(versions, '.download-'))
   try {
     const archive = path.join(tmp, 'pkg.tar.gz')
@@ -129,14 +129,17 @@ async function stageVersion({ versions }: Pick<Layout, 'versions'>, manifest: Se
     if (actual !== manifest.sha256) throw new Error(`包校验不通过:期望 ${manifest.sha256},实际 ${actual}`)
     const extracted = path.join(tmp, 'x')
     fs.mkdirSync(extracted)
-    execFileSync('tar', ['-xzf', archive, '-C', extracted])
+    execFileSync(process.platform === 'win32' ? path.join(process.env.SystemRoot!, 'System32', 'tar.exe') : 'tar', ['-xzf', archive, '-C', extracted])
     const [inner = ''] = fs.readdirSync(extracted)
     const innerDir = path.join(extracted, inner)
-    const innerBin = path.join(innerDir, 'bin', 'gugu-server')
+    const innerBin = packageBinary(innerDir)
     if (!inner || !fs.existsSync(innerBin)) throw new Error('新包里没有 bin/gugu-server')
     // selftest 在切换前实际加载原生模块和 tmux；切换后由 server-boot 监控连续失败。
     // #6264 help once returned before loading native modules. The selftest must run them before selecting a version that might fail on this host.
-    execFileSync(innerBin, ['selftest'], { stdio: 'ignore', timeout: 60_000, env: { ...process.env, GUGU_SERVER_WAIT_PID: '' } })
+    const probe = packageCommand(innerBin, ['selftest'], { ...process.env, GUGU_SERVER_WAIT_PID: '' })
+    if (process.platform === 'win32' && probe.env.GUGU_TASK_HOST_VERSION !== manifest.version) throw new Error('Windows package version mismatch')
+    execFileSync(probe.executable, probe.args, { stdio: 'ignore', timeout: 60_000, env: probe.env })
+    if (process.platform === 'win32') fs.writeFileSync(path.join(innerDir, '.package-sha256'), actual)
     fs.renameSync(innerDir, target)
     touchVersion(versions, manifest.version)
   } finally {
@@ -268,7 +271,7 @@ export function startServerUpdater(deps: ServerUpdaterDeps): ServerUpdater {
     return control
   }
 
-  const hasPreparedBinary = (target: string) => fs.existsSync(path.join(layout.versions, target, 'bin/gugu-server'))
+  const hasPreparedBinary = (target: string) => fs.existsSync(versionBinary(layout.versions, target))
   const skipTarget = (target: string, received: UpdateRequest | null): boolean => {
     let lastOutcome: Outcome | undefined
     if (isServerPackageBad(layout.home, target)) {
