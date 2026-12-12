@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { requestUnreadMessageReveal, type CapturedUnreadEntry } from '@/lib/chatUnreadLocator'
 import {
-  callStopsAhead, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
+  arriveCalls, callStopsAhead, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
   type CallStopCursor,
 } from '@/lib/messages/callStopCursor'
 import { watchLiveCalls } from '@/lib/messages/liveCalls'
@@ -78,8 +78,8 @@ export function useMentionJump(input: Input) {
       return
     }
     // A call landing at the bottom I am reading is seen as it lands.
-    if (presentedRef.current && isAtBottomRef.current && isAppActive()) return
-    setCursor(current => current && withLiveCalls(current, calls))
+    const read = presentedRef.current && isAtBottomRef.current && isAppActive()
+    setCursor(current => current && (read ? arriveCalls(current, calls) : withLiveCalls(current, calls)))
   }), [accountId, isAtBottomRef])
 
   const dismiss = useCallback(() => {

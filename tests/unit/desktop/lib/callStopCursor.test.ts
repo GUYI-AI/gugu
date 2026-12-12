@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import {
-  callStopsAhead, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
+  arriveCalls, callStopsAhead, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
 } from '../../../../apps/desktop/src/lib/messages/callStopCursor'
 import { liveCallsOf } from '../../../../apps/desktop/src/lib/messages/liveCalls'
 import type { ChannelMessage } from '../../../../apps/desktop/src/lib/channelMessageRow'
@@ -120,6 +120,16 @@ describe('a stop seen on screen is no longer a stop', () => {
     cursor = seeCallStop(seeCallStop(cursor, 6), 8)
     expect([callStopsAhead(cursor, loaded, 'me'), remainingCallStops(cursor)]).toEqual([[5], 23])
     expect(callStopsAhead(withServerCalls(cursor, [], 20), loaded, 'me')).toEqual([5])
+  })
+
+  it('a call that landed since the opening, read or passed, takes none of the opening\'s calls off the count', () => {
+    let read = seeCallStop(arriveCalls(startCallStops('c', 7, 2), [{ chatId: 'c', seq: 41 }]), 41)
+    expect(remainingCallStops(read)).toBe(2)
+    read = passCallStop(read, 7)
+    expect([remainingCallStops(read), needsServerCalls(read)]).toEqual([1, true])
+    let passed = passCallStop(withLiveCalls(startCallStops('c', 7, 2), [{ chatId: 'c', seq: 41 }]), 7)
+    passed = passCallStop(passed, 41)
+    expect([remainingCallStops(passed), needsServerCalls(passed)]).toEqual([1, true])
   })
 
   it('a provisional stop seen before the server answered for it stays out of its batch', () => {

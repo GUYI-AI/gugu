@@ -53,7 +53,7 @@ async function open(width:number, count:number, second:number, race=false) {
     return <ChatStoreProvider value={{...base,unreadEntry:nav.entryFor('group')}}><div style={{height:600,display:'flex',flexDirection:'column'}}><ChatAreaPanel viewportKey="mention-opening" mobile={width===375}/></div></ChatStoreProvider>
   }
   const list = rows(second)
-  const show = async (entry?: CapturedUnreadEntry | null) => renderWithAppProviders(harness,<Navigation visible={!!entry}/>,{chat:{chats:chatsRef.current,activeChat:chatsRef.current[0],activeChatId:'group', messages:list, unreadEntry:entry??null,jumpToUnreadEntry:vi.fn()}})
+  const show = async (entry?: CapturedUnreadEntry | null, messages = list) => renderWithAppProviders(harness,<Navigation visible={!!entry}/>,{chat:{chats:chatsRef.current,activeChat:chatsRef.current[0],activeChatId:'group', messages, unreadEntry:entry??null,jumpToUnreadEntry:vi.fn()}})
   await show()
   await act(async()=>nav.beginChatOpen('group'))
   const entry=nav!.entryFor('group')!
@@ -139,6 +139,24 @@ it.each([1100,375])('off-tail live call during reveal with refreshed list at %i'
   expect(sees(7)).toBe(true)
   expect(pill()?.textContent).toContain('↓')
   expect(pill()?.textContent).toContain('1 mention')
+})
+
+// @@@row-placement: a mention landing at the bottom I am reading is read there. It was never one of the opening's
+// mentions, so reading it takes none of them away: the pill still reaches both (Dot's review of #5453).
+it.each([1100,375])('a new mention read at the bottom leaves the opening\'s mentions at %i', async width=>{
+  const {entry,show,list}=await open(width,2,21)
+  expect(pill()?.textContent).toContain('2 mentions')
+  announceLiveCalls([{chatId:'group',seq:41}])
+  await show(entry,[...list,message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:'Message 41.',to_user_ids:[who]})])
+  await until('the new mention is read at the bottom',()=>{const row=rect(41),view=viewport().getBoundingClientRect();return !!row&&row.top>=view.top&&row.bottom<=view.bottom})
+  await settled()
+  expect(pill()?.textContent).toContain('↑')
+  expect(pill()?.textContent).toContain('2 mentions')
+  await clickTo(7)
+  expect(pill()?.textContent).toContain('1 mention')
+  await clickTo(21)
+  expect(readNextCalls).toHaveBeenCalledWith('group',7)
+  expect(pill()).toBeNull()
 })
 
 // @@@row-placement: a mention that came into view on the way up was seen there, as its read was; no pill sends the reader back.
