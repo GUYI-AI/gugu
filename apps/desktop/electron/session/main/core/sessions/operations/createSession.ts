@@ -12,7 +12,6 @@ import { bindBirthIdentity } from '@main/core/sessions/session-birth-identity';
 import { sessionBorn } from '@main/core/sessions/session-born';
 import {
   checkLocalHarnessAvailable,
-  type HarnessUnavailable,
 } from '@main/core/sessions/impl/harness-availability';
 import { resolveProjectFolder } from '@main/core/projects/operations/project-folders';
 import { projectManager } from '@main/core/projects/project-manager';
@@ -35,16 +34,29 @@ type ConvInsert = typeof sessions.$inferInsert;
  * 只对**本机**会话提问:判据用本机执行上下文,拿它去回答一个远端项目的问题会得到另一台机器的答案
  * (本机没装 = 挡掉一个在远端完全正常的会话)。远端项目维持既有行为。
  */
-async function preflightHarness(
-  ic: InitialSession
-): Promise<HarnessUnavailable | null> {
+async function preflightCreation(ic: InitialSession, codexPreflightPassed: boolean): Promise<CreateSessionError | undefined> {
+  if (ic.origin?.kind === 'import') return;
+  return await preflightCodex(ic, codexPreflightPassed) ?? await unavailableHarness(ic.provider);
+}
 
-  // 只管**新建**。导入是另一个动词:历史本来就在引擎那边,咕咕只是把它认领进来,这一刻不启动任何
-  // 会话 —— 拿引擎此刻起不起得来去挡它,会让「引擎装在别处 / 暂时不可用」变成导入不了历史,
-  // 而那是一条谁都没要求过的新限制。spec(session-resume)也把 fork 与导入排除在「新建」之外。
-  if (ic.origin?.kind === 'import') return null;
+async function unavailableHarness(provider: string): Promise<CreateSessionError | undefined> {
+  const unavailable = await checkLocalHarnessAvailable(provider);
+  if (unavailable) return { type: 'harness-unavailable', ...unavailable };
+}
 
-  return checkLocalHarnessAvailable(ic.provider);
+async function preflightCodex(ic: InitialSession, alreadyPassed: boolean): Promise<CreateSessionError | undefined> {
+  if (ic.provider !== 'codex' || alreadyPassed) return;
+  const [{ resolveLocalAgentRunContext }, { AgentInstallFailedError }] = await Promise.all([
+    import('../../agents/agent-run-context'), import('../../agents/ensure-agent-installed'),
+  ]);
+  try {
+    await resolveLocalAgentRunContext('codex', { role: ic.type === 'acp' ? 'acp' : 'tui', startRuntime: { preflightOnly: true } });
+  } catch (error) {
+    if (!(error instanceof AgentInstallFailedError)) throw error;
+    return { type: 'harness-unavailable', reason: 'install-failed', providerId: 'codex', harnessName: 'Codex', detail: error.message,
+      // The kind and its facts for the wording; the tool's own words (cause, output) stay in the log.
+      ...(!(error.cause instanceof Error) && { installError: JSON.parse(JSON.stringify(error.cause, (k, v) => k === 'cause' || k === 'output' ? undefined : v)) }) };
+  }
 }
 
 type InitialSession = NonNullable<CreateSessionParams['sessionConfig']['initialSession']>;
@@ -63,7 +75,7 @@ interface PreparedCreateSession {
  * inside a Drizzle transaction via `commitCreateSession`.
  */
 export async function prepareCreateSession(
-  params: CreateSessionParams
+  params: CreateSessionParams, codexPreflightPassed = false
 ): Promise<Result<PreparedCreateSession, CreateSessionError>> {
   if (!projectManager.getProject(params.projectId)) {
     return err({ type: 'project-not-found' });
@@ -77,16 +89,8 @@ export async function prepareCreateSession(
   // 的事务里 —— 在这一步返回失败,库里一行都不会写,用户也就没有需要手动删的残骸。
   // 判据现场重跑,❌ 不读依赖探针那份启动时快照:快照回答的是「早些时候装没装」,而本 bug 正是
   // 运行中被换掉 —— 快照说可用,闸就放行了。
-  const unavailable = await preflightHarness(ic);
-  if (unavailable) {
-    return err({
-      type: 'harness-unavailable',
-      reason: unavailable.reason,
-      providerId: unavailable.providerId,
-      harnessName: unavailable.harnessName,
-      detail: unavailable.detail,
-    });
-  }
+  const unavailable = await preflightCreation(ic, codexPreflightPassed);
+  if (unavailable) return err(unavailable);
 
   const { workspaceId } = params.workspaceConfig.workspace;
   // #7341 会话只在这个项目自己的文件夹里开工:根目录,或挂在它下面的文件夹(会话就在那个文件夹的路径里跑,

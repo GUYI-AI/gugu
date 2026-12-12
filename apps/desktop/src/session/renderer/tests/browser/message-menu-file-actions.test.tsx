@@ -49,7 +49,7 @@ async function rightClick(rows: MessageItem[], on: string) {
     target()!.dispatchEvent(new MouseEvent('contextmenu', press));
   });
   await until('menu opens', () => !!document.querySelector('[data-testid="message-action-menu"]'));
-  expect(item('copy'), 'the menu is the real one').not.toBeNull();
+  expect(item('reply'), 'the menu is the real one').not.toBeNull();
 }
 
 it.each([

@@ -150,6 +150,31 @@ it('sections sharing one scroller each mount only their part in view, and scroll
   })
 })
 
+it('uses the virtualizer observed height before painting and when its scroller changes size', async () => {
+  controlledIdle()
+  let lines: GrowingListWindow | undefined
+  let clientHeightReads = 0
+  const scroller = document.createElement('div')
+  Object.assign(scroller.style, { height: '200px', overflowY: 'auto' })
+  Object.defineProperty(scroller, 'clientHeight', { get: () => { clientHeightReads++; return scroller.offsetHeight } })
+  const host = mountHost()
+  document.body.append(scroller)
+  scroller.append(container!)
+  try {
+    act(() => host.render(<GrowingList scroller={scroller} count={400} getKey={(i) => i} estimateSize={() => 40}
+      windowRef={next => { lines = next }} renderLine={(i) => <div style={{ height: 40 }}>line {i}</div>} />))
+    await until('measure the scroller before idle growth', () => lines?.scrollRect?.height === 200)
+    const firstCount = lines!.getVirtualItems().length
+    expect(firstCount).toBeGreaterThan(0)
+    scroller.style.height = '360px'
+    await until('ResizeObserver updates the same window', () => lines?.scrollRect?.height === 360)
+    expect(lines!.getVirtualItems().length).toBeGreaterThan(firstCount)
+    expect(clientHeightReads).toBe(0)
+  } finally {
+    scroller.remove()
+  }
+})
+
 function counted(count: number) {
   const renders = new Map<number, number>()
   let window: GrowingListWindow | undefined
@@ -173,6 +198,9 @@ it('an idle list grows to all its lines, each rendered once, and a scroll throug
   const { renders, scroller, mounted } = counted(400)
   expect(mounted()).toBeLessThan(40)
   await idle.growTo(400, mounted)
+  const rows = [...scroller.querySelectorAll('[data-index]')]
+  expect(rows).toHaveLength(400)
+  expect(rows.filter(row => getComputedStyle(row).willChange.includes('transform'))).toHaveLength(0)
   expect(Math.max(...renders.values())).toBe(1)
   for (let step = 1; step <= 5; step++) {
     renders.clear()

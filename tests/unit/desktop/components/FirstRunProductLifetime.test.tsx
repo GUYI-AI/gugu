@@ -19,10 +19,8 @@ const io = vi.hoisted(() => ({
   finishFirstRun: vi.fn(async () => '2026-10-24T00:00:00Z'),
   writeOccupation: vi.fn(),
   writeFirstRunHarness: vi.fn(),
-  enrollSampleProject: vi.fn(async (_userId: string) => undefined),
 }))
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
-vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ enrollSampleProject: io.enrollSampleProject, useSampleProjectWaiting: () => false }))
 vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: {} }))
 // The terminal step's own content is not this file's subject: a stand-in drawn in the shared frame, as the real one is.
 vi.mock('../../../../apps/desktop/src/components/firstRun/FirstRunTerminal', async () => {
@@ -34,7 +32,7 @@ vi.mock('../../../../apps/desktop/src/components/firstRun/FirstRunTerminal', asy
   }
 })
 vi.mock('../../../../apps/desktop/src/lib/productTour', async (original) => ({
-  ...await original<Record<string, unknown>>(), saveProductTourPosition: vi.fn(),
+  ...await original<Record<string, unknown>>(), saveProductTourState: vi.fn(async () => {}),
 }))
 vi.mock('../../../../apps/desktop/src/session/renderer/lib/ipc', () => {
   const rpc = { agents: { list: async () => [], listAgentInstallationStatus: async () => [] } }
@@ -50,6 +48,7 @@ vi.mock('../../../../apps/desktop/src/components/sessionpage/importSessionEntry'
 
 import { FirstRunGate } from '../../../../apps/desktop/src/components/firstRun/FirstRunGate'
 import { EmdashSessionFrame } from '../../../../apps/desktop/src/components/sessionpage/EmdashSessionFrame'
+import { publishSidebarChatSignals } from '../../../../apps/desktop/src/lib/sidebarChatsBridge'
 import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
 import { i18n } from '../../../../apps/desktop/src/i18n/runtime'
 import { readThemePreference, writeThemePreference } from '../../../../apps/desktop/src/session/renderer/lib/theme/host-theme'
@@ -111,13 +110,10 @@ describe('desktop product lifetime across the first-run tour', () => {
     expect(document.querySelector('[data-testid="first-run-step-count"]')?.textContent).toBe('4 / 4')
     expect(document.querySelector('[data-testid^="assistant-intro-"]')).toBeNull()
     expect(io.finishFirstRun).not.toHaveBeenCalled()
-    expect(io.enrollSampleProject).not.toHaveBeenCalled()
     await clickElement(document.querySelector('[data-testid="first-run-tour-skip"]')!)
     await waitForCondition(() => !document.querySelector('[data-testid="first-run-tour-choice"]'), 'choice dismissed')
 
     expect(io.finishFirstRun).toHaveBeenCalledOnce()
-    expect(io.enrollSampleProject).toHaveBeenCalledWith('owner-1')
-    expect(io.enrollSampleProject.mock.invocationCallOrder[0]).toBeLessThan(io.finishFirstRun.mock.invocationCallOrder[0]!)
     expect(sessionMount()).toBe(mount)
     expect(mount.isConnected).toBe(true)
     expect(mount.firstElementChild).toBe(content)
@@ -133,17 +129,41 @@ describe('desktop product lifetime across the first-run tour', () => {
     expect(mount.firstElementChild).toBe(content)
     expect(entry.mounts).toBe(1)
   })
-  // #709 最后一页(问导览)两个出口都给新账号记上示例项目,在「走完」之前记。
-  it.each(['first-run-tour-start', 'first-run-tour-skip'])('%s enrolls the sample project before finishing', async (choice) => {
+  it('settings Continue waits for the group list, then restarts at step 1 if the saved group is gone', async () => {
+    io.firstRunDoneHere.mockReturnValueOnce(true)
+    publishSidebarChatSignals({ listedGroups: null, latestGroup: null })
+    const resizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+    vi.stubGlobal('ResizeObserver', resizeObserver)
+    vi.stubGlobal('CSS', { escape: (value: string) => value })
+    const plus = createNode('button', { 'data-testid': 'sidebar-create-menu', ref: (node: HTMLButtonElement | null) => {
+      if (node) node.scrollIntoView = () => {}
+    } }, '+')
+    const bar = createNode('div', { 'data-region': 'left-sidebar' }, plus,
+      createNode('div', { 'data-region': 'sidebar-scroll' }))
+    const geometry = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 40, 100, 32))
+    try {
+      await harness.render(createNode(FirstRunGate, {
+        user: { id: 'owner-1', email: 'owner@example.test', nickname: 'Owner' },
+      }, bar))
+      // The same request dispatched by the real Settings Help Continue row.
+      await act(async () => window.dispatchEvent(new CustomEvent(UI_EVENTS.reopenProductTour, {
+        detail: { mode: 'resume', step: 'task', chatId: '00000000-0000-4000-8000-00000000dead' },
+      })))
+      await act(async () => { await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())) })
+      expect(document.querySelector('[data-testid^="product-tour-step-"]')).toBeNull()
+      await act(async () => publishSidebarChatSignals({ listedGroups: new Set(['00000000-0000-4000-8000-00000000beef']), latestGroup: '00000000-0000-4000-8000-00000000beef' }))
+      await waitForCondition(() => !!document.querySelector('[data-testid="product-tour-step-menu"]'), 'step 1 shows after the saved group is confirmed absent')
+    } finally { geometry.mockRestore(); publishSidebarChatSignals({ listedGroups: null, latestGroup: null }) }
+  })
+
+  // Both exits keep the product mounted and record completion without sample content.
+  it.each(['first-run-tour-start', 'first-run-tour-skip'])('%s records first-run completion without enrolling sample content', async (choice) => {
     await harness.render(createNode(FirstRunGate, {
       user: { id: 'owner-1', email: 'owner@example.test', nickname: 'Owner' },
     }, createNode(EmdashSessionFrame)))
     await waitForCondition(() => !!document.querySelector('[data-testid="first-run-tour-choice"]'), 'tour choice shown')
-    expect(io.enrollSampleProject).not.toHaveBeenCalled()
     await clickElement(document.querySelector(`[data-testid="${choice}"]`)!)
     await waitForCondition(() => io.finishFirstRun.mock.calls.length === 1, 'finished')
-    expect(io.enrollSampleProject).toHaveBeenCalledWith('owner-1')
-    expect(io.enrollSampleProject.mock.invocationCallOrder[0]).toBeLessThan(io.finishFirstRun.mock.invocationCallOrder[0]!)
   })
 
   // Every step is drawn in one frame (owner 12-05): the count, the title and the bottom row are the frame's, in the same

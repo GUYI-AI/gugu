@@ -1,3 +1,4 @@
+import { MachineConnectionNotice } from '../connection/MachineConnectionNotice'
 import { metadataSeparator } from '@/i18n/format'
 /** Device pages summarize grants; only Settings → Permissions enables editing. */
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
@@ -477,7 +478,13 @@ function OtherDeviceActions({ device, compact = false, machineOnline }: { device
   if (!actions) return <SettingsNote>{t('devices.deviceActions.otherNone')}</SettingsNote>
   return (
     <>
-      {!machineOnline && <SettingsNote tone="danger">{t('devices.deviceActions.otherOffline')}</SettingsNote>}
+      <MachineConnectionNotice content="actions" issues={machineOnline ? [] : [{
+        id: device.device_id, name: device.label || device.hostname, offline: device.is_online === false, cached: true,
+      }]} onRetry={async () => {
+        await devicesModel.refresh()
+        const result = devicesModel.peek()
+        return result.state === 'value' && !result.error && result.value.some(row => row.device_id === device.device_id && row.is_online)
+      }} />
       <SettingsGroup>
         {[...groups].map(([group, list]) => {
           const on = list.some(action => action.available)
@@ -485,7 +492,8 @@ function OtherDeviceActions({ device, compact = false, machineOnline }: { device
           return <SettingsRow key={group} data-testid={`settings-device-action-other-${group}`}
             leading={<GroupIcon group={{ id: group }} size="row" />} title={text.name(group)}
             description={compact ? undefined : text.description(group)}
-            control={!device.is_online ? <Chip>{t('devices.offline')}</Chip>
+            control={!machineOnline ? undefined
+              : device.is_online === false ? <Chip>{t('devices.offline')}</Chip>
               : on ? <Chip tone="ok">{t('devices.deviceActions.availableNow')}</Chip>
               : <Chip>{t(`devices.deviceActions.unavailable.${reason ?? 'not_granted'}`)}</Chip>}
           />

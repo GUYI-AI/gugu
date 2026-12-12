@@ -1,6 +1,7 @@
 import { X } from '@/lib/icons';
 import { AgentIcon } from '@renderer/lib/components/agent-icon';
 import { setComposerVerb } from '@/lib/composerVerbBridge';
+import { readProductTourTask } from '@/lib/productTourTask';
 import { cn } from '@renderer/utils/utils';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { ComposerVerbLook } from './session-config/initial-session-section';
@@ -19,6 +20,13 @@ const TAG_TONE = {
  * 这一格草稿清掉 —— ❌ 字留在新任务的草稿里、下次打开才冒出来。发出去之后收框不走这里(草稿已经清了,也没有话要交回)。
  */
 export function cancelComposerVerb(verbKey: string, draftKey: string): void {
+  const clearPrefill = draftKey === sessionDispatchDraftKey(verbKey) && readProductTourTask(verbKey)?.clearPrefill;
+  if (clearPrefill) {
+    // Clear just the synthetic text before it can be carried into the ordinary chat. Leave any files in place.
+    clearPrefill();
+    setComposerVerb(verbKey, null);
+    return;
+  }
   const text = composerDrafts.get(draftKey);
   composerDrafts.discard(draftKey);
   setComposerVerb(verbKey, null, text);

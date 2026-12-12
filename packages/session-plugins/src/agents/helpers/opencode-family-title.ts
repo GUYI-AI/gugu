@@ -1,8 +1,9 @@
 /**
- * opencode 家(opencode / mimocode)的会话名。它们在首条消息之后由 title agent 拟一次(opencode
+ * opencode 家(opencode / mimocode / kilocode)的会话名。它们在首条消息之后由 title agent 拟一次(opencode
  * `session/prompt.ts` 的 `ensureTitle`,mimocode 0.1.15 的 `genTitle`),这不是咕咕多花的调用。
  * - ACP 腿不转发 `session.updated`,名字只在 `session/list` 里给(`IAcpBehavior.sessionTitleFromList`);
- * - TUI 腿是 serve/attach,名字随 serve 的 `/event` SSE 里的 `session.updated` 到(`opencodeFamilyUpdatedTitle`)。
+ * - TUI 腿:opencode 由状态插件报(`impl/opencode/hooks.ts`);另两家是 serve/attach,名字随 serve 的 `/event` SSE 里的
+ *   `session.updated` 到(`opencodeFamilyUpdatedTitle`)。
  *
  * 拟名之前是占位 `New session - <ISO>`(子会话 `Child session - …`,opencode `session.ts`),那不是名字。
  */

@@ -19,6 +19,8 @@ vi.mock('../../../../apps/desktop/src/platform', async (importOriginal) => {
     }),
   }
 })
+// Account routes read the signed-in test user's settings row. An empty row is the fixture, not a live PostgREST read.
+vi.mock('@gugu/core/cloud/userSettings', async original => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (importOriginal) => ({ ...(await importOriginal<object>()), retiredAssistant: { refresh: async () => undefined } }))
 vi.mock('../../../../apps/desktop/src/components/agentsettings/AgentSettingsModal', () => ({
   AgentSettingsModal: ({ initialTab }: { initialTab?: string }) => createElement('div', { 'data-testid': 'agent-settings-modal', 'data-tab': initialTab }),

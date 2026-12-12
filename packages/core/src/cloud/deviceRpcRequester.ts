@@ -59,7 +59,7 @@ export class DeviceRpcChannelError extends Error {
 }
 
 export type DeviceRpcRequester = {
-  call(deviceId: string, type: string, payload: unknown, options: { timeoutMs: number; signal?: AbortSignal; retainReplyOnTimeout?: boolean }): Promise<DeviceRpcResponse<unknown>>
+  call(deviceId: string, type: string, payload: unknown, options: { timeoutMs: number; signal?: AbortSignal; retainReplyOnTimeout?: boolean; beforeSend?(): Promise<boolean> }): Promise<DeviceRpcResponse<unknown>>
   /** 只开管道(推送订阅者要先有管道才收得到)。 */
   open(deviceId: string): Promise<void>
   /** 拆掉这台机器的管道,在途的请求以 `error` 失败。 */
@@ -135,9 +135,11 @@ export function createDeviceRpcRequester(options: DeviceRpcRequesterOptions): De
   }
 
   return {
-    async call(deviceId, type, payload, { timeoutMs, signal, retainReplyOnTimeout }) {
+    async call(deviceId, type, payload, { timeoutMs, signal, retainReplyOnTimeout, beforeSend }) {
       signal?.throwIfAborted()
       const userId = await options.userId()
+      // Cancellation can run while the account lookup is pending.
+      signal?.throwIfAborted()
       let entry = ensure(deviceId)
       const requestId = newRequestId()
       const message = { type: 'broadcast', event: 'broadcast', payload: createDeviceRpcRequestEnvelope(type, requestId, userId, payload) }
@@ -147,6 +149,8 @@ export function createDeviceRpcRequester(options: DeviceRpcRequesterOptions): De
         const target = entry
         void (async () => {
           const pipe = await target.pipe
+          if (!target.pending.has(requestId)) return
+          if (beforeSend && !await beforeSend()) throw new DOMException('Cancelled before sending', 'AbortError')
           if (!target.pending.has(requestId)) return
           await pipe.send(message)
         })().catch((error: unknown) => {

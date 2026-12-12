@@ -19,6 +19,7 @@ import { isRetiredRemoteWorkspace, RETIRED_REMOTE_WORKSPACE_MESSAGE } from './re
 import { createWorkspaceFactory } from './workspace-factory';
 import { workspaceGitContext, type WorkspaceGitContext } from './workspace-git-context';
 import { workspaceRegistry } from './workspace-registry';
+import { WorkspaceTreeError } from './workspace-runtime';
 import { sessionName } from '@main/core/sessions/session-name';
 
 export type WorkspaceBootstrapResult = {
@@ -208,11 +209,14 @@ export class WorkspaceBootstrapService {
     try {
       acquired = await this._acquireWorkspace(workspaceId, session, project, workDir, git);
     } catch (e) {
+      log.warn('Workspace acquisition failed', { error: e instanceof WorkspaceTreeError ? e.tree : e });
+      if (e instanceof WorkspaceTreeError && (e.tree.type === 'not-found' || e.tree.type === 'not-directory')) {
+        return err({ type: 'workspace-folder-missing', path: workDir });
+      }
       return err({
         type: 'setup-failed',
         stepKind: 'workspace-acquire',
         stepErrorType: 'error',
-        message: String(e),
       });
     }
 
@@ -249,11 +253,11 @@ export class WorkspaceBootstrapService {
         sessionMount: buildResult.sessionMount,
       });
     } catch (e) {
+      log.warn('Workspace provider setup failed', { error: e });
       return err({
         type: 'setup-failed',
         stepKind: 'build-providers',
         stepErrorType: 'error',
-        message: String(e),
       });
     } finally {
       if (!buildSucceeded) {

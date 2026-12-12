@@ -1,6 +1,8 @@
 import { isAbsolute, resolve } from 'node:path';
 import { canonicalPath } from '@gugu/session-core/files';
 import { gitErrorMessage, isNotRepositoryInspectionError } from '@gugu/session-core/git';
+import type { ManagedSessions } from '@gugu/core';
+import { engineIdForAgentType } from '@gugu/core/shared/agentModelSelection';
 import { TRANSCRIPT_SOURCE_IDS, type TranscriptSource } from '@gugu/core/shared/types/transcripts';
 import * as sessionServices from '../session-extension-services';
 import { parseRepositoryRef } from '@shared/repository-ref';
@@ -12,6 +14,19 @@ function sourceOf(value: unknown): TranscriptSource | undefined {
   if (!TRANSCRIPT_SOURCE_IDS.includes(value as TranscriptSource)) return invalid(`source is ${TRANSCRIPT_SOURCE_IDS.join(' or ')}`);
   return value as TranscriptSource;
 }
+
+type SessionFacts = Awaited<ReturnType<typeof sessionServices.sessionIndexFacts>>[0][number];
+
+/**
+ * Gugu's own sessions by the id their engine records them under, each with the record file the engine itself reported:
+ * what an App may see outside the person's own homes. A wrapper keeps its records in a folder only that file names.
+ */
+const guguSessions = (rows: readonly Pick<SessionFacts, 'id' | 'providerSessionId' | 'provider' | 'config'>[]): ManagedSessions =>
+  new Map(rows.map(({ id, providerSessionId, provider, config }) => {
+    const source = TRANSCRIPT_SOURCE_IDS.find((candidate) => engineIdForAgentType(candidate) === provider);
+    const record = config?.nativeRecord;
+    return [providerSessionId ?? id, source && record?.providerSessionId === providerSessionId ? { source, path: record.path } : null];
+  }));
 
 export async function indexSessionsForApp(args: Record<string, unknown>): Promise<AppSessionIndex> {
   const source = sourceOf(args.source);
@@ -27,9 +42,9 @@ export async function indexSessionsForApp(args: Record<string, unknown>): Promis
     if (typeof args.project !== 'string' || !isAbsolute(args.project)) return invalid('project is an absolute directory');
     cwd = canonicalPath(args.project);
   }
-  const [page, [sessionProjects, registeredRemotes], [{ createLocalGroupOf }, { findRepoRoot }]] = await Promise.all([
-    sessionServices.getLocalSessionSource().then(reader => reader.list({ engine: source, cwd, offset, limit })),
-    sessionServices.sessionIndexFacts(),
+  const [sessionProjects, registeredRemotes] = await sessionServices.sessionIndexFacts();
+  const [page, [{ createLocalGroupOf }, { findRepoRoot }]] = await Promise.all([
+    sessionServices.getLocalSessionSource().then(reader => reader.list({ engine: source, cwd, offset, limit, managed: guguSessions(sessionProjects) })),
     sessionServices.sessionHistoryGrouping(),
   ]);
   const localGroupOf = createLocalGroupOf(sessionProjects);
@@ -66,5 +81,6 @@ export async function readSessionForApp(args: Record<string, unknown>) {
   const source = sourceOf(args.source);
   if (!source || typeof args.filePath !== 'string' || !args.filePath) return invalid('read names a source and an indexed filePath');
   if (args.view !== undefined && args.view !== 'conversation' && args.view !== 'context') return invalid('view is conversation or context');
-  return (await sessionServices.getLocalSessionSource()).read({ filePath: args.filePath, source, view: args.view, offset: sessionPageNumber(args.offset, 'offset', 0), limit: sessionPageNumber(args.limit, 'limit', 50) });
+  const [sessions] = await sessionServices.sessionIndexFacts();
+  return (await sessionServices.getLocalSessionSource()).read({ filePath: args.filePath, source, managed: guguSessions(sessions), view: args.view, offset: sessionPageNumber(args.offset, 'offset', 0), limit: sessionPageNumber(args.limit, 'limit', 50) });
 }

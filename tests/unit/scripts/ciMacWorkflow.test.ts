@@ -221,7 +221,7 @@ describe('PR macOS path classification', () => {
     expect(classify(['README.md', 'docs/guide.txt', '.github/actions/README.md']))
       .toEqual({ ...noBuilds, tests: 'false', full: 'false', db: 'false', contract: 'false' })
     // The App interface reference ships in the client: its tests run.
-    expect(classify(['docs/guides/apps/apps-agents.md']))
+    expect(classify(['docs/guides/apps/agents/see.md']))
       .toEqual({ ...noBuilds, tests: 'true', full: 'false', db: 'false', contract: 'false' })
     expect(classify(['apps/desktop/src/App.tsx', 'apps/mobile/src/main.ts', '.github/README.md', 'apps/desktop/native/README.md']))
       .toEqual({ ...noBuilds, tests: 'true', full: 'false', db: 'false', contract: 'false' })

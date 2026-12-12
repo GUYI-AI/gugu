@@ -6,7 +6,7 @@ export * from './api/runtime-contract';
 export * from './errors';
 export * from './models';
 export { flattenSelectOptions } from './models/select-options';
-export { withDeclaredEffortCategory } from './reducer/config-derive';
+export { withDeclaredCategories } from './reducer/config-derive';
 export * from './provider-session';
 export type * from './session-protocol';
 export { decodeSessionUpdate, decodeV2SessionUpdate, decodeConfigOptions, decodePermissionRequest } from './transport/decode';

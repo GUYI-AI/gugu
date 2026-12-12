@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
-const personal = (store, job) => job.route?.kind === 'task' && job.route.personalAdmission === 'owner-input' && job.route.senderUserId === store.state.ownerId
+/** The owner's own words, typed on a page: not a delivery from another agent or chat. */
+export const isPhoneOwnerInput = (store, job) => job.route?.kind === 'task' && job.route.personalAdmission === 'owner-input' && job.route.senderUserId === store.state.ownerId
 const visibleContent = content => Array.isArray(content) && content.some(block => block?.type === 'image' || (block?.type === 'text' && block.text?.trim() && block.text.trim() !== '[NO_REPLY]'))
 
 // Called only at live admission, never while opening a journal or reading a transcript.
@@ -18,7 +19,7 @@ function admitMessage(store, job, agent, deviceId, key, message) {
 }
 
 export function admitPhonePersonalInput(store, job, { agent, deviceId }) {
-  if (!personal(store, job)) return
+  if (!isPhoneOwnerInput(store, job)) return
   admitMessage(store, job, agent, deviceId, 'input', { role: 'user', text: job.prompt, occurredAt: job.createdAt })
 }
 
@@ -32,7 +33,7 @@ export function recordPhoneOwnerNotice(store, job, agent, deviceId, callId, text
 /** A completed live message is the first durable reply content in the host journal. Its
  * publication UUID is independent of the runtime counter and later Pi record aliases. */
 export function recordPhonePersonalReply(store, job, agent, deviceId, event) {
-  if (!personal(store, job) || job.status !== 'running') return false
+  if (!isPhoneOwnerInput(store, job) || job.status !== 'running') return false
   if (event.kind === 'complete' && visibleContent(event.content)) {
     if (typeof event.id !== 'string' || !event.id) throw new Error('live reply has no message identity')
     const occurredAt = new Date(event.at).toISOString()

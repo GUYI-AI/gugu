@@ -1,6 +1,6 @@
 // Shared by the local server and self-contained SSH uninstall. Runtime services
 // are supplied by the caller, so both use the same ownership/error semantics.
-function createAccountLockProbe({ fs, spawnSync, platform, kill }) {
+function createAccountLockProbe({ fs, spawnSync, platform, kill, windowsLockOwner }) {
   // A sessionless account may still own a writable lock after migration to
   // retired. Enumerate every real account directory inside the deletion scope.
   function directories(home) {
@@ -70,6 +70,7 @@ function createAccountLockProbe({ fs, spawnSync, platform, kill }) {
       }
       return false;
     }
+    if (platform === 'win32' && windowsLockOwner) return windowsLockOwner(pid, fs.statSync(file).mtimeMs);
     if (platform !== 'darwin') throw new Error('Unsupported account lock platform');
     // A file filter hides ferr/NOFD records. Inspect the complete PID instead.
     const result = spawnSync('/usr/sbin/lsof', ['-nP', '-a', '-p', String(pid), '-F', 'faDitn'], { encoding: 'utf8', timeout: 5_000 });

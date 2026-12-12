@@ -24,7 +24,19 @@ export function readVersionPin(dataDir: string): VersionPin | null {
   }
 }
 
-export const versionBinary = (versionsDir: string, version: string): string => path.join(versionsDir, version, 'bin', 'gugu-server')
+export const packageBinary = (dir: string): string => path.join(dir, 'bin', process.platform === 'win32' ? 'gugu-server.cmd' : 'gugu-server')
+export const versionBinary = (versionsDir: string, version: string): string => packageBinary(path.join(versionsDir, version))
+
+/** Boot probes need the actual Node PID, not the PID of a cmd.exe wrapper. */
+export function packageCommand(binary: string, args: string[], env: NodeJS.ProcessEnv, platform = process.platform) {
+  if (platform !== 'win32') return { executable: binary, args, env }
+  const root = path.dirname(path.dirname(binary))
+  const app = path.join(root, 'app')
+  const version = fs.readFileSync(path.join(root, 'version'), 'utf8').trim()
+  if (!isServerVersion(version)) throw new Error('Invalid Windows package version')
+  return { executable: path.join(root, 'node', 'node.exe'), args: [path.join(app, 'dist-electron', 'server.js'), ...args],
+    env: { ...env, GUGU_TASK_HOST_APP_PATH: app, GUGU_TASK_HOST_VERSION: version } }
+}
 
 /**
  * versions/ 下留哪些:正在被任一账号(以及守护进程自己)用的 + 明确传入的上一版(按目录的修改时刻,

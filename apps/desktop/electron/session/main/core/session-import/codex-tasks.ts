@@ -36,8 +36,14 @@ function homeForTasks() {
   return home;
 }
 
+/** What is left to import: a session Gugu already has is neither offered again nor reported as not imported. */
+async function withoutImported(scan: CodexTaskScan): Promise<CodexTaskScan> {
+  const imported = new Set((await db.select({ id: sessions.providerSessionId }).from(sessions).where(eq(sessions.provider, 'codex'))).map(({ id }) => id));
+  return { ...scan, rows: scan.rows.filter(({ id }) => !imported.has(id)), blocked: scan.blocked.filter(({ id }) => !imported.has(id)) };
+}
+
 export function scanCodexTaskImport() {
-  return scanning ??= readCodexTasks(homeForTasks().userConfigRoot, closing.signal).finally(() => { scanning = undefined; });
+  return scanning ??= readCodexTasks(homeForTasks().userConfigRoot, closing.signal).then(withoutImported).finally(() => { scanning = undefined; });
 }
 export function codexTaskImportProgress() { return preparation; }
 export function cancelCodexTaskImport() { running?.abort(); }

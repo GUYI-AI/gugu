@@ -97,14 +97,14 @@ export const AutomationRow = observer(function AutomationRow({
             <span title={projectName} className="truncate">{projectId ? projectName : translate('automations.noProject')}</span>
           </span>
           {automation.agentSession && (
-            <span className={cn('flex min-w-0 max-w-40 items-center gap-1', automation.agentSession.gone && 'text-foreground-destructive/80')}>
+            <div className={cn('flex min-w-0 max-w-40 items-center gap-1', automation.agentSession.gone && 'text-foreground-destructive/80')}>
               <AutomationAgentAvatar sessionId={automation.agentSessionId} />
               <span className="truncate">
                 {automation.agentSession.gone
                   ? translate('automations.byAgentGone')
                   : translate('automations.byAgent', { name: automation.agentSession.name ?? '' })}
               </span>
-            </span>
+            </div>
           )}
         </div>
       </div>

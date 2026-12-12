@@ -455,11 +455,25 @@ describe('fs.write / fs.patch / fs.mkdir', () => {
     expect(data(replaced).metadataKept).toBeUndefined()
     expect(fs.readFileSync(H('Documents/note.txt'), 'utf8')).toBe('NEW')
     expect(fs.statSync(H('Documents/note.txt')).mode & 0o777).toBe(0o640)
-    expect(fs.readdirSync(H('Documents')).some((n) => n.includes('.gugu-'))).toBe(false)
+    expect(fs.readdirSync(H('Documents')).some((n) => n.endsWith('.part'))).toBe(false)
     expect(await run('fs.write', { path: '~/Documents/note.txt', content: 'x', mode: 'create' })).toMatchObject({ ok: false, code: 'invalid_args' })
     expect(await run('fs.write', { path: '~/Documents/note.txt', content: '+1', mode: 'append' })).toMatchObject({ ok: true })
     expect(fs.readFileSync(H('Documents/note.txt'), 'utf8')).toBe('NEW+1')
     expect(await run('fs.write', { path: '~/Documents/none/b.txt', content: 'x', createDirectories: false })).toMatchObject({ ok: false, code: 'invalid_args' })
+  })
+
+  it('preserves a 255-byte name and mode when replacing a confirmed file', async () => {
+    const name = 'a'.repeat(251) + '.txt'
+    const file = H('Documents/' + name)
+    const { run } = setup({ grant: ['files.documents'], exec: execFileAsync })
+    fs.writeFileSync(file, 'original', { mode: 0o640 })
+    const entries = fs.readdirSync(H('Documents')).sort()
+    expect(await run('fs.write', { path: file, content: 'replacement' })).toMatchObject({ ok: false, code: 'needs_confirmation' })
+    expect(fs.readFileSync(file, 'utf8')).toBe('original')
+    expect(data(await run('fs.write', { path: file, content: 'replacement', confirmed: true }))).toMatchObject({ created: false })
+    expect(fs.readFileSync(file, 'utf8')).toBe('replacement')
+    expect(fs.statSync(file).mode & 0o777).toBe(0o640)
+    expect(fs.readdirSync(H('Documents')).sort()).toEqual(entries)
   })
 
   it.runIf(process.platform === 'darwin')('覆盖保留扩展属性(Finder 标签、下载来源)', async () => {

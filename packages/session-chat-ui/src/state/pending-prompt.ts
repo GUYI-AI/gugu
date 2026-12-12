@@ -89,8 +89,9 @@ function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly Transcript
  * its own. The bubble draws that as a ring, except `receiving` (the host has it, the agent has not taken it in): three
  * dots (`InputSendStatus`).
  */
-export function inputSendLook(status: InputSendStatus | undefined): 'sending' | 'delivered' | 'failed' | null {
+export function inputSendLook(status: InputSendStatus | undefined): 'sending' | 'delivered' | 'failed' | 'awaiting-choice' | null {
   if (!status) return null;
+  if (status.state === 'awaiting-choice') return 'awaiting-choice';
   if (status.state === 'failed' || status.state === 'unknown') return 'failed';
   return status.state === 'accepted' ? 'delivered' : 'sending';
 }
@@ -105,9 +106,9 @@ function takenDelivery(input: PendingPrompt): boolean {
   return input.delivery?.state === 'accepted';
 }
 
-/** Settled either way, it waits for nothing. */
-function settledDelivery(input: PendingPrompt): boolean {
-  return endedDelivery(input) || takenDelivery(input);
+/** Receipts and messages held for a person's choice have no running turn. */
+function noRunningTurn(input: PendingPrompt): boolean {
+  return input.delivery?.state === 'awaiting-choice' || endedDelivery(input) || takenDelivery(input);
 }
 
 export function pendingPromptLanded(prompt: PendingPrompt, turns: readonly TranscriptTurn[]): boolean {
@@ -139,7 +140,7 @@ function activeTurnWithPending(turn: TranscriptTurn | null, prompt: PendingPromp
 export function latestVisibleTurnId(active: TranscriptTurn | null, committed: readonly TranscriptTurn[],
   prompt: PendingPrompt | null, incoming: readonly PendingPrompt[] = []): string | undefined {
   if (active) return active.id;
-  const pending = prompt ?? incoming.find(input => !settledDelivery(input) && !pendingPromptLanded(input, committed));
+  const pending = prompt ?? incoming.find(input => !noRunningTurn(input) && !pendingPromptLanded(input, committed));
   return pending ? `pending:${pending.id}:turn` : committed.at(-1)?.id;
 }
 

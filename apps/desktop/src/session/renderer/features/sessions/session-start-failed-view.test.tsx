@@ -220,35 +220,18 @@ describe('SessionStartFailedView — the model is no longer sold (#7103)', () =>
   });
 });
 
-// OpenCode v2:版本读得出、但太新(这一版不支持 2.0.0 及以上)。说「暂不支持」、正文是该装什么,❌ 不给「安装或更新」。
-describe('SessionStartFailedView — the harness version is newer than this Gugu supports', () => {
-  const tooNew: SessionStartupFailure = {
-    sessionId: 'session-1',
-    message: 'opencode tui does not support harness runtime 2.0.0 or newer; found 2.4.3.',
-    retrying: false,
-    runtimeUpgrade: {
-      providerId: 'opencode', installedVersion: '2.4.3', supportedFloor: '1.18.23', executable: '/u/bin/opencode',
-      unsupportedFrom: '2.0.0', unsupportedHintKey: 'sessionError.opencodeTerminalUnsupported',
-    },
-  };
-
-  it('says it is not supported, shows what to install, and offers no update', async () => {
-    const onRetry = vi.fn();
-    await render(<SessionStartFailedView failure={tooNew} onRetry={onRetry} providerId="opencode" />);
-    const detail = container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent ?? '';
-    expect(detail).toBe('opencode 2.0.0 and newer are not supported yet. The copy in use is 2.4.3.');
-    // The plugin names a catalog key; the page shows it in the UI's language (this render is English).
-    expect(container!.querySelector('[data-testid="session-runtime-unsupported-hint"]')?.textContent)
-      .toBe("OpenCode 2.x doesn't support Terminal mode yet. Start the conversation in General mode.");
-    expect(container!.querySelector('[data-testid="session-runtime-upgrade-open-installer"]')).toBeNull();
-    expect(container!.textContent).not.toContain('1.18.23');
-    act(() => button('session-start-retry').click());
-    expect(onRetry).toHaveBeenCalledTimes(1);
-  });
-
-  it('a version below the floor still asks for an upgrade', async () => {
-    const { unsupportedFrom: _from, unsupportedHintKey: _hint, ...below } = tooNew.runtimeUpgrade!;
-    await render(<SessionStartFailedView failure={{ ...tooNew, runtimeUpgrade: { ...below, installedVersion: '1.17.0' } }} onRetry={() => {}} providerId="opencode" />);
+describe('SessionStartFailedView — the harness version is below the floor', () => {
+  it('asks for an upgrade', async () => {
+    await render(
+      <SessionStartFailedView
+        failure={{
+          sessionId: 'session-1', message: 'opencode tui requires harness runtime 1.18.23 or newer; found 1.17.0.', retrying: false,
+          runtimeUpgrade: { providerId: 'opencode', installedVersion: '1.17.0', supportedFloor: '1.18.23', executable: '/u/bin/opencode' },
+        }}
+        onRetry={() => {}}
+        providerId="opencode"
+      />
+    );
     expect(container!.querySelector('[data-testid="session-runtime-upgrade-open-installer"]')).not.toBeNull();
     expect(container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent).toContain('1.18.23');
   });

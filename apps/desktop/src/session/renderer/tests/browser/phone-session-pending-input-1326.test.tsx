@@ -282,7 +282,7 @@ it.each([
 it.each([true, false])('a stop: the held message waits in the queue, the stopped turn is one line with no action (held: %s)', async held => {
   await page.viewport(390, 844);
   hostLife.view = { sessionId: 'phone-task', version: 1, kind: 'ready', stage: null, hold: held ? 'user-stop' : null, failure: null, lastExit: null, nativeSession: null,
-    pending: held ? { count: 1, items: [{ seq: 1, messageId: 'held', kind: 'session-direct', text: 'held words', preview: 'held words', state: 'queued', discardable: true, failure: null }] } : { count: 0, items: [] } };
+    pending: held ? { count: 1, items: [{ seq: 1, messageId: 'held', kind: 'session-direct', text: 'held words', preview: 'held words', state: 'queued', discardable: true, held: true, failure: null }] } : { count: 0, items: [] } };
   const send = vi.fn(async () => {});
   const timeline = loaded();
   timeline.turns = [{ id: 'stopped-turn', seq: 0, initiator: 'user', items: [{ kind: 'message', id: 'stopped-turn:user', seq: 0, role: 'user', text: 'earlier work' }],

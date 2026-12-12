@@ -23,13 +23,14 @@ import { platformVideoGeneration } from './sessionpage-platform-video'
 import { platformImageGeneration } from './sessionpage-platform-image'
 
 export function installDesktopFileHost({
-  readAuth, requireAuth, links, linkReaches, hasEmdashBridge, appActionsFor,
+  readAuth, requireAuth, links, linkReaches, hasEmdashBridge, appActionsFor, readOwnSessionExecution,
 }: {
   readAuth: RuntimeAuthProvider['getAuth']
   requireAuth: () => Promise<RuntimeAuth>
   links: () => HeldFileSshLinks | null
   linkReaches: (deviceId: string) => Promise<boolean>
   hasEmdashBridge: () => boolean
+  readOwnSessionExecution?: (sessionId: string) => Promise<unknown> | undefined
   appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runAppAction']>
 }) {
   const remoteFileTempRoot = join(app.getPath('userData'), 'cache', 'remote-files')
@@ -110,6 +111,7 @@ export function installDesktopFileHost({
       attachments: attachmentUploads,
       grantKey: sessionpageSurfaceKey(sessionId),
       nativeSessionId: sessionId,
+      ...(ownerReads && readOwnSessionExecution ? { readExecution: async () => readOwnSessionExecution(sessionId) } : {}),
       runHostAction: runAction,
       runSessionAction: runAction,
       // @@@2374 No auth: writing files and installing Apps call no cloud API for the person. Without the bridge this leg

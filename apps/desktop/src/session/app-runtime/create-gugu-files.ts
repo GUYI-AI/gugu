@@ -3,7 +3,6 @@ import { folderOf, placeKey, placeOf, type AppPlace } from '@shared/extensions/a
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import { uploadInParts } from '@shared/extensions/working-copy-upload';
 import { guguError, refOf, type GuguHost } from './host';
-import { countsOf } from './check-counts';
 import type { selectionMenuApi } from './selection-menu';
 
 type FilesModule = typeof import('./files-entry');
@@ -26,11 +25,16 @@ export function filesApi(
   const watchers = new Map<string, (change: ExtensionFileChangeBatch) => void>();
   let nextWatch = 0;
   let hearing: (() => void) | null = null;
+  const reportWatchError = (place: AppPlace, error: unknown) =>
+    void host.reportError(`gugu.files.onChanged(${placeKey(place)}): ${error instanceof Error ? error.message : String(error)}`).catch(() => undefined);
   const watch = (watchId: string, place: AppPlace & { folder?: string; id?: string }, on: boolean) =>
-    host.appFiles.watch({ watchId, place, on }).catch((error: unknown) => {
-      if (on) void host.reportError(`gugu.files.onChanged(${placeKey(place)}): ${error instanceof Error ? error.message : String(error)}`).catch(() => undefined);
+    host.appFiles.watch({ watchId, place, on }).then(() => true, (error: unknown) => {
+      if (on) reportWatchError(place, error);
+      return false;
     });
-  function onChanged(place: unknown, handler: (change: ExtensionFileChangeBatch) => void): () => void {
+  function onChanged(
+    place: unknown, handler: (change: ExtensionFileChangeBatch) => void, { onReady }: { onReady?: () => void | Promise<void> } = {},
+  ): () => void {
     // A working copy may name a folder (`'.spec'`): what changes anywhere below it. Or one file (`id`, an entry or `ctx.file`).
     const { folder, id } = (place ?? {}) as { folder?: unknown; id?: unknown };
     const where = { ...placeOf(place), ...(typeof folder === 'string' && folder ? { folder } : {}), ...('workspace' in (place as object) && typeof id === 'string' && id ? { id } : {}) };
@@ -39,6 +43,10 @@ export function filesApi(
     hearing ??= host.onFilesChanged((id, change) => watchers.get(id)?.(change));
     watchers.set(watchId, handler);
     const registered = watch(watchId, where, true);
+    // The host has finished setting up this watch. This is not a change or a resync.
+    if (onReady) void registered.then((ready) => {
+      if (ready && watchers.has(watchId)) return onReady();
+    }).catch((error: unknown) => reportWatchError(where, error));
     return () => {
       if (watchers.delete(watchId)) void registered.then(() => watch(watchId, where, false));
     };
@@ -75,17 +83,13 @@ export function filesApi(
   return Object.freeze({
     /** A page's selection in a file it opened, or null when it goes: the host's selection menu, drawn here (selection-menu.ts). */
     ...(host.appFiles.selectionAction ? { showSelection: (selection: unknown) => selectionMenu.show(selection) } : {}),
-    open: (file: unknown, options?: { readOnly?: boolean }) => {
-      const counts = countsOf(host);
-      counts?.opened();
-      return withRef(file, (ref) => {
-        const requested = host.appFiles.open({ ref, ...(!host.program ? { deferDetails: true } : {}), ...(options?.readOnly === true ? { readOnly: true } : {}) });
-        void requested.then((opened) => selectionMenu.remember(opened.entry, opened.selectionMenu), () => undefined);
-        const opening = loadFiles().then((m) => m.openFile(host, requested));
-        // Observe a fast refusal even while the runtime is still loading.
-        return Promise.all([opening, requested]).then(([opened]) => opened);
-      }).finally(() => counts?.openSettled());
-    },
+    open: (file: unknown, options?: { readOnly?: boolean }) => withRef(file, (ref) => {
+      const requested = host.appFiles.open({ ref, ...(!host.program ? { deferDetails: true } : {}), ...(options?.readOnly === true ? { readOnly: true } : {}) });
+      void requested.then((opened) => selectionMenu.remember(opened.entry, opened.selectionMenu), () => undefined);
+      const opening = loadFiles().then((m) => m.openFile(host, requested));
+      // Observe a fast refusal even while the runtime is still loading.
+      return Promise.all([opening, requested]).then(([opened]) => opened);
+    }),
     list: (place: unknown) => loadFiles().then((m) => m.listEntries(host, place)),
     /** Across every chat the reader is in, needing `files:read`: by a piece of the path, newest first; what this person opened last. */
     search: (options?: unknown) => loadFiles().then((m) => m.searchEntries(host, options)),

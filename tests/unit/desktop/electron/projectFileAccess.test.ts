@@ -25,7 +25,7 @@ import { ownSshFileProvider } from '../../../../apps/desktop/electron/projectFil
 import { createDesktopFileAccess } from '../../../../apps/desktop/electron/desktopFileAccess'
 import { deviceFile, writeDeviceIdCache } from '@gugu/core/cloud/deviceRuntime'
 import type { SettingsTableClient } from '@gugu/core/cloud/userSettings'
-import { readProjectFile, rememberProjectFile } from '../../../../apps/desktop/electron/heldFileRecords'
+import { findProjectFileByName, readProjectFile, rememberProjectFile } from '../../../../apps/desktop/electron/heldFileRecords'
 
 const { __actualRename: actualRename } = await import('node:fs/promises') as unknown as { __actualRename: (from: string, to: string) => Promise<void> }
 let home: string, root: string, tempRoot: string, env: NodeJS.ProcessEnv
@@ -439,6 +439,34 @@ describe('this device\'s held file records', () => {
     }
     expect(JSON.parse(await readFile(heldFiles(), 'utf8'))).toEqual({ owner: { item: revision } })
     await expect(stat(join(home, 'taskpage-project-groups.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+  it.each(['{"owner":', 'null', '[]', 'false'])('rebuilds a damaged index (%j) from the database and caches its answer', async damaged => {
+    await writeFile(heldFiles(), damaged)
+    const lookup = vi.fn(dbRecord)
+    expect(await readProjectFile(ref, 'owner', 'host-device', env, lookup)).toEqual(revision)
+    expect(lookup).toHaveBeenCalledExactlyOnceWith(ref)
+    expect(await readProjectFile(ref, 'owner', 'host-device', env)).toEqual(revision)
+  })
+  it('does not invent a workspace path or rewrite a broken index on a local read', async () => {
+    await writeFile(heldFiles(), '{')
+    expect(await findProjectFileByName('group', 'file.bin', 'owner', 'host-device', env)).toBeNull()
+    expect(await readProjectFile(ref, 'owner', 'host-device', env)).toBeNull()
+    expect(await readFile(heldFiles(), 'utf8')).toBe('{')
+  })
+  it('keeps both publications when concurrent writers find a broken index', async () => {
+    await writeFile(heldFiles(), '{')
+    const other = { ...revision, item_id: 'other' }
+    await Promise.all([rememberProjectFile(revision, 'owner', env), rememberProjectFile(other, 'owner', env)])
+    expect(JSON.parse(await readFile(heldFiles(), 'utf8'))).toEqual({ owner: { item: revision, other } })
+  })
+  it('does not treat a filesystem read error as a cache miss', async () => {
+    await rm(heldFiles())
+    await mkdir(heldFiles())
+    const lookup = vi.fn(dbRecord)
+    await expect(readProjectFile(ref, 'owner', 'host-device', env, lookup)).rejects.toThrow('unreadable')
+    expect(lookup).not.toHaveBeenCalled()
+    await expect(rememberProjectFile(revision, 'owner', env)).rejects.toThrow('unreadable')
+    expect((await stat(heldFiles())).isDirectory()).toBe(true)
   })
   it('serializes concurrent cache writes', async () => {
     await Promise.all(Array.from({ length: 4 }, (_, n) => rememberProjectFile({ ...revision, item_id: `item-${n}` }, 'owner', env)))

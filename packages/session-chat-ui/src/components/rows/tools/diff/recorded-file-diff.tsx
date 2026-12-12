@@ -8,7 +8,7 @@ import type { RecordedFileChange } from '../../../../commands';
 import { vars } from '../../../../styles/theme.css';
 import { DiffLines } from './Diff';
 import { hasTextPatch, type DiffRow } from './diff-lines';
-import { langFromPath } from './lang';
+import { fileLanguage } from '@gugu/session-shared/file-language';
 
 function headerPath(header: string): string {
   const raw = header.slice(4).split('\t', 1)[0].replace(/\r$/, '');
@@ -60,7 +60,7 @@ export function mountRecordedFileDiff(parent: HTMLElement, context: ChatContext,
   registerAnnotationSlot?: (slot: RecordedDiffAnnotationSlot) => void,
 ) {
   const theme = context.theme;
-  const lang = langFromPath(change.path);
+  const lang = fileLanguage(change.path);
   const sections = change.patches.map(patch => {
     const scoped = patchForFile(patch, change.path);
     if (!scoped || !hasTextPatch(scoped)) return [];

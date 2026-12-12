@@ -103,11 +103,15 @@ export type TranscriptSourceSpec = JsonlTranscriptSourceSpec
 /** 扫描要用到的、core 自己不知道的那一维：每一家原生配置根的候选（宿主按插件的 `nativeHome` 算出）。 */
 export interface TranscriptScanOptions {
   nativeHomes: Readonly<Record<TranscriptSource, readonly string[]>>
+  /** 咕咕替这一家管着的配置根：咕咕自己起的会话记在这里。索引只在读者交出会话 id 时才列它们（`LocalSessionQuery.managed`）。 */
+  managedHomes?: Readonly<Partial<Record<TranscriptSource, readonly string[]>>>
+  /** 这一次读的就是引擎自己报给咕咕的那个记录文件（经包装器起的会话，配置根不在上面两组里）：只认这一个文件，❌ 它所在的目录。 */
+  recordedFile?: string
 }
 
 /** 这一家要扫的全部根。候选由宿主给，spec 只补子目录。 */
 export function scanRootsOf(spec: TranscriptSourceSpec, options: TranscriptScanOptions): string[] {
-  return options.nativeHomes[spec.id].map((root) => join(root, spec.recordsDir))
+  return [...options.nativeHomes[spec.id], ...(options.managedHomes?.[spec.id] ?? [])].map((root) => join(root, spec.recordsDir))
 }
 
 // ── spec 作者共用的小工具（都是纯函数，放这里免得 35 份 spec 各抄一份）─────────────
