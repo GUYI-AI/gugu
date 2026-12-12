@@ -283,6 +283,7 @@ describe('global search panel', () => {
     await render('Codex', false)
     expect(options()).toHaveLength(1)
     expect(options()[0]!.textContent).toContain('CodexCLI')
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', expect.objectContaining({ p_kinds: ['non_system', 'relevance'] }))
   })
 
   it('a from chip asks the database for that sender\'s messages, beyond the newest 100 (U-from)', async () => {
@@ -292,7 +293,7 @@ describe('global search panel', () => {
     expect(options()).toHaveLength(1)
     expect(options()[0]!.textContent).toContain('阿威')
     expect(remote.turns).not.toHaveBeenCalled()
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: ['u1'], p_starred: false, p_kinds: ['non_system'] })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: ['u1'], p_starred: false, p_kinds: ['non_system', 'relevance'] })
   })
 
   it('the starred filter asks the database for my stars: with no words, my starred messages, newest first', async () => {
@@ -471,7 +472,7 @@ describe('global search panel', () => {
   })
   it('lists chat messages and task content, equally matched ones newest first, grouped by where they were said, the whole word highlighted', async () => {
     await render('回滚')
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false, p_kinds: ['non_system'] })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false, p_kinds: ['non_system', 'relevance'] })
     expect(remote.turns).toHaveBeenCalledWith({ query: '回滚', limit: 100 })
     expect(headers()).toEqual(['搜索测试群甲', '发布排查globalSearch.task', '设计组'])
     expect(options().map((option) => option.querySelector('mark')?.textContent)).toEqual(['回滚', '回滚', '回滚'])
@@ -554,7 +555,7 @@ describe('global search panel', () => {
     await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
     await render('回滚')
     expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false, p_kinds: ['non_system'] })
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false, p_kinds: ['non_system'] })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false, p_kinds: ['non_system', 'relevance'] })
     // What the chip hides is everything dropping it adds: 设计组's message and the task turn (❌ the messages alone).
     const elsewhere = host.querySelector<HTMLElement>('[data-testid=global-search-elsewhere]')!
     expect(elsewhere.textContent).toBe('globalSearch.elsewhere {"count":"2"}')
@@ -603,7 +604,7 @@ describe('global search panel', () => {
     remote.messages.mockClear()
     await act(async () => updateSearchSession({ text: '回滚' }))
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
-    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false, p_kinds: ['non_system'] })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100, p_from: null, p_starred: false, p_kinds: ['non_system', 'relevance'] })
   })
 
   it('stops the search for words that were typed on, and keeps the one for the words shown', async () => {

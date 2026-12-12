@@ -1955,13 +1955,15 @@ async function handleMessage(args, deps) {
 // chats with friends (the one place history reads as the owner, #84) are not the agent's chats, so they stay out.
 async function searchMyChats(args, deps) {
   if (Number.isFinite(args.before_seq)) throw new Error('message_search: before_seq pages one chat; give its chat_id too')
+  const filters = searchFilters(args)
+  if (args.query?.trim()) filters.p_kinds = [...(filters.p_kinds ?? []), 'relevance']
   const rows = await deps.restRpc('message_search_as', {
     p_chat_id: null,
     p_query: String(args.query ?? ''),
     p_as_user_id: deps.context.agentId,
     p_before_seq: null,
     p_limit: clampLimit(args.limit, 20, 1, 100),
-    ...searchFilters(args),
+    ...filters,
   })
   return JSON.stringify((rows ?? []).map(withFolderFile).map((row) => searchSnippet(row, args.query)))
 }

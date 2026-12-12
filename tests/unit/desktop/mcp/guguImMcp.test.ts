@@ -2201,15 +2201,21 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
       if (name === 'message_search_as') {
         rpcs.push([name, body])
-        return [{ id: 'm2', seq: 3, chat_id: '00000000-0000-4000-8000-000000000002', content: 'deploy is done', content_type: 'text' }]
+        return [
+          { id: 'm2', seq: 3, chat_id: '00000000-0000-4000-8000-000000000002', content: 'deploy is done', content_type: 'text' },
+          { id: 'm1', seq: 2, chat_id: '00000000-0000-4000-8000-000000000002', content: 'deploy started', content_type: 'system' },
+        ]
       }
       return restRpc(name, body, profile)
     }
     const client = await connect(h.deps)
     const hits = JSON.parse(text(await client.callTool({ name: 'message_search', arguments: { query: 'deploy', limit: 5 } }))) as Array<{ id?: string; chat_id?: string }>
-    expect(hits).toEqual([expect.objectContaining({ id: 'msg:m2', chat_id: '00000000-0000-4000-8000-000000000002' })])
+    expect(hits).toEqual([
+      expect.objectContaining({ id: 'msg:m2', chat_id: '00000000-0000-4000-8000-000000000002' }),
+      expect.objectContaining({ id: 'msg:m1', content_type: 'system' }),
+    ])
     // The same DEFINER RPC as one chat's search: no chat (= the agent's own chats), as the agent, never its owner.
-    expect(rpcs).toEqual([['message_search_as', { p_chat_id: null, p_query: 'deploy', p_as_user_id: 'agent-1', p_before_seq: null, p_limit: 5, p_from: null, p_starred: false, p_kinds: null }]])
+    expect(rpcs).toEqual([['message_search_as', { p_chat_id: null, p_query: 'deploy', p_as_user_id: 'agent-1', p_before_seq: null, p_limit: 5, p_from: null, p_starred: false, p_kinds: ['relevance'] }]])
     // before_seq pages one chat's sequence: across chats it is refused before any read.
     const paged = await client.callTool({ name: 'message_search', arguments: { query: 'deploy', before_seq: 9 } })
     expect(paged.isError).toBe(true)

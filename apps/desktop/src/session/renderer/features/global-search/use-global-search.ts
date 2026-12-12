@@ -59,8 +59,10 @@ const messageSearch = replica({
   networkRead: async ({ postgrest }, owner, query: string, chatId: string | null, from: string | null, starred: boolean, kinds: readonly string[]): Promise<MessageRow[]> => {
     // Words typed on leave this search unshown: its request stops, and the database stops running it.
     // Every filter is the database's (sender, stars, kinds), so a filter finds older messages than the newest page.
+    const filters = [...kinds, 'non_system']
+    if (chatId === null && query) filters.push('relevance')
     const { data, error } = await postgrest(chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: query, p_limit: SEARCH_LIMIT,
-      p_from: from ? [from] : null, p_starred: starred, p_kinds: [...kinds, 'non_system'] }))
+      p_from: from ? [from] : null, p_starred: starred, p_kinds: filters }))
     if (error) throw new Error(error.message)
     return visibleMessageRows(owner, data as MessageRow[])
   },
