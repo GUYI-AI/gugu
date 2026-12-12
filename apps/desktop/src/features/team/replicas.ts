@@ -1,4 +1,4 @@
-import { readSignal, replica } from '@/lib/replica'
+import { replica } from '@/lib/replica'
 import { TeamCheckoutError, type TeamTopupOrder } from '../../../shared/team-topup'
 import { TeamApiError } from '../../session/shared/team/errors'
 import { teamApi } from './runtime'
@@ -36,8 +36,8 @@ function sameTeam<T extends { team_id: string }>(value: T, teamId: string): T {
 /** The account menu's read of the team's pool. */
 export const teamDirectoryPage = replica({
   name: 'teamDirectoryPage', scope: 'account', tags: [TEAM],
-  read: async (_owner, teamId: string, _revision: number, _role: TeamRole) =>
-    sameTeam(await teamApi.directorySummary({ limit: 1 }, readSignal()), teamId),
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, _role: TeamRole) =>
+    sameTeam(await teamApi.directorySummary({ limit: 1 }, signal), teamId),
   refreshEvery: 30_000,
 })
 
@@ -51,33 +51,33 @@ export const teamMembersPage = replica({
 /** The existing credits page keeps its billing-only directory; organization paging does not join it by position. */
 export const teamPanelDirectoryPage = replica({
   name: 'teamPanelDirectoryPage', scope: 'account', tags: [TEAM],
-  read: async (_owner, teamId: string, _revision: number, _role: TeamRole, search: string, cursor: string | null) =>
-    sameTeam(await teamApi.directorySummary({ query: search || undefined, cursor: cursor ?? undefined, limit: 10 }, readSignal()), teamId),
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, _role: TeamRole, search: string, cursor: string | null) =>
+    sameTeam(await teamApi.directorySummary({ query: search || undefined, cursor: cursor ?? undefined, limit: 10 }, signal), teamId),
   keep: 60_000, refreshEvery: 30_000,
 })
 
 export const teamRosterPage = replica({
   name: 'teamRosterPage', scope: 'account', tags: [TEAM],
-  read: async (_owner, teamId: string, _revision: number, input: RosterQuery) =>
-    sameTeam(await teamApi.roster(input, readSignal()), teamId),
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, input: RosterQuery) =>
+    sameTeam(await teamApi.roster(input, signal), teamId),
   keep: 60_000, refreshEvery: 30_000,
 })
 export const teamDepartments = replica({
   name: 'teamDepartments', scope: 'account', tags: [TEAM],
-  read: async (_owner, teamId: string, _revision: number) => sameTeam(await teamApi.departments(readSignal()), teamId),
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number) => sameTeam(await teamApi.departments(signal), teamId),
 })
 export const teamSeatUsage = replica({
   name: 'teamSeatUsage', scope: 'account', tags: [TEAM],
-  read: async (_owner, teamId: string, _revision: number, _role: TeamRole, seatIds: string[]) =>
-    sameTeam(await teamApi.memberUsageBatch(seatIds, readSignal()), teamId),
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, _role: TeamRole, seatIds: string[]) =>
+    sameTeam(await teamApi.memberUsageBatch(seatIds, signal), teamId),
   keep: 60_000, refreshEvery: 30_000,
 })
 /** Each explicit cap edit reads fresh permissions and cap revisions for just that selection. */
 export const teamCapSelectionUsage = replica({
   name: 'teamCapSelectionUsage', scope: 'account', keep: 0, networkMode: 'always',
-  read: async (_owner, teamId: string, _membershipRevision: number, _opening: string, seatIds: string[]) => {
+  networkRead: async ({ signal }, _owner, teamId: string, _membershipRevision: number, _opening: string, seatIds: string[]) => {
     try {
-      return sameTeam(await teamApi.memberUsageBatch(seatIds, readSignal()), teamId)
+      return sameTeam(await teamApi.memberUsageBatch(seatIds, signal), teamId)
     } catch (cause) {
       throw cause instanceof Error ? cause : new TeamApiError('dependency_unavailable')
     }
@@ -85,20 +85,20 @@ export const teamCapSelectionUsage = replica({
 })
 export const teamAgentSearch = replica({
   name: 'teamAgentSearch', scope: 'account', tags: [TEAM],
-  read: async (_owner, teamId: string, _revision: number, query: string, limit: number) =>
-    sameTeam(await teamApi.searchAgents(query, limit, readSignal()), teamId),
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, query: string, limit: number) =>
+    sameTeam(await teamApi.searchAgents(query, limit, signal), teamId),
   keep: 60_000,
 })
 export const teamBirthGroups = replica({
   name: 'teamBirthGroups', scope: 'account', tags: [TEAM],
-  read: async (_owner, teamId: string, _revision: number, memberId: string, page: number, archived: boolean) =>
-    sameTeam(await teamApi.memberBirthGroups(memberId, page, archived, readSignal()), teamId),
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, memberId: string, page: number, archived: boolean) =>
+    sameTeam(await teamApi.memberBirthGroups(memberId, page, archived, signal), teamId),
   keep: 60_000,
 })
 export const teamMemberAgents = replica({
   name: 'teamMemberAgents', scope: 'account', tags: [TEAM],
-  read: async (_owner, teamId: string, _revision: number, memberId: string, group: BirthGroup | null, page: number, size: number) =>
-    sameTeam(await teamApi.memberAgents(memberId, group, page, size, readSignal()), teamId),
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, memberId: string, group: BirthGroup | null, page: number, size: number) =>
+    sameTeam(await teamApi.memberAgents(memberId, group, page, size, signal), teamId),
   keep: 60_000,
 })
 
