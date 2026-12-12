@@ -631,3 +631,48 @@ describe('a heartbeat answered, then the socket ends (统筹 12-12)', () => {
     expect(changes[0]).toBe('unknown') // the first word on it; the probes after it may find it down
   })
 })
+
+describe('let go or failing while the link is down, then a new connection (冷审 12-12)', () => {
+  it('let go and listened to again while down, the old socket then gone: on the new connection it stands, and the wave settles', async () => {
+    const { channels, link, listen } = start()
+    listen('a')
+    const stopB = listen('b')
+    await wait(300)
+    const old = server.sockets[0]!
+    link.os(false)
+    stopB()
+    listen('b')
+    old.drop()
+    await wait(100)
+    link.os(true)
+    await wait(120_000)
+    expect([channels.stands('b'), channels.settled()]).toEqual([true, true])
+  })
+
+  it('let go while down and not listened to again, the old socket then gone: the new connection joins only what is still wanted', async () => {
+    const { link, listen } = start()
+    listen('a')
+    const stopB = listen('b')
+    await wait(300)
+    const old = server.sockets[0]!
+    link.os(false)
+    stopB()
+    old.drop()
+    await wait(100)
+    link.os(true)
+    await wait(200)
+    expect(joins()).toEqual(['a'])
+  })
+
+  it('a channel the server errs while the OS says offline is not joined again on its own', async () => {
+    const { link, listen } = start()
+    listen('a')
+    listen('b')
+    await wait(300)
+    const old = server.sockets[0]!
+    link.os(false)
+    old.fail('b')
+    await wait(12_000)
+    expect(joins()).toEqual(['a', 'b'])
+  })
+})
