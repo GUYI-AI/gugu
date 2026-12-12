@@ -19,7 +19,7 @@ const controller = createMcpController(id => ({ id, name: id }));
 
 beforeEach(() => {
   vi.resetAllMocks();
-  fake.getSessions.mockResolvedValue([{ id: 'fixture', providerId: 'codex', mcpSessionServers: ['fixture-docs'] }]);
+  fake.getSessions.mockResolvedValue([{ id: 'fixture', providerId: 'codex', runtime: 'acp', mcpSessionServers: ['fixture-docs'] }]);
   fake.listForAgent.mockResolvedValue([{ name: 'fixture-docs' }]);
   fake.peek.mockResolvedValue({ readSessionMcpStatus: fake.read });
 });
@@ -47,12 +47,28 @@ it('never consults the runtime for the legacy panel or a live read of an invisib
   expect(await controller.sessionPanel('fixture')).toMatchObject({ success: true });
   expect(await controller.sessionPanel('other')).toMatchObject({ success: false });
   expect(await controller.sessionMcpStatus('other')).toEqual({ kind: 'unavailable' });
-  fake.getSessions.mockResolvedValueOnce([{ id: 'fixture', providerId: 'claude' }]);
+  fake.getSessions.mockResolvedValueOnce([{ id: 'fixture', providerId: 'claude', runtime: 'acp' }]);
   expect(await controller.sessionMcpStatus('fixture')).toEqual({ kind: 'unsupported' });
   expect(fake.peek).not.toHaveBeenCalled();
   fake.peek.mockResolvedValueOnce(null);
   expect(await controller.sessionMcpStatus('fixture')).toEqual({ kind: 'not-running' });
   expect(fake.read).not.toHaveBeenCalled();
+});
+
+it('switches the same Codex session from chat to terminal and back without consulting a terminal worker', async () => {
+  const session = { id: 'fixture', providerId: 'codex', runtime: 'acp' };
+  fake.getSessions.mockResolvedValue([session]);
+  const ready = { kind: 'ready', servers: [], truncated: false };
+  fake.read.mockResolvedValue(ready);
+  expect(await controller.sessionMcpStatus(session.id)).toEqual(ready);
+  session.runtime = 'pty';
+  fake.peek.mockResolvedValue(null);
+  expect(await controller.sessionMcpStatus(session.id)).toEqual({ kind: 'unsupported' });
+  expect(fake.peek).toHaveBeenCalledOnce();
+  session.runtime = 'acp';
+  fake.peek.mockResolvedValue({ readSessionMcpStatus: fake.read });
+  expect(await controller.sessionMcpStatus(session.id)).toEqual(ready);
+  expect(fake.read).toHaveBeenCalledTimes(2);
 });
 
 it.each(['timeout', 'unavailable'])('keeps the live %s state outside the legacy panel', async (kind) => {

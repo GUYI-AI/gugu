@@ -29,6 +29,7 @@ rl.on('line', (line) => {
   if (m.method === 'thread/start') return out({ id: m.id, result: { thread: { id: thread,
     ...(process.env.FIXTURE_PAGINATED ? { historyMode: 'paginated' } : {}) }, model: 'm' } })
   if (m.method === 'mcpServerStatus/list') {
+    if (process.env.FIXTURE_MCP_ROWS) return out({ id: m.id, result: { data: JSON.parse(process.env.FIXTURE_MCP_ROWS) } })
     if (process.env.FIXTURE_MCP_STATUS === 'timeout') return
     if (process.env.FIXTURE_MCP_STATUS === 'unsupported') return out({ id: m.id, error: { code: -32601, message: 'fixture unavailable' } })
     return out({ id: m.id, result: { data: [
@@ -179,6 +180,14 @@ describe('Codex ACP read-only MCP status', () => {
       { method: 'mcpServerStatus/list', params: { threadId: sessionId, detail: 'toolsAndAuthOnly', limit: 128 } },
     ])
     expect(rig.requests().some(x => x.method === 'config/mcpServer/reload')).toBe(false)
+  })
+
+  it.each(['all', 'some'])('marks results partial with %s filtered rows', async (which) => {
+    const valid = which === 'some' ? [{ name: 'docs', runtimeStatus: 'connected', authStatus: 'oAuth' }] : []
+    const rig = start({ FIXTURE_MCP_ROWS: JSON.stringify([{}, ...valid, { name: '' }, { name: 'x'.repeat(257) }]) })
+    const sessionId = await openSession(rig)
+    expect(await rig.reply(rig.send('_session/mcp_status', { sessionId }), 'MCP status'))
+      .toEqual({ kind: 'ready', servers: valid, truncated: true })
   })
 
   it.each(['timeout', 'unsupported'])('reports %s, not disconnected', async (kind) => {

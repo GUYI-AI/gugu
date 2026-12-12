@@ -2484,7 +2484,7 @@ async function readReadyCodexMcpStatus(id, params) {
     const servers = reply.data.slice(0, 128).flatMap(server =>
       typeof server?.name === 'string' && server.name.length > 0 && server.name.length <= 256
         ? [{ name: server.name, runtimeStatus: server.runtimeStatus ?? null, authStatus: server.authStatus ?? null }] : [])
-    return respond(id, { kind: 'ready', servers, truncated: !!reply.nextCursor || reply.data.length > 128 })
+    return respond(id, { kind: 'ready', servers, truncated: !!reply.nextCursor || servers.length < reply.data.length })
   } catch (error) {
     const code = /** @type {{code?: unknown}|null} */ (error)?.code
     return respond(id, { kind: code === -32601 ? 'unsupported' : codexStartupKind(error) === 'timeout' ? 'timeout' : 'unavailable' })

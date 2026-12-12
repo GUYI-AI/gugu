@@ -118,6 +118,7 @@ export const createMcpController = (appLabel: (id: string) => { id: string; name
     try {
       const session = (await getSessions()).find((item) => item.id === sessionId);
       if (!session?.providerId) return { kind: 'unavailable' };
+      if (session.runtime !== 'acp') return { kind: 'unsupported' };
       return await readLiveSessionMcp(sessionId, session.providerId);
     } catch (error) {
       const rawName = error instanceof Error ? error.name : '';
