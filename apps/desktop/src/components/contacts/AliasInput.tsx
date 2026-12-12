@@ -10,7 +10,8 @@ type Owned = 'value' | 'onChange' | 'onBlur' | 'onKeyDown' | 'disabled' | 'maxLe
  * The private alias field (#5645, WeChat-style) for a person, an agent or a group: type straight into it,
  * Enter or blur saves, Esc restores, 80 characters (the database limit), empty clears it. A failed save stays in the
  * box, marked invalid with the reason as its title, like a failed rename (InlineNameInput); typing again clears the mark.
- * A newer value from elsewhere replaces the text only while it holds no unsaved edit.
+ * A newer value from elsewhere replaces the text only while it differs from the saved one (an unsaved edit); text
+ * typed back to the saved value counts as no edit.
  */
 export function AliasInput({ alias, onSave, ...input }: {
   alias: string | null | undefined
@@ -51,7 +52,7 @@ export function AliasInput({ alias, onSave, ...input }: {
       placeholder={t('profile.notSet')}
       aria-invalid={!!failed || undefined}
       title={failed || input.title}
-      onChange={(event) => { edited.current = true; setDraft(event.target.value); setFailed('') }}
+      onChange={(event) => { edited.current = event.target.value.trim() !== saved; setDraft(event.target.value); setFailed('') }}
       onBlur={() => void save()}
       onKeyDown={(event) => {
         if (isImeComposing(event)) return

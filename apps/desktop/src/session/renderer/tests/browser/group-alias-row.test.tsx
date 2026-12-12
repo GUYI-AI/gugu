@@ -89,6 +89,17 @@ describe('group alias row', () => {
     await expect.element(input()).toHaveValue('Remote 2')
   })
 
+  it('follows a newer value after an edit was typed back to the saved one, and saves nothing on blur', async () => {
+    root.render(<GroupAliasRow chat={chat('Saved')} />)
+    await input().fill('Changed')
+    await input().fill('Saved')
+    root.render(<GroupAliasRow chat={chat('Remote')} />)
+    await expect.element(input()).toHaveValue('Remote')
+    await userEvent.keyboard('{Enter}')
+    await expect.element(input()).toHaveValue('Remote')
+    expect(updateDisplayAlias).not.toHaveBeenCalled()
+  })
+
   it('clears the failure mark once the failed value is edited, without saving again', async () => {
     vi.mocked(updateDisplayAlias).mockRejectedValue(new Error('offline'))
     root.render(<GroupAliasRow chat={chat(null)} />)
