@@ -43,6 +43,11 @@ struct GuguPushSettings: Equatable {
 struct GuguPushTicket: Equatable {
     let binding: GuguPushBinding
     let generation: UUID
+    let originalSessionId: String
+
+    var scope: GuguPushRetirementScope {
+        .init(binding: binding, originalSessionId: originalSessionId)
+    }
 }
 
 struct GuguPushPreferences: Equatable {
@@ -65,10 +70,9 @@ enum GuguPushKind: String { case chatMessage = "chat_message", taskAttention = "
 final class GuguPushRegistrationRequest: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     let ticket: GuguPushTicket
     let preferences: GuguPushPreferences
-    let originalSessionId: String
+    var originalSessionId: String { ticket.originalSessionId }
     private let deviceToken: Data
-    init(ticket: GuguPushTicket, preferences: GuguPushPreferences, deviceToken: Data, originalSessionId: String) {
-        self.originalSessionId = originalSessionId
+    init(ticket: GuguPushTicket, preferences: GuguPushPreferences, deviceToken: Data) {
         self.ticket = ticket; self.preferences = preferences; self.deviceToken = deviceToken
     }
     func withDeviceToken<T>(_ use: (Data) throws -> T) rethrows -> T { try use(deviceToken) }

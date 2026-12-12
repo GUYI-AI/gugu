@@ -16,8 +16,8 @@ import Testing
         deviceId: "phone-33333333-3333-4333-8333-333333333333-11111111-1111-4111-8111-111111111111",
         installationId: "33333333-3333-4333-8333-333333333333")
     private func request(_ data: Data = Data([0, 1, 255])) -> GuguPushRegistrationRequest {
-        .init(ticket: .init(binding: binding, generation: UUID()),
-              preferences: .init(chatEnabled: true, taskEnabled: false, chatSoundEnabled: false, taskSoundEnabled: false), deviceToken: data, originalSessionId: scope.originalSessionId)
+        .init(ticket: .init(binding: binding, generation: UUID(), originalSessionId: scope.originalSessionId),
+              preferences: .init(chatEnabled: true, taskEnabled: false, chatSoundEnabled: false, taskSoundEnabled: false), deviceToken: data)
     }
     @Test func betaUsesItsOwnTopicAndUnknownAppsCannotRegister() async throws {
         let transport = Transport()
@@ -45,9 +45,9 @@ import Testing
     }
     @Test(arguments: [false, true]) func independentSoundsAreSentWithoutMerging(chatSound: Bool) async throws {
         let t = Transport(), provider = GuguPushRPCProvider(transport: t, environment: .production, topic: "app.gugu.chat")
-        let request = GuguPushRegistrationRequest(ticket: .init(binding: binding, generation: UUID()),
+        let request = GuguPushRegistrationRequest(ticket: .init(binding: binding, generation: UUID(), originalSessionId: scope.originalSessionId),
             preferences: .init(chatEnabled: true, taskEnabled: true, chatSoundEnabled: chatSound, taskSoundEnabled: !chatSound),
-            deviceToken: Data([0, 1]), originalSessionId: scope.originalSessionId)
+            deviceToken: Data([0, 1]))
         let receipt = try await provider.register(request)
         #expect(t.parameters.count == 9 && t.parameters["p_sound_enabled"] == nil)
         #expect(t.parameters["p_chat_sound_enabled"] as? Bool == chatSound)

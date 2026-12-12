@@ -46,6 +46,9 @@ final class GuguPushNotificationsPlugin: CAPPlugin, CAPBridgedPlugin {
                     self?.notifyListeners("reconcile", data: ["ownerId": hint.receipt.ticket.binding.ownerId,
                         "kind": hint.kind.rawValue, "revision": hint.revision, "chatId": (hint.chatId as Any?) ?? NSNull()], retainUntilConsumed: true)
                 })
+            client.onRegistrationUnblocked = { [weak self] in
+                self?.notifyListeners("registrationReady", data: [:])
+            }
             tokenObserver = NotificationCenter.default.addObserver(forName: Notification.Name("GuguAPNsTokenChanged"), object: nil, queue: .main) { [weak self] _ in
                 self?.notifyListeners("tokenChanged", data: [:])
             }

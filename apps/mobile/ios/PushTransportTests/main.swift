@@ -73,8 +73,8 @@ import Foundation
         responseBody = "{\"registration_id\":\"55555555-5555-4555-8555-555555555555\",\"generation\":\"66666666-6666-4666-8666-666666666666\"}"
         let provider = GuguPushRPCProvider(transport: transport, environment: .production, topic: "app.gugu.chat")
         let preferences = GuguPushPreferences(chatEnabled: true, taskEnabled: true, chatSoundEnabled: false, taskSoundEnabled: true)
-        let ack = try await provider.register(.init(ticket: .init(binding: binding, generation: UUID()), preferences: preferences,
-                                                    deviceToken: Data([0, 171]), originalSessionId: session))
+        let ack = try await provider.register(.init(ticket: .init(binding: binding, generation: UUID(), originalSessionId: session), preferences: preferences,
+                                                    deviceToken: Data([0, 171])))
         check(ack.preferences == preferences && ack.registrationId == "55555555-5555-4555-8555-555555555555", "actual C provider and A transport accept the same frozen nine-parameter registration")
         let sent = try JSONSerialization.jsonObject(with: last!.httpBody!) as! [String: Any]
         check(sent.count == 9 && sent["p_sound_enabled"] == nil && sent["p_chat_sound_enabled"] as? Bool == false && sent["p_task_sound_enabled"] as? Bool == true,
@@ -88,8 +88,8 @@ import Foundation
         } catch { check(sends == originalSends, "another session cannot write or consume a sequence") }
         responseBody = #"{"code":"stale_sequence","last_sequence":"10"}"#
         do {
-            _ = try await provider.register(.init(ticket: .init(binding: binding, generation: UUID()), preferences: preferences,
-                                                  deviceToken: Data([0, 171]), originalSessionId: session))
+            _ = try await provider.register(.init(ticket: .init(binding: binding, generation: UUID(), originalSessionId: session), preferences: preferences,
+                                                  deviceToken: Data([0, 171])))
             check(false, "stale response must fail")
         } catch let failure as GuguPushFailure {
             check(failure == .staleSequence && last?.value(forHTTPHeaderField: header) == "2", "typed rejection advances the counter")

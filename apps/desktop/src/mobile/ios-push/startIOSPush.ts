@@ -15,7 +15,7 @@ const native = registerPlugin<{
   configure(input: { expectedBinding: IOSOwnerBinding; chatEnabled: boolean; taskEnabled: boolean; chatSoundEnabled: boolean; taskSoundEnabled: boolean }): Promise<void>
   status(input: { expectedBinding: IOSOwnerBinding }): Promise<{ visibleAlertsAllowed: boolean }>
   register(input: { expectedBinding: IOSOwnerBinding }): Promise<unknown>
-  addListener(event: 'reconcile' | 'tokenChanged', listener: (hint: { ownerId: string; kind: string; chatId?: string }) => void): Promise<{ remove(): Promise<void> }>
+  addListener(event: 'reconcile' | 'tokenChanged' | 'registrationReady', listener: (hint: { ownerId: string; kind: string; chatId?: string }) => void): Promise<{ remove(): Promise<void> }>
 }>('GuguPushNotifications')
 const log = rendererLogger('ios/push')
 
@@ -78,6 +78,10 @@ export function startIOSPush(): () => void {
   }).catch(() => { log.error({}, 'Cannot observe notification reconciliation'); return null })
   const tokenListener = native.addListener('tokenChanged', () => synchronize(true)).catch(() => { log.error({}, 'Cannot observe APNs token rotation'); return null })
   stops.push(() => { void tokenListener.then(handle => handle?.remove()).catch(() => undefined) })
+  const readyListener = native.addListener('registrationReady', () => {
+    if (active) synchronize(true)
+  }).catch(() => { log.error({}, 'Cannot observe notification cleanup'); return null })
+  stops.push(() => { void readyListener.then(handle => handle?.remove()).catch(() => undefined) })
   const permissionChanged = () => synchronize(true)
   window.addEventListener('gugu:ios-push-permission', permissionChanged)
   stops.push(() => window.removeEventListener('gugu:ios-push-permission', permissionChanged))
