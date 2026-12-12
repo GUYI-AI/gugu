@@ -1,5 +1,8 @@
 // @vitest-environment node
 // Reads answered out of the order they were sent in: which of two says whether a conversation is in my list (冷审 Q759, 统筹 12-12).
+// The harness (client()) and the 14 cases from 'unknown DM first joined…' to 'known group: ID pending…' are the review's own
+// probes, assertions unchanged. Changed: its console dumps removed; its two helpers re-laid (same steps); an unused HEAD
+// helper removed. The cases after them are this branch's.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createClock, readsMayChange } from '../../../../../apps/desktop/src/lib/connection/clock'
 import { createLink } from '../../../../../apps/desktop/src/lib/connection/link'
@@ -236,4 +239,58 @@ describe('what an ordered return costs', () => {
     // The delayed one, the one that settles it, and the one its head channel brings when it stands (as for any group joined).
     expect(reads).toBe(3)
   })
+})
+
+describe('one never listed, read by id twice out of order (统筹 12-12)', () => {
+  /** A read by id for `nv` sent first and answered from a later moment (it is seated by then); one sent after it
+   * answered first that it is not in my list. */
+  async function outOfOrder() {
+    await standing()
+    at.server.add('nv', 'dm', null, false)
+    const go = at.delayNextID()
+    const first = at.list.readNow(['nv'])
+    await at.wait(1)
+    await at.list.readNow(['nv'])
+    expect(at.names()).not.toContain('nv')
+    at.server.join('nv') // seated, no push
+    return { go, first }
+  }
+
+  it('the earlier read\'s row after the later read\'s "not there": not listed on it; read once more, and it is listed', async () => {
+    const { go, first } = await outOfOrder()
+    go(); await first
+    expect(at.names()).not.toContain('nv')
+    await at.wait(60_000)
+    expect(at.names()).toContain('nv')
+    expect(byId('nv')).toBe(3)
+  })
+
+  it('the same, and gone again before the read that settles it: not listed, and not read again', async () => {
+    const { go, first } = await outOfOrder()
+    go(); await first
+    at.server.close('nv')
+    await at.wait(60_000)
+    expect(at.names()).not.toContain('nv')
+    const reads = byId('nv')
+    await at.wait(120_000)
+    expect([reads, byId('nv')]).toEqual([3, 3])
+  })
+
+  it('one read by id alone, answered with its row: listed at once, nothing more read', async () => {
+    await standing()
+    at.server.add('nv', 'dm')
+    await at.list.readNow(['nv'])
+    expect(at.names()).toContain('nv')
+    await at.wait(60_000)
+    expect(byId('nv')).toBe(1)
+  })
+})
+
+it('a cold start: its first whole read lists what it has, with no read by id to confirm it', async () => {
+  at.list.start()
+  await at.wait()
+  await at.stand()
+  await at.wait(60_000)
+  expect(at.asked).toEqual([null, null])
+  expect(at.names()).toHaveLength(7)
 })

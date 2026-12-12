@@ -282,7 +282,8 @@ export function createListRead(at: ListReadPorts) {
     refresh: (): Promise<void> => whole?.run ?? readWhole(),
     /** Somebody names conversations that may not be in the list yet: read now, their failure theirs to hear. */
     async readNow(ids: readonly string[]): Promise<void> {
-      for (let i = 0; i < ids.length; i += BATCH) await read(ids.slice(i, i + BATCH))
+      // What it leaves owed (a row it could not order, @@@two-orders) is read as the list's own.
+      try { for (let i = 0; i < ids.length; i += BATCH) await read(ids.slice(i, i + BATCH)) } finally { later() }
     },
     /** Something was written that may have to be read. */
     pay: later,

@@ -78,6 +78,9 @@ export type Conversation = {
   soughtAt: number
   /** Whether I may still read its messages, when that had to be asked (access.ts). */
   readable: { at: number; value: boolean } | null
+  /** Never listed: when a read that answered for it was last taken as saying it is not in my list (@@@two-orders). For
+   * that order alone; it is no word of its being out of the list. Of this run only. */
+  absentAt?: number
 }
 
 export const emptyConversation = (id: string): Conversation => ({
@@ -88,7 +91,7 @@ export const emptyConversation = (id: string): Conversation => ({
 /** As loaded from disk: the clock started over, so nothing in it is later than a read of this run. A setting whose write
  * was still out is as the server has it; how far I read is a fact of mine and stays (readWriter pushes it). */
 export const forgetClock = (c: Conversation): Conversation => ({
-  ...c, mine: c.mine.read === undefined ? {} : { read: c.mine.read }, readAt: 0, pushedAt: 0, doubtAt: 0, soughtAt: 0, readable: null, listed: c.listed && { ...c.listed, at: 0 },
+  ...c, mine: c.mine.read === undefined ? {} : { read: c.mine.read }, readAt: 0, pushedAt: 0, doubtAt: 0, soughtAt: 0, readable: null, listed: c.listed && { ...c.listed, at: 0 }, absentAt: undefined,
   base: c.base && { ...c.base, at: 0 }, tail: c.tail.map(m => ({ ...m, at: 0 })),
 })
 
@@ -257,7 +260,7 @@ function listWord(c: Conversation, v: string, sent: number | null, notListedAt: 
   // Pushed: by the number. A read that lacked it gave no number of its own, so at the same number a push lists it.
   if (sent === null) return order > 0 || held!.out === 'unlisted' ? 'taken' : 'kept'
   // Not in my list by a read (no number): only a read sent after that was taken outweighs it.
-  if (!held) return sent > notListedAt ? 'taken' : 'unsure'
+  if (!held) return sent > Math.max(notListedAt, c.absentAt ?? 0) ? 'taken' : 'unsure'
   if (held.out === 'unlisted') return sent > held.at ? 'taken' : 'unsure'
   // Listed, or out by the server's word with its number: by the number. The same one says nothing new.
   return order > 0 ? 'taken' : 'kept'
@@ -336,7 +339,8 @@ export const withOut = (c: Conversation, v: string | null, out: OutReason, now: 
  * before is out as of now, and out again is out as of now (@@@two-orders). */
 export function withoutRow(c: Conversation, sent: number, now: number): Conversation {
   const next = { ...c, readAt: Math.max(c.readAt, sent) }
-  if (!c.listed || c.listed.at > sent) return next
+  if (!c.listed) return { ...next, absentAt: now }
+  if (c.listed.at > sent) return next
   // Out again: whether I may still read it, if asked since it went out, is still the answer.
   const readable = c.listed.out !== null && c.readable && c.readable.at >= c.listed.at ? { ...c.readable, at: now } : c.readable
   return { ...next, listed: { ...c.listed, out: c.listed.out ?? 'unlisted', at: now }, readable }
