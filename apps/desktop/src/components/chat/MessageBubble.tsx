@@ -50,7 +50,7 @@ import { BubbleSender, BubbleTime, ReadReceiptRing } from './MessageBubbleChrome
 import { ReactionBar } from './ReactionBar'
 import { AgentReplyFailureBody, ReplyFailureRecovery } from './AgentReplyFailure'
 import { replyFailureReason } from '@gugu/core/shared/replyFailure'
-import { messageLinkActions, selectLinkForMenu, senderFilePlace } from './messageLink'
+import { closingAfter, messageLinkActions, selectLinkForMenu, senderFilePlace } from './messageLink'
 // Sending/failed state and its retry/discard menu live in MessageSendStatus.
 
 interface BubbleProps {
@@ -180,7 +180,7 @@ export const MessageBubble = memo(function MessageBubble({
       ...(hasWords ? selectionActions(menuSelection, menuSelectionAt.current, () => onQuote({ ...msg, content: menuSelection }, { originalContent: msg.content }), commentOn, close) : {}),
       onCopy: attachmentMenu ? copyAttachment : (content = menuSelection || undefined) => { void handleCopyText(content); close() },
       onSelectText: compactMobile && hasWords && phone.source ? () => { phone.setSelecting(true); close() } : undefined,
-      ...messageLinkActions(menuPress?.link ?? null, () => senderFilePlace(msg.sender_user_id), (text) => void handleCopyText(text), (work) => () => { work(); close() }),
+      ...messageLinkActions(menuPress?.link ?? null, () => senderFilePlace(msg.sender_user_id), (text) => void handleCopyText(text), closingAfter(close)),
       onForward: () => { onForward(msg); close() },
       star: msg.seq > 0 ? msg : undefined,
       ...fileActions,

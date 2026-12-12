@@ -53,3 +53,6 @@ export function messageLinkActions(link: HTMLAnchorElement | null, placeOf: () =
     onCopyLink: act(() => copy(path)),
   }
 }
+
+/** A chat menu's `act`: each row does its work, then closes the menu. */
+export const closingAfter = (close: () => void) => (work: () => void) => () => { work(); close() }

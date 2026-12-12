@@ -12,6 +12,8 @@ import { machineRegistry } from '@renderer/lib/machine-routing';
 import { revealPathWithFailureToast } from '@renderer/lib/local-file-actions';
 
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
+// No task page is loaded here: links are read without a working copy (absolute paths), on the real machine routing.
+vi.mock('../stores/session-selectors', async original => ({ ...(await original<object>()), getSessionPageStore: () => undefined }));
 vi.mock('@renderer/lib/local-file-actions', async original => ({ ...(await original<object>()), revealPathWithFailureToast: vi.fn(async () => {}), openPathWithFailureToast: vi.fn(async () => {}) }));
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>();
