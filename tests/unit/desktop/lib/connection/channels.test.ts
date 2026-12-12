@@ -588,3 +588,46 @@ describe('a heartbeat answered on the open socket is an answer (冷审 12-12)', 
     expect([link.state(), back.mock.calls.length]).toEqual(['down', 0])
   })
 })
+
+describe('a heartbeat answered, then the socket ends (统筹 12-12)', () => {
+  /** Standing, the link up, and a heartbeat answered. */
+  async function answered() {
+    const started = start()
+    started.listen('a')
+    await wait(300)
+    const beatsBefore = beats()
+    while (beats() === beatsBefore) await wait(1_000)
+    await wait(100)
+    return started
+  }
+
+  it('closed by the server before the next heartbeat: the link is in doubt (unknown)', async () => {
+    const { link } = await answered()
+    server.reachable = 'refuses'
+    server.sockets.at(-1)!.drop()
+    expect(link.state()).toBe('unknown')
+  })
+
+  it('a request out across an answered heartbeat, the socket closed, then the request fails: down, as before heartbeats were answers', async () => {
+    const { link } = await answered()
+    const said = link.request()
+    const beatsBefore = beats()
+    while (beats() === beatsBefore) await wait(1_000)
+    await wait(100)
+    server.reachable = 'refuses'
+    server.sockets.at(-1)!.drop()
+    expect(link.state()).toBe('unknown')
+    said('failed')
+    expect(link.state()).toBe('down')
+  })
+
+  it('dead without a word before the next heartbeat: when that one goes unanswered, the link is in doubt (unknown)', async () => {
+    const { link } = await answered()
+    const changes: string[] = []
+    link.onChange(() => changes.push(link.state()))
+    server.cut = true
+    server.reachable = 'silent'
+    while (changes.length === 0) await wait(1_000)
+    expect(changes[0]).toBe('unknown') // the first word on it; the probes after it may find it down
+  })
+})

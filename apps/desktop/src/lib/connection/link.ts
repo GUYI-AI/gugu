@@ -109,8 +109,9 @@ export function createLink(at: { online: boolean; expired: () => boolean; onCred
       }
     },
     socketOpened(): void { socketOpen = true; proved('socket') },
-    /** The open socket answered a heartbeat: an answer as any other, whatever the OS said. */
-    socketAnswered(): void { if (socketOpen) proved('socket') },
+    /** The open socket answered a heartbeat while the link is not up (the OS said offline): an answer as any other. While it
+     * is up, a heartbeat changes nothing. */
+    socketAnswered(): void { if (socketOpen && state !== 'up') proved('socket') },
     /** How many proofs so far: a moment to compare with. */
     proofs: (): number => proofs,
     /** How many breaks so far: the same number, and nothing broke in between. */
