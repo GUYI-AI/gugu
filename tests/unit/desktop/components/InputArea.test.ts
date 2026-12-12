@@ -130,14 +130,15 @@ describe('ChatMessageComposer', () => {
     expect(readComposer(textarea)).toBe('用户草稿 /clear')
     expect(container.querySelector('button[aria-label="Send message"]')).not.toBeNull()
   })
-  // @@@6200 spec composer「Typing writes only the text」: one keystroke = one commit. A second commit per key means
-  // an effect wrote state after the keystroke's commit — under fast input React counts those as nested updates and
-  // throws #185 mid-typing (measured in the product: ~50 back-to-back keys). act() drains every lane, so the
-  // throw itself can't be reproduced here; the per-key commit count is the contract that prevents it.
-  it('#6200 a keystroke commits once — no state write trails the input', async () => {
+  // @@@6200 “Typing writes only the text”: every edit must reach the draft exactly once. The toolbar
+  // subscribes to text shape, so ordinary keys can skip rendering. A trailing state write can still
+  // cause nested updates (#185) during fast typing; drain each key before measuring both counts.
+  it('#6200 a keystroke saves once — no state write trails the input', async () => {
+    const keepDraft = vi.fn()
     let commits = 0
-    await harness.render(createElement(Profiler, { id: 'composer', onRender: () => { commits += 1 } },
-      createElement(ChatMessageComposer, { onSend: vi.fn(async () => {}) })))
+    await harness.render(createElement(ChatStoreProvider, { value: chatStore({ keepDraft }) },
+      createElement(Profiler, { id: 'composer', onRender: () => { commits += 1 } },
+        createElement(ChatMessageComposer, { chatId: 'chat', onSend: vi.fn(async () => {}) }))))
     await flush()
     // Mounting leaves one frame callback: the prompt editor reports its mention menu closed on the next frame,
     // a same-value state write that still commits once with nothing rendered. When that frame comes depends on
@@ -147,11 +148,14 @@ describe('ChatMessageComposer', () => {
     const perKey: number[] = []
     for (const value of ['h', 'he', 'hel', 'hell', 'hello']) {
       const before = commits
+      const saved = keepDraft.mock.calls.length
       await act(async () => {
         writeComposer(textarea, value)
       })
       await flush()
-      perKey.push(commits - before)
+      perKey.push(keepDraft.mock.calls.length - saved)
+      expect(keepDraft).toHaveBeenLastCalledWith('chat', { text: value })
+      expect(commits - before).toBeLessThanOrEqual(1)
     }
     expect(perKey).toEqual([1, 1, 1, 1, 1])
     expect(readComposer(textarea)).toBe('hello')
