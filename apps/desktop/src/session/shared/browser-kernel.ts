@@ -1,11 +1,13 @@
 export type BrowserKernelKind = 'builtin' | 'standalone';
-export type BrowserKernelAction = 'builtin' | 'download-and-switch' | 'cancel' | 'remove';
+export type BrowserKernelAction = 'builtin' | 'cancel' | 'remove'
+  | { type: 'use-installed'; version: string }
+  | { type: 'download-and-switch'; pin: string };
 
 /**
  * The Browser Use App ships the installer: `missing` (not installed), `disabled` (turned off) or `outdated` (a version
  * without the installer) cannot install the standalone engine; an installed one keeps working without the App.
  */
-export type BrowserKernelProvider = 'ready' | 'missing' | 'disabled' | 'outdated';
+export type BrowserKernelProvider = 'ready' | 'missing' | 'disabled' | 'outdated' | 'unavailable';
 
 export type BrowserKernelError = 'download' | 'verify' | 'failed';
 
@@ -16,10 +18,11 @@ export type BrowserKernelStatus = {
   supported: boolean;
   selected: BrowserKernelKind;
   phase: 'idle' | 'downloading' | 'installing' | 'cancelling';
-  asset: { version: string; downloadBytes: number } | null;
+  asset: { version: string; downloadBytes: number; pin: string } | null;
   installation: { version: string; installedBytes: number } | null;
   receivedBytes: number;
   totalBytes: number;
+  needsRepair?: boolean;
   /** Why the last install failed: the installer's archive check (`verify`), its download, or anything else. */
   error: BrowserKernelError | null;
 };

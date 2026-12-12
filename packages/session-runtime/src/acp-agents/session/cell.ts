@@ -107,6 +107,7 @@ type SendPromptOptions = {
   /** The host keeps the input until the agent takes it: refused (`session_busy`) wherever it would wait in this queue. */
   noQueue?: boolean;
   fromQueue?: boolean;
+  sendNow?: true;
   /** 人在别人开的一轮里打字:像「现在插入」一样越过排着的条目(见 queueBehindTurn)。 */
   overtakeQueue?: boolean;
   skipAdmission?: boolean;
@@ -136,6 +137,7 @@ type PromptAttempt = {
   started: boolean;
   steered: boolean;
   nativeSteer: boolean;
+  hostSteer: boolean;
   requestId: string;
   request: PromptRequest;
   turnContext: string | null;
@@ -959,12 +961,12 @@ export class SessionCell {
   }
 
   removeQueuedPrompt(id: string): Result<void, InvalidStateError> {
-    const wasEditing = this.machine.queuedPrompts.some((prompt) => prompt.id === id && prompt.queueEdit);
+    const wasHeld = this.machine.queuedPrompts.some(row => row.id === id && (row.queueEdit || row.queueTiming === 'held'));
     const result = this.dispatchFor<InvalidStateError>({ type: 'RemoveQueuedPrompt', id }, [
       'invalid_state',
     ]);
     if (!result.success) return result;
-    if (wasEditing) this.releaseQueueAfterEdit();
+    if (wasHeld) this.releaseQueueAfterEdit();
     this.scheduleQueuedSteering();
     return ok();
   }
@@ -985,7 +987,7 @@ export class SessionCell {
    *
    * 出队与交给那条腿在同一段同步代码里,两步之间回合不会结束。没有在飞的那一轮(正在取消 / 已讲完)⇒ 只挪到
    * 队首,由下一次出队带走 —— ❌ 直接交给那条腿:取消中它会排到队尾,空闲时它会绕过设置生效的闸开新一轮。
-   * 失败原样交回调用方,❌ 放回队列(#4660:并发 prompt 那条腿的失败可能在模型读到之后)。
+   * 只有派发前人按了停止才留给人手动重发。派发后失败不放回队列(#4660:模型可能已经读到)。
    * ⚠️ 不走 `prompt()`:那条路成功后会清掉 composer 草稿,也就是人正在打的下一句。
    */
   async steerQueuedPrompt(id: string): Promise<Result<void, AcpSendPromptError>> {
@@ -993,18 +995,18 @@ export class SessionCell {
     const prompt = queued.find((candidate) => candidate.id === id);
     if (!prompt) return ok();
     if (prompt.queueEdit) return acpErr.invalidState('Finish editing the queued message before sending it');
+    const held = prompt.queueTiming === 'held';
+    const input = held ? { ...prompt, queueTiming: undefined } : prompt;
     if (this.machine.phase.kind !== 'working') {
-      return this.reorderQueue([
-        id,
-        ...queued.filter((candidate) => candidate.id !== id).map((candidate) => candidate.id),
-      ]);
+      const moved = this.reorderQueue([id, ...queued.filter(row => row.id !== id).map(row => row.id)]);
+      return moved.success && held ? this.editQueuedPrompt(id, input, null) : moved;
     }
     const removed = this.dispatchFor<InvalidStateError>({ type: 'RemoveQueuedPrompt', id }, [
       'invalid_state',
     ]);
     if (!removed.success) return removed;
     // fromQueue:转录里这一行沿用队列里的稳定 id,与刚才那条排队条目是同一条。
-    const sent = await this.sendPromptInternal(prompt, { steerIfBusy: true, fromQueue: true });
+    const sent = await this.sendPromptInternal(input, { steerIfBusy: true, fromQueue: true, sendNow: true });
     return sent.success ? ok() : sent;
   }
 
@@ -2128,23 +2130,24 @@ export class SessionCell {
     const confirmPreparation = () => void prepared?.accepted().catch(() => {
       this.deps.logger.warn('Native prompt preparation checkpoint will retry', { sessionId: this.sessionId });
     });
-    // A host-owned insert is still in the durable queue. Until we call steer, even an
+    // Host inserts and runtime Send now have different owners. Before either transport takes it, an
     // attachment failure after Stop is definite non-delivery, never a lost receipt.
-    let steeringStarted = false;
-    const stoppedBeforeSteer = () => nativeSteer && opts?.noQueue && !steeringStarted
+    let dispatchStarted = false;
+    const stoppedBeforeSteer = () => attempt.hostSteer && !dispatchStarted
       && personStopGeneration !== this.nativePersonStopGeneration;
-    const returnToHost = async () => {
+    const holdUnsent = async () => {
       this.requests.delete(requestId);
+      if (opts?.sendNow) this.dispatch({ type: 'QueuePrompt', prompt: { ...prompt, queueTiming: 'held' }, retainIdentity: true });
       await releasePreparation();
-      return acpErr.sessionBusy('The stopped turn did not take the message');
+      return opts?.sendNow ? ok({ queued: true }) : acpErr.sessionBusy('The stopped turn did not take the message');
     };
     try {
       try {
         const preparing = prepareNativePrompt(this.sessionId);
         prepared = preparing ? await preparing : null;
-        if (stoppedBeforeSteer()) return returnToHost();
+        if (stoppedBeforeSteer()) return holdUnsent();
       } catch (error) {
-        if (stoppedBeforeSteer()) return returnToHost();
+        if (stoppedBeforeSteer()) return holdUnsent();
         if ((error as { deliveryRejectedBeforeAdmission?: unknown } | null)?.deliveryRejectedBeforeAdmission !== true) throw error;
         refuse(error);
         if (opts?.fromQueue) this.retryPreparedQueue(prompt);
@@ -2158,18 +2161,16 @@ export class SessionCell {
       const resolvedAttachments = await Promise.all(
         (prompt.attachments ?? []).map((attachment) => this.deps.resolveAttachment(attachment))
       );
-      if (stoppedBeforeSteer()) return returnToHost();
+      if (stoppedBeforeSteer()) return holdUnsent();
       this.updateSubmittedPromptAttachments(attempt, resolvedAttachments);
       const { promptRequest, sessionContext } = this.buildProviderPrompt(prompt, resolvedAttachments, prepared, turnContext);
       this.projectProviderPrompt(attempt, promptRequest, sessionContext);
       const preparation = { releasePreparation, confirmPreparation };
-      if (nativeSteer) {
-        steeringStarted = true;
-        return await this.sendNativeSteer(attempt, promptRequest, personStopGeneration, preparation);
-      }
+      dispatchStarted = true;
+      if (nativeSteer) return await this.sendNativeSteer(attempt, promptRequest, personStopGeneration, preparation);
       return this.dispatchProviderPrompt(attempt, promptRequest, preparation);
     } catch (error) {
-      if (stoppedBeforeSteer()) return returnToHost();
+      if (stoppedBeforeSteer()) return holdUnsent();
       this.promptEchoes.settle(request);
       logReceipt({ state: 'unknown', cause: toSerializedError(error) });
       await releasePreparation();
@@ -2308,7 +2309,9 @@ export class SessionCell {
       if (alreadyRecorded) return;
       this.push(submittedMessage, true);
     };
-    if (!nativeSteer) recordUserMessage();
+    // Project each insert only at dispatch, never into a turn Stop may already have sealed.
+    const hostSteer = steered && (opts?.noQueue === true || opts?.sendNow === true);
+    if (!nativeSteer && !hostSteer) recordUserMessage();
     this.projectPromptTurnContext(messageId, turnContext);
     const requestId = started ? this.latestTurnEnvelope!.requestId : crypto.randomUUID();
     // One line per outcome of this send, keyed by the host message id: inserted = the provider echoed it natively;
@@ -2321,7 +2324,7 @@ export class SessionCell {
     this.requests.set(requestId, request);
     // Restore the tentative projection if the provider refuses before admission.
     const refuse = (error: unknown) => this.refusePromptAttempt(requestId, request, started, before, error);
-    return { kind: 'attempt', prompt, opts, started, steered, nativeSteer, requestId, request, turnContext, admit, refuse, recordUserMessage, logReceipt };
+    return { kind: 'attempt', prompt, opts, started, steered, nativeSteer, hostSteer, requestId, request, turnContext, admit, refuse, recordUserMessage, logReceipt };
   }
 
   private startPromptTurn(opts: SendPromptOptions | undefined): void {
@@ -2425,7 +2428,7 @@ export class SessionCell {
         const ref = resolvedAttachments[index]?.ref;
         return ref ? [ref] : attachment.type === 'attachment' ? [{ id: attachment.id, name: attachment.name ?? `image-${index + 1}`, mimeType: attachment.mimeType }] : [];
       });
-      if (!nativeSteer) recordUserMessage();
+      if (!nativeSteer && !attempt.hostSteer) recordUserMessage();
     }
   }
 
@@ -2491,7 +2494,7 @@ export class SessionCell {
     // the native prompt, and the host restores what the person sent from this receipt (`host-prompts.ts`).
     submittedMessage._meta = { ...submittedMessage._meta, ...nativePromptMeta(promptRequest.prompt),
       ...(sessionContext ? { [SESSION_CONTEXT_SENT]: { digest: nativePromptDigest(sessionContext), providerSessionId: this.acpSessionId } } : {}) };
-    if (!nativeSteer) this.push({ ...submittedMessage, steering: true, trigger: undefined }, true);
+    if (!nativeSteer && !attempt.hostSteer) this.push({ ...submittedMessage, steering: true, trigger: undefined }, true);
     this.rawLog.record({
       kind: 'prompt',
       sessionId: this.acpSessionId,
@@ -2602,6 +2605,7 @@ export class SessionCell {
     this.promptEchoes.register(request);
     // The native receipt is the only admission: no deadline, so a slow receipt never cancels the agent's work.
     const pendingReceipt = agent.prompt(promptRequest, { requestId, message: submittedMessage });
+    if (attempt.hostSteer) attempt.recordUserMessage();
     if (steered) this.deps.callbacks?.onPromptSteered?.();
     // Prepared context is consumed by the model only when its turn completes; a failure, or a cancelled turn
     // that ends without acting on what it carried (#881), releases it for the next turn.

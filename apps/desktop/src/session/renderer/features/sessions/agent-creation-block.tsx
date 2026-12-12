@@ -5,7 +5,7 @@ import { queryClient, refreshFailure, valueOf } from '@/lib/replica';
 import { mountFolder, myMounts, useAgentCreationMounts } from '@/lib/groups/groupMounts';
 import { useThisDeviceId } from '@/store/thisDevice';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
-import { machineLibraryHost } from '@renderer/features/library/library-host';
+import { LibraryHostProvider, machineLibraryHost } from '@renderer/features/library/library-host';
 import { useEnsureMounted } from '@renderer/features/projects/hooks/use-ensure-mounted';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { hostAcceptsWork } from '@shared/remote-hosts';
@@ -14,9 +14,9 @@ import { log } from '@renderer/utils/logger';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { NewSessionComposer } from './new-session-composer';
 import { composerDrafts } from './composer-drafts';
-import { ComposerEmptyHero, starterKeys } from './composer-empty-hero';
+import { AgentCreationBody } from './agent-creation-body';
+import { readComposerVerbChat } from '@/lib/composerVerbBridge';
 import { ComposerTray } from './composer-tray';
-import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName } from './session-composer-styles';
 import { ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolderPlace } from './composer-device-folder-pickers';
 import { machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
 import { agentFolderPlaces, defaultFolder, sameFolder, usableFirst } from './agent-folder-default';
@@ -287,43 +287,29 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   composer?: ComposerExtras;
   testId: string;
 }) {
-  const { translate } = useSessionMessages();
-  const dock = useRef<HTMLDivElement>(null);
   const place = useAgentFolderChoice({ memoryKey, draftKey, chatId, initialDeviceId, required: Boolean(chatId) });
   const team = useAgentExpert(draftKey, chatId, place.choice);
   return (
-    <section data-testid={testId} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex min-h-0 flex-1 items-center justify-center px-4">
-        <ComposerEmptyHero
-          title={title}
-          hint={hint}
-          starters={team.expert
-            ? team.expert.quickPrompts.map((prompt) => ({ label: prompt, prompt }))
-            : starterKeys(Boolean(place.choice)).map((key) => ({ label: translate(key), prompt: translate(key) }))}
+    <AgentCreationBody testId={testId} title={title} hint={hint} draftKey={draftKey}
+      groupName={chatId ? readComposerVerbChat(chatId)?.name : undefined}
+      folderChosen={Boolean(place.choice)} prompts={team.expert?.quickPrompts}
+      notice={<MemoryReadFailed shown={place.readFailed} retry={place.retryReads} />}
+      controls={<>{place.folderPicker(lastUsedLabel)}{team.picker}</>}>
+      <LibraryHostProvider value={place.host}>
+        <NewSessionComposer
+          // A different computer is a different create target: its agents and models, not the last one's.
+          key={place.remote ?? 'local'}
+          {...composer}
           draftKey={draftKey}
-          onStarter={() => { if (dock.current) focusSessionComposer(dock.current); }}
+          {...place.composerProps}
+          {...team.composerProps}
+          onSessionCreated={(result) => {
+            place.remember();
+            onCreated?.(result);
+          }}
         />
-      </div>
-      <div className={sessionComposerDockBandClassName}>
-        <div ref={dock} className={sessionComposerDockedWidthClassName} data-testid={`${testId}-composer`}>
-          <MemoryReadFailed shown={place.readFailed} retry={place.retryReads} />
-          <ComposerTray bare projectPicker={null} devicePicker={null} folderPicker={<>{place.folderPicker(lastUsedLabel)}{team.picker}</>} host={place.host}>
-            <NewSessionComposer
-              // A different computer is a different create target: its agents and models, not the last one's.
-              key={place.remote ?? 'local'}
-              {...composer}
-              draftKey={draftKey}
-              {...place.composerProps}
-              {...team.composerProps}
-              onSessionCreated={(result) => {
-                place.remember();
-                onCreated?.(result);
-              }}
-            />
-          </ComposerTray>
-        </div>
-      </div>
-    </section>
+      </LibraryHostProvider>
+    </AgentCreationBody>
   );
 });
 
