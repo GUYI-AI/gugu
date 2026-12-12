@@ -46,7 +46,7 @@ function versionRects(element: Element) {
 it.each([
   ['light', 'en-US', 1.25], ['dark', 'en-US', 1.25],
   ['light', 'zh-CN', 1], ['dark', 'zh-CN', 1],
-] as const)('%s %s keeps the final month and unbroken version inside the phone page', async (theme, locale, scale) => {
+] as const)('%s %s keeps month names on their own week and the version unbroken', async (theme, locale, scale) => {
   await page.viewport(375, 720)
   setLocalePreference(locale)
   await i18n.changeLanguage(locale)
@@ -61,15 +61,26 @@ it.each([
     <AboutSection />
   </main>)
   await until('the About version is ready', () => harness.container.querySelector('.gg-about-version')?.textContent?.includes(version) === true)
-  const month = harness.container.querySelector('.gg-usage-months span:last-child')!
+  const months = [...harness.container.querySelectorAll('.gg-usage-months span')]
   const grid = harness.container.querySelector('[data-testid="usage-heatmap-grid"]')!
   const row = harness.container.querySelector('.gg-about-version')!
   const notes = row.querySelector('[data-testid="about-release-notes"]')!
   const text = row.querySelector('.gg-about-text')!
-  const phase = import.meta.env.VITE_Q_CAPTURE
-  if (phase) await page.screenshot({ path: `__screenshots__/Q707-${locale}-${theme}-${phase}.png`, animations: 'disabled' })
-  expect.soft(month.textContent).toBe(new Intl.DateTimeFormat(locale, { month: 'short' }).format(new Date(2026, 11, 1)))
-  expect.soft(month.getBoundingClientRect().right - grid.getBoundingClientRect().right, 'December ends at the grid edge').toBeCloseTo(0, 0)
+  if (import.meta.env.VITE_Q_CAPTURE && locale === 'en-US' && theme === 'light') {
+    await page.screenshot({ path: '__screenshots__/Q709-en-US-light-after.png', animations: 'disabled' })
+  }
+  const label = (month: number) => new Intl.DateTimeFormat(locale, { month: 'short' }).format(new Date(2026, month, 1))
+  // The opening December is 2025. The December in the final, 54th week is the one that must be omitted.
+  expect.soft(months.map(month => month.textContent)).toEqual([11, 1, 3, 5, 7, 9].map(label))
+  const chart = grid.getBoundingClientRect()
+  const columns = [1, 10, 19, 27, 36, 45]
+  const cells = [...grid.querySelectorAll<HTMLElement>('.gg-usage-cell')]
+  for (const [index, month] of months.entries()) {
+    const box = month.getBoundingClientRect()
+    const cell = cells.find(element => element.style.gridColumnStart === String(columns[index]))
+    if (cell) expect.soft(box.left, month.textContent ?? '').toBeCloseTo(cell.getBoundingClientRect().left, 0)
+    expect.soft(box.right).toBeLessThanOrEqual(chart.right + 0.5)
+  }
   const rects = versionRects(text)
   expect.soft(rects, 'the version number remains one unbroken line').toHaveLength(1)
   for (const rect of [...rects, notes.getBoundingClientRect()]) {
@@ -78,3 +89,16 @@ it.each([
   }
 })
 
+
+it('still skips the opening fragment of a month with fewer than three weeks', async () => {
+  await page.viewport(375, 720)
+  setLocalePreference('en-US')
+  await i18n.changeLanguage('en-US')
+  harness = createReactHarness()
+  await harness.render(<section className="gg-usage"><UsageHeatmap today="2026-12-05" data={[]} formatValue={String} /></section>)
+  const months = [...harness.container.querySelectorAll('.gg-usage-months span')]
+  const grid = harness.container.querySelector('[data-testid="usage-heatmap-grid"]')!
+  // This range starts on 30 November 2025. Its first complete month starts one grid column later.
+  expect(months[0]?.textContent).toBe('Dec')
+  expect(months[0]!.getBoundingClientRect().left).toBeGreaterThan(grid.getBoundingClientRect().left)
+})

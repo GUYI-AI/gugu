@@ -10,7 +10,7 @@ import { useMobileShell } from '../../hooks/useMobileShell'
 // 月份与星期用 Intl 取:中文「9月」「周二」,英文「Sep」「Tue」—— ❌ 不用 heat-graph 自带的英文常量表。
 const monthLabel = (month: number) => formatDate(new Date(2024, month, 1), { month: 'short' })
 const weekdayLabel = (dayOfWeek: number) => formatDate(new Date(2024, 0, 7 + dayOfWeek), { weekday: 'short' })
-const monthOffset = (fraction: number): CSSProperties => ({ '--month-left': `${fraction * 100}%` } as CSSProperties)
+const monthOffset = (fraction: number): CSSProperties => ({ left: `calc(${fraction} * (100% + var(--heat-gap)))` })
 
 /**
  * 近一年的活跃热力图(GitHub 那种)。骨架是 heat-graph(assistant-ui 出的无样式组件:
@@ -25,7 +25,7 @@ export function UsageHeatmap({ data, today, formatValue }: {
 }) {
   const { t } = useTranslation('settings')
   // 月份标签是按周列绝对定位的,相邻两个只隔 ~4.3 周。「10月」「Sep」约 28px:手机上 53 周铺 290–340px(一周 5.5–6.4px),
-  // 挨着的月份必然压字 ⇒ 隔一个月标一次;桌面一周 ~11px,只需躲开开头那段不满 3 周的残月。从左往右,离上一个太近的不画。
+  // 挨着的月份必然压字 ⇒ 隔一个月标一次;桌面一周 ~11px,只需躲开开头那段不满 3 周的残月。从左往右，给当前名字留不出列宽就不画，末尾也一样。
   const minGapWeeks = useMobileShell() ? 6 : 3
   let lastShownColumn = -Infinity
   const start = parseDay(addDays(today, -(HEATMAP_DAYS - 1)))
@@ -45,8 +45,7 @@ export function UsageHeatmap({ data, today, formatValue }: {
           {({ label, totalWeeks }) => {
             // MonthLabels 会自己重渲染(不经过这里):新一轮又从最左边开始,不能拿上一轮的位置比。
             if (label.column <= lastShownColumn) lastShownColumn = -Infinity
-            if (label.column === 0 && leadDays < 21) return null
-            if (label.column - lastShownColumn < minGapWeeks) return null
+            if ((label.column === 0 && leadDays < 21) || Math.min(label.column - lastShownColumn, totalWeeks - label.column) < minGapWeeks) return null
             lastShownColumn = label.column
             return <span style={monthOffset(label.column / totalWeeks)}>{monthLabel(label.month)}</span>
           }}
