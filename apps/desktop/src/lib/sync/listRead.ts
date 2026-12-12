@@ -139,26 +139,28 @@ export function createListRead(at: ListReadPorts) {
 
   /**
    * These ids read once, now: a settling read out for an id is its read, waited for. What is out is looked at again
-   * right before anything goes, since one may have gone for an id while another was waited for; an id goes only when
-   * none is out for it, or the one it waited for failed. `settles`: this one is a settling read too, known as theirs.
+   * right before anything goes, since one may have gone for an id while another was waited for. An id waits for one
+   * such read at most: when it fails, so does this, with its failure (a later one would be another round, and rounds
+   * of failures need not end). An id goes only when none was out for it. `settles`: this one is a settling read too.
    */
   async function readNamed(ids: readonly string[], settles: boolean): Promise<void> {
     let left = [...ids]
-    const waited = new Set<Promise<void>>()
+    const waited = new Set<string>()
     for (;;) {
       const out = new Map<Promise<void>, string[]>()
       for (const id of left) {
         const run = reading.get(id)
-        if (run && !waited.has(run)) out.set(run, [...out.get(run) ?? [], id])
+        if (run && !waited.has(id)) out.set(run, [...out.get(run) ?? [], id])
       }
       // Nothing to wait for: it goes in this moment, as a read always did.
       if (!out.size) break
-      const answered = new Set<string>()
+      const failures: unknown[] = []
       await Promise.all([...out].map(([run, its]) => {
-        waited.add(run)
-        return run.then(() => { for (const id of its) answered.add(id) }, () => undefined)
+        for (const id of its) waited.add(id)
+        return run.catch((error: unknown) => { failures.push(error) })
       }))
-      left = left.filter(id => !answered.has(id))
+      if (failures.length) throw failures[0]
+      left = left.filter(id => !waited.has(id))
     }
     for (let i = 0; i < left.length; i += BATCH) await (settles ? readOf : read)(left.slice(i, i + BATCH))
   }
