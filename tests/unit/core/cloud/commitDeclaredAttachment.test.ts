@@ -27,9 +27,10 @@ it('sends the declared commit with no upload key under the message id, and answe
   expect(s.bodies[0]).not.toHaveProperty('staging_key')
 })
 
-it('an answer without its plan is a failed commit', async () => {
-  const s = service([200, { message: { id: MESSAGE }, staging_key: PLAN.staging_key, plan: null }])
+it.each(['message', 'staging_key', 'plan'])('an answer without %s fails without requesting another permit', async missing => {
+  const s = service([200, { message: { id: MESSAGE }, staging_key: PLAN.staging_key, plan: PLAN, [missing]: null }])
   await expect(commitDeclaredAttachment(s.endpoint, args, { parts: false })).rejects.toMatchObject({ route: 'commit', status: 500, code: 'failed' })
+  expect(s.bodies).toHaveLength(1)
   expect(s.bodies[0]).not.toHaveProperty('parts')
 })
 
