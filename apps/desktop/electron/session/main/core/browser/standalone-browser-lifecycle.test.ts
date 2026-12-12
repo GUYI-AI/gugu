@@ -5,6 +5,7 @@ import { setImmediate as turn } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
 import { createServerSessionBrowser, PageTarget, PipeConnection } from './server-session-browser';
+import { StandaloneBrowserPool } from './standalone-browser-pool';
 import { connectSessionAppPageScreen } from './session-app-page-screen';
 
 vi.mock('@gugu/core/local/state/agentFileBoundary', () => ({ requireAgentFileTreeAccess: async () => {} }));
@@ -276,6 +277,72 @@ describe('Standalone Chrome lifecycle over the real pipe adapter', () => {
       kill.mockRestore();
       vi.useRealTimers();
     }
+  });
+
+  it('does not respawn after a disconnected browser exits if the pool rejected a waiting open', async () => {
+    const f = fixture(() => false);
+    const partition = 'persist:gugu-browser-profile-fixture';
+    const pool = new StandaloneBrowserPool({
+      profilesRoot: process.cwd(),
+      installation: async () => ({ executable: '/fixture-chrome', version: 'fixture' }),
+      create: () => f.browser,
+    });
+    const open = (browserId: string) => pool.pageFor({ browserId, partition, signal: AbortSignal.timeout(10_000) });
+    await open('first');
+    const chrome = f.chromes[0]!;
+    chrome.connection.fail(new Error('pipe disconnected'));
+    const waiting = observe(open('waiting'));
+    await turn();
+    expect(waiting.settled()).toBe(false);
+    const disposing = observe(pool.dispose());
+    await turn();
+    chrome.exit();
+    await Promise.all([disposing.done, waiting.done]);
+    expect(waiting.value()).toMatchObject({ message: 'The standalone browser pool is closed' });
+    expect(disposing.value()).toBeUndefined();
+    expect(f.chromes).toHaveLength(1);
+  });
+
+  it('preserves the live target when Chrome rejects its close, then retries it', async () => {
+    const f = fixture(command => command.method === 'Target.closeTarget');
+    const target = await f.open('owned');
+    const chrome = f.chromes[0]!;
+    const firstClose = observe(f.browser.closeSession('owned'));
+    await turn();
+    const firstCommand = chrome.commands.filter(command => command.method === 'Target.closeTarget')[0]!;
+    chrome.deliver({ id: firstCommand.id, error: { message: 'Refused to close the target' } });
+    await firstClose.done;
+    expect(firstClose.value()).toMatchObject({ message: 'Refused to close the target' });
+    expect(await f.browser.existingPage('owned')).toBe(target);
+    const retry = observe(f.browser.closeSession('owned'));
+    await turn();
+    const secondCommand = chrome.commands.filter(command => command.method === 'Target.closeTarget')[1]!;
+    expect(secondCommand.params.targetId).toBe(firstCommand.params.targetId);
+    chrome.reply(secondCommand, { success: true });
+    await turn();
+    expect(retry.settled()).toBe(false);
+    chrome.deliver({ method: 'Target.targetDestroyed', params: { targetId: secondCommand.params.targetId } });
+    await retry.done;
+    expect(retry.value()).toBeUndefined();
+    expect(await f.browser.existingPage('owned')).toBeNull();
+    chrome.exit();
+  });
+
+  it('accepts a close when Chrome reports the target destroyed before the command error', async () => {
+    const f = fixture(command => command.method === 'Target.closeTarget');
+    await f.open('owned');
+    const chrome = f.chromes[0]!;
+    const closing = observe(f.browser.closeSession('owned'));
+    await turn();
+    const command = chrome.commands.find(item => item.method === 'Target.closeTarget')!;
+    chrome.deliver(
+      { method: 'Target.targetDestroyed', params: { targetId: command.params.targetId } },
+      { id: command.id, error: { message: 'No target with given id' } },
+    );
+    await closing.done;
+    expect(closing.value()).toBeUndefined();
+    expect(await f.browser.existingPage('owned')).toBeNull();
+    chrome.exit();
   });
 
   it('settles a detached session without closing the live target or disturbing its other session', async () => {

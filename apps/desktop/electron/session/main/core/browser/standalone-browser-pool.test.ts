@@ -231,6 +231,45 @@ describe('standalone browser profile lifetime', () => {
     await f.pool.dispose();
   });
 
+  it.each(['cancelled', 'failed'] as const)('keeps an unclosed live owner when the queued reopen is %s', async mode => {
+    const f = fixture();
+    await f.open('same');
+    const old = f.drivers[0]!;
+    const screen = { state: () => ({ url: 'https://example.test/old' }) };
+    vi.mocked(old.existingPage).mockResolvedValue(screen);
+    const firstClose = deferred<void>();
+    const closeError = new Error('old page did not close');
+    vi.mocked(old.closeSession).mockImplementationOnce(() => firstClose.promise);
+    if (mode === 'failed') vi.mocked(old.closeSession).mockRejectedValueOnce(closeError);
+    const closing = expect(f.pool.closeTab('same')).rejects.toThrow(closeError);
+    const controller = new AbortController();
+    const queued = expect(f.pool.pageFor({ browserId: 'same', partition: profile, signal: controller.signal })).rejects.toThrow(
+      mode === 'cancelled' ? 'queued reopen cancelled' : closeError,
+    );
+    if (mode === 'cancelled') controller.abort(new Error('queued reopen cancelled'));
+    firstClose.reject(closeError);
+    await Promise.all([closing, queued]);
+    expect(await f.pool.existingPage('same')).toBe(screen);
+    await expect(f.open('same', 'persist:gugu-browser-profile-foreign')).rejects.toThrow('another profile');
+    f.pool.reserveTab('same', profile);
+    vi.mocked(old.closeSession).mockResolvedValue(undefined);
+    await f.pool.closeTab('same');
+    expect(old.closeSession).toHaveBeenLastCalledWith('same');
+    expect(f.pool.inUse).toBe(false);
+  });
+
+  it('retries the live close after the same ID is re-reserved without opening', async () => {
+    const f = fixture();
+    await f.open('same');
+    const old = f.drivers[0]!;
+    vi.mocked(old.closeSession).mockRejectedValueOnce(new Error('old page did not close'));
+    await expect(f.pool.closeTab('same')).rejects.toThrow('old page did not close');
+    f.pool.reserveTab('same', profile);
+    await f.pool.closeTab('same');
+    expect(old.closeSession).toHaveBeenCalledTimes(2);
+    expect(f.pool.inUse).toBe(false);
+  });
+
   it('retries an explicit close that failed without falsely releasing the profile', async () => {
     const f = fixture();
     await f.open('old');

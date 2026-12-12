@@ -40,7 +40,9 @@ const EXIT_TIMEOUT_MS = 15_000;
 /** One Chrome process per existing profile. A directory cannot reopen while its old process is closing. */
 export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen extends StandaloneProfilePage> {
   private readonly profiles = new Map<string, Entry<Page, Screen>>();
+  // The queue can reserve a future generation while a failed close still leaves the old page alive.
   private readonly partitionsByTab = new Map<string, Reservation>();
+  private readonly liveByTab = new Map<string, Reservation>();
   private readonly pending = new Map<string, Promise<unknown>>();
   private readonly shutdown = new AbortController();
 
@@ -65,6 +67,8 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
       throw new Error('Invalid standalone browser tab');
     }
     if (this.shutdown.signal.aborted) throw new Error('The standalone browser pool is closed');
+    const live = this.liveByTab.get(browserId);
+    if (live && live.partition !== partition) throw new Error('The browser tab belongs to another profile');
     const previous = this.partitionsByTab.get(browserId);
     if (previous) {
       if (previous.partition !== partition) throw new Error('The browser tab belongs to another profile');
@@ -93,23 +97,27 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
   }
 
   async existingPage(browserId: string): Promise<Screen | null> {
-    const registration = this.partitionsByTab.get(browserId);
+    const registration = this.liveByTab.get(browserId);
     const entry = registration && this.profiles.get(registration.partition);
     return !entry?.closing && entry?.tabs.has(browserId) ? entry.browser.existingPage(browserId) : null;
   }
 
   async closeTab(browserId: string): Promise<void> {
-    const registration = this.partitionsByTab.get(browserId);
+    const queued = this.partitionsByTab.get(browserId);
+    const live = this.liveByTab.get(browserId);
+    const registration = queued?.opens ? queued : live ?? queued;
     if (!registration) return;
     registration.retiring = true;
+    if (queued) queued.retiring = true;
     await this.serial(registration.partition, async () => {
-      const current = this.partitionsByTab.get(browserId);
+      const current = this.liveByTab.get(browserId) ?? this.partitionsByTab.get(browserId);
       if (registration.retired || current?.partition !== registration.partition) return;
-      const tab = this.profiles.get(registration.partition)?.tabs.get(browserId);
-      if (tab && tab.owner !== registration) return;
+      const active = this.liveByTab.get(browserId);
+      if (active && active !== registration) return;
       await this.closePage(registration.partition, browserId);
       registration.retired = true;
       this.release(browserId, registration);
+      if (queued && queued !== registration) this.release(browserId, queued);
     });
   }
 
@@ -186,6 +194,7 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
     const previous = entry.tabs.get(input.browserId);
     const tab: Tab<Screen> = previous ?? { url: input.url, owner };
     entry.tabs.set(input.browserId, tab);
+    if (owner) this.liveByTab.set(input.browserId, owner);
     try {
       const page = await entry.browser.pageFor(input.browserId, input.url, signal, input.popup);
       signal.throwIfAborted();
@@ -239,16 +248,20 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
     const tab = entry.tabs.get(browserId);
     if (!tab) return;
     await entry.browser.closeSession(browserId);
+    this.forgetTab(entry, browserId, tab);
+    if (!entry.tabs.size && this.profiles.get(partition) === entry) await this.stopProfile(partition, entry);
+  }
+
+  private forgetTab(entry: Entry<Page, Screen>, browserId: string, tab: Tab<Screen>): void {
     tab.unwatch?.();
     entry.tabs.delete(browserId);
-    if (!entry.tabs.size && this.profiles.get(partition) === entry) await this.stopProfile(partition, entry);
+    if (tab.owner && this.liveByTab.get(browserId) === tab.owner) this.liveByTab.delete(browserId);
   }
 
   private async stopProfile(partition: string, entry: Entry<Page, Screen>): Promise<void> {
     entry.closing = true;
     entry.exitFlight ??= Promise.resolve().then(() => entry.browser.dispose()).then(() => {
-      for (const tab of entry.tabs.values()) tab.unwatch?.();
-      entry.tabs.clear();
+      for (const [browserId, tab] of entry.tabs) this.forgetTab(entry, browserId, tab);
       if (this.profiles.get(partition) === entry) this.profiles.delete(partition);
     }).finally(() => { entry.exitFlight = undefined; });
     const exit = entry.exitFlight;

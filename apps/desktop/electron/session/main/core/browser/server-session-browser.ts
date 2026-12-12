@@ -538,7 +538,7 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
   }
 
   /** Gugu is about to close this page: Chrome reporting it closed is no news. */
-  expectClose(): void { this.closing = true; }
+  expectClose(expected = true): void { this.closing = expected; }
 
   /** Reports the icons the page declares now, though they were reported before: for a tab that started listening after the page loaded. */
   async announceFavicons(): Promise<void> {
@@ -799,6 +799,18 @@ function tracedStderrTail(stderr: string, clipped: boolean): string {
     .trim().slice(-500);
 }
 
+async function waitForBrowserWork<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work;
+  let abort!: () => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+  });
+  try { return await Promise.race([work, cancelled]); }
+  finally { signal.removeEventListener('abort', abort); }
+}
+
 export function createServerSessionBrowser(options: {
   binary: () => string | null;
   profile: string;
@@ -828,12 +840,13 @@ export function createServerSessionBrowser(options: {
     if (desktop?.traceProfile) options.log.info('Standalone Chromium lifecycle', { profile: desktop.traceProfile, event, ...fields });
   };
   const pages = new Map<string, Promise<PageTarget>>();
-  async function spawnChrome() {
+  async function spawnChrome(signal?: AbortSignal) {
     const binary = desktop?.executable.path ?? options.binary();
     if (!binary) throw new Error('Opening web pages on this server needs Chrome or Chromium (GUGU_APP_BROWSER_CHROME selects it)');
     const version = desktop?.executable.version ?? (await promisify(execFile)(binary, ['--version'], { timeout: 15_000 })).stdout;
     const userAgent = sessionBrowserUserAgent(version);
     await mkdir(options.profile, { recursive: true });
+    signal?.throwIfAborted();
     const child = spawn(binary, sessionBrowserArguments(options.profile, userAgent, process.getuid?.() === 0, desktop), {
       stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
       ...(standalone && process.platform !== 'win32' ? { detached: true } : {}),
@@ -860,9 +873,10 @@ export function createServerSessionBrowser(options: {
     return { process: child, connection, userAgent };
   }
 
-  function spawnOwnedChrome(): Promise<RunningSessionBrowser & { userAgent?: string }> {
+  function spawnOwnedChrome(signal?: AbortSignal): Promise<RunningSessionBrowser & { userAgent?: string }> {
     return spawning ??= Promise.resolve().then(async () => {
-      const created = options.spawn ? options.spawn() : await spawnChrome();
+      signal?.throwIfAborted();
+      const created = options.spawn ? options.spawn() : await spawnChrome(signal);
       const ownership = { child: created.process, exited: false };
       owner = ownership;
       // This listener outlives a failed stop attempt. Only this specific child's exit clears the block.
@@ -875,8 +889,8 @@ export function createServerSessionBrowser(options: {
     });
   }
 
-  async function launch() {
-    const { process: child, connection, userAgent } = standalone ? await spawnOwnedChrome()
+  async function launch(signal?: AbortSignal) {
+    const { process: child, connection, userAgent } = standalone ? await spawnOwnedChrome(signal)
       : options.spawn ? { ...options.spawn(), userAgent: undefined } : await spawnChrome();
     const running = { process: child, connection };
     if (desktop?.onBrowserEvent) connection.on('event', desktop.onBrowserEvent);
@@ -902,10 +916,11 @@ export function createServerSessionBrowser(options: {
     return running;
   }
 
-  async function browser() {
-    if (stopping) await stopping;
+  async function browser(signal?: AbortSignal) {
+    if (stopping) await waitForBrowserWork(stopping, signal);
+    signal?.throwIfAborted();
     if (!starting) {
-      const flight = launch();
+      const flight = launch(signal);
       starting = flight;
       void flight.catch(() => {
         if (starting !== flight || stopping) return;
@@ -913,7 +928,7 @@ export function createServerSessionBrowser(options: {
         if (!owner) spawning = null;
       });
     }
-    return starting;
+    return waitForBrowserWork(starting, signal);
   }
 
   function releaseStop(flight: Promise<void>) {
@@ -979,8 +994,11 @@ export function createServerSessionBrowser(options: {
     }
   }
 
-  async function open(sessionId: string, url: string | undefined, popup: string | undefined): Promise<PageTarget> {
-    const { connection } = await browser();
+  async function open(
+    sessionId: string, url: string | undefined, popup: string | undefined, signal?: AbortSignal,
+  ): Promise<PageTarget> {
+    const { connection } = await browser(signal);
+    signal?.throwIfAborted();
     const address = url ?? 'about:blank';
     const { targetId } = popup ? { targetId: popup }
       : await connection.send('Target.createTarget', { url: address }) as { targetId: string };
@@ -989,7 +1007,9 @@ export function createServerSessionBrowser(options: {
     target.on('screen-error', error => options.log.warn('Could not capture the task browser page', { error: String(error) }));
     target.on('capture-timeout', details => options.log.warn('Task browser frame capture timed out', details));
     try {
+      signal?.throwIfAborted();
       await target.watch();
+      signal?.throwIfAborted();
       if (popup) { await target.adopted(); target.adoptedWindow = true; }
     } catch (error) {
       target.destroy();
@@ -1002,16 +1022,41 @@ export function createServerSessionBrowser(options: {
     return target;
   }
 
+  async function closeStandaloneTarget(target: PageTarget, connection: PipeConnection): Promise<void> {
+    const deadline = AbortSignal.timeout(5_000);
+    let listener!: () => void;
+    const destroyed = new Promise<void>(resolve => {
+      listener = resolve;
+      target.once('destroyed', listener);
+    });
+    target.expectClose();
+    try {
+      try {
+        await waitForBrowserWork(connection.send('Target.closeTarget', { targetId: target.targetId }), deadline);
+      } catch (error) {
+        if (stopping) { await stopping; return; }
+        if (!target.isDestroyed()) throw error;
+      }
+      // A successful CDP reply only accepts the request; a beforeunload dialog can leave the page alive.
+      if (!target.isDestroyed()) await waitForBrowserWork(destroyed, deadline);
+      if (stopping) await stopping;
+    } finally {
+      target.off('destroyed', listener);
+      target.expectClose(false);
+    }
+  }
+
   return {
     async pageFor(sessionId, url, signal, popup) {
       signal.throwIfAborted();
+      const cancellable = standalone ? signal : undefined;
       let page = pages.get(sessionId);
       if (!page) {
-        page = open(sessionId, url, popup);
+        page = open(sessionId, url, popup, cancellable);
         pages.set(sessionId, page);
         void page.catch(() => { if (pages.get(sessionId) === page) pages.delete(sessionId); });
       }
-      const target = await page;
+      const target = await waitForBrowserWork(page, cancellable);
       signal.throwIfAborted();
       if (target.isDestroyed()) {
         if (pages.get(sessionId) === page) pages.delete(sessionId);
@@ -1026,10 +1071,19 @@ export function createServerSessionBrowser(options: {
     },
     async closeSession(sessionId) {
       const page = pages.get(sessionId);
-      pages.delete(sessionId);
+      if (!standalone) pages.delete(sessionId);
       const target = await page?.catch(() => null);
+      if (standalone && stopping) await stopping;
       if (!target || target.isDestroyed()) return;
       const running = await starting?.catch(() => null);
+      if (standalone) {
+        if (stopping) { await stopping; return; }
+        if (target.isDestroyed()) return;
+        if (!running) throw new Error('Could not confirm that the standalone browser page closed');
+        await closeStandaloneTarget(target, running.connection);
+        if (pages.get(sessionId) === page) pages.delete(sessionId);
+        return;
+      }
       target.expectClose();
       await running?.connection.send('Target.closeTarget', { targetId: target.targetId }).catch(() => {});
       target.destroy();
