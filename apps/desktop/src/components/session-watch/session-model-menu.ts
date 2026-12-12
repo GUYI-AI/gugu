@@ -1,3 +1,4 @@
+import { legacySubscriptionModelId } from '@gugu/core/shared/agentModelSelection'
 import { ownModelTag } from '@renderer/features/sessions/session-config/custom-model-options'
 import { type ComposerModelItem, type ComposerModelOption } from '@gugu/session-ui/react/components'
 import type { SessionOptionGroup, SessionpageSessionCreateModels } from '@gugu/session-core/session-record/contract'
@@ -27,8 +28,12 @@ export function createModelOptions(
   const own = Object.fromEntries(
     models.models
       .filter((model) => model.source === 'harness')
-      .map((model) => [model.id, { name: model.name, ...(model.subscription
-        ? { subscription: true as const, tag: model.description } : { description: model.description }) }])
+      // An older host needs the qualified ID back, including when two accounts advertise the same model.
+      .map((model) => {
+        const subscription = model.subscription || (models.harness === 'codex' && legacySubscriptionModelId(model.id))
+        return [model.id, { name: model.name, ...(subscription
+          ? { subscription: true as const, tag: model.description } : { description: model.description }) }]
+      })
   )
   const gugu = models.models
     .filter((model) => model.source === 'gugu')

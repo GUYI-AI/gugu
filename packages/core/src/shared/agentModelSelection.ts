@@ -104,6 +104,11 @@ export function isModelAccessProtocol(value: unknown): value is ModelAccessProto
   return typeof value === 'string' && Object.hasOwn(MODEL_ACCESS_PROTOCOL_CREDENTIAL_ENV, value)
 }
 
+// After 0067 an older client can still send the retired option. Only the model survives, never an account selector.
+export function legacySubscriptionModelId(option: string): string | undefined {
+  return /^subscription:[A-Za-z0-9_-]+:((?!(?:custom|platform|subscription):)\S+)$/.exec(option)?.[1]
+}
+
 export function normalizeAgentModelSelection(value: unknown): AgentModelSelection {
   if (!value || typeof value !== 'object') return { source: 'default' }
   const row = value as Record<string, unknown>
@@ -111,8 +116,7 @@ export function normalizeAgentModelSelection(value: unknown): AgentModelSelectio
   const modelId = typeof row.modelId === 'string' ? row.modelId.trim() : ''
   if (row.source === 'byok' && modelId) {
     // Queued commands and saved agent selections live outside migration 0067. Discard only its legacy account prefix.
-    const legacy = /^subscription:[A-Za-z0-9_-]+:((?!(?:custom|platform|subscription):)\S+)$/.exec(modelId)
-    return { source: 'byok', modelId: legacy?.[1] ?? modelId }
+    return { source: 'byok', modelId: legacySubscriptionModelId(modelId) ?? modelId }
   }
   if (row.source === 'platform' && modelId && isModelAccessProtocol(row.protocol)) {
     return { source: 'platform', modelId, protocol: row.protocol }

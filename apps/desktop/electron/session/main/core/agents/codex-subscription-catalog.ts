@@ -11,6 +11,13 @@ async function currentSubscription() {
   return live?.connectionAuth?.[account.id]?.status.kind === 'unauthenticated' ? undefined : account;
 }
 
+/** Match the composer's account key and version fingerprint, without starting another inventory. */
+export async function lookupCodexFirstTurnCatalog(): Promise<HarnessCatalogLookup> {
+  const { getDependencyManager } = await import('../dependencies/dependency-managers');
+  const manager = await getDependencyManager();
+  return readCodexModelCatalog({ leg: 'acp', harnessVersion: manager.get('codex')?.version ?? null }, false);
+}
+
 export async function readCodexModelCatalog(
   options: { leg: SessionpageLeg; harnessVersion?: string | null; force?: boolean },
   wait: boolean,

@@ -101,6 +101,22 @@ describe('#6845 新建面(手机新建会话、无宿主 web 新建智能体)与
     guguReason: null,
   }
 
+  it('keeps old-host Codex options selectable by their original IDs, without exposing native rows', () => {
+    const first = 'subscription:personal:gpt-5.6-terra'
+    const second = 'subscription:work:gpt-5.6-terra'
+    const legacy: SessionpageSessionCreateModels = { ...models, models: [
+      { ...ownTerra, id: first, source: 'harness', description: 'ChatGPT Plus' },
+      { ...ownTerra, id: second, source: 'harness', description: 'ChatGPT Business' },
+      { ...ownTerra, source: 'harness' },
+      { ...ownTerra, id: 'subscription:work:platform:luna', source: 'harness' },
+    ] }
+    const options = createModelOptions(legacy, 'Codex')
+    expect(Object.keys(options)).toEqual([first, second])
+    expect(options[first]?.tag).toBe('ChatGPT Plus')
+    expect(options[second]?.tag).toBe('ChatGPT Business')
+    expect(createModelName(legacy, second)).toBe(ownTerra.name)
+  })
+
   it('两条同名只差一个连字符的模型:行的第二行与收起时的名字分得开', () => {
     const options = createModelOptions(models, 'Codex')
     // The host names the subscription in effect by its plan; the phone row carries it as the source tag.
