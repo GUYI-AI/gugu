@@ -35,17 +35,18 @@ import {
   RUNTIME_PACKAGES,
 } from '../gugu-server/runtime-packages.mts'
 import { defaultMiseCacheDir, obtainMiseArchive } from './mise-archive-cache.mts'
-import { serverLauncher } from '../gugu-server/launcher.mjs'
+import { serverLauncher, windowsServerLauncher } from '../gugu-server/launcher.mjs'
 import { installServerNodeDependencies } from './install-vendor-node-deps.mjs'
 
 const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 const rootPackage = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const version = process.env.GUGU_SERVER_VERSION || rootPackage.version
 const nodeVersion = readFileSync(join(root, '.node-version'), 'utf8').trim()
-const osName = process.platform === 'darwin' ? 'darwin' : process.platform === 'linux' ? 'linux' : null
-if (!osName) throw new Error(`咕咕 server 只支持 Linux / macOS,当前平台是 ${process.platform}`)
+const windows = process.platform === 'win32'
+const osName = { darwin: 'darwin', linux: 'linux', win32: 'windows' }[process.platform]
+if (!osName) throw new Error(`Unsupported server build platform: ${process.platform}`)
 const arch = process.arch === 'x64' ? 'x64' : process.arch === 'arm64' ? 'arm64' : null
-if (!arch) throw new Error(`不支持的架构:${process.arch}`)
+if (!arch || (windows && arch !== 'x64')) throw new Error(`Unsupported architecture for ${osName}: ${process.arch}`)
 const name = `gugu-server-${version}-${osName}-${arch}`
 const releaseDir = join(root, 'release', 'server')
 const stage = join(releaseDir, name)
@@ -65,7 +66,7 @@ if (serverIdentity?.schema !== 1 || typeof serverIdentity.backendUrl !== 'string
 // 原样解开的那份官方包 ⇒ 直接取,❌ 再从 nodejs.org 现下(容器直连涓流,两个架构各 8~9 分钟)。
 // 版本不等于 .node-version 就停 —— 在干任何活之前核,❌ 静默打进另一个版本的 node。
 const nodePrefix = process.env.GUGU_SERVER_NODE_PREFIX
-const prefixNode = nodePrefix ? join(nodePrefix, 'bin', 'node') : null
+const prefixNode = nodePrefix ? (windows ? join(nodePrefix, 'node.exe') : join(nodePrefix, 'bin', 'node')) : null
 if (prefixNode) {
   const got = execFileSync(prefixNode, ['--version'], { encoding: 'utf8' }).trim()
   if (got !== `v${nodeVersion}`) throw new Error(`${prefixNode} 是 ${got},.node-version 钉的是 v${nodeVersion} —— 拒绝把别的版本打进包`)
@@ -158,12 +159,12 @@ installServerNodeDependencies(join(stage, 'app'), ['--omit=dev', '--no-audit', '
   // node-pty 发布时带着所有平台的预编译件(Windows 两份就 58MB):只留本包的平台,与桌面包 electron-builder 的 files 规则同一条。
   const ptyPrebuilds = join(appModules, 'node-pty', 'prebuilds')
   for (const platform of readdirSync(ptyPrebuilds)) {
-    if (platform !== `${osName}-${arch}`) rmSync(join(ptyPrebuilds, platform), { recursive: true, force: true })
+    if (platform !== `${process.platform}-${arch}`) rmSync(join(ptyPrebuilds, platform), { recursive: true, force: true })
   }
   // sharp: only this package's own native binary and libvips. npm also brings its wasm32 build, which would let a native
   // that fails to load slip into wasm unnoticed.
   for (const name of readdirSync(join(appModules, '@img'))) {
-    if (name.startsWith('sharp-') && !name.endsWith(`-${osName}-${arch}`)) rmSync(join(appModules, '@img', name), { recursive: true, force: true })
+    if (name.startsWith('sharp-') && !name.endsWith(`-${process.platform}-${arch}`)) rmSync(join(appModules, '@img', name), { recursive: true, force: true })
   }
 
   // 出包闸:dist-electron 里每一个按路径现解析的模块,都必须落在包自己的 node_modules 里。
@@ -176,14 +177,17 @@ installServerNodeDependencies(join(stage, 'app'), ['--omit=dev', '--no-audit', '
 }
 
 run(process.execPath, [join(root, 'scripts', 'build', 'build-mise-bundle.mjs')], { cwd: root })
-const miseOs = osName === 'darwin' ? 'mac' : 'linux'
+const miseOs = { darwin: 'mac', linux: 'linux', win32: 'win' }[process.platform]
 cpSync(join(root, 'mise-bundle', `${miseOs}-${arch}`), join(stage, 'app', 'mise-bundle', `${miseOs}-${arch}`), { recursive: true })
 
 // tmux:桌面 Linux 包是把构建机的 tmux 拷进去(动态链接 libevent 等,干净服务器上可能缺),
 // server 要零依赖 → 用 tmux 官方组织的静态构建。版本与哈希钉死(tmux-release.json),❌ 跟 latest 走。
 // 归档走与 mise 同一个内容寻址缓存(<sha256>/<文件名>):CI 上由宿主预取(seed-mise-cache.sh --pin …)、
 // 只读挂进容器,命中即不联网;未命中时只读挂载让写入当场失败 —— ❌ 在容器里直连 GitHub 涓流。
-{
+if (windows) {
+  run(process.execPath, [join(root, 'scripts', 'build-psmux-bundle.mjs')], { cwd: root })
+  cpSync(join(root, 'psmux-bundle'), join(stage, 'app', 'psmux-bundle'), { recursive: true })
+} else {
   const TMUX = JSON.parse(readFileSync(join(root, 'scripts', 'gugu-server', 'tmux-release.json'), 'utf8'))
   const pin = TMUX.assets[`${osName}-${arch}`]
   if (!pin) throw new Error(`tmux-release.json 里没有 ${osName}-${arch}`)
@@ -203,27 +207,51 @@ cpSync(join(root, 'mise-bundle', `${miseOs}-${arch}`), join(stage, 'app', 'mise-
 
 // 远程隧道的中转客户端 frpc(版本与哈希钉在 scripts/frpc-release.json):账号进程用它把本机的 SSH 端点挂到中转上,
 // 别的电脑经它开这台机器的终端 / 浏览器 / 端口。放在 app/frpc-bundle/frpc,frpc-runner.ts 按应用路径找到。
-run(process.execPath, [join(root, 'scripts', 'build', 'build-frpc-bundle.mjs'), '--platform', osName, '--arch', arch], { cwd: root })
+run(process.execPath, [join(root, 'scripts', 'build', 'build-frpc-bundle.mjs'), '--platform', process.platform, '--arch', arch], { cwd: root })
 {
   const frpcDir = join(stage, 'app', 'frpc-bundle')
   mkdirSync(frpcDir, { recursive: true })
-  cpSync(join(root, 'frpc-bundle', `${miseOs}-${arch}`, 'frpc'), join(frpcDir, 'frpc'))
+  const binary = windows ? 'frpc.exe' : 'frpc'
+  cpSync(join(root, 'frpc-bundle', `${miseOs}-${arch}`, binary), join(frpcDir, binary))
   cpSync(join(root, 'frpc-bundle', `${miseOs}-${arch}`, 'LICENSE'), join(frpcDir, 'LICENSE'))
 }
 
 // Local protocol conversion for custom models (cc-switch-cli, pinned in scripts/cc-switch-release.json). Placed in
 // app/cc-switch-bundle; conversion-router.ts finds it beside the app. Targets with no pinned binary ship without it.
-run(process.execPath, [join(root, 'scripts', 'build', 'build-cc-switch-bundle.mjs'), '--platform', osName, '--arch', arch], { cwd: root })
-if (existsSync(join(root, 'cc-switch-bundle', `${miseOs}-${arch}`, 'cc-switch'))) {
+run(process.execPath, [join(root, 'scripts', 'build', 'build-cc-switch-bundle.mjs'), '--platform', process.platform, '--arch', arch], { cwd: root })
+const ccSwitchSource = join(root, 'cc-switch-bundle', `${miseOs}-${arch}`)
+if (existsSync(join(ccSwitchSource, windows ? 'cc-switch.exe' : 'cc-switch'))) {
   const ccSwitchDir = join(stage, 'app', 'cc-switch-bundle')
-  mkdirSync(ccSwitchDir, { recursive: true })
-  cpSync(join(root, 'cc-switch-bundle', `${miseOs}-${arch}`, 'cc-switch'), join(ccSwitchDir, 'cc-switch'))
-  cpSync(join(root, 'cc-switch-bundle', `${miseOs}-${arch}`, 'LICENSE'), join(ccSwitchDir, 'LICENSE'))
+  if (windows) cpSync(ccSwitchSource, ccSwitchDir, { recursive: true })
+  else {
+    mkdirSync(ccSwitchDir, { recursive: true })
+    cpSync(join(ccSwitchSource, 'cc-switch'), join(ccSwitchDir, 'cc-switch'))
+    cpSync(join(ccSwitchSource, 'LICENSE'), join(ccSwitchDir, 'LICENSE'))
+  }
 }
 
 // 自带 Node:服务器上不要求装任何东西。
 const nodeDir = join(stage, 'node')
-if (process.env.GUGU_SERVER_SKIP_NODE_DOWNLOAD === '1') {
+if (windows) {
+  mkdirSync(nodeDir, { recursive: true })
+  if (prefixNode) {
+    for (const file of ['node.exe', 'LICENSE']) cpSync(join(nodePrefix, file), join(nodeDir, file))
+  } else {
+    const nodeName = `node-v${nodeVersion}-win-${arch}`
+    const file = `${nodeName}.zip`
+    const pins = JSON.parse(readFileSync(join(root, 'scripts', 'build', 'vendor-build-pins.json'), 'utf8'))
+    const pin = pins.artifacts.find(item => item.component === 'node-toolchain' && item.file === file)
+    if (!pin) throw new Error(`Missing Windows Node pin: ${file}`)
+    const archive = join(releaseDir, file)
+    if (!existsSync(archive)) {
+      run('curl.exe', ['-fsS', '--retry', '3', '-o', archive, `https://download.gugu.nextmind.space/releases/vendor/node-toolchain/v${nodeVersion}/${file}`])
+    }
+    if (createHash('sha256').update(readFileSync(archive)).digest('hex') !== pin.sha256) {
+      throw new Error('Windows server Node archive differs from the reviewed pin')
+    }
+    run('tar.exe', ['-xf', archive, '-C', nodeDir, '--strip-components=1', `${nodeName}/node.exe`, `${nodeName}/LICENSE`])
+  }
+} else if (process.env.GUGU_SERVER_SKIP_NODE_DOWNLOAD === '1') {
   mkdirSync(join(nodeDir, 'bin'), { recursive: true })
   cpSync(process.execPath, join(nodeDir, 'bin', 'node'))
 } else if (nodePrefix) {
@@ -244,17 +272,27 @@ if (process.env.GUGU_SERVER_SKIP_NODE_DOWNLOAD === '1') {
 }
 
 mkdirSync(join(stage, 'bin'), { recursive: true })
-const launcher = serverLauncher(version, serverIdentity.channel)
-writeFileSync(join(stage, 'bin', 'gugu-server'), launcher)
-chmodSync(join(stage, 'bin', 'gugu-server'), 0o755)
+const launcherFile = join(stage, 'bin', windows ? 'gugu-server.ps1' : 'gugu-server')
+writeFileSync(launcherFile, windows ? windowsServerLauncher(version, serverIdentity.channel) : serverLauncher(version, serverIdentity.channel))
+if (windows) {
+  cpSync(join(root, 'scripts/gugu-server/windows-service.ps1'), join(stage, 'bin', 'windows-service.ps1'))
+} else {
+  chmodSync(launcherFile, 0o755)
+}
 writeFileSync(join(stage, 'version'), `${version}\n`)
 
 // 权限归一:包里的文件权限不能跟着构建机走(实测 Docker Desktop 挂载目录里拷出来的文件会变成 --w-------,
 // 换个用户解包就 EACCES)。一律 所有者可读写、其他人可读,目录与可执行文件加 x。
-run('chmod', ['-R', 'u+rwX,go+rX,go-w', stage])
+if (!windows) run('chmod', ['-R', 'u+rwX,go+rX,go-w', stage])
 // 上面的 X 只保留「本来就可执行」的 x 位 —— 而原件的 x 位在复制途中就可能已经丢了(实测 mise 丢了 x,
 // 咕咕 server 上装 agent 当场 `spawn …/mise EACCES`)。所以要跑的每个文件点名给 755,再逐个断言。
-const executables = [
+const executables = windows ? [
+  launcherFile,
+  join(stage, 'node', 'node.exe'),
+  join(stage, 'app', 'psmux-bundle', 'tmux.exe'),
+  join(stage, 'app', 'mise-bundle', 'win-x64', 'mise', 'bin', 'mise.exe'),
+  join(stage, 'app', 'frpc-bundle', 'frpc.exe'),
+] : [
   join(stage, 'bin', 'gugu-server'),
   join(stage, 'node', 'bin', 'node'),
   join(stage, 'app', 'tmux-bundle', 'tmux'),
@@ -265,13 +303,14 @@ const executables = [
 ].filter((file, index) => index < 5 || existsSync(file))
 for (const file of executables) {
   if (!existsSync(file)) throw new Error(`包里缺可执行文件:${file}`)
+  if (windows) continue
   chmodSync(file, 0o755)
   if ((statSync(file).mode & 0o111) !== 0o111) throw new Error(`没能给 ${file} 加上可执行权限`)
 }
 
 const tarball = join(releaseDir, `${name}.tar.gz`)
 rmSync(tarball, { force: true })
-run('tar', ['-czf', tarball, '-C', releaseDir, name])
+run(windows ? 'tar.exe' : 'tar', ['-czf', tarball, '-C', releaseDir, name])
 const hash = createHash('sha256')
 await new Promise((resolve, reject) => {
   createReadStream(tarball).on('data', (chunk) => hash.update(chunk)).on('end', resolve).on('error', reject)
