@@ -203,7 +203,7 @@ describe('ChatAreaPanel agent activity placement', () => {
 
   // open-flicker CH1: before the roster is read the header drew「0」and then jumped to the real count.
   it('draws the member count as a placeholder until the roster is read, never 0', async () => {
-    unbindRooms(); unbindRooms = bindRosters('user-1', { get: () => undefined, look: () => () => undefined, read: () => new Promise(() => {}), stop: () => undefined })
+    unbindRooms(); unbindRooms = bindRosters('user-1', { failed: () => false, get: () => undefined, look: () => () => undefined, read: () => new Promise(() => {}), stop: () => undefined })
     await renderWithAppProviders(harness, createNode(ChatAreaPanel, {}), {
       chat: { getImRepository: getImRepositoryMock, activeChatId: 'chat-unread', activeChat: chat({ id: 'chat-unread', kind: 'group', name: 'Ops' }), messages: [] },
     })

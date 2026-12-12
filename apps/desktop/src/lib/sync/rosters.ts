@@ -66,7 +66,7 @@ export function createRosters(at: {
 }) {
   const { table, clock } = at
   /** Who is looked at: by how many, and since when a room without a standing head channel is to have been read. */
-  const looked = new Map<string, { count: number; since: number }>()
+  const looked = new Map<string, { count: number; since: number; failed?: boolean; listeners?: Set<() => void> }>()
   const reading = new Map<string, { run: Promise<void>; sent: number }>()
   let stopped = false
   let soon = false
@@ -101,6 +101,7 @@ export function createRosters(at: {
     }
     at.store(store)
     const drawn = ids.filter(id => looked.has(id))
+    for (const id of drawn) looked.get(id)!.failed = false
     if (drawn.length) at.changed(drawn)
     if (moved.length) at.moved(moved)
   }
@@ -117,7 +118,17 @@ export function createRosters(at: {
     }, (error: unknown) => {
       if (!stopped) {
         log.error({ error: String(error), rooms: ids.length }, 'rosters could not be read')
-        for (const id of ids) if (looked.has(id)) clock.failed(rosterKey(id), later)
+        // Only a missing answer needs a failure state. Do not publish a successful cell read: that refreshes replicas.
+        const notify = new Set<() => void>()
+        for (const id of ids) {
+          const look = looked.get(id)
+          if (!look) continue
+          clock.failed(rosterKey(id), later)
+          if (get(id) !== undefined || look.failed) continue
+          look.failed = true
+          look.listeners?.forEach(listener => notify.add(listener))
+        }
+        for (const listener of notify) listener()
       }
       throw error
     }).finally(() => { for (const id of ids) if (reading.get(id)?.run === run) reading.delete(id) })
@@ -163,18 +174,21 @@ export function createRosters(at: {
   return {
     /** Who sits in it as held, old or not; `null`: I have no seat in it; undefined: never read. */
     get,
+    failed: (id: string) => looked.get(id)?.failed === true,
     /** These rooms' seats are drawn from now on, until the answer is called. */
-    look(ids: readonly string[]): () => void {
+    look(ids: readonly string[], onFailure?: () => void): () => void {
       const mine = [...new Set(ids)]
       for (const id of mine) {
-        const look = looked.get(id)
-        if (look) look.count += 1
-        else looked.set(id, { count: 1, since: reading.get(id)?.sent ?? table.send() })
+        if (!looked.has(id)) looked.set(id, { count: 0, since: reading.get(id)?.sent ?? table.send() })
+        const look = looked.get(id)!
+        look.count += 1
+        if (onFailure) (look.listeners ??= new Set()).add(onFailure)
       }
       later()
       return () => {
         for (const id of mine) {
           const look = looked.get(id)!
+          if (onFailure) look.listeners?.delete(onFailure)
           look.count -= 1
           if (look.count > 0) continue
           looked.delete(id)

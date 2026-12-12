@@ -49,25 +49,37 @@ export function heldRoster(viewerId: string, chatId: string): Roster | null | un
 }
 
 /** Looks at these rooms for as long as the caller draws them, through a change of account. */
-export function lookAtRosters(chatIds: readonly string[]): () => void {
-  let stop = bound()?.rosters.look(chatIds)
-  const stopFollowing = hear(BOUND, () => { stop = bound()?.rosters.look(chatIds) })
+export function lookAtRosters(chatIds: readonly string[], onFailure?: () => void): () => void {
+  let stop = bound()?.rosters.look(chatIds, onFailure)
+  const stopFollowing = hear(BOUND, () => { stop?.(); stop = bound()?.rosters.look(chatIds, onFailure) })
   return () => { stopFollowing(); stop?.() }
 }
 
-/** Who sits in these rooms, by user id, read while it is drawn; a room not read yet is absent. */
-export function useRosters(chatIds: readonly string[]): Readonly<Record<string, readonly string[]>> {
+/** Undefined: not read yet. Null: read, but I have no seat. A failed refresh keeps a held answer. */
+export function useRosterCells(chatIds: readonly string[]): Readonly<Record<string, Roster | null | undefined | 'error'>> {
   const key = [...new Set(chatIds)].sort().join(',')
   const drawn = useMemo<Readable<readonly string[]>>(() => {
     const ids = key ? key.split(',') : []
     return {
       get: () => ids,
       subscribe: (listener) => {
-        const stops = [hear(BOUND, listener), onRosterCells((_viewer, read) => { if (read.some(id => ids.includes(id))) listener() }), lookAtRosters(ids)]
+        const stops = [hear(BOUND, listener), onRosterCells((_viewer, read) => { if (read.some(id => ids.includes(id))) listener() }), lookAtRosters(ids, listener)]
         return () => { for (const stop of stops) stop() }
       },
     }
   }, [key])
-  const rooms = useSelect(drawn, ids => Object.fromEntries(ids.flatMap((id) => { const room = bound()?.rosters.get(id); return room ? [[id, room]] : [] })))
-  return useMemo(() => Object.fromEntries(Object.entries(rooms).map(([id, room]) => [id, room.seats.map(seat => seat.user_id)])), [rooms])
+  return useSelect(drawn, ids => {
+    const rosters = bound()?.rosters
+    return Object.fromEntries(ids.map(id => {
+      const room = rosters?.get(id)
+      return [id, room === undefined && rosters?.failed(id) ? 'error' : room]
+    }))
+  })
+}
+
+/** Who sits in these rooms, by user id, read while it is drawn; a room not read yet is absent. */
+export function useRosters(chatIds: readonly string[]): Readonly<Record<string, readonly string[]>> {
+  const rooms = useRosterCells(chatIds)
+  return useMemo(() => Object.fromEntries(Object.entries(rooms).flatMap(([id, room]) =>
+    room && room !== 'error' ? [[id, room.seats.map(seat => seat.user_id)]] : [])), [rooms])
 }

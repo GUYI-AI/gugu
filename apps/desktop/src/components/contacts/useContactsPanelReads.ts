@@ -1,8 +1,7 @@
-import { useMemo } from 'react'
 import { useReadContacts } from '@/hooks/useReadContacts'
 import { contactGroups } from '@/lib/contactsReplicas'
 import { useReplica } from '@/lib/replica'
-import { useRosters } from '@/lib/rosterChanges'
+import { useGroupMemberships } from './agentContactRequest'
 import { useSharedGroupAgents } from '@/store/sharedGroupAgents'
 import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
 
@@ -11,7 +10,7 @@ import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
 export function useContactsPanelReads(groupChats: readonly ContactGroupChat[]) {
   useReadContacts()
   useReplica(contactGroups, [])
-  const rosterIds = useRosters(useMemo(() => groupChats.map((group) => group.id), [groupChats]))
+  const memberships = useGroupMemberships(groupChats)
   const sharedGroupAgents = useSharedGroupAgents(true)
-  return { rosterIds, sharedGroupAgents }
+  return { memberships, sharedGroupAgents }
 }

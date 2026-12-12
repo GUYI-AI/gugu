@@ -1,9 +1,10 @@
-import { useRosters } from '@/lib/rosterChanges'
+import { useRosterCells } from '@/lib/rosterChanges'
+import { Unknown } from '../ui/Unknown'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
 // 联系人详情(人 / Agent)和它用到的几块:原样从 ContactsPanel.tsx 搬出(那个文件行数冻结、只减不增),
 // 手机「伙伴」点一个朋友也开这一页(#446)。
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import '../../i18n/registerAgentsCatalog'
 import { commitManualAgentDesiredStatus } from '../../lib/manualAgentDesiredStatus'
@@ -27,7 +28,7 @@ import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { platform } from '../../platform'
 import { PersonAliasField } from './ContactProfileCard'
-import { commonGroupForAgent, requestStateForAgent, type AgentRequestState } from './agentContactRequest'
+import { useGroupMemberships, requestStateForAgent, type AgentRequestState } from './agentContactRequest'
 import { ContactRowContextMenu, type ContactRowMenuActions } from './ContactRowActions'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
 import { ShareAgentModal } from './ShareAgentModal'
@@ -54,14 +55,16 @@ function CommonGroups({
 }) {
   // My groups whose roster holds the contact (@@@roster-cell): the same rows the contacts list draws.
   const { groupChats } = useContactsStore()
-  const rosterIds = useRosters(useMemo(() => groupChats.map((group) => group.id), [groupChats]))
-  const groups = useMemo(() => groupChats.filter((group) => rosterIds[group.id]?.includes(contactId)), [groupChats, rosterIds, contactId])
+  const memberships = useGroupMemberships(groupChats)
+  const groups = memberships.all(contactId)
 
   return (
     <div className={detailBlockClass}>
       <div className={cn(detailCaptionClass, '!mb-2')}>{ct('commonGroups.title')}</div>
       {groups.length === 0 ? (
-        <div className={detailNoticeClass}>{ct('commonGroups.empty')}</div>
+        <div className={detailNoticeClass}>
+          {memberships.state === 'ready' ? ct('commonGroups.empty') : <RosterNotice state={memberships.state} />}
+        </div>
       ) : (
         <div className="overflow-hidden rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--input-bg)]">
           {groups.map((group) => (
@@ -371,8 +374,8 @@ export function ContactDetail({
   const shownName = useShownAgentName({ name: contact ? displayName(contact) : ct('panel.contactDetail'), createdAt: contact?.type === 'agent' ? contact.created_at ?? undefined : undefined })
 
   const { user } = useAuth()
-  const rosterIds = useRosters(useMemo(() => groupChats.map((group) => group.id), [groupChats]))
-  const commonAgentGroup = contact?.type === 'agent' ? commonGroupForAgent(contact.id, groupChats, rosterIds) : null
+  const memberships = useGroupMemberships(groupChats)
+  const commonAgentGroup = contact?.type === 'agent' ? memberships.first(contact.id) : null
   const agentRequestState = contact?.type === 'agent'
     ? requestStateForAgent({
         agent: contact,
@@ -404,7 +407,7 @@ export function ContactDetail({
               onSetAgentDesiredStatus={onSetAgentDesiredStatus}
               requestState={agentRequestState}
               onRequest={() => onRequestAgent(contact)}
-              commonGroup={commonAgentGroup}
+              commonGroup={commonAgentGroup ?? null}
             />
           ) : (
             <HumanDetail
@@ -419,6 +422,16 @@ export function ContactDetail({
       )}
     </Pane>
   )
+}
+
+function RosterNotice({ state }: { state: 'unknown' | 'error' }) {
+  return state === 'error' ? <span role="alert">{ct('common.loadFailed')}</span> : <Unknown />
+}
+
+export function GroupMemberCount({ id }: { id: string }) {
+  const room = useRosterCells([id])[id]
+  if (room === null) return null
+  return room && room !== 'error' ? ct('groupDetail.memberCount', { count: room.seats.length }) : <RosterNotice state={room ?? 'unknown'} />
 }
 
 export function GroupChatRow({
@@ -437,8 +450,6 @@ export function GroupChatRow({
   menu?: ContactRowMenuActions
 }) {
   const { menuPos, onContextMenu, closeMenu } = useRowContextMenu()
-  // How many sit in it is its roster cell's (@@@roster-cell).
-  const rosterIds = useRosters([group.id])
   const kindLabel = ct('common.groupChat')
   const publicId = chatPublicId(group)
   return (
@@ -456,7 +467,7 @@ export function GroupChatRow({
         subtitle={
           <>
             {kindLabel}  {publicId ? `${ct('groupInvite.groupNumber', { number: publicId })} ` : ''}
-            {ct('groupDetail.memberCount', { count: rosterIds[group.id]?.length ?? 0 })}
+            <GroupMemberCount id={group.id} />
           </>
         }
         trailing={

@@ -47,7 +47,7 @@ import { chatService } from '../lib/chat'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import type { QrScanRoute } from '../lib/qrScanRoute'
 import { AgentContactProfileCard, PersonContactProfileCard } from './contacts/ContactProfileCard'
-import { commonGroupForAgent, requestStateForAgent } from './contacts/agentContactRequest'
+import { requestStateForAgent } from './contacts/agentContactRequest'
 import type { ContactRowMenuActions } from './contacts/ContactRowActions'
 import { ShareAgentModal } from './contacts/ShareAgentModal'
 import { GroupInviteJoinModal } from './contacts/GroupInvite'
@@ -533,7 +533,7 @@ export const ContactsPanel = memo(function ContactsPanel({
   const { toast } = useToast()
   const { pinChat, setChatNotificationLevel, leaveGroup } = useChatStore('pinChat', 'setChatNotificationLevel', 'leaveGroup')
   const chats = useStoreValueBy((store) => store.chats, (store) => store.chats.map((c) => [c.id, c.kind, c.peer_user_id, c.is_pinned, c.notification_level]))
-  const { rosterIds, sharedGroupAgents } = useContactsPanelReads(groupChats)
+  const { memberships, sharedGroupAgents } = useContactsPanelReads(groupChats)
   const [selectedNav, setSelectedNav] = useState<LeftSel>('contacts')
   const [mobilePane, setMobilePane] = useState<MobileContactsPane>('nav')
   const [query, setQuery] = useState('')
@@ -891,7 +891,7 @@ export const ContactsPanel = memo(function ContactsPanel({
       if (selectedSidebarContact) {
         const owned = isOwnedAgent(selectedSidebarContact, user?.id)
         if (selectedSidebarContact.type === 'agent') {
-          const commonGroup = commonGroupForAgent(selectedSidebarContact.id, groupChats, rosterIds)
+          const commonGroup = memberships.first(selectedSidebarContact.id)
           const requestState = requestStateForAgent({
             agent: selectedSidebarContact,
             currentUserId: user?.id,

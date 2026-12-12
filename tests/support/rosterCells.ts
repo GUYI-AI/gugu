@@ -22,6 +22,7 @@ export function bindTestRosters(viewerId: string, cell: (chatId: string) => Rost
   // As the product: the same object until it is read again, so nobody draws twice for one room.
   const known = (id: string): Roster | null => read.has(id) ? read.get(id)! : take(id)
   return bindRosters(viewerId, {
+    failed: () => false,
     get: id => held ? known(id) : read.get(id),
     look: (ids) => {
       if (!held) queueMicrotask(() => { ids.forEach(take); announceRosterCells(viewerId, ids) })

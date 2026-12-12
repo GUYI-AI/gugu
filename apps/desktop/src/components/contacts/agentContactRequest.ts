@@ -1,10 +1,24 @@
+import { useRosterCells } from '@/lib/rosterChanges'
+import { useContactsStore } from '../../store/contactsContext'
 import { hasProfile, type ContactGroupChat, type ContactUser } from '@gugu/core/shared/types/contacts'
 
 export type AgentRequestState = 'available' | 'requesting' | 'requested' | 'joined'
 
-/** A group of mine whose roster cell seats the agent (@@@roster-cell). */
-export function commonGroupForAgent(agentId: string, groups: ContactGroupChat[], rosterIds: Readonly<Record<string, readonly string[]>>): ContactGroupChat | null {
-  return groups.find((group) => rosterIds[group.id]?.includes(agentId)) ?? null
+/** A match is enough to open a room. Only a complete list and all its answers prove there are none. */
+export function useGroupMemberships(groups: readonly ContactGroupChat[]) {
+  const { groupChatsStatus } = useContactsStore()
+  const rooms = useRosterCells(groups.map(group => group.id))
+  const state: 'error' | 'unknown' | 'ready' = groupChatsStatus === 'error' || groups.some(group => rooms[group.id] === 'error') ? 'error'
+    : groupChatsStatus !== 'ready' || groups.some(group => rooms[group.id] === undefined) ? 'unknown' : 'ready'
+  const includes = (id: string) => (group: ContactGroupChat) => {
+    const room = rooms[group.id]
+    return room && room !== 'error' && room.seats.some(seat => seat.user_id === id)
+  }
+  return {
+    state,
+    all: (id: string) => groups.filter(includes(id)),
+    first: (id: string) => groups.find(includes(id)) ?? (state === 'ready' ? null : undefined),
+  } as const
 }
 
 export function requestStateForAgent({
@@ -16,7 +30,7 @@ export function requestStateForAgent({
 }: {
   agent: ContactUser
   currentUserId?: string | null
-  commonGroup: ContactGroupChat | null
+  commonGroup: ContactGroupChat | null | undefined
   sentRequestIds: Set<string>
   requestingAgentId: string | null
 }): AgentRequestState | null {
@@ -24,5 +38,5 @@ export function requestStateForAgent({
   if (commonGroup) return 'joined'
   if (requestingAgentId === agent.id) return 'requesting'
   if (sentRequestIds.has(agent.id)) return 'requested'
-  return hasProfile(agent) && agent.agent_public ? 'available' : null
+  return commonGroup === null && hasProfile(agent) && agent.agent_public ? 'available' : null
 }

@@ -900,6 +900,28 @@ describe('a saved screen', () => {
 describe('a read refused, then the socket closed by the server (r1, 统筹 12-12)', () => {
   const seats = (v: number, ...ids: string[]) => backend.rosters.set('g1', { v, seats: ids.map(id => [id, 'member', 'human', null]) })
 
+  it('only watched rooms report a refusal and share a single scheduled retry', async () => {
+    seats(0, 'me', 'ann')
+    await start()
+    await wait(1_000)
+    expect(counts().list_rosters).toBeUndefined()
+    backend.refusing.add('list_rosters')
+    const failed = vi.fn()
+    const close = lookAtRosters(['g1'], failed)
+    const closeAgain = lookAtRosters(['g1'])
+    await wait()
+    expect(counts()).toEqual({ list_rosters: 1 })
+    expect(failed).toHaveBeenCalledTimes(1)
+    backend.refusing.clear()
+    await wait(1_500)
+    expect(counts()).toEqual({ list_rosters: 1 })
+    expect(heldRoster('me', 'g1')?.seats).toHaveLength(2)
+    close()
+    closeAgain()
+    await wait(2_000)
+    expect(counts().list_rosters).toBeUndefined()
+  })
+
   it('the seats refused once: read again 1 s later, and drawn', async () => {
     seats(0, 'me', 'ann')
     await start()
