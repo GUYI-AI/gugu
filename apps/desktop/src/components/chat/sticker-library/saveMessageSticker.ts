@@ -1,3 +1,5 @@
+import { cancelStickerDescription, describeStickerBatch, type DescribedSticker } from '@/lib/stickers/stickerImageDescription'
+import { refreshStickerLibrary } from '@/lib/stickers/stickerLibraryReplica'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { i18n } from '@/i18n'
 import { notify } from '@/lib/notices'
@@ -28,10 +30,12 @@ export async function saveMessageSticker(owner: string, anchor: ChatStickerAncho
       notify({ title: words(receipt.status === 'duplicate' ? 'alreadySaved' : receipt.status === 'full' ? 'mutations.full' : 'mutations.invalid'), tier: 'info' })
       return
     }
+    const saved: DescribedSticker = { id, revision: 1, picture: prepared.picture }
+    void describeStickerBatch(owner, [saved], signal, () => refreshStickerLibrary(owner))
     notify({ title: words('saved'), tier: 'success', duration: 10000,
       action: { label: words('undo'), onClick: () => {
         // Only remove this operation’s insertion. Leave pre-existing duplicates and later edits alone.
-        void removeSticker(owner, { id, revision: 1 }, signal).then(result => {
+        void cancelStickerDescription(saved).then(() => removeSticker(owner, saved, signal)).then(result => {
           if (!signal.aborted) notify({ title: words(result === 'ok' ? 'undone' : 'mutations.' + result), tier: result === 'ok' ? 'success' : 'warning' })
         }).catch(error => { if (!signal.aborted) notify({ title: words('faults.' + stickerLibraryFault(error)), tier: 'error' }) })
       } } })

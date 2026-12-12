@@ -3,7 +3,7 @@ import { canonicalTestSticker } from '../../../support/animatedStickerFixture'
 import type { Session } from '@supabase/supabase-js'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import {
-  listStickerPage, readStickerUndoCopy, reconcileStickerImport, removeSticker, stageStickerFile, updateSticker, uploadStickerBatch,
+  listStickerPage, patchStickerDescription, readStickerUndoCopy, reconcileStickerImport, removeSticker, stageStickerFile, updateSticker, uploadStickerBatch,
 } from '@/lib/stickers/stickerLibraryRepository'
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }))
@@ -129,4 +129,25 @@ it.each(['all', 'description', 'search_terms', 'usage_scenarios', 'image_text'] 
 it.each(Object.keys(emptyMetadata))('rejects null for non-nullable metadata field %s', async key => {
   call.mockResolvedValueOnce(result({ ...undoRead, ...emptyMetadata, [key]: null }))
   await expect(readStickerUndoCopy('alice', id)).rejects.toMatchObject({ code: 'invalidResponse' })
+})
+
+
+it('patches only generated description fields with the original revision and returns the exact accepted next revision', async () => {
+  const metadata = { description: 'A cat', search_terms: ['cat'], usage_scenarios: ['hello'], image_text: '' }
+  call.mockResolvedValueOnce(result({ id, status: 'ok', revision: 4 }))
+  await expect(patchStickerDescription('alice', { id, revision: 3 }, metadata, new AbortController().signal))
+    .resolves.toEqual({ status: 'ok', revision: 4 })
+  expect(call).toHaveBeenCalledWith('patch_my_sticker', { p_id: id, p_revision: 3, p_patch: metadata }, expect.any(AbortSignal))
+  expect(call.mock.calls[0]![1].p_patch).not.toHaveProperty('name')
+})
+it.each(['conflict', 'missing', 'invalid'])('does not retry a description patch rejected with %s', async status => {
+  call.mockResolvedValueOnce(result({ id, status, revision: 8 }))
+  await expect(patchStickerDescription('alice', { id, revision: 3 }, emptyMetadata, new AbortController().signal))
+    .resolves.toEqual({ status: 'unchanged' })
+  expect(call).toHaveBeenCalledOnce()
+})
+it.each([{ id: 'other', status: 'ok', revision: 4 }, { id, status: 'ok', revision: 8 }])('refuses an unbound generated-description receipt %j', async receipt => {
+  call.mockResolvedValueOnce(result(receipt))
+  await expect(patchStickerDescription('alice', { id, revision: 3 }, emptyMetadata, new AbortController().signal))
+    .rejects.toMatchObject({ code: 'invalidResponse' })
 })
