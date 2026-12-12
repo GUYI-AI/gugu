@@ -234,7 +234,7 @@ export function GrowingList({ renderLine, scroller, className, style, scrollerSt
           ref={lineWindow.measureElement}
           style={item.index === stuckIndex
             ? { gridArea: '1 / 1', alignSelf: 'start', position: 'sticky', top: 0, zIndex: 1 }
-            : { gridArea: '1 / 1', alignSelf: 'start', transform: `translateY(${item.start - scrollMargin}px)`, willChange: 'transform' }}
+            : { gridArea: '1 / 1', alignSelf: 'start', transform: `translateY(${item.start - scrollMargin}px)` }}
         >
           <Line index={item.index} renderLine={renderLine} />
         </div>

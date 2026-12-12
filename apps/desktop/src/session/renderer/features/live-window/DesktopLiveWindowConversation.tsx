@@ -57,7 +57,9 @@ const BoundWindow = observer(function BoundWindow({ chatTabId, sessionId, projec
       if (!Array.isArray(names)) return;
       const kind = [...names].reverse().map(name => typeof name !== 'string' ? null
         : /(?:^|__)computer[-_]use__/.test(name) ? 'computer' as const
-          : /(?:^|__)browser[-_]use__/.test(name) ? 'browser' as const : null).find(Boolean);
+          : /(?:^|__)browser[-_]use__/.test(name) ? 'browser' as const
+            // One tool for both: what it worked last.
+            : /gugu__js$/.test(name) ? live.headerSource?.kind : null).find(Boolean);
       if (!kind) return;
       live.dispatch({ type: 'show-from-tool', kind });
       if (live.conversation.model.getSnapshot().source?.kind === kind) event.preventDefault();

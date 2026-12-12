@@ -54,6 +54,8 @@ export const HOST_CALLS = {
   navigationGo: { verb: 'navigationGo' },
   navigationClaimBack: { verb: 'navigationClaimBack', pack: (claimed: boolean) => ({ claimed }) },
   showContextMenu: { verb: 'showContextMenu' },
+  /** `<gugu-device-picker>` (81) calls it, from its press. */
+  chooseDevice: { verb: 'chooseDevice' },
   getAppState: { verb: 'getAppState' },
   openBrowserTab: { verb: 'openBrowserTab', pack: (url: string, options?: { external?: boolean }) => ({ url, ...(options?.external === true ? { external: true } : {}) }) },
   /** `level: 'hint'` (摩擦单 F62): a note for the App's author, recorded, no red dot. */
@@ -97,6 +99,8 @@ export const HOST_CALLS = {
   // 64: the host's dialog to pick or save the credential the App uses on that website.
   'credentials.choose': { verb: 'credentialsChoose', pack: (site: string, options?: { hint?: string; help?: string }) => ({ site, ...options }) },
   pickAgent: { verb: 'pickAgent' },
+  approveScripts: { verb: 'approveScripts', pack: (scripts: readonly { name: string; script: string }[]) => ({ scripts }) },
+  runScript: { verb: 'runScript', pack: (script: string, options?: { on?: string }) => ({ script, ...options }) },
   readData: { verb: 'readData', pack: (path: string) => ({ path }) },
   writeData: { verb: 'writeData', pack: (path: string, content: string) => ({ path, content }) },
   listData: { verb: 'listData', pack: (dir = '.') => ({ path: dir }) },

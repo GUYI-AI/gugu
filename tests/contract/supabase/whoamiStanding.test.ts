@@ -5,7 +5,9 @@
  */
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { applyOwnerTimeZoneContext } from '../../../apps/desktop/electron/server/owner-timezone'
+import { getOwnerTimeZoneContext, setOwnerTimeZoneContext } from '../../../apps/desktop/src/session/shared/core/automations/timezone'
 // @ts-expect-error — 注入式 MCP server 是无类型 .mjs;运行时 import 可用。
 import { callTool, RpcHttpError } from '../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 
@@ -120,10 +122,11 @@ function tools(owner: string, self: string) {
       const keys = Object.keys(body)
       for (const key of keys) if (!/^p_[a-z_]+$/.test(key)) throw new Error(`bad rpc argument ${key}`)
       try {
-        const result = await asOwnerQuery(owner,
-          `SELECT * FROM ${profile}.${name}(${keys.map((key, index) => `${key} => $${index + 1}`).join(', ')})`,
+        // PostgREST sends SQL timestamps as JSON strings; pg's default timestamp parser would round to milliseconds.
+        const result = await asOwnerQuery<{ response: unknown }>(owner,
+          `SELECT to_jsonb(r) AS response FROM ${profile}.${name}(${keys.map((key, index) => `${key} => $${index + 1}`).join(', ')}) r`,
           keys.map((key) => body[key]))
-        return result.rows
+        return result.rows.map((row) => row.response)
       } catch (error) {
         throw new RpcHttpError(400, { detail: String((error as Error).message) })
       }
@@ -140,9 +143,9 @@ function tools(owner: string, self: string) {
       if (rosters && profile === 'chat') {
         return (await asOwnerQuery(owner, 'SELECT chat_id, user_id FROM chat.active_members WHERE chat_id = ANY($1)', [ids(rosters[1]!)])).rows
       }
-      const friendships = /^active_friendships\?or=\(user_a_id\.eq\.([^,]+),user_b_id\.eq\.([^)]+)\)&select=user_a_id,user_b_id$/.exec(path)
+      const friendships = /^active_friendships\?or=\(user_a_id\.eq\.([^,]+),user_b_id\.eq\.([^)]+)\)&select=user_a_id,user_b_id,created_at$/.exec(path)
       if (friendships && profile === 'identity' && decodeURIComponent(friendships[1]!) === owner && decodeURIComponent(friendships[2]!) === owner) {
-        return (await asOwnerQuery(owner, 'SELECT user_a_id, user_b_id FROM identity.active_friendships WHERE user_a_id = $1 OR user_b_id = $1', [owner])).rows
+        return (await asOwnerQuery(owner, 'SELECT user_a_id, user_b_id, to_jsonb(created_at) AS created_at FROM identity.active_friendships WHERE user_a_id = $1 OR user_b_id = $1', [owner])).rows
       }
       const aliases = /^contact_overrides\?owner_user_id=eq\.([^&]+)&select=contact_user_id,alias$/.exec(path)
       if (aliases && profile === 'identity' && decodeURIComponent(aliases[1]!) === owner) {
@@ -194,7 +197,27 @@ describe('profile_whoami / message_conversations against the migrated database',
 
     // 主人把 ownGroup 置顶了:会话行上的 pinned 读的是主人那一行(agent 自己那一行没人会去点)。
     await db.query('UPDATE chat.chat_members SET is_pinned = true WHERE chat_id = $1 AND user_id = $2', [ownGroup, owner])
-    const conversations = ((await call('message_conversations', {})) as { items: Array<{ id: string; kind: string; pinned: boolean }> }).items
+    // Persist real messages on opposite sides of the same DST transition, including the legacy Agent-only group.
+    await db.query(`INSERT INTO chat.messages (id,chat_id,sender_user_id,content,content_type,created_at)
+      VALUES ($1,$2,$3,'Before DST','text',$4), ($5,$6,$7,'After DST','text',$8)`,
+    [randomUUID(), ownGroup, owner, '2026-03-08T06:59:59.999999Z', randomUUID(), ownerLeft, stranger, '2026-03-08T07:00:00.123456Z'])
+    const priorOwner = getOwnerTimeZoneContext()
+    vi.stubEnv('TZ', 'America/Los_Angeles')
+    let response: { items: Array<{ id: string; kind: string; pinned: boolean; last_message_at: string | null }> }
+    try {
+      expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe('America/Los_Angeles')
+      // Same context reader as the cloud host, but a separate env object keeps the machine TZ unchanged.
+      applyOwnerTimeZoneContext({ time_zone: 'America/New_York', status: 'device', source_device_id: 'fixture',
+        source_last_seen_at: null, read_at: '2026-03-08T07:00:01Z' }, { GUGU_CLOUD_COMPUTER: '1' })
+      response = await call('message_conversations', {})
+    } finally {
+      setOwnerTimeZoneContext(priorOwner)
+      vi.unstubAllEnvs()
+    }
+    const conversations = response.items
+    const recency = new Map(conversations.map(({ id, last_message_at }) => [id, last_message_at]))
+    expect(recency.get(ownGroup)).toBe('2026-03-08T01:59:59.999999-05:00')
+    expect(recency.get(ownerLeft)).toBe('2026-03-08T03:00:00.123456-04:00')
     const ids = conversations.map((row) => row.id)
     expect(ids).toEqual(expect.arrayContaining([ownGroup, ownerLeft]))
     expect(ids).not.toContain(notMine)
@@ -212,7 +235,8 @@ describe('profile_whoami / message_conversations against the migrated database',
     const stranger = await human('Stranger')
     const self = await agentOf(owner, 'Self Agent')
     const [lo, hi] = [owner, friend].sort()
-    await db.query('INSERT INTO identity.friendships (user_a_id,user_b_id) VALUES ($1,$2)', [lo, hi])
+    const friendsSince = '2026-11-08T00:09:10.123Z'
+    await db.query('INSERT INTO identity.friendships (user_a_id,user_b_id,created_at) VALUES ($1,$2,$3)', [lo, hi, friendsSince])
     await db.query('INSERT INTO identity.contact_overrides (owner_user_id,contact_user_id,alias) VALUES ($1,$2,$3)', [owner, friend, 'Old Wang'])
     const friendDm = await dm(owner, friend)
     // A retained chat can outlive friendship; opening a new human DM requires it.
@@ -228,6 +252,16 @@ describe('profile_whoami / message_conversations against the migrated database',
     expect(dms.map((row) => row.id)).toEqual([friendDm])
     expect(dms[0]).toMatchObject({ owner_dm: true, friend_user_id: `user:${friend}`, friend_display_name: 'Friend', name: 'Old Wang' })
     expect(dms.map((row) => row.id)).not.toContain(strangerDm)
+    expect(dms[0]).not.toHaveProperty('friends_since')
+    const priorOwner = getOwnerTimeZoneContext()
+    try {
+      applyOwnerTimeZoneContext({ time_zone: 'Asia/Kathmandu', status: 'device', source_device_id: 'fixture',
+        source_last_seen_at: null, read_at: friendsSince }, { GUGU_CLOUD_COMPUTER: '1' })
+      const friends = ((await call('owner_friends_list', {})) as { items: Array<Record<string, unknown>> }).items
+      expect(friends).toMatchObject([{ user_id: `user:${friend}`, friends_since: '2026-11-08T05:54:10.123+05:45' }])
+    } finally {
+      setOwnerTimeZoneContext(priorOwner)
+    }
 
     const history = (await call('message_history', { chat_id: friendDm })) as Array<{ content: string }>
     expect(history.map((row) => row.content)).toContain('see you at noon')

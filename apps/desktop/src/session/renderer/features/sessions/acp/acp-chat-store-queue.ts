@@ -27,8 +27,10 @@ export function queuedPrompts(store: QueueHost): ComposerQueuedPrompt[] {
     if (!prompt.origin) throw new Error(`Stored queued prompt ${index} has no explicit origin`);
     return prompt.origin === 'communication' ? [] : [{ id: `stored:${index}`, text: prompt.text, origin: prompt.origin, locked: true }];
   });
-  return [...stored, ...queuedPromptModels(store).filter(isVisibleQueuedPrompt).map(prompt => ({
+  return [...stored, ...queuedPromptModels(store).filter((prompt): prompt is DisplayQueuedPrompt & { origin: 'manual' | 'typed' } => isVisibleQueuedPrompt(prompt)).map(prompt => ({
     id: prompt.id, text: conversationQueueText(prompt.text), origin: prompt.origin,
+    ...(prompt.insertCancellationRetry ? { insertCancellationRetry: true, locked: true } : {}),
+    ...(prompt.awaitingReceipt ? { awaitingReceipt: true, locked: true } : {}),
     ...(sending(store).some(input => input.id === prompt.id) ? { locked: true } : {}),
   }))];
 }
@@ -44,11 +46,15 @@ export function queuedPromptEdit(store: QueueHost): AcpChatStore['queuedPromptEd
   };
 }
 
+type DisplayQueuedPrompt = QueuedPrompt & { awaitingReceipt?: true; insertCancellationRetry?: true };
+
 /** The host's waiting rows, in the order they go. */
-function hostedPrompts(store: QueueHost): QueuedPrompt[] {
+function hostedPrompts(store: QueueHost): DisplayQueuedPrompt[] {
   const view = sessionLifeView(store.runtimeSessionId);
-  return (view?.pending.items ?? []).filter(row => waitingInQueue(row, view!.hold)).map(row => ({
+  return (view?.pending.items ?? []).filter(row => waitingInQueue(row)).map(row => ({
     id: row.messageId, text: row.text, origin: 'manual' as const, createdAt: row.sentAt ?? 0, updatedAt: row.sentAt ?? 0,
+    ...(row.insertCancellationRetry ? { insertCancellationRetry: true as const }
+      : row.inserted ? { awaitingReceipt: true as const } : {}),
     ...(row.annotations?.length ? { annotations: [...row.annotations] } : {}),
     ...(row.queueEdit ? { queueEdit: row.queueEdit } : {}),
   }));
@@ -60,7 +66,7 @@ function sending(store: QueueHost) {
   return store._senderInputs.filter(input => input.queued === true && input.admission !== 'rejected' && !input.failure && !hosted.some(row => row.messageId === input.id));
 }
 
-function queuedPromptModels(store: QueueHost): QueuedPrompt[] {
+function queuedPromptModels(store: QueueHost): DisplayQueuedPrompt[] {
   return [...store.session?.sessionState.current().queuedPrompts ?? [], ...hostedPrompts(store),
     ...sending(store).map(input => ({ id: input.id, text: input.text, origin: 'manual' as const, createdAt: input.createdAt, updatedAt: input.createdAt }))];
 }
@@ -138,7 +144,14 @@ export function reorderQueuedPrompts(store: QueueHost, ids: string[]): void {
   if (changed(order.runtime)) void change(store, { kind: 'reorder', ids: order.runtime });
 }
 
-/** `steers`: this harness takes a message mid-reply (#6574), so it goes into the running turn; otherwise it goes next and the running turn is cancelled. */
-export function sendQueuedPromptNow(store: AcpChatStore, id: string, opts: { steers: boolean }): void {
-  void store._messageAction(id, () => changeSessionQueue(store.runtimeSessionId, { kind: 'send-now', id, steers: opts.steers }));
+const inserting = new WeakMap<AcpChatStore, Set<string>>();
+
+/** Goes now: into the running turn where the harness takes one (#6574), else that turn stops first (the host decides). */
+export function sendQueuedPromptNow(store: AcpChatStore, id: string): void {
+  const active = inserting.get(store) ?? new Set<string>();
+  if (active.has(id) || hostedPrompts(store).some(prompt => prompt.id === id && prompt.awaitingReceipt)) return;
+  inserting.set(store, active);
+  active.add(id);
+  void store._messageAction(id, () => changeSessionQueue(store.runtimeSessionId, { kind: 'send-now', id }))
+    .finally(() => { active.delete(id); });
 }

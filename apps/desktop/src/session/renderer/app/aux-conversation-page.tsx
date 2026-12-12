@@ -17,7 +17,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { auxWindows, isBlockWindow, type AuxWindow } from './aux-windows';
 import { ScreenBlockContext, type ScreenBlockPlace } from './screen-block-context';
 import { ChatBlock } from './screen-frame';
-import { auxLeadingReserve } from './aux-window-chrome';
+import { auxLeadingReserve, auxSidebarRestorePosition } from './aux-window-chrome';
 
 /** The window's entry owns its conversation list, even while a topic or agent replaces its message area. */
 export const AuxConversationPage = observer(function AuxConversationPage({ window: aux }: { window: AuxWindow }) {
@@ -90,7 +90,7 @@ export const AuxConversationPage = observer(function AuxConversationPage({ windo
           </div>
         </ScreenBlockContext.Provider>
       </SurfaceShownContext.Provider>
-      {home && folded ? <div className="absolute top-1 z-[var(--z-overlay-local)] [-webkit-app-region:no-drag]" style={{ left: auxLeadingReserve() }}><InnerSidebarFoldButton open={false} onClick={() => setFolded(false)} /></div> : null}
+      {home && folded ? <div className="absolute top-1 z-[var(--z-overlay-local)] [-webkit-app-region:no-drag]" style={auxSidebarRestorePosition(entryChat === home.chatId)}><InnerSidebarFoldButton open={false} onClick={() => setFolded(false)} /></div> : null}
     </div>
   );
 });

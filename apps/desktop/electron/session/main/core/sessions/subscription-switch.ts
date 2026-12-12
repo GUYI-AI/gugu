@@ -7,10 +7,9 @@ import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { sessionReclaimedChannel } from '@shared/core/sessions/provisionEvents';
 import { subscriptionSwitchProgressChannel } from '@shared/core/sessions/subscriptionSwitchEvents';
-import { SubscriptionSessionsBusyError } from './subscription-sessions-busy';
 import { sessionLife } from './session-life';
 import { runtimeForksOf } from './session-life-forks';
-import { liveSessions, stopForSwitch, type LiveSession, type SubscriptionProvider } from './subscription-migration';
+import { assertSubscriptionSessionsIdle, liveSessions, stopForSwitch, type LiveSession, type SubscriptionProvider } from './subscription-migration';
 
 /**
  * 切换默认订阅(#26,照 cockpit-tools「切号后重启客户端」;API Key 连接的家同一条,#2507):
@@ -28,8 +27,7 @@ export async function switchSubscription(
   options: { stopBusySessions?: boolean } = {}
 ): Promise<void> {
   const live = liveSessions(providerId);
-  const busy = live.filter((session) => session.busy).length;
-  if (busy > 0 && !options.stopBusySessions) throw new SubscriptionSessionsBusyError(providerId, busy);
+  if (!options.stopBusySessions) assertSubscriptionSessionsIdle(providerId, live);
   // 换不成(连接没了、登录没存、Codex 凭据不在文件里)就在停会话之前报出来。
   await assertHarnessConnectionSelectable(providerId, connectionId, { nativeEnv });
   const stopped: LiveSession[] = [];
@@ -58,7 +56,7 @@ export async function switchSubscription(
   } finally {
     for (const session of stopped) events.emit(sessionReclaimedChannel, { projectId: session.projectId, sessionId: session.sessionId });
     if (stopped.length > 0) {
-      log.warn('subscription switch: restarted running sessions', { providerId, count: stopped.length, busy, connectionId });
+      log.warn('subscription switch: restarted running sessions', { providerId, count: stopped.length, busy: live.filter(session => session.busy).length, connectionId });
     }
   }
 }

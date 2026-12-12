@@ -37,7 +37,8 @@ for (const mobile of [false, true]) for (const scenario of cases) {
     await renderWithAppProviders(harness, <>{bubble(false)}{bubble(true)}</>)
     const [control, reply] = harness.container.querySelectorAll<HTMLElement>('[data-message-bubble-column]')
     const mark = reply.querySelector<HTMLElement>('.gg-chat-reply-jump')!
-    const row = reply.querySelector<HTMLElement>(scenario.row)!
+    const rowSelector = mobile ? '[data-message-time]' : scenario.row
+    const row = reply.querySelector<HTMLElement>(rowSelector)!
     const messageBody = reply.querySelector<HTMLElement>('[data-testid="message-bubble-action-target"]')!
     expect(row.contains(mark), 'the mark belongs to the existing sender or time row').toBe(true)
     const a = mark.getBoundingClientRect(), b = row.getBoundingClientRect(), box = messageBody.getBoundingClientRect()
@@ -45,7 +46,7 @@ for (const mobile of [false, true]) for (const scenario of cases) {
     expect(a.left, 'mark stays inside the bubble').toBeGreaterThanOrEqual(box.left)
     expect(a.right).toBeLessThanOrEqual(box.right)
     expect(reply.getBoundingClientRect().height, 'a short reply adds no standalone line').toBe(control.getBoundingClientRect().height)
-    if (scenario.row === '[data-message-time]') {
+    if (rowSelector === '[data-message-time]') {
       // The time is the row's text; a star control may follow it.
       const time = [...row.childNodes].find(node => node.nodeType === Node.TEXT_NODE)!
       const range = document.createRange(); range.selectNodeContents(time)
@@ -77,7 +78,7 @@ it.each([{ mobile: true, width: 370 }, { mobile: false, width: 240 }, { mobile: 
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
   harness.container.style.cssText = `position:fixed;left:10px;top:100px;width:${width}px`
-  const name = 'lane-chatquote1062-peer-c38f-1030'
+  const name = 'lane-chatquote1062-peer-c38f-1030-longer-than-any-row'
   const msg = message({ id: 'long-name-reply', chat_id: 'group', sender_user_id: 'peer', content: 'ok', is_mine: false, reply_to_message_id: 'source', reply_to_sender_user_id: 'peer', reply_to_content: 'Original' })
   await renderWithAppProviders(harness, <MessageSenderProvider message={msg} group>
     <MessageBubble msg={msg} isGroup compactMobile={mobile} memberProfile={{ ...sender, displayName: name }} memberProfiles={{ peer: sender }}
@@ -96,9 +97,9 @@ it.each([{ mobile: true, width: 370 }, { mobile: false, width: 240 }, { mobile: 
   expect(getComputedStyle(label).textOverflow, 'the end is marked with an ellipsis').toBe('ellipsis')
   expect(last.getBoundingClientRect().right).toBeGreaterThan(edge.right)
   const mark = harness.container.querySelector<HTMLElement>('.gg-chat-reply-jump')!.getBoundingClientRect()
-  const row = harness.container.querySelector<HTMLElement>('[data-message-sender-name]')!.getBoundingClientRect()
-  expect(mark.width).toBe(18)
-  expect(mark.left).toBeGreaterThanOrEqual(edge.right)
+  const row = harness.container.querySelector<HTMLElement>(mobile ? '[data-message-time]' : '[data-message-sender-name]')!.getBoundingClientRect()
+  expect(mark.width).toBe(mobile ? 14 : 18)
+  if (!mobile) expect(mark.left).toBeGreaterThanOrEqual(edge.right)
   expect(mark.right).toBeLessThanOrEqual(row.right + 0.5)
   expect(mark.top).toBeGreaterThanOrEqual(row.top - 0.5)
   expect(mark.bottom).toBeLessThanOrEqual(row.bottom + 0.5)
@@ -112,7 +113,7 @@ for (const mobile of [false, true]) for (const quoted of [false, true]) {
     harness.container.className = 'gugu-skin emlight'
     const width = mobile ? 390 : 447
     harness.container.style.cssText = `position:fixed;left:0;top:100px;width:${width}px;container:gg-chat-list / inline-size` // as MessageList's scroller, which sizes the message actions slot
-    const agent = { ...sender, type: 'agent', displayName: 'Claude 1', ownerUserId: 'owner', ownerDisplayName: 'lane-readable1036-c38f-1030' } as MemberProfileCardModel
+    const agent = { ...sender, type: 'agent', displayName: 'Claude 1', ownerUserId: 'owner', ownerDisplayName: 'lane-readable1036-c38f-1030-longer-than-any-row' } as MemberProfileCardModel
     const msg = message({ id: 'agent-reply', chat_id: 'group', sender_user_id: 'peer', content: 'Agent reply has enough text to fill the available message column.', is_mine: false, reply_to_message_id: quoted ? 'source' : null, reply_to_sender_user_id: 'peer', reply_to_content: 'Original' })
     await renderWithAppProviders(harness, <MessageSenderProvider message={msg} group>
       <MessageBubble msg={msg} isGroup compactMobile={mobile} memberProfile={agent} memberProfiles={{ peer: agent }}
@@ -125,12 +126,12 @@ for (const mobile of [false, true]) for (const quoted of [false, true]) {
     expect(name.textContent).toBe('Claude 1')
     expect(text.getBoundingClientRect().left, 'name starts inside its clipping box').toBeGreaterThanOrEqual(name.getBoundingClientRect().left - 0.5)
     expect(text.getBoundingClientRect().right, 'the whole short agent name is visible before shortening its owner label').toBeLessThanOrEqual(name.getBoundingClientRect().right + 0.5)
-    expect(tag.textContent).toBe("lane-readable1036-c38f-1030's agent")
+    expect(tag.textContent).toBe("lane-readable1036-c38f-1030-longer-than-any-row's agent")
     const cut = tag.querySelector<HTMLElement>('.truncate')! // Chip cuts its text in its own span
     expect(cut.scrollWidth, 'owner label yields space first').toBeGreaterThan(cut.clientWidth)
     expect(getComputedStyle(cut).textOverflow).toBe('ellipsis')
     const mark = row.querySelector<HTMLElement>('.gg-chat-reply-jump')
-    expect(!!mark).toBe(quoted)
+    expect(!!mark).toBe(quoted && !mobile)
     if (mark) {
       expect(mark.getBoundingClientRect().width).toBe(18)
       expect(mark.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 0.5)
@@ -139,7 +140,7 @@ for (const mobile of [false, true]) for (const quoted of [false, true]) {
     await expect.poll(() => row.hasAttribute('data-owner-hidden')).toBe(true)
     expect(name.getBoundingClientRect().left).toBeCloseTo(text.getBoundingClientRect().left, 0)
     expect(getComputedStyle(name).textOverflow).toBe('ellipsis')
-    if (quoted) expect(name.scrollWidth).toBeGreaterThan(name.clientWidth)
+    if (quoted && !mobile) expect(name.scrollWidth).toBeGreaterThan(name.clientWidth)
     if (mark) expect(mark.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 0.5)
     harness.container.style.width = `${width}px`
     await expect.poll(() => row.hasAttribute('data-owner-hidden')).toBe(false)

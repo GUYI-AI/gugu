@@ -55,19 +55,26 @@ for (const width of [320, 390]) for (const theme of ['dark', 'light'] as const) 
     await vi.waitFor(() => expect(Math.abs(input.getBoundingClientRect().height - (2 * line + padding))).toBeLessThanOrEqual(1))
     expect(input.scrollHeight).toBeLessThanOrEqual(input.clientHeight + 1)
     expect(composer.querySelector('[data-phone-editor-toggle]')).toBeNull()
-    const attachment = composer.querySelector<HTMLElement>('[data-phone-attachment]')!
+    const mic = composer.querySelector<HTMLElement>('[data-voice-microphone]')!
+    const emoji = composer.querySelector<HTMLElement>('[data-phone-expressions]')!
     const sendButton = composer.querySelector<HTMLElement>('[data-phone-send]')!
-    const attachmentBox = attachment.getBoundingClientRect(), sendBox = sendButton.getBoundingClientRect()
-    expect(attachmentBox.height).toBeGreaterThanOrEqual(32)
-    expect(sendBox.height).toBeGreaterThanOrEqual(44)
-    expect(attachmentBox.bottom, 'Attachment and Send retain distinct touch targets').toBeLessThanOrEqual(sendBox.top + 0.5)
-    await page.screenshot({ element: harness.container, path: `__screenshots__/owner-phone-regression/H-shared-composer-${width}-${theme}-two-lines.png` })
+    const checkTargets = () => {
+      const [micBox, emojiBox, sendBox] = [mic, emoji, sendButton].map(node => node.getBoundingClientRect())
+      expect(micBox!.height).toBe(44)
+      expect(emojiBox!.height).toBe(44)
+      expect(sendBox!.height).toBe(44)
+      expect(micBox!.right).toBeLessThanOrEqual(emojiBox!.left)
+      expect(emojiBox!.right).toBeLessThanOrEqual(sendBox!.left)
+      expect(micBox!.bottom).toBe(sendBox!.bottom)
+      expect(composer.querySelector('[data-phone-attachment]')).toBeNull()
+      return sendBox!
+    }
+    checkTargets()
+    await page.screenshot({ element: harness.container, path: '__screenshots__/owner-phone-regression/H-shared-composer-' + width + '-' + theme + '-two-lines.png' })
     await setLines(3)
-    const attach = composer.querySelector<HTMLElement>('[data-phone-attachment]')!
-    expect(getComputedStyle(attach).display).not.toBe('none')
     const expand = composer.querySelector<HTMLElement>('[data-phone-editor-toggle]')!
-    const controls = [expand, attach, sendButton].map(node => node.getBoundingClientRect())
-    for (let i = 1; i < controls.length; i++) expect(controls[i - 1]!.bottom).toBeLessThanOrEqual(controls[i]!.top + 0.5)
+    expect(expand.getBoundingClientRect().bottom).toBeLessThanOrEqual(checkTargets().top + 0.5)
+    expect(input.getBoundingClientRect().height).toBe(3 * line + padding)
     await setLines(2)
     await vi.waitFor(() => expect(Math.abs(input.getBoundingClientRect().height - (2 * line + padding))).toBeLessThanOrEqual(1))
     await setLines(1)

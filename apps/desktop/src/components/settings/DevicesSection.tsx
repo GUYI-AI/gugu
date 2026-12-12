@@ -316,7 +316,7 @@ function AddServerButton({ onPick, defaultOpen }: {
         sideOffset={4}
         zIndex="var(--z-settings-modal)"
         aria-label={t('devices.addServer.method.label')}
-        className="w-[320px]"
+        className="w-[320px] min-w-0 max-w-[320px]"
         finalFocus={() => !pickedRef.current}
       >
         {item('ssh')}
@@ -547,7 +547,6 @@ function DeviceRow({
           align="start"
           sideOffset={4}
           zIndex="var(--z-settings-modal)"
-          className="min-w-[200px]"
           finalFocus={() => !renamingRef.current}
         >
           <MenuItem
@@ -702,7 +701,7 @@ function DeviceRow({
       }}>
       {bootFailures.map((failure) => (
         <div key={`${failure.operation}:${failure.taskId}`} role="alert" className="mt-1 text-[length:var(--font-caption)] text-[var(--danger-fg)]" data-testid="settings-device-boot-failure">
-          {t('devices.bootTaskFailed', { session: failure.taskId, operation: failure.operation, message: failure.message })}
+          {t('devices.bootTaskFailed')}
         </div>
       ))}
 

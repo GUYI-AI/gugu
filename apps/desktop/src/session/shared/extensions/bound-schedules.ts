@@ -12,20 +12,27 @@ export const BOUND_SCHEDULES_API_VERSION = 43;
 
 /** One schedule as the App sees it: never the session, the agent's id or the chat. Times are ISO 8601 instants. */
 export type AppBoundSchedule = {
-  /** `schedule:<id>`, the one the agent's own `schedule_*` tools use; kept through pause, resume and update. */
+  /** `schedule:<id>`, the one the agent's own `schedule_*` tools use; kept through pause, resume and update. @app `schedule:<id>`. */
   id: string;
-  /** Opaque; changes whenever the schedule does. A change names the revision it was decided on. */
+  /** Opaque; changes whenever the schedule does. A change names the revision it was decided on. @app Changes whenever it does. */
   revision: string;
+  /** @app Its name. */
   title: string;
-  /** What the agent is told when it is due. Only the agent itself changes it. */
+  /** What the agent is told when it is due. Only the agent itself changes it. @app What the agent is told when due; only the agent changes it. */
   prompt: string;
+  /** @app Once. */
   at: string | null;
+  /** @app Or again and again. */
   cron: string | null;
+  /** @app The zone of both. */
   tz: string | null;
-  /** `ended`: a one-time schedule whose moment has passed. */
+  /** `ended`: a one-time schedule whose moment has passed. @app `ended`: its one time has passed. */
   state: 'active' | 'paused' | 'ended';
+  /** @app ISO time. */
   nextRunAt: string | null;
+  /** @app `{ status, at }`. */
   lastRun: { status: 'running' | 'done' | 'failed' | 'skipped'; at: string | null } | null;
+  /** @app ISO time. */
   updatedAt: string;
 };
 

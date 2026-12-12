@@ -1,6 +1,8 @@
-import { hydrateLife, OUTCOME_UNKNOWN, shouldStartAfterOutage, shouldStartOnHydrate, step } from '@gugu/core/local/session-life/step';
+import { heldRows, hydrateLife, OUTCOME_UNKNOWN, shouldStartAfterOutage, shouldStartOnHydrate, step } from '@gugu/core/local/session-life/step';
 import { STAGES } from '@gugu/core/local/session-life/types';
+import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
 import { isSqliteBusy } from '@gugu/core/shared/sqliteBusy';
+import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import { toSerializedError } from '@gugu/session-shared/result';
 import { randomUUID } from 'node:crypto';
 import type {
@@ -10,7 +12,7 @@ import type {
 } from '@gugu/core/local/session-life/types';
 import type { Logger } from '@gugu/session-shared/logger';
 import type { LifeStatus, LifeView, NativeInputRetryOptions, NativeInputRetryResult } from '@shared/core/sessions/session-life';
-import type { LegAdapter, LegStartStep, PendingRow, QueuedRevision } from './session-life-adapter';
+import { discardable, isCompact, isInserted, type LegAdapter, type LegStartStep, type PendingRow, type QueuedRevision } from './session-life-adapter';
 import type { EnqueuePending } from './session-pending';
 import { LifeEvents, UncommittedLifeEvent } from './session-life-events';
 import { SessionLifeOwnerDrain } from './session-life-drain';
@@ -87,6 +89,8 @@ interface Entry {
   recoveryEpoch: number;
   /** Ephemeral, one-use consent. Restart, account change, stop or replacing the row invalidates it. */
   resendConfirmations: Map<string, ResendConfirmation>;
+  /** A cancellation refusal belongs to this live entry, not to the persisted insert intent. */
+  insertCancellations?: Map<string, { turnId: string; retry: boolean }>;
   since: number;
   /** The store's `resumes`, read when the entry is made and again as each run starts (a first start records its native id). */
   resumes: boolean;
@@ -138,14 +142,6 @@ interface RecoveryObservation {
 
 function same(a: Gen, b: Gen): boolean { return a.auth === b.auth && a.attempt === b.attempt; }
 function terminal(life: Life): boolean { return life.kind === 'dormant' || life.kind === 'failed' || life.kind === 'archived'; }
-/**
- * A person's own words only. A delivery has a sender to answer to, and a chat-page first turn is the session's reason
- * to exist: its landed message is what the run renders, so without it the session could not start again.
- */
-function discardable(row: PendingRow): boolean {
-  // The person's words whatever row kind their path writes: a side fork's `ordinary`, a session's `session-direct` send.
-  return (row.kind === 'ordinary' || row.message.delivery?.origin === 'manual') && row.turn.kind === 'prompt';
-}
 /**
  * A failed or unknown row is settled: nothing sends it again and its source already heard the outcome. A person may let it
  * go; a first turn stays out (the run needs it). An inbox batch is let go too, ❌ kept for good: its sources were told it
@@ -454,15 +450,23 @@ export class SessionLife {
   }
 
   /** The person's message sent while the agent works, or behind messages it has not taken yet (a first message while the
-   * agent starts, others waiting), waits in the queue above the composer (not inserted: that one goes now). Read here,
-   * at the moment the host takes it. */
+   * agent starts, others waiting), waits in the queue above the composer (not inserted: that one goes now). `/compact` waits there however it was sent, and so
+   * does what is sent after it; `/clear` is refused, so it never clears what is still being done. Read here, at the moment the host takes it. */
   private waiting(input: EnqueuePending): EnqueuePending {
     // The person's own message, whatever row kind its path writes (a side fork's `ordinary`, a session's `session-direct`).
-    if (input.delivery?.origin !== 'manual' || input.delivery.steerIfBusy) return input;
+    if (input.delivery?.origin !== 'manual') return input;
+    const command = CONTEXT_COMMAND.exec(input.text)?.[1];
     const life = this.entries.get(input.sessionId)?.life;
+    const store = this.ports.store(input.sessionId);
+    const open = store.unaccepted(input.sessionId);
+    const held = life ? heldRows(life, store.pending(input.sessionId)) : [];
+    const afterCompact = open.some(row => row.state === 'queued' && isCompact(row) && !held.includes(row.seq));
+    if (input.delivery.steerIfBusy && !command && !afterCompact) return input;
     const working = life?.kind === 'ready' && (life.agent === 'busy' || life.admission.kind === 'awaiting');
-    const behind = this.ports.store(input.sessionId).unaccepted(input.sessionId).some(row => row.state === 'queued' || row.state === 'dispatching');
-    return working || behind ? { ...input, delivery: { ...input.delivery, waits: true } } : input;
+    const behind = open.some(row => row.state === 'queued' || row.state === 'dispatching');
+    if (!working && !behind) return input;
+    if (command === 'clear') throw new SessionInputAdmissionError('The agent is still working. Send /clear when it has finished.', 'rejected', 'session_busy');
+    return { ...input, delivery: { ...input.delivery, waits: true } };
   }
 
   private insert(input: Parameters<LifeStore['enqueue']>[0]): ReturnType<LifeStore['enqueue']> {
@@ -711,7 +715,7 @@ export class SessionLife {
     }
     entry.resendConfirmations.delete(messageId);
     const receipt: Receipt = evidence.state === 'received' ? { state: 'accepted', nativeReceiptId: evidence.nativeReceiptId } : { state: 'queued' };
-    store.commit(sessionId, [{ e: 'write-receipt', seq: row.seq, receipt }]);
+    store.commit(sessionId, [{ e: 'write-receipt', seq: row.seq, receipt, ...(receipt.state === 'queued' ? { resentAt: new Date().toISOString() } : {}) }]);
     this.logReceipt(sessionId, row.seq, receipt);
     this.publish(sessionId, entry);
     if (evidence.state === 'received') { this.reconcileRead(sessionId, row.seq); return; }
@@ -753,6 +757,46 @@ export class SessionLife {
     });
   }
   read(sessionId: string): LifeView { return this.view(sessionId, this.known(sessionId)); }
+
+  /** The live agent takes a person's message mid-reply (its admitted channel's declared timing): an insert goes into the
+   * running turn. Otherwise an insert waits for idle, and the one asking for it now stops the turn (interrupt and send). */
+  takesMidReply(sessionId: string): boolean {
+    const life = this.entries.get(sessionId)?.life;
+    return life?.kind === 'ready' && life.have.channel.timing === 'next-tool-call';
+  }
+
+  /** An insert still waits behind the running turn of an agent that takes nothing mid-reply: stopping that turn makes room
+   * for it. Once that turn ended the row has gone (or goes at once), and nothing is in its way. */
+  insertWaitsBehindTurn(sessionId: string, messageId: string): boolean {
+    const life = this.entries.get(sessionId)?.life;
+    return life?.kind === 'ready' && life.agent === 'busy' && life.have.channel.timing !== 'next-tool-call'
+      && this.ports.store(sessionId).unaccepted(sessionId).some(row => row.message.id === messageId && row.state === 'queued' && isInserted(row) && !isCompact(row));
+  }
+
+  /** Claims the exact old turn's cancellation. Only a confirmed refusal can make it claimable again. */
+  beginInsertCancellation(sessionId: string, messageId: string, turnId: string, retry: boolean): ((refused: boolean) => void) | undefined {
+    const entry = this.entries.get(sessionId);
+    if (!entry || !this.insertWaitsBehindTurn(sessionId, messageId)) return;
+    const attempts = entry.insertCancellations ??= new Map<string, { turnId: string; retry: boolean }>();
+    const previous = attempts.get(messageId);
+    if (retry ? !previous?.retry || previous.turnId !== turnId : previous !== undefined) return;
+    const attempted = { turnId, retry: false };
+    attempts.set(messageId, attempted);
+    if (retry) this.publish(sessionId, entry);
+    return refused => {
+      if (this.entries.get(sessionId) !== entry || attempts.get(messageId) !== attempted) return;
+      attempts.delete(messageId);
+      if (!refused || !this.insertWaitsBehindTurn(sessionId, messageId)) return;
+      attempts.set(messageId, { turnId, retry: true });
+      this.publish(sessionId, entry);
+    };
+  }
+
+  /** The person stopped the running turn, from any surface: the messages waiting for the agent now wait for them
+   * (sent now, or deleted), the hold a stopped start keeps. Said before the turn is cancelled, so its idle sends none. */
+  stopTurn(sessionId: string): void {
+    if (this.entries.get(sessionId)?.life.kind === 'ready') this.send(sessionId, { k: 'turn-stop' });
+  }
 
   /** Lifecycle facts only (status feed, session_get): no pending rows read. */
   status(sessionId: string): LifeStatus {
@@ -826,6 +870,7 @@ export class SessionLife {
       throw error;
     }
     entry.life = life;
+    const retiredRetries = retireInsertCancellations(entry, event);
     this.logCommitted(sessionId, event, previous, life, committed);
     this.leaseRun(sessionId, entry, event, life, oldRun, effects);
     for (const effect of effects) if (effect.e === 'abort') oldRun?.abort.abort();
@@ -843,7 +888,7 @@ export class SessionLife {
       this.entries.delete(sessionId);
       this.ports.removed(sessionId);
       // The internal sealed archived result of delete is never a published projection; its IO still runs below.
-    } else if (previous !== life || effects.length) this.publish(sessionId, entry);
+    } else if (shouldPublishLife(previous, life, effects, retiredRetries)) this.publish(sessionId, entry);
     this.queueEffects(sessionId, entry, effects, committed, oldRun, removed);
   }
 
@@ -1035,11 +1080,12 @@ export class SessionLife {
   private view(sessionId: string, entry: Omit<Entry, 'events'>): LifeView {
     const life = entry.life;
     const rows = this.ports.store(sessionId).unaccepted(sessionId);
-    const hold = life.kind === 'dormant' || life.kind === 'failed' ? life.hold : life.kind === 'stopping' && life.destination.kind === 'held' ? life.destination.hold : null;
+    const held = new Set(heldRows(life, this.ports.store(sessionId).pending(sessionId)));
+    const hold = life.kind === 'dormant' || life.kind === 'failed' || life.kind === 'ready' ? life.hold : life.kind === 'stopping' && life.destination.kind === 'held' ? life.destination.hold : null;
     return { sessionId, version: entry.version, kind: life.kind,
       stage: stageOf(entry), resumes: entry.resumes,
       pending: { count: rows.filter(row => row.state === 'queued' || row.state === 'dispatching').length,
-        items: rows.map(row => pendingItem(row, life)) },
+        items: rows.map(row => pendingItem(row, life, held.has(row.seq), entry.insertCancellations?.get(row.message.id)?.retry === true)) },
       hold: hold?.reason ?? null,
       failure: life.kind === 'failed' ? { at: life.hold.reason === 'start-failed' ? life.hold.stage : null,
         step: life.hold.reason === 'start-failed' && life.hold.stage === 'channel' ? entry.step?.at ?? null : null,
@@ -1074,11 +1120,24 @@ export function beginSessionLifeHostQuit(): void {
   installed?.beginHostQuit();
 }
 
-function pendingItem(row: PendingRow, life: Life): LifeView['pending']['items'][number] {
+function retireInsertCancellations(entry: Entry, event: Event): boolean {
+  const { life, insertCancellations: attempts } = entry;
+  if (!attempts?.size || (event.k !== 'turn-stop' && life.kind === 'ready' && life.agent === 'busy')) return false;
+  attempts.clear();
+  return true;
+}
+
+function shouldPublishLife(previous: Life, life: Life, effects: readonly Effect[], retiredRetries: boolean): boolean {
+  return previous !== life || effects.length > 0 || retiredRetries;
+}
+
+function pendingItem(row: PendingRow, life: Life, held: boolean, insertCancellationRetry: boolean): LifeView['pending']['items'][number] {
   return { seq: row.seq, messageId: row.message.id, preview: row.message.text.slice(0, 160), text: row.message.text, kind: row.kind, sentAt: row.sentAt,
     ...(row.message.delivery?.annotations?.length ? { annotations: row.message.delivery.annotations } : {}),
     ...(row.message.delivery?.waits ? { waits: true as const } : {}), ...(row.message.delivery?.queueEdit ? { queueEdit: row.message.delivery.queueEdit } : {}),
-    ...(row.message.delivery?.steerIfBusy ? { inserted: true as const } : {}), discardable: discardable(row) || settledByHand(row),
+    ...(isInserted(row) ? { inserted: true as const,
+      ...(insertCancellationRetry && row.state === 'queued' && !held ? { insertCancellationRetry: true as const } : {}),
+    } : {}), ...(held ? { held: true as const } : {}), discardable: discardable(row) || settledByHand(row),
     resendable: (row.state === 'unknown' || resendableFailure(row)) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null };
 }
 

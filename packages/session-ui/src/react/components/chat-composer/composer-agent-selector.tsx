@@ -117,10 +117,9 @@ export function ComposerAgentSelector({
       value={selected ?? null}
       onValueChange={(item: ComposerAgentOption | null) => {
         if (!item || item.disabled) return;
-        // 带 action 的行(没装的 agent)点下去是**去安装**,不是选中它;弹层留着不关,
-        // 让安装进行态就在原地显示。
+        // Install leaves the picker, not the draft or selected agent underneath it.
         if (item.action) {
-          onAction?.(item.id);
+          if (onAction) { setOpen(false); onAction(item.id); }
           return;
         }
         onSelect(item.id);

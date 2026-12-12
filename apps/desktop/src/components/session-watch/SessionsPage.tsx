@@ -101,7 +101,7 @@ export function SessionActions({
     <>
       <DropdownMenu.Root handle={menu} modal={false}>
         {({ payload: target }) => target ? (
-          <DropdownMenu.Content aria-label={target.session.title} className="min-w-[160px]">
+          <DropdownMenu.Content aria-label={target.session.title}>
             {settingsAgentId ? <>
               <MenuItem icon={<Settings size={15} />} data-testid="agent-watch-session-agent-settings"
                 onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentSettings, { detail: { agentUserId: settingsAgentId } }))}>

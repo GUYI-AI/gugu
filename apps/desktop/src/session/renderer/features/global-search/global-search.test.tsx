@@ -18,6 +18,7 @@ import { takeSessionReveal } from '@/hooks/useSourceMessageReveal'
 import { takeFlashWords } from '@/lib/sourceMessageReveal'
 import type { SessionTurnHit } from '@shared/core/search'
 import { GlobalSearch } from './global-search'
+import { GoTo } from '../command-palette/go-to'
 import { resetSearchSession, updateSearchSession, useSearchSession, type SearchSession } from './search-session'
 import { installIdentityDirectoryBridge, publishIdentityDirectory } from '@/lib/identityDirectoryBridge'
 import { publishSelfIdentity } from '@/lib/selfIdentityBridge'
@@ -49,7 +50,7 @@ vi.mock('@/hooks/useRoomCollab', async (original) => ({
 }))
 vi.mock('@renderer/lib/ipc', async (original) => ({
   ...await original<typeof import('@renderer/lib/ipc')>(),
-  rpc: { search: { taskTurns: remote.turns, taskTurnIndexStatus: remote.indexStatus } },
+  rpc: { search: { taskTurns: remote.turns, taskTurnIndexStatus: remote.indexStatus, commandPalette: async () => [] } },
 }))
 vi.mock('@/lib/supabase', () => ({ chatDb: { rpc: (...args: unknown[]) => ({ abortSignal: (signal: AbortSignal) => { remote.signals.push(signal); return remote.messages(...args) } }), from: (table: string) => {
   // The one REST read: messages_view, filtered and ordered, first row (firstMessageOn). Records the filters it was given.
@@ -194,8 +195,8 @@ describe('global search sender avatars', () => {
     const image = options()[0]!.querySelector<HTMLImageElement>('img')
     expect(image?.src).toBe(photo)
     expect(image?.alt).toBe('Sender')
-    expect(image?.style.width).toBe('40px')
-    expect(image?.style.height).toBe('40px')
+    expect(image?.style.width).toBe(`${AVATAR_PX.sm}px`)
+    expect(image?.style.height).toBe(`${AVATAR_PX.sm}px`)
     expect(!!options()[0]!.querySelector('[data-agent]')).toBe(type === 'agent')
   })
 
@@ -701,6 +702,19 @@ describe('names in global search', () => {
     expect(closed).toBe(1)
   })
 
+  it('breaks equal name matches by the latest DM, not address book or empty chat creation order', async () => {
+    publishContactSummaries([
+      { id: 'old', name: '设计甲' }, { id: 'empty', name: '设计乙' }, { id: 'new', name: '设计丙' }, { id: 'exact', name: '设计' },
+    ])
+    publishChatSummaries([
+      { id: 'created', kind: 'dm', peer_user_id: 'empty', ...unread(0), created_at: '2026-11-03T00:00:00Z' },
+      { id: 'recent', kind: 'dm', peer_user_id: 'new', ...unread(0), last_message_at: '2026-11-02T00:00:00Z' },
+      { id: 'earlier', kind: 'dm', peer_user_id: 'old', ...unread(0), last_message_at: '2026-11-01T00:00:00Z' },
+    ])
+    await render('设计', false)
+    expect(nameRows().map(rowTitle)).toEqual(['设计', '设计丙', '设计甲', '设计乙'])
+  })
+
   it('selects a name from the keyboard when the row has no scrollIntoView', async () => {
     publishContactSummaries([{ id: 'person-1', name: '设计师小林' }])
     await render('设计', false)
@@ -797,6 +811,26 @@ describe('picking a sender or a conversation', () => {
     expect(remote.messages).not.toHaveBeenCalled()
   })
 
+  it('Go to and from: use the same member face size for the same person', async () => {
+    publishContactSummaries([{ id: 'u2', name: '小林' }])
+    try {
+      await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
+      await render('from:小')
+      expect(names()).toEqual(['小林'])
+      const faceWidth = (row: Element) => row.querySelector<HTMLElement>('.gg-list-row-leading [style*=width]')!.style.width
+      const candidate = faceWidth(candidates()[0]!)
+      expect(candidate).toBe(`${AVATAR_PX.sm}px`)
+      await act(async () => root.render(<QueryClientProvider client={replicaClient}>
+        <GoTo initialText="小林" onDone={() => {}} onCommands={() => {}} />
+      </QueryClientProvider>))
+      await settle()
+      expect(faceWidth(host.querySelector('[data-testid=go-to-row][data-id="person:u2"]')!)).toBe(candidate)
+    } finally {
+      publishContactSummaries([])
+      replicaClient.removeQueries({ queryKey: ['commandPaletteSearch'] })
+    }
+  })
+
   it('typing after from: narrows the list; picking a person makes a sender chip that filters the results', async () => {
     // The database filters by sender (p_from).
     remote.messages.mockImplementation(async (_name: string, body: { p_from: string[] | null }) =>
@@ -804,7 +838,7 @@ describe('picking a sender or a conversation', () => {
     await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
     await render('from:阿')
     expect(names()).toEqual(['阿威'])
-    // A candidate is a member row: the member list's face, not the sidebar's.
+    // The finder uses the member list's avatar size for its candidate rows.
     expect(candidates()[0]!.querySelector<HTMLElement>('.gg-list-row-leading [style*=width]')!.style.width).toBe(`${AVATAR_PX.sm}px`)
     await act(async () => candidates()[0]!.click())
     await settle()

@@ -124,7 +124,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
           <DropdownMenu.Trigger nativeButton={false} render={<div />}>
             <DetailsRow icon={<GitFork />} label={translate('details.children')} testId="session-details-children" end={children.length} chevron onClick={() => undefined} />
           </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" className={`min-w-[240px] ${searchableMenuClassName}`}>
+          <DropdownMenu.Content align="end" className={searchableMenuClassName}>
             <ChildRows entries={children.map((entry) => ({ entry, title: entry[1].data.title ?? entry[0] }))} onOpen={openChild} />
           </DropdownMenu.Content>
         </DropdownMenu.Root> : null}

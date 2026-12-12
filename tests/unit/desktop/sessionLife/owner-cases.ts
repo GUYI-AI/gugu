@@ -3,7 +3,7 @@ import { noopLogger } from '@gugu/session-shared/logger';
 import { displayStatus } from '../../../../apps/desktop/src/session/shared/core/sessions/session-life';
 import { SessionLife } from '../../../../apps/desktop/electron/session/main/core/sessions/session-life';
 import type { LifeStore, SessionLifePorts } from '../../../../apps/desktop/electron/session/main/core/sessions/session-life';
-import type { LegAdapter, PendingRow } from '../../../../apps/desktop/electron/session/main/core/sessions/session-life-adapter';
+import { discardable, type LegAdapter, type PendingRow } from '../../../../apps/desktop/electron/session/main/core/sessions/session-life-adapter';
 import { STAGES } from '../../../../packages/core/src/local/session-life/types';
 import type { ExitFact, Gen, Hold, Seq, StageName, StageOut } from '../../../../packages/core/src/local/session-life/types';
 import type { LifeView } from '../../../../apps/desktop/src/session/shared/core/sessions/session-life';
@@ -49,7 +49,8 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
   const store: LifeStore = {
     read(id) { const record = records.get(id); assert.ok(record); return { ...record, resumes: false }; },
     pending(id) { const local = [...rows.values()].filter(row => row.sessionId === id).sort((a, b) => a.seq - b.seq);
-      return { queued: local.filter(row => row.state === 'queued').map(row => row.seq), dispatching: local.filter(row => row.state === 'dispatching').map(row => row.seq) }; },
+      return { queued: local.filter(row => row.state === 'queued').map(row => row.seq), dispatching: local.filter(row => row.state === 'dispatching').map(row => row.seq),
+        ownIds: Object.fromEntries(local.filter(row => (row.state === 'queued' || row.state === 'dispatching') && discardable(row)).map(row => [row.seq, row.message.id])) }; },
     row(id, s) { const row = rows.get(s); assert.ok(row && row.sessionId === id); return row; },
     unaccepted(id) { return [...rows.values()].filter(row => row.sessionId === id && row.state !== 'accepted').sort((a, b) => a.seq - b.seq); },
     enqueue(input) {
@@ -221,7 +222,7 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     assert.equal(shouldStartOnHydrate(hydrateLife(r.store.read('s')), r.store.pending('s')), true);
     await r.owner.signIn('A'); await r.owner.quiescent('s');
     assert.equal(r.rows.get(notice.seq)!.state, 'accepted');
-    assert.deepEqual(r.store.pending('s'), { queued: [], dispatching: [] });
+    assert.deepEqual(r.store.pending('s'), { queued: [], dispatching: [], ownIds: {} });
     await r.owner.signOut();
 
     const archived = rig(); archived.session();
@@ -229,7 +230,7 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     await archived.owner.interrupt('s', { k: 'interrupt', reason: 'archive' });
     assert.equal(archived.rows.get(stranded.seq)!.state, 'failed');
     assert.ok(archived.trace.includes('failure:SessionArchived'));
-    assert.deepEqual(archived.store.pending('s'), { queued: [], dispatching: [] });
+    assert.deepEqual(archived.store.pending('s'), { queued: [], dispatching: [], ownIds: {} });
   } },
   { name: 'only a person\'s own prompt can be discarded: a delivery has a sender, and a chat-page first turn is what the run needs', async run() {
     const r = rig({ block: 'identity' }); r.session(); const own = r.enqueue();
@@ -255,17 +256,18 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     assert.deepEqual(r.failures, []);
     await r.owner.signOut(); assert.equal(r.active.size, 0);
   } },
-  { name: 'stopping at every stage releases leases and a new delivery starts a new attempt', async run() {
+  { name: 'stopping at every stage releases leases; a new delivery starts a new attempt and the stop goes on holding the old row', async run() {
     for (const at of STAGES) {
       const r = rig({ block: at }); r.session(); const old = r.enqueue();
       await r.owner.signIn('A'); await r.blocked.promise;
       await r.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
       assert.equal(r.owner.read('s').kind, 'dormant');
-      assert.deepEqual(r.records.get('s')!.hold, { reason: 'user-stop', barrier: old });
+      assert.deepEqual(r.records.get('s')!.hold, { reason: 'user-stop', barrier: old, messageIds: [`m${old}`] });
       assert.equal(r.active.size, 0, at);
       assert.deepEqual(r.dispatched, [], at);
       const { seq: fresh } = await r.send(); await r.owner.quiescent('s');
-      assert.deepEqual(r.dispatched, [old, fresh], at);
+      assert.deepEqual(r.dispatched, [fresh], at);
+      assert.equal(r.rows.get(old)!.state, 'queued', at);
       assert.equal(r.trace.filter(line => line.endsWith(':identity')).length, 2);
       assert.deepEqual(r.failures, [], at);
       await r.owner.signOut(); assert.equal(r.active.size, 0);

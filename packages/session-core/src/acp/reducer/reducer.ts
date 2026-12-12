@@ -189,7 +189,7 @@ function closeActive(
   if (!t.active) return t;
   const committed: TranscriptTurn = {
     ...t.active,
-    items: finalizeItems(t.active.items, at),
+    items: finalizeItems(t.active.items, at, outcome?.kind === 'cancelled'),
     ...(outcome !== undefined ? { outcome } : {}),
     ...(endedAt !== undefined ? { endedAt } : {}),
   };
@@ -1129,6 +1129,8 @@ function reduceConfigurationEvent(s: ParserState, event: NormalizedEvent): Parse
     }
     case 'mode_selected': {
       if (!s.config.modeOptions) return { ...s, pendingModeId: event.modeId };
+      // The permission option is another one than the agent's modes (`withDeclaredCategories`): this mode is no tier of it.
+      if (s.config.modeOptions.configId && !s.config.modeOptions.available.some((mode) => mode.id === event.modeId)) return s;
       const config: SessionConfigState = {
         ...s.config,
         modeOptions: { ...s.config.modeOptions, selected: event.modeId },
@@ -1161,7 +1163,7 @@ function reduceConfigurationEvent(s: ParserState, event: NormalizedEvent): Parse
         name, description, source: 'provider-command',
         ...(input?.hint ? { inputHint: input.hint } : {}),
       }));
-      return { ...s, config: { ...s.config, availableCommands } };
+      return { ...s, config: { ...s.config, availableCommands, commandsAdvertised: true } };
     }
     default:
       return undefined;

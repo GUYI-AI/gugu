@@ -140,6 +140,19 @@ const buttonByText = (text: string) => [...document.querySelectorAll('button')].
 const switchByLabel = (label: string) => q(`[data-slot="switch"][aria-label="${label}"]`)
 
 describe('#6418 群聊设置 —— 即时生效', () => {
+  it('手机从群资料的二级页返回原处，而不是重新回到顶部', async () => {
+    shell.mobile = true
+    await renderDrawer('owner-1')
+    const body = () => q('[data-testid="group-settings-description"]')!.parentElement!
+    body().scrollTop = 237
+    body().dispatchEvent(new Event('scroll'))
+    await click(q('[data-testid="group-settings-description"]'))
+    expect(page()).toBe('description')
+    await act(async () => { window.dispatchEvent(new Event(NATIVE_BACK_EVENT)) })
+    expect(page()).toBe('main')
+    expect(body().scrollTop).toBe(237)
+  })
+
   it('没有「保存」;群管理里拨一个开关就只写那一个字段', async () => {
     updateSettings.mockResolvedValue(settingsRow({ allow_member_invite: true }))
     await renderDrawer('owner-1')
@@ -385,6 +398,15 @@ describe('#6418 群聊设置 —— 二级页', () => {
     await waitForCondition(() => page() === 'main', 'back to main')
   })
 
+  it('translates a server denial when leaving a group', async () => {
+    const onLeaveGroup = vi.fn().mockRejectedValue(new Error('group_not_visible'))
+    await renderDrawer('member-1', { onLeaveGroup })
+    await click(q('[data-testid="group-settings-exit"]'))
+    await click(buttonByText('退出群聊'))
+    expect(onLeaveGroup).toHaveBeenCalledOnce()
+    expect(q('[role="alert"]')?.textContent).toBe('你已无权访问这段对话。')
+  })
+
   it('退出群聊走抽屉内确认,❌ window.confirm', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm')
     const props = await renderDrawer('member-1')
@@ -586,4 +608,28 @@ describe('Devices and folders in group settings', () => {
     expect(q('[data-testid="group-folder-add"]')).toBeNull()
     expect(q('[data-testid="group-folder-more"]')).toBeNull()
   })
+})
+
+it('opens the shared bottom sheet for mobile group rename and commits only from Save', async () => {
+  shell.mobile = true
+  await renderDrawer('owner-1')
+  updateSettings.mockResolvedValue(settingsRow({ name: '更新后的组名' }))
+  await click(q('[data-testid="group-name-edit"]'))
+  const renameSheet = () => [...document.querySelectorAll('[role="dialog"][data-sheet-mobile="true"]')]
+    .find(node => node.querySelector('h2')?.textContent === '修改群名') ?? null
+  let editor = renameSheet()
+  expect(editor).not.toBeNull()
+  await click(buttonByText('取消'))
+  expect(updateSettings).not.toHaveBeenCalled()
+  await click(q('[data-testid="group-name-edit"]'))
+  editor = renameSheet()
+  const input = editor!.querySelector<HTMLInputElement>('input')!
+  expect(input.value).toBe('产品组')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '更新后的组名')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  expect(updateSettings).not.toHaveBeenCalled()
+  await click(buttonByText('保存'))
+  expect(updateSettings).toHaveBeenCalledWith('chat-1', { name: '更新后的组名' })
 })

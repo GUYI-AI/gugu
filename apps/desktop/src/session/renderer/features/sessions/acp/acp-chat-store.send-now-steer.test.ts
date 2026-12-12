@@ -9,16 +9,19 @@ import { installSessionInputOutbox, memoryOutboxStorage, settle as settleOutbox,
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
 import { enqueueSessionInput, state as inputState } from '@/lib/outbox/kinds/sessionInput';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
+import type { LifeView } from '@shared/core/sessions/session-life';
 import { installAcpChatStoreHost } from './acp-chat-store.test-host';
 
 vi.mock('@renderer/lib/acp/runtime-client', () => ({
   getAcpRuntimeClient: async () => ({}),
 }));
+const lifeView = vi.hoisted(() => vi.fn<() => LifeView | undefined>());
 const changeQueue = vi.hoisted(() => vi.fn(async (_sessionId: string, _action: unknown) => {}));
-vi.mock('../stores/session-life-views', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../stores/session-life-views')>(),
-  changeSessionQueue: changeQueue,
-}));
+vi.mock('../stores/session-life-views', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../stores/session-life-views')>();
+  return { ...actual, changeSessionQueue: changeQueue,
+    sessionLifeView: (sessionId: string) => lifeView() ?? actual.sessionLifeView(sessionId) };
+});
 const toasts = vi.hoisted(() => [] as Array<{ title?: string }>);
 const visible = vi.hoisted(() => new Map<string | number, string>());
 vi.mock('sonner', () => {
@@ -59,24 +62,56 @@ function makeStore(lifecycle: 'ready' | 'working' = 'working') {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
-  toasts.length = 0; visible.clear();
+  toasts.length = 0; visible.clear(); lifeView.mockReset();
   changeQueue.mockReset();
   changeQueue.mockResolvedValue(undefined);
 });
 
 describe('#6574 立即发送交给宿主', () => {
-  it.each([true, false])('hands the host this message and whether this harness takes it mid-reply (steers: %s)', async (steers) => {
+  it('hands the host this message; the host decides insert or interrupt', async () => {
     const { store } = makeStore();
-    store.sendQueuedPromptNow('q-2', { steers });
+    store.sendQueuedPromptNow('q-2');
     await settle();
-    expect(changeQueue).toHaveBeenCalledExactlyOnceWith(store.runtimeSessionId, { kind: 'send-now', id: 'q-2', steers });
+    expect(changeQueue).toHaveBeenCalledExactlyOnceWith(store.runtimeSessionId, { kind: 'send-now', id: 'q-2' });
     expect(toasts).toEqual([]);
+  });
+
+  it('keeps accepted insert intent in the queue until delivery and ignores repeat clicks', async () => {
+    const { store } = makeStore();
+    const row = { seq: 2, messageId: 'q-2', text: 'later message', preview: '', kind: 'session-direct',
+      state: 'queued', waits: true, failure: null } as const;
+    const show = (item: LifeView['pending']['items'][number]) => {
+      lifeView.mockReturnValue({ sessionId: store.runtimeSessionId, version: 1, kind: 'ready', stage: null,
+        pending: { count: 1, items: [item] }, hold: null, failure: null, lastExit: null, nativeSession: null });
+    };
+    show(row);
+    expect(store.queuedPrompts).toEqual([expect.not.objectContaining({ locked: true })]);
+    const { promise, resolve } = Promise.withResolvers<void>();
+    changeQueue.mockReturnValueOnce(promise);
+    store.sendQueuedPromptNow('q-2');
+    store.sendQueuedPromptNow('q-2');
+    expect(changeQueue).toHaveBeenCalledTimes(1);
+    resolve();
+    await settle();
+
+    show({ ...row, inserted: true });
+    // Use a new renderer view over the same host snapshot, without waiting for the preceding engine receipt.
+    const read = (await import('./acp-chat-store-queue')).queuedPrompts;
+    expect(read(store)).toEqual([expect.objectContaining({ id: 'q-2', locked: true, awaitingReceipt: true })]);
+    store.sendQueuedPromptNow('q-2');
+    expect(changeQueue).toHaveBeenCalledTimes(1);
+    show({ ...row, state: 'dispatching', inserted: true });
+    expect(read(store)).toEqual([]);
+    show({ ...row, held: true });
+    expect(read(store)).toEqual([expect.not.objectContaining({ locked: true })]);
+    show({ ...row, state: 'failed', failure: 'refused' });
+    expect(read(store)).toEqual([]);
   });
 
   it('插话失败要说出来', async () => {
     const { store } = makeStore();
     changeQueue.mockRejectedValueOnce(new Error('The queued message already went'));
-    store.sendQueuedPromptNow('q-2', { steers: true });
+    store.sendQueuedPromptNow('q-2');
     await settle();
     expect(toasts.map((entry) => entry.title)).toEqual([translateSessionMessage('acpFailure.sendMessage')]);
   });
@@ -85,15 +120,15 @@ describe('#6574 立即发送交给宿主', () => {
 it('keeps one notice per queued message across failed retries and retires only its successful retry', async () => {
   const { store } = makeStore();
   changeQueue.mockRejectedValue(new Error('refused'));
-  store.sendQueuedPromptNow('q-1', { steers: true });
-  store.sendQueuedPromptNow('q-2', { steers: true });
+  store.sendQueuedPromptNow('q-1');
+  store.sendQueuedPromptNow('q-2');
   await settle();
   expect(visible.size).toBe(2);
-  store.sendQueuedPromptNow('q-1', { steers: true });
+  store.sendQueuedPromptNow('q-1');
   await settle();
   expect(visible.size).toBe(2);
   changeQueue.mockResolvedValue(undefined);
-  store.sendQueuedPromptNow('q-1', { steers: true });
+  store.sendQueuedPromptNow('q-1');
   await settle();
   expect(visible.size).toBe(1);
 });
@@ -119,6 +154,13 @@ it('retries a rejected input through the real outbox, preserving another message
   store.retryPendingInput(a.id);
   await vi.waitFor(() => expect(visible.size).toBe(1));
   await vi.waitFor(() => expect(inputState().rows.map(input => input.id)).toEqual([b.id]));
+});
+
+it.each([['/compact', true], ['go on', false]])('an inserted %s is drawn in the queue from the first frame: %s', async (text, queued) => {
+  const { store } = makeStore();
+  installed = installSessionInputOutbox({ send: () => new Promise(() => {}) });
+  await store.submitPrompt(text, [], undefined, [], true);
+  expect(inputState().rows).toMatchObject([{ text, queued, steerIfBusy: true }]);
 });
 
 it('keeps host-owned unknown retries message-owned even before they enter the local pending projection', async () => {

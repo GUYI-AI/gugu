@@ -21,8 +21,12 @@ export type CommandContext = {
   forkFromProviderSessionId?: string;
   isResuming?: boolean;
   model: string;
+  /** True only for the own-account route, even when no model is selected. */
+  ownAccount?: boolean;
   /** Reasoning-effort level picked in the composer. Empty when none was chosen. */
   effort?: string;
+  /** The version the start's probe read from this executable; null when the harness declares no version gate. */
+  harnessVersion?: string | null;
   /** Per-session Fast intent. Explicit false overrides a vendor-global preference. */
   fastMode?: boolean;
 };
@@ -39,8 +43,6 @@ export type AgentCommand = {
    * 取决于这条 argv 上有没有那个 flag,而不是别处再推一遍那个决定。
    */
   autoApproved?: boolean;
-  /** The sessionpage host must replace this command with its provider-native fork transport. */
-  forkHandledByHost?: boolean;
 };
 
 /**
@@ -67,7 +69,7 @@ export function providerConsumesStartupPrompt(
  * 成立条件两格缺一不可:
  *  · `startupDelivery: 'delivery-bridge'` —— 这一家声明首句不走启动槽;
  *  · 这条腿的消息通道是 `local-session` —— 宿主自己往 pty 里写。通道是 `router` 的家(codex app-server、
- *    opencode serve)由它们各自的宿主适配层接住首句,❌ 这里再送一遍就是重复投递。
+ *    kilocode serve)由它们各自的宿主适配层接住首句,❌ 这里再送一遍就是重复投递。
  *
  * 用于「首句进启动参数就赶不上」的家:Antigravity `agy` 带 `-i` 起,第一轮的 MCP 提示段在任何 stdio server
  * 应答之前就拼好了,咕咕的工具第一轮不在(2026-09-24 实测);首句在宿主看到这条会话的 gugu MCP

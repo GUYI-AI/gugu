@@ -78,7 +78,7 @@ export function HistoryTimeFilterButton({ value, onChange }: { value: HistoryTim
         <span className="min-w-0 flex-1 truncate text-left">{label ?? translate('sessionHistory.time')}</span>
         <ChevronDown className="size-4 text-foreground-muted" />
       </PopoverTrigger>
-      <PopoverContent align="start" menu className="w-60" data-testid="session-history-time-menu">
+      <PopoverContent align="start" menu className="w-60 min-w-0 max-w-60" data-testid="session-history-time-menu">
         <div className={menuGroupLabel}>{translate('sessionHistory.timeHeading')}</div>
         {item(value.kind === 'any', translate('sessionHistory.timeAny'), () => pick({ kind: 'any' }), 'session-history-time-any')}
         {([7, 30, 90] as const).map((days) =>

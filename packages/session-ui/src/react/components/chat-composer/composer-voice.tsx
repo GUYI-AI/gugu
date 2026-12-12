@@ -1,10 +1,12 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { ArrowUp, Mic, X } from '../../../icons'
+import { useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type RefObject } from 'react'
+import { ArrowUp, ComposerMic, X, type IconComponent } from '../../../icons'
 import { Button } from '@session-ui/react/primitives/button'
 import { useMessages } from '../../localization/message-provider'
 import './composer-voice.css'
+import { ComposerToolbarButton, type ComposerToolbarButtonProps } from './composer-toolbar-button'
 
 export interface ComposerVoice {
+  button?: ComponentType<ComposerToolbarButtonProps>
   recording: boolean
   busy: boolean
   denied: boolean
@@ -15,11 +17,17 @@ export interface ComposerVoice {
   stop(): void
   send(): void
 }
-export function ComposerMicrophone({ voice, disabled }: { voice: ComposerVoice; disabled: boolean }) {
+export function ComposerMicrophone({ voice, disabled, icon: Icon = ComposerMic, pulse = voice.recording }: { voice: ComposerVoice; disabled: boolean; icon?: IconComponent; /** The signed phone chat keeps the ring mounted, so it can grow in and fade out. */ pulse?: boolean }) {
   const { translate } = useMessages()
-  return <Button variant="ghost" size="base" icon data-voice-microphone data-denied={voice.denied || undefined}
-    disabled={disabled || voice.busy} aria-label={translate('voice.start')} onPointerDown={event => event.preventDefault()}
-    onClick={voice.start}><Mic /></Button>
+  const MicrophoneButton = voice.button ?? ComposerToolbarButton
+  return <MicrophoneButton data-voice-microphone data-denied={voice.denied || undefined}
+    data-listening={voice.recording || undefined} disabled={disabled || voice.busy}
+    aria-label={translate(voice.recording ? 'voice.stop' : 'voice.start')} onPointerDown={event => event.preventDefault()}
+    onClick={voice.recording ? voice.stop : voice.start}>
+    {pulse && <span aria-hidden="true" data-phone-mic-pulse
+      style={{ '--phone-mic-scale': 1 + 0.32 * (voice.levels.at(-1) ?? 0) } as CSSProperties} />}
+    <Icon />
+  </MicrophoneButton>
 }
 export function ComposerRecordingRow({ voice, disabled, phone = false }: { voice: ComposerVoice; disabled: boolean; phone?: boolean }) {
   const { translate } = useMessages()

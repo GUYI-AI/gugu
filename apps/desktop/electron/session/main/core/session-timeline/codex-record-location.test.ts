@@ -141,14 +141,15 @@ it.each(['0172', '0173'])('snapshot reads a compressed reported rollout without 
     .toEqual(['LATEST0316-R1 完成', 'LATEST0316-R2 真排队完成']);
 });
 
-it('keeps a version-14 resume point when the reported location names the same physical file', async () => {
+it.each([false, true])('resumes the same Codex file, but rebuilds the old projection (legacy=%s)', async legacy => {
   const root = await mkdtemp(join(tmpdir(), 'codex-resume-location-'));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const bytes = await readFile(new URL('./__fixtures__/codex-0173-directory-mismatch.jsonl', import.meta.url), 'utf8');
   const providerSessionId = JSON.parse(bytes.split('\n')[0]).payload.id;
   await mkdir(join(root, 'sessions'), { recursive: true });
   const path = join(root, 'sessions', `rollout-2026-12-03T00-00-00-${providerSessionId}.jsonl`);
-  await writeFile(path, bytes);
+  const example = '<oai-mem-citation>synthetic</oai-mem-citation>';
+  await writeFile(path, bytes.replaceAll('LATEST0316-R2 真排队完成', 'LATEST0316-R2 真排队完成' + example));
   const input = { provider: 'codex', providerSessionId, env: { CODEX_HOME: root }, homeDir: root };
   const before = locateSessionRecord(input), after = locateSessionRecord({ ...input, recordPath: path });
   if (!before.supported || !after.supported) throw new Error('codex locator unavailable');
@@ -156,15 +157,22 @@ it('keeps a version-14 resume point when the reported location names the same ph
   cleanups.push(() => first.stop());
   await first.start({ onEntries: () => {}, onReset: () => {} });
   const point = await first.resumePoint?.({ remainingBytes: 2 * 1024 * 1024 });
-  expect(point).not.toBeNull();
-  expect(point).toMatchObject({ data: { root: { data: { version: 14 } } } });
+  if (!point) throw new Error('missing Codex resume point');
+  // v14 could contain the original reply verbatim. Even on the same inode it must be rebuilt.
+  if (legacy) (point.data as { root: { data: { version: number } } }).root.data.version = 14;
   first.stop();
   const resumed = createSessionRecordSource(after.locator);
   cleanups.push(() => resumed.stop());
   const reread: unknown[] = [], resets: unknown[] = [];
-  await resumed.start({ onEntries: entries => reread.push(...entries), onReset: reason => resets.push(reason) }, point!);
-  expect(reread).toEqual([]);
-  expect(resets).toEqual([]);
+  await resumed.start({ onEntries: entries => reread.push(...entries), onReset: reason => resets.push(reason) }, point);
+  expect(resets).toEqual(legacy ? ['source_replaced'] : []);
+  if (!legacy) expect(reread).toEqual([]);
+  else {
+    expect(reread).toContainEqual(expect.objectContaining({
+      event: expect.objectContaining({ kind: 'message', text: 'LATEST0316-R2 真排队完成' }),
+    }));
+    expect(JSON.stringify(reread)).not.toContain(example);
+  }
 });
 
 it('reads a reported fork tail with its history_base prefix in a legacy store', async () => {

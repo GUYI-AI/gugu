@@ -13,7 +13,7 @@ const authLog = rendererLogger('auth/otp')
 
 interface AuthUser {
   id: string
-  accountKind?: import('../features/team/types').TeamAccountKind
+  accountKind?: import('../session/shared/team/types').TeamAccountKind
   gugu_number?: number | null
   email: string
   nickname: string

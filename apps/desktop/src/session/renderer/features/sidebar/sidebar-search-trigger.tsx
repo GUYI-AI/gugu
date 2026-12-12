@@ -1,4 +1,5 @@
-import { Search } from '@/lib/icons';
+import { IconButton } from '@/components/ui/IconButton';
+import { Hint } from '@/components/ui/Tooltip';
 import { openGlobalSearch } from '@renderer/features/global-search/search-session';
 import { getEffectiveHotkey, useShortcutOverrides } from '@renderer/lib/hooks/useKeyboardShortcuts';
 import { formatHotkeyText } from '@renderer/lib/ui/shortcut-format';
@@ -15,23 +16,20 @@ function searchScope(): { chips: [{ kind: 'in'; chatId: string; contentOnly: tru
   return anchor?.kind === 'group' ? { chips: [{ kind: 'in', chatId: anchor.chatId, contentOnly: true }] } : undefined;
 }
 
-/** The search field at the top of the open sidebar (界面减法 #46): 搜索 and its shortcut in a box. */
+/** Opens the existing global search from the desktop sidebar. */
 export function SidebarSearchTrigger() {
   const { translate } = useSessionMessages();
   const hotkey = getEffectiveHotkey('app.globalSearch', useShortcutOverrides());
-  const label = translate('common.search');
+  const label = translate('sidebar.searchConversations');
   const shortcut = hotkey ? formatHotkeyText(hotkey) : null;
   return (
-    <button
-      type="button"
-      className="window-no-drag-region flex h-8 w-full items-center gap-2 rounded-[9px] bg-background/55 px-[10px] text-sm text-foreground-tertiary-muted shadow-[inset_0_0_0_0.5px_var(--border)] hover:bg-background/80"
-      aria-label={translate('sidebar.searchConversations')}
-      data-testid="sidebar-search-trigger"
-      onClick={() => openGlobalSearch(searchScope())}
-    >
-      <Search className="size-[15px] shrink-0" />
-      <span className="truncate">{label}</span>
-      {shortcut && <span className="ml-auto shrink-0 text-xs opacity-80">{shortcut}</span>}
-    </button>
+    <Hint label={shortcut ? `${label} (${shortcut})` : label} side="bottom">
+      <IconButton className="!size-[34px] !rounded-[10px]" aria-label={label}
+        data-testid="sidebar-search-trigger" onClick={() => openGlobalSearch(searchScope())}>
+        <svg className="size-4" viewBox="0 0 1024 1024" fill="currentColor" aria-hidden="true">
+          <path d="M446.112323 177.545051c137.567677 0.219798 252.612525 104.59798 266.162424 241.493333 13.562828 136.895354-78.778182 261.818182-213.617777 289.008485-134.852525 27.203232-268.386263-52.156768-308.945455-183.608889s25.018182-272.252121 151.738182-325.779394A267.235556 267.235556 0 0 1 446.112323 177.545051m0-62.060607c-182.794343 0-330.989899 148.195556-330.989899 330.989899s148.195556 330.989899 330.989899 330.989899 330.989899-148.195556 330.989899-330.989899-148.195556-330.989899-330.989899-330.989899z m431.321212 793.341415a30.849293 30.849293 0 0 1-21.94101-9.102223l-157.220202-157.220202c-11.752727-12.179394-11.584646-31.534545 0.37495-43.50707 11.972525-11.972525 31.327677-12.140606 43.494141-0.37495l157.220202 157.220202a31.036768 31.036768 0 0 1 6.723232 33.810101 31.004444 31.004444 0 0 1-28.651313 19.174142z m0 0" />
+        </svg>
+      </IconButton>
+    </Hint>
   );
 }

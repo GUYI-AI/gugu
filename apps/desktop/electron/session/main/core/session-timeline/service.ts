@@ -60,6 +60,7 @@ import {
   type SessionSchedule,
 } from '@shared/core/automations/session-schedule';
 import { log } from '@main/lib/logger';
+import { makeRoomForInsert } from './conversation-queue';
 import {
   legacyAgentStatusWord,
   parseAgentStatus,
@@ -320,7 +321,11 @@ export async function sessionOptions(input: SessionpageSessionOptionsRequest): P
     // 权限档 / 推理档等它跑起来再报 —— 它们的 id 是各家运行时自己的。改一档是人点的,那一刻再起(`setSessionOptionValue`)。
     // 只读,❌ 为了问一句把它拉起来。
     const offline = await neverStarted(row) || (row.runtime === 'acp' && !(await acpSessionLive(row.id)));
-    const options = offline ? await recordedSessionOptions(row) : await readSessionOptions(input.conversationId);
+    if (input.includeAdvertisedCommands && !input.includeOwnModelCatalog) {
+      // Opening the slash menu is not a model-catalog read, and a recorded session has no live advertisement.
+      return { ok: true, value: offline ? { mode: null, model: null, effort: null } : await readSessionOptions(row.id, true) };
+    }
+    const options = offline ? await recordedSessionOptions(row) : await readSessionOptions(row.id, input.includeAdvertisedCommands);
     return { ok: true, value: await withModelMenu(row, options, input.includeOwnModelCatalog) };
   } catch (error) {
     return optionsFailure(error);
@@ -806,15 +811,17 @@ function checkSendAdmission(input: InputAdmissionPayload, rejection?: InputReque
   }
 }
 
-function sendToRuntimeFork(
+async function sendToRuntimeFork(
   { conversationId, text, clientMessageId, attachments, annotations, pictureSizes, steerIfBusy }: InputAdmissionPayload,
   admissionFence?: () => void,
-): InputAdmissionResult {
+): Promise<InputAdmissionResult> {
   try {
     admissionFence?.();
-    sessionLife().enqueue({ sessionId: conversationId, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'ordinary',
+    const messageId = clientMessageId ?? crypto.randomUUID();
+    sessionLife().enqueue({ sessionId: conversationId, messageId, text: text.trim(), kind: 'ordinary',
       delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(attachments?.length ? { attachments } : {}),
         ...(annotations?.length ? { annotations } : {}), ...(pictureSizes ? { pictureSizes } : {}) } });
+    if (steerIfBusy) await makeRoomForInsert(conversationId, messageId).catch((error: unknown) => log.error('session-timeline: interrupt for an insert failed', { sessionId: conversationId, error: caughtMessage(error) }));
     return { ok: true, value: { accepted: 'queued', admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
   } catch (error) {
     return { ok: false, error: { code: error instanceof SessionInputAdmissionError ? error.code ?? 'send_failed' : 'send_failed',

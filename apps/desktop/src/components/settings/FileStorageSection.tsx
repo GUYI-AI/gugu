@@ -74,7 +74,7 @@ export function DeviceFileUploadControl({ id, name, uploads, mobile, onChange }:
 }) {
   const { t } = useTranslation('settings')
   const title = name ? t('fileStorage.filesFrom', { name }) : t('fileStorage.files')
-  return <SettingsRow title={<label htmlFor={id}>{title}</label>}
+  return <SettingsRow stack="wrap" title={<label htmlFor={id}>{title}</label>}
     description={t(uploads ? 'fileStorage.filesCloudHint' : 'fileStorage.filesMachineHint')}
     control={<SettingsChoice id={id} label={title} mobile={mobile} value={uploads ? 'cloud' : 'machine'}
       options={[

@@ -171,7 +171,7 @@ function TabOverflowMenu({ read, onPick }: { read: () => StripTabEntry[]; onPick
         <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={label} title={label} />}>
           <ChevronDown className="size-3.5" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className={`w-56 ${searchableMenuClassName}`}>
+        <DropdownMenuContent align="end" className={searchableMenuClassName}>
           <TabOverflowRows entries={entries} onPick={onPick} />
         </DropdownMenuContent>
       </DropdownMenu>

@@ -122,6 +122,10 @@ export type ChipConfig = {
 // ── ChatConfig ────────────────────────────────────────────────────────────────
 
 export type ChatConfig = {
+  /** Conversation auxiliary text, measured and painted from the same original 12/14px roles. */
+  metadataScale?: number;
+  /** Explicit compact-prose heading sizes; omitted preserves the host's existing em-based prose. */
+  proseHeadings?: { h1: number; h2: number };
   fonts: FontFamilies;
   roles: Record<RoleName, TypeRole>;
   chips: ChipConfig;

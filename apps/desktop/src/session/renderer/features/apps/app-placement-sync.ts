@@ -5,8 +5,11 @@ import { peekInstalledAppsTracked } from './installed-apps';
 
 type SessionPaneLayout = ReturnType<typeof sessionTabView.createPaneLayoutStore>;
 
-/** A tab of an App opened for its own sake (the resident one), not for a file it claims. */
-const isResident = (state: unknown): boolean => !(state as { filePath?: string } | undefined)?.filePath;
+/** A tab of an App opened for its own sake (the resident one), not for a file it claims, nor an agent's phone-width one. */
+const isResident = (state: unknown): boolean => {
+  const { filePath, phone } = (state ?? {}) as { filePath?: string; phone?: boolean };
+  return !filePath && !phone;
+};
 
 /**
  * 一条会话只留下摆在自己这里的 App(behavior tab-extensions「一个 App 只有一份、放在哪就在哪」,#7052)。

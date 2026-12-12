@@ -181,7 +181,7 @@ async function ensureCatalog(
         kind: 'unavailable',
         reason: 'Model catalog probe failed',
         reasonCode: 'probe-failed',
-        ...(pluginId === 'codex' ? { startupReason: codexStartupKind(error, true) ?? 'unknown' } : {}),
+        ...(pluginId === 'codex' ? codexCatalogFailure(error) : {}),
       };
     }
     const all = await loadAll();
@@ -428,9 +428,7 @@ async function probeOnce(
       child.stderr.on('error', () => {});
 
       // ⚠️ spawn 的失败是**异步事件**，不是抛出：命令不存在时 `spawn()` 正常返回，随后才 emit
-      // 'error'。不监听它，「没装」就会一路挂到握手超时 —— 用户等满 20s，然后被告知「坏了」而不是
-      // 「去装一个」。同理 'exit'：adapter 起来就死（缺依赖、版本不对）时，握手请求永远等不到回包。
-      // 这两条都由测试钉着。
+      // 'error'。它和握手前的 'exit' 都要及时结束等待，不能等到握手超时。
       const processFailed = new Promise<never>((_, reject) => {
         child.once('error', (error: NodeJS.ErrnoException) => {
           reject(Object.assign(new ProbeFailure('spawn', `spawn ${spec.command}: ${error.message}`), {
@@ -445,7 +443,7 @@ async function probeOnce(
       // 一条 unhandled rejection。挂个空 catch 把它收掉（结果已经不重要了）。
       processFailed.catch(() => {});
 
-      const rpc = new AcpProbeClient(child);
+      const rpc = new AcpProbeClient(child, spec.withheldCommands);
       // 三条**真实**终止条件,一条墙钟都不参与判「快慢」:
       //  · adapter 答了 → 有读数;
       //  · adapter 退了 → `processFailed`(进程自己给的事实);
@@ -456,7 +454,7 @@ async function probeOnce(
         const state = await Promise.race([
           rpc.readCatalog(cwd, sessionMeta, model, spec.modelsInConfigUpdate, spec.authenticateWhenAdvertised,
             // Own route only: a placeholder or connection pass runs on credentials that are not this account.
-            probeCredentials ? undefined : spec.readSignIn, spec.modelSource, spec.reviewPermission, spec.effortConfigId),
+            probeCredentials ? undefined : spec.readSignIn, spec.modelSource, spec.reviewPermission, spec.liveSettings),
           processFailed,
           watchdog.stalled,
         ]);
@@ -472,17 +470,15 @@ async function probeOnce(
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    // 「没装」按 **errno 判**，不按错误文案匹配：ENOENT 是操作系统给的事实，而文案里出现
-    // "not found" 可能来自任何一层（adapter 自己的报错、上游 API 的 404）。判错方向的代价是
-    // 界面把「坏了」说成「去装一个」，用户照做也修不好。
+    // Only the resolver can confirm absence. ENOENT can mean a missing config, working directory or interpreter.
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
     const reasonCode = failureKind(error);
     const upgrade = outdatedRuntime(error);
-    const state: HarnessCatalogState = code === 'ENOENT'
+    const state: HarnessCatalogState = code === 'harness-not-installed'
       ? { kind: 'not-installed' }
       : { kind: 'unavailable', reason: message, ...(reasonCode ? { reasonCode } : {}),
         ...(upgrade ? { upgrade } : {}),
-        ...(pluginId === 'codex' ? { startupReason: error instanceof AcpRpcError ? error.codexStartupReason() : codexStartupKind(error, true) ?? 'unknown' } : {}) };
+        ...(pluginId === 'codex' ? codexCatalogFailure(error) : {}) };
     // ⚠️ 把**协议错误码**单独带出来:logger 序列化 Error 只留 name/message/stack,
     //    而码住在 AcpRpcError 私有的 payload 里 —— 2026-08-26 查 kimi 为什么被判成
     //    「读取失败」时,日志里一个码都看不到,只能靠猜。判错分类的下一步永远是「它到底回了几」。
@@ -494,6 +490,13 @@ async function probeOnce(
       // 临时目录清不掉不该让探测失败。
     });
   }
+}
+
+/** Keep explicit Codex startup facts without turning a probe's own ENOENT into an install prompt. */
+function codexCatalogFailure(error: unknown) {
+  if (error instanceof AcpRpcError) return { startupReason: error.codexStartupReason() };
+  const startupReason = codexStartupKind(error, true) ?? 'unknown';
+  return startupReason === 'missing' && codexStartupKind(error) !== 'missing' ? {} : { startupReason };
 }
 
 /** Verify the bridge read the selected route before attaching its levels to a model choice. */

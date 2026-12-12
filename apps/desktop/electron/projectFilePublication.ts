@@ -101,7 +101,7 @@ export function createProjectFilePublisher(deps: {
       }
       return { ...row, ...(sent && { message: sent }) }
     }
-    return { args, finish }
+    return { args, finish, accountId: identity.accountId }
   }
   /**
    * gugu#4903 Files published with their messages are one send: their messages are written together (the server's
@@ -114,7 +114,8 @@ export function createProjectFilePublisher(deps: {
   const publishFile = async (chatId: string, file: SelectedProjectFile, parentId: string | null, actor: string, options: ProjectFilePublishOptions): Promise<Published> => {
     const prepared = await prepareFile(chatId, file, parentId, actor, options)
     if (options.message) return (await sendPrepared([prepared]))[0]!
-    await deps.rpc('file_device_publish', prepared.args)
+    // Keep the old wire shape for the signed-in account; a delegated file_put has no message carrying its actor.
+    await deps.rpc('file_device_publish', { ...prepared.args, ...(actor !== prepared.accountId && { p_actor: actor }) })
     return await prepared.finish()
   }
   /**
