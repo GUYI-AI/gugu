@@ -1,0 +1,162 @@
+import { createHash } from 'node:crypto'
+import { constants, createReadStream, type BigIntStats } from 'node:fs'
+import { copyFile, link, lstat, mkdtemp, readFile, rename, rm, rmdir } from 'node:fs/promises'
+import { platform } from 'node:os'
+import { dirname, extname, isAbsolute, join, relative } from 'node:path'
+import { fileOriginPath, forgetFileOrigin, recordFileOrigin } from '@gugu/core/local/files/fileSnapshots'
+import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
+import { acquireStateLock } from '@gugu/core/local/state/fileLocks'
+import { atomicWriteText } from '@gugu/core/local/state/paths'
+import { coreLogger } from '@gugu/core/log'
+
+export async function fileSha256(path: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const bytes of createReadStream(path)) hash.update(bytes)
+  return hash.digest('hex')
+}
+
+const code = (error: unknown) => (error as NodeJS.ErrnoException | null)?.code
+const missing = (error: unknown) => { if (code(error) === 'ENOENT') return null; throw error }
+const inspect = (path: string) => lstat(path, { bigint: true }).catch(missing)
+const stamp = (file: BigIntStats) => [file.dev, file.ino, file.birthtimeNs, file.mtimeNs, file.size].join(':')
+const receipt = (home: string, path: string) => requireAgentFileAccess(join(home, 'file-opened', createHash('sha256').update(path).digest('hex')))
+
+// Origins also include uploads. Only an external open that linked its own staged inode issues a receipt.
+async function writtenAt(home: string, path: string) {
+  const text = await readFile(await receipt(home, path), 'utf8').catch(missing)
+  if (!text) return null
+  try {
+    const value = JSON.parse(text) as { sha: string; stamp: string } | null
+    return value && /^[0-9a-f]{64}$/.test(value.sha) && typeof value.stamp === 'string' ? value : null
+  } catch { return null }
+}
+
+async function currentCopy(home: string, root: string, sha: string) {
+  const path = await fileOriginPath(home, sha)
+  if (!path || relative(root, path).startsWith('..') || isAbsolute(relative(root, path))) return null
+  if ((await writtenAt(home, path))?.sha !== sha) return null
+  await requireAgentFileAccess(path)
+  return (await inspect(path))?.isFile() ? path : null
+}
+
+function * names(path: string) {
+  const ext = extname(path), stem = path.slice(0, path.length - ext.length)
+  yield path
+  for (let n = 2; n <= 1000; n++) yield stem + ' (' + n + ')' + ext
+}
+
+const unsupported = (error: unknown) => ['EPERM', 'ENOTSUP', 'ENOSYS', 'EOPNOTSUPP', 'EXDEV'].includes(code(error) ?? '')
+
+// A save can claim the original name even while we hold the original. Never rename over it on recovery.
+async function restore(original: string, path: string) {
+  try {
+    for (const dest of names(path)) {
+      await requireAgentFileAccess(dest)
+      try { await link(original, dest) }
+      catch (error) { if (code(error) === 'EEXIST') continue; throw error }
+      await rm(original)
+      if (dest !== path) coreLogger('open-file').warn({ path, preserved: dest }, 'Original name occupied; previous file preserved alongside')
+      return dest
+    }
+    throw new Error('No free name for ' + path)
+  } catch (error) {
+    throw new Error('Could not restore ' + path + '; previous file preserved at ' + original, { cause: error })
+  }
+}
+
+type Publication = { home: string; partial: string; sha: string; stamp: string }
+
+async function install({ home, partial, sha, stamp }: Publication, path: string, replacing: boolean) {
+  const marker = await receipt(home, path)
+  if (!replacing) await rm(marker, { force: true })
+  await requireAgentFileAccess(path)
+  try { await link(partial, path) }
+  catch (error) {
+    if (code(error) === 'EEXIST') return false
+    if (replacing || !unsupported(error)) throw error
+    // No hard links on this volume. Only create a separate file; do not infer its identity after the copy.
+    try { await copyFile(partial, path, constants.COPYFILE_EXCL); return true }
+    catch (cause) { if (code(cause) === 'EEXIST') return false; throw cause }
+  }
+  await recordFileOrigin(home, sha, path)
+  await atomicWriteText(marker, JSON.stringify({ sha, stamp }))
+  return true
+}
+
+async function replace(next: Publication, path: string, old: { sha: string; stamp: string }) {
+  const dir = await mkdtemp(join(dirname(path), '.open-')), original = join(dir, 'original')
+  try {
+    // Prove that no-clobber publication and restoration are possible before moving anything.
+    const probe = join(dir, 'probe')
+    try { await link(next.partial, probe) }
+    catch (error) { if (unsupported(error)) return false; throw error }
+    await rm(probe)
+    await rename(path, original)
+    let installed = false
+    try {
+      // The name is no longer ours even if we find an edit and must restore it beside a new arrival.
+      await rm(await receipt(next.home, path), { force: true })
+      await forgetFileOrigin(next.home, old.sha, path)
+      const moved = await lstat(original, { bigint: true })
+      if (moved.isFile() && stamp(moved) === old.stamp && await fileSha256(original) === old.sha) {
+        installed = await install(next, path, true)
+        // A writer may still hold the previous inode while the registry is updated.
+        if (installed && stamp(await lstat(original, { bigint: true })) === old.stamp) {
+          await rm(original)
+          return true
+        }
+      }
+    } catch (error) {
+      const preserved = await restore(original, path)
+      if (preserved !== path) throw new Error(String(error) + '; previous file preserved at ' + preserved, { cause: error })
+      throw error
+    }
+    await restore(original, path)
+    return installed
+  } finally {
+    // Never recursively remove an escrow: an unsuccessful recovery leaves the only copy there.
+    await rmdir(dir).catch(error => { if (code(error) !== 'ENOTEMPTY') throw error })
+  }
+}
+
+async function select(next: Publication, requested: string) {
+  let busy: unknown
+  for (const path of names(requested)) {
+    await requireAgentFileAccess(path)
+    const held = await inspect(path)
+    if (!held) {
+      try { if (await install(next, path, false)) return { path, saved: true } }
+      catch (error) { throw busy ?? error }
+      continue
+    }
+    if (busy || !held.isFile()) continue
+    if (await fileSha256(path) === next.sha) return { path, saved: false }
+    const old = await writtenAt(next.home, path)
+    if (!old || old.stamp !== stamp(held)) continue
+    try { if (await replace(next, path, old)) return { path, saved: true } }
+    catch (error) {
+      const locked = code(error) === 'EBUSY' || (platform() === 'win32' && ['EPERM', 'EACCES'].includes(code(error) ?? ''))
+      if (!locked || !(held.mode & 0o200n)) throw error
+      busy = error
+    }
+  }
+  throw busy ?? new Error('No free name for ' + requested)
+}
+
+// All aliases, including numbered names, share one publication queue. Network reads run outside the lock.
+async function serialized<T>(root: string, work: () => Promise<T>) {
+  const release = await acquireStateLock(await requireAgentFileAccess(root), 'publish external copy')
+  try { return await work() } finally { await release() }
+}
+
+export function openedCopy(home: string, root: string, sha: string) {
+  return serialized(root, () => currentCopy(home, root, sha))
+}
+
+export function publishOpenedCopy(home: string, root: string, path: string, sha: string, partial: string) {
+  return serialized(root, async () => {
+    const previous = await currentCopy(home, root, sha)
+    if (previous) return { path: previous, saved: false }
+    return select({ home, partial, sha, stamp: stamp(await lstat(partial, { bigint: true })) }, path)
+  })
+}

@@ -407,14 +407,14 @@ export async function saveFileHandle(file: FileHandle, directory: string, name =
 /** Save into this machine's file store (`fileStoreDirectory`). */
 export const saveToFileStore = (file: FileHandle, guguHome: string, name = file.revision.file_name) => saveFileHandle(file, fileStoreDirectory(guguHome), name, true)
 
-export type AlternateAfterRenameFailure = (error: unknown) => Promise<string | null>
+export type PublishFile = (partial: string) => Promise<void>
 
 /**
  * The one way a file is written where someone says: `fill` makes it under a private name beside `path`; it is then given
- * `mode`, synced and renamed into place. On a failed rename only, a caller may give an alternate name in the same folder.
- * A failed write leaves the destination alone and removes the private file.
+ * `mode`, synced and renamed into place for an explicit save. An external open publishes the staged bytes itself
+ * under an exclusively acquired name instead. In either case a failed write removes the private file.
  */
-export async function writeFileAt(path: string, mode: number, fill: (partial: string) => Promise<void>, alternateAfterRenameFailure?: AlternateAfterRenameFailure): Promise<void> {
+export async function writeFileAt(path: string, mode: number, fill: (partial: string) => Promise<void>, publish?: PublishFile): Promise<void> {
   const target = dirname(path), partial = privateFilePart(target)
   let createdDirectory: string | undefined
   try {
@@ -426,15 +426,8 @@ export async function writeFileAt(path: string, mode: number, fill: (partial: st
     const written = await open(partial, 'r+')
     try { await written.sync() } finally { await written.close() }
     await requireAgentFileAccess(path)
-    try { await rename(partial, path) }
-    catch (error) {
-      try {
-        const alternate = await alternateAfterRenameFailure?.(error)
-        if (!alternate || dirname(alternate) !== target) throw error
-        await requireAgentFileAccess(alternate)
-        await rename(partial, alternate)
-      } catch { throw error }
-    }
+    if (publish) { await publish(partial); await rm(partial) }
+    else await rename(partial, path)
   } catch (error) {
     await rm(partial, { force: true })
     if (createdDirectory === target) await rmdir(target).catch(failure => { if (!['ENOENT', 'ENOTEMPTY'].includes(failure.code)) throw failure }); throw error
@@ -468,7 +461,7 @@ export async function writeFileHandle(file: FileHandle, path: string, mode = 0o6
   finally { await file.dispose() }
 }
 /** Bytes already verified (this machine's copy of a file), written the same way. */
-export async function writeFileBytes(bytes: Pick<FileBytes, 'size' | 'read'>, path: string, mode: number, alternateAfterRenameFailure?: AlternateAfterRenameFailure): Promise<void> {
+export async function writeFileBytes(bytes: Pick<FileBytes, 'size' | 'read'>, path: string, mode: number, publish?: PublishFile): Promise<void> {
   await writeFileAt(path, mode, async partial => {
     const output = await open(partial, 'wx', mode)
     try {
@@ -476,7 +469,7 @@ export async function writeFileBytes(bytes: Pick<FileBytes, 'size' | 'read'>, pa
         await output.writeFile(await bytes.read(offset, Math.min(FILE_CHUNK_BYTES, bytes.size - offset)))
       }
     } finally { await output.close() }
-  }, alternateAfterRenameFailure)
+  }, publish)
 }
 
 async function completeCopyPaths(directory: string, sha256: string): Promise<string[]> {
@@ -625,7 +618,8 @@ export async function recordFileOrigin(guguHome: string, sha256: string, path: s
   if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('Invalid stored file SHA-256')
   const record = await requireAgentFileAccess(originOf(guguHome, sha256)), part = `${record}.${randomUUID()}.part`
   await mkdir(dirname(record), { recursive: true, mode: 0o700 })
-  await writeFile(part, JSON.stringify({ path }), { mode: 0o600 }); await rename(part, record)
+  try { await writeFile(part, JSON.stringify({ path }), { mode: 0o600 }); await rename(part, record) }
+  catch (error) { await rm(part, { force: true }); throw error }
 }
 /** Forget that `sha256` is at `path`, when that is still what is recorded for it. */
 export async function forgetFileOrigin(guguHome: string, sha256: string, path: string): Promise<void> {
