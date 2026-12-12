@@ -88,11 +88,24 @@ final class IOSShellThemeTests: XCTestCase {
             // A call to a plugin the shell does not have is never answered, so ask first.
             _ = try await web.callAsyncJavaScript("if (!window.Capacitor.isPluginAvailable('GuguShellChrome')) throw new Error('not registered'); await window.Capacitor.nativePromise('GuguShellChrome', 'syncTone', { tone: theme, preference: theme })",
                                                   arguments: ["theme": preference], in: nil, contentWorld: .page)
+            // Bridge completion means the window override was set, not that UIKit propagated its traits.
+            XCTAssertEqual(controller.view.window?.overrideUserInterfaceStyle, style)
+            let deadline = ProcessInfo.processInfo.systemUptime + 3
+            while !hasShellTone(controller, style: style, level: level), ProcessInfo.processInfo.systemUptime < deadline {
+                try await Task.sleep(nanoseconds: 16_000_000)
+            }
             XCTAssertEqual(controller.traitCollection.userInterfaceStyle, style)
             var white: CGFloat = -1
             XCTAssertTrue(try XCTUnwrap(controller.view.backgroundColor).resolvedColor(with: controller.traitCollection).getWhite(&white, alpha: nil))
             XCTAssertEqual(white, level, accuracy: 0.001)
         }
+    }
+
+    private func hasShellTone(_ controller: GuguViewController, style: UIUserInterfaceStyle, level: CGFloat) -> Bool {
+        let traits = controller.traitCollection
+        guard traits.userInterfaceStyle == style, let background = controller.view.backgroundColor else { return false }
+        var white: CGFloat = -1
+        return background.resolvedColor(with: traits).getWhite(&white, alpha: nil) && abs(white - level) <= 0.001
     }
 }
 // Explicitly opt in only on a newly created simulator; ordinary native suites never seed a login.
