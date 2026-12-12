@@ -1,11 +1,11 @@
-import { useMemo, useState, type ComponentProps } from 'react'
+import { useEffect, useMemo, useState, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { useDisplayDevices } from '@/hooks/useCloudComputerName'
 import { formatCalendarDay } from '@/i18n/format'
 import { recentChatActivity } from '@/lib/contactSearch'
-import { heldRoster } from '@/lib/rosterChanges'
+import { heldRoster, onRosterCells } from '@/lib/rosterChanges'
 import { pickSections, type PickItem, type PickSection } from '@/lib/pick/pickSections'
 import { useDevicesStore } from '@/store/devicesContext'
 import { rankPaletteMatches } from '@renderer/features/command-palette/palette-rank'
@@ -38,6 +38,10 @@ export function ForwardMany({ sheet, sections, expanded, chats, contacts, identi
   const live = useLiveDeviceSessions()
   const { query, selected } = sheet
   const needle = query.trim()
+  // A roster read while this is open (somebody looked at the room) is taken in: each read hands the index a fresh reader of
+  // the held rosters, so the hints follow it; nothing is read for it.
+  const [held, setHeld] = useState(() => heldRoster)
+  useEffect(() => onRosterCells((viewer) => { if (viewer === ownerId) setHeld(() => (...args: Parameters<typeof heldRoster>) => heldRoster(...args)) }), [ownerId])
   const { model, byId, people, activity, groups } = useMemo(() => {
     const activity = recentChatActivity(chats)
     const model = pickerModel({ contacts: [...contacts], currentUserId: ownerId ?? null, retiredAssistantId, devices, live, recentChats: activity, now: openedAt })
@@ -45,14 +49,14 @@ export function ForwardMany({ sheet, sections, expanded, chats, contacts, identi
     const groups = new Map<string, string[]>()
     for (const chat of chats) {
       if (chat.kind !== 'group' || !chat.name || !ownerId) continue
-      for (const id of heldRoster(ownerId, chat.id)?.seats.map(seat => seat.user_id) ?? []) {
+      for (const id of held(ownerId, chat.id)?.seats.map(seat => seat.user_id) ?? []) {
         const names = groups.get(id) ?? []
         names.push(chat.name)
         groups.set(id, names)
       }
     }
     return { model, byId: new Map(chats.map(c => [c.id, c])), people: new Map(contacts.map(c => [c.id, c])), activity, groups }
-  }, [chats, contacts, devices, live, openedAt, ownerId, retiredAssistantId])
+  }, [chats, contacts, devices, live, openedAt, ownerId, retiredAssistantId, held])
 
   const labels = new Map([
     ['all', label('memberPicker.allProjects')], ['groups', label('panel.groupSectionTitle')],

@@ -335,6 +335,36 @@ describe('ForwardMessageDialog: whom, then the send', () => {
     expect($('[data-pick-row="talk"]')?.textContent).toContain('Launch')
   })
 
+  // From the merge review (Q871): the roster arrives while the sheet is open; the group hint follows it.
+  it('Q871 late roster: uses the member device and groups as search fields without adding recipients or duplicating a DM', async () => {
+    const contacts: ContactUser[] = ['agent-a', 'agent-b'].map(id => ({
+      // Their profiles are read (agent_public): an agent whose profile is not read yet is no one to pick (hasProfile).
+      id, type: 'agent', display_name: id, avatar: null, owner_user_id: id === 'agent-a' ? 'me' : 'someone', device_id: 'desk', agent_public: false,
+    }))
+    const chats = [chat({ id: 'src', kind: 'group', name: 'Launch' }),
+      chat({ id: 'talk', peer_user_id: 'agent-a', peer_alias: 'Assistant', last_message_at: '2026-10-01T00:00:00Z' })]
+    await open({ chats, contacts, onForward: vi.fn(async () => {}), desktopDevice: true })
+    await click($('[data-testid="forward-several"]'))
+    expect($('[data-picker-source="people"]')?.textContent).toContain('个人')
+    expect($('[data-picker-source="agents"]')?.nextElementSibling?.getAttribute('role')).toBe('separator')
+    expect($('[data-picker-source="device:local"]')?.textContent).toContain('Studio Mac（本机）')
+    await typeSearch('Studio Mac')
+    expect(shown()).toEqual([['chats', 'talk']])
+    await click($('[data-pick-row="talk"]'))
+    await click($('[data-picker-source^="device:"]'))
+    heldRosters.set('src', ['agent-a', 'agent-b'])
+    const { announceRosterCells } = await import('../../../../apps/desktop/src/lib/rosterChanges')
+    await act(async () => announceRosterCells('me', ['src']))
+    await typeSearch('Launch')
+    expect(document.querySelectorAll('[data-pick-row]')).toHaveLength(1)
+    expect($('[data-pick-row="talk"]')?.getAttribute('aria-selected')).toBe('true')
+    await typeSearch('')
+    await click($('[data-picker-source="agents"]'))
+    expect(shown()).toEqual([['agents', 'talk']])
+    expect($('[data-pick-row="talk"]')?.textContent).toContain('Studio Mac')
+    expect($('[data-pick-row="talk"]')?.textContent).toContain('Launch')
+  })
+
   it('from a group: its topics first, under its name; from one of its topics: the others, and the group itself among the conversations', async () => {
     await open({ onForward: vi.fn(async () => {}), chats: inGroup })
     expect(shown()).toEqual([['here', 'src-a', 'src-b'], ['chats', 'g']])
