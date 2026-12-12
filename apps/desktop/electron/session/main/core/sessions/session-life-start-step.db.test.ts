@@ -125,3 +125,21 @@ it('takes a delivery queued while the session started into the first turn, ahead
   expect(r.dispatched.map(d => d.messageId)).toEqual(['first', 'second', 'third']);
   await r.owner.signOut();
 });
+
+it('restarts a pending engine check and admits the original input only once on the new attempt', async () => {
+  const r = rig(); await r.owner.signIn('A');
+  r.owner.enqueue({ sessionId: 's', messageId: 'm', text: 'hi', kind: 'ordinary' });
+  await vi.waitFor(() => expect(r.owner.read('s').stage?.at).toBe('channel'));
+  r.report({ at: 'checking-executable', since: 1000 });
+  expect(r.owner.restartEngineCheck('s')).toBe(true);
+  await vi.waitFor(() => expect(r.owner.read('s').stage?.at).toBe('channel'));
+  expect(r.unsubscribed).toHaveBeenCalledOnce();
+  expect(r.owner.read('s').kind).toBe('starting');
+  expect(r.dispatched).toHaveLength(0);
+  r.report({ at: 'opening-session', since: 2000 });
+  expect(r.owner.restartEngineCheck('s')).toBe(false);
+  r.channel.resolve();
+  await r.owner.quiescent('s');
+  expect(r.dispatched.map(row => row.messageId)).toEqual(['m']);
+  await r.owner.signOut();
+});

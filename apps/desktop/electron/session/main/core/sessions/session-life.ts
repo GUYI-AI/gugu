@@ -11,6 +11,7 @@ import type {
   StageName,
 } from '@gugu/core/local/session-life/types';
 import type { Logger } from '@gugu/session-shared/logger';
+import { startWordOf } from '@shared/core/sessions/session-life';
 import type { LifeStatus, LifeView, NativeInputRetryOptions, NativeInputRetryResult } from '@shared/core/sessions/session-life';
 import { discardable, isCompact, isInserted, type LegAdapter, type LegStartStep, type PendingRow, type QueuedRevision } from './session-life-adapter';
 import type { EnqueuePending } from './session-pending';
@@ -591,6 +592,17 @@ export class SessionLife {
     if (!allowStart) return { state: 'needed', cause };
     this.send(sessionId, { k: 'start', origin: 'retry' });
     return { state: 'started', cause };
+  }
+
+  /** Issue both events together. The stopping state defers the new start until this attempt's
+   * teardown settles. Draining instead would wait on the replacement check itself. */
+  restartEngineCheck(sessionId: string): boolean {
+    const entry = this.entries.get(sessionId);
+    if (entry?.life.kind !== 'starting') return false;
+    if (startWordOf(entry.life.progress.at, entry.step?.at) !== 'engine-check') return false;
+    this.send(sessionId, { k: 'interrupt', reason: 'reconfigure' });
+    this.start(sessionId, 'reconfigure');
+    return true;
   }
 
   interrupt(sessionId: string, event: InterruptEvent): Promise<void> {

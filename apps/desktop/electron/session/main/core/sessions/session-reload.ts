@@ -69,7 +69,7 @@ export type ReloadNativeSession = 'issued' | 'preserved' | 'replaced' | 'route-s
  * session 引用和持久化 transcript，并以 `restart_failed` 停住；这条入口只返回成功的原会话恢复。
  *
  * 没有 provider 会话 id 的会话(从没起来过)没有历史可续、也没有进程可停:带着新模型 / 档位来的,只把选择落进记录
- * 并答 `not-started`,由调用方走正常首启(#7092:会员模型首启被拒,换个模型再起);其余(MCP 开关、手动重开)直接拒。
+ * 并答 `not-started`,由调用方走正常首启(#7092:会员模型首启被拒,换个模型再起);手动重开可接手正在进行的引擎检查，其余直接拒。
  */
 export async function reloadEmdashSession(input: Parameters<typeof reloadEmdashSessionNow>[0]): ReturnType<typeof reloadEmdashSessionNow> {
   const reloaded = await reloadEmdashSessionNow(input)
@@ -153,6 +153,8 @@ async function reloadEmdashSessionNow(input: {
     || !!input.resetModel
     || input.effort !== undefined
     || input.contextChoice !== undefined
+  if (reason === 'manual' && session.runtime === 'acp' && !carriesModelChoice && input.mcpDisabledServers === undefined
+    && input.permissionMode === undefined && sessionLife().restartEngineCheck(sessionId)) return { nativeSession: 'issued' }
   if (!providerSessionId && carriesModelChoice && !Array.isArray(input.mcpDisabledServers)) {
     await recordUnstartedSessionChoice({
       sessionId,
