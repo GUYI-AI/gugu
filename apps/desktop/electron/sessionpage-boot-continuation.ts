@@ -18,7 +18,7 @@ import { createDeviceLinkHost } from './server/device-link-host'
 import { noteTunnelActivity } from '@gugu/core/cloud/remoteTunnel'
 import type { TunnelMachines } from './server/tunnel-machines'
 import { agentStatusFeed } from './sessionpage/agent-status-feed'
-import { refreshAgentNamingFacts } from './sessionpage/emdash-agent-provisioning'
+import { awaitSessionpageCloudIdentity, refreshAgentNamingFacts } from './sessionpage/emdash-agent-provisioning'
 import {
   setSessionAppBridge,
   setSessionLibraryMcpBridge,
@@ -31,6 +31,7 @@ import { buildAppGateway, createAppCatalog, setSessionAppScope, type AppGatewayH
 import { appScopeOf, inAppScope } from './app-scope'
 import { sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import { setSessionAppCatalog } from './acp-engine-utils'
+import { JS_APPS } from '@shared/extensions/js-apps'
 import { agentAppsOf, appAgentPrograms } from './app-session-mcp'
 import type { createAccountAuth } from './foundation/account'
 import { callServerUpdate } from './server/server-updater'
@@ -169,7 +170,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       market: () => cloudAppMarket().entries(),
     })
     setSessionAppCatalog({
-      tools: (grantKey, agentUserId, name) => appCatalog.tools(grantKey, sessionpageSessionOfGrantKey(grantKey) ?? undefined, agentUserId, name),
+      tools: (grantKey, agentUserId, name, forJs) => appCatalog.tools(grantKey, sessionpageSessionOfGrantKey(grantKey) ?? undefined, agentUserId, name, forJs),
       apps: (grantKey, withMarket) => appCatalog.apps(grantKey, withMarket),
       skills: (grantKey) => appCatalog.skills(grantKey),
     })
@@ -187,7 +188,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
         return new Set<string>()
       })
       let contributions = emdash.emdashAppAgentContributions()
-        .filter((contribution) => !emdash.emdashAppPrograms().agentToolsRefusal(contribution.extensionId))
+        .filter(({ extensionId }) => !JS_APPS[extensionId] && !emdash.emdashAppPrograms().agentToolsRefusal(extensionId))
         // Do not change the person's App settings or grants. Only this
         // assistant's opening uses the existing progressive-disclosure path.
         .map((contribution) => session.extensionTools === 'catalog'
@@ -233,9 +234,12 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     // #1800 资源库 → 技能:与 App 的技能同一条路(appSkills),各家原样挂。
     setSessionLibrarySkillBridge((sessionId) => emdash.emdashLibrarySkillsForSession(sessionId))
     // 专家带的 skill:这个 agent 挂着的那一个专家的,同一条路(appSkills)。读不到只缺席(capability-bundle 记日志)。
+    // A new agent's expert is put on when its identity is minted: read once that has landed (as appScopeOf does). A chat
+    // that refused the agent minted nothing, so nothing is read for it.
     setSessionExpertSkillBridge(async (agentUserId) => {
       const provider = authProvider()
       if (!provider) return []
+      await awaitSessionpageCloudIdentity(agentUserId)
       const { accessToken } = await requireRuntimeAuth(provider, 'expert skills')
       return expertSkillsForAgent({
         agentUserId,

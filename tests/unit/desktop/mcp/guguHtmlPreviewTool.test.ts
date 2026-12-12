@@ -6,8 +6,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { registerGuguHtmlPreviewTool, type HtmlPreviewRequest, type HtmlPreviewResult } from '../../../../apps/desktop/electron/mcp/gugu-html-preview-tool'
-import { HTML_RENDER_BUBBLE_WIDTH } from '@gugu/session-chat-ui/html-render'
+import { registerGuguHtmlPreviewTool, type CardPreviewRequest, type HtmlPreviewRequest, type HtmlPreviewResult } from '../../../../apps/desktop/electron/mcp/gugu-html-preview-tool'
+import { HTML_RENDER_PREVIEW_WIDTH } from '@gugu/session-chat-ui/html-render'
 
 vi.mock('electron', () => ({}))
 
@@ -15,7 +15,7 @@ const cleanups: (() => Promise<void>)[] = []
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup() })
 
 async function connect(contentHeight = 316) {
-  const requests: HtmlPreviewRequest[] = []
+  const requests: Array<CardPreviewRequest | HtmlPreviewRequest> = []
   const server = new McpServer({ name: 'test', version: '0' })
   registerGuguHtmlPreviewTool(server, async (request): Promise<HtmlPreviewResult> => {
     requests.push(request)
@@ -31,15 +31,15 @@ async function connect(contentHeight = 316) {
 type Content = Array<{ type: string; text?: string; data?: string; mimeType?: string }>
 
 describe('html_preview', () => {
-  it('returns the picture and the fence header with the measured height, at the default width and light', async () => {
+  it('returns a picture and sample dimensions at the default width without requiring a fence height', async () => {
     const { client, requests } = await connect()
     const result = await client.callTool({ name: 'html_preview', arguments: { html: '<div>bars</div>' } })
     expect(result.isError).toBeFalsy()
     const content = result.content as Content
     expect(content[0]).toEqual({ type: 'image', data: 'AAAA', mimeType: 'image/jpeg' })
-    expect(content[1]!.text).toContain('```html-render height=316')
-    expect(JSON.parse(content[1]!.text!.split('\n')[0]!)).toEqual({ width: HTML_RENDER_BUBBLE_WIDTH, height: 316, contentHeight: 316, consoleMessages: [{ level: 'error', text: 'boom' }] })
-    expect(requests).toEqual([{ html: '<div>bars</div>', width: HTML_RENDER_BUBBLE_WIDTH, appearance: 'light' }])
+    expect(content[1]!.text).toContain('Send a plain html-render fence. Chat measures its height.')
+    expect(JSON.parse(content[1]!.text!.split('\n')[0]!)).toEqual({ width: HTML_RENDER_PREVIEW_WIDTH, height: 316, contentHeight: 316, consoleMessages: [{ level: 'error', text: 'boom' }] })
+    expect(requests).toEqual([{ html: '<div>bars</div>', width: HTML_RENDER_PREVIEW_WIDTH, appearance: 'light' }])
   })
 
   it('reads an absolute .html path, and says when the page is past what a chat frame shows', async () => {
@@ -50,7 +50,18 @@ describe('html_preview', () => {
     const { client, requests } = await connect(2600)
     const result = await client.callTool({ name: 'html_preview', arguments: { path: file, width: 390, appearance: 'dark' } })
     expect(requests).toEqual([{ html: '<p>from a file</p>', width: 390, appearance: 'dark' }])
-    expect((result.content as Content)[1]!.text).toContain('height=2000 The page is 2600 px; a chat frame is 80–2000 px.')
+    expect((result.content as Content)[1]!.text).toContain('The page is 2600 px; a chat frame is 80–2000 px.')
+  })
+
+  it('accepts a card alone and rejects card inputs that assert identity, mix sources, or exceed the payload budget', async () => {
+    const { client, requests } = await connect()
+    const card = { app: 'fixture', view: 'card', data: { title: 'Synthetic' } }
+    const result = await client.callTool({ name: 'html_preview', arguments: { card } })
+    expect((result.content as Content)[0]).toEqual({ type: 'image', data: 'AAAA', mimeType: 'image/jpeg' })
+    for (const args of [{ card, html: '<p>extra</p>' }, { card: { ...card, agentId: 'not-authority' } }, { card: { ...card, data: { text: 'x'.repeat(4096) } } }]) {
+      expect((await client.callTool({ name: 'html_preview', arguments: args })).isError).toBe(true)
+    }
+    expect(requests).toEqual([{ card, width: 420, appearance: 'light' }])
   })
 
   it('refuses both or neither of html and path, a relative or non-html path, and a page over 256 KB', async () => {

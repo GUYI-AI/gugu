@@ -20,6 +20,7 @@ afterEach(() => { fixture.close(); mocks.db = undefined; });
 /** `platform` is the model-access stage: it answers as the test says (refuse, hang, or pass). */
 function rig(timing: 'next-tool-call' | 'idle-only' = 'next-tool-call', ownedBy = async () => true) {
   let platform: () => Promise<void> = async () => {};
+  let workspace: () => Promise<void> = async () => {};
   const dispatch = vi.fn<LegAdapter['dispatch']>(async () => ({ result: 'accepted', nativeReceiptId: 'native' }));
   const teardown = vi.fn<LegAdapter['teardown']>(async () => {});
   let agent: (busy: boolean) => void = () => {};
@@ -27,12 +28,14 @@ function rig(timing: 'next-tool-call' | 'idle-only' = 'next-tool-call', ownedBy 
     adapter: () => ({ leg: 'acp', timing,
       async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }): Promise<StageOut[K]> {
         if (at === 'platform') await platform();
+        if (at === 'workspace') await workspace();
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing }) as StageOut[K];
       }, dispatch, teardown,
       onExit: () => () => {}, onAgent: (_have, cb) => { agent = cb; return () => {}; } }),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy,
     markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
   return { owner, dispatch, teardown, idle: () => agent(false), platform: (next: () => Promise<void>) => { platform = next; },
+    workspace: (next: () => Promise<void>) => { workspace = next; },
     send: (id: string) => owner.enqueue({ sessionId: 's', messageId: id, text: id, kind: 'ordinary' }) };
 }
 
@@ -73,6 +76,11 @@ it('starts a session the outage failed once the backend is back, after clearing 
   expect(r.dispatch).not.toHaveBeenCalled();
 
   r.platform(async () => {});
+  // Its workspace mounting (the task page opened) is not what it failed for: that starts nothing.
+  expect(r.owner.startAfterRepair('s', 'workspace')).toBe(false);
+  await r.owner.quiescent('s');
+  expect(r.owner.read('s').kind).toBe('failed');
+  expect(r.dispatch).not.toHaveBeenCalled();
   const cleared: string[] = [];
   expect(r.owner.startAfterOutage(id => cleared.push(id))).toEqual(['s']);
   expect(cleared).toEqual(['s']);
@@ -81,6 +89,28 @@ it('starts a session the outage failed once the backend is back, after clearing 
   expect(r.dispatch).toHaveBeenCalledTimes(1);
   // A running session is not started again.
   expect(r.owner.startAfterOutage(() => {})).toEqual([]);
+  await r.owner.signOut();
+});
+
+it('starts a session again once the workspace its start failed for mounts, and for no other failure', async () => {
+  const r = rig(); await r.owner.signIn('A');
+  r.workspace(async () => { throw new Error('ENOENT'); });
+  const row = r.send('first-message');
+  await r.owner.quiescent('s');
+  expect(r.owner.read('s').kind).toBe('failed');
+  // The same message queued again starts nothing (the page's retry admits its creation turns again).
+  r.send('first-message');
+  await r.owner.quiescent('s');
+  expect(r.owner.read('s').kind).toBe('failed');
+
+  r.workspace(async () => {});
+  expect(r.owner.startAfterRepair('s', 'platform')).toBe(false);
+  expect(r.owner.startAfterRepair('s', 'workspace')).toBe(true);
+  await r.owner.quiescent('s');
+  expect(lifeStore.row('s', row.seq).state).toBe('accepted');
+  expect(r.dispatch).toHaveBeenCalledTimes(1);
+  // Mounted again while it runs (the page opened once more): nothing starts.
+  expect(r.owner.startAfterRepair('s', 'workspace')).toBe(false);
   await r.owner.signOut();
 });
 

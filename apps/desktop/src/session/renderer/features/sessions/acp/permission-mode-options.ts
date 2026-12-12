@@ -3,7 +3,6 @@ import {
   permissionModeSupportsBillingRoute,
   GUGU_PERMISSION_MODES,
   type GuguPermissionMode,
-  isDestructivePermissionMode,
   type ProviderPermissionModeMap,
 } from '@gugu/session-core/acp/client';
 import type { LiveSettingCapability } from '@gugu/session-core/agents/plugins';
@@ -118,12 +117,12 @@ export function localizePermissionModeOptions(
   const collapsed: Options = {};
   for (const rung of GUGU_PERMISSION_MODES) {
     // 规划由 `/plan` 进出(照 Orca),不在档位下拉里。
-    if (rung === 'plan') continue;
+    if (rung === 'plan' && modeMap['read-only']) continue;
     const id = reportedIdFor(rung, options, modeMap);
     if (!id) continue;
     const reason = options[id].disabled ? options[id].description : undefined;
     const description = shown(reason) ?? labels[rung].description;
-    collapsed[id] = { ...options[id], ...labels[rung], description, destructive: isDestructivePermissionMode(id), name: nameForTier?.(rung) ?? labels[rung].name };
+    collapsed[id] = { ...options[id], ...labels[rung], description, destructive: rung === 'full-access', name: nameForTier?.(rung) ?? labels[rung].name };
   }
 
   // 表声明的档一个都没上报 = 这张表对不上这个 agent。别摆一个空下拉,原样交出去。

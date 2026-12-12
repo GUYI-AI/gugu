@@ -1,4 +1,4 @@
-import { parseGuguLink, parseShortRef } from '@gugu/core/shared/ui/guguLink'
+import { linkPillTarget } from '@gugu/core/shared/ui/guguLink'
 import type { Element, Root } from 'hast'
 import { FILE_PILL_CLASS } from './filePills'
 
@@ -9,27 +9,33 @@ import { FILE_PILL_CLASS } from './filePills'
  */
 export const LINK_PILL_CLASS = 'gg-link-pill'
 
-/** What a pill is drawn for. A session is named by its id or a prefix of it (`session:<id>`), a `msg:` prefix in its message's chat. */
-export function linkPillTarget(href: string) {
-  const short = parseShortRef(href)
-  if (short) return short.kind === 'session' ? { kind: 'session' as const, sessionId: short.id } : { kind: 'msg' as const, prefix: short.id }
-  const target = parseGuguLink(href)
-  return target?.kind === 'file' || target?.kind === 'chat' || target?.kind === 'session' ? target : null
-}
+export { linkPillTarget }
 
 export function rehypeLinkPills() {
   return (tree: Root) => mark(tree)
 }
 
 function mark(parent: Root | Element): void {
-  for (const node of parent.children) {
+  for (const [index, node] of parent.children.entries()) {
     if (node.type !== 'element') continue
     const href = node.properties?.href
     const classes = Array.isArray(node.properties?.className) ? node.properties.className : []
-    if (node.tagName === 'a' && typeof href === 'string' && !classes.includes(FILE_PILL_CLASS) && linkPillTarget(href)) {
-      node.properties.className = [...classes, LINK_PILL_CLASS]
+    const file = classes.includes(FILE_PILL_CLASS)
+    if (node.tagName !== 'a' || typeof href !== 'string' || (!file && !linkPillTarget(href))) {
+      mark(node)
       continue
     }
-    mark(node)
+    if (!file) node.properties.className = [...classes, LINK_PILL_CLASS]
+
+    // Keep punctuation in the pill's line box, outside its click and copy target.
+    const next = parent.children[index + 1]
+    if (next?.type !== 'text') continue
+    const tail = next.value.match(/^[，、。；：！？…,.!?:;\p{Pe}\p{Pf}]+/u)?.[0]
+    if (!tail) continue
+    next.value = next.value.slice(tail.length)
+    parent.children[index] = {
+      type: 'element', tagName: 'span', properties: { className: ['gg-md-pill-tail'] },
+      children: [node, { type: 'text', value: tail }],
+    }
   }
 }

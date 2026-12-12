@@ -26,6 +26,8 @@ describe('0067 plan mode out of the tiers', () => {
         ('claude-pty-plan', 'p1', 'T', 'claude', '{"version":"1","type":"pty","permissionMode":"plan"}'),
         ('qwen-acp-plan', 'p1', 'T', 'qwen', '{"version":"1","type":"acp","permissionMode":"plan"}'),
         ('claude-full', 'p1', 'T', 'claude', '{"version":"1","type":"acp","permissionMode":"full-access"}'),
+        ('mimo', 'p1', 'T', 'mimocode', '{"version":"1","type":"acp","permissionMode":"plan"}'),
+        ('kilo', 'p1', 'T', 'kilocode', '{"version":"1","type":"acp","permissionMode":"read-only"}'),
         ('broken', 'p1', 'T', 'claude', '{not json');
     `);
     const stored = (id: string) => (sql.prepare(`SELECT config FROM sessions WHERE id = ?`).get(id) as { config: string }).config;
@@ -38,6 +40,8 @@ describe('0067 plan mode out of the tiers', () => {
     expect(JSON.parse(stored('claude-pty-plan'))).toEqual({ version: '1', type: 'pty', permissionMode: 'read-only' });
     expect(JSON.parse(stored('qwen-acp-plan'))).toEqual({ version: '1', type: 'acp', permissionMode: 'read-only' });
     expect(JSON.parse(stored('claude-full'))).toEqual({ version: '1', type: 'acp', permissionMode: 'full-access' });
+    expect(JSON.parse(stored('mimo')).permissionMode).toBe('plan');
+    expect(JSON.parse(stored('kilo')).permissionMode).toBe('read-only');
     expect(stored('broken')).toBe('{not json');
 
     const snapshot = sql.prepare(`SELECT id, config FROM sessions ORDER BY id`).all();

@@ -5,6 +5,7 @@ import type { AgentAuthStatus, AgentHostError } from '@gugu/session-core/agents/
 import { PtyRegistry, type PtyExitInfo, type PtySession } from '@gugu/session-core/pty';
 import type { AgentConfigAuthError, AuthStatusModelState } from '@gugu/session-core/workspace-server';
 import { err, ok, type PendingLease, type Result } from '@gugu/session-shared';
+import { redactSecrets } from '@gugu/session-shared/logger';
 import type { LiveLog } from '@gugu/session-wire';
 import {
   createManagedSource,
@@ -15,7 +16,7 @@ import {
 import { applyAuthExpiry, AuthExpiryMarks } from './auth-expiry';
 import type { AgentInstallManager } from './install';
 import type { AgentConfigRuntimeDeps } from './types';
-import { runAcpAuthenticate, type AcpAuthenticateOptions } from './acp-authenticate';
+import { AUTH_LOGIN_TIMED_OUT, AUTH_LOGIN_TIMEOUT_MS, runAcpAuthenticate, type AcpAuthenticateOptions } from './acp-authenticate';
 import { LoginOutputReader } from './login-prompt';
 
 /**
@@ -197,6 +198,14 @@ export class AgentAuthManager {
   /** 在途去重按位(`authKey`)× 这一份上下文 × 作废的页码:作废之后发起的 ❌ 并进作废之前在途的那次。 */
   private probeKey(input: StatusProbe): string {
     return `${this.invalidations}\u0000${authKey(input.providerId, input.connectionId)}\u0000${agentRunContextKey(input.runContext)}`;
+  }
+
+  /**
+   * A usage reading that names the account (Antigravity's status line) can name a sign-in that was anonymous when its status
+   * was last read: the next status read probes again instead of reusing the anonymous one.
+   */
+  forgetSignIn(providerId: string): void {
+    this.forgetRecentReadings(providerId);
   }
 
   /** 作废这家的复用读数;已经在途的探测(开始在作废之前)探完也不许再存。 */
@@ -449,7 +458,11 @@ export class AgentAuthManager {
         },
       }
     );
+    const timeout = setTimeout(() => {
+      void this.handleLoginOutcome(context, AUTH_LOGIN_TIMED_OUT);
+    }, AUTH_LOGIN_TIMEOUT_MS).unref();
     scope.add(() => {
+      clearTimeout(timeout);
       if (this.ptys.get(key) === pty) this.ptys.dispose(key);
     });
     return { providerId, connectionId, generation: context.generation, pty, acp: null, seenUrls, output: reader };
@@ -519,9 +532,9 @@ export class AgentAuthManager {
       await run.catch(() => undefined);
     });
     void run.then(
-      (outcome) => this.handleAcpLoginOutcome(context, outcome),
+      (outcome) => this.handleLoginOutcome(context, outcome),
       (error: unknown) =>
-        this.handleAcpLoginOutcome(context, { kind: 'failed', message: errorMessage(error) })
+        this.handleLoginOutcome(context, { kind: 'failed', message: errorMessage(error) })
     );
     return {
       providerId,
@@ -538,7 +551,7 @@ export class AgentAuthManager {
   runAcpAuthenticate: ((options: AcpAuthenticateOptions) => ReturnType<typeof runAcpAuthenticate>) | null =
     null;
 
-  private async handleAcpLoginOutcome(
+  private async handleLoginOutcome(
     context: LoginContext,
     outcome: Awaited<ReturnType<typeof runAcpAuthenticate>>
   ): Promise<void> {
@@ -546,7 +559,8 @@ export class AgentAuthManager {
     const key = authKey(providerId, connectionId);
     if (!this.isCurrentLogin(key, generation)) return;
     if (outcome.kind === 'failed') {
-      this.deps.logger.warn('AgentAuthManager: ACP sign-in failed', { providerId, connectionId, message: outcome.message });
+      outcome = { ...outcome, message: redactSecrets(outcome.message) };
+      this.deps.logger.warn('AgentAuthManager: sign-in failed', { providerId, connectionId, message: outcome.message });
     }
     this.publish(
       providerId,
@@ -559,7 +573,7 @@ export class AgentAuthManager {
     this.forgetRecentReadings(providerId);
     await this.probeStatus({ providerId, connectionId, runContext: context.runContext }).catch(
       (error: unknown) => {
-        this.deps.logger.warn('AgentAuthManager: failed to refresh auth after ACP login', {
+        this.deps.logger.warn('AgentAuthManager: failed to refresh auth after sign-in', {
           providerId,
           error: errorMessage(error),
         });

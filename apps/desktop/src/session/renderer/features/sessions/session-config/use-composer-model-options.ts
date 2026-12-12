@@ -4,7 +4,7 @@ import { customComposerOptions, ownModelTag } from './custom-model-options';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { subscriptionPlan } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { subscriptionPlans } from '@gugu/session-core/models/provider-presets';
-import { customModelOptionId, nativeModelMenuOptions, runtimeModelId, subscriptionModelRefFromOption, type CustomModelConnection, type CustomModelRef } from '@gugu/session-core/models/custom-model';
+import { customModelOptionId, nativeModelMenuOptions, runtimeModelId, subscriptionModelOptionId, subscriptionModelRefFromOption, type CustomModelConnection, type CustomModelRef } from '@gugu/session-core/models/custom-model';
 import { useMemo } from 'react';
 import { vendorName } from '@/i18n/vendorName';
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
@@ -14,10 +14,10 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { translateSessionMessage, type SessionMessageValues } from '@renderer/localization/locale-store';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import { platformModelIdFromOption, platformOptionId } from '@/session/shared/platform-model-id';
-import { PLATFORM_GROUP_HEADING_KEY } from '@/session/shared/platform-model-labels';
 import { composerModelOptions, type PlatformModelRow } from './platform-model-options';
 import { modelProviderIcon } from './model-provider-icon';
-import { billingLinksAvailable, openBillingPage } from '@/lib/appLinks';
+import { billingLinksAvailable } from '@/lib/appLinks';
+import { openDashboard } from '@/lib/session/openDashboard';
 import type { ComposerModelUpgrade } from '@gugu/session-ui/react/components';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
 import { platform } from '@/platform';
@@ -37,7 +37,8 @@ export function useComposerModelOptions(
   machine: string | null,
   /** 会话正在用的平台模型:要会员或被关掉了也照列(见 `composerModelOptions`)。新建页没有。 */
   currentPlatformModelId?: string | null,
-  currentOptionId?: string | null
+  currentOptionId?: string | null,
+  currentSubscriptionConnectionId?: string
 ): Record<string, ComposerModelOption> | null | undefined {
   const { translate } = useSessionMessages();
   const agents = useReplica(agentsMetadata, [machine]);
@@ -61,7 +62,7 @@ export function useComposerModelOptions(
     () => {
       if (agentName === null) return undefined;
       const options = assembleComposerModelOptions(harnessOptions, platformModels, agentName, translate, currentPlatformModelId, ownTag,
-        { connections: records, providerId, agent, repairMachine: platform.capabilities.modelSettings ? machine : undefined, currentOptionId });
+        { connections: records, providerId, agent, repairMachine: platform.capabilities.modelSettings ? machine : undefined, currentOptionId, currentSubscriptionConnectionId });
       if (providerId && (!records || error)) {
         return { ...options, 'custom-models-status': {
           name: translate(error ? 'customModels.listFailed' : 'customModels.loading'),
@@ -71,7 +72,7 @@ export function useComposerModelOptions(
       }
       return options;
     },
-    [harnessOptions, platformModels, translate, agentName, currentPlatformModelId, currentOptionId, ownTag, records, error, agent, providerId, machine]
+    [harnessOptions, platformModels, translate, agentName, currentPlatformModelId, currentOptionId, currentSubscriptionConnectionId, ownTag, records, error, agent, providerId, machine]
   );
 }
 
@@ -95,6 +96,7 @@ export function assembleComposerModelOptions(
     providerId?: string | null;
     repairMachine?: string | null;
     currentOptionId?: string | null;
+    currentSubscriptionConnectionId?: string;
   }
 ): Record<string, ComposerModelOption> | null {
   const providerId = custom?.providerId ?? custom?.agent?.id;
@@ -110,26 +112,25 @@ export function assembleComposerModelOptions(
   const base = composerModelOptions(
     optionsWithSubscriptions,
     platformModels,
-    { ownTierLabel: composerTierLabel('own', agentName, translate), icon: modelProviderIcon, providerName: vendorName, ownTag },
+    { ownTierLabel: translate('harnessCatalog.ownModelsGroup', { name: agentName }), icon: modelProviderIcon, providerName: vendorName, ownTag },
     currentPlatformModelId
   );
   const options = { ...base, ...(custom?.agent && customComposerOptions(connections, custom.agent, translate, custom.repairMachine)) };
   const current = custom?.currentOptionId;
+  // The bare selection follows the current account. Rename its offered row only after account
+  // filtering and placeholder alias resolution, so a repeat click still sends the bare model.
+  if (current && !currentPlatformModelId && !options[current] && custom?.currentSubscriptionConnectionId && runtimeModelId(current) === current) {
+    const scoped = subscriptionModelOptionId(custom.currentSubscriptionConnectionId, current);
+    if (options[scoped] && !options[scoped].hiddenFromPicker) {
+      return Object.fromEntries(Object.entries(options).map(([id, option]) => [
+        id === scoped ? current : id, option.aliasOf === scoped ? { ...option, aliasOf: current } : option,
+      ]));
+    }
+  }
   // A running selection remains named in the trigger even when Settings no longer offers it.
   if (current && !options[current]) options[current] = { ...harnessOptions?.[current],
     name: harnessOptions?.[current]?.name ?? runtimeModelId(current) ?? current, hiddenFromPicker: true };
   return Object.keys(options).length ? options : null;
-}
-
-/** 一档的组头。某一档空着、清单里没有条目可带组头时(手机新建页要写「这一组为什么空」),也取这一份。 */
-export function composerTierLabel(
-  tier: ComposerModelSelection['source'],
-  agentName: string,
-  translate: Translate = translateSessionMessage
-): string {
-  return tier === 'own'
-    ? translate('harnessCatalog.ownModelsGroup', { name: agentName })
-    : translate(PLATFORM_GROUP_HEADING_KEY);
 }
 
 /**
@@ -149,10 +150,10 @@ export function composerOwnTierAgentName(
 /**
  * 要会员那一行上的「开通会员」(#7056 / #7092)⇒ 去网页面板。买会员只在网页面板做
  * (`GUGU_BILLING_URL` 抬头写了为什么),❌ app 里不开第二个购买界面、不报价格。
- * 怎么打开见 `openBillingPage`(三端同一条路)。
+ * 怎么打开见 `openDashboard`(三端同一条路，带着这里的登录)。
  */
 export function openMembershipPage(): void {
-  openBillingPage();
+  openDashboard();
 }
 
 /**

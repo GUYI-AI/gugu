@@ -25,19 +25,15 @@ export async function projectionClient(host: ProjectionHost, id: string, options
   const shown = (frame: ProjectionPicture | null) => { presentation.painted(frame); options.painted?.(frame); };
   /**
    * The host admits input only on the picture it was told is shown. Input on a painted picture therefore goes out once
-   * that picture's ACK is through, and the next ACK waits for input already on the wire: over a slow link (another
-   * computer) input is held for a moment instead of being refused while the next picture is on its way.
+   * that picture's ACK is through, and the ACK of a newer picture waits until all input on older pictures is answered,
+   * sent or still queued: over a slow link (another computer), or while pictures keep coming, input is held for a
+   * moment instead of being overtaken by the next ACK and refused.
    */
   const acks = new Map<string, Promise<unknown>>();
-  const onWire = new Set<Promise<unknown>>();
-  const wire = <T>(sending: Promise<T>): Promise<T> => {
-    onWire.add(sending);
-    void sending.finally(() => onWire.delete(sending)).catch(() => undefined);
-    return sending;
-  };
+  const held = new Set<{ frame: number; answered: Promise<unknown> }>();
   const inputs = new ProjectionInputQueue(
     packet => (acks.get(`${packet.generation}:${packet.frame}`) ?? Promise.resolve()).then(
-      () => wire(bridge.send({ watchId, packet })),
+      () => bridge.send({ watchId, packet }),
       () => { throw new Error('The picture this input was on was not shown'); }),
     () => reset());
   const state = (value: 'connecting' | 'live' | 'closed', reason?: string) => {
@@ -76,8 +72,8 @@ export async function projectionClient(host: ProjectionHost, id: string, options
       if (!current()) return false;
       epoch = ++paintEpoch;
       ready = false;
-      // Serial painting prevents an older decode from replacing a newer picture.
-      shown(null);
+      // Serial painting prevents an older decode from replacing a newer picture. The picture on screen stays the shown
+      // one until this one replaces it: a watched source sends the next picture as soon as one is shown.
       await options.paint(packet.frame, current);
       if (!current()) return false;
       painted = packet.frame.sequence;
@@ -90,7 +86,7 @@ export async function projectionClient(host: ProjectionHost, id: string, options
     try {
       if (!await work) return;
       const key = `${packet.generation}:${packet.frame.sequence}`;
-      const acked = Promise.allSettled([...onWire])
+      const acked = Promise.allSettled([...held].filter(input => input.frame < packet.frame.sequence).map(input => input.answered))
         .then(() => bridge.send({ watchId, packet: { type: 'ack', generation: packet.generation, frame: packet.frame.sequence } }));
       for (const old of acks.keys()) if (!old.startsWith(`${packet.generation}:`)) acks.delete(old);
       acks.set(key, acked);
@@ -132,7 +128,11 @@ export async function projectionClient(host: ProjectionHost, id: string, options
       let input: ProjectionInput;
       try { input = projectionInput(raw); }
       catch (error) { return Promise.reject(new ProjectionInputNotSent(error instanceof Error ? error.message : String(error))); }
-      return inputs.push({ type: 'input', generation, frame: painted, sequence: ++sequence, input }, sent);
+      const sending = inputs.push({ type: 'input', generation, frame: painted, sequence: ++sequence, input }, sent);
+      const entry = { frame: painted, answered: sending };
+      held.add(entry);
+      void sending.finally(() => held.delete(entry)).catch(() => undefined);
+      return sending;
     },
     async close() {
       if (closed) return;

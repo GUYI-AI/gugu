@@ -93,8 +93,10 @@ final class GuguIOSAppRuntime {
         }
     }, localSignOutCommitted: { [weak self] original, id in
         Task { @MainActor in
-            guard let self, await GuguIOSLocalSignOutCleanup.run(original: original, configuration: self.backendConfiguration) else { return }
-            guard let session = try? original.originalSessionId() else { return }
+            guard let self, let proof = await GuguIOSLocalSignOutCleanup.run(original: original, configuration: self.backendConfiguration),
+                  let session = try? original.originalSessionId() else { return }
+            do { try self.pushCleanupClient.confirmLocalSignOut(proof) }
+            catch { return }
             try? self.retirementStore.confirmDeferredCleanup(id: id, original: .init(binding: original.binding,
                 sessionId: session, accessSHA256: GuguIOSOwnerRetirementStore.digest(original.accessToken)))
         }
@@ -137,6 +139,10 @@ final class GuguIOSAppRuntime {
             guard let self else { throw Self.unavailable() }
             let binding = try self.currentBinding()
             return .init(ownerId: binding.ownerId, deviceId: binding.deviceId, installationId: binding.installationId)
+        }, currentSessionId: { [weak self] binding in
+            guard let self else { throw Self.unavailable() }
+            let native = GuguIOSHostBinding(ownerId: binding.ownerId, deviceId: binding.deviceId, installationId: binding.installationId)
+            return try self.ownerSession.credentials(expectedBinding: native).originalSessionId()
         }, requireOwnerUI: { try Self.requireForegroundOwnerUI() },
         preferences: { .init(chatEnabled: false, taskEnabled: false, chatSoundEnabled: false, taskSoundEnabled: false) },
         foregroundPresentation: { _ in false }, onHint: { _ in })
@@ -173,7 +179,8 @@ final class GuguIOSAppRuntime {
          GuguCalendarPermissionsPlugin(store: calendarStore, ownerAccess: ownerAccess),
          GuguAgentPlugin(service: try nativeHostService()),
          GuguPushNotificationsPlugin(client: pushCleanupClient, platform: pushPlatform,
-             ownerSession: ownerSession, configuration: backendConfiguration)]
+             ownerSession: ownerSession, configuration: backendConfiguration,
+             sequenceFile: root.appendingPathComponent("push-write-sequence"))]
     }
 
     private lazy var accountClosure = GuguIOSClosureComposition.make(root: root, ownerSession: ownerSession,

@@ -5,9 +5,9 @@ it('keeps aliases with a rebound command and disables them with a cleared comman
   const help = 'app.showKeyboardShortcuts';
   expect(effectiveAliases(help, { [help]: 'Alt+F10' })).toEqual([{ character: '?', region: 'navigation' }]);
   expect(effectiveAliases(help, { [help]: null })).toEqual([]);
-  expect(effectiveAliases('session.tabNext', { 'session.tabNext': 'Alt+F10' })).toEqual(['Control+Tab']);
+  expect(effectiveAliases('session.tabNext', { 'session.tabNext': 'Alt+F10' })).toEqual(['Mod+Alt+ArrowRight']);
   expect(effectiveAliases('session.tabNext', { 'session.tabNext': null })).toEqual([]);
-  expect(effectiveAliases('session.tabNext', { 'app.library': 'Control+Tab' })).toEqual([]);
+  expect(effectiveAliases('session.tabNext', { 'app.library': 'Mod+Alt+ArrowRight' })).toEqual([]);
 });
 
 it('reports normalized primary and alias conflicts and identifies a displaced default', () => {

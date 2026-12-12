@@ -3,6 +3,7 @@ import type { ReactionGroup } from '@gugu/core/shared/types/chat'
 import { reactionLabel } from '@gugu/core/shared/ui/reactionCatalog'
 import { i18n } from '../../i18n/runtime'
 import { COLOR_MUTED } from './chatPresentation'
+import { FluentEmoji } from './FluentEmoji'
 
 export function ReactionBar({ reactions, isMine, onToggle }: {
   reactions: ReactionGroup[]
@@ -15,6 +16,7 @@ export function ReactionBar({ reactions, isMine, onToggle }: {
         {reactions.map((r) => (
           <motion.button
             key={r.emoji} title={reactionLabel(r.emoji, i18n.language) ?? undefined}
+            aria-pressed={r.my_reaction}
             onClick={() => onToggle(r.emoji)}
             whileTap={{ scale: 0.9 }}
             animate={r.my_reaction ? { scale: [1, 1.2, 1] } : { scale: 1 }}
@@ -31,7 +33,7 @@ export function ReactionBar({ reactions, isMine, onToggle }: {
               gap: '2px',
             }}
           >
-            <span>{r.emoji}</span>
+            <FluentEmoji unicode={r.emoji} />
             <span style={{ fontSize: 'var(--font-caption)', color: COLOR_MUTED }}>{r.count}</span>
           </motion.button>
         ))}

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { linkSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, type Stats } from 'node:fs';
+import { linkSync, lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync, statSync, symlinkSync, unlinkSync, type Stats } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { directoryLinkType } from '@gugu/session-core/agents/plugins/helpers';
+import { log } from '@gugu/session-shared/logger';
 
 /**
  * @@@agy-state-view - agy keeps a cache of every MCP server's tools in `<gemini-dir>/antigravity-cli/mcp/<server>/`,
@@ -55,10 +56,30 @@ function linkEntries(from: string, to: string, own: string): void {
   }
 }
 
+/** A file or folder in the view is open in another process (Windows), or another Gugu process is collecting it too. */
+const HELD = new Set(['EPERM', 'EACCES', 'EBUSY', 'ENOTEMPTY', 'ENOENT']);
+
+/** A held view stays for the next collection: it must neither end this process nor keep another session from starting. */
 function releaseView(dir: string, root: string): void {
-  mergeBack(dir, root, 'antigravity-cli');
-  mergeBack(join(dir, 'antigravity-cli'), join(root, 'antigravity-cli'), 'mcp');
-  rmSync(dir, { recursive: true, force: true });
+  try {
+    mergeBack(dir, root, 'antigravity-cli');
+    mergeBack(join(dir, 'antigravity-cli'), join(root, 'antigravity-cli'), 'mcp');
+    removeView(dir);
+  } catch (error) {
+    if (!HELD.has((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    log.warn('Antigravity state view is held by another process and stays for now', { dir, error });
+  }
+}
+
+/**
+ * @@@view-removal-unlinks - never `rmSync(dir, { recursive: true })` here. In Electron on Windows (45.3.4, Node 24.22.3)
+ * it walks through directory junctions and deletes what they point at: the shared conversations, brain, config and
+ * skills. Plain Node on Windows does not, so a test under Node cannot see it. Each link is unlinked as a link instead.
+ */
+function removeView(path: string): void {
+  if (!lstatSync(path).isDirectory()) { unlinkSync(path); return; }
+  for (const name of readdirSync(path)) removeView(join(path, name));
+  rmdirSync(path);
 }
 
 /** Entries the view made its own (not links to the shared one) move into the shared dir, unless it has a newer one. */

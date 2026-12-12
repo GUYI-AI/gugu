@@ -25,7 +25,7 @@ import type { QueuedPrompt } from '../acp/models/prompt';
 import type { SessionFailure, SessionLifecycle } from '../acp/models/session';
 import type { SessionLiveReply } from './live-reply';
 export type { SessionLiveReply } from './live-reply';
-export type { TurnHandover, TurnNameMiss } from './host-prompts';
+export type { TurnNameMiss } from './host-prompts';
 
 /**
  * D-31 (owner 10-06「怎么符合用户思维和操作路径怎么来」): an approval the host asks on an agent's behalf — not one its
@@ -390,6 +390,17 @@ type StartFailure = Extract<SessionFailure, { kind: 'start-failed' }>;
  * Absent: a host before this field, or a session no runtime reports on (terminal harnesses, a runtime not attached yet);
  * a reader then reads the turns as before. Every snapshot and batch carries it whole.
  */
+/** A message from another source than the agent (the person's, a delivery), as its host holds it (`inserts.ts`). */
+export type TimelineInsert = {
+  /** The host's id of the message: what its echo in the agent's turn carries (`matchesDeliveryIdentity`). */
+  id: string;
+  text: string;
+  sentAt?: number;
+  annotations?: readonly import('../acp/models/turn-annotations').TurnAnnotation[];
+  /** The host did not get it to the agent, or cannot tell: when the host lets go of it then, it was discarded. */
+  undelivered?: true;
+};
+
 export type TimelineRuntime = {
   lifecycle: SessionLifecycle;
   /** What ended it when `lifecycle` is `lost`, as a summary (`TimelineFailure`). */
@@ -587,6 +598,11 @@ export interface SessionTimeline {
    * 宿主把**活运行时**里这条会话的排队提示（`session.state` 的 `queuedPrompts`）整份同步进来（ACP 腿）。
    */
   syncQueuedPrompts(prompts: readonly Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'clientMessageId'>[]): void;
+  /**
+   * The messages from other sources than the agent that the host knows of for this session now, each where the host
+   * placed it when it first held it (`inserts.ts`, `InsertPlaces`), whole, oldest first.
+   */
+  syncInserts(inserts: readonly import('./inserts').HeldInsert[]): void;
   syncLiveReply(reply: SessionLiveReply | null): void;
   syncTerminals(terminals: readonly TerminalState[]): void;
   /**
@@ -633,7 +649,7 @@ export const AGENT_SESSION_ACTIONS = [
   'get', 'get_many', 'stop', 'archive', 'set_parent', 'schedule_list', 'schedule_cancel', 'app_install', 'app_manage', 'app_call',
 ] as const;
 
-/** An explicit session_spawn chat_id that leaves the child outside any chat. */
+/** An App spawn's `chat` that leaves the agent outside any chat (session_spawn has no such value: spawnTreeHome). */
 export const NOT_IN_ANY_CHAT = 'not_in_any_chat';
 
 export type AgentSessionActionName = (typeof AGENT_SESSION_ACTIONS)[number];
@@ -684,7 +700,7 @@ export type AppMessageOptions = { delivery?: 'queue' | 'defer'; key?: string };
 export type AppMessageReceipt = { id: string; deferred?: true };
 /**
  * An App starts an agent (here or on another computer) through the same App spawn core. `chat`: the group it joins, or
- * NOT_IN_ANY_CHAT; the spawn core refuses one without it. `cwd`: one of that group's folders on the computer it runs on.
+ * NOT_IN_ANY_CHAT; the spawn core refuses one without it. `cwd`: in one of that group's folders on the computer it runs on.
  */
 export type AppSpawnAction = { action: 'spawn'; prompt: string; spawn: {
   title?: string; harness?: string; model?: string; transport?: 'acp' | 'pty'; cwd?: string; chat?: string; device?: string;
@@ -745,18 +761,24 @@ export type SessionOptionGroup = {
   available: SessionOptionChoice[];
 };
 
+export type SessionpageAdvertisedCommand = { name: string; token: string; description: string; inputHint?: string };
+
 export type SessionpageSessionOptions = {
   /** 权限档（plan / 只读 / 可改 / 全放开，各家声明的那几档）。 */
   mode: SessionOptionGroup | null;
   model: SessionOptionGroup | null;
   effort: SessionOptionGroup | null;
   fast?: SessionOptionGroup | null;
+  /** Only when requested and reported by the provider. An explicit empty list is meaningful. */
+  advertisedCommands?: SessionpageAdvertisedCommand[];
 };
 
 export type SessionpageSessionOptionsRequest = {
   conversationId: string;
   /** The model menu opened; include the host catalog for a running BYOK session. */
   includeOwnModelCatalog?: true;
+  /** Read the existing live command advertisement, without starting the session. */
+  includeAdvertisedCommands?: true;
 };
 
 export const SESSION_OPTION_DIMENSIONS = ['mode', 'model', 'effort', 'fast'] as const;
@@ -1092,6 +1114,8 @@ export type GuguCatalogReason =
   | 'team-credits-exhausted'
   /** #3939 The address of a custom model refused the key the person typed (401/403): change the key in Settings → Models. */
   | 'key-rejected'
+  /** The provider says the selected route has no API key. */
+  | 'key-missing'
   /** 认不出的串(老版本宿主送来的原文):与 `service-unavailable` 同一句,❌ 原样显示。 */
   | 'unknown';
 
@@ -1115,7 +1139,7 @@ const GUGU_CATALOG_REASONS = new Set<GuguCatalogReason>([
   'not-routable', 'no-identity-chat', 'no-identity-terminal', 'runtime-not-connected', 'host-not-ready',
   'none-for-agent', 'signed-out', 'service-unavailable', 'unreachable', 'membership-required', 'model-unavailable',
   'conversion-add-provider-timeout', 'conversion-switch-provider-timeout', 'conversion-listen-timeout', 'conversion-start-failed',
-  'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected',
+  'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing',
 ]);
 
 /** 读一格 `catalogError` / `guguReason`:null = 没有要说的;其余一定落在某个码上。 */
@@ -1427,5 +1451,6 @@ export type SessionpageQueueAction =
   | { kind: 'edit'; id: string; text: string; queueEdit?: { draftText: string; originalDraftText: string } | null }
   | { kind: 'delete'; id: string }
   | { kind: 'reorder'; ids: string[] }
-  | { kind: 'send-now'; id: string; steers: boolean };
+  /** Goes now: into the running turn where the agent takes it, else that turn stops first (the host decides). */
+  | { kind: 'send-now'; id: string };
 

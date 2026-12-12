@@ -1,5 +1,6 @@
 import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
+import { platformOptionId } from '@shared/platform-model-id';
 import { resolveInitialEffort } from '@shared/core/agents/create-efforts';
 import { rememberPickedEffort } from './last-live-effort';
 import { usePermissionMenu } from './use-permission-menu';
@@ -34,7 +35,6 @@ import {
   readAttachmentPreviewText,
 } from '@gugu/session-ui/react/components';
 import type {
-  CommandItem,
   ComposerAgentOption,
   ComposerAttachment,
   ComposerEffortOption,
@@ -54,6 +54,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
+import { canPrepareCodex, canRepairCodex } from '../codex-preflight';
 import { useEffectiveProvider } from '@renderer/features/sessions/use-effective-provider';
 import { openComposerImage } from '@/lib/imageViewer';
 import { rememberedProviderOf, sessionpageLegFor } from '@shared/core/sessions/provider-selection';
@@ -62,8 +63,9 @@ import { IntegrationIcon } from '@renderer/features/integrations/integration-ico
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { resolveVendorLoginGate } from './vendor-login-prompt';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
-import { promptSlashItems } from '@renderer/features/library/prompts/prompt-slash-items';
-import { catalogCommandItems, filterSlashCommands } from '@renderer/features/sessions/acp/slash-command-matching';
+import { promptSlashItems, runPromptCommand } from '@renderer/features/library/prompts/prompt-slash-items';
+import { catalogCommandItems, filterSlashCommands, groupSlashItems } from '@renderer/features/sessions/acp/slash-command-matching';
+import { useSlashCommandReadNotice } from '@renderer/features/sessions/acp/slash-command-read-notice';
 import { AgentIcon } from '@renderer/lib/components/agent-icon';
 import {
   agentGroupLabel,
@@ -103,6 +105,9 @@ import { useAgents } from '@renderer/lib/stores/use-agents';
 import { agentsMetadata, harnessModelCatalog } from '@renderer/lib/stores/agent-replicas';
 import { useTranslation } from 'react-i18next';
 import { openAgentAppDetail } from '@renderer/features/apps/agent-app-detail-navigation';
+import { managedInstallOption } from '@renderer/features/settings/agents-page/agent-source-actions';
+import { installAgents } from '@/components/firstRun/agent-installer';
+import { messageForUser } from '@/lib/userFacingError';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { Field } from '@renderer/lib/ui/field';
 import {
@@ -151,6 +156,8 @@ import {
   composerOwnTierAgentName,
   useComposerModelOptions,
 } from './use-composer-model-options';
+
+import { useRemoteInstallBeforeCreate } from '../remote-install-before-create';
 
 type RenderMentionIcon = NonNullable<Parameters<typeof ChatComposer>[0]['renderMentionIcon']>;
 
@@ -218,6 +225,7 @@ export type InitialSessionState = {
   retryPlatformCatalog?: () => void;
   /** harness 模型目录拿不到时的那句话（没装 / 没登录 / 坏了）。 */
   harnessNotice: string | null;
+  remoteInstall: ReturnType<typeof useRemoteInstallBeforeCreate>;
   /**
    * 本机这份 harness 低于这条腿的版本下限:建了也起不来,所以不让建,由 harnessNotice 给出去升级的路。
    * 目录探针核对的是 ACP 那一面的下限,所以只挡「通用」;终端那一面的下限可以不同(Codex)。
@@ -314,6 +322,9 @@ export type InitialSessionState = {
 };
 
 interface InitialSessionStateOptions {
+  remoteInstall?: { machine: Parameters<typeof useRemoteInstallBeforeCreate>[0]; showNote: boolean };
+  /** Guided one-off tasks must not replace the user's usual configuration. */
+  rememberConfiguration?: boolean;
   preferredProvider?: AgentProviderId;
   draft?: ComposerDraft;
   resetPromptOnProjectChange?: boolean;
@@ -523,8 +534,6 @@ function initialSessionView(
   dispatchesToChat: boolean,
   remoteGeneralOnly: boolean,
   terminalEnabled: boolean,
-  /** The installed version, when the terminal leg does not support it; else null. */
-  terminalRefusedVersion: string | null,
 ) {
   /**
    * **只有聊天腿的引擎** —— 聊天不是偏好，是这一家唯一的形态，所以锁死在聊天。
@@ -537,8 +546,7 @@ function initialSessionView(
    *    「does not declare a session-TUI host adapter」，会话根本起不来。
    *
    * ⇒ 判据用 `sessionpage['tui']` 而不是 `surfaces`：前者才是「会话页给不给这条腿」，
-   *   而 `resolveSessionTuiHostAdapter` 抛不抛正是看它。opencode 从来就是这个形态，
-   *   本条同时把它那一格补上。
+   *   而 `resolveSessionTuiHostAdapter` 抛不抛正是看它。
    */
   // 压根没声明通用视角的 harness(如 Pi:surfaces 只有 tui)没有第二种展示,控件不出现。
   const sessionViewOffered = agentSupportsAcp(capabilities);
@@ -551,8 +559,7 @@ function initialSessionView(
   const generalWired = agentOffersSessionView(capabilities, 'general');
   const resolvablePreferredSurface =
     sessionViewOffered && !generalOnlyAgent && !generalWired ? 'tui' : preferredSessionpageLeg;
-  // 装着的这一版终端腿不支持(OpenCode 2.x)⇒ 与「从这里起不来」一样落到通用腿;锁另说原因(见下)。
-  const terminalUnstartable = terminalRefusedVersion !== null || terminalLegUnstartableForCreation({
+  const terminalUnstartable = terminalLegUnstartableForCreation({
     sessionpage: capabilities?.sessionpage,
     prompt: capabilities?.prompt,
     dispatchesToChat,
@@ -572,7 +579,6 @@ function initialSessionView(
     sessionViewOffered,
     remoteGeneralOnly,
     generalOnlyAgent,
-    terminalRefusedVersion,
     generalForcedHere,
     generalWired,
   });
@@ -596,7 +602,7 @@ function useInitialSessionHarnessCatalog(
   const harnessCatalogState = harnessCatalog.state;
   const liveModelsCapability = harnessCatalogToModelsCapability(
     harnessCatalogState,
-    capabilities?.effort.kind === 'selectable' ? Object.keys(capabilities.effort.effortOptions) : []
+    capabilities?.effort?.kind === 'selectable' ? Object.keys(capabilities.effort.effortOptions) : []
   );
   // 不说 ACP 的 agent（amp / antigravity 等 15 家）永远拿不到活目录 —— 对它们，插件静态表
   // 就是原来那个唯一来源，照旧用。这不是「兜底」：那些 agent 从来没有第二个来源可退。
@@ -1132,11 +1138,14 @@ function useInitialSessionOrigin(
   // 新会话默认通用。设置里开着「允许以终端（TUI）模式启动 agent」时,框里给「终端 | 通用」由人选(owner 10-30);
   // 编辑一条已存的自动化时,先由那条记录自己的展示播种。两者都只覆盖这一个框(`setSessionView`,❌ 写回任何全局设置)。
   const terminalEnabled = terminalShown(useTerminalEnabled());
-  // #2569 a draft handed over from another box (the sample project's first message) opens with what was picked there.
+  // #2569 a draft handed over from another box (an expert team handoff) opens with what was picked there.
   const handed = draft?.handoff?.picked;
   const [localContextSelection, setLocalContextSelection] = useState<DraftContextSelection>();
   const contextSelection = draft ? draft.contextSelection : localContextSelection;
-  const [sessionViewOverride, setSessionViewOverride] = useState<SessionView | null>(() => handed?.sessionView ?? null);
+  // The box's draft holds the pick (it outlives the page); only a box without one (an automation form) keeps it here.
+  const [localSessionView, setLocalSessionView] = useState<SessionView | null>(null);
+  const sessionViewOverride = (draft ? draft.sessionView : localSessionView) ?? handed?.sessionView ?? null;
+  const setSessionViewOverride = draft ? draft.setSessionView : setLocalSessionView;
   const sessionViewPreference = sessionViewOverride ?? DEFAULT_SESSION_VIEW;
   // #6264 远端创建框:只经云端连着的机器只有聊天界面那条腿(终端画面走不了云端消息通道),
   // 所以钉在它上面 —— 显示「编程」却建出「通用」就是界面说假话。
@@ -1285,11 +1294,13 @@ function useInitialSessionFastMode({
   // The default catalog's Fast option and thinking levels are facts about the model it was read on (`selected`): another
   // own model gets its own read, for Fast and for the levels the harness reports for it.
   const fastWanted = !unattended && agentOffersFastMode(capabilities);
-  const levelsWanted = harnessCatalogState.kind === 'ready' && harnessCatalogState.efforts.length > 0;
+  const levelsWanted = capabilities?.effort?.kind === 'model-catalog' || (harnessCatalogState.kind === 'ready' && harnessCatalogState.efforts.length > 0);
+  const routedTarget = capabilities?.effort?.kind === 'model-catalog'
+    ? (platformModel ? platformOptionId(platformModel) : selectedCustom ? model : null) : null;
   const targetCatalog = useTargetModelCatalog(
-    !selectedCustom && !platformModel && (fastWanted || levelsWanted) ? providerId : null,
+    routedTarget || (!selectedCustom && !platformModel && (fastWanted || levelsWanted)) ? providerId : null,
     sessionpageSurface,
-    harnessCatalogState.kind === 'ready' && harnessCatalogState.selected !== runtimeModel ? runtimeModel : null,
+    routedTarget ?? (harnessCatalogState.kind === 'ready' && harnessCatalogState.selected !== runtimeModel ? runtimeModel : null),
   );
   return {
     fastMode: unattended ? undefined : draftFastMode({ enabled: fastModeDraft, capabilities, modelId: model, platformModel, customSupported: customFastSupported, catalog: targetCatalog ?? harnessCatalogState }),
@@ -1327,8 +1338,8 @@ function initialSessionEffortOptions({
   // 活目录 → 插件声明 → 静态表三级合成,与手机新建页共用同一个 resolveCreateEfforts(shared),
   // ❌ 别在这里再展开一遍那三步 —— 两处各写一份就会漂。
   const effortsFor = (targetModel: string | null, targetPlatform: string | null) => resolveComposerTargetEfforts({
-    state: targetCatalog?.kind === 'ready' && targetModel && targetCatalog.selected === runtimeModelId(targetModel)
-      ? targetCatalog : harnessCatalogState,
+    state: (targetPlatform || customModelRefFromOption(targetModel)) && capabilities?.effort?.kind === 'model-catalog' ? targetCatalog ?? { kind: 'unknown' }
+      : targetCatalog?.kind === 'ready' && targetModel && targetCatalog.selected === runtimeModelId(targetModel) ? targetCatalog : harnessCatalogState,
     effortCapability: capabilities?.effort,
     staticModelsCapability,
     model: targetModel,
@@ -1438,7 +1449,7 @@ function useInitialSessionPermissions({
   lastStartedConfiguration: Parameters<typeof resolveInitialModel>[2];
   permissionModeOverride: GuguPermissionMode | null;
 }) {
-  const { auth: reviewAuth } = useAgentAuthStatus(!platformModel && !selectedCustom ? providerId : null, { machine });
+  const { auth: reviewAuth } = useAgentAuthStatus(!platformModel && !selectedCustom ? providerId : null, { machine, probe: false });
   const autoReviewCostSource: ReviewCostSource = platformModel ? 'platform' : selectedCustom ? 'api-key'
     : reviewAuth?.status.kind === 'authenticated' ? reviewAuth.status.credentialKind ?? 'unknown' : 'unknown';
   const permissionModeMap = capabilities?.autoApprove.modes;
@@ -1462,6 +1473,7 @@ function initialSessionProviderActions({
   updateMemory,
   updateMemoryAsync,
   editingStoredRecord,
+  rememberConfiguration,
   providerId,
   providerChosenByUser,
   memory,
@@ -1476,6 +1488,7 @@ function initialSessionProviderActions({
   updateMemory: ReturnType<typeof useInitialSessionOrigin>['updateMemory'];
   updateMemoryAsync: ReturnType<typeof useInitialSessionOrigin>['updateMemoryAsync'];
   editingStoredRecord: boolean;
+  rememberConfiguration: boolean;
   providerId: AgentProviderId | null;
   providerChosenByUser: boolean;
   memory: ReturnType<typeof useInitialSessionOrigin>['memory'];
@@ -1490,11 +1503,11 @@ function initialSessionProviderActions({
       setFastModeDraft(false);
       setProviderOverride(next);
       // 点一下就记住 —— ❌ 不等到「发送成功」:用户点完换个页面是常态,而那时还没有会话可记。
-      if (next && !editingStoredRecord) updateMemory({ lastPicked: next });
+      if (next && !editingStoredRecord && rememberConfiguration) updateMemory({ lastPicked: next });
     },
     rememberStartedConfiguration: async (sessionId) => {
       if (sessionId && pickedEffort) rememberPickedEffort(sessionId, pickedEffort);
-      if (!providerId) return;
+      if (!providerId || !rememberConfiguration) return;
       // 真启动过的那一家同样算「用户选的」(除非它是出厂偏好猜出来的),同步进上面那一格,
       // 两份记忆就不会一新一旧地分叉。
       await updateMemoryAsync({
@@ -1609,6 +1622,18 @@ function initialSessionContextActions({
   };
 }
 
+function useInitialRemoteInstall(
+  option: InitialSessionStateOptions['remoteInstall'],
+  providerId: AgentProviderId | null,
+  machine: InitialSessionState['machine'],
+  notice: ReturnType<typeof harnessCatalogNotice>,
+) {
+  const remoteInstall = useRemoteInstallBeforeCreate(option?.machine ?? null, providerId);
+  const replacesNotice = remoteInstall.beforeCreate && remoteInstall.note && option?.showNote
+    && option.machine?.deviceId === machine && notice?.key === 'harnessCatalog.notInstalled';
+  return { remoteInstall, visibleHarnessNotice: replacesNotice ? null : notice };
+}
+
 export function useInitialSessionState(
   projectId?: string,
   initialProvider?: AgentProviderId,
@@ -1664,9 +1689,8 @@ export function useInitialSessionState(
   // 「去登录」要跳资源库的智能体抽屉(#6100),所以这条状态 hook 也需要导航。
   const { navigate } = useNavigate();
   const selectedAgent = providerError ? undefined : agents?.find((agent) => agent.id === providerId);
-  const terminalRefusedVersion = selectedAgent?.versionRefusedLegs?.tui ? selectedAgent.version : null;
   const { sessionViewOffered, sessionpageSurface, sessionView, sessionViewLock } = initialSessionView(
-    capabilities, preferredSessionpageLeg, dispatchesToChat, remoteGeneralOnly, terminalEnabled, terminalRefusedVersion,
+    capabilities, preferredSessionpageLeg, dispatchesToChat, remoteGeneralOnly, terminalEnabled,
   );
   const { harnessCatalog, harnessCatalogState, modelOptions, staticModelsCapability, resolvedDefaultModel } =
     useInitialSessionHarnessCatalog(providerId, sessionpageSurface, capabilities, lastStartedConfiguration);
@@ -1700,8 +1724,9 @@ export function useInitialSessionState(
     providerId, needsVendorLogin, agentDisplayName, agents, setProviderOverride,
     showHarnessLoginRequired, cliLoginMethod, openAgentAccount, vendorLoginMethods,
   });
-  const harnessNotice = harnessNoticeMessage
-    ? translate(harnessNoticeMessage.key, harnessNoticeMessage.values)
+  const { remoteInstall, visibleHarnessNotice } = useInitialRemoteInstall(options.remoteInstall, providerId, machine, harnessNoticeMessage);
+  const harnessNotice = visibleHarnessNotice
+    ? translate(visibleHarnessNotice.key, visibleHarnessNotice.values)
     : null;
   /**
    * 「去登录」这条路。判据是**这一家现在没登录、而且它自己声明了命令行登录方式**,
@@ -1721,7 +1746,7 @@ export function useInitialSessionState(
   const { platformCatalogNotice, platformNotice } =
     initialSessionPlatformNotice(platformCatalog, harnessCatalogState, machineUnreachable, translate);
   const harnessNoticeDetail = useInitialSessionHarnessNotice({
-    harnessCatalogState, harnessNoticeMessage, harnessNotice, guguRouteUnknown,
+    harnessCatalogState, harnessNoticeMessage: visibleHarnessNotice, harnessNotice, guguRouteUnknown,
     navigate, providerId, machine, harnessSignIn, agentDisplayName, sessionpageSurface, translate,
   });
   useInitialSessionReadNotices({
@@ -1761,6 +1786,7 @@ export function useInitialSessionState(
   const { setProvider, rememberStartedConfiguration } = initialSessionProviderActions({
     setFastModeDraft, setProviderOverride, updateMemory, updateMemoryAsync, editingStoredRecord,
     providerId, providerChosenByUser, memory, model, effort, pickedEffort, platformModel, permissionMode,
+    rememberConfiguration: options.rememberConfiguration !== false,
   });
   const { setModel, setPlatformModel, effortOptions, effortOptionsForModel, setEffort } = initialSessionModelActions({
     setFastModeDraft, providerId, setPlatformModelOverrides, writeEffort, setPickedEffortOverride, setModelOverrides,
@@ -1802,8 +1828,9 @@ export function useInitialSessionState(
     sessionpage: capabilities?.sessionpage ?? null,
     promptCapability: capabilities?.prompt ?? null,
     harnessNotice,
+    remoteInstall,
     harnessNoticeDetail,
-    engineOutdated: engineOutdated && sessionpageSurface === 'acp',
+    engineOutdated: engineOutdated && sessionpageSurface === 'acp' && !canPrepareCodex(selectedAgent),
     connectionPanel: connections.panel,
     setPlatformModel,
     effortOptions,
@@ -1923,10 +1950,10 @@ function useInitialSessionAgentOptions(
           // 没装的 agent 不是 disabled —— 它有动作:点它去装。
           // 别的机器(#6264):分组照那台机器的读数(useAgents 已换成它报的),与本机同一套四态。
           // 那里没装的照样可选 —— 建会话时那台机器当场装(behavior gugu-server 第 6 条);
-          // ❌ 给本机的「去装」:那只会装到这台电脑上。装了起不来的(坏了)不让选。
-          disabled: remoteCreateForActions && a.reading === 'detected-but-broken',
+          // ❌ 给本机的「去装」:那只会装到这台电脑上。自动来源的 Codex 在创建预检时也能修复。
+          disabled: remoteCreateForActions && a.reading === 'detected-but-broken' && !canRepairCodex(a),
           groupLabel: agentGroupLabel(a.reading, translate),
-          action: isAgentSelectable(a.reading) || remoteCreateForActions
+          action: isAgentSelectable(a.reading) || remoteCreateForActions || canRepairCodex(a)
             ? undefined
             : agentRowAction(installingAgents.has(a.id), translate),
         })),
@@ -2353,6 +2380,16 @@ export function InitialSessionField({
     composerSelectedOptionId(state)
   );
   const agentOptions = useInitialSessionAgentOptions(agents, state, remoteCreateForActions, translate);
+  const installingAgents = useInstallingAgents();
+  // Install starts here, under first run's card; the pick is kept, so the agent is the one in use once it is ready. One
+  // Gugu cannot install on this system opens its page, which says how.
+  const installAgent = (id: AgentProviderId) => {
+    if (installingAgents.has(id)) return;
+    const agent = agents?.find((item) => item.id === id);
+    if (!agent || !managedInstallOption(agent.installOptions, undefined)) return openAgentAppDetail(navigate, id);
+    state.setProvider(id);
+    installAgents([id]).catch((error: unknown) => toast({ title: messageForUser(error), variant: 'destructive' }));
+  };
   const defaultIssueContext = useMemo(
     () => (linkedIssue ? buildIssueContextText(linkedIssue) : null),
     [linkedIssue]
@@ -2388,14 +2425,23 @@ export function InitialSessionField({
 
   // gugu-dev#1644: the selected harness's own commands (its probed catalog, the same list a running session of it reports),
   // ahead of the prompts as in a session. The new agent takes them from its first message on.
+  const noticeReadFailure = useSlashCommandReadNotice();
   const querySlashItems = useCallback(
-    async (query: string): Promise<CommandItem[]> => {
+    async (query: string, requery = false) => {
       const normalized = query.trim().toLowerCase();
-      const commands = filterSlashCommands(catalogCommandItems(harnessCatalogState), normalized)
-        .map((command) => ({ ...command, section: translate('chat.commands') }));
-      return [...commands, ...promptSlashItems(promptLibrary, overrides, translate('chat.prompts'), normalized)];
+      noticeReadFailure(harnessCatalogState, normalized, requery);
+      const sections = { commands: translate('chat.commands'), skills: translate('chat.skills'),
+        prompts: translate('chat.promptCommandsGroup') };
+      const items = groupSlashItems(
+        filterSlashCommands(catalogCommandItems(harnessCatalogState), normalized),
+        promptSlashItems(promptLibrary, overrides, sections.prompts, normalized, true),
+        sections,
+      );
+      const reported = (harnessCatalogState.kind === 'ready' || harnessCatalogState.kind === 'auth-required')
+        && harnessCatalogState.commands !== undefined;
+      return { items, emptyLabel: reported && !items.length ? translate('chat.noMatchingCommands') : undefined };
     },
-    [harnessCatalogState, promptLibrary, overrides, translate]
+    [harnessCatalogState, promptLibrary, overrides, translate, noticeReadFailure]
   );
 
   const permissionModeOptions = composerPermissionModeOptions({
@@ -2441,10 +2487,11 @@ export function InitialSessionField({
           mentionProvider={mentionProvider}
           renderMentionIcon={renderMentionIcon}
           queryCommands={querySlashItems}
+          onCommand={runPromptCommand}
           agentOptions={agentOptions}
           agentOptionsLoading={agentOptionsLoading}
           onAgentChange={(id) => state.setProvider(id as AgentProviderId)}
-          onAgentAction={remoteCreateForActions ? undefined : (id) => openAgentAppDetail(navigate, id)}
+          onAgentAction={remoteCreateForActions ? undefined : (id) => installAgent(id as AgentProviderId)}
           {...initialSessionModelControls(state, modelOptions, refreshHarnessModels, modelPreparationNotice, contextThresholds, modelFooter)}
           permissionModeOptions={withAutoReviewHint(permissionModeOptions, state.provider, state.autoReviewCostSource ?? 'unknown')}
           selectedPermissionMode={permissionModeOptions ? state.permissionMode : undefined}

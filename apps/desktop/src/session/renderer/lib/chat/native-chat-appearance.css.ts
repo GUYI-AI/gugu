@@ -82,6 +82,14 @@ globalStyle(`${desktopComposerColumn}::before`, {
   background: 'linear-gradient(to top, var(--chat-bg) var(--radius-thread), transparent)',
 });
 
+// Seal only the gap below the card, leaving its top fade, side gutters and pointer routing unchanged.
+globalStyle(`${desktopComposerColumn}::after`, {
+  ...composerEdgeFade,
+  top: `anchor(${composerAnchor} bottom)`,
+  bottom: 0,
+  background: 'var(--chat-bg)',
+});
+
 globalStyle(`${desktopComposerColumn} > [data-composer-band]`, { position: 'relative' });
 // A band's fade covers only the straight part of its top edge (inset by the band's own corner radius), so beside
 // its rounded corners a message behind wraps around the curve instead of meeting a square tip.

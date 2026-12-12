@@ -22,9 +22,8 @@ import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-
 import { useTerminalEnabled } from '@renderer/features/settings/use-terminal-enabled'
 import { HelpImproveSettingGroup } from '../HelpImprove'
 import { AndroidChatBatteryGuidance } from './AndroidChatBatteryGuidance'
-import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { useGroupDetailsEntryHint } from '../../lib/messages/groupDetailsEntryHint'
-import { VOICE_INPUT_LANGUAGES } from '../../../shared/device-preferences'
+import { CHAT_FONT_SIZES, MESSAGE_DENSITIES, VOICE_INPUT_LANGUAGES } from '../../../shared/device-preferences'
 
 const LANGUAGE_OPTIONS: readonly LocalePreference[] = ['system', ...SUPPORTED_LOCALES]
 const THEME_OPTIONS = ['light', 'dark', 'system'] as const
@@ -86,7 +85,6 @@ export function GeneralSection() {
   const groupDetailsEntryHint = useGroupDetailsEntryHint()
   const themeLabel = t('settings.general.theme')
   const themeChoices = THEME_OPTIONS.map(value => ({ value, label: t(`settings.general.${value}`) }))
-  const confirmSendLabel = translateSessionMessage('settings.confirmBeforeCancelAndSend')
 
   return (
     <SettingsPage>
@@ -98,39 +96,32 @@ export function GeneralSection() {
             options={LANGUAGE_OPTIONS.map(value => ({ value, label: t(`settings.general.languageOptions.${value}`) }))} />}
         />
         <SettingsRow
+          stack="wrap"
           title={<label htmlFor="settings-voice-input-language">{t('settings.general.voiceInputLanguage')}</label>}
           description={t('settings.general.voiceInputLanguageDescription')}
           control={<SettingsChoice id="settings-voice-input-language" label={t('settings.general.voiceInputLanguage')} mobile={mobile}
             value={devicePreferences.voiceInputLanguage} onChange={voiceInputLanguage => writeDevicePreferences({ voiceInputLanguage })}
             options={VOICE_INPUT_LANGUAGES.map(value => ({ value, label: t(`settings.general.voiceInputLanguageOptions.${value}`) }))} />}
         />
-        {/* 选中态跟随主题偏好。系统偏好解析为浅色时仍选中「跟随系统」。 */}
-        <SettingsRow
-          title={themeLabel}
-          control={mobile ? (
-            <div className="[&_.gg-segtab]:min-h-[var(--control-h-touch)]">
-              <SegmentedTabs ariaLabel={themeLabel} value={themePreference} onChange={setTheme} items={themeChoices} />
-            </div>
-          ) : (
-            <div role="radiogroup" aria-label={themeLabel} className="flex gap-[var(--spacing-xs)]">
-              {themeChoices.map(({ value, label }) => (
-                <Button key={value} variant="option" size="sm" role="radio"
-                  aria-checked={themePreference === value} onClick={() => setTheme(value)}>
-                  {label}
-                </Button>
-              ))}
-            </div>
-          )}
-        />
+        {/* Appearance, font size and density are one kind of row: the label on top, its options below (designer 12-12).
+            The theme's choice follows the preference: a system preference that resolves to light still selects System. */}
+        {[
+          { key: 'theme', label: themeLabel, items: themeChoices, value: themePreference as string,
+            select: (value: string) => setTheme(value as (typeof THEME_OPTIONS)[number]) },
+          ...(['chatFontSize', 'messageDensity'] as const).map(key => ({
+            key, label: t(`settings.general.${key}`), value: devicePreferences[key] as string,
+            items: (key === 'chatFontSize' ? CHAT_FONT_SIZES : MESSAGE_DENSITIES).map(value => ({ value, label: t(`settings.general.${key}Options.${value}`) })),
+            select: (value: string) => writeDevicePreferences({ [key]: value }),
+          })),
+        ].map(({ key, label, items, value, select }) => <SettingsRow key={key} title={label} stack control={mobile ? (
+          <div className="w-full min-w-0 [&_.gg-segtabs]:flex-wrap [&_.gg-segtab]:min-h-[var(--control-h-touch)]">
+            <SegmentedTabs ariaLabel={label} value={value} onChange={select} items={items} />
+          </div>
+        ) : <div role="radiogroup" aria-label={label} className="flex gap-[var(--spacing-xs)]">
+          {items.map(item => <Button key={item.value} variant="option" size="sm" role="radio"
+            aria-checked={value === item.value} onClick={() => select(item.value)}>{item.label}</Button>)}
+        </div>} />)}
       </SettingsGroup>
-
-      {platform.kind === 'capacitor' && <SettingsGroup>
-        <SettingsRow title={confirmSendLabel} control={<Toggle
-          ariaLabel={confirmSendLabel}
-          checked={devicePreferences.confirmBeforeCancelAndSend}
-          onChange={confirmBeforeCancelAndSend => writeDevicePreferences({ confirmBeforeCancelAndSend })}
-        />} />
-      </SettingsGroup>}
 
       <SettingsGroup title={t('settings.general.composerHints')}>
         {COMPOSER_HINTS.map(key => {

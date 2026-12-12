@@ -17,7 +17,7 @@ import type {
   ProvisionSessionResult,
   ProvisionWorkspaceError,
 } from '@shared/core/sessions/create-session';
-import { createSession } from './operations/createSession';
+import { createSession, createSessionStartingNow } from './operations/createSession';
 import type { TeardownSessionError } from './provision-session-error';
 import { sessionWorkspaceManager } from './session-workspace-manager';
 
@@ -32,6 +32,10 @@ class SessionService {
 
   async createSession(params: CreateSessionParams): Promise<Result<CreateSessionSuccess, CreateSessionError>> {
     return createSession(params);
+  }
+
+  createSessionStartingNow(params: CreateSessionParams) {
+    return createSessionStartingNow(params);
   }
 
   /**

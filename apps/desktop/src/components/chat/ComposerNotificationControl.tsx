@@ -15,8 +15,8 @@ function Face({ member, size = 20 }: { member: NotificationMember; size?: number
   return <Avatar name={member.name} seed={member.id} avatarUrl={member.avatar} isAgent={member.type === 'agent'} size={size} />
 }
 
-export function ComposerNotificationControl({ preview, userId, mentionMenuOpen, onMention }: {
-  preview: ComposerNotification | null; userId: string | null | undefined; mentionMenuOpen: boolean; onMention: (member: NotificationMember) => void
+export function ComposerNotificationControl({ preview, status, userId, mentionMenuOpen, signedPhoneChat, onMention }: {
+  preview: ComposerNotification | null; status: 'pending' | 'error' | null; userId: string | null | undefined; mentionMenuOpen: boolean; signedPhoneChat?: boolean; onMention: (member: NotificationMember) => void
 }) {
   const { t } = useTranslation('messaging')
   const prefs = useDevicePreferences()
@@ -25,8 +25,18 @@ export function ComposerNotificationControl({ preview, userId, mentionMenuOpen, 
   const anchor = useRef<HTMLDivElement>(null)
   const copy = (key: string, values?: Record<string, string | number>) => t('composer.notification.' + key, values)
   const role = (member: NotificationMember) => copy(member.type === 'human' ? 'human' : member.role)
+  // The signed chat draws no line for the moment of the lookup: it would raise the card and drop it again.
+  if (signedPhoneChat && status === 'pending') return null
+  if (status) return prefs.composerListeningHint || prefs.composerMentionHint
+    ? <div className="composer-notification" role="status" data-testid="composer-notification-status">
+      <span className="composer-notification-label composer-notification-status">{copy(status)}</span>
+    </div> : null
   if (!preview || !(preview.kind === 'listening' ? prefs.composerListeningHint : prefs.composerMentionHint)) return null
   const { kind, recipients, active, agents } = preview
+  const intro = kind === 'listening' && !introSeen && !open
+  // The signed steady state has no routine audience strip. First-run education,
+  // an open chooser and delivery exceptions are not drawn in that reference.
+  if (signedPhoneChat && !intro && !open && preview.blockedCount === 0 && (kind === 'listening' || kind === 'passive')) return null
   const filteredEveryone = kind === 'everyone' && !preview.everyoneAccepted
   const label = kind === 'everyone' ? filteredEveryone ? copy('listening', { count: recipients.filter(member => member.type === 'agent').length }) : copy('everyone')
     : kind === 'passive' ? copy(preview.blockedCount > 0 ? 'noAgents' : 'passive')
@@ -36,7 +46,6 @@ export function ComposerNotificationControl({ preview, userId, mentionMenuOpen, 
     : kind === 'everyone' ? filteredEveryone ? copy('filteredEveryoneTitle', {count: recipients.filter(member => member.type === 'agent').length}) : copy('everyoneTitle')
     : copy(kind === 'listening' ? 'listeningTitle' : kind === 'mentions' ? 'mentionsTitle' : 'directedTitle', { count: recipients.length })
   const rows = kind === 'passive' ? agents : recipients
-  const intro = kind === 'listening' && !introSeen && !open
   const seen = () => { if (userId && !introSeen) markComposerNotificationIntroSeen(userId) }
   const mention = (member: NotificationMember) => { setOpen(false); seen(); onMention(member) }
   const row = (member: NotificationMember) => <div role="listitem" key={member.id}>

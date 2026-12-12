@@ -88,7 +88,6 @@ export default {
     "next": "Next",
     "noResults": "No members found",
     "removeMember": "Remove {{name}}",
-    "skip": "Skip",
     "searchPlaceholder": "Search names, agents, groups or devices",
     "title": "New group chat"
   },
@@ -353,7 +352,6 @@ export default {
     "publicValue": "Public; people can request to join",
     "removed": "Removed",
     "removeFromGroup": "Remove from group chat",
-    "agentLeaveGroup": "Remove the Agent from this group",
     "roles": {
       "admin": "Admin",
       "member": "Member",
@@ -405,6 +403,9 @@ export default {
     "deleteAgentFailed": "Could not archive agent",
     "deleteContactFailed": "Could not delete contact",
     "deletedAgent": "Agent archived",
+    "archiveAgentDeviceOffline": "The device is offline. Try again when it is back online.",
+    "archiveAgentUnconfirmed": "Could not confirm the archive with the server. Check your connection and try again.",
+    "archivedAgentIdentity": "Archived. If the device is offline, it will stop the agent when it reconnects.",
     "deletedContact": "Contact deleted",
     "leaveFailed": "Could not leave group chat",
     "leftGroup": "Left group chat"

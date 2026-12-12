@@ -1,5 +1,6 @@
 import { customModelEfforts, customModelRefFromOption, runtimeModelId, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
 import { platformEffortFacts, resolveCreateEfforts, type CreateEffortsInput } from '@shared/core/agents/create-efforts';
+import { platformOptionId } from '@shared/platform-model-id';
 import { metadataSeparator } from '@/i18n/format'
 import type { ComposerEffortOption } from '@gugu/session-ui/react/components';
 import type { SessionMessageValues } from '@renderer/localization/locale-store';
@@ -29,7 +30,8 @@ export function resolveComposerTargetEfforts(
   if (custom && !customEfforts) return null;
   return resolveCreateEfforts({
     ...harness,
-    model: runtimeModelId(model) ?? null,
+    model: harness.effortCapability?.kind === 'model-catalog' && (platformModel || custom)
+      ? (platformModel ? platformOptionId(platformModel) : model) : runtimeModelId(model) ?? null,
     platformModel: customEfforts ? { reasoningEfforts: customEfforts } : platformEffortFacts(platformModel, platformModels),
   });
 }

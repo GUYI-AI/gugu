@@ -105,7 +105,6 @@ const {
   releasePlatformModelsAtExit,
   classifyCredentialIssueFailure,
   configurePlatformMembershipListener,
-  platformSpendBlockedForSession,
   configurePlatformCredentialRefusalSink,
   credentialIssueBackoffMs,
   renewedLifetimeMs,
@@ -121,7 +120,6 @@ const { RuntimeAuthError } = await import('@gugu/core')
 const { acpPlatformInjectionSchema } = await import('../../../../packages/session-core/src/acp/api/runtime-contract')
 const { codexPlatformModelFacts } = await import('../../../../packages/session-plugins/src/agents/impl/codex/platform-models')
 const SESSION = 'conv-2503'
-const { platformWebSearchForSession } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-search')
 const CLAUDE_TEST_ENV = { ...process.env, GUGU_HOME: join(tmpdir(), `gugu-platform-model-${process.pid}`) }
 const authProvider = {
   getAuth: async () => ({ accessToken: 't', refreshToken: null, userId: 'owner-1' }),
@@ -475,31 +473,6 @@ describe('#2503 session-page sessions carry the designated model', () => {
       await new Promise<void>((resolve) => upstream.close(() => resolve()))
     }
   })
-  // gugu-dev#2368: the ticket's spend_blocked sentence is what host tools on multipart routes say instead of calling.
-  it('keeps the ticket\'s spend-blocked sentence for the session\'s host tools', async () => {
-    agentOnThisSession()
-    loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
-    const relayUrl = 'http://127.0.0.1:1'
-    resolveAgentModelLaunch.mockResolvedValue({
-      selection: { source: 'platform', modelId: 'glm-5.3-flash', protocol: 'openai-responses' },
-      model: 'glm-5.3-flash',
-      env: { OPENAI_BASE_URL: `${relayUrl}/v1`, OPENAI_API_KEY: 'sk-empty' },
-      access: {
-        accessSessionId: 'sess-empty', relayUrl, token: 'sk-empty', model: 'glm-5.3-flash', modelId: 'glm-5.3-flash',
-        protocol: 'openai-responses', expiresAt: new Date(Date.now() + 900_000).toISOString(),
-        contextWindow: 1_000_000, reasoningEfforts: null, membershipLocked: [], switchableModels: [],
-        spendBlocked: '咕咕积分不足。',
-      },
-    })
-    try {
-      expect(platformSpendBlockedForSession(SESSION)).toBeUndefined()
-      await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
-      expect(platformSpendBlockedForSession(SESSION)).toBe('咕咕积分不足。')
-    } finally {
-      await releasePlatformModelForSession(SESSION).catch(() => undefined)
-    }
-    expect(platformSpendBlockedForSession(SESSION)).toBeUndefined()
-  })
   it('answers a relay request it cannot get a ticket for with a 4xx reason, not a retryable 5xx (codex / opencode)', async () => {
     agentOnThisSession()
     loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
@@ -795,17 +768,6 @@ describe('#2503 session-page sessions carry the designated model', () => {
     platformLaunch('glm-5.3')
     const launch = await resolveAgentModelLaunch() as { access: { callableRoutes?: Record<string, string[]>; relayUrl: string } }
     launch.access.callableRoutes = { '/v1/alpha/search': ['glm-5.3'] }
-    const requests: unknown[] = []
-    const server = createServer((request, response) => {
-      let body = ''
-      request.on('data', chunk => { body += String(chunk) })
-      request.on('end', () => {
-        requests.push({ path: request.url, auth: request.headers.authorization, body: JSON.parse(body) })
-        response.end(JSON.stringify({ output: 'fixture search result\n' }))
-      })
-    })
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-    launch.access.relayUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`
     resolveAgentModelLaunch.mockResolvedValue(launch)
     try {
       const platform = await platformModelForSession({ surface, sessionId: SESSION, providerId: 'claude', authProvider, env: CLAUDE_TEST_ENV })
@@ -814,15 +776,8 @@ describe('#2503 session-page sessions carry the designated model', () => {
       expect(settings.permissions).toEqual({ deny: ['WebSearch'], disableAutoMode: 'disable' })
       expect(settings.permissions.deny).not.toContain('WebFetch')
       expect(claudePlatformSearchSession(SESSION)?.callableRoutes).toEqual(launch.access.callableRoutes)
-      const search = platformWebSearchForSession(SESSION)
-      expect(search.available()).toBe(true)
-      await expect(search.run('test search', new AbortController().signal)).resolves.toBe('fixture search result\n')
-      expect(requests).toEqual([{ path: '/v1/alpha/search', auth: 'Bearer sk-session', body: {
-        id: SESSION, model: 'glm-5.3', commands: { search_query: [{ q: 'test search' }] },
-      } }])
     } finally {
       await releasePlatformModelForSession(SESSION)
-      await new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()) })
     }
   })
   it.each([undefined, {}, { '/v1/alpha/search': ['another-model'] }] as Array<Record<string, string[]> | undefined>)('keeps Claude WebSearch unchanged without this model on the search route: %j', async (routes) => {
@@ -834,7 +789,6 @@ describe('#2503 session-page sessions carry the designated model', () => {
     const platform = await platformModelForSession({ surface: 'cui', sessionId: SESSION, providerId: 'claude', authProvider, env: CLAUDE_TEST_ENV })
     // Only the no-reviewer Auto mode switch is there (glm-5.3, nothing picked): no WebSearch rule.
     expect(JSON.parse(await readFile(platform.settingsDocumentPath!, 'utf8')).permissions).toEqual({ disableAutoMode: 'disable' })
-    expect(platformWebSearchForSession(SESSION).available()).toBe(false)
   })
   it('writes claude Chat UI the same settings document, but keeps it off the adapter argv', async () => {
     agentOnThisSession()

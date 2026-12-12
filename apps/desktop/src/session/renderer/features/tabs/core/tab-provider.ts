@@ -145,6 +145,12 @@ export interface TabProvider<
   conversation?: boolean;
 
   /**
+   * Whether a page of this kind is a start page right now: it only offers where to go (a new tab's blank page). A page
+   * opened from it takes its place in the tab's history, so Back never leads to it.
+   */
+  startPage?(state: S): boolean;
+
+  /**
    * Stable resource identity, independent of the navigation context's tab id.
    * Used for page equality and list-selection queries (isOpen / isActive).
    * Must be pure and stable across state mutations that do not change identity.

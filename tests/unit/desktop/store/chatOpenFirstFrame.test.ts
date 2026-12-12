@@ -2,8 +2,9 @@
 // 打开一条会话的第一帧:盘上有这条会话的窗时,选中后**第一次提交**就带着它(不先挂骨架、再卸骨架挂列表);
 // 重选当前会话不换视图版本(视图版本是消息列表的 key,一换整个列表重挂、滚动位置重置)。
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, createElement, useLayoutEffect } from 'react'
-import { chat, deferred, message, createReactHarness, renderWithAppProviders, WAIT } from '../../../support/testHarness'
+import { forgetArchivedGroups, readArchivedGroups } from '../../../../apps/desktop/src/lib/archivedGroupsRead'
+import { act, createElement, useLayoutEffect, useState } from 'react'
+import { chat, deferred, displayIdentity, message, createReactHarness, renderWithAppProviders, WAIT } from '../../../support/testHarness'
 import { awaitFact } from '../../../support/awaitFact'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
@@ -73,7 +74,7 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
     _callCountsBySource: {} as Record<string, number>,
   },
 }))
-vi.mock('../../../../apps/desktop/src/lib/topics', () => ({ topicService: { archiveTopic: vi.fn(async () => {}) } }))
+vi.mock('../../../../apps/desktop/src/lib/topics', () => ({ topicService: { archiveTopic: vi.fn(async () => {}), listTopicsOfChat: vi.fn(async () => []) } }))
 // open_chat stands on the same network gate and the same rows as the page reads: it answers the conversation's rows
 // (the stored tail through the latest one) and lands them in the store as the real reader does.
 vi.mock('../../../../apps/desktop/src/lib/conversationReads', async () => {
@@ -227,6 +228,43 @@ describe('打开会话的第一帧', () => {
     openImRepositoryMock.mockResolvedValue(repository)
   })
 
+  it('keeps the new contact DM title and composer when the first list refresh has not projected it yet', async () => {
+    const { PersonContactProfileCard } = await import('@/components/contacts/ContactProfileCard')
+    const { ChatAreaPanel } = await import('@/components/ChatAreaPanel')
+    const { createOptimisticDmChat } = await import('@gugu/core/shared/ui/chatModels')
+    const person = displayIdentity('friend-no-chat', { display_name: 'First chat with Pat', type: 'human' })
+    await repository.putIdentities([person])
+    openImRepositoryMock.mockImplementationOnce(async (_account, options) => {
+      await Promise.resolve()
+      options.loaded(repository)
+      return repository
+    })
+    const dm = 'unprojected-dm'
+    const openDm = vi.fn(async () => dm)
+    network.resolve()
+    function FromContact() {
+      const { upsertChat, refreshChats } = useChatStore('upsertChat', 'refreshChats')
+      const [open, setOpen] = useState<string | null>(null)
+      if (open) return createElement(ChatAreaPanel, { chatId: open })
+      return createElement(PersonContactProfileCard, { contact: person, onSwitchToChat: async () => {
+        const id = await openDm()
+        upsertChat(createOptimisticDmChat(id, person.id))
+        setOpen(id)
+        await refreshChats()
+      } })
+    }
+    const harness = await mount(createElement(FromContact))
+    try {
+      expect(listActions.chats.map(row => row.id)).not.toContain(dm)
+      const button = harness.container.querySelector<HTMLButtonElement>('[data-testid="contacts-detail-send-message-button"]')!
+      expect(button).not.toBeNull()
+      await act(async () => { button.click() })
+      expect(openDm).toHaveBeenCalledTimes(1)
+      expect(harness.container.textContent).toContain(person.display_name)
+      expect(harness.container.querySelector('[contenteditable="true"]')).not.toBeNull()
+    } finally { harness.cleanup() }
+  })
+
   it('retrying a failed first read also resumes live messages without leaving the chat', async () => {
     network.resolve()
     vi.mocked(chatService.getMessages).mockRejectedValueOnce(new Error('REST request timed out'))
@@ -241,6 +279,27 @@ describe('打开会话的第一帧', () => {
         await vi.waitFor(() => expect(scopedLines.get('chatA')!.messages.some(row => row.id === next.id)).toBe(true), WAIT)
       }
       expect(scopedLines.get('chatA')!.messagesError).toBeNull()
+    } finally { await harness.cleanup() }
+  })
+
+  it('a reader outside the provider opens the repository again after the first open failed', async () => {
+    network.resolve()
+    // A fresh account, opened by the real opener: the first open fails reading the local store, the next one opens.
+    const actual = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/imRepository')>('../../../../apps/desktop/src/lib/imRepository')
+    const failing = { ...createMemoryLocalSyncDb(), loadAccount: async () => { throw new Error('REST request timed out after 30000 ms') } }
+    openImRepositoryMock.mockReset()
+    openImRepositoryMock.mockImplementation((accountId: string) =>
+      actual.openImRepository(accountId, { adapter: openImRepositoryMock.mock.calls.length === 1 ? failing : createMemoryLocalSyncDb() }))
+    const { openedImRepository } = await import('../../../../apps/desktop/src/lib/imRepository')
+    const harness = createReactHarness()
+    await renderWithAppProviders(harness, createElement(ChatProvider, null, createElement(Probe)), { auth: { id: 'user2' } })
+    try {
+      await vi.waitFor(() => expect(openImRepositoryMock).toHaveBeenCalled(), WAIT)
+      await act(async () => { await openImRepositoryMock.mock.results[0]!.value.catch(() => undefined) })
+      // What a read model's retry does (the contacts replicas await this): the provider opens again, and it opens.
+      const reader = Promise.race([openedImRepository('user2'), new Promise<never>((_, reject) => setTimeout(() => reject(new Error('reader still waiting')), 2000))])
+      await expect(reader).resolves.toMatchObject({ accountId: 'user2' })
+      expect(openImRepositoryMock.mock.calls.length).toBeGreaterThanOrEqual(2)
     } finally { await harness.cleanup() }
   })
 
@@ -380,6 +439,7 @@ describe('打开会话的第一帧', () => {
       expect(chatService.archiveChat).not.toHaveBeenCalled()
       await act(async () => { await listActions.deleteChat('chatA', true) })
       expect(topicService.archiveTopic).toHaveBeenLastCalledWith('chatA')
+      expect(readArchivedGroups().has('chatA')).toBe(false)
       expect(listActions.chats.map((row) => row.id)).not.toContain('chatA')
     } finally { harness.cleanup() }
   })
@@ -389,10 +449,14 @@ describe('打开会话的第一帧', () => {
     projectionStub.rows = [{ ...chatA, kind: 'group' }, chatB]
     const harness = await mount()
     try {
+      vi.mocked(chatService.archiveChat).mockRejectedValueOnce(new Error('denied'))
+      await act(async () => { await expect(listActions.deleteChat('chatA', true)).rejects.toThrow('denied') })
+      expect(readArchivedGroups().has('chatA')).toBe(false)
       await act(async () => { await listActions.deleteChat('chatA', true) })
       expect(chatService.archiveChat).toHaveBeenCalledWith('chatA')
       expect(topicService.archiveTopic).not.toHaveBeenCalled()
-    } finally { harness.cleanup() }
+      expect(readArchivedGroups().has('chatA')).toBe(true)
+    } finally { harness.cleanup(); forgetArchivedGroups() }
   })
 
   it('盘上有这条会话的窗:网络还没回,第一帧就画出盘上的内容', async () => {

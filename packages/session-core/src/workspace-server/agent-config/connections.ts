@@ -6,6 +6,8 @@ export const harnessConnectionSchema = z.object({
   kind: z.enum(['native', 'account']),
   name: z.string(),
   current: z.boolean(),
+  /** The native row only: it is the sign-in the CLI uses in the terminal, so signing it out here signs the terminal out. */
+  terminal: z.boolean().optional(),
 });
 
 const connectionProviderId = z.string().trim().min(1).max(64);

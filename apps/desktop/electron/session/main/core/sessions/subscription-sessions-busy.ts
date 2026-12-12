@@ -5,12 +5,15 @@
 export class SubscriptionSessionsBusyError extends Error {
   constructor(
     readonly providerId: string,
-    readonly count: number
+    readonly count: number,
+    operation: 'switch' | 'reauthenticate' = 'switch'
   ) {
     const label = providerId === 'claude' ? 'Claude' : providerId === 'codex' ? 'Codex' : providerId;
     super(
       `${count} ${label} session${count === 1 ? ' is' : 's are'} still working. ` +
-        `Switch the subscription after they finish; switching restarts every running ${label} session.`
+        (operation === 'reauthenticate'
+          ? 'Wait for the sessions using this connection to finish, then sign in again.'
+          : `Switch the subscription after they finish; switching restarts every running ${label} session.`)
     );
     this.name = 'SubscriptionSessionsBusyError';
   }

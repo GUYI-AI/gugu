@@ -184,4 +184,42 @@ describe('the session composer\'s box', () => {
     expect(real.boxShadow).toBe('none')
     expect(drawn.boxShadow).toBe('none')
   })
+
+  it.each([375, 1100])('a pending request replaces input without answering; a note can only deny at %i', async width => {
+    await page.viewport(width, 520)
+    container!.style.width = 'min(760px, calc(100% - 24px))'
+    container!.style.margin = '80px auto'
+    const answers: string[] = []
+    const request = {
+      requestId: 'edit-1',
+      title: '允许修改文件？',
+      description: 'README.md',
+      options: [
+        { kind: 'allow_once', optionId: 'yes', name: '允许一次' },
+        { kind: 'reject_once', optionId: 'no', name: '拒绝' },
+      ],
+    }
+    root!.render(
+      <SessionLocalizationProvider>
+        <ChatComposer
+          mobile={width === 375}
+          permissionRequest={request}
+          permissionQueueCount={2}
+          onResolvePermission={(option, note) => { answers.push([option, note].join(':')) }}
+          onSubmit={() => {}}
+        />
+      </SessionLocalizationProvider>
+    )
+    const bar = () => container!.querySelector<HTMLElement>('[data-slot="composer-bar"]')
+    await until('permission and editor mount', () => !!bar() && !!container!.querySelector('[data-slot="composer-permission-request"]'))
+    expect(answers).toEqual([])
+    expect(bar()!.getBoundingClientRect().height).toBe(0)
+    const note = container!.querySelector<HTMLTextAreaElement>('[data-slot="composer-permission-request"] textarea')!
+    await userEvent.click(note)
+    await userEvent.keyboard('Not now')
+    expect(container!.querySelector('[data-option-kind^="allow"]')).toBeNull()
+    expect(answers).toEqual([])
+    await userEvent.keyboard('{Enter}')
+    expect(answers).toEqual(['no:Not now'])
+  })
 })

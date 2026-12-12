@@ -3,8 +3,9 @@ import { i18n } from '@/i18n/runtime'
 import '@/components/session-watch/create-controls-catalog'
 import { invokePhoneHost } from './phoneHostRpc'
 
+export class PhoneSkillInputError extends Error {}
 const skillError = (key: string, values: Record<string, string | number> = {}) =>
-  new Error(i18n.t(`phoneSkills.errors.${key}`, { ns: 'mobileCreateControls', ...values }))
+  new PhoneSkillInputError(i18n.t(`phoneSkills.errors.${key}`, { ns: 'mobileCreateControls', ...values }))
 
 export interface PhoneSessionSkill { id: string; name: string; description: string; instructions: string; enabled: boolean }
 export interface PhoneSkillLimits { maxSkills: number; maxNameChars: number; maxDescriptionChars: number; maxInstructionChars: number; maxTotalBytes: number }

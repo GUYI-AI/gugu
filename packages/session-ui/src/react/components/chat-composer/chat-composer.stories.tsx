@@ -176,8 +176,9 @@ const MOCK_COMMANDS: CommandItem[] = [
     name: 'Review changes',
     label: 'Review changes',
     description: 'Review all changes in this worktree.',
-    behavior: 'insert-text',
-    insertText:
+    behavior: 'insert',
+    kind: 'prompt',
+    token:
       'Review all changes in this worktree. Focus on correctness, regressions, edge cases, and missing tests.',
     section: 'Prompts',
   },
@@ -186,8 +187,9 @@ const MOCK_COMMANDS: CommandItem[] = [
     name: 'Write a test plan',
     label: 'Write a test plan',
     description: 'Create a focused validation plan for this change.',
-    behavior: 'insert-text',
-    insertText:
+    behavior: 'insert',
+    kind: 'prompt',
+    token:
       'Create a focused test plan for this change.\n\nInclude unit tests, integration coverage, and any manual verification steps.',
     section: 'Prompts',
   },
@@ -202,7 +204,7 @@ async function queryCommands(query: string): Promise<CommandItem[]> {
           c.name.toLowerCase().includes(q) ||
           (c.label ?? '').toLowerCase().includes(q) ||
           (c.description ?? '').toLowerCase().includes(q) ||
-          (c.insertText ?? '').toLowerCase().includes(q)
+          (c.kind === 'prompt' && (c.token ?? '').toLowerCase().includes(q))
       )
     : MOCK_COMMANDS;
 }

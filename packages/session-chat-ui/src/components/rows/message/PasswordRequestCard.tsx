@@ -1,7 +1,6 @@
 /** @jsxImportSource solid-js */
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js'
-import { PASSWORD_REQUEST_PREFIX, requestPasswordFill, type PasswordApproval, type PasswordBetaUi, type PasswordFillOutcome, type PasswordItem, type PasswordRequestView, type PasswordSaveDraft, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
-import type { ChatMessage } from '@session-chat/model'
+import { requestPasswordFill, type PasswordApproval, type PasswordBetaUi, type PasswordFillOutcome, type PasswordItem, type PasswordRequestView, type PasswordSaveDraft, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { vars } from '@session-chat/styles/theme.css'
 import { defaultChatTranslator, useChatTranslator, type ChatTranslator } from '@session-chat/localization'
 import { passwordField, passwordFieldIcons, passwordIconButton, passwordInput, passwordQuietAction, passwordSplitPart, passwordTip } from './password-request-card.css'
@@ -70,14 +69,6 @@ export function passwordCardHeight(request: PasswordRequestView): number {
 /** Something on the card is not in the vault yet (typed by the person, or given by the Agent): a card to fill in and keep.
  * Everything saved already: a card to allow this use, once or always. */
 function storingOf(request: PasswordRequestView): boolean { return fills(request).some(entry => entry.source !== 'saved') }
-export function passwordRequest(item: ChatMessage): PasswordRequestView | null {
-  if (!item.ownerNotification || !item.text.startsWith(PASSWORD_REQUEST_PREFIX)) return null
-  try {
-    const value = JSON.parse(item.text.slice(PASSWORD_REQUEST_PREFIX.length)) as PasswordRequestView
-    return value.requestId === item.ownerNotification.requestId && typeof value.origin === 'string'
-      && typeof value.sessionId === 'string' && typeof value.agent === 'string' ? value : null
-  } catch { return null }
-}
 const requester = (request: PasswordRequestView, t: ChatTranslator) => [...new Set([request.agentName || t('transcript.password.thisAgent'), request.sessionTitle].filter(Boolean))].join(' / ')
 function host(origin: string) { try { return new URL(origin).host } catch { return origin } }
 const clip = { overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap', 'min-width': 0 } as const

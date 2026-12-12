@@ -1,3 +1,4 @@
+import { expressionRpcFault } from '../../../packages/core/src/shared/ui/agentExpressionCompatibility.ts'
 import { createClient } from '@supabase/supabase-js'
 import { uuid } from './phone-agent-store.mjs'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -146,8 +147,13 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
   const identity = client.schema('identity')
   const chat = client.schema('chat')
   const rpc = async (schema, name, args) => {
-    const { data, error } = await (schema === 'identity' ? identity : chat).rpc(name, args)
-    if (error) throw new Error(`${name}: ${error.message}`)
+    const { data, error, status } = await (schema === 'identity' ? identity : chat).rpc(name, args)
+    if (error) {
+      const failure = new Error(`${name}: ${error.message}`)
+      const metadata = expressionRpcFault(schema, name, status, error)
+      if (metadata) failure.expressionRpcFault = metadata
+      throw failure
+    }
     return data
   }
   return {

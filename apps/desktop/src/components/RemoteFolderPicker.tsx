@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, FolderPlus, Home, Link as LinkIcon, RefreshCw } from '@/lib/icons'
 import { deviceFsMakeDirectory } from '../lib/deviceFs'
 import type { DeviceFsEntry } from '@gugu/core/cloud/deviceFsProtocol'
@@ -8,10 +8,12 @@ import { FileMark, FolderMark } from '@gugu/session-ui/file-mark'
 import type { DeviceRpcError } from '../lib/deviceRpc'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
+import { menuShowsSearch } from '@gugu/session-ui/react/primitives'
 import { rendererLogger } from '../lib/log'
 import { Button } from './ui/Button'
 import { IconButton } from './ui/IconButton'
 import { SearchField } from './ui/SearchField'
+import { Sheet } from './ui/Sheet'
 import {
   broadRootKind,
   completionCandidates,
@@ -34,6 +36,8 @@ type Props = {
   initialPath?: string
   onSelect: (path: string) => void
   onCancel?: () => void
+  /** In the phone's sheet, which goes back, closes and sets the height: one line for the path, one action under the folders. */
+  compact?: boolean
 }
 
 type Place = { path: string; hidden: boolean }
@@ -84,7 +88,7 @@ function entryIcon({ kind, name }: DeviceFsEntry) {
   return <FileMark name={name} size={16} />
 }
 
-export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCancel }: Props) {
+export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCancel, compact }: Props) {
   const { t } = useTranslation('agents')
   const [target, setTarget] = useState<Place>({ path: initialPath, hidden: false })
   /** Where it stood when it set off: still shown while `target` is read or failed. */
@@ -92,6 +96,8 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
   const [showHidden, setShowHidden] = useState(false)
   const [filter, setFilter] = useState('')
   const [confirmBroad, setConfirmBroad] = useState<'root' | 'home' | null>(null)
+  const dismissBroad = () => setConfirmBroad(null)
+  const broadTitle = t(confirmBroad === 'root' ? 'create.remoteFolders.broadRoot' : 'create.remoteFolders.broadHome')
   const [newFolder, setNewFolder] = useState<NewFolderState | null>(null)
 
   const [opened, setOpened] = useState({ deviceId, initialPath })
@@ -243,7 +249,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
-      if (pathDraft !== null || newFolder) return
+      if (confirmBroad || pathDraft !== null || newFolder) return
       if ((event.target as HTMLElement | null)?.tagName === 'INPUT') return
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -266,7 +272,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         choose()
       }
     },
-    [choose, newFolder, onCancel, pathDraft, startEditingPath],
+    [choose, confirmBroad, newFolder, onCancel, pathDraft, startEditingPath],
   )
 
   // 打开时焦点落进选择框:否则直接敲 `/home/...` 哪儿也不去(实测),「敲 / 就开始输路径」形同虚设。
@@ -281,6 +287,26 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
   const selectedPath = listing?.path ?? ''
   const atHome = Boolean(listing && home && listing.path === home)
 
+  // 路径永远一行:放不下就从最前面一级级省掉,换成一个「…」;省到只剩上一级和当前这级还放不下,名字才各自用省略号。
+  const crumbsRef = useRef<HTMLDivElement | null>(null)
+  const typing = pathDraft !== null
+  const [rowWidth, setRowWidth] = useState(0)
+  useLayoutEffect(() => {
+    const row = crumbsRef.current
+    if (!row || typing) return
+    const observer = new ResizeObserver(() => setRowWidth(row.clientWidth))
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [typing])
+  // 省几级是按这条路径、这个宽度量出来的,换了哪个都从头量。
+  const [omitted, setOmitted] = useState({ path: selectedPath, rowWidth, levels: 0 })
+  const omit = omitted.path === selectedPath && omitted.rowWidth === rowWidth ? omitted.levels : 0
+  const onlyTwoLeft = omit >= segments.length - 2
+  useLayoutEffect(() => {
+    const row = crumbsRef.current
+    if (row && !onlyTwoLeft && row.scrollWidth > row.clientWidth) setOmitted({ path: selectedPath, rowWidth, levels: omit + 1 })
+  }, [omit, onlyTwoLeft, rowWidth, selectedPath])
+
   return (
     <div
       ref={rootRef}
@@ -292,11 +318,11 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         // 它总是装在一张 Sheet 里(创建框的「浏览那台机器上的文件夹」):Sheet 已经是那一层浮起的面,
         // 这里 ❌ 再画一圈框 + 一层底色(box inside a box)。行数预算(design.md):只留三段之间的两条分界线
         // (地址栏 | 列表 | 底栏),其余提示条一律是 callout(一条色线 + 密度底),❌ 再各画一条 border。
-        'flex h-[420px] max-h-[70dvh] flex-col overflow-hidden outline-none',
+        'flex flex-col overflow-hidden outline-none', compact ? 'min-h-0 flex-1' : 'h-[420px] max-h-[70dvh]',
       )}
     >
       {/* 地址栏:主目录捷径 · 面包屑(点任意一级回去)· 点空白进入输入 · 刷新 */}
-      <div className="relative flex min-h-10 items-center gap-1 border-b border-[var(--border-subtle)] px-2 py-1 text-[length:var(--font-body)] text-[var(--text-secondary)]">
+      <div className={cn(compact ? 'px-0' : 'px-2', 'relative flex min-h-10 items-center gap-1 border-b border-[var(--border-subtle)] py-1 text-[length:var(--font-body)] text-[var(--text-secondary)]')}>
         <IconButton
           size="sm"
           aria-label={t('create.remoteFolders.home')}
@@ -305,7 +331,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
           disabled={loading || atHome}
           data-testid="remote-folder-home"
         >
-          <Home size={14} />
+          <Home size={compact ? 16 : 14} />
         </IconButton>
         {pathDraft !== null ? (
           <input
@@ -330,6 +356,8 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
               }
             }}
             onBlur={() => setPathDraft(null)}
+            // Without it Android's keyboard offers "next", which moves to the filter and drops the path.
+            enterKeyHint="go"
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
@@ -346,20 +374,21 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
           />
         ) : (
           <>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center" onClick={(event) => { if (event.target === event.currentTarget) startEditingPath() }}>
-              {segments.map((segment, index) => {
-                const last = index === segments.length - 1
+            <div ref={crumbsRef} className="flex min-w-0 flex-1 items-center" onClick={(event) => { if (event.target === event.currentTarget) startEditingPath() }}>
+              {omit > 0 && <Button variant="ghost" size="sm" className="min-h-6 px-1" aria-label={t('create.remoteFolders.pathInput')} onClick={() => startEditingPath()} data-testid="remote-folder-path-omitted">…</Button>}
+              {segments.slice(omit).map((segment, index, shown) => {
+                const last = index === shown.length - 1
                 return (
-                  <span key={`${segment.path}-${index}`} className="inline-flex items-center">
-                    {index > 0 && <ChevronRight size={11} color="var(--faint-fg)" />}
+                  <span key={segment.path} className={cn('inline-flex items-center', onlyTwoLeft && last ? 'min-w-0' : 'shrink-0', onlyTwoLeft && !last && 'max-w-1/2')}>
+                    {(omit > 0 || index > 0) && <ChevronRight size={11} color="var(--faint-fg)" className="shrink-0" />}
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => goTo(segment.path)}
                       disabled={loading}
-                      className={cn('min-h-6 px-1', last ? 'font-semibold text-[var(--fg)]' : 'text-[var(--primary)]')}
+                      className={cn('min-h-6 min-w-0 px-1', last ? 'font-semibold text-[var(--fg)]' : 'text-[var(--primary)]')}
                     >
-                      {segment.label}
+                      <span className="truncate">{segment.label}</span>
                     </Button>
                   </span>
                 )
@@ -382,6 +411,8 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
             </div>
           </>
         )}
+        {compact && listing ? <IconButton size="sm" aria-label={t('create.remoteFolders.newFolder')} disabled={loading || newFolder !== null}
+          onClick={() => setNewFolder({ name: '', busy: false, error: null })} data-testid="remote-folder-new"><FolderPlus size={16} /></IconButton> : null}
         {/* 去不成的原因:留在原地、在地址栏里说清楚、刷新钮换成「重试」(owner 11-08:❌ 横幅 / 列表上方另起一条)。
             手上有读数时列表照常可用。 */}
         {navError && !initialLoading ? (
@@ -391,7 +422,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
               {t('create.remoteFolders.retry')}
             </Button>
           </span>
-        ) : (
+        ) : compact ? null : (
           <IconButton
             size="sm"
             onClick={retry}
@@ -441,7 +472,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
       </div>
 
       {/* 工具条:筛选这个文件夹 · 新建文件夹 */}
-      {listing ? (
+      {listing && (!compact || menuShowsSearch(listing.entries.length)) ? (
         <div className="flex items-center gap-2 px-2 py-2">
           <SearchField
             value={filter}
@@ -452,7 +483,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
             className="h-7"
             data-testid="remote-folder-filter"
           />
-          <Button
+          {!compact && <Button
             variant="ghost"
             size="sm"
             className="shrink-0"
@@ -462,7 +493,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
           >
             <FolderPlus size={14} />
             {t('create.remoteFolders.newFolder')}
-          </Button>
+          </Button>}
         </div>
       ) : null}
 
@@ -523,7 +554,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
           </div>
         ) : null}
         {listing ? (
-          <ul className="m-0 list-none p-1">
+          <ul className={cn('m-0 list-none', compact ? 'p-0' : 'p-1')}>
             {visibleEntries.map((entry) => {
               const enterable = isEnterable(entry)
               return (
@@ -538,7 +569,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
                       enterable ? 'text-[var(--fg)]' : 'text-[var(--faint-fg)]',
                     )}
                   >
-                    <span className={cn('inline-flex items-center', enterable ? 'text-[var(--primary)]' : 'text-[var(--faint-fg)]')}>
+                    <span className={cn('inline-flex items-center', compact && 'w-5 justify-center', enterable ? 'text-[var(--primary)]' : 'text-[var(--faint-fg)]')}>
                       {entryIcon(entry)}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-left">{entry.name}</span>
@@ -550,22 +581,18 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         ) : null}
       </div>
 
-      {/* 选根目录 / 主目录本身当项目:先问一句(Zed 同样提醒「别开太大的目录」)。 */}
-      {confirmBroad ? (
-        <div role="alert" data-testid="remote-folder-broad-confirm" className="mx-2 mb-2 flex flex-wrap items-center gap-2 border-l-2 border-[var(--warn)] bg-foreground/[0.025] px-3 py-2 text-[length:var(--font-body)] text-[var(--fg)] dark:bg-foreground/[0.04]">
-          <span className="min-w-0 flex-1">
-            {t(confirmBroad === 'root' ? 'create.remoteFolders.broadRoot' : 'create.remoteFolders.broadHome')}
-          </span>
-          <Button variant="ghost" size="sm" onClick={() => setConfirmBroad(null)}>
-            {t('create.remoteFolders.broadPickAnother')}
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => choose(true)} data-testid="remote-folder-broad-use">
-            {t('create.remoteFolders.broadUseAnyway')}
-          </Button>
+      {confirmBroad && <Sheet onClose={dismissBroad} desktopWidth="400px" mobileFitContent dimNested ariaLabel={broadTitle}>
+        <div className="flex flex-col gap-3 p-[18px]">
+          <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{broadTitle}</div>
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="primary" onClick={dismissBroad}>{t('create.remoteFolders.broadPickAnother')}</Button>
+            <Button size="sm" variant="secondary" onClick={() => { choose(true); dismissBroad() }}>{t('create.remoteFolders.broadUseAnyway')}</Button>
+          </div>
         </div>
-      ) : null}
+      </Sheet>}
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] px-2 py-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]">
+      {compact ? <Button variant="primary" className="m-2 shrink-0" onClick={() => choose()} disabled={!canUsePath}>{t('create.remoteFolders.use')}</Button>
+        : <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] px-2 py-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]">
         <label className="inline-flex cursor-pointer items-center gap-1">
           <input
             type="checkbox"
@@ -592,7 +619,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         <Button variant="primary" size="sm" onClick={() => choose()} disabled={!canUsePath}>
           {t('create.remoteFolders.use')}
         </Button>
-      </div>
+      </div>}
     </div>
   )
 }

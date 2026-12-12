@@ -29,7 +29,7 @@ function projectConsumerKeys(): string[] {
   // 项目目录之外也有项目词条的读者:侧栏的项目行,和示例项目那一块(#709)。
   // The machines' home directories (lib/machine-paths.ts) are read by the project dialogs and say so in project words.
   const extra = [fileURLToPath(new URL('../lib/machine-paths.ts', import.meta.url))];
-  for (const domain of ['browser', 'projects', 'sidebar', 'sample-project', ...extra]) {
+  for (const domain of ['browser', 'projects', 'sidebar', ...extra]) {
     for (const path of domain.endsWith('.ts') ? [domain] : projectSourceFiles(join(featuresRoot, domain))) {
       const source = ts.createSourceFile(
         path,
@@ -245,15 +245,30 @@ describe('task locale resources', () => {
     );
   });
 
+  it('keeps failed member and skill names in Chinese notices', async () => {
+    registerSessionLocaleResources();
+    await i18n.changeLanguage('zh-CN');
+    expect.soft(translateSessionMessage('expert.teamCreateFailed', { names: '甲、乙' })).toBe('以下成员创建失败：甲、乙');
+    expect.soft(translateSessionMessage('expert.teamGroupFailed')).toContain('消息已保留在输入框中');
+    expect.soft(translateSessionMessage('transcript.sessionNotice.skillUnmounted', { skills: 'PDF' })).toBe('以下技能未能加载：PDF（悬停查看原因）');
+  });
+
+  it('explains that voice transcription resumes on reconnection in both layouts', async () => {
+    registerSessionLocaleResources();
+    await i18n.changeLanguage('zh-CN');
+    expect.soft(translateSessionMessage('voice.offlinePhone')).toBe('已离线，重连后继续转写');
+    expect.soft(translateSessionMessage('voice.offline')).toBe('网络已断开，录音暂存在本机，恢复连接后继续转写');
+  });
+
   it('translates project chrome in both supported locales', async () => {
     registerSessionLocaleResources();
     await i18n.changeLanguage('en-US');
     expect(translateSessionMessage('browser.urlLabel')).toBe('Browser URL');
     // 样本是一个仍在用的项目域带插值键;覆盖意图:「项目域文案在两个 locale 都译得出、且插值真的被替换」。
-    expect(translateSessionMessage('projects.sample.wrote', { files: 'notes.md' })).toBe('Wrote notes.md');
+    expect(translateSessionMessage('browser.workspaceRemoveRecent', { label: 'notes.md' })).toBe('Remove notes.md from Recent');
     await i18n.changeLanguage('zh-CN');
     expect(translateSessionMessage('browser.urlLabel')).toBe('浏览器地址');
-    expect(translateSessionMessage('projects.sample.wrote', { files: 'notes.md' })).toBe('写了 notes.md');
+    expect(translateSessionMessage('browser.workspaceRemoveRecent', { label: 'notes.md' })).toBe('从最近打开中移除 notes.md');
   });
 
   it('keeps every project catalog lookup key connected to production code', () => {

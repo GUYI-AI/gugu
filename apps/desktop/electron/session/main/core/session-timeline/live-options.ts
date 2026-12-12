@@ -12,6 +12,7 @@ import { getSessions } from '@main/core/sessions/getSessions';
 import { recordLiveModelSwitch } from '@main/core/sessions/live-model-switch';
 import { recordLiveSessionSetting } from '@main/core/sessions/record-live-session-setting';
 import { log } from '@main/lib/logger';
+import { advertisedCommandItems } from '@shared/advertised-command-items';
 import { sessionHostCopy } from '@main/core/host-copy';
 import { hostText } from '../../../../../shared/host-localization';
 import { platformModelIdFromNativeOption } from '@shared/platform-model-id';
@@ -154,9 +155,13 @@ const defaultIo: SessionOptionsIo = {
   },
 };
 
-export async function readSessionOptions(conversationId: string): Promise<SessionpageSessionOptions> {
+export async function readSessionOptions(conversationId: string, includeAdvertisedCommands?: true): Promise<SessionpageSessionOptions> {
   const ops = defaultIo;
-  const options = toSessionOptions(await ops.readConfig(conversationId));
+  const config = await ops.readConfig(conversationId);
+  const options = toSessionOptions(config);
+  if (includeAdvertisedCommands && (config.commandsAdvertised || config.availableCommands.length > 0)) {
+    options.advertisedCommands = advertisedCommandItems(config.availableCommands);
+  }
   if (options.fast && !(await ops.canUseFast(conversationId))) options.fast = null;
   return options;
 }

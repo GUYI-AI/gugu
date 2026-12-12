@@ -25,7 +25,7 @@ const EXPECTED: Record<string, Partial<Record<GuguPermissionMode, readonly strin
   // codebuddy(#7525):档名与 Claude 同。其余 harness 只有「每次询问 / 完全访问」两档(照 Orca)。
   codebuddy: {
     'read-only': ['--permission-mode', 'default'],
-    'full-access': ['--permission-mode', 'bypassPermissions'],
+    'full-access': ['--permission-mode', 'fullAccess'],
   },
   antigravity: { edit: ['--mode', 'accept-edits'], 'full-access': ['--dangerously-skip-permissions'] },
   gemini: {
@@ -37,19 +37,22 @@ const EXPECTED: Record<string, Partial<Record<GuguPermissionMode, readonly strin
     'read-only': ['--approval-mode=default'],
     'full-access': ['--approval-mode=yolo'],
   },
-  kimi: { 'full-access': ['--yolo'] },
+  kimi: { 'full-access': ['--auto'] },
   hermes: { 'full-access': ['--yolo'] },
-  kilocode: { 'read-only': ['--agent', 'code'], 'full-access': ['--agent', 'full-access'] },
+  kilocode: { 'read-only': ['--agent', 'ask'], 'full-access': ['--agent', 'full-access'] },
   codex: {
     'ai-review': ['-s', 'workspace-write', '-a', 'on-request', '-c', 'approvals_reviewer="auto_review"'],
     'read-only': ['-s', 'read-only', '-a', 'on-request'],
     'full-access': ['-c', 'approval_policy="never"', '-c', 'sandbox_mode="danger-full-access"'],
   },
   droid: { 'full-access': ['--auto', 'high'] },
+  copilot: { 'full-access': ['--allow-all-tools'] },
 };
 
 const NOT_ON_ARGV: Record<string, { modes: readonly GuguPermissionMode[]; reason: string }> = {
-  opencode: { modes: ['read-only'], reason: '档位由会话包写进 OPENCODE 配置的 permission 规则' },
+  copilot: { modes: ['read-only'], reason: 'copilot 1.0.124 --help 只有放行的旗标(--allow-*),没有「每次都问」的旗标;不加就是问' },
+  opencode: { modes: ['read-only', 'full-access'], reason: '档位由会话包写进 OPENCODE 配置(default_agent 和 permission 规则);2.x 没有对应的旗标' },
+  mimocode: { modes: ['plan', 'edit', 'full-access'], reason: 'MiMo reads its mode from the generated session configuration; it has no per-tier argv flags' },
   kimi: { modes: ['read-only'], reason: 'kimi 0.40.1 --help 只有 --yolo/--auto/--plan,没有「每次都问」的旗标;不加旗标就是它的 default' },
   hermes: { modes: ['edit'], reason: 'hermes v0.21.0 --help 只有 --yolo,没有「每次都问」的旗标' },
 };

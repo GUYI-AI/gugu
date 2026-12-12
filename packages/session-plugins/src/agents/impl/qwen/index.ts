@@ -193,6 +193,7 @@ export const provider = registerPluginBehavior(plugin, {
         // 所以这里没有 editFlag —— ❌ 别补一个:qwen 没有兑现得了 Edit 的档。
         autoApproveFlag: `--approval-mode=${QWEN_PERMISSION_MODES['full-access'].id}`,
         readOnlyFlag: `--approval-mode=${QWEN_PERMISSION_MODES['read-only'].id}`,
+        nativeModelFlags: ['--model', '-m'],
         initialPromptFlag: '-i',
         resumeFlag: '--resume',
         cliSessionIdFlag: '--resume',

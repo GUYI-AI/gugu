@@ -10,6 +10,7 @@ import { playwright } from '@vitest/browser-playwright'
 import { emdashAliasEntries } from './apps/desktop/electron/sessionpage/emdash-aliases.mjs'
 import { WorkerAttributionReporter } from './scripts/test-infra/vitest-worker-attribution-reporter'
 import { lockfileScopedModuleCacheDir } from './scripts/test-infra/vitest-module-cache-dir'
+import { provenance } from './packages/session-chat-ui/src/tests/render-verify/provenance'
 import { DurationSequencer } from './scripts/test-infra/vitest-duration-sequencer'
 import { LAZY_LANG_MODULES } from './packages/session-chat-ui/src/core/highlight/lazy-langs'
 import { pdfjsResources } from './scripts/build/pdfjs-resources.mts'
@@ -193,7 +194,11 @@ const browserOptions = (name: string) => ({
   // where one file's last `userEvent.hover` left it, the next file's rows mount under it and `:hover` reveals what a
   // test reads at rest (CI: a bubble's time/copy at opacity 1). tests/support/browser-pointer-reset.ts parks it off the
   // page before every test.
-  commands: { parkPointer: async ({ page }: { page: { mouse: { move: (x: number, y: number) => Promise<void> } } }) => { await page.mouse.move(-1, -1) } },
+  commands: {
+    parkPointer: async ({ page }: { page: { mouse: { move: (x: number, y: number) => Promise<void> } } }) => { await page.mouse.move(-1, -1) },
+    // render-verify reports open with the code they judged (tests/render-verify/provenance.ts); git runs on this side.
+    rvProvenance: async () => provenance(),
+  },
 })
 
 // @@@collect-rest — the `rest` project excludes what every other project includes, so it collects exactly the test
@@ -536,6 +541,8 @@ export default defineConfig({
             // The ACP capability's revert availability compares agent versions with semver. Undeclared, CI found it
             // mid-run (new dependencies optimized: semver → reloading) and loaded a second Solid.
             'semver',
+            // Same mid-run reload for ts-pattern (dev 12-12: "dependency optimized: ts-pattern"); 15 files then failed to load.
+            'ts-pattern',
             // #6563 代码块按需 import 的 shiki 语法;不预声明,PR#6568 CI 在这里同样半路重载。
             ...LAZY_LANG_MODULES,
           ],

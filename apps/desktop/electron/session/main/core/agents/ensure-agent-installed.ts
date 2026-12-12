@@ -1,3 +1,4 @@
+import { redactAll } from '@gugu/session-shared/logger';
 import type { DependencyInstallError, InstallProgressReport } from '@gugu/session-core/deps/runtime/types';
 
 /**
@@ -31,7 +32,7 @@ export class AgentInstallFailedError extends Error {
     readonly provider: string,
     readonly cause: DependencyInstallError | Error,
   ) {
-    super(describeAgentInstallFailure(provider, cause));
+    super(redactAll(describeAgentInstallFailure(provider, cause)).replace(/\s*\r?\n\s*/g, ' — '));
     this.name = 'AgentInstallFailedError';
   }
 }

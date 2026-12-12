@@ -15,6 +15,7 @@ import {
   OPENCODE_REASONING_VARIANTS,
 } from '../../helpers/opencode-family-model-config';
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
+import { kilocodeCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
 import { kilocodeAuthStatus, kilocodeModelCredential, kilocodeVendorKeyAccount } from './auth';
 import { icon } from './icon';
 import { kilocodeMcpAdapter } from './mcp';
@@ -175,12 +176,13 @@ export const provider = registerPluginBehavior(plugin, {
       args: ['acp'],
     })),
     sessionTitleFromList: opencodeFamilyListedTitle,
+    catalogProbeOverlay: kilocodeCatalogProbeOverlay,
   },
   prompt: {
     buildCommand: (ctx) =>
       buildStandardCommand(ctx, {
         autoApproveFlag: '--agent full-access',
-        readOnlyFlag: '--agent code',
+        readOnlyFlag: '--agent ask',
         initialPromptFlag: '--prompt',
         modelFlag: '--model',
         resumeFlag: '--session',

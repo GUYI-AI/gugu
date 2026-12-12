@@ -357,7 +357,7 @@ describe('机器选择器:一个组件、一个位置(#6264)', () => {
     const failed = React.createElement(DeviceScopeNoticeLine, {
       key: 'f',
       notice: { kind: 'unreachable', text: 'unreachable line', retry: true, readOnly: false, inHeading: false, cached: false },
-      onRetry: () => (retried += 1),
+      onRetry: () => { retried += 1; },
     });
     await render(page(false, failed));
     const line = container.querySelector('[data-testid="device-scope-notice"][data-kind="unreachable"]');

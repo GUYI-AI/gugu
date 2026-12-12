@@ -5,17 +5,22 @@ export const GENERATE_IMAGE_TOOL = 'generate_image'
 export const IMAGE_ROUTE = '/v1/images/generations'
 export const IMAGE_EDIT_ROUTE = '/v1/images/edits'
 
-const IMAGE_SIZES = ['1024x1024', '1536x1024', '1024x1536'] as const
+/** Square, landscape and portrait at each tier: 1K, 2K and 4K. A model draws the tiers it has; the price is the size's. */
+const IMAGE_SIZES = [
+  '1024x1024', '1536x1024', '1024x1536',
+  '2048x2048', '2560x1440', '1440x2560',
+  '4096x4096', '3840x2160', '2160x3840',
+] as const
 /** The fields this tool sets on every request itself: the price is estimated for them, so options cannot change them. */
 const IMAGE_FIXED_FIELDS = ['model', 'prompt', 'size', 'n', 'response_format', 'output_format', 'image'] as const
 
 export const imageGenerationArgs = z.object({
   prompt: z.string().trim().min(1).max(4000).describe('Describe the picture: subject, style, composition, colours'),
-  size: z.enum(IMAGE_SIZES).optional().describe('Width x height in pixels, defaults to 1024x1024'),
+  size: z.enum(IMAGE_SIZES).optional().describe('Width x height in pixels: 1K, 2K or 4K, square, landscape or portrait; defaults to 1024x1024. Larger costs more, and not every model draws every size'),
   image_path: z.string().trim().min(1).optional()
     .describe('To change a picture: its absolute path on this computer (PNG, JPEG or WebP, e.g. one generate_image saved); the prompt says what to change'),
   model: z.string().trim().min(1).max(128).optional()
-    .describe('From media_models; omit for the default. Name another only when asked.'),
+    .describe('From session_list_models with output_modalities image; omit for the default. Name another only when asked.'),
   options: z.record(z.string(), z.unknown())
     .refine(fields => !Object.keys(fields).some(key => (IMAGE_FIXED_FIELDS as readonly string[]).includes(key)),
       { message: `options cannot set ${IMAGE_FIXED_FIELDS.join(', ')}` })
@@ -39,8 +44,6 @@ type ImageRequest = {
 export interface SessionImageGeneration {
   available(): boolean
   run(input: ImageRequest, authenticate: (signal: AbortSignal) => Promise<RuntimeAuth>, signal: AbortSignal): Promise<ImageResult>
-  /** The service's list for this person: the picture models they can call, each with one picture's price, and the default. */
-  models(authenticate: (signal: AbortSignal) => Promise<RuntimeAuth>, signal: AbortSignal): Promise<Record<string, unknown>>
 }
 
 /** The picture's type by its first bytes; the gateway's word for it is not trusted. */

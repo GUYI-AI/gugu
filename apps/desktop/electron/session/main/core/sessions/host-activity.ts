@@ -38,7 +38,10 @@ export function sessionpageVersionSwitchActivity(): { busy: boolean; busyAgents:
     .filter(session => busyForVersionSwitch(parseAgentStatusView(session.status ?? null), session.runtime, sessionProcess(session.conversationId)?.home ?? null))
     .map(session => session.conversationId))
   for (const [sessionId, pending] of lifePending()) {
-    if (pending.dispatching.length > 0 || shouldStartOnHydrate(hydrateLife(lifeStore.read(sessionId)), pending)) busy.add(sessionId)
+    const stored = lifeStore.read(sessionId)
+    // Which rows are the person's own bears only on their stop (it holds those): read them for a stopped session alone.
+    const view = stored.hold?.reason === 'user-stop' ? lifeStore.pending(sessionId) : { ...pending, ownIds: {} }
+    if (pending.dispatching.length > 0 || shouldStartOnHydrate(hydrateLife(stored), view)) busy.add(sessionId)
   }
   return { busy: hasAgentInstallsInProgress() || integrationConnectionService.hasPendingAuthorizations() || busy.size > 0, busyAgents: busy.size }
 }

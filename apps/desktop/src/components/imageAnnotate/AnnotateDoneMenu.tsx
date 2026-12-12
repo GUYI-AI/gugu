@@ -28,7 +28,7 @@ export function AnnotateDoneMenu({ actions, mobile }: { actions: Actions; mobile
         {actions.canSaveToFolder ? <Button disabled={actions.busy} onClick={() => void actions.saveToFolder()}>{t('saveFolder')}</Button> : null}
       </div>
     </Sheet> : null}
-    {mobile ? null : <DropdownMenu.Content zIndex="var(--z-overlay)" className="min-w-[160px]">
+    {mobile ? null : <DropdownMenu.Content zIndex="var(--z-overlay)">
       <MenuItem onClick={() => void actions.copy()}>{t('copy')}</MenuItem>
       <MenuItem onClick={() => void actions.save()}>{t('save')}</MenuItem>
       {actions.canSaveToFolder ? <MenuItem onClick={() => void actions.saveToFolder()}>{t('saveFolder')}</MenuItem> : null}

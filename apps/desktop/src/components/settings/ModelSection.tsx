@@ -8,7 +8,8 @@ import { useReplica, retryOf } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import { billingLinksAvailable, openBillingPage } from '../../lib/appLinks'
+import { billingLinksAvailable } from '../../lib/appLinks'
+import { openDashboard } from '../../lib/session/openDashboard'
 import { setPlatformModelHidden, type PlatformCatalogModel } from '../../lib/agentModelSelection'
 import { platformModels } from '../../lib/agentModelReplicas'
 import { rendererLogger } from '../../lib/log'
@@ -117,7 +118,7 @@ function ProvidedModelCatalog() {
             </div>
             {groups.locked.length > 0 && <div data-testid="settings-model-locked">
               <SettingsRow description={t('model.membersOnly')} control={billingLinksAvailable() ? <Button size="sm" variant="secondary"
-                data-testid="settings-model-provided-upgrade" onClick={openBillingPage}>{translate('composer.platformModelUpgrade')}</Button> : undefined} />
+                data-testid="settings-model-provided-upgrade" onClick={() => openDashboard()}>{translate('composer.platformModelUpgrade')}</Button> : undefined} />
               {groups.locked.map(model => <SettingsRow key={model.id} data-model-id={model.id} title={model.displayName} />)}
             </div>}
           </div>

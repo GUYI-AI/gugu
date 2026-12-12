@@ -147,7 +147,7 @@ function IntegrationBrowserAuthorization({ metadata, onClose, integration, onSuc
       });
       onSuccess();
     } catch (failure) {
-      if (waitingRef.current) setError(failure instanceof Error ? failure.message : translate('integrations.connectFailed'));
+      if (waitingRef.current) setError(messageForUser(failure, { fallback: translate('integrations.connectFailed'), scope: 'integrations/authorise' }));
     } finally {
       waitingRef.current = false;
       setWaiting(false);

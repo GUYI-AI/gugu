@@ -32,6 +32,8 @@ for (const [width, height] of [[1100, 800], [390, 620], [390, 844]]) it(`keeps o
   const save = document.querySelector('.gg-as-profile-save')!.getBoundingClientRect()
   const pause = content.querySelector<HTMLButtonElement>('[role="switch"]')!
   const pauseRow = content.querySelector<HTMLElement>('[data-testid="agent-profile-pause"]')!
+  // The owner's switches end with the failure auto-reply row; delete stands apart below the last of them.
+  const lastRow = content.querySelector<HTMLElement>('[data-testid="agent-profile-failure-auto-reply"]')!
   const remove = content.querySelector<HTMLElement>('.gg-as-profile-danger')!
   expect(save.bottom).toBeLessThan(modal.bottom)
   expect(actions.getBoundingClientRect().bottom).toBeLessThanOrEqual(modal.bottom)
@@ -50,7 +52,7 @@ for (const [width, height] of [[1100, 800], [390, 620], [390, 844]]) it(`keeps o
   expect(actions.getBoundingClientRect().toJSON()).toEqual(before)
   const pauseBox = pauseRow.getBoundingClientRect()
   const removeBox = remove.getBoundingClientRect()
-  expect(removeBox.top - pauseBox.bottom).toBeCloseTo(16, 0)
+  expect(removeBox.top - lastRow.getBoundingClientRect().bottom).toBeCloseTo(16, 0)
   expect(removeBox.left).toBeCloseTo(pauseBox.left, 0)
   expect(removeBox.width).toBeCloseTo(pauseBox.width, 0)
   expect(removeBox.bottom).toBeLessThanOrEqual(content.getBoundingClientRect().bottom)

@@ -4,6 +4,7 @@ import { basename, join } from 'node:path'
 import { receivePhoneDeviceFile } from '../../desktop/shared/phone-device-file.ts'
 import { placeAttachment, sendAttachments, withUploadedAttachment } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 import { groupFileLink, parseConversationLink, parseGroupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
+import { confirmedStickerReceipt } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
 import { ATTACHMENTS_FOLDER, attachmentFolderLine } from '../../../packages/core/src/shared/attachmentFolderLine.ts'
 import { createNodeFileResolver, saveFileHandle } from '../../../packages/core/src/local/files/fileSnapshots.ts'
 import { resolveAttachmentMimeType } from '../../../packages/core/src/shared/imageMime.mjs'
@@ -59,14 +60,26 @@ function refuseFileSendArgs(args) {
 }
 
 /** The outbox entry's file into the chat's folder (its folder, read-only when asked), kept on the entry once placed. */
-async function placeEntry(entry, { cloud, store, agent, bytes, contentType }) {
+async function placeEntry(entry, { cloud, store, agent, bytes, contentType, checkActor }) {
   const endpoint = await cloud.attachmentEndpoint()
   const item = await withUploadedAttachment(endpoint, { bytes, name: entry.fileName, contentType }, { chat_id: entry.chatId, as: agent.agentUserId, request_id: entry.id },
-    (stagingKey) => placeAttachment(endpoint, { staging_key: stagingKey, chat_id: entry.chatId, file_name: entry.fileName, folder: entry.folder, as_user_id: agent.agentUserId, content_type: contentType,
-      ...(entry.readOnly ? { read_only: true } : {}) }))
+    async stagingKey => {
+      if (checkActor) await checkActor()
+      return placeAttachment(endpoint, { staging_key: stagingKey, chat_id: entry.chatId, file_name: entry.fileName, folder: entry.folder, as_user_id: agent.agentUserId, content_type: contentType,
+        ...(entry.readOnly ? { read_only: true } : {}) })
+    })
   if (typeof item?.id !== 'string') throw new Error('The file was not placed in the chat\'s folder')
   entry.itemId = item.id; entry.status = 'placed'
   await store.save()
+}
+
+async function readSavedPicture(access, chatId, saved) {
+  if ((await access.facts(chatId))?.kind !== 'group') throw new Error('Saved stickers send only as ordinary group images')
+  if (typeof saved.callId !== 'string' || !saved.callId) throw new Error('Saved sticker delivery needs a tool invocation')
+  const picture = await saved.load()
+  const bytes = new Uint8Array(await picture.arrayBuffer())
+  const hash = createHash('sha256').update(bytes).digest('hex')
+  return { file: { name: picture.name, size: picture.size, groups: [], mime_type: picture.type, sha256: hash, artifact_id: `sticker-content:${hash}` }, bytes }
 }
 
 /**
@@ -77,41 +90,50 @@ async function placeEntry(entry, { cloud, store, agent, bytes, contentType }) {
 export function phoneFileSender({ access, agent, job, cloud, store, authorize, emit }) {
   const artifact = (path) => authorizedPhoneArtifact({ agent, job, store, authorize }, path)
   /** One file of a send, in the chat's folder and ready to be named by its message (its outbox entry kept on disk). */
-  const place = async (args) => {
+  const place = async (args, saved) => {
     refuseFileSendArgs(args)
     const id = await access.chatId(args.chat_id)
     const recipients = args.to_user_ids ? await Promise.all(args.to_user_ids.map(access.userId)) : []
     await access.beforeWrite(id, recipients)
     const { replyToMessageId: replyTo, threadRootId } = await access.replyTarget(args.reply_to_message_id, id)
-    const { file, bytes } = await artifact(args.file_path)
+    const { file, bytes } = saved ? await readSavedPicture(access, id, saved) : await artifact(args.file_path)
     const groups = [...new Set([...(job.usedGroups ?? []), ...file.groups])]
     await authorize(groups, file)
     const name = args.file_name?.trim() || file.name || basename(file.file_path)
     const caption = typeof args.text === 'string' ? args.text : ''
     const folder = args.folder ?? ATTACHMENTS_FOLDER
     const sendGroup = args.sendGroup ?? null
-    const messageId = stableId('phone-file-message', agent.agentUserId, job.id, id, file.sha256, name, recipients, caption, folder, sendGroup?.id ?? '')
+    const messageId = saved ? stableId('phone-saved-sticker', agent.agentUserId, job.id, saved.callId)
+      : stableId('phone-file-message', agent.agentUserId, job.id, id, file.sha256, name, recipients, caption, folder, sendGroup?.id ?? '')
     store.state.fileOutbox ??= {}
     const entry = store.state.fileOutbox[messageId] ??= { id: messageId, agentUserId: agent.agentUserId, artifactId: file.artifact_id, groups, status: 'pending', chatId: id, fileName: name, folder, recipients, caption, replyToMessageId: replyTo, threadRootId, readOnly: args.read_only === true, sendGroup }
+    if (saved && JSON.stringify([entry.artifactId, entry.chatId, entry.recipients, entry.caption, entry.replyToMessageId, entry.threadRootId])
+      !== JSON.stringify([file.artifact_id, id, recipients, caption, replyTo, threadRootId])) {
+      throw new Error('The saved-sticker invocation was already used with different content or destination')
+    }
     if (entry.status !== 'sent') {
       await store.save()
       const contentType = resolveAttachmentMimeType(name, args.mime_type ?? file.mime_type)
-      if (!entry.itemId) await placeEntry(entry, { cloud, store, agent, bytes, contentType })
+      if (saved) await saved.checkActor()
+      if (!entry.itemId) await placeEntry(entry, { cloud, store, agent, bytes, contentType, checkActor: saved?.checkActor })
       // Placing is not delivery. Recheck and refresh the short owner token before the message names the file.
       await authorize(groups, file); await access.beforeWrite(id, recipients)
     }
-    return { entry, file, name, messageId, id }
+    return { entry, file, name, messageId, id, isSticker: !!saved }
   }
   /** Each placed file's message, written together (one send, one transaction), then its entry marked sent. */
   const deliver = async (placed) => {
     const due = placed.filter(({ entry }) => entry.status !== 'sent')
     if (due.length) {
-      const messages = await sendAttachments(await cloud.attachmentEndpoint(), 'share', due.map(({ entry, messageId, id }) => ({ item_id: entry.itemId, message_id: messageId, chat_id: id,
+      const messages = await sendAttachments(await cloud.attachmentEndpoint(), 'share', due.map(({ entry, messageId, id, isSticker }) => ({ item_id: entry.itemId, message_id: messageId, chat_id: id,
         sender_user_id: agent.agentUserId, to_user_ids: entry.recipients, reply_to_message_id: entry.replyToMessageId, thread_root_id: entry.threadRootId ?? null,
         ...(entry.caption.trim() ? { caption: entry.caption } : {}),
+        ...(isSticker ? { is_sticker: true } : {}),
         ...(entry.sendGroup ? { send_group_id: entry.sendGroup.id, send_group_size: entry.sendGroup.size } : {}) })))
-      due.forEach(({ messageId }, index) => {
+      due.forEach(({ messageId, entry }, index) => {
         if (messages[index]?.id !== messageId) throw new Error('The file send receipt does not match the request; check message history before retrying')
+        const sticker = confirmedStickerReceipt(messages[index])
+        if (sticker) entry.stickerReceipt = sticker
       })
       const sentAt = new Date().toISOString()
       for (const { entry } of due) { entry.status = 'sent'; entry.sentAt = sentAt }
@@ -119,13 +141,18 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
       await store.save()
       for (const { messageId, id } of due) emit({ type: 'file_sent', sessionId: agent.sessionId, agentUserId: agent.agentUserId, messageId, chatId: id })
     }
-    return placed.map(({ entry, file, name, messageId, id }) => ({ ok: true, message_id: `msg:${messageId}`, chat_id: id, file_name: name, size: file.size, file: groupFileLink(entry.itemId) }))
+    return placed.map(({ entry, file, name, messageId, id }) => ({ ok: true, message_id: `msg:${messageId}`, chat_id: id, file_name: name, size: file.size, file: groupFileLink(entry.itemId), ...entry.stickerReceipt }))
   }
   const send = async (args) => {
     const [sent] = await deliver([await place(args)])
     return result(sent)
   }
-  /** Several files at once (`files`): every file placed first, then the send's messages written together. */
+  send.savedSticker = async (args, callId, load, checkActor) => {
+    const entry = await place(args, { callId, load, checkActor })
+    await checkActor()
+    const [sent] = await deliver([entry])
+    return result(sent)
+  }
   send.group = async (argsList) => {
     const placed = []
     for (const args of argsList) placed.push(await place(args))

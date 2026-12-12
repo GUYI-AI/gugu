@@ -319,9 +319,9 @@ export function ensureMachineWorkspaceBackend(): void {
     });
     if (versionNotice) return versionNotice;
     if (state === 'connected' || state === 'connecting') return null;
-    if (!device || !state) return translateSessionMessage('remoteWorkspace.machineGone');
+    if (!device || !state) return translateSessionMessage('remoteHost.status.unreachable', { device: deviceLabel(deviceId) });
     // Its row says online but its line through Gugu does not answer (an SSH link says why itself).
-    if (state === 'reconnecting' && !device.sshLink) return translateSessionMessage('remoteWorkspace.noAnswer', { device: deviceLabel(deviceId) });
+    if (state === 'reconnecting' && !device.sshLink) return translateSessionMessage('remoteHost.status.unreachable', { device: deviceLabel(deviceId) });
     // Every other state is the sentence of the header's own reading (offline, updating, signed out, asleep…),
     // ❌ a second reading of `isOnline` that calls a machine switching versions "offline".
     return hostStatusLabel(state, deviceLabel(deviceId), device.lastSeenAt, Date.now(), translateSessionMessage, device.signInExpiredAt);

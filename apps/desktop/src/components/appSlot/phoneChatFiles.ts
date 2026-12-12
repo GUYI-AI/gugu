@@ -110,9 +110,9 @@ export async function groupFileOpener(args: { chatId?: string; itemId: string; a
 }
 
 /** An App opened in a chat other than as a page of its own: the file it names there, or its files there — main's answer too. */
-export async function appInChat(args: { chatId: string; extensionId: string }): Promise<Result<AppInChat>> {
+export async function appInChat(args: { chatId: string; extensionId: string; existingOnly?: boolean }): Promise<Result<AppInChat>> {
   try {
-    return { success: true, data: await files.appInChat(args.chatId, appsHereNow().find((manifest) => manifest.id === args.extensionId)) }
+    return { success: true, data: await files.appInChat(args.chatId, appsHereNow().find((manifest) => manifest.id === args.extensionId), args.existingOnly) }
   } catch (error) {
     return failure(error)
   }

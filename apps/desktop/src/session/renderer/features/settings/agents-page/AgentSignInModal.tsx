@@ -4,12 +4,10 @@ import { CommandBlock } from '@/components/settings/addServer/CommandBlock';
 import '@/i18n/registerSettingsCatalog';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { AcpAuthLoginBinding } from '@renderer/lib/acp/auth-login-binding';
-import { LoginRefusedError } from '@renderer/lib/acp/login-refused-error';
 import type { AuthStatusModelState } from '@gugu/session-core/workspace-server/agent-config';
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
-import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link';
-import { cancelsLoginOnClose, loginAttemptSucceeded, pendingUrlToOpen, rereadOnReturn } from './login-success';
-import { SignInLinkBody, SubscriptionAuthPanel, type SignInCodeEntry, type SignInLinkPhase } from './SignInLinkBody';
+import { cancelsLoginOnClose, loginAttemptSucceeded, loginStartFailure, pendingUrlToOpen, rereadOnReturn, signInFailureDetail, type LoginFailure } from './login-success';
+import { SignInLinkBody, SubscriptionAuthPanel, useSignInBrowserLink, type SignInCodeEntry, type SignInLinkPhase } from './SignInLinkBody';
 import { AcpAuthenticateSignIn } from './AcpAuthenticateSignIn';
 import { resolveSignInMethods, signInManualCommand } from './agent-account';
 import { useAgent } from '@renderer/lib/stores/use-agents';
@@ -63,7 +61,7 @@ type AgentSignInModalArgs = {
 };
 
 /** 登录绑定的那张面 —— 本机与远端各一种,窗口不分。 */
-type LoginBinding = Pick<AcpAuthLoginBinding, 'sendInput' | 'resize' | 'markUrlHandled' | 'dispose'> & {
+type LoginBinding = Pick<AcpAuthLoginBinding, 'sendInput' | 'resize' | 'markUrlHandled' | 'dispose' | 'confirm'> & {
   status: { follow(listener: (state: AuthStatusModelState) => void): () => void };
   /** 再问一次登录态(本机那种有;远端那台由它自己判成没成)。 */
   refreshStatus?: () => void;
@@ -226,7 +224,7 @@ export function LinkSignIn({
   const { translate } = useSessionMessages();
   const [attempt, setAttempt] = useState(0);
   /** This attempt could not start or be confirmed: the host's reason, or '' when there is none to show; null otherwise. */
-  const [startFailure, setStartFailure] = useState<string | null>(null);
+  const [startFailure, setStartFailure] = useState<LoginFailure | null>(null);
   const [state, setState] = useState<AuthStatusModelState | null>(null);
   /** 这次登录印出来的链接;主进程那格被标成已处理后就清空了,这里留着。 */
   const [link, setLink] = useState<string | null>(null);
@@ -237,6 +235,7 @@ export function LinkSignIn({
   const [returned, setReturned] = useState(false);
   const [exitGraceOver, setExitGraceOver] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [confirmationFailed, setConfirmationFailed] = useState(false);
   const bindingRef = useRef<LoginBinding | null>(null);
   const stopInline = useRef<(() => void) | null>(null);
   const inlineRef = useRef(inline);
@@ -252,6 +251,7 @@ export function LinkSignIn({
     let startedSignedOut: boolean | null = null;
     const handled = new Set<string>();
     const item = inlineRef.current;
+    const confirmManagedCodex = providerId === 'codex' && !!connectionId && connectionId !== 'native';
     const previous = item?.queue.current;
     const lease = item ? Promise.withResolvers<void>() : undefined;
     if (item && lease) item.queue.current = lease.promise;
@@ -266,6 +266,7 @@ export function LinkSignIn({
     setReturned(false);
     setExitGraceOver(false);
     setConfirming(false);
+    setConfirmationFailed(false);
     /**
      * 人从浏览器回到这个窗口(`focus`)那一下再问一次登录态:有的家登完不退出(Antigravity 的 `agy`,#6335),
      * 退出是它从前唯一会触发重读的事件。只挂事件,❌ 轮询。从「已登录」开始的那一趟(换账号)不挂 ——
@@ -307,7 +308,7 @@ export function LinkSignIn({
         startedSignedOut ??= rereadOnReturn(current);
         if (loginAttemptSucceeded(current, progress) &&
           (current.login?.transport !== 'acp-authenticate' || current.login.outcome?.kind === 'succeeded')) {
-          if (!item) {
+          if (!item && !confirmManagedCodex) {
             binding.dispose(true);
             bindingRef.current = null;
             onSuccessRef.current();
@@ -328,7 +329,7 @@ export function LinkSignIn({
       });
     })().catch((error: unknown) => {
       rendererLogger('settings/agent-sign-in').warn({ error, providerId }, 'login start failed');
-      if (!disposed) setStartFailure(failureText(error));
+      if (!disposed) setStartFailure(loginStartFailure(error));
     });
 
     const settle = (confirm: boolean) => {
@@ -336,18 +337,30 @@ export function LinkSignIn({
         await startup;
         if (confirm) {
           try {
-            await target?.confirm();
+            if (target) await target.confirm();
+            else {
+              const binding = bindingRef.current;
+              if (!binding) return;
+              await binding.confirm();
+              binding.dispose(false);
+              bindingRef.current = null;
+            }
             if (!disposed) onSuccessRef.current();
             return;
           } catch (error) {
             rendererLogger('settings/subscriptions').warn({ error, providerId }, 'sign-in could not be confirmed');
             if (!disposed) {
               setConfirming(false);
-              setStartFailure(failureText(error));
+              setConfirmationFailed(!item && confirmManagedCodex);
+              setStartFailure(loginStartFailure(error));
             }
           }
         }
-        await target?.cancel(started);
+        if (target) await target.cancel(started);
+        else if (confirmManagedCodex) {
+          bindingRef.current?.dispose(true);
+          bindingRef.current = null;
+        }
       })().catch(error => {
         rendererLogger('settings/subscriptions').warn({ error, providerId }, 'sign-in cleanup failed');
       }).finally(() => lease?.resolve());
@@ -376,12 +389,13 @@ export function LinkSignIn({
 
   const prompts = login?.inputPromptCount ?? 0;
   const askingAgain = submittedAt !== null && login?.awaitingInput === true && prompts > submittedAt;
+  const browser = useSignInBrowserLink(link, attempt);
   const failed = startFailure !== null || login?.outcome?.kind === 'failed' || (exit !== null && (!exitedCleanly || exitGraceOver));
   useEffect(() => {
     if (failed) stopInline.current?.();
   }, [failed]);
   // 登录命令自己打出来的最后几行是给人看的原话(厂商写给用户的);起不来时是宿主说的原因。
-  const failure = startFailure || (failed ? exit?.tail || null : null);
+  const failure = signInFailureDetail(translate, startFailure, login?.outcome, failed ? exit?.tail : undefined);
   const signInPhase = (): SignInLinkPhase => {
     if (failed) return 'failed';
     if (confirming || exit || login?.outcome?.kind === 'succeeded' || (submittedAt !== null && !askingAgain)) return 'verifying';
@@ -414,9 +428,9 @@ export function LinkSignIn({
         }}>
           {translate(failed ? 'common.close' : 'agentsPage.signInCancel')}
         </Button>
-        {failed ? <Button variant="default" onClick={() => setAttempt((n) => n + 1)}>
+        {failed ? !confirmationFailed && <Button variant="default" onClick={() => setAttempt((n) => n + 1)}>
           {translate('agentsPage.signInRetry')}
-        </Button> : <Button variant="default" disabled={!link} onClick={() => link && openExternalLinkInBrowser(link)}
+        </Button> : <Button variant="default" disabled={!link} onClick={browser?.open}
           data-testid="agent-sign-in-open-page">
           <ExternalLink className="h-4 w-4" />
           {translate('agentsPage.signInOpenPage')}
@@ -425,7 +439,7 @@ export function LinkSignIn({
   );
   if (inline) {
     return <SubscriptionAuthPanel phase={signInPhase()} link={link} userCode={login?.userCode}
-      codeEntry={signInCode()} mode={inline.mode} onClose={onClose} onBack={inline.onBack} onCancel={inline.onCancel} onRetry={inline.onRetry} />;
+      codeEntry={signInCode()} browser={browser} failure={failure} mode={inline.mode} onClose={onClose} onBack={inline.onBack} onCancel={inline.onCancel} onRetry={inline.onRetry} />;
   }
   return (
     <>
@@ -443,14 +457,10 @@ export function LinkSignIn({
           userCode={login?.userCode ?? null}
           codeEntry={signInCode()}
           failure={failure}
+          browserOpenFailed={browser.failed}
         />
       </DialogContentArea>
       {linkFooter()}
     </>
   );
-}
-
-/** Only the host's own refusal is shown; any other failure (a broken wire) goes to the log and the dialog says only that it failed. */
-function failureText(error: unknown): string {
-  return error instanceof LoginRefusedError ? error.message : '';
 }

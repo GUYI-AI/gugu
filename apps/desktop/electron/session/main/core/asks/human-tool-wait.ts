@@ -48,12 +48,20 @@ export function registerHumanToolAsk(sessionId: string, requestId: string): () =
 
 /** Explicit stop/cancel remains cancellation; yielding never invokes this. */
 export function stopHumanToolWaits(sessionId: string): void {
-  for (const operation of active) if (operation.sessionId === sessionId) {
-    operation.record.paused = true;
-    try { if (operation.yielded) saveHumanToolRecord(operation.record); }
-    catch (error) { log.error('Human tool stop could not persist its pause', { sessionId, error: String(error) }); }
-    finally { operation.controller.abort(); }
-  }
+  snapshotHumanToolWaits(sessionId)();
+}
+
+/** The session's waits now, stopped by the returned function; waits a later turn opens are not in it. */
+export function snapshotHumanToolWaits(sessionId: string): () => void {
+  const operations = [...active].filter(operation => operation.sessionId === sessionId);
+  return () => {
+    for (const operation of operations) {
+      operation.record.paused = true;
+      try { if (operation.yielded) saveHumanToolRecord(operation.record); }
+      catch (error) { log.error('Human tool stop could not persist its pause', { sessionId, error: String(error) }); }
+      finally { operation.controller.abort(); }
+    }
+  };
 }
 
 /**

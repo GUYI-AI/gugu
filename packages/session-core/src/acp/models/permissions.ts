@@ -325,7 +325,7 @@ export function resolvePermissionModeFallback(
  * · 不在表里 ⇒ 沿阶梯往**严**的方向走,取第一个声明过的档(与 ACP runtime 的 `resolvePermissionModeFallback`
  *   同一个不变量:会话实际生效的档不得比所选的更松);一档都落不到 ⇒ `undefined`,由调用方决定怎么响亮。
  * · `full-access` 恒原样:它是阶梯顶端,实际落在哪一档都不可能比它更松;有些家的完全访问由会话包兑现、
- *   不在表里(opencode),❌ 因此把它降掉。
+ *   不在表里,❌ 因此把它降掉。
  * · 没声明档位表 ⇒ 原样(#6231 那 18 家逐家实测之前不替它们猜)。
  */
 export function resolveDeclaredPermissionMode(
@@ -333,7 +333,7 @@ export function resolveDeclaredPermissionMode(
   modes: ProviderPermissionModeMap | undefined
 ): GuguPermissionMode | undefined {
   if (wanted === 'ai-review' && !modes?.['ai-review']) return undefined;
-  // 规划不再是档位(只有 Claude 还声明它,由 `/plan` 进出):别家存着的 `plan` 落到最严的「每次询问」。
+  // 规划不再是档位(Claude 由 `/plan` 进出,MiMo 保留原生档):别家存着的 `plan` 落到最严的「每次询问」。
   if (wanted === 'plan' && modes && !modes.plan) return resolveDeclaredPermissionMode('read-only', modes);
   if (!modes || wanted === 'full-access' || wanted === 'own' || modes[wanted]) return wanted;
   if (wanted === 'ai-review') return undefined;

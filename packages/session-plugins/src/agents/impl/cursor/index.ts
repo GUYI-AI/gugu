@@ -118,6 +118,7 @@ export const provider = registerPluginBehavior(plugin, {
         // `--mode <mode> ... choices: "plan", "ask"`. TUI behavior remains
         // unmeasured and the descriptor keeps tui none/none.
         readOnlyFlag: '--mode ask',
+        nativeModelFlags: ['--model'],
         initialPromptFlag: '',
         resumeFlag: '--resume',
       }),

@@ -54,6 +54,6 @@ describe('the group Apps in a group', () => {
       if (appId === 'unread') return { success: false, error: 'offline' }
       return { success: true, data: { files: appId === 'board' ? [{ itemId: 'f1', name: 'a.board.json', displayName: 'a' }] : [] } }
     })
-    expect(await appsWithFilesIn('chat-1', ['broken', 'board', 'unread', 'empty'])).toEqual(['board'])
+    expect(await appsWithFilesIn('chat-1', ['broken', 'board', 'unread', 'empty'])).toEqual({ board: 'f1' })
   })
 })

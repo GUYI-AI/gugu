@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { followRendererSession, queryClient } from '@/lib/replica';
-import type { AgentInstallationStatus, AgentPayload } from '@shared/core/agents/agent-payload';
+import type { AgentInstallationStatus, AgentPayload, Installation } from '@shared/core/agents/agent-payload';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { until } from '../../../../../../../../tests/support/awaitCondition';
@@ -17,7 +17,7 @@ import { AgentAppDetailDialog } from '@renderer/features/apps/agent-app-detail-d
 // only through remote-hosts-store, so load it here as before.
 import '@renderer/lib/stores/app-state';
 
-const f = vi.hoisted(() => ({ install: vi.fn(), update: vi.fn(), cancelInstall: vi.fn(async () => true), progress: new Set<(progress: unknown) => void>(), override: null as AgentPayload | null, installed: false, config: { extraArgs: '--search' } as { extraArgs: string; env?: Record<string, string> } }));
+const f = vi.hoisted(() => ({ install: vi.fn(), setUsed: vi.fn(), update: vi.fn(), cancelInstall: vi.fn(async () => true), progress: new Set<(progress: unknown) => void>(), override: null as AgentPayload | null, installed: false, config: { extraArgs: '--search' } as { extraArgs: string; env?: Record<string, string> } }));
 const codex = { id: 'codex', name: 'Codex', status: 'missing', reading: 'not-detected', command: 'codex',
   installOptions: [{ method: 'mise', command: 'mise install http:gugu-codex', target: { kind: 'mise' } }],
   capabilities: { hostDependency: { updates: { kind: 'none' }, uninstall: { kind: 'none' } } },
@@ -37,7 +37,7 @@ vi.mock('@renderer/lib/ipc', async original => {
     listAgentInstallationStatus: async () => [f.override ?? { id: 'codex', ...installState(), used: { kind: 'auto' }, installations: [] } as unknown as AgentInstallationStatus],
     getSettings: async () => ({ value: f.config, defaults: {}, overrides: {} }),
     getInstallSourceVersions: async () => ({ sources: [] }),
-    install: f.install, update: f.update, cancelInstall: f.cancelInstall, getManagedVersions: async () => ({ currentVersion: '', versions: [] }),
+    install: f.install, setUsedInstallation: f.setUsed, update: f.update, cancelInstall: f.cancelInstall, getManagedVersions: async () => ({ currentVersion: '', versions: [] }),
   };
   return { ...actual, rpc: { ...actual.rpc, agents }, rpcOn: () => ({ agents }), events: { on: (channel: unknown, listener: (progress: unknown) => void) => {
     if (channel !== agentInstallProgressChannel) return () => {};
@@ -55,6 +55,9 @@ beforeEach(() => {
   queryClient.clear();
   f.installed = false;
   f.override = null;
+  f.install.mockReset();
+  f.setUsed.mockReset();
+  f.cancelInstall.mockClear();
   vi.mocked(toast).mockClear();
   f.config = { extraArgs: '--search' };
   followRendererSession('SIGNED_IN', 'market-agent-fixture');
@@ -216,4 +219,103 @@ it('shows the settings install row while installing: stage, source switch, measu
   const cancel = [...row()!.querySelectorAll('button')].find(b => b.textContent === translateSessionMessage('agentsPage.installCancel'));
   await act(async () => cancel!.click());
   expect(f.cancelInstall).toHaveBeenCalledExactlyOnceWith('codex');
+});
+
+
+const localProgram: Installation = {
+  id: '/fixture/local/codex', realpath: '/fixture/local/codex', pathEntry: '/fixture/local/codex',
+  isActive: true, manageable: false, provenance: { kind: 'homebrew', confidence: 'confirmed' },
+  status: 'available', version: '0.173.0', latestVersion: '0.173.0', updateAvailable: false,
+};
+const managedProgram: Installation = {
+  ...localProgram, id: 'managed', realpath: '/fixture/managed/codex', pathEntry: null,
+  manageable: true, provenance: { kind: 'mise', confidence: 'confirmed', ours: true },
+};
+const installedProgram = (overrides: Partial<AgentPayload> = {}): AgentPayload => ({
+  ...codex, status: 'available', reading: 'installed', version: '0.173.0', latestVersion: '0.173.0',
+  used: { kind: 'auto' }, installations: [localProgram], ...overrides,
+});
+const programRow = () => document.querySelector<HTMLElement>('[data-testid=agent-installation-row]');
+const sourceInput = (source: 'agentsPage.sourceLocal' | 'agentsPage.sourceManaged') =>
+  [...(programRow()?.querySelectorAll('label') ?? [])].find(label => label.textContent?.includes(translateSessionMessage(source)))
+    ?.querySelector<HTMLInputElement>('input[type=radio]');
+const installedRadio = () => sourceInput('agentsPage.sourceLocal');
+const managedRadio = () => sourceInput('agentsPage.sourceManaged');
+const progress = () => programRow()?.querySelector('[data-testid=market-detail-install-progress]');
+
+async function showInstalledProgram(overrides?: Partial<AgentPayload>) {
+  f.override = installedProgram(overrides);
+  await act(async () => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
+    <AgentAppDetailDialog agentId="codex" onClose={() => {}} />
+  </SessionLocalizationProvider></QueryClientProvider>));
+  await until('the installed local copy is selected', () => installedRadio()?.checked === true);
+}
+
+it('installs the missing managed copy from its radio once even with the local copy up to date', async () => {
+  await showInstalledProgram();
+  const inFlight = Promise.withResolvers<unknown>();
+  f.install.mockReturnValueOnce(inFlight.promise);
+  expect(programRow()?.textContent).toContain(translateSessionMessage('agentsPage.programCurrent'));
+  expect(programRow()?.textContent).not.toContain(translateSessionMessage('agentsPage.programUpgrade'));
+  expect(managedRadio()?.disabled).toBe(false);
+
+  await act(async () => managedRadio()?.click());
+  await until('the existing progress appears', () => !!progress());
+  expect(managedRadio()?.disabled).toBe(true);
+  expect(managedRadio()?.checked).toBe(false);
+  expect(installedRadio()?.checked).toBe(true);
+  await act(async () => managedRadio()?.click());
+  expect(f.install).toHaveBeenCalledExactlyOnceWith('codex', 'mise', undefined);
+  expect(f.setUsed).not.toHaveBeenCalled();
+
+  f.override = installedProgram({
+    used: { kind: 'method', method: 'mise' },
+    installations: [{ ...localProgram, isActive: false }, managedProgram],
+  });
+  await act(async () => inFlight.resolve({ success: true, data: {} }));
+  await until('the successful host selection is shown', () => managedRadio()?.checked === true);
+  expect(installedRadio()?.checked).toBe(false);
+  expect(f.setUsed).not.toHaveBeenCalled();
+});
+
+it.each(['failure', 'cancelled'] as const)('keeps the local copy selected after a managed install %s', async (outcome) => {
+  await showInstalledProgram();
+  const inFlight = Promise.withResolvers<unknown>();
+  f.install.mockReturnValueOnce(inFlight.promise);
+  await act(async () => managedRadio()?.click());
+  await until('the existing progress appears', () => !!progress());
+  if (outcome === 'cancelled') {
+    const cancel = [...(progress()?.querySelectorAll('button') ?? [])].find(button => button.textContent === translateSessionMessage('agentsPage.installCancel'));
+    expect(cancel).toBeDefined();
+    await act(async () => cancel?.click());
+    expect(f.cancelInstall).toHaveBeenCalledExactlyOnceWith('codex');
+  }
+  await act(async () => inFlight.resolve({
+    success: false, error: outcome === 'cancelled' ? { type: 'cancelled' }
+      : { type: 'command-failed', message: 'Managed installation failed.', output: 'download failed' },
+  }));
+  await until('the existing progress is dismissed', () => !progress());
+  expect(installedRadio()?.checked).toBe(true);
+  expect(managedRadio()?.checked).toBe(false);
+  expect(managedRadio()?.disabled).toBe(false);
+  expect(f.install).toHaveBeenCalledExactlyOnceWith('codex', 'mise', undefined);
+  expect(f.setUsed).not.toHaveBeenCalled();
+  if (outcome === 'failure') expect(programRow()?.querySelector('[role=alert]')).not.toBeNull();
+});
+
+it('selects an available managed copy without requesting another install', async () => {
+  await showInstalledProgram({ installations: [localProgram, { ...managedProgram, isActive: false }] });
+  await act(async () => managedRadio()?.click());
+  await until('the existing selection RPC runs', () => f.setUsed.mock.calls.length === 1);
+  expect(f.setUsed).toHaveBeenCalledExactlyOnceWith('codex', { kind: 'method', method: 'mise' });
+  expect(f.install).not.toHaveBeenCalled();
+});
+
+it('does not show a managed source if the agent has no managed installation method', async () => {
+  await showInstalledProgram({
+    installOptions: [],
+    installations: [localProgram, { ...managedProgram, status: 'missing', version: null, isActive: false }],
+  });
+  expect(managedRadio()).toBeUndefined();
+  expect(f.install).not.toHaveBeenCalled();
 });

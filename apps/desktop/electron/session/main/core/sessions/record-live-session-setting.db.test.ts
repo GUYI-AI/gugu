@@ -93,6 +93,13 @@ describe('活会话设置落库:改完 → 记录 → 重开读到新值', () =>
     expect(resolveSessionPermissionMode(session)).toBe('full-access');
   });
 
+  it('keeps MiMo plan as a native tier rather than a Claude overlay', async () => {
+    fixture.sqlite.prepare("UPDATE sessions SET provider = 'mimocode' WHERE id = ?").run(CONV);
+    await recordLiveSessionSetting(CONV, { dimension: 'permission', modeId: 'plan' });
+    expect((await reopened()).permissionMode).toBe('plan');
+    expect((await reopened()).planMode).toBeUndefined();
+  });
+
   it('权限:别名档(`dontAsk`)归到它声明的那一档', async () => {
     await recordLiveSessionSetting(CONV, { dimension: 'permission', modeId: 'dontAsk' });
     expect((await reopened()).permissionMode).toBe('read-only');

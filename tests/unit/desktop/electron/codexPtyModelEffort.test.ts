@@ -31,6 +31,8 @@ function codexAppServerCapabilities(bundle: SessionCapabilityBundle) {
     { cwd: '/tmp/worktree', lifecycle: 'fresh' },
   )
 }
+/** Codex's own browser plugins stay off in every session: js works the web pages. */
+const OWN_BROWSER_OFF = ['-c', 'plugins.browser@openai-bundled.enabled=false', '-c', 'plugins.chrome@openai-bundled.enabled=false']
 const started: {
   cwd: string
   extraArgs: string[]
@@ -274,7 +276,7 @@ describe('codex-app-server loader 的 model 单元', () => {
       '-c', 'projects={ "/tmp/worktree" = { trust_level = "trusted" } }',
     ]],
   ])('%s → emits only the selected model fields', (_label, model, expected) => {
-    expect(codexAppServerCapabilities({ ...base, model }).extraArgs ?? []).toEqual(expected)
+    expect(codexAppServerCapabilities({ ...base, model }).extraArgs ?? []).toEqual([...expected, ...OWN_BROWSER_OFF])
   })
   it('空串 / null → 一条模型或强度都不下发', () => {
     const models: Array<SessionModelCapability | null> = [
@@ -283,7 +285,7 @@ describe('codex-app-server loader 的 model 单元', () => {
     ]
     for (const model of models) {
       expect(codexAppServerCapabilities({ ...base, model }).extraArgs ?? [])
-        .toEqual(['-c', 'projects={ "/tmp/worktree" = { trust_level = "trusted" } }'])
+        .toEqual(['-c', 'projects={ "/tmp/worktree" = { trust_level = "trusted" } }', ...OWN_BROWSER_OFF])
     }
   })
 })

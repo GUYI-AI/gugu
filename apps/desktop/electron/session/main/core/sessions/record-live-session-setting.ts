@@ -97,7 +97,7 @@ export async function recordLiveSessionSetting(
         return null;
       }
       // Plan is not a tier: entering it keeps the tier to return to; any tier chosen leaves plan.
-      if (permissionMode === 'plan') changes.planMode = true;
+      if (row.provider === 'claude' && permissionMode === 'plan') changes.planMode = true;
       else Object.assign(changes, { permissionMode, planMode: false });
     } else if (setting.dimension === 'fast') {
       changes.fastMode = setting.value;

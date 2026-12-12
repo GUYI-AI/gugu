@@ -1,4 +1,5 @@
-import { panelItemKey, type PanelItem } from './chat-panel-item';
+import { log } from '@renderer/utils/logger';
+import { groupPageSlot, panelItemKey, type PanelItem } from './chat-panel-item';
 
 /** What closing a tab hands back to whoever opened it (a link's message, a topic's attachment): kept with the window, not the tab. */
 const restores = new Map<string, () => void>();
@@ -8,10 +9,21 @@ export function keepRestore(chatId: string, item: PanelItem, restore: () => void
   restores.set(restoreKey(chatId, item), restore);
 }
 
-/** The restore kept for this item, taken once: called as its tab closes. */
-export function takeRestore(chatId: string, item: PanelItem): (() => void) | undefined {
+// Capture the visible page at the close request. A moving pane keeps the tab until it lands.
+const closing = new Map<string, () => void>();
+
+export function stageTabRestore(chatId: string, tabId: string, item: PanelItem): void {
   const key = restoreKey(chatId, item);
   const restore = restores.get(key);
+  if (!restore) return;
   restores.delete(key);
-  return restore;
+  closing.set(groupPageSlot(chatId, tabId), restore);
+}
+
+export function restoreClosedTab(slot: string): void {
+  const restore = closing.get(slot);
+  if (!restore) return;
+  closing.delete(slot);
+  // A caller's error must not interrupt the engine's remaining pane cleanup.
+  try { restore(); } catch (error) { log.error('Could not restore the chat after closing a tab', error); }
 }
