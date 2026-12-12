@@ -249,7 +249,7 @@ describe('confirmed Agent deletion has one identity receipt', () => {
       groups.mockClear().mockRejectedValue(new Error('refresh unavailable'))
       await act(async () => { await expect(store!.removeOwnedAgent('agent-1')).resolves.toBeUndefined() })
       expect(contactsServiceMock.removeOwnedAgent).toHaveBeenCalledExactlyOnceWith('agent-1', undefined)
-      expect(groups).toHaveBeenCalledWith(authUser.id)
+      expect(groups).toHaveBeenCalledWith(authUser.id, expect.any(AbortSignal))
       expect(notify).not.toHaveBeenCalled()
     } finally { harness.cleanup() }
   })

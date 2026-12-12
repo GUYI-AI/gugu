@@ -1001,7 +1001,7 @@ afterAll(() => {
  * 靠「只有最后一步在 streaming 时微光」表达状态。gugu 的工具行两个身份都当，只能取一个。
  *
  * ⚠️ 「做完的行没有记号」这句话单独立不住：探针选错元素时它同样为真。所以前三条共用
- * **同一个探针**、只改 `status` 这一个自由度 —— 出错与等授权那两条就是它的阳控，证明这个
+ * **同一个探针**，出错那条是阳控，证明这个
  * 探针确实找得到记号。第四条守的是另一件事：去掉绿勾之后「做完了」还有东西表达
  * （没有微光），而不是把「跑着」和「做完」抹成同一个样子。
  */
@@ -1029,8 +1029,8 @@ describe('#4981 状态记号只留需要看一眼的那些', () => {
     expect((await readMarks(erroredTool)).marks).toBe(1)
   })
 
-  it('阳控：等授权的行仍然画记号', async () => {
-    expect((await readMarks(awaitingTool)).marks).toBe(1)
+  it('#5014：授权卡接管等待提示，工具行不再画盾牌', async () => {
+    expect(await readMarks(awaitingTool)).toEqual({ triggerFound: 1, marks: 0 })
   })
 
   it('跑着的行名字用运行墨色(静止)—— 「做完了」= 回到常态墨色，不是没有任何区别', async () => {

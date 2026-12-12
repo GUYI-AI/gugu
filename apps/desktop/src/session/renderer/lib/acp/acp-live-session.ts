@@ -232,14 +232,6 @@ export class AcpLiveSession {
     return this.client.setModeOption({ sessionId: this.sessionId, value });
   }
 
-  resolvePermission(requestId: string, optionId: string): Promise<Result<void, unknown>> {
-    return this.client.resolvePermission({
-      sessionId: this.sessionId,
-      requestId,
-      optionId,
-    });
-  }
-
   dispose(): void {
     this.connectionUnsubs.splice(0).forEach(unsubscribe => unsubscribe());
     this.draftReadyListeners.clear();

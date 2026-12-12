@@ -3,14 +3,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { bundledMigrations, initializeDatabase } from '../../initialize';
 import { createImMessageStore } from '../../../core/im-messages/store';
 
-describe('0068 message store off the log', () => {
+describe('0070 message store off the log', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
   afterEach(() => fixture?.close());
 
   // An installed client opens the new build once: its cached messages, ranges and their view version stay as they were,
   // so nothing is read again; only the log cursor (its table) and what it said of my seat go.
   it('upgrades the previous build\'s store in place: rows, ranges and the view they are of stay, the cursor and the seat facts go', async () => {
-    fixture = await openFixture('empty', { through: '0067_drop_im_message_claimed_revision' });
+    fixture = await openFixture('empty', { through: '0069_drop_im_message_claimed_revision' });
     const sql = fixture.sqlite;
     sql.exec(`
       INSERT INTO im_messages(account_id,id,chat_id,seq,created_at,content_type,content,is_whisper,to_user_ids,rest)

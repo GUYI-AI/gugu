@@ -121,7 +121,7 @@ describe('permanent native IM retirement', () => {
     const oldRows = sql.prepare('SELECT * FROM im_messages').all()
     const oldLedger = sql.prepare('SELECT * FROM __drizzle_migrations ORDER BY id').all()
     await initializeDatabase(sql)
-    // 0067 drops the notification claim nobody read (claimed_revision); every other value of the row is unchanged.
+    // 0069 drops the notification claim nobody read (claimed_revision); every other value of the row is unchanged.
     expect(sql.prepare('SELECT * FROM im_messages').all()).toEqual(oldRows.map(row => {
       const { claimed_revision: _dropped, ...kept } = row as Record<string, unknown>
       return kept

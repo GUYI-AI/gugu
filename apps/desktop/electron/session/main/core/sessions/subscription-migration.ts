@@ -1,4 +1,4 @@
-import { customModelRefFromOption, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { eq } from 'drizzle-orm';
 import type { SessionSummary } from '@gugu/session-core/acp';
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge';
@@ -24,12 +24,7 @@ function acpBusy(summary: SessionSummary | undefined): boolean {
 }
 
 /** 此刻进程在跑的这一家的会话(两种腿);自定义模型有独立的凭据,不参与账号切换。 */
-export function liveSessions(providerId: SubscriptionProvider, scope?: { connectionId: string; defaultId: string }): LiveSession[] {
-  const usesConnection = (model: string | null | undefined) => {
-    if (customModelRefFromOption(model)) return false;
-    const subscription = subscriptionModelRefFromOption(model);
-    return scope ? (subscription?.connectionId ?? scope.defaultId) === scope.connectionId : !subscription;
-  };
+export function liveSessions(providerId: SubscriptionProvider): LiveSession[] {
   const live = new Map<string, LiveSession>();
   // Session life tracks running sessions, including side chats. Summaries report whether each run is busy.
   const summaries = acpAgentStatusBridge.current();
@@ -38,7 +33,7 @@ export function liveSessions(providerId: SubscriptionProvider, scope?: { connect
     const recordId = parentId ?? sessionId;
     const row = db.select({ projectId: sessions.projectId, provider: sessions.provider, config: sessions.config }).from(sessions).where(eq(sessions.id, recordId)).get();
     if (!row) throw new Error(`subscription switch: running session ${recordId} has no row`);
-    if (row.provider !== providerId || !usesConnection(row.config?.model)) continue;
+    if (row.provider !== providerId || customModelRefFromOption(row.config?.model)) continue;
     live.set(sessionId, { projectId: row.projectId, sessionId, busy: acpBusy(summaries.get(sessionId)), acp: true });
   }
   for (const { metadata, ptySessionId } of ptySessionRegistry.listActiveSessions()) {
@@ -47,7 +42,7 @@ export function liveSessions(providerId: SubscriptionProvider, scope?: { connect
     if (!parsed) continue;
     const { projectId, leafId: sessionId } = parsed;
     const row = db.select({ status: sessions.agentStatus, config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)).get();
-    if (!usesConnection(row?.config?.model)) continue;
+    if (customModelRefFromOption(row?.config?.model)) continue;
     live.set(sessionId, { projectId, sessionId, busy: row?.status === 'working' || row?.status === 'needs_user', acp: false });
   }
   return [...live.values()];

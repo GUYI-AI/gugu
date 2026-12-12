@@ -590,6 +590,29 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {}
     },
+    "im_message_accounts": {
+      "name": "im_message_accounts",
+      "columns": {
+        "account_id": {
+          "name": "account_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "through_revision": {
+          "name": "through_revision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {}
+    },
     "im_message_chats": {
       "name": "im_message_chats",
       "columns": {
@@ -614,6 +637,43 @@
           "notNull": false,
           "autoincrement": false
         },
+        "own_member": {
+          "name": "own_member",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "membership_revoked": {
+          "name": "membership_revoked",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "membership_revision": {
+          "name": "membership_revision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "chat_revision": {
+          "name": "chat_revision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "archived": {
+          "name": "archived",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
         "view_v": {
           "name": "view_v",
           "type": "integer",
@@ -627,7 +687,8 @@
           "name": "im_message_chats_source",
           "columns": [
             "account_id",
-            "source_chat_id"
+            "source_chat_id",
+            "own_member"
           ],
           "isUnique": false
         }
@@ -914,6 +975,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "claimed_revision": {
+          "name": "claimed_revision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         }
       },
@@ -2924,6 +2992,6 @@
   "internal": {
     "indexes": {}
   },
-  "id": "4a061680-8fc2-4872-a6d8-fe64d0efb760",
-  "prevId": "4e2fe020-4a8e-4f51-93b5-fe2cfb713756"
+  "id": "ed286d9b-90f1-4d8c-be0d-e2c370b86af4",
+  "prevId": "9b7a61c7-05d9-4b90-a463-479ea24d359a"
 }

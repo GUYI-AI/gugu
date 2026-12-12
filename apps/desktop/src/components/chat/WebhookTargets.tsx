@@ -29,15 +29,12 @@ export function WebhookTargetSheet({ members, initial, actionLabel, busy = false
   const [picked, setPicked] = useState<string[]>([...initial])
   const [query, setQuery] = useState('')
   const full = picked.length >= GROUP_WEBHOOK_TARGET_MAX
-  const needle = query.trim().toLocaleLowerCase()
-  const rows = members
-    .map((member) => personPickRow({ id: member.id, name: identitiesById[member.id]?.display_name ?? '', avatar: identitiesById[member.id]?.avatar, isAgent: member.type === 'agent' }))
-    .filter((row) => !needle || row.name.toLocaleLowerCase().includes(needle))
+  const rows = members.map((member) => personPickRow({ id: member.id, name: identitiesById[member.id]?.display_name ?? '', avatar: identitiesById[member.id]?.avatar, isAgent: member.type === 'agent' }))
   const toggle = (id: string) => setPicked((ids) => ids.includes(id) ? ids.filter((entry) => entry !== id) : ids.length >= GROUP_WEBHOOK_TARGET_MAX ? ids : [...ids, id])
   return (
     <ChatPickSheet title={t('group.webhooks.targetsTitle')} testId="group-webhook-targets-picker" onClose={() => { if (!busy) onClose() }}
       above={<p className={cn('!m-0', captionClass)}>{t('group.webhooks.targetsBody', { max: GROUP_WEBHOOK_TARGET_MAX })}</p>}
-      sections={pickSections([{ id: 'members', items: rows }])} selected={new Set(picked)} onToggle={toggle} query={query} onQuery={setQuery} placeholder={t('group.memberList.search')}
+      sections={pickSections([{ id: 'members', items: rows }], query)} selected={new Set(picked)} onToggle={toggle} query={query} onQuery={setQuery} placeholder={t('group.memberList.search')}
       empty={query ? t('group.memberList.noMatches', { query }) : t('group.webhooks.targetsNone')}
       picked={full ? t('group.webhooks.targetsLimit', { max: GROUP_WEBHOOK_TARGET_MAX }) : t('group.webhooks.targetsPicked', { count: picked.length, max: GROUP_WEBHOOK_TARGET_MAX })}
       actionLabel={actionLabel} actionDisabled={busy} onAction={() => onSave(picked)} error={error} />

@@ -175,10 +175,11 @@ export function appResourceOf(remote: LibraryRemoteDevice | null, updates: Marke
   return { kind: 'app' as const, target: { kind: 'app-detail' as const, extensionId: appId, deviceId: remote?.deviceId ?? readCachedDevices().find(device => device.is_current_device)?.device_id }, facts: updates?.forkBehind?.[appId] ? ['behind' as const] : [] };
 }
 
-/** The installed Apps the search matches, by name. */
-export function installedRowsOf(apps: Pick<InstalledApps, 'manifests'> | null, query: string): ExtensionManifest[] {
-  return (apps ? apps.manifests : [])
-    .filter((manifest) => matchesAppQuery(manifest, query))
+/** Only user-installed Apps participate in the Installed list, its counts and bulk actions. */
+export function installedRowsOf(apps: Pick<InstalledApps, 'manifests' | 'isPreinstalled'> | null, query: string): ExtensionManifest[] {
+  if (!apps) return [];
+  return apps.manifests
+    .filter((manifest) => !apps.isPreinstalled(manifest.id) && matchesAppQuery(manifest, query))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 

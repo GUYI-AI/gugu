@@ -1,4 +1,3 @@
-import { subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import type { CustomModelConnection, CustomModelRef, ModelProtocol } from '@gugu/session-core/models/custom-model';
 import { agentSteersActiveAcpTurn } from '@shared/core/agents/agent-payload';
 import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/client';
@@ -18,7 +17,6 @@ export type SessionModelMenu = {
   providerId?: string;
   customModels?: CustomModelConnection[];
   customModel?: CustomModelRef;
-  subscriptionModel?: string;
   modelProtocols?: readonly ModelProtocol[];
   customModelCapability?: { modelOptional?: true; convertFrom?: readonly import('@gugu/session-core/models/custom-model').ModelProtocol[] };
   steers?: boolean;
@@ -78,7 +76,7 @@ export async function readSessionModelMenu(sessionId: string, providerId: string
   const model = db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)).get()?.config?.model;
   const customModel = customModelRefFromOption(model);
   return {
-    providerId, customModels: records, ...(subscriptionModelRefFromOption(model) ? { subscriptionModel: model } : {}), ...(customModel ? { customModel } : {}), modelProtocols: agent?.capabilities.modelProtocols,
+    providerId, customModels: records, ...(customModel ? { customModel } : {}), modelProtocols: agent?.capabilities.modelProtocols,
     customModelCapability: agent?.capabilities.customModel,
     ...(selection !== undefined ? { conversationSelection: selection } : {}),
     agentName: agent?.name ?? providerId,

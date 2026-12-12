@@ -8,8 +8,8 @@ vi.mock("../../../../apps/desktop/src/lib/connection", () => ({
 }))
 vi.mock("../../../../apps/desktop/src/lib/supabase", () => ({
   dataClient: { schema: () => ({ from: (table: string) => ({ select: () => table === "experts"
-    ? { order: () => ({ order: async () => { reads.count += 1; return { data: experts.map((row) => ({ ...row })), error: null } } }) }
-    : Promise.resolve({ data: [], error: null }) }) }) },
+    ? { order: () => ({ order: () => ({ abortSignal: async () => { reads.count += 1; return { data: experts.map((row) => ({ ...row })), error: null } } }) }) }
+    : { abortSignal: async () => ({ data: [], error: null }) } }) }) },
 }))
 
 const { followRendererSession, queryClient, readToldAgain } = await import("../../../../apps/desktop/src/lib/replica")

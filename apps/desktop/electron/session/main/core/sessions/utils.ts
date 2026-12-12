@@ -1,4 +1,4 @@
-import { runtimeModelId, customModelRefFromOption, subscriptionModelRefFromOption, customModelOptionId } from '@gugu/session-core/models/custom-model';
+import { runtimeModelId, customModelRefFromOption, customModelOptionId } from '@gugu/session-core/models/custom-model';
 import { knownSessionName, sessionName } from './session-name';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { type SessionRow } from '@main/db/schema';
@@ -102,10 +102,11 @@ export function mapSessionRowToSession(
     // The legacy bool hid its omission: a terminal Claude plan had no permission flag and fell back to read-only,
     // while ACP kept the mode only in the new optimistic row and lost it on reopen or reload.
     permissionMode: config?.permissionMode,
+    ...(acp?.planMode ? { planMode: true } : {}),
     providerSessionId: row.providerSessionId ?? undefined,
     providerSessionState: config?.providerSessionState,
     pendingRestart: config?.pendingRestart,
-    model: subscriptionModelRefFromOption(config?.model) ? config?.model : runtimeModelId(config?.model),
+    model: runtimeModelId(config?.model),
     customModel: customModelRefFromOption(config?.model) ?? undefined,
     effort: config?.effort,
     fastMode: config?.fastMode,

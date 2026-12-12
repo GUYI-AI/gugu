@@ -92,13 +92,13 @@ it('uses empty user search results when the RPC returns a null JSON body', async
 
 it('keeps groups without members when the membership query returns a null JSON body', async () => {
   respondWithNull('contact_group_members', { contact_groups: [group] })
-  await expect(contactsService.getContactGroups(ownerId)).resolves.toEqual([{ id: group.id, name: group.name, sort_order: group.sort_order, contactIds: [] }])
+  await expect(contactsService.getContactGroups(ownerId, new AbortController().signal)).resolves.toEqual([{ id: group.id, name: group.name, sort_order: group.sort_order, contactIds: [] }])
   expect(fetchLists).toHaveBeenCalledTimes(2)
 })
 
 it('uses an empty contacts group list when the groups query returns a null JSON body', async () => {
   respondWithNull('contact_groups', { contact_group_members: [] })
-  await expect(contactsService.getContactGroups(ownerId)).resolves.toEqual([])
+  await expect(contactsService.getContactGroups(ownerId, new AbortController().signal)).resolves.toEqual([])
   expect(fetchLists).toHaveBeenCalledTimes(2)
 })
 

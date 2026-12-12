@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const apps = vi.hoisted(() => ({ installed: true, enabled: true, rootDir: '', manifest: { version: '0.4.6' }, manifestDigest: 'v1' }));
+const apps = vi.hoisted(() => ({ installed: true, enabled: true, rootDir: '', manifestDigest: 'v1' }));
 vi.mock('../apps/apps-root', () => ({
   appsService: () => ({ isInstalled: () => apps.installed, isEnabled: () => apps.enabled, get: () => apps }),
 }));
@@ -11,13 +11,13 @@ vi.mock('../../../../foundation/egress/installer', () => ({
   installerEnvironment: async (_origin: string, source: NodeJS.ProcessEnv) => ({ ...source, HTTPS_PROXY: 'http://proxy.test:3128' }),
 }));
 
-import { browserUseInstaller, installStandaloneKernel, readStandaloneKernelAsset, StandaloneInstallerError } from './standalone-kernel-installer';
+import { engineInstaller, installStandaloneKernel, readStandaloneKernelAsset, StandaloneInstallerError } from './standalone-kernel-installer';
 
 const asset = { version: '155.0.8059.12', revision: '1247', bytes: 2000, sha256: 'a'.repeat(64) };
 let dir: string;
 let root: string;
 
-/** A stand-in for Browser Use's install-browser.mjs: prints `lines` (a function of its argv and env) and exits. */
+/** A stand-in for Computer Use's install-browser.mjs: prints `lines` (a function of its argv and env) and exits. */
 async function installer(body: string): Promise<string> {
   const program = path.join(dir, 'app', 'program', 'lib', 'install-browser.mjs');
   await mkdir(path.dirname(program), { recursive: true });
@@ -30,29 +30,18 @@ beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'standalone-installer-'));
   root = path.join(dir, 'BrowserKernels');
   Object.assign(apps, { installed: true, enabled: true, rootDir: path.join(dir, 'app') });
-  apps.manifest.version = '0.4.6';
 });
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
-describe('the Browser Use installer', () => {
-  it('is found only in an installed, turned-on Browser Use that ships it', async () => {
-    expect(browserUseInstaller()).toEqual({ provider: 'outdated', program: null });
+describe('the Computer Use installer', () => {
+  it('is found only in an installed, turned-on Computer Use that ships it', async () => {
+    expect(engineInstaller()).toEqual({ provider: 'outdated', program: null });
     const program = await installer('');
-    expect(browserUseInstaller()).toEqual({ provider: 'ready', program, digest: 'v1' });
+    expect(engineInstaller()).toEqual({ provider: 'ready', program, digest: 'v1' });
     apps.enabled = false;
-    expect(browserUseInstaller()).toEqual({ provider: 'disabled', program: null });
+    expect(engineInstaller()).toEqual({ provider: 'disabled', program: null });
     apps.installed = false;
-    expect(browserUseInstaller()).toEqual({ provider: 'missing', program: null });
-  });
-
-  it('requires a receipt-capable App before offering a download, even when the old script exists', async () => {
-    const program = await installer('');
-    apps.manifest.version = '0.4.5';
-    expect(browserUseInstaller()).toEqual({ provider: 'outdated', program: null });
-    for (const version of ['0.4.6', '0.4.10', '0.5.0']) {
-      apps.manifest.version = version;
-      expect(browserUseInstaller()).toEqual({ provider: 'ready', program, digest: 'v1' });
-    }
+    expect(engineInstaller()).toEqual({ provider: 'missing', program: null });
   });
 
   it('reads what would be downloaded, or that this computer has no build', async () => {
@@ -103,7 +92,7 @@ describe('the Browser Use installer', () => {
 
   it.each(['{"event":', 'not-json\n', '{"event":"done"}\n', 'null\n'])('rejects malformed or truncated output %s', async text => {
     const program = await installer(`process.stdout.write(${JSON.stringify(text)});`);
-    await expect(readStandaloneKernelAsset(program)).rejects.toThrow('Invalid Browser Use installer output');
+    await expect(readStandaloneKernelAsset(program)).rejects.toThrow('Invalid Computer Use installer output');
   });
   it('bounds info when a provider never replies', async () => {
     const program = await installer('setInterval(() => {}, 1000);');

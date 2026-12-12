@@ -56,7 +56,7 @@ function reportHostWait(conversationId: string, id: string, open: boolean, sourc
 export function ask(
   conversationId: string,
   request: AskEntry['request'],
-  options: { signal?: AbortSignal; timeoutMs?: number; refuse?: AskEntry['refuse'] }
+  options: { signal?: AbortSignal; timeoutMs?: number; onOpened?: () => void; refuse?: AskEntry['refuse'] }
 ): Promise<AskResult> {
   if (!readSessionRow(conversationId)) return Promise.resolve('unavailable');
   if (options.signal?.aborted) return Promise.resolve('withdrawn');
@@ -94,6 +94,7 @@ export function ask(
     options.signal?.addEventListener('abort', onAbort, { once: true });
     reportHostWait(conversationId, wait, true, request.origin.source);
     syncAsked(conversationId);
+    options.onOpened?.();
   });
 }
 

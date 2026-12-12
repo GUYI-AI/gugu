@@ -976,6 +976,13 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "claimed_revision": {
+          "name": "claimed_revision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -2985,6 +2992,6 @@
   "internal": {
     "indexes": {}
   },
-  "id": "4e2fe020-4a8e-4f51-93b5-fe2cfb713756",
+  "id": "9b7a61c7-05d9-4b90-a463-479ea24d359a",
   "prevId": "09d40d09-ac19-468e-a7dd-0d446e233ad1"
 }

@@ -7,10 +7,10 @@ import { chatDb } from '../supabase'
 export const readableTopic = replica({
   name: 'readableTopic',
   scope: 'account',
-  read: async (_owner: string, chatId: string): Promise<ChatItem | null> => {
+  networkRead: async ({ signal }, _owner: string, chatId: string): Promise<ChatItem | null> => {
     const query = chatDb.from('chats')
       .select('id, public_id, name, created_at, last_message_at, next_message_seq, pinned_message_id, source_chat_id, source_message_id')
-      .eq('kind', 'topic').eq('status', 'active')
+      .eq('kind', 'topic').eq('status', 'active').abortSignal(signal)
     const { data, error } = await (/^\d+$/.test(chatId) ? query.eq('public_id', Number(chatId)) : query.eq('id', chatId)).maybeSingle()
     if (error) throw new Error(error.message)
     return data && {
