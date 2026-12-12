@@ -194,3 +194,33 @@ it.each(['light', 'dark'])('centers +5 in the %s group running pill at 375px and
   expect(rect(capsule).height).toBe(rect(token).height)
   expect(getComputedStyle(capsule).borderRadius).toBe(getComputedStyle(token).borderRadius)
 })
+
+it.each(['light', 'dark'])('keeps the transcript out of the %s topic dock while it scrolls behind the running row', async theme => {
+  await page.viewport(390, 844)
+  setLocalePreference('en-US')
+  document.documentElement.dataset.theme = theme
+  document.documentElement.setAttribute('data-phone-shell', '')
+  harness = createReactHarness()
+  Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', background: 'var(--bg)' })
+  const topic = chat({ id: 'strip-topic', kind: 'topic', name: 'Lane reports' })
+  activity.count = 7
+  const line = 'PR head 4d869159 is one commit ahead of the merge base; current dev 87d6584c has more on top. '
+  await renderWithAppProviders(harness, <LocalizationProvider><PhoneViewportShell mobile style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+    <ChatAreaPanel mobile imPage />
+  </PhoneViewportShell></LocalizationProvider>, { chat: {
+    activeChat: topic, activeChatId: topic.id,
+    messages: Array.from({ length: 6 }, (_, i) => message({ id: `strip-${i}`, seq: i + 1, chat_id: topic.id, content: line.repeat(3) })),
+  } })
+  const root = harness.container
+  await until('topic running row', () => !!root.querySelector('.rtb-bar > .rtb-more'))
+  const dock = root.querySelector<HTMLElement>('[data-chat-bottom-dock]')!
+  await until('the newest message row', () => !!root.querySelector('[data-msg-id="strip-5"]'))
+  const bubble = root.querySelector<HTMLElement>('[data-msg-id="strip-5"]')!
+  let scroller: HTMLElement | null = bubble.parentElement
+  while (scroller && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement
+  // Leave the newest message half under the dock, as when reading back from the end.
+  await act(async () => { scroller!.scrollTop = scroller!.scrollHeight - scroller!.clientHeight - 80 })
+  await until('the last message reaches under the dock', () => bubble.getBoundingClientRect().bottom > dock.getBoundingClientRect().top + 40)
+  await page.screenshot({ element: harness.container, path: `__screenshots__/strip-overlap-${theme}.png` })
+  expect(getComputedStyle(dock).backgroundColor).toBe(theme === 'dark' ? 'rgb(15, 15, 15)' : 'rgb(255, 255, 255)')
+})

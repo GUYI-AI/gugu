@@ -1,9 +1,10 @@
 /* The slot already supplies 8px below the composer; the phone wrapper supplies only the native safe area. */
 .gg-phone-chat-dock { --phone-composer-bottom-pad: env(safe-area-inset-bottom); }
-/* The signed group has one continuous opaque dock; its overlay still lets the transcript scroll. */
-[data-signed-phone-group] .gg-phone-chat-dock { background-color: var(--bg); }
+/* A phone dock is one continuous opaque surface (groups, topics, threads): its rows and pills have no fill of their own,
+   so the transcript must not show through them. Its overlay still lets the transcript scroll. */
+.gg-phone-chat-dock { background-color: var(--bg); }
 /* On that surface a second fill under a rounded border only blurs its corners. */
-[data-signed-phone-group] .gg-phone-chat-dock .gg-phone-composer-control::before { background: transparent; }
+.gg-phone-chat-dock .gg-phone-composer-control::before { background: transparent; }
 /* Other closed phone docks still float as on desktop, with tighter rows. */
 /* An empty running row collapses: the spacing is the content's margin, and :empty hides the content (no :has(): WebView < 105 drops it). */
 .gg-phone-chat-dock [data-running-bar-content]:empty { display: none; }
