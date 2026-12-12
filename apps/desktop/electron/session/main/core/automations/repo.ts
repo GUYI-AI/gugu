@@ -1,7 +1,7 @@
 import { activitySignal } from '../activity/signals';
 import { randomUUID } from 'node:crypto';
 import { Cron } from 'croner';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { getPlugin, isValidProviderId } from '@main/core/agents/plugin-registry';
 import { generateRandom } from '@main/core/sessions/name-generation/generateSessionName';
@@ -703,7 +703,7 @@ export async function markDueCronRunsQueued(
   });
 }
 
-export async function enabledAutomationsWithoutQueuedRun(): Promise<Automation[]> {
+export async function enabledAutomationsWithoutQueuedRun(now: number): Promise<Automation[]> {
   const rows = await db
     .select({ automation: automations })
     .from(automations)
@@ -712,7 +712,9 @@ export async function enabledAutomationsWithoutQueuedRun(): Promise<Automation[]
       and(
         eq(automationRuns.automationId, automations.id),
         inArray(automationRuns.status, ['scheduled', 'queued']),
-        eq(automationRuns.triggerKind, 'cron')
+        eq(automationRuns.triggerKind, 'cron'),
+        // Expired queued runs skip the worker that would schedule the next occurrence.
+        or(eq(automationRuns.status, 'scheduled'), isNull(automationRuns.deadlineAt), gt(automationRuns.deadlineAt, now))
       )
     )
     .where(
@@ -940,7 +942,11 @@ export async function findRunsStuckInCreatingSession(): Promise<Array<{ id: stri
     .from(automationRuns)
     .leftJoin(sessions, eq(sessions.automationRunId, automationRuns.id))
     .leftJoin(automations, eq(automations.id, automationRuns.automationId))
-    .where(and(eq(automationRuns.status, 'creating_session'), isNull(sessions.id)));
+    .where(and(
+      eq(automationRuns.status, 'creating_session'),
+      // Recovery can fail a committed creation, but must not requeue a linked agent delivery.
+      or(isNull(sessions.id), isNull(automations.agentSessionId))
+    ));
   return rows;
 }
 

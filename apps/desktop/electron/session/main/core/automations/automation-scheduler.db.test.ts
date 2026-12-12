@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import type { AutomationRun } from '@shared/core/automations/automation-run';
 import { AutomationScheduler, type SchedulerCallbacks } from './automation-scheduler';
-import { insertRun } from './repo';
+import { insertRun, listAutomationRunCleanupTargets } from './repo';
 import { markRunDone } from './run-transitions';
 import type { AutomationRunExecutor } from './runtime';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -246,6 +246,46 @@ describe('AutomationScheduler recovery', () => {
     expect(getRunRow(fixture, run.id)?.error).toContain('interrupted_by_restart');
   });
 
+  it('settles a creation interrupted after the session commit without starting it again', async () => {
+    seedProject(fixture);
+    const id = seedAutomation(fixture);
+    const run = await insertTestRun(id, { status: 'creating_session', startedAt: Date.now() });
+    seedAutomationSession(fixture, run.id, 'committed');
+    const execute = vi.fn(doneExecutor);
+    const scheduler = new AutomationScheduler(makeCallbacks(), execute);
+    scheduler.start();
+    await scheduler.drainQueue();
+    scheduler.stop();
+
+    expect(getRunRow(fixture, run.id)?.status).toBe('failed');
+    expect(getRunRow(fixture, run.id)?.error).toContain('interrupted_by_restart');
+    expect(await listAutomationRunCleanupTargets(id)).toContainEqual(
+      expect.objectContaining({ runId: run.id, sessionId: 'committed', status: 'failed' })
+    );
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('leaves a committed creation alone when restarting the timer with its worker still active', async () => {
+    seedProject(fixture);
+    const run = await insertTestRun(seedAutomation(fixture));
+    const record = recordingCallbacks();
+    const { executor, release } = makeHeldExecutor();
+    const scheduler = new AutomationScheduler(record.callbacks, executor);
+    scheduler.start();
+    await record.reached(run.id, 'creating_session');
+    seedAutomationSession(fixture, run.id);
+    scheduler.stop();
+    scheduler.start();
+    await scheduler.drainQueue();
+    scheduler.stop();
+
+    const status = getRunRow(fixture, run.id)?.status;
+    release();
+    await record.reached(run.id, 'done');
+    expect(status).toBe('creating_session');
+    expect(record.steps.map((step) => step.status)).toEqual(['creating_session', 'done']);
+  });
+
   it('leaves healthy queued runs untouched during recovery', async () => {
     seedProject(fixture);
     const automationId = seedAutomation(fixture);
@@ -290,6 +330,25 @@ describe('AutomationScheduler bootstrap self-healing', () => {
     await scheduler.reload();
 
     expect(countRunsByStatus(fixture, 'scheduled', 'automation-1')).toBe(1);
+  });
+
+  it('skips an expired queued cron and restores its missing successor on the first bootstrap', async () => {
+    vi.setSystemTime(Date.UTC(2026, 4, 15, 12));
+    seedProject(fixture);
+    const id = seedAutomation(fixture);
+    // Crashed between queuing yesterday's run and scheduling today's.
+    const run = await insertTestRun(id, {
+      scheduledAt: Date.UTC(2026, 4, 14, 9),
+      deadlineAt: Date.UTC(2026, 4, 15, 9),
+    });
+    const execute = vi.fn(doneExecutor);
+    await new AutomationScheduler(makeCallbacks(), execute).reload();
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(getRunRow(fixture, run.id)?.status).toBe('skipped');
+    expect(getRunRow(fixture, run.id)?.error).toContain('deadline_exceeded');
+    expect(fixture.sqlite.prepare("SELECT scheduled_at FROM automation_runs WHERE status = 'scheduled'").all())
+      .toEqual([{ scheduled_at: Date.UTC(2026, 4, 16, 9) }]);
   });
 
   it('is idempotent — calling reload() twice creates no duplicates', async () => {
