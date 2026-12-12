@@ -9,7 +9,7 @@ import { chatDb } from '../supabase'
  * matcher as the agent tools (idPrefix.ts) over this chat's live messages, newest first. One row: that message; several:
  * the candidates; none: no such message here. At most 11 are read — enough to say "several".
  */
-export async function messagesByIdPrefix(chatId: string, prefix: string, userId: string): Promise<MessageItem[]> {
+export async function messagesByIdPrefix(chatId: string, prefix: string, userId: string, signal: AbortSignal): Promise<MessageItem[]> {
   const range = uuidPrefixRange(prefix)
   if (!range) return []
   const { data, error } = await chatDb
@@ -19,7 +19,7 @@ export async function messagesByIdPrefix(chatId: string, prefix: string, userId:
     .gte('id', range.lo).lte('id', range.hi)
     .is('deleted_at', null).not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
     .order('created_at', { ascending: false })
-    .limit(11)
+    .limit(11).abortSignal(signal)
   if (error) throw new Error(error.message)
   const items = (data ?? []).flatMap((row) => messageItemFromRow(row as RawMessageRow, userId) ?? [])
   return idPrefixMatches(prefix, await visibleMessageRows(userId, items), (item) => item.id).map(([, item]) => item)

@@ -83,7 +83,7 @@ export function buildDraftLinkPills(lookup: () => Lookup | null) {
         },
         view() {
           const started = new WeakSet<object>();
-          let live = true;
+          const viewLife = new AbortController();
           return {
             update(view) {
               const scope = lookup();
@@ -91,11 +91,11 @@ export function buildDraftLinkPills(lookup: () => Lookup | null) {
                 if (started.has(key)) continue;
                 started.add(key);
                 // Even a synchronous name starts after the editor's original transaction has finished updating.
-                void Promise.resolve().then(() => scope?.resolve(reference, scope.messageChat) ?? null).catch(() => null)
-                  .then((name) => { if (live) complete(view, key, lookup() === scope ? name : null, scope?.messageChat); });
+                void Promise.resolve().then(() => scope?.resolve(reference, scope.messageChat, viewLife.signal) ?? null).catch(() => null)
+                  .then((name) => { if (!viewLife.signal.aborted) complete(view, key, lookup() === scope ? name : null, scope?.messageChat); });
               }
             },
-            destroy() { live = false; },
+            destroy() { viewLife.abort(); },
           };
         },
       })];

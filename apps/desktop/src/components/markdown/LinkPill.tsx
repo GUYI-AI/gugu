@@ -32,7 +32,7 @@ const SessionLinkCard = lazy(() => import('../SessionLinkCard').then((module) =>
 
 // Reads are key-only replicas (lib/replica).
 const linkedMessagePrefix = replica({ name: 'link-pill-message-prefix', scope: 'account', keep: 5 * 60_000,
-  read: (accountId, chatId: string, prefix: string) => messagesByIdPrefix(chatId, prefix, accountId) })
+  networkRead: ({ signal }, accountId, chatId: string, prefix: string) => messagesByIdPrefix(chatId, prefix, accountId, signal) })
 
 /**
  * Each kind's mark: one line glyph in the text's colour, nothing else (owner 2026-11-16: no faces in a pill). A kind gets a

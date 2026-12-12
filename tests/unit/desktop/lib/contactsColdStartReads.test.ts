@@ -77,7 +77,7 @@ describe('agent profile types', () => {
       return Response.json(rows, { headers: { 'Content-Range': `0-${rows.length - 1}/${filter ? rows.length : all.length}` } })
     })
 
-    const rows = await readAgentProfileTypes(me, listed)
+    const rows = await readAgentProfileTypes(me, listed, new AbortController().signal)
 
     const sent = urls()
     expect(sent).toHaveLength(2)

@@ -9,5 +9,5 @@ import { replica } from '../replica'
 export const commonGroupChats = replica({
   name: 'commonGroupChats',
   scope: 'account',
-  read: (owner: string, contactId: string) => contactsService.getCommonGroupChats(owner, contactId),
+  networkRead: ({ signal }, owner: string, contactId: string) => contactsService.getCommonGroupChats(owner, contactId, signal),
 })

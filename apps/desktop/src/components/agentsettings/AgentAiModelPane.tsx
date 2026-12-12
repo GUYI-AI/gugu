@@ -160,25 +160,25 @@ function useAgentModelSelection(agent: AgentSettingsPaneProps['agent']) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<AgentModelSelectionOutcome | null>(null)
-  const requestEpoch = useRef(0)
+  const request = useRef<AbortController | null>(null)
   const applying = useRef(false)
 
   useEffect(() => {
     // 换了一个 Agent:上一个的写入结果作废。
-    requestEpoch.current += 1
     applying.current = false
     setSaving(false)
     setValue(null)
     setError(null)
     setOutcome(null)
-    return () => { requestEpoch.current += 1 }
+    return () => request.current?.abort()
   }, [agent.id])
 
   // 能改的前提:Agent 绑了设备(没有谁能把选择变成事实,RPC 会拒)且当前值已读到。
   const canEdit = Boolean(agent.device_id) && state !== null && !saving
   const save = async (nextValue: string) => {
     if (!canEdit || applying.current) return
-    const epoch = requestEpoch.current
+    request.current = new AbortController()
+    const { signal } = request.current
     applying.current = true
     setValue(nextValue)
     setSaving(true)
@@ -188,17 +188,17 @@ function useAgentModelSelection(agent: AgentSettingsPaneProps['agent']) {
       const selection = parseSelection(nextValue)
       const shown = agentModelSelection.at(agent.id) // bound before the awaits: a switch meanwhile does not receive it
       const result = await setAgentModelSelection(agent.id, selection)
-      if (epoch !== requestEpoch.current) return
+      if (signal.aborted) return
       setOutcome(result)
       // 写完重读:desired / applied / apply_error 都以云端为准,❌ 不用本地猜一份「应该已经变成这样」。
-      const next = await readAgentModelSelection(agent.id)
-      if (epoch !== requestEpoch.current) return
+      const next = await readAgentModelSelection(agent.id, signal)
+      if (signal.aborted) return
       shown.set(next)
       if (result.ok) setValue(null)
     } catch (cause) {
-      if (epoch === requestEpoch.current) setError(messageForUser(cause))
+      if (!signal.aborted) setError(messageForUser(cause))
     } finally {
-      if (epoch === requestEpoch.current) {
+      if (!signal.aborted) {
         applying.current = false
         setSaving(false)
       }
