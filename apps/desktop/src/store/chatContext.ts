@@ -175,6 +175,8 @@ export interface ChatContextValue {
   patchChat: (chatId: string, partial: Partial<ChatItem>) => void
   /** Editor persistence sink; programmatic changes go through writeDraft. */
   setDraft: (chatId: string, content: SetStateAction<string>) => void
+  /** Keep the submitted text in the same disk slot until the outbox takes it, without showing it in the editor. */
+  holdDraft: (chatId: string, text: string) => (accepted: boolean) => void
   /** The editor's words and @ picks to the disk at every edit, ahead of setDraft's debounced store copy: a quit right after keeps them. */
   keepDraft: (chatId: string, draft: { text?: string; mentions?: DraftMention[] }) => void
   // @@@at-mention-draft (#4304/#951)
@@ -246,6 +248,7 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   setChatNotificationLevel: async () => {},
   patchChat: () => {},
   setDraft: () => {},
+  holdDraft: () => () => {},
   keepDraft: () => {},
   setDraftMentions: () => {},
   setDraftAttachments: () => {},
@@ -386,26 +389,52 @@ export function useTextDraftStore(accountId: string | null = null): {
   drafts: Record<string, string>
   setDraft: (chatId: string, content: SetStateAction<string>) => void
   dropTextDraft: (chatId: string) => void
+  holdDraft: (chatId: string, text: string) => (accepted: boolean) => void
   keepDraft: (chatId: string, draft: { text?: string; mentions?: DraftMention[] }) => void
 } {
   const { value: drafts, ref, replace } = useAccountDrafts(accountId, (account) => readChatDrafts(account).texts)
+  // During a file-author lookup the editor shows only the next draft, but reopening must recover both.
+  const held = useMemo(() => accountId ? new Map<string, { sent: string; next: string }>() : null, [accountId])
+  // Each edit is already on disk. A retiring composer's final mirror flush must not overwrite it after the hold is gone.
+  const active = useRef(held)
+  useLayoutEffect(() => {
+    active.current = held
+    return () => { active.current = null; held?.clear() }
+  }, [held])
+  const holdDraft = useCallback((chatId: string, sent: string) => {
+    if (!held) return () => {}
+    const entry = { sent, next: '' }
+    held.set(chatId, entry)
+    return (accepted: boolean) => {
+      if (held.get(chatId) !== entry) return
+      held.delete(chatId)
+      if (accepted) writeChatDraft(accountId, chatId, { text: entry.next })
+    }
+  }, [held, accountId])
+  const keepDraft = useCallback((chatId: string, { text, mentions }: { text?: string; mentions?: DraftMention[] }) => {
+    if (active.current !== held) return
+    const entry = held?.get(chatId)
+    if (entry && text !== undefined) {
+      entry.next = text
+      text = text ? entry.sent + '\n' + text : entry.sent
+    }
+    writeChatDraft(ref.current.accountId, chatId, { text, mentions: mentions?.map(({ userId, displayName }) => ({ userId, displayName })) })
+  }, [ref, held])
   const setDraft = useCallback((chatId: string, content: SetStateAction<string>) => {
     const text = typeof content === 'function' ? content(ref.current.value[chatId] ?? '') : content
     replace({ ...ref.current.value, [chatId]: text })
-    writeChatDraft(ref.current.accountId, chatId, { text })
-  }, [ref, replace])
+    keepDraft(chatId, { text })
+  }, [ref, replace, keepDraft])
   // The chat was left or deleted: its draft goes, and with it everything else kept for it (reading position, tabs, panels).
   const dropTextDraft = useCallback((chatId: string) => {
+    held?.delete(chatId)
     forgetConversation(chatId)
     if (!(chatId in ref.current.value)) return
     const next = { ...ref.current.value }
     delete next[chatId]
     replace(next)
-  }, [ref, replace])
-  const keepDraft = useCallback((chatId: string, { text, mentions }: { text?: string; mentions?: DraftMention[] }) => {
-    writeChatDraft(ref.current.accountId, chatId, { text, mentions: mentions?.map(({ userId, displayName }) => ({ userId, displayName })) })
-  }, [ref])
-  return { drafts, setDraft, dropTextDraft, keepDraft }
+  }, [ref, replace, held])
+  return { drafts, setDraft, dropTextDraft, keepDraft, holdDraft }
 }
 
 export function useDraftMentionsStore(accountId: string | null = null): {
