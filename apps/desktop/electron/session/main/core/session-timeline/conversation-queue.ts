@@ -59,6 +59,9 @@ async function changedHostRows(sessionId: string, action: SessionpageQueueAction
   if (!ids.every(id => hosted.has(id))) throw new Error('The queue changed; reload it before reordering');
   // The turn running before the row moves: the only one send now may stop (the row may open the next one itself).
   const turnId = action.kind === 'send-now' ? await runningTurn(sessionId) : null;
+  // A second window can still hold the old queue snapshot after the first insert was accepted.
+  if (action.kind === 'send-now' && sessionLife().read(sessionId).pending.items.some(item =>
+    item.messageId === action.id && waitingMessage(item) && item.inserted)) return true;
   if (!await changeHostQueue(sessionId, action, hosted)) throw new Error('The queued message already went');
   if (action.kind === 'send-now') await makeRoomForInsert(sessionId, action.id, turnId);
   return true;

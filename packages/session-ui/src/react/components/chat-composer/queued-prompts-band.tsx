@@ -18,6 +18,8 @@ export type ComposerQueuedPrompt = {
    * 会话一连上就换成能操作的那一份。❌ 摆着按钮、点了才报「没连上」。
    */
   locked?: boolean;
+  /** The host accepted the insert request, but the engine has not yet acknowledged the message. */
+  awaitingReceipt?: boolean;
 };
 
 type QueuedRowLabels = { queued: string; reorder: string; drag: string; edit: string; imageOnly: string; sendNowLabel: string;
@@ -83,6 +85,7 @@ export function QueuedPromptsBand({
       return row;
     };
   }, [locale, translate]);
+  const awaitingReceipt = translate('transcript.waitingToReceive');
   const [draggingId, setDraggingId] = React.useState<string | null>(null);
   const [dragOverId, setDragOverId] = React.useState<string | null>(null);
   const ids = prompts.filter((prompt) => !prompt.locked).map((prompt) => prompt.id);
@@ -136,6 +139,7 @@ export function QueuedPromptsBand({
         {prompts.map((prompt, index) => {
           const canAct = !prompt.locked && editingId !== prompt.id;
           const label = labels(index, !!prompt.sendNowSteers);
+          const leadingLabel = prompt.awaitingReceipt ? awaitingReceipt : label.queued;
           const text = prompt.text.trim();
           const textClass = cx(styles.promptText, !text && styles.emptyText);
           const content = text ? renderPromptText?.(prompt.text) ?? text : label.imageOnly;
@@ -153,9 +157,9 @@ export function QueuedPromptsBand({
               onDrop={(event) => handleDrop(event, prompt.id)}
             >
               {/* The row says it is waiting in words, not with a list glyph: read alone, 原文 + 现在插入 looks sent (UX 复审 B5-F05). */}
-              <span className={styles.leadingSlot} title={label.queued}>
-                <span className={styles.queueLabel}>{label.queued}</span>
-                <ListTree className={styles.queueIcon} aria-hidden />
+              <span className={styles.leadingSlot} title={leadingLabel}>
+                <span className={prompt.awaitingReceipt ? styles.receiptLabel : styles.queueLabel}>{leadingLabel}</span>
+                {!prompt.awaitingReceipt && <ListTree className={styles.queueIcon} aria-hidden />}
                 {canAct && ids.length > 1 && (
                   <button
                     type="button"

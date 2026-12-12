@@ -89,6 +89,16 @@ describe('messages waiting in the host queue', () => {
     expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
   });
 
+  it('does not insert the same host row twice while it is still waiting for delivery', async () => {
+    mocks.life.reviseQueued.mockImplementationOnce(() => {
+      mocks.life.read.mockReturnValue({ pending: { items: [{ ...waiting('h1'), inserted: true }, waiting('h2')] } });
+      return true;
+    });
+    const action = { kind: 'send-now', id: 'h1' } as const;
+    await Promise.all([changeConversationQueue('s', action), changeConversationQueue('s', action)]);
+    expect(mocks.life.reviseQueued).toHaveBeenCalledExactlyOnceWith('s', { kind: 'insert', messageId: 'h1' });
+  });
+
   it('a turn that ended while the message was being inserted is not stopped: the turn the message opened goes on', async () => {
     mocks.read.mockResolvedValue({ isGenerating: true, queuedPrompts: [] });
     await changeConversationQueue('s', { kind: 'send-now', id: 'h1' });
