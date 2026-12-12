@@ -1,6 +1,9 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { fixture, frame, mp3 } from './recording-directory-fixture.test-support.mjs'
+import { createRecordingStreamHandlers } from '../../desktop/electron/recording-stream.ts'
+import { fixture as makeFixture, frame, mp3 } from './recording-directory-fixture.test-support.mjs'
+
+const fixture = t => makeFixture(t, createRecordingStreamHandlers)
 
 test('A: replacing a growing recording with smaller static XY sends no XY bytes', async t => {
   const f = await fixture(t)

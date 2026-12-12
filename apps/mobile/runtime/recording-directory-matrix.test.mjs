@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto'
 import { strict as assert } from 'node:assert'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
-import { fixture, mp3 } from './recording-directory-fixture.test-support.mjs'
+import { createRecordingStreamHandlers } from '../../desktop/electron/recording-stream.ts'
+import { fixture as makeFixture, mp3 } from './recording-directory-fixture.test-support.mjs'
+
+const fixture = t => makeFixture(t, createRecordingStreamHandlers)
 
 // 0.25s stereo silence generated with FFmpeg/libmp3lame at 44.1 kHz and 128 kbps.
 // Its generated ID3v2 header and ID3v1 trailer both contain title=Fixture.

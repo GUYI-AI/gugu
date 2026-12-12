@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, open, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createRecordingStreamHandlers } from '../../desktop/electron/recording-stream.ts'
 import { recordingCheckpoints } from './recording-checkpoints.mjs'
 import { recordingDirectorySource } from './recording-directory-source.mjs'
 import { startRecordingStream } from './recording-stream.mjs'
@@ -10,7 +9,7 @@ export const frame = label => Buffer.concat([Buffer.from([255, 251, 144, 0]), Bu
 export const mp3 = frames => Buffer.concat([...frames].map(frame))
 const requests = { list: 0, active: 0, identity: 0, read: 0, readBytes: 0, chunk: 0 }
 
-export async function fixture(t) {
+export async function fixture(t, createRecordingStreamHandlers) {
   const dir = await mkdtemp(join(process.cwd(), '.d17-directory-test-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const ownerId = randomUUID()
