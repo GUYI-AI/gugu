@@ -1,3 +1,4 @@
+import { platform } from 'node:os';
 import { isAbsolute } from 'node:path';
 import { canonicalPath, placeUnder, type CanonicalPath } from '@gugu/session-core/files';
 import type { IGitWorktree } from '@gugu/session-core/git';
@@ -89,10 +90,13 @@ export async function watchFeed(root: CanonicalPath, named: string, wanted: (rel
     feed.data.unsubscribe();
     void lease.release();
   };
-  const ready = await feed.data.ready();
-  if (!directory.success || !ready.success) {
+  try {
+    if (!directory.success || !(await feed.data.ready()).success) throw cannotWatch();
+    // On Linux the root feed receives events from the named directory's own inotify watch.
+    if (platform() === 'linux') await directory.data.ready();
+    return stop;
+  } catch {
     stop();
     throw cannotWatch();
   }
-  return stop;
 }

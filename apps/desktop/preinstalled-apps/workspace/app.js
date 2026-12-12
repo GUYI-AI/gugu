@@ -3233,8 +3233,24 @@ function bufferFile(cm, entry, initial, readOnly, source) {
   const { Transaction, StateEffect } = cm.state
   const outsideHistory = Transaction.addToHistory.of(false)
   let view = null
-  let parked = null
-  const docText = () => (view ? view.state.doc : parked?.doc)?.toString() ?? initial
+  let parked = cm.EditorState.create({ doc: initial })
+  let hasBound = false
+  const docText = () => (view?.state ?? parked).doc.toString()
+  const changed = () => { for (const listener of listeners) listener({}) }
+  // The source owns the buffer from its first read, before either view has finished loading.
+  source.attach({
+    text: docText,
+    apply(hunks) {
+      const changes = hunks.map(({ from, to, insert }) => ({ from, to, insert }))
+      if (view) view.dispatch({ changes, annotations: outsideHistory })
+      else {
+        const update = parked.update({ changes, annotations: outsideHistory })
+        parked = update.state
+        anchors.moved(update.changes)
+        changed()
+      }
+    },
+  })
   return {
     type: isMarkdownName(entry.name) ? 'text' : 'source',
     readOnly,
@@ -3255,12 +3271,14 @@ function bufferFile(cm, entry, initial, readOnly, source) {
     },
     bind(editor) {
       view = editor
-      if (parked) {
-        view.setState(parked)
-        parked = null
+      const buffer = parked
+      parked = null
+      if (hasBound) {
+        view.setState(buffer)
         return () => undefined
       }
-      view.dispatch({ changes: { from: 0, insert: initial }, annotations: outsideHistory })
+      hasBound = true
+      view.dispatch({ changes: { from: 0, insert: buffer.doc }, annotations: outsideHistory })
       view.dispatch({ effects: StateEffect.appendConfig.of([
         cm.EditorState.readOnly.of(readOnly),
         cm.EditorView.editable.of(!readOnly),
@@ -3268,22 +3286,9 @@ function bufferFile(cm, entry, initial, readOnly, source) {
           if (!update.docChanged) return
           anchors.moved(update.changes)
           source.edited()
-          for (const listener of listeners) listener({})
+          changed()
         }),
       ]) })
-      source.attach({
-        text: docText,
-        apply: (hunks) => {
-          const changes = hunks.map(({ from, to, insert }) => ({ from, to, insert }))
-          if (view) view.dispatch({ changes, annotations: outsideHistory })
-          else {
-            const update = parked.update({ changes, annotations: outsideHistory })
-            parked = update.state
-            anchors.moved(update.changes)
-            source.edited()
-          }
-        },
-      })
       return () => undefined
     },
   }
@@ -3360,13 +3365,12 @@ async function openWhole(entry, token, maxBytes, first = null) {
   current.readOnlyNote = first?.exact === false
   current.jsonApply = () => saveWhole(current)
   current.jsonDiscard = () => source.discard()
-  const stopWatching = gugu.files.onChanged(entry.workspace ? { workspace: entry.workspace, id: entry.id } : { chat: entry.chat }, (change) => {
+  current.stopWatching = gugu.files.onChanged(entry.workspace ? { workspace: entry.workspace, id: entry.id } : { chat: entry.chat }, (change) => {
     const here = change.kind === 'resync' || change.gone?.includes(entry.id) || (change.changes ?? change.entries ?? []).some((c) => (c.id ?? c.path) === entry.id)
     if (!here) return
     // Its machine is back: the save it could not take is taken now, so "cannot be reached" does not outlive the outage.
     void (change.kind === 'resync' && current.saveOwed && state.current === current ? source.retrySave() : source.refresh())
-  })
-  current.stopWatching = stopWatching
+  }, entry.workspace ? { onReady: () => source.refresh() } : undefined)
   await showWhole(current)
 }
 

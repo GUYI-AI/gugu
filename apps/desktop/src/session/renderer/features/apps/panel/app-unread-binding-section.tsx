@@ -63,11 +63,11 @@ function UnreadBindingChooser({ extensionId: appId, name, api, translate, disabl
       testId="app-unread-binding-sheet"
       onClose={() => { if (!busy) setChoices(null); }}
       // One conversation: a tap binds it. Rows are drawn as every chat pick draws them; the bound one carries the menu's tick.
-      single sections={pickSections([{ id: 'chats', items: choices.chats.filter(chat => chat.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(choice => {
+      single sections={pickSections([{ id: 'chats', items: choices.chats.map(choice => {
         const chat = chats.find(({ id }) => id === choice.id);
         return { id: choice.id, name: choice.name, face: avatarFace(chat ? chatAvatar(chat, choice.name, identitiesById) : { name: choice.name, seed: choice.id }),
           badge: choice.id === choices.selected ? <Check size={14} aria-label={translate('apps.unreadBindingCurrent')} /> : undefined };
-      }) }])}
+      }) }], query)}
       selected={new Set()} onToggle={id => { if (!busy) void save(id); }}
       query={query} onQuery={setQuery} placeholder={translate('apps.unreadBindingSearch')} empty={translate('apps.unreadBindingEmpty')}
       actionLabel="" onAction={() => {}} error={error}

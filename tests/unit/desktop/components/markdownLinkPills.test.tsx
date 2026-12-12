@@ -192,7 +192,7 @@ describe('chat link pills, drawn in place', () => {
     let answer!: (row: unknown) => void
     mocks.getMessageById.mockReturnValue(new Promise(resolve => { answer = resolve }))
     await render(`as agreed in [the decision](${conversationLink(CHAT, MESSAGE)})`)
-    await settle(() => expect(mocks.getMessageById).toHaveBeenCalledWith(MESSAGE, ME))
+    await settle(() => expect(mocks.getMessageById).toHaveBeenCalledWith(MESSAGE, ME, expect.any(AbortSignal)))
     expect(pills()[0]?.textContent).toBe('the decision')
     expect(pills()[0]?.dataset.unavailable).toBeUndefined()
     await act(async () => answer({ id: MESSAGE, chat_id: CHAT, sender_user_id: ALICE, content: 'Ship the blue header today, keep the old footer', retracted_at: null }))

@@ -7,7 +7,7 @@ import { topicService } from '../topics'
 export const agentFloodAdjustment = replica({
   name: 'agentFloodAdjustment',
   scope: 'account',
-  read: (_owner: string, messageId: string) => topicService.getAgentFloodAdjustment(messageId),
+  networkRead: ({ signal }, _owner: string, messageId: string) => topicService.getAgentFloodAdjustment(messageId, signal),
 })
 
 const floodNoticeLog = rendererLogger('chat/agent-flood-notice')

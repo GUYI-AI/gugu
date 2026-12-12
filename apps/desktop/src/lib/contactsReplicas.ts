@@ -31,7 +31,7 @@ export const contactRelations = replica({
 export const contactGroups = replica({
   name: 'contactGroups',
   scope: 'account',
-  read: (owner: string): Promise<ContactGroup[]> => contactsService.getContactGroups(owner),
+  networkRead: ({ signal }, owner: string): Promise<ContactGroup[]> => contactsService.getContactGroups(owner, signal),
 })
 
 type ContactRequests = { received: FriendRequest[]; sent: FriendRequest[]; invitations: GroupInvitation[] }
@@ -94,5 +94,5 @@ export async function refreshStrictly<A extends unknown[], V>(model: Replica<A, 
 export const agentFailureAutoReply = replica({
   name: 'agentFailureAutoReply',
   scope: 'account',
-  read: (_owner: string, agentUserId: string): Promise<boolean> => contactsService.readAgentFailureAutoReply(agentUserId),
+  networkRead: ({ signal }, _owner: string, agentUserId: string) => contactsService.readAgentFailureAutoReply(agentUserId, signal),
 })

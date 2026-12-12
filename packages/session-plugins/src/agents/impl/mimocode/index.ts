@@ -19,7 +19,6 @@ import {
 import { createNativeAcpBehavior } from '../../helpers/acp-stdio';
 import { mimocodeAuthStatus, mimocodeModelCredential, mimocodeVendorKeyAccount } from './auth';
 import { MIMOCODE_EFFORT_OPTIONS } from './efforts';
-import { OPENCODE_PERMISSION_MODES } from '../opencode/permission-modes';
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
 import { mimocodeCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
 import { icon } from './icon';
@@ -150,7 +149,8 @@ const plugin = definePlugin(
     },
     autoApprove: {
       kind: 'supported',
-      modes: OPENCODE_PERMISSION_MODES,
+      // MiMo still offers its native Plan and Edit tiers, unlike OpenCode's Ask.
+      modes: { plan: { id: 'plan' }, edit: { id: 'build' }, 'full-access': { id: 'full-access' } },
     },
     hooks: {
       kind: 'plugin',

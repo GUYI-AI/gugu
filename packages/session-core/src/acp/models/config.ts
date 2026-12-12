@@ -20,6 +20,8 @@ export const liveSettingResultSchema = z.discriminatedUnion('status', [
   z.object({
     status: z.literal('restart_required'),
     requestedValue: z.string(),
+    // A normally live permission switch needs fresh launch settings on this specific process.
+    launchPermissions: z.literal(true).optional(),
     channel: liveSettingChannelSchema,
   }),
 ]);

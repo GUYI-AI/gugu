@@ -48,8 +48,8 @@ export async function publishInstallation(root: string, installation: Standalone
   } finally { await rm(temporary, { force: true }); }
 }
 
-/** Browser Use's .lock protocol, including when the App has since been removed.
- * Keep in sync with lockFolder in GUYI-AI/gugu-apps sources/browser-use/program-src/install-browser.mjs.
+/** Computer Use's .lock protocol, including when the App has since been removed.
+ * Keep in sync with lockFolder in GUYI-AI/gugu-apps sources/computer-use/program-src/install-browser.mjs.
  * Publish a complete decimal PID and serialize dead-owner takeover with its installer. */
 async function lockRemoval(root: string): Promise<() => Promise<void>> {
   const lock = path.join(root, '.lock');
