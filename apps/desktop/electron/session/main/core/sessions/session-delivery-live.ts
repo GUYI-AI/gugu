@@ -1,6 +1,6 @@
 /**
  * The edge at which a terminal session's delivery channel came up: the host's channel hooks (a Claude TUI's gugu MCP
- * listed its tools, a Codex thread exists, an OpenCode serve or Droid daemon published its claim, a local-session PTY
+ * listed its tools, a Codex thread exists, an OpenCode-family serve or Droid daemon published its claim, a local-session PTY
  * bound its identity) — never the inbox kicks that share
  * their callback. Kept until that engine ends, so a channel stage that starts waiting after the edge still sees it.
  */

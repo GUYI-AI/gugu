@@ -49,6 +49,16 @@ describe('historical empty turns across transcript tiers', () => {
     expect(head('old')).toBeNull();
   });
 
+  it.each(['failed', 'unknown'] as const)('draws no reply line under a last message that never reached the agent (%s)', async state => {
+    const view = mount();
+    const lost: TranscriptTurn = { id: 'pending:lost:turn', seq: 1, initiator: 'user', startedAt: 5000,
+      items: [{ kind: 'message', id: 'lost', seq: 0, role: 'user', text: 'Are you there?' }] };
+    view.state.session.setPendingMessages([{ id: 'lost', text: 'Are you there?', sentAt: 5000, held: true, delivery: { state } }]);
+    view.state.transcript.history.seed([empty('old'), lost]);
+    await until('the message says it was not sent', () => !!view.host.textContent?.includes('Failed to send'));
+    expect(view.head(lost.id)).toBeNull();
+  });
+
   it('keeps the day boundary when hiding the previous empty turn across tiers', async () => {
     const { state, head, host } = mount();
     const yesterday = { ...empty('yesterday'), startedAt: new Date(2026, 9, 28, 12).getTime(),

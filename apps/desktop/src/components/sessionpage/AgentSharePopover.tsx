@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError'
 import { platform } from '@/platform'
 import { rendererLogger } from '@/lib/log'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
@@ -229,7 +230,7 @@ export function AgentSharePopover({
     try {
       await onMakePublic()
     } catch (error) {
-      setMakePublicError(error instanceof Error ? error.message : t('agentShare.makePublicFailed'))
+      setMakePublicError(messageForUser(error, { fallback: t('agentShare.makePublicFailed'), scope: 'agents/share-popover' }))
     } finally {
       setMakingPublic(false)
     }

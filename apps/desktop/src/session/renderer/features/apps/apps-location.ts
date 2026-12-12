@@ -56,6 +56,16 @@ export function moveAppsLocation(update: (location: AppsLocation) => AppsLocatio
 
 const onApps = (entry: (typeof appState.history.entries)[number] | undefined) => entry?.kind === 'view' && entry.viewId === 'apps';
 
+export function closeAppsDetail(underlay?: AppsLocation): boolean {
+  if (previousAppsLocation()) {
+    appState.history.back((entry) => {
+      if (entry.kind === 'view') appState.navigation.navigateTransient(entry.viewId, entry.params);
+    });
+  } else if (underlay) moveAppsLocation(() => underlay);
+  else return false;
+  return true;
+}
+
 /** The place one step back, when this step and that one are both on the Apps page (what a page's back button returns to). */
 export function previousAppsLocation(): AppsLocation | null {
   const { entries, index } = appState.history;

@@ -9,8 +9,10 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { afterAll, describe, expect, test, vi } from 'vitest'
+import { getOwnerTimeZoneContext, setOwnerTimeZoneContext } from '../../../../apps/desktop/src/session/shared/core/automations/timezone'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { GUGU_LISTED_TOOLS, registerGuguCatalogTools } from '../../../../apps/desktop/electron/mcp/gugu-catalog-tools'
 import { registerGuguAppTools } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { registerGuguSessionTools, SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
 vi.mock('node:fs/promises', async importOriginal => {
@@ -55,9 +57,10 @@ const TEST_CONTEXT = {
   getAccessToken: async () => process.env.GUGU_ACCESS_TOKEN || '',
 }
 function splitTestDeps(deps: Record<string, unknown> = {}) {
-  const { callSessionHost, transcribeAudio, generateVideo, ...injected } = deps
+  const { callSessionHost, transcribeAudio, generateVideo, stickerTestContext, ...injected } = deps
   const context = {
     ...TEST_CONTEXT,
+    ...(stickerTestContext as object ?? {}),
     ...(typeof callSessionHost === 'function' ? { runHostAction: (action: object) => callSessionHost(action) } : {}),
     ...(transcribeAudio ? { transcribeAudio } : {}),
     ...(generateVideo ? { generateVideo } : {}),
@@ -74,7 +77,10 @@ const passThrough = <T,>(work: Promise<T>): Promise<T> => work
 function createGuguImServer(deps: Record<string, unknown> = {}) {
   const value = splitTestDeps(deps)
   const server = createGuguImServerImpl(() => value.context, { trackRequest: passThrough, ...value.injected })
-  serveToolsList(server, () => value.context)
+  if (deps.stickerCatalogTest) {
+    registerGuguCatalogTools(server, () => [])
+    serveToolsList(server, () => value.context, (name: string) => GUGU_LISTED_TOOLS.has(name))
+  } else serveToolsList(server, () => value.context)
   return server
 }
 function restRpc(name: string, body: Record<string, unknown>, profile?: string) {
@@ -225,6 +231,7 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
       id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, to_user_ids: args.to_user_ids, thread_root_id: args.thread_root_id ?? null,
       content: `[附件] ${item.name} (${item.type})\n[Size] ${item.size}\n[Kind] ${item.type.startsWith('image/') ? 'image' : 'file'}`,
       content_type: 'attachment', file_item_id: args.item_id, file_blob_id: null,
+      ...(args.is_sticker === true ? { is_sticker: true } : {}),
     }
     calls.inserts.push(['messages', row])
     return new Response(JSON.stringify({ message: row }))
@@ -363,15 +370,26 @@ function text(r: unknown): string {
 }
 
 describe('generate_video', () => {
-  const chatId = '00000000-0000-4000-8000-000000000001'
-  const args = { chat_id: chatId, prompt: 'A paper boat drifting across a pond', durationSeconds: 5 }
+  const dm = '00000000-0000-4000-8000-0000000000d1'
+  const args = { prompt: 'A paper boat drifting across a pond', durationSeconds: 5 }
   const artifact = {
     type: 'artifact.ready', kind: 'video', index: 0, fileRef: { item_id: W_NEW },
     filename: 'boat.mp4', mimeType: 'video/mp4', durationSeconds: 5,
   }
+  /** The agent's private chat with its owner, as open_dm answers it (opened when there is none). */
+  function withOwnerChat(h: ReturnType<typeof harness>) {
+    const baseRestRpc = h.deps.restRpc as (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>
+    const opened: unknown[] = []
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'open_dm') { opened.push(body); return dm }
+      return baseRestRpc(name, body, profile)
+    }
+    return opened
+  }
 
-  test('forwards transport call identity and returns the video receipt to the conversation', async () => {
+  test('the video always goes to the private chat with the owner, with the transport call identity', async () => {
     const h = harness(['agent-1'])
+    const opened = withOwnerChat(h)
     const run = vi.fn(async () => artifact)
     const client = await connect({ ...h.deps, generateVideo: { available: () => true, run } })
     try {
@@ -379,61 +397,36 @@ describe('generate_video', () => {
         name: 'generate_video', arguments: args, _meta: { 'claudecode/toolUseId': 'toolu_video_1' },
       })
       expect(result.isError).toBeFalsy()
+      expect(opened).toEqual([{ p_target_user_id: 'agent-1' }])
       expect(result.structuredContent).toEqual(artifact)
       expect(JSON.parse(text(result))).toEqual({ ...artifact, link: `gugu-file://${W_NEW}` })
       expect(run).toHaveBeenCalledWith({
-        chatId, callId: JSON.stringify(['claude', 'toolu_video_1']), prompt: args.prompt, durationSeconds: 5,
+        chatId: dm, callId: JSON.stringify(['claude', 'toolu_video_1']), prompt: args.prompt, durationSeconds: 5,
       }, expect.any(AbortSignal))
     } finally {
       await client.close()
     }
   })
 
-  test('without chat_id the video goes to the private chat with the owner, opened if there is none', async () => {
+  test('passes the chosen model and options through', async () => {
     const h = harness(['agent-1'])
-    const dm = '00000000-0000-4000-8000-0000000000d1'
-    const baseRestRpc = h.deps.restRpc as (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>
-    const opened: unknown[] = []
-    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
-      if (name === 'open_dm') { opened.push(body); return dm }
-      return baseRestRpc(name, body, profile)
-    }
-    const run = vi.fn(async () => artifact)
-    const client = await connect({ ...h.deps, generateVideo: { available: () => true, run } })
-    try {
-      const { chat_id: _chat, ...withoutChat } = args
-      const result = await client.callTool({ name: 'generate_video', arguments: withoutChat, _meta: { 'claudecode/toolUseId': 'toolu_video_dm' } })
-      expect(result.isError).toBeFalsy()
-      expect(opened).toEqual([{ p_target_user_id: 'agent-1' }])
-      expect(run).toHaveBeenCalledWith(expect.objectContaining({ chatId: dm }), expect.any(AbortSignal))
-      expect(JSON.parse(text(result))).toMatchObject({ link: `gugu-file://${W_NEW}` })
-    } finally {
-      await client.close()
-    }
-  })
-
-  test('passes the chosen model and options through, and lists media models from the service', async () => {
-    const h = harness(['agent-1'])
+    withOwnerChat(h)
     const run = vi.fn(async () => ({ ...artifact, model: 'video-cheap', price_cny: 0.58 }))
-    const listing = { modality: 'video', models: [{ id: 'video-cheap', name: 'Cheap', tagline: '', price_cny: 0.58 }], default: 'video-cheap' }
-    const models = vi.fn(async () => listing)
-    const client = await connect({ ...h.deps, generateVideo: { available: () => true, run, models } })
+    const client = await connect({ ...h.deps, generateVideo: { available: () => true, run } })
     try {
       const result = await client.callTool({ name: 'generate_video', arguments: { ...args, model: 'video-cheap', options: { ratio: '9:16' } } })
       expect(result.structuredContent).toMatchObject({ model: 'video-cheap', price_cny: 0.58 })
       expect(run).toHaveBeenCalledWith(expect.objectContaining({ model: 'video-cheap', options: { ratio: '9:16' } }), expect.any(AbortSignal))
-      const listed = await client.callTool({ name: 'media_models', arguments: { modality: 'video' } })
-      expect(JSON.parse(text(listed))).toEqual(listing)
-      expect(models).toHaveBeenCalledWith(expect.any(AbortSignal))
     } finally {
       await client.close()
     }
   })
 
-  test.each([false, true])('does not submit without the session grant or chat membership (%s)', async (available) => {
-    const h = harness(['owner-1'])
+  test('does not submit when video generation is unavailable', async () => {
+    const h = harness(['agent-1'])
+    withOwnerChat(h)
     const run = vi.fn()
-    const client = await connect({ ...h.deps, generateVideo: { available: () => available, run } })
+    const client = await connect({ ...h.deps, generateVideo: { available: () => false, run } })
     try {
       const result = await client.callTool({ name: 'generate_video', arguments: args })
       expect(result.isError).toBe(true)
@@ -860,9 +853,9 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const client = await connect(harness().deps)
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
-      'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'media_models', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
+      'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
       'message_rules', 'message_search', 'message_send', 'message_send_as_owner',
-      'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers',
+      'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers', 'sticker_catalog', 'sticker_manage', 'sticker_save',
       'topic_delete', 'topic_invite', 'topic_list', 'topic_members', 'topic_open', 'transcribe_audio',
     ])
     for (const tool of tools) {
@@ -2371,8 +2364,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     }
     const restGet = async (path: string) => {
       if (path.startsWith('active_friendships?')) return [
-        { user_a_id: 'owner-1', user_b_id: 'alice' },
-        { user_a_id: 'bob', user_b_id: 'owner-1' },
+        { user_a_id: 'owner-1', user_b_id: 'alice', created_at: '2026-11-01T12:34:56+00:00' },
+        { user_a_id: 'bob', user_b_id: 'owner-1', created_at: '2026-11-08T08:09:10+00:00' },
       ]
       if (path.startsWith('active_members?chat_id=in.')) return [
         { chat_id: 'owner-new', user_id: 'owner-1' }, { chat_id: 'owner-new', user_id: 'alice' },
@@ -2392,6 +2385,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       .toEqual(['owner-new', 'group-tie', 'owner-tie', 'group-invalid', 'group-empty'])
     expect(result.items[0]).toMatchObject({ owner_dm: true, name: 'Al', friend_display_name: 'Alice', pinned: false })
     expect(result.items[2]).toMatchObject({ owner_dm: true, name: 'Bob', friend_display_name: 'Bob', pinned: true })
+    expect(result.items[0]).not.toHaveProperty('friends_since')
+    expect(result.items[2]).not.toHaveProperty('friends_since')
   })
 
   test('message_rules returns null when the rules lookup has no chat row', async () => {
@@ -2626,16 +2621,16 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(topics.items.map((row: { id: string }) => row.id)).toEqual(['t-1'])
     await client.close()
   })
-  test('owner_friends_list joins friendships, human profiles, and owner remarks without private fields', async () => {
+  test('owner_friends_list joins friendship timestamps, human profiles, and owner remarks without private fields', async () => {
     const aliceId = '11111111-1111-4111-8111-111111111111'
     const legacyAgentId = '22222222-2222-4222-8222-222222222222'
     const zoeId = '33333333-3333-4333-8333-333333333333'
     const restGet = vi.fn(async (path: string) => {
       if (path.startsWith('active_friendships?')) {
         return [
-          { user_a_id: 'owner-1', user_b_id: aliceId },
-          { user_a_id: legacyAgentId, user_b_id: 'owner-1' },
-          { user_a_id: 'owner-1', user_b_id: zoeId },
+          { user_a_id: 'owner-1', user_b_id: aliceId, created_at: '2026-11-01T12:34:56.123456+00:00' },
+          { user_a_id: legacyAgentId, user_b_id: 'owner-1', created_at: '2026-11-02T00:00:00+00:00' },
+          { user_a_id: zoeId, user_b_id: 'owner-1', created_at: '2026-11-08T08:09:10+08:00' },
         ]
       }
       if (path.startsWith('users?id=in.(')) {
@@ -2658,11 +2653,19 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       throw new Error(`unexpected restGet path: ${path}`)
     })
 
-    const rows = JSON.parse(await callTool('owner_friends_list', {}, { restGet })).items
+    const previousZone = getOwnerTimeZoneContext()
+    let rows: Array<Record<string, unknown>>
+    try {
+      setOwnerTimeZoneContext({ time_zone: 'Asia/Kathmandu', source_device_id: 'fixture', source_last_seen_at: null,
+        read_at: '2026-11-08T00:09:10Z', status: 'device' })
+      rows = JSON.parse(await callTool('owner_friends_list', {}, { restGet })).items
+    } finally {
+      setOwnerTimeZoneContext(previousZone)
+    }
 
     expect(restGet).toHaveBeenNthCalledWith(
       1,
-      'active_friendships?or=(user_a_id.eq.owner-1,user_b_id.eq.owner-1)&select=user_a_id,user_b_id',
+      'active_friendships?or=(user_a_id.eq.owner-1,user_b_id.eq.owner-1)&select=user_a_id,user_b_id,created_at',
       'identity',
     )
     expect(restGet).toHaveBeenNthCalledWith(
@@ -2684,6 +2687,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         avatar: null,
         bio: 'A',
         pinned: false,
+        friends_since: '2026-11-01T18:19:56.123456+05:45',
       },
       {
         user_id: `user:${zoeId}`,
@@ -2693,8 +2697,10 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         avatar: 'zoe.png',
         bio: null,
         pinned: true,
+        friends_since: '2026-11-08T05:54:10+05:45',
       },
     ])
+    expect(restGet.mock.calls.filter(([path]) => path.startsWith('active_friendships?'))).toHaveLength(1)
     // 按备注名也找得到
     expect(JSON.parse(await callTool('owner_friends_list', { name: '老周' }, { restGet })).items.map((row: { display_name: string }) => row.display_name)).toEqual(['Zoe'])
     expect(JSON.stringify(rows)).not.toMatch(/email|online_status|desired_status/)
@@ -3019,6 +3025,260 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.calls.inserts).toHaveLength(2)
     expect(upgraded).toEqual({ messageId: String((h.calls.inserts[1][1] as Record<string, unknown>).id), alreadyThere: false, differs: false })
   })
+  test('sticker reuse fails explicitly on an older backend or ordinary DM without a substitute send', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const dm = '00000000-0000-4000-8000-000000000002'
+    const source = '10000000-0000-4000-8000-000000000001'
+    const dmSource = '10000000-0000-4000-8000-000000000002'
+    replyHistory(h, [
+      { id: source, chat_id, sender_user_id: 'peer-1', is_whisper: false, thread_root_id: null, content_type: 'attachment', file_item_id: W_FILE },
+      { id: dmSource, chat_id: dm, sender_user_id: 'peer-1', is_whisper: false, thread_root_id: null, content_type: 'attachment', file_item_id: W_FILE },
+    ])
+    const ordinary = h.deps.restRpc
+    const attempted: string[] = []
+    let reportedFunction = ''
+    let status = 404
+    let code: string | undefined = 'PGRST202'
+    const missing = (name: string) => `Could not find the function chat.${reportedFunction || name}(p_chat_id) in the schema cache`
+    const response = (name: string) => new Response(code ? JSON.stringify({ code, message: missing(name) }) : missing(name), {
+      status, headers: { 'Content-Type': code ? 'application/json' : 'text/plain' },
+    })
+    h.deps.restRpc = async (name, body, profile) => {
+      if (name === 'chat_facts' && body.p_chat_id === dm) return [{ id: dm, kind: 'dm', group_prompt: null }]
+      if (name !== 'sticker_reshare_as') return ordinary(name, body, profile)
+      attempted.push(name)
+      return restRpcImpl(TEST_CONTEXT, name, body, profile, async () => response(name))
+    }
+    const client = await connect(h.deps)
+    const { expressionBackendError } = await import('@gugu/core/shared/ui/agentExpressionCompatibility')
+    // @ts-expect-error — the native Pi runtime is executable .mjs without a declaration.
+    const { createPhoneAgentCloud } = await import('../../../../apps/mobile/runtime/phone-agent-cloud.mjs')
+    const phone = createPhoneAgentCloud({
+      supabaseUrl: TEST_CONTEXT.supabaseUrl, supabaseAnonKey: 'fixture-anon', ownerId: chat_id,
+    }, async () => undefined, async (input: string | URL | Request) => {
+      const url = new URL(input instanceof Request ? input.url : String(input))
+      expect(url.origin).toBe(TEST_CONTEXT.supabaseUrl)
+      expect(url.pathname).toBe('/rest/v1/rpc/sticker_reshare_as')
+      return response('sticker_reshare_as')
+    })
+    const phoneFault = () => phone.rpc('chat', 'sticker_reshare_as', {}).catch((error: unknown) => error)
+    const reuse = (room = chat_id) => client.callTool({ name: 'message_send',
+      arguments: { chat_id: room, reuse_sticker_from: `msg:${room === dm ? dmSource : source}`, text: 'Caption is not a substitute', to_user_ids: [] } })
+    try {
+      const missingReuse = await reuse()
+      expect(missingReuse.isError).toBe(true)
+      expect(text(missingReuse)).toMatch(/Agent sticker reuse is unavailable.*No sticker or plain message was sent/)
+      expect(text(await reuse(dm))).toMatch(/same ordinary group/)
+      reportedFunction = 'sticker_reshare_as_v2'
+      const otherFailure = await reuse()
+      expect(otherFailure.isError).toBe(true)
+      expect(text(otherFailure)).toContain('sticker_reshare_as_v2')
+      expect(text(otherFailure)).not.toContain('sticker reuse is unavailable')
+      reportedFunction = ''
+      for (const alternative of [{ status: 404 }, { status: 404, code: 'PGRST205' }]) {
+        code = alternative.code
+        status = alternative.status
+        const original = await reuse()
+        expect(original.isError).toBe(true)
+        expect(text(original)).toContain(`command RPC HTTP ${status}: ${missing('sticker_reshare_as')}`)
+        expect(text(original)).not.toContain('sticker reuse is unavailable')
+      }
+      status = 500
+      code = 'PGRST202'
+      expect(JSON.parse(text(await reuse()))).toMatchObject({ status: 'uncertain' })
+      status = 404
+      const genuinePhoneFault = await phoneFault()
+      expect(genuinePhoneFault).toHaveProperty('expressionRpcFault', { status: 404, code: 'PGRST202',
+        rpc: 'sticker_reshare_as', message: missing('sticker_reshare_as') })
+      expect(expressionBackendError(genuinePhoneFault, 'sticker_reshare_as')).toMatchObject({
+        message: expect.stringContaining('Agent sticker reuse is unavailable'),
+      })
+      code = 'PGRST205'
+      const unrelatedPhoneFault = await phoneFault()
+      expect(unrelatedPhoneFault).toBeInstanceOf(Error)
+      expect(expressionBackendError(unrelatedPhoneFault, 'sticker_reshare_as')).toBe(unrelatedPhoneFault)
+      expect(attempted).toEqual(Array(7).fill('sticker_reshare_as'))
+      expect(h.calls.inserts).toHaveLength(0)
+      expect(h.attachmentRequests).toHaveLength(0)
+    } finally { await Promise.all([client.close(), phone.close()]) }
+  })
+
+  test('retired built-in sticker requests cannot fall back to a send', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const client = await connect(h.deps)
+    try {
+      const { tools } = await client.listTools()
+      expect(tools.find(tool => tool.name === 'sticker_catalog')?.inputSchema.properties).not.toHaveProperty('owner_id')
+      for (const sticker_format of ['image', 'marker']) {
+        const result = await client.callTool({ name: 'message_send', arguments: {
+          chat_id, sticker_id: 'retired:like', sticker_format, text: 'Do not send',
+        } })
+        expect(result.isError).toBe(true)
+      }
+      expect(h.calls.inserts).toEqual([])
+      expect(h.attachmentRequests).toEqual([])
+    } finally { await client.close() }
+  })
+
+  test('sticker write tools keep guarded saves and edits but cannot delete', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII=', 'base64')
+    let request = { id: 'request', chat_id, sender_user_id: 'owner-1', seq: 3, is_whisper: false, content_type: 'text', created_at: '2026-12-01T00:01:00Z', content: '收藏上面那张' }
+    const source = { id: 'image', chat_id, sender_user_id: 'peer-1', seq: 2, is_whisper: false, content_type: 'attachment', created_at: '2026-12-01T00:00:00Z', file_item_id: W_FILE, content: '[附件] sticker.png (image/png)\n[Size] 68\n[Kind] image' }
+    const writes: { op: string; args: Record<string, unknown> }[] = []
+    let reads = 0
+    let panelInput: { id: string; at: number } | null = null
+    const original = h.deps.restRpc
+    const client = await connect({ ...h.deps, stickerCatalogTest: true,
+      stickerTestContext: { expectedOwnerUserId: 'owner-1', ownerReads: 'session', canReadOwnedStickerLibrary: async () => true },
+      callSessionHost: async (action: Record<string, unknown>) => { expect(action).toEqual({ action: 'current-owner-panel-input' }); return panelInput },
+
+      resolveFile: async () => { reads++; return { status: 'ready', revision: { item_id: W_FILE, chat_id, sha256: 'fixture-sha', size_bytes: png.length, content_type: 'image/png' }, async *stream() { yield png }, dispose: async () => {} } },
+      scaleImage: async () => ({ bytes: png, type: 'image/png' }),
+      restRpc: async (op: string, args: Record<string, unknown>, schema?: string) => {
+        if (op === 'messages_by_id_as') return args.p_id === 'request' ? [request] : args.p_id === 'image' ? [source] : []
+        if (schema !== 'identity') return original(op, args, schema)
+        writes.push({ op, args })
+        if (op === 'import_my_sticker_batch') return (args.p_items as { id: string }[]).map(row => ({ id: row.id, status: 'imported' }))
+        if (op === 'patch_my_sticker') return 'ok'
+        throw new Error('unexpected sticker write')
+      },
+    })
+    try {
+      const { tools } = await client.listTools()
+      expect(tools.map(tool => tool.name)).not.toContain('sticker_save')
+      expect(tools.map(tool => tool.name)).not.toContain('sticker_manage')
+      expect(tools.find(tool => tool.name === 'sticker_catalog')?.description).toContain('catalog_list')
+      for (const name of ['sticker_save', 'sticker_manage']) {
+        const definition = await client.callTool({ name: 'catalog_list', arguments: { name } })
+        expect(JSON.parse(text(definition))).toMatchObject({ name })
+      }
+      const call = (tool: string, args: Record<string, unknown>) => client.callTool({ name: 'catalog_call', arguments: { tool, args } })
+      const imageArgs = { chat_id, source_message_id: 'msg:image', metadata: { description: 'A waving cat' } }
+      const args = { ...imageArgs, owner_request_message_id: 'msg:request' }
+      for (const content of ['收藏上面那张', '给我留着以后用呗', '这张能放我库里吗？', 'Can you keep the one above?']) {
+        request = { ...request, content }
+        const saved = await call('sticker_save', args)
+        expect(saved.isError, text(saved)).not.toBe(true)
+      }
+      expect(reads).toBe(8) // original capability + fresh version check per save, never an arbitrary URL.
+      expect(writes.map(write => write.op)).toEqual(Array(4).fill('import_my_sticker_batch'))
+      const id = (writes[0]!.args.p_items as { id: string }[])[0]!.id
+      request = { ...request, content: '把那张改个名字' }
+      const manageArgs = { chat_id, owner_request_message_id: 'msg:request' }
+      const update = { id, revision: 1, action: 'update', patch: { name: 'New sticker name' } }
+      const edited = await call('sticker_manage', { ...manageArgs, operations: [update] })
+      expect(JSON.parse(text(edited))).toEqual({ results: [{ id, action: 'update', status: 'ok' }] })
+      expect(writes.at(-1)).toEqual({ op: 'patch_my_sticker', args: { p_id: id, p_revision: 1, p_patch: { name: 'New sticker name' } } })
+      const deleted = await call('sticker_manage', { ...manageArgs, operations: [{ id, revision: 1, action: 'delete' }] })
+      expect(deleted.isError).toBe(true)
+      expect((await call('sticker_manage', { ...manageArgs, deleted: true })).isError).toBe(true)
+      expect((await call('sticker_manage', { ...manageArgs, operations: [{ id, revision: 1, action: 'restore' }] })).isError).toBe(true)
+      request = { ...request, sender_user_id: 'peer-1', content: '请保存这张表情' }
+      expect((await call('sticker_save', args)).isError).toBe(true)
+      request = { ...request, sender_user_id: 'owner-1', content_type: 'attachment', content: '收藏我' }
+      expect((await call('sticker_save', args)).isError).toBe(true)
+      expect((await call('sticker_save', imageArgs)).isError).toBe(true)
+      expect(reads).toBe(8); expect(writes).toHaveLength(5)
+      panelInput = { id: 'live-input', at: Date.parse('2026-12-01T00:00:01Z') }
+      const direct = await call('sticker_save', imageArgs)
+      expect(direct.isError, text(direct)).not.toBe(true)
+      expect(reads).toBe(10); expect(writes).toHaveLength(6)
+      expect(h.shareBodies).toHaveLength(0)
+    } finally { await client.close() }
+  })
+
+  test('saved sticker tools authorize the bound owner and place an ordinary group image without private handles', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const id = '22456789-abcd-4567-8765-123456789abc'
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII='
+    const otherId = '33456789-abcd-4567-8765-123456789abc'
+    const privateUrl = 'https://private-gallery.invalid/image'
+    let profile: Record<string, unknown> | undefined = { id: 'agent-1', type: 'agent', owner_user_id: 'owner-1' }
+    let account = 'owner-1'
+    const gallery = [{ id, name: 'Cat', revision: 1, private_url: privateUrl, thumbnail_b64: png }]
+    const origin = h.deps.restRpc
+    const requests: string[] = []
+    const deps = { ...h.deps, stickerTestContext: { expectedOwnerUserId: 'owner-1',
+      canReadOwnedStickerLibrary: async () => {
+        if (account !== 'owner-1') throw new Error('MCP owner changed')
+        return profile?.id === 'agent-1' && profile.type === 'agent' && profile.owner_user_id === 'owner-1'
+      },
+    },
+      restRpc: async (op: string, args: Record<string, unknown>, schema?: string) => {
+        if (schema !== 'identity') return origin(op, args, schema)
+        requests.push(op)
+        expect(op).toMatch(/^(list_my_sticker_page|read_my_sticker)$/)
+        expect(args).not.toHaveProperty('owner_id')
+        if (op === 'list_my_sticker_page') return { items: gallery, next: null }
+        expect(args).toEqual({ p_id: id })
+        return { id, name: 'Cat', picture_type: 'image/png', picture_b64: png, private_url: privateUrl }
+      },
+    }
+    const client = await connect(deps)
+    const run = (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args })
+    try {
+      expect(JSON.parse(text(await run('sticker_catalog')))).toEqual({ names: ['Cat'], candidates: [{ id, name: 'Cat', usage_scenarios: [], revision: 1 }], more: false })
+      const sent = text(await run('message_send', { chat_id, sticker_name: 'Cat', text: 'Look', to_user_ids: [] }))
+      expect(JSON.parse(sent)).toMatchObject({ status: 'sent', file: `gugu-file://${W_NEW}`, is_sticker: true,
+        file_name: 'sticker.png', mime_type: 'image/png', size_bytes: expect.any(Number) })
+      for (const value of [id, png, privateUrl]) expect(sent).not.toContain(value)
+      expect(h.placeBodies).toMatchObject([{ file_name: 'sticker.png', folder: '附件', as_user_id: 'agent-1', chat_id }])
+      expect(h.shareBodies).toMatchObject([{ item_id: W_NEW, sender_user_id: 'agent-1', chat_id, caption: 'Look', is_sticker: true }])
+      gallery.push({ id: otherId, name: 'Cat', revision: 1, private_url: privateUrl, thumbnail_b64: png })
+      expect(text(await run('message_send', { chat_id, sticker_name: 'Cat', to_user_ids: [] }))).toContain('Multiple stickers')
+      const before = requests.length
+      expect((await run('sticker_catalog', { owner_id: 'owner-2' })).isError).toBe(true)
+      expect((await run('message_send', { chat_id, sticker_name: 'Cat', whisper: true })).isError).toBe(true)
+      profile = { id: 'agent-1', type: 'agent', owner_user_id: 'owner-2' }
+      expect(text(await run('sticker_catalog'))).toContain('not bound')
+      expect(text(await run('message_send', { chat_id, sticker_name: 'Cat', to_user_ids: [] }))).toContain('not bound')
+      profile = undefined
+      expect((await run('sticker_catalog')).isError).toBe(true)
+      account = 'owner-2'
+      expect(text(await run('sticker_catalog'))).toContain('owner changed')
+      expect(requests).toHaveLength(before)
+      expect(h.placeBodies).toHaveLength(1)
+      expect(h.shareBodies).toHaveLength(1)
+    } finally { await client.close() }
+  })
+
+  test('actual Agent message_send reuses only a server-approved attachment reference with no upload fallback', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const source = '10000000-0000-4000-8000-000000000001'
+    replyHistory(h, [{ id: source, chat_id, sender_user_id: 'peer-1', is_whisper: false, thread_root_id: null,
+      content_type: 'attachment', file_item_id: W_FILE }])
+    const invoke = h.deps.restRpc
+    const submissions: Array<Record<string, unknown>> = []
+    let allowed = true
+    h.deps.restRpc = async (name, body, profile) => {
+      if (name !== 'sticker_reshare_as') return invoke(name, body, profile)
+      if (!allowed) throw new Error('The destination audience cannot be proven to share the source visibility')
+      submissions.push(body)
+      return [{ id: body.p_message_id, chat_id, sender_user_id: 'agent-1', file_item_id: W_FILE, content_type: 'attachment', is_sticker: true,
+        content: '[附件] test.png (image/png)\n[Size] 32\n[Kind] image' }]
+    }
+    const client = await connect(h.deps)
+    const send = (args: Record<string, unknown>) => client.callTool({ name: 'message_send', arguments: { chat_id, reuse_sticker_from: `msg:${source}`, ...args } })
+    try {
+      const granted = JSON.parse(text(await send({ text: 'Reuse this', to_user_ids: [] })))
+      expect(granted).toMatchObject({ status: 'sent', file: `gugu-file://${W_FILE}`, is_sticker: true,
+        file_name: 'test.png', mime_type: 'image/png', size_bytes: 32 })
+      expect(submissions[0]).toMatchObject({ p_chat_id: chat_id, p_source_message_id: source, p_sender_user_id: 'agent-1', p_caption: 'Reuse this' })
+      expect(text(await send({ whisper: true }))).toMatch(/main-timeline reply/)
+      allowed = false
+      expect(text(await send({}))).toMatch(/audience cannot be proven/)
+      expect(submissions).toHaveLength(1)
+      expect(h.attachmentRequests).toEqual([])
+      expect(h.calls.inserts).toEqual([])
+    } finally { await client.close() }
+  })
+
   test('message_send file_path → 字节经 attachments/upload 传到 OSS,commit 以 agent 本人发附件消息(#7290)', async () => {
     const h = harness(['agent-1'])
     const client = await connect(h.deps)
@@ -3685,7 +3945,7 @@ describe('id 列表不整张拼进一条 URL:每条读 ≤ IN_LIST_BATCH 个 id'
     const reads: string[] = []
     const restGet = vi.fn(async (path: string) => {
       reads.push(path)
-      if (path.startsWith('active_friendships?')) return big.map((id) => ({ user_a_id: 'owner-1', user_b_id: id }))
+      if (path.startsWith('active_friendships?')) return big.map((id) => ({ user_a_id: 'owner-1', user_b_id: id, created_at: '2026-11-01T12:34:56+00:00' }))
       if (path.startsWith('users?id=in.(')) {
         return idsIn(path, 'id').map((id) => ({ id, display_name: `Friend ${id.slice(-3)}`, type: 'human', gugu_number: null, avatar: null, bio: null }))
       }
@@ -3770,7 +4030,7 @@ describe('MCP 工具对外声明的入参 schema', () => {
     const client = new Client({ name: 'schema-probe', version: '1' })
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
     const { tools } = await client.listTools()
-    for (const name of ['message_send', 'message_history', 'message_members', 'message_rules', 'message_send']) {
+    for (const name of ['message_send', 'message_history', 'message_members', 'message_rules']) {
       const tool = tools.find((candidate) => candidate.name === name)
       expect(tool, `${name} 在工具表里`).toBeTruthy()
       expect(toolRequiresChatId(tool?.inputSchema as Record<string, unknown>), name).toBe(true)
@@ -4204,13 +4464,27 @@ describe('message_send whisper (#6835)', () => {
   })
 
   // 普通发送的非成员拒绝(#849,#2383 起由库判)对悄悄话照样生效 —— 这是所有发送的规矩,不是悄悄话另加的。
-  test('the ordinary non-member refusal still applies to a whisper', async () => {
+  test.each([
+    { code: 'GW001', message: 'whisper membership refusal without the recipient in its text', details: 'carol' },
+    { code: '23514', message: 'A whisper goes to a member of this chat: carol is not a member of 00000000-0000-4000-8000-000000000001' },
+  ])('whisper membership refusal ($code) names the recipient', async (error) => {
     const h = harness(['agent-1', 'alice'])
-    h.deps.restInsert = async () => { throw restWriteError('INSERT messages', 400, JSON.stringify({ code: '23514',
-      message: 'A whisper goes to a member of this chat: carol is not a member of 00000000-0000-4000-8000-000000000001' })) }
+    h.deps.restInsert = async () => { throw restWriteError('INSERT messages', 400, JSON.stringify(error)) }
     const r = await send(h, { whisper: true, to_user_ids: ['user:carol'] })
     expect(text(r)).toContain('Recipients are not members of chat 00000000-0000-4000-8000-000000000001: carol.')
     expect(h.calls.inserts).toHaveLength(0)
+  })
+
+  test('does not reuse the whisper hint for a different 23514 refusal', async () => {
+    const h = harness(['agent-1', 'alice'])
+    const message = 'New row violates an unrelated check'
+    h.deps.restInsert = async () => {
+      throw restWriteError('INSERT messages', 400, JSON.stringify({ code: '23514', message }))
+    }
+    const r = await send(h, { whisper: true, to_user_ids: ['user:carol'] })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toContain(message)
+    expect(text(r)).not.toContain('Recipients are not members')
   })
 
   // 悄悄话合不合法(正好一人、不是自己、本 chat 成员)由库的写入口判(gugu-supabase #84);
@@ -4272,7 +4546,7 @@ describe('write tools refuse unknown keys (#6840)', () => {
     // folder's file by path (owner 11-26); renaming and moving live in the folder App.
     // One registered writer covers the webhook lifecycle; expert_save and expert_use write an account's experts;
     // generate_image spends the account's credits, as generate_video does.
-    expect(writers).toHaveLength(26)
+    expect(writers).toHaveLength(28)
     for (const name of writers) {
       expect(tools.find((tool) => tool.name === name)?.inputSchema, name).toMatchObject({ additionalProperties: false })
     }

@@ -23,6 +23,24 @@ export async function launchCreatedSession(input: {
     { success: true; data: { workspaceId: string; path: string } } | { success: false; error: unknown }
   >;
 }): Promise<LaunchOutcome> {
+  if (input.runtime === 'acp') {
+    const [{ admitCreationTurns }, { getSessions }] = await Promise.all([
+      import('@main/core/sessions/session-life-creation'),
+      import('@main/core/sessions/getSessions'),
+    ]);
+    const session = (await getSessions()).find((candidate) => candidate.id === input.sessionId);
+    if (!session) return { ok: false, code: 'session_start_failed', detail: '会话行落库后读不回来' };
+    // session-life starts it and mounts its workspace in its own stage, as a spawn's is: the creation turns are its
+    // first pending rows before any wait (a stop pressed meanwhile holds them); startup progress and failure, the
+    // workspace's included, are the session's own lifecycle facts from here on.
+    try {
+      await admitCreationTurns(session);
+    } catch (error) {
+      return { ok: false, code: 'session_start_failed', detail: (error as Error)?.message ?? String(error) };
+    }
+  }
+  // The workspace is awaited here for the initiator's answer (an automation's run record, another machine's create):
+  // for an ACP session it is the same mount its start is already doing.
   let provision;
   try {
     provision = await input.launchWorkspace();
@@ -31,22 +49,7 @@ export async function launchCreatedSession(input: {
   }
   if (!provision.success) return { ok: false, code: 'provision_failed', detail: JSON.stringify(provision.error) };
 
-  if (input.runtime === 'acp') {
-    const [{ admitCreationTurns }, { getSessions }] = await Promise.all([
-      import('@main/core/sessions/session-life-creation'),
-      import('@main/core/sessions/getSessions'),
-    ]);
-    const session = (await getSessions()).find((candidate) => candidate.id === input.sessionId);
-    if (!session) return { ok: false, code: 'session_start_failed', detail: '会话行落库后读不回来' };
-    // session-life starts it: the creation turns are its first pending rows; startup progress and failure are
-    // the session's own lifecycle facts from here on.
-    try {
-      await admitCreationTurns(session);
-    } catch (error) {
-      return { ok: false, code: 'session_start_failed', detail: (error as Error)?.message ?? String(error) };
-    }
-    return { ok: true };
-  }
+  if (input.runtime === 'acp') return { ok: true };
   const { hydrateSession } = await import('@main/core/sessions/hydrateSession');
   try {
     await hydrateSession(input.projectId, input.sessionId);

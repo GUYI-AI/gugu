@@ -5,8 +5,9 @@ import { SCOPE_LEVELS, type AppCommand, type CommandProvider } from './types';
 const isHostCommand = (id: string): id is CommandId => Object.hasOwn(COMMANDS, id);
 
 export class CommandRegistry {
-  private providers = new Set<CommandProvider>();
-  contextElement: HTMLElement | null = null;
+  // The main renderer owns the React tree for every pop-out. Only global providers have no document.
+  private providers = new Map<CommandProvider, Document | null>();
+  private contexts = new Map<Document, HTMLElement>();
   /** Holders that own the keyboard outright for now (image viewer, the shortcut recorder). Shortcuts resume when the last lets go. */
   private pauses = 0;
   /**
@@ -17,11 +18,13 @@ export class CommandRegistry {
   sessionPageVisible = true;
 
   constructor() {
-    makeAutoObservable<this, 'providers' | 'pauses'>(this, { providers: observable.shallow, contextElement: observable.ref, pauses: true });
+    makeAutoObservable<this, 'providers' | 'contexts' | 'pauses'>(this, {
+      providers: observable.shallow, contexts: observable.shallow, pauses: true,
+    });
   }
 
-  register(provider: CommandProvider): () => void {
-    this.providers.add(provider);
+  register(provider: CommandProvider, owner = provider.scopeId === 'app' ? null : globalThis.document): () => void {
+    this.providers.set(provider, owner);
     return () => { this.providers.delete(provider); };
   }
 
@@ -46,23 +49,42 @@ export class CommandRegistry {
 
   setContext(element: HTMLElement): void {
     if (!element.closest('[role="menu"], [cmdk-root]')) {
-      this.contextElement = element;
+      this.contexts.set(element.ownerDocument, element);
     }
   }
 
-  dispatch(id: CommandId, session?: { projectId: string; sessionId: string }): boolean {
-    const command = this.activeCommands.find((item) => item.id === id && item.enabled !== false);
+  clearContext(doc: Document): void {
+    this.contexts.delete(doc);
+  }
+
+  get contextElement(): HTMLElement | null {
+    return this.contexts.get(globalThis.document) ?? null;
+  }
+
+  dispatch(id: CommandId, session?: { projectId: string; sessionId: string }, doc = globalThis.document): boolean {
+    const commands = doc === globalThis.document ? this.activeCommands : this.commandsFor(doc);
+    const command = commands.find((item) => item.id === id && item.enabled !== false);
     if (!command) return false;
     return command.execute(session) !== false;
   }
 
   get activeCommands(): AppCommand[] {
-    const onScreen = (provider: CommandProvider) => (this.sessionPageVisible || provider.surface === 'shell' ? 1 : 0);
-    const providers = [...this.providers].sort((a, b) => onScreen(b) - onScreen(a) || SCOPE_LEVELS[b.scopeId] - SCOPE_LEVELS[a.scopeId]);
-    return providers.filter((provider) => !provider.isActive || provider.isActive(this.contextElement))
-      .flatMap((provider) => {
+    return this.commandsFor(globalThis.document);
+  }
+
+  commandsFor(doc: Document): AppCommand[] {
+    const context = this.contexts.get(doc) ?? null;
+    const providers = [...this.providers]
+      .filter(([, owner]) => owner === null || owner === doc)
+      .map(([provider, owner]) => ({
+        provider,
+        onScreen: this.sessionPageVisible || provider.surface === 'shell' || (owner !== null && owner !== globalThis.document),
+      }))
+      .sort((a, b) => Number(b.onScreen) - Number(a.onScreen) || SCOPE_LEVELS[b.provider.scopeId] - SCOPE_LEVELS[a.provider.scopeId]);
+    return providers.filter(({ provider }) => !provider.isActive || provider.isActive(context))
+      .flatMap(({ provider, onScreen }) => {
         const commands = provider.getCommands();
-        if (onScreen(provider)) return commands;
+        if (onScreen) return commands;
         return commands.filter((command) => isHostCommand(command.id) && COMMANDS[command.id].whenSessionPageHidden !== undefined);
       });
   }

@@ -29,6 +29,7 @@ import type {
   StartProjectCreationResult,
 } from './project-creation-types';
 import { ProjectPathConflictError } from './project-creation-error';
+import { confirmProjectFolder } from './confirm-project-folder';
 import { reconcileSessionProjectLocations } from '@renderer/features/sessions/restore-session-projects';
 import type { SessionProjectLocation } from '@shared/core/projects/session-project-references';
 import type { ProjectSessionsStore } from '@renderer/features/sessions/stores/project-sessions-store';
@@ -190,19 +191,7 @@ export class ProjectManagerStore {
     if (inspection.existingProject) {
       if (machine) machineRegistry.register(machine, [inspection.existingProject.id]);
       else machineRegistry.claimLocal([inspection.existingProject.id]);
-      // Explicitly adding a known directory claims a workspace or reopens its
-      // archived project through the host, retaining the original project id.
-      if ((inspection.existingProject.kind === 'workspace' || inspection.existingProject.archivedAt)
-        && !data.automatic) {
-        const claimed = await rpcOn(machine).projects.createProject({ type: 'local', path: targetPath, name: data.name, allowNonGit: true });
-        if (!claimed.success) throw new Error(claimed.error.type);
-        if (inspection.existingProject.archivedAt) await this.ensureProjectLoaded(inspection.existingProject.id);
-      }
-      if (inspection.existingProject.rootFolderDetached && !inspection.existingProject.archivedAt) {
-        const attached = await rpcOn(machine).projects.attachProjectFolder(inspection.existingProject.id, targetPath);
-        if (!attached.success) throw new Error(attached.error.message);
-        await this.ensureProjectLoaded(inspection.existingProject.id);
-      }
+      await confirmProjectFolder(rpcOn(machine).projects, inspection.existingProject, data, (id) => this.ensureProjectLoaded(id));
       return { kind: 'existing', projectId: inspection.existingProject.id };
     }
     if (inspection.pathConflict) {

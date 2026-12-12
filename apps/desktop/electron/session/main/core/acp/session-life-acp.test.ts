@@ -221,7 +221,7 @@ describe('session-life ACP leg', () => {
     const platform = await adapter.run('platform', { capabilities: { injection: { command }, facts: {} } } as never, ctx());
     expect(platform).toMatchObject({ injected: true, autoReview: verdict });
     await adapter.run('cli', { platform } as never, ctx());
-    expect(h.resolvedCli).toHaveBeenCalledWith(command, verdict);
+    expect(h.resolvedCli).toHaveBeenCalledWith(command, verdict, expect.any(AbortSignal));
   });
 
   it('carries an early platform refusal into the existing startup failure path', async () => {

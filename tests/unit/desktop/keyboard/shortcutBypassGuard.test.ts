@@ -14,7 +14,6 @@ import { describe, expect, it } from 'vitest'
  */
 const ALLOWED: Record<string, string> = {
   'apps/desktop/src/session/renderer/lib/commands/keyboard-dispatcher.tsx': 'the dispatcher itself',
-  'apps/desktop/src/session/renderer/lib/aux-document.ts': 'transport: hands a popped-out window\'s keys to the dispatcher',
   'apps/desktop/src/components/ContentContextMenuHost.tsx': 'an open context menu\'s own item accelerators',
   'apps/desktop/src/components/ImagePreviewProvider.tsx': 'the open image viewer\'s own keys',
   'apps/desktop/src/components/imageAnnotate/useAnnotateCanvas.ts': 'the open annotation canvas\'s own keys',
@@ -40,6 +39,8 @@ const ALLOWED: Record<string, string> = {
   'apps/desktop/src/session/renderer/lib/hooks/use-arrow-key-navigation.ts': 'arrow keys inside one list',
   'apps/desktop/src/session/renderer/lib/pty/file-link-provider.ts': 'modifier state for terminal link hover',
   'apps/desktop/src/session/shared/preview/preview-link-script.ts': 'runs inside a preview page, not the app',
+  'packages/session-chat-ui/src/core/html-render/page.ts': 'runs inside a drawn page\'s own frame: Escape out of its enlarged view',
+  'packages/session-chat-ui/src/core/markdown/figures.ts': 'Enter on a focused diagram, Escape out of an open page dialog (each on its own element)',
 }
 
 const ROOTS = ['apps/desktop/src', 'packages']

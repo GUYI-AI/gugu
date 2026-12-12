@@ -46,6 +46,8 @@ export function codexApiKeyConnectionArgs(id: string, endpoint: string, upstream
   const provider = official ? CODEX_LEGACY_CONNECTION_PROVIDER_ID : CODEX_PLATFORM_PROVIDER_ID;
   const args = [
     ...(model ? ['-c', `model=${JSON.stringify(model)}`] : []),
+    // The tier in the person's config is for their own account, not this connection.
+    '-c', 'service_tier="default"',
     '-c', `model_provider=${JSON.stringify(provider)}`,
     '-c', `model_providers.${provider}.name=${JSON.stringify(id)}`,
     '-c', `model_providers.${provider}.base_url=${JSON.stringify(endpoint)}`,

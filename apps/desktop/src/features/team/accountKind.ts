@@ -1,4 +1,4 @@
-import type { TeamAccountKind } from './types'
+import type { TeamAccountKind } from '../../session/shared/team/types'
 
 /** Trusted Auth app_metadata is a compatibility hint, never a role or membership authority. */
 export function accountKindFromMetadata(metadata: Record<string, unknown> | undefined): TeamAccountKind {

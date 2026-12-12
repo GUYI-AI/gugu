@@ -1,4 +1,4 @@
-import { globalStyle, style } from '@vanilla-extract/css';
+import { style } from '@vanilla-extract/css';
 import { vars } from '@session-chat/styles/theme.css';
 
 /** 悬停时才点亮动作按钮的作用域标记；只在自己这一行内生效，不跨行泄漏。 */
@@ -29,26 +29,6 @@ export const outcomeRow = style([
     background: vars.bg,
   },
 ]);
-
-/**
- * 被停止那一支的**空白间隔** —— 上游两颗动作按钮身上那个 `ms-auto`。
- *
- * 失败 / 中断走的是 `outcomeRuleTrail`（同样的 `flex: 1 1 0`，但画一条发丝线）。
- * 两者形状相同、只差画不画那条线，理由：**那条线是失败作用域的记号**（#3568 —— 它要回答的是
- * 「这一段到此为止且出了事」），而「你把它停了」不是失败，上游那条 lane 在这个位置也是纯空白。
- * ⇒ 同一处宽度，失败行拿它当记号，被停止行拿它当上游的 `ms-auto`。
- *
- * ⚠️ **上游上半条那枚光标这里没有画。** 它在上游是 `<p>{words}<span cursor/></p>` ——
- * 跟在那段字的**末尾**、同一行。本仓那段字是 transcript 自己的行（正文行 / 工具行），
- * 有自己的一套行盒排版与 `measure()`；把光标钉到字尾要动那台引擎，是另一件事。
- * 曾经把它摆在这条 lane 的行首（「下一个字本该出现的位置」），实机看下来是一枚**孤立的竖线**
- * ——上游从没有那个东西 ⇒ 撤掉。要它就得由正文行自己出，且那时还得处理「这一轮最后一件东西
- * 不是文字而是一个工具行 / diff」的情形。
- */
-export const outcomeSpacer = style({
-  flex: '1 1 0',
-  minWidth: 0,
-});
 
 export const OUTCOME_BADGE_GAP_PX = 6;
 
@@ -90,29 +70,6 @@ export const outcomeBadge = style({
 export const outcomeBadgeLabel = style({
   whiteSpace: 'pre-wrap',
   flex: 'none',
-});
-
-/**
- * 徽章里那枚停止字形（上游的 `<SquareIcon className="size-2.5 fill-current" />`）。
- *
- * ⚠️ **只画在 `cancelled` 这一支**，出错行一枚字形都不画 —— #3568 判的是「同一枚字形同时替
- * 两种范围说话」，而收尾行**不需要**一枚字形替它说「这里出错了」（`product spec…/task-chat-ui/spec.md`
- * 写明：它的文案自己点了名）。这枚方块说的不是「出错了」而是「你按了停止」：它与用户消息卡上那颗
- * 停止按钮是**同一个组件**（`IconStop`），于是「按下去的那枚」与「留下来的那枚」是同一个字形。
- * 两者永远不同框（一个在轮子跑的时候，一个在轮子停下之后）。
- *
- * 尺寸走 `globalStyle`：`IconStop` 自身写死 14px 且不收 props，而本包的 vanilla-extract
- * 选择器只能选中元素自己，选不到后代 —— 这是本包既有写法（`execute.css.ts` / `table.css.ts` 同源）。
- */
-export const outcomeBadgeGlyph = style({
-  display: 'inline-flex',
-  alignItems: 'center',
-  flex: 'none',
-});
-
-globalStyle(`${outcomeBadgeGlyph} svg`, {
-  width: '10px',
-  height: '10px',
 });
 
 /** The empty separator keeps two badge gaps between the label and reason. */
@@ -194,6 +151,24 @@ const outcomeRule = style({
 });
 
 export const outcomeRuleTrail = style([outcomeRule, { flex: '1 1 0', minWidth: '16px' }]);
+
+/**
+ * A stopped turn's one line (spec GUYI-AI/gugu-dev product-docs/behavior/agent-dm-rendering §二, yangchichi 12-08 #224):
+ * 「你已停止」 in muted words, left, over a hairline the width of the column, as the Codex desktop draws it. No badge, no
+ * actions.
+ */
+export const STOPPED_LINE_H = 32;
+export const outcomeStoppedLine = style({
+  height: `${STOPPED_LINE_H}px`,
+  display: 'flex',
+  alignItems: 'flex-end',
+  paddingBottom: '6px',
+  borderBottom: `1px solid ${vars.border}`,
+  color: vars.fgMuted,
+  fontSize: vars.typeChromeFontSize,
+  lineHeight: '20px',
+  boxSizing: 'border-box',
+});
 
 /**
  * 展开后那块**逐字原文**。

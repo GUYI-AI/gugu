@@ -1,3 +1,4 @@
+import type { SessionpageSessionOptionsRequest } from '@gugu/session-core/session-record/contract'
 import type { SessionpageTimelineClient } from '@/components/session-watch/use-timeline-session'
 import * as remote from '@/components/session-watch/sessionpage-rpc'
 import { rpcOn } from '@/session/renderer/lib/ipc'
@@ -25,9 +26,9 @@ export async function changeConversationQueue(local: boolean, deviceId: string, 
 export function conversationOptionClient(target: { deviceId: string; sessionId: string; local: boolean; phoneHost?: boolean }) {
   const { deviceId, sessionId, local, phoneHost } = target
   return {
-    read: (includeOwnModelCatalog?: true) => local
-      ? value(rpcOn(null).sessionTimeline.sessionOptions({ conversationId: sessionId, ...(includeOwnModelCatalog ? { includeOwnModelCatalog } : {}) }))
-      : remote.fetchSessionOptions(deviceId, sessionId, phoneHost, includeOwnModelCatalog),
+    read: (options?: Omit<SessionpageSessionOptionsRequest, 'conversationId'>) => local
+      ? value(rpcOn(null).sessionTimeline.sessionOptions({ conversationId: sessionId, ...options }))
+      : remote.fetchSessionOptions(deviceId, sessionId, phoneHost, options),
     set: (dimension: import('@gugu/session-core/session-record/contract').SessionOptionDimension, next: string) => {
       const input = { conversationId: sessionId, dimension, value: next }
       return local ? value(rpcOn(null).sessionTimeline.sessionSetOption(input)) : remote.setSessionOption(deviceId, input, phoneHost)

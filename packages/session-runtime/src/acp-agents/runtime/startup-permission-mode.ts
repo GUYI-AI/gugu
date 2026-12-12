@@ -38,12 +38,9 @@ export async function applyConfiguredPermissionMode(
   const wanted = resolveSessionPermissionMode(input);
   // A launch tier went into the process with its argument (`atLaunch`): there is no mode to set.
   if (provider.capabilities.autoApprove.modes?.[wanted]?.atLaunch) return null;
-  // 有些 harness 的「完全访问」不是它会自报的 mode,而是**会话包在 spawn 那一刻已兑现的**:
-  // opencode 把完全访问写成 permission 规则(`{"*":"allow"}`,由 units.autonomy 落进
-  // OPENCODE_CONFIG_CONTENT);grok 更彻底 —— 它的 ACP server 结构上恒为完全访问,从不发
-  // `session/request_permission`、`session/new` 里连档位表都不报(P3f 实测,#4658)。这类家的
-  // 缺档有两种形状:要么整张 modeOptions 缺席(grok),要么报了但表里没有「完全访问」这一档
-  // (opencode 只报 build/plan)。两种都不是错,照旧抛就变成「用户要完全访问 ⇒ 会话起不来」。
+  // grok 的「完全访问」不是它会自报的 mode:它的 ACP server 结构上恒为完全访问,从不发
+  // `session/request_permission`、`session/new` 里连档位表都不报(P3f 实测,#4658)。这不是错,照旧抛就变成
+  // 「用户要完全访问 ⇒ 会话起不来」。报了档位表的家不走这条:表里没有完全访问就照下面降档,界面显示实际那一档。
   //
   // ⚠️ 放行卡得很死,❌ 不是把 throw 软化掉:
   //  · 只对 `full-access` —— 会话包自治维只能**精确**表达这一档(另一档 approval-required
@@ -122,13 +119,6 @@ export async function applyConfiguredPermissionMode(
   const exact = ladder.find((mode) => mode.rung === wanted);
   let targetId = exact?.id;
   if (!targetId) {
-    // 「档位表里找不到完全访问」是 opencode 这类家的**预期**(它只报 build/plan) ——
-    // 与上面 `!options` 同一条放行:该档已在 spawn 那刻由会话包兑现。判据同为
-    // `bundleDeliversFullAccess`(经 resolveUnitDelivery 按腿解析),❌ 别在这里另写一份
-    // 扁平读 —— 那会漏掉 per-surface 的家,也会与上面那道闸判得不一致。
-    // ⚠️ 这一条必须排在降档之前:会话包已经兑现完全访问的家,再去 set 一个凑数的档
-    // (opencode 的 build 是可写档、不是完全访问)就是把已经到手的那一档降掉。
-    if (bundleDeliversFullAccess) return null;
     // 档位对不上**不该毙掉会话**(owner 2026-09-05:「用户既然选择了以 bypass 运行,
     // 我们就不该说启动不起来」)。落到不超过用户所选、且离它最近的那一档 ——
     // 不变量与两个方向的代价见 resolvePermissionModeFallback 抬头。

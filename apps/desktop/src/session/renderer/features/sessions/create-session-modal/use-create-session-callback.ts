@@ -1,3 +1,4 @@
+import { remoteErrorCode } from '@renderer/features/remote-hosts/remote-failure-copy';
 import { rawSessionFailure } from '../stores/raw-session-failure';
 import { isCodexStartupFailure } from '../session-input-failure-copy';
 import { sessionpageLegOfView } from '@shared/core/sessions/sessions';
@@ -30,6 +31,8 @@ import { createComposerFileUploads } from '../acp/use-composer-file-uploads';
 import type { Expert } from '@/lib/experts';
 import { teamMemberCreation } from '../expert-team-members';
 import { giveExpertFaceAtBirth } from '../expert-agent-face';
+import { groupSettings } from '@/components/chat/useGroupChatSettings';
+import { groupRoster } from '@/hooks/useRoomCollab';
 import { addPendingAgentCard, announceAgentCardLaunch, removePendingAgentCard, type PendingAgentCard } from '@/lib/messages/pendingAgentCardBridge';
 
 /** The card a send into a chat puts in its place (@@@pending-agent-card): its id is the session's first message's. */
@@ -37,9 +40,10 @@ function pendingCardOf(chatId: string | null | undefined, id: string | undefined
   return chatId && id ? { id, chatId, sessionId, text, ...(agentType ? { agentType } : {}) } : null;
 }
 
-interface CreatedSession {
+export interface CreatedSession {
   projectId: string;
   sessionId: string;
+  cardId?: string;
 }
 
 type PendingMessage = PendingCreationMessage;
@@ -72,6 +76,8 @@ interface UseCreateSessionCallbackParams {
   agentCardChatId?: string;
   /** #6264 建任务之前先做的一步(别的机器上还没装所选的家:先在那台机器上装好)。失败 = 不建,原因说出来。 */
   beforeCreate?: () => Promise<void>;
+  onHostLost?: (attempt: (CreatedSession & { cardId: string }) | false, confirm?: () => void) => void;
+  onConfirmedCreationFailure?: (retry: () => void) => void;
   /**
    * The expert the new agent carries, or the team it leads: a team's members are created beside it, in its group, each
    * with `memberFirstTurn` as its first turn. A team is created in a group only (a private page hands it to a new group).
@@ -165,6 +171,17 @@ function createTeamMembers(lead: CreateSessionParams, creation: ExpertCreation |
  * What an expert changes in the created agent's own creation: it carries the expert; a team's agent is its lead, named
  * after the lead expert and carrying it as the team's lead, and it needs a group for the members to join.
  */
+/**
+ * Whether this device last read the group full: its seated members (as the cloud counts them, without removed agents;
+ * archived ones are not on the roster) reach its limit. Both have to have been read; the cloud's answer decides anyway.
+ */
+function seenFull(chatId: string): boolean {
+  const settings = groupSettings.peekValue(chatId);
+  const roster = groupRoster.peekValue(chatId, 'group');
+  if (!settings || !roster) return false;
+  return [...roster.humans, ...roster.agents].filter((member) => member.account_status !== 'removed').length >= settings.max_members;
+}
+
 function expertBirth<S extends object>(creation: ExpertCreation | null | undefined, birthChatId: string | undefined, session: S) {
   if (!creation) return { initialSession: session };
   const { expert, lead } = creation;
@@ -188,6 +205,7 @@ export function useCreateSessionCallback({
   birthFolder,
   agentCardChatId,
   beforeCreate,
+  onConfirmedCreationFailure, onHostLost,
   expert,
 }: UseCreateSessionCallbackParams): {
   handleCreateSession: () => void;
@@ -408,7 +426,7 @@ export function useCreateSessionCallback({
         workspaceConfig: resolvedWorkspaceConfig,
         // 对话里派的新任务(agentCardChatId)进群坐任务座位:不发入群提示。群里「+ → 新建 Agent」也走派任务,同样是任务座位;
         // 只给出生群、不带 agentCardChatId 的调用方现在没有,那时按普通座位进群(发入群提示)。
-        ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId), ...(birthFolder && { folder: birthFolder }) } } : {}),
+        ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId), ...(birthFolder && { folder: birthFolder }), ...(seenFull(birthChatId) && { seenFull: true as const }) } } : {}),
         ...birthExpert,
       };
       return { createInput, message, selectionKey, card: pendingCardOf(agentCardChatId, cardId, sessionId, text, input.provider) };
@@ -424,9 +442,11 @@ export function useCreateSessionCallback({
       log.error(pendingMessage() ? 'send message to created session failed' : 'create session failed', error);
     };
     let openedOptimistically = false;
+    let requested = false;
     void (beforeCreate ? beforeCreate() : Promise.resolve()).then(async () => {
       try {
         giveExpertFaceAtBirth(sessionId, carriedExpert(expert));
+        requested = true;
         await sessionManager.createSession(createInput, {
           onOptimistic: () => {
             // @@@pending-agent-card - a card for a chat: the chat draws it now, as the host's row of this id will be.
@@ -439,8 +459,9 @@ export function useCreateSessionCallback({
         });
       } catch (error) {
         if (card) removePendingAgentCard(card.id);
-        if (draft) draft.setFailedCreationInput(creationInput);
-        else failedCreationRef.current = creationInput;
+        const retryable = error instanceof SessionCreationFailedError && error.failure.kind === 'harness-unavailable' && error.failure.reason === 'install-failed';
+        if (draft) draft.setFailedCreationInput(retryable ? null : creationInput);
+        else failedCreationRef.current = retryable ? null : creationInput;
         throw error;
       }
     }).then(async () => {
@@ -467,12 +488,13 @@ export function useCreateSessionCallback({
       setDeliveryError(null);
       draft?.completeHandoff();
       createTeamMembers(createInput, expert, selectedProjectId);
-      onCreated?.({ ...destination });
+      const provisionFailed = agentCardChatId && sessionViewKind(getSessionPageStore(selectedProjectId, sessionId), selectedProjectId) === 'provision-error';
+      onCreated?.(card && !provisionFailed ? { ...destination, cardId: card.id } : destination);
       // @@@start-failure-exit - A task dispatched from a chat stays in the chat because its card lands there; a task
       // whose workspace could not be prepared never lands one. Staying would leave the person with no card, no task and
       // no reason, so it opens like any other new task: the session's own failure screen says why and retries.
       if (agentCardChatId) {
-        if (sessionViewKind(getSessionPageStore(selectedProjectId, sessionId), selectedProjectId) === 'provision-error') {
+        if (provisionFailed) {
           if (card) removePendingAgentCard(card.id);
           navigate('session', destination);
         }
@@ -484,7 +506,34 @@ export function useCreateSessionCallback({
     }, (error: unknown) => {
       finishSubmission(submission, true);
       if (openedOptimistically && !submission?.created) navigate('new-session');
+      const disconnected = onHostLost && remoteErrorCode(error) === 'unreachable';
+      const unsentInstall = disconnected && !requested;
+      if (disconnected && card && !submission?.created) {
+        if (!requested) onHostLost(false);
+        else onHostLost({ ...destination, cardId: card.id }, () => {
+          // Only the original host registration confirms this card. Do not send it again.
+          if (draft && submission) draft.confirmRestored(submission.draft);
+          else input.setPrompt(current => retainNewerInput(submittedPrompt, current));
+          input.clearSubmittedContextChoice?.();
+          setDeliveryError(null);
+        });
+      }
       reportFailure(error);
+      if (onConfirmedCreationFailure && !submission?.created && (!requested || unsentInstall || error instanceof SessionCreationFailedError)) {
+        let used = false;
+        onConfirmedCreationFailure(() => {
+          if (used || creating() || pendingMessage()) return;
+          used = true;
+          setDeliveryError(null);
+          setIsCreating(true);
+          if (draft && submission) {
+            draft.setPrompt(retainNewerInput(submission.draft.prompt, draft.prompt));
+            draft.setPending(draft.pending.filter(file => !submission.draft.pending.includes(file)));
+          }
+          if (agentCardChatId) announceAgentCardLaunch(agentCardChatId);
+          void createSessionNow(cardFiles, submission);
+        });
+      }
     }).catch((error: unknown) => {
       if (draft) log.error('finish created session failed', error);
       else reportFailure(error);
@@ -493,6 +542,8 @@ export function useCreateSessionCallback({
     });
   }, [
     selectedProjectId,
+    creating,
+    onConfirmedCreationFailure, onHostLost,
     pendingMessage,
     setPendingMessage,
     setIsCreating,

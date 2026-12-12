@@ -30,7 +30,7 @@ vi.mock('@/components/settings/data-import/import-queue', () => ({
 const codex: AgentHomeScan = { providerId: 'codex', name: 'Codex', userRoot: '/fixture/.codex', sourceReadable: true,
   importedAt: null, needsImport: true, sourceUpdated: false, migration: false, issues: [], mcpSecrets: [], projectMcpCount: 0,
   groups: [{ id: 'settings', count: 1 }, { id: 'mcp', count: 2 }, { id: 'hooks', count: 1 }] }
-const sessions: ImportProvider = { id: 'codex-sessions-fixture', label: 'ChatGPT', iconId: 'codex', sourceId: 'codex',
+const sessions: ImportProvider = { id: 'codex-sessions-fixture', label: 'Codex', iconId: 'codex', sourceId: 'codex',
   scan: async () => ({ count: 0, pending: false }), importAll: async () => ({ imported: [], existing: 0, failed: 0 }) }
 const configuration = terminalConfigurationProvider('codex', sessions)
 let harness: ReturnType<typeof createReactHarness>
@@ -59,7 +59,7 @@ afterEach(async () => {
 it('takes a terminal\'s configuration in through its app row: the ticked groups first, then the review', async () => {
   // Import counts are read per signed-in account.
   await renderWithAppProviders(harness, <QueryClientProvider client={queryClient}>
-    <LocalImportSources providers={[sessions, configuration]} ownerId="fixture" jobs={[]} />
+    <LocalImportSources providers={[sessions, configuration]} ownerId="fixture" jobs={[]} results={[]} />
   </QueryClientProvider>, { auth: { id: 'terminal-configuration-row', nickname: 'Fixture', avatarUrl: '' }, contacts: {} })
   // One row for the app; its configuration is a category inside it, ❌ a section of its own.
   await expect.poll(() => harness.container.querySelectorAll('.gg-import-source').length).toBe(1)

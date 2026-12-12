@@ -39,6 +39,10 @@ export async function admitFirstMessages(sessionId: string): Promise<void> {
   if (session.runtime === 'acp' && session.initialQueue?.length) await admitCreationTurns(session);
 }
 
+/** The task page mounted the workspace: a start that failed for want of it is tried again with the rows it holds (the page's Retry). */
+export function startAfterWorkspace(sessionId: string): void {
+  sessionLife().startAfterRepair(sessionId, 'workspace');
+}
 
 /**
  * The creation turns as the session's first pending rows (idempotent: stable message ids). Returns how many there are;

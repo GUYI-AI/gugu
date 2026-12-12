@@ -25,7 +25,7 @@ import Foundation
                 localSignOutCommitted: { original, id in
                     check(stored == nil, "\(mode): network cleanup starts only after the empty Keychain commit")
                     work = Task { @MainActor in
-                        let complete = await GuguIOSLocalSignOutCleanup.run(original: original, configuration: .init(version: 1, supabaseUrl: "https://logout.invalid", anonKey: "synthetic"), send: { request in
+                        let proof = await GuguIOSLocalSignOutCleanup.run(original: original, configuration: .init(version: 1, supabaseUrl: "https://logout.invalid", anonKey: "synthetic"), send: { request in
                             calls.append(request)
                             check(request.value(forHTTPHeaderField: "Authorization") == "Bearer " + old, "\(mode): cleanup always uses the captured original token")
                             if mode == "offline" { throw URLError(.notConnectedToInternet) }
@@ -39,11 +39,13 @@ import Foundation
                             check(request.url!.path == "/auth/v1/logout" && request.url!.query == "scope=local", "\(mode): only the original Auth session is revoked")
                             return (Data(), HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!)
                         })
-                        if complete {
+                        if let proof {
+                            check(proof.scope.originalSessionId == originalSession && proof.scope.binding.ownerId == owner &&
+                                  proof.scope.binding.installationId == install, "\(mode): release only the captured notification scope")
                             try! store.confirmDeferredCleanup(id: id, original: .init(binding: original.binding,
                                 sessionId: try! original.originalSessionId(), accessSHA256: GuguIOSOwnerRetirementStore.digest(original.accessToken)))
                         }
-                        return complete
+                        return proof != nil
                     }
                 })
             let permit = try await withCheckedThrowingContinuation { continuation in

@@ -120,6 +120,7 @@ export {
 // Capability behavior interfaces — needed for dts portability
 export type {
   IAcpBehavior,
+  AcpErrorExplanation,
   AcpBridgeSource,
   AcpCommandDiscoveryContext,
   AcpStorageForkContext,
@@ -341,7 +342,6 @@ export {
   assertSessionSurfaceDeclared,
   clearRuntimeVersionProbeCache,
   harnessVersionSupported,
-  harnessVersionRefusedSurfaces,
   HarnessStartupError,
   SessionRuntimeCompatibilityError,
   type SessionRuntimeResolution,

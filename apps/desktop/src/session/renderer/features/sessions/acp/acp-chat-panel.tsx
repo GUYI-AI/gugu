@@ -9,6 +9,7 @@ import { useConversationVisibility } from '@/components/chat/useConversationVisi
 import { useNativeConversationRead } from '@/hooks/useNativeConversationRead';
 import { useSessionMessageQuotes } from './use-session-message-quotes';
 import { continueSessionTurn } from './continue-session-turn';
+import { initialAuthAction } from './acp-load-error';
 import { followConversationLink } from '@/lib/followConversationLink';
 import { useOpenWebLink } from '@/hooks/useOpenWebLink';
 import { openMessageSender } from '@/lib/openMessageSender';
@@ -107,6 +108,7 @@ import { useFindBar, type FindBackend } from '@renderer/lib/ui/use-find-bar';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import type { InterruptedBy } from '@shared/core/sessions/sessions';
 import { ComposerForStore } from './acp-composer-for-store';
+import { declaredMessageKey } from '@renderer/localization/declared-message-key';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -415,19 +417,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
               : {}),
           };
         case 'runtime_upgrade':
-          // 版本太新(这一版不支持 unsupportedFrom 及以上):说「暂不支持」,正文是该装什么;❌ 不给「去更新」。
-          if (error.unsupportedFrom) {
-            return {
-              code: 'start-failed',
-              label: translate('taskError.runtimeUnsupported', {
-                harnessName: agent?.name ?? providerId ?? '',
-                unsupportedFrom: error.unsupportedFrom,
-                installedVersion: error.installedVersion,
-              }),
-              detail: error.unsupportedHint ?? error.message,
-              actions: [retry],
-            };
-          }
           // 版本低于下界:说出要几、现在是几(与终端腿 #6341 同一句),给更新入口;升好了点重试。
           return {
             code: 'start-failed',
@@ -450,20 +439,24 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         case 'harness_updating':
           // 引擎在盘上、正在被换掉,十秒左右自己就好 —— 这一行只说事实,不摆动作。
           return { code: 'harness-updating', detail: error.message };
-        case 'auth_required':
+        case 'auth_required': {
+          const primary = initialAuthAction(error, providerId, cliAuthMethod !== null);
+          const recovery = {
+            'sign-in': { label: translate(error.signInReason === 'revoked' ? 'chat.signInAgain' : 'transcript.condition.signIn'),
+              run: error.signInReason === 'revoked' && agent ? () => connections.signIn(agent, machine) : openAgentAccount },
+            'model-settings': { label: translate('chat.recoveryOpenModelSettings'), run: () => openShellSettings('model', undefined, machine) },
+          };
           // 两颗都不能少(#4900):「去登录」与「我登好了」是两个动作,后者 ❌ 不能用「重试」顶替。
           return {
             code: 'auth-required',
             ...(error.signInReason === 'revoked' ? { label: translate('chat.signInRevokedLead', { agent: agent?.name ?? providerId ?? '' }) } : {}),
             detail: error.message,
             actions: [
-              ...(cliAuthMethod
-                ? [{ label: translate(error.signInReason === 'revoked' ? 'chat.signInAgain' : 'transcript.condition.signIn'),
-                    run: error.signInReason === 'revoked' && agent ? () => connections.signIn(agent, machine) : openAgentAccount }]
-                : []),
+              ...(primary ? [recovery[primary]] : []),
               { label: translate('chat.signInDone'), run: () => store.retry() },
             ],
           };
+        }
         case 'provider_session_missing':
           // 上面的聊天记录都还在(库里那份先画出来了);没的是引擎那侧的上下文。
           // ⚠️ 必须给出路:`restartSession` 是全产品唯一一条「照记着的首轮重来」的路
@@ -520,7 +513,12 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           const reason = failureReason(error.message);
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
           const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, store.startFailureAt, translate);
-          if (!reason) return { code: 'start-failed', label: text, detail: text, actions: isCodexProviderStartupKind(codexStartupKind(error))
+          // The harness said what this failure means (explainError): that sentence, in the UI's language, is what the
+          // failure row says (its label); the generic line moves to the detail.
+          const explanation = 'explanation' in error && error.explanation
+            ? translate(declaredMessageKey(error.explanation.key, 'ACP error explanation')!, error.explanation.params ?? {})
+            : null;
+          if (!reason) return { code: 'start-failed', label: explanation ?? text, detail: text, actions: isCodexProviderStartupKind(codexStartupKind(error))
             ? [{ label: translate('sessionError.codexChooseModel'), run: () => setModelMenuRequest((value) => value + 1) }]
             : [retry] };
           return {
@@ -599,7 +597,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       })),
     [promptLibrary]
   );
-  const hero = useSessionHeroCopy();
+  const hero = useSessionHeroCopy(sessionStore?.data);
   const handleSelectSuggestion = useCallback(
     (suggestion: ThreadSuggestion) => {
       // submitPrompt toasts a failure; the suggestion stays on screen to click again.
@@ -679,17 +677,10 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       // 而重发不是重试（出错的那一轮可能已经写过文件、调过工具），
       // 那正是 #3498 拒绝交付的那个会骗人的按钮。见 ChatCommands.onRestorePrompt。
       onRestorePrompt: quotes.restorePrompt,
-      onContinueTurn: () => {
-        // A message stopped before it went has nothing to continue from: it just goes now.
-        if (store?.stoppedRowId || store?.chatState.session.state.pendingMessages.some(input => input.stopped)) store.continueStoppedRow();
-        else continueSessionTurn(store, translate('transcript.continueTurnPrompt'));
-      },
       // A failed compaction's 「重试」: the same `/compact` the person typed, through the composer's one send.
       onRetryCompaction: () => continueSessionTurn(store, '/compact'),
-      onDiscardTurn: ({ turnId }) => store?.discardStoppedTurn(turnId),
       // 报错那一轮的「报告问题」:问题反馈带上这个会话和这一轮,附件按这一轮的时间去截。
       onReportTurn: ({ turnId, startedAt, endedAt, summary }) => openShellFeedback({ sessionId: store?.sessionId, turn: { id: turnId, startedAt, endedAt }, summary }),
-      canDiscardTurn: (turnId) => store?.canDiscardTurn(turnId) ?? true,
       // 计划审批卡上的选项（#7139）：与输入框上那条审批同一个答法。
       onResolvePermission: ({ requestId, optionId }) => store?.resolvePermission(requestId, optionId),
       // #1878 「这个模型不支持 Auto」那一行的「更换权限」:打开输入框的权限档菜单。
@@ -876,8 +867,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         heroSlot &&
         createPortal(
           <ThreadWelcome
-            title={hero.title}
-            description={hero.description}
+            {...hero}
             suggestions={welcomeSuggestions}
             onSelectSuggestion={handleSelectSuggestion}
             suggestionsLabel={translate('chat.suggestions')}

@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createTeamApi, type TeamRequest } from '../../../apps/desktop/src/features/team/api'
-import { invitationFailure, invitationSettled, readInvitationReceipt } from '../../../apps/desktop/src/features/team/invitation-receipt'
-import { TeamApiError } from '../../../apps/desktop/src/features/team/errors'
+import { createTeamApi, type TeamRequest } from '../../../apps/desktop/src/session/shared/team/api'
+import { invitationFailure, invitationSettled, readInvitationReceipt } from '../../../apps/desktop/src/session/shared/team/invitation-receipt'
+import { TeamApiError } from '../../../apps/desktop/src/session/shared/team/errors'
 import { createTeamInviteIntentStore } from '../../../apps/desktop/src/features/team/inviteIntentStore'
 import { teamInvitationFixture, teamInvitationCapability } from '../../fixtures/teamEdition'
-import type { TeamInvitationReceipt } from '../../../apps/desktop/src/features/team/types'
+import type { TeamInvitationReceipt } from '../../../apps/desktop/src/session/shared/team/types'
 
 const key = '00000000-0000-4000-8000-000000000001'
 function memory() {

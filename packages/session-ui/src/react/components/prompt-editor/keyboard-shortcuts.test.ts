@@ -7,6 +7,7 @@ it('describes newline-only editors without advertising send or history', () => {
 
 it('shows send and recall only for editors configured to handle them', () => {
   expect(promptEditorShortcuts('submit', true)).toEqual([
-    { action: 'send', keys: ['Enter'] }, { action: 'newline', keys: ['Shift+Enter'] }, { action: 'recall', keys: ['ArrowUp'] },
+    { action: 'send', keys: ['Enter'] }, { action: 'sendAlternate', keys: ['Mod+Enter'] },
+    { action: 'newline', keys: ['Shift+Enter'] }, { action: 'recall', keys: ['ArrowUp'] },
   ]);
 });

@@ -50,4 +50,5 @@ export const panelItemKey = (item: PanelItem): string =>
  * The slot identity of a tab's page — what the App's context says its tab is, and what its title, badge, error and peek
  * are kept under (`extensionSurfaceStore`, `peekStore`, with no session).
  */
-export const groupPageSlot = (chatId: string, tabId: string) => `group-app-slot:${chatId}#${tabId}`;
+export const groupPageSlot = (chatId: string, tabId: string, page?: number) =>
+  `group-app-slot:${chatId}#${tabId}${page === undefined ? '' : `:${page}`}`;

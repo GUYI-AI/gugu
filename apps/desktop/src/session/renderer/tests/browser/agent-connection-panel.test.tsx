@@ -165,7 +165,8 @@ vi.mock('@renderer/lib/stores/use-agent-auth-status', () => ({
   useExpiredAgentIds: () => new Set()
 }))
 
-vi.mock('@renderer/lib/acp/auth-login-binding', () => ({
+vi.mock('@renderer/lib/acp/auth-login-binding', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@renderer/lib/acp/auth-login-binding')>()),
   AcpAuthLoginBinding: {
     create: async (args: Record<string, unknown>) => {
       control.login = args

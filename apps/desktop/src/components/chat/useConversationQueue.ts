@@ -3,13 +3,12 @@ import { useEffect, useRef, useState } from 'react'
 import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract'
 import type { ComposerQueuedPrompt } from '@gugu/session-ui/react/components'
 import { changeConversationQueue } from '@/components/session-watch/sessionTimelineClient'
-import { requestSendQueuedPromptNow } from '@renderer/features/sessions/acp/send-queued-prompt-now-flow'
 
 export type ConversationQueueTarget = { deviceId: string; sessionId: string; local: boolean; phoneHost?: boolean }
 type Editing = { id: string; text: string; originalDraftText: string }
 
 export function useConversationQueue(target: ConversationQueueTarget | null,
-  prompts: readonly { id: string; text: string; locked?: boolean; queueEdit?: { draftText: string; originalDraftText: string } }[], working: boolean, steers = false,
+  prompts: readonly { id: string; text: string; locked?: boolean; queueEdit?: { draftText: string; originalDraftText: string } }[], steers = false,
   writeQueue?: (action: SessionpageQueueAction) => Promise<unknown>) {
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
@@ -92,8 +91,7 @@ export function useConversationQueue(target: ConversationQueueTarget | null,
       },
       onDeleteQueuedPrompt: (id: string) => { void change({ kind: 'delete', id }) },
       onReorderQueuedPrompts: (ids: string[]) => { void change({ kind: 'reorder', ids }) },
-      onSendQueuedPromptNow: (id: string) => requestSendQueuedPromptNow({ cancelsTurn: working && !steers,
-        send: () => { void change({ kind: 'send-now', id, steers }) } }),
+      onSendQueuedPromptNow: (id: string) => { void change({ kind: 'send-now', id }) },
     },
   }
 }

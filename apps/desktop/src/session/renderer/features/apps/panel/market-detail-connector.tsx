@@ -6,6 +6,7 @@ import { Button } from '@renderer/lib/ui/button';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { log } from '@renderer/utils/logger';
 import { Dialog, DialogContent } from '@renderer/lib/ui/dialog';
+import { useBackLayer } from '@/components/ui/sheetStack';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu';
 import { IntegrationSetupModal } from '@renderer/features/integrations/integration-setup-modal';
 import { GithubConnectModal } from '@renderer/features/settings/components/github-connect-modal';
@@ -55,6 +56,8 @@ function MarketConnectorCard({
   const { active, enqueue, finish } = useMarketDetailQueue<ConnectorTarget>();
   const connect = () => void enqueue(local);
   const authorization = active?.value;
+  const cancelAuthorization = () => finish(false);
+  useBackLayer(cancelAuthorization, !!authorization);
   const disconnect = async () => {
     if (!onDisconnect || !await confirm({
       title: translate('integrations.disconnectConfirmTitle', { name }),
@@ -141,8 +144,8 @@ function MarketConnectorCard({
       </MarketDetailCard>
       {authorization && authorizationOwnDialog && authorize?.(authorization, finishConnect)}
       {authorization && !authorizationOwnDialog && (
-        <Dialog open onOpenChange={(open) => { if (!open) finishConnect(false); }}>
-          <DialogContent className="rounded-2xl bg-background sm:max-w-[480px]">
+        <Dialog open onOpenChange={(open) => { if (!open) cancelAuthorization(); }}>
+          <DialogContent finalFocus className="rounded-2xl bg-background sm:max-w-[480px]">
             {authorize
               ? authorize(authorization, finishConnect)
               : <MarketConnectorAuthorization id={id} host={authorization.host} done={finishConnect} key={authorization.host.key} />}

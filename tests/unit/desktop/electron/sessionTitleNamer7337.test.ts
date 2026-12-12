@@ -272,7 +272,24 @@ describe('起名', () => {
     else expect(applyTitle).not.toHaveBeenCalled()
   })
 
-  it('5 秒预算到了还没回:放弃,票结掉,标题不动', async () => {
+  it.each([false, true])('处理 12 秒才返回的标题，已有名字=%s', async (renamed) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => {
+      setTimeout(() => resolve(reply(200, { choices: [{ message: { content: '{"title": "登录跳转"}' } }] })), 12_000)
+    }))
+    const n = namer()
+    n.sessionCreated({ id: 's1' })
+    const outcome = n.agentProvisioned('s1', 'agent-1')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(applyTitle).not.toHaveBeenCalled()
+    if (renamed) applyTitle.mockResolvedValueOnce(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    await expect(outcome).resolves.toBe(renamed ? 'superseded' : 'named')
+    expect(applyTitle).toHaveBeenCalledExactlyOnceWith('s1', '登录跳转')
+    expect(revokePlatformModelAccess).toHaveBeenCalledTimes(1)
+  })
+
+  it('30 秒预算到了还没回:放弃,票结掉,标题不动', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     fetchMock.mockImplementationOnce((_url: string, init: RequestInit) => new Promise((_, reject) => {
       init.signal?.addEventListener('abort', () => reject(new Error('aborted')))
@@ -280,7 +297,10 @@ describe('起名', () => {
     const n = namer()
     n.sessionCreated({ id: 's1' })
     const outcome = n.agentProvisioned('s1', 'agent-1')
-    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(revokePlatformModelAccess).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
     await expect(outcome).resolves.toBe('timeout')
     expect(applyTitle).not.toHaveBeenCalled()
     expect(revokePlatformModelAccess).toHaveBeenCalledWith(expect.anything(), 'access-1')
@@ -293,7 +313,7 @@ describe('起名', () => {
     const n = namer()
     n.sessionCreated({ id: 's1' })
     const outcome = n.agentProvisioned('s1', 'agent-1')
-    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.advanceTimersByTimeAsync(30_000)
     await expect(outcome).resolves.toBe('timeout')
     resolveIssue(ticket({ accessSessionId: 'late' }))
     await vi.advanceTimersByTimeAsync(0)

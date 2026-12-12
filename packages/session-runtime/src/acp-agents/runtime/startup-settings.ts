@@ -11,6 +11,7 @@ import { ok, toSerializedError } from '@gugu/session-shared';
 import type { LiveSettingApplyResult } from '../session/cell-deps';
 import type { SessionRecord, StartupNotice, StartupSettingDimension } from './session-manager-record';
 import { applyConfiguredPermissionMode } from './startup-permission-mode';
+import { withExplanation } from '../connection/acp-agent-connection';
 import type { AcpRuntimeDeps, AcpStartInput } from './types';
 
 /** What the startup-settings steps read from the session manager. */
@@ -216,9 +217,7 @@ async function confirmStartupFallbackModel(
     ? error.cause
     : { name: error.cause?.name ?? error.type, message: error.message ?? error.type };
   const explanation = deps.agentHost.resolveAcp(input.providerId)?.behavior.explainError?.(cause);
-  const explainedCause = explanation
-    ? { ...cause, message: `${cause.message} ${explanation}` }
-    : cause;
+  const explainedCause = withExplanation(cause, explanation);
   // ⚠️ 这里**曾经**是 `return acpErr.initialModelUnappliable(...)`,即「模型落不下去 ⇒ 整条会话
   //    起不来」(#5047)。那条裁决在 owner 2026-09-19 被推翻:「任何 bug 都不应该让会话打不开」。
   //    而它本来想守的不变量是「界面显示的模型 == 实际在跑的模型」—— 那条不变量由**说实话**来守,
@@ -256,6 +255,8 @@ async function confirmStartupFallbackModel(
   return ok({
     code: 'model-unavailable' as const,
     detail: `${requested}: ${explainedCause.message ?? explainedCause.name}`,
+    // The person's only clue to fixing it themselves (Claude: their settings exclude the model), shown on the row.
+    ...(explanation ? { explanation } : {}),
     effectiveValue: confirmed.data.effectiveValue,
   });
 }
@@ -385,6 +386,13 @@ async function applyInitialEffort(
     });
     return ok(null);
   }
+  const levels = record.cell.config.efforts;
+  if (deps.agentHost.get(input.providerId)?.capabilities.effort?.kind === 'model-catalog'
+      && !levels.available.some(option => option.id === effort)) {
+    const detail = `The current model does not offer effort '${effort}'`;
+    deps.logger.warn(detail, { sessionId: input.sessionId, selected: levels.selected });
+    return ok(levels.selected ? { code: 'effort-unavailable', detail, effectiveValue: levels.selected } : null);
+  }
   let result: Result<LiveSettingApplyResult, AcpSetModelOptionError>;
   try {
     result = await record.cell.setConfigOption('effort', effort, { startupOnly: true });
@@ -446,10 +454,15 @@ async function confirmStartupFallbackEffort(
       message: `Provider has not applied startup effort '${effective}' (${confirmed.data.status})`,
     });
   }
+  const confirmedValue = confirmed.data.effectiveValue ?? effective;
+  if (confirmedValue === effort) {
+    if (record.startupSettings.effort !== undefined) record.startupSettingOutcomes.effort = confirmed;
+    return ok(null);
+  }
   return ok({
     code: 'effort-unavailable' as const,
     detail: `${effort}: ${cause.message ?? cause.name}`,
-    effectiveValue: confirmed.data.effectiveValue ?? effective,
+    effectiveValue: confirmedValue,
   });
 }
 

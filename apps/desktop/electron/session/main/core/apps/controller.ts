@@ -25,6 +25,7 @@ import {
   deliverToSessionFilePage,
   setInstalledAppView,
   unbindAppSurfaces,
+  setPickedDevices,
   updateAppSurfaceLayout,
   pushBindingSurfaces,
 } from '@main/core/apps/app-bridge';
@@ -38,7 +39,7 @@ import type { AppVariants } from '@shared/extensions/variants';
 import { folderBytes, removeAppData } from '@main/core/apps/app-data';
 import { events, log, readAppSkills } from '../session-extension-services';
 import { placeFor, placeLink } from '@shared/extensions/file-openers';
-import { bridgeFailure } from '@shared/extensions/bridge-protocol';
+import { bridgeFailure, type ExtensionDevice } from '@shared/extensions/bridge-protocol';
 import { removeUninstalledLeftovers } from '@main/core/apps/app-session-snapshot';
 import { appProgramRegistry, appProgramStatus, retireAppPrograms, revokeAppPrograms, toolVisibleTo } from '@main/core/apps/app-programs';
 import { firstSentence } from '../../../../foundation/first-sentence';
@@ -55,7 +56,6 @@ import { installPlan } from '@main/core/apps/install-plan';
 import type { HandedConsent } from '@shared/extensions/install-consent-flow';
 import { installPrepared } from '@main/core/apps/install-prepared';
 import { EXTENSION_ARCHIVE_MIME, packInstalledApp } from '@main/core/apps/app-archive';
-import { closeCheckPages } from '@main/core/apps/app-check';
 import { installAppFromAttachment, type AttachmentInstall } from '@main/core/apps/app-attachment-install';
 import { installAppFromMarket, type MarketInstall } from '@main/core/apps/app-market-install';
 import { autoUpdateApps } from '@main/core/apps/auto-update-apps';
@@ -294,7 +294,7 @@ export const appsController = createRPCController({
     itemId?: string;
   } & Partial<import('@shared/extensions/app-runtime-protocol').AppWhere>) => {
     try {
-      // A page the host draws is the person's to work (owner 10-14); only main's own `app_check` binds one for an agent.
+      // A page the host draws is the person's to work (owner 10-14); never an agent's.
       await bindAppSurface({ ...args, operator: { kind: 'person' } });
       return { success: true };
     } catch (error) {
@@ -304,10 +304,10 @@ export const appsController = createRPCController({
   },
 
   /** An App picked in a chat, not as a page of its own (its card's 「Open」, 摩擦单 F51; API 14 `chatFile`): the file it names there, or its files there. */
-  appInChat: async (args: { chatId: string; extensionId: string }) => {
+  appInChat: async (args: { chatId: string; extensionId: string; existingOnly?: boolean }) => {
     try {
       const files = await import('@main/core/apps/app-files');
-      return { success: true as const, data: await files.appInChat(String(args?.chatId ?? ''), String(args?.extensionId ?? '')) };
+      return { success: true as const, data: await files.appInChat(String(args?.chatId ?? ''), String(args?.extensionId ?? ''), args?.existingOnly === true) };
     } catch (error) {
       log.warn('Failed to open an App in a chat:', error);
       // Its detail goes along (a folder rule's line and words), as an App is told it.
@@ -548,6 +548,12 @@ export const appsController = createRPCController({
       y: args.y,
       clip: args.clip,
     });
+    return { success: true };
+  },
+
+  /** API 81 Every App's picked computer, whole each time: a window that starts over reports none. */
+  setPickedDevices: async (args: { devices: Record<string, ExtensionDevice> }) => {
+    setPickedDevices(args.devices);
     return { success: true };
   },
 
@@ -1223,9 +1229,8 @@ export const appsController = createRPCController({
       // before asynchronous storage cleanup can yield to a heartbeat.
       void notifyInstalledAppsChanged();
       // Its tabs may still be open. Unbound in the same tick as the delete, so no callback of theirs
-      // runs against an extension that is gone — and app_check's kept pages of it go.
+      // runs against an extension that is gone.
       unbindAppSurfaces(args.extensionId);
-      closeCheckPages({ extensionId: args.extensionId });
       // The bundle is gone; its storage must go with it, or a reinstall would
       // silently inherit state the user believed they had removed.
       // Uninstall cancels now, unlike an upgrade's drain. Do not clear data while its old process can still write it.

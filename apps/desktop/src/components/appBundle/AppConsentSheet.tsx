@@ -18,6 +18,7 @@ import { remoteHostsStore } from '../../session/renderer/features/remote-hosts/r
 import { translateSessionMessage } from '../../session/renderer/localization/locale-store'
 import { Check } from '../../lib/icons'
 import { DispatchSheet } from '../chat/DispatchSheet'
+import { AppDevicePickerLayer } from '../../session/renderer/features/apps/app-device-picker'
 import { SelectionLineLayer } from '../../session/renderer/features/sessions/annotations/selection-line'
 
 type Ask = Extract<AppConsentEventDetail, { type: 'ask' }>
@@ -59,6 +60,7 @@ export function AppConsentSheet() {
       <InstallConsentSheet />
       <DispatchSheet />
       <SelectionLineLayer />
+      <AppDevicePickerLayer />
     </>
   )
 }

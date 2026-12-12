@@ -195,7 +195,7 @@ it('reports a deferred space shortfall without persisting away the next-startup 
   expect(localStorage.getItem(notice.key)).toBeNull()
 })
 
-it('groups skipped library links by skill and reveals paths only in the expanded skill', async () => {
+it('folds skipped links by skill until expanded, and states a lone skipped file directly', async () => {
   const issues: AgentHomeScan['issues'] = [
     { path: 'skills/movie/.venv/bin/python', reason: 'symlink' },
     { path: 'skills/movie/node_modules/.bin/tool', reason: 'symlink' },
@@ -204,13 +204,13 @@ it('groups skipped library links by skill and reveals paths only in the expanded
   harness = createReactHarness()
   await harness.render(<AgentHomeSkippedFiles issues={issues} />)
   const summaries = harness.container.querySelectorAll('summary')
-  expect(summaries.length).toBe(2)
+  expect(summaries.length).toBe(1)
+  expect(harness.container.textContent).toContain('skills/theme/tokens/file.json')
   expect(summaries[0]!.textContent).toMatch(/movie.*2/)
   expect(harness.container.textContent).not.toContain('.venv/bin/python')
   await clickElement(summaries[0]!)
   await expect.poll(() => harness.container.querySelectorAll('li').length).toBe(2)
   expect(harness.container.textContent).toContain('.venv/bin/python')
-  expect(harness.container.textContent).not.toContain('tokens/file.json')
   expect(harness.container.textContent).not.toContain('·')
 })
 

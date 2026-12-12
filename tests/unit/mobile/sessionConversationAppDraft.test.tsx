@@ -204,7 +204,13 @@ it('phone task submission retries replace one failure and success leaves another
   await renderWithAppProviders(harness, <><SessionConversation {...props} sessionId="notice-task-a" onSend={sendA} />
     <SessionConversation {...props} sessionId="notice-task-b" onSend={sendB} /></>)
   const fields = () => harness.container.querySelectorAll<HTMLElement>('[data-testid="prompt-editor"]')
-  const send = (index: number) => act(async () => harness.container.querySelectorAll<HTMLButtonElement>('button[aria-label="发送消息"]')[index].click())
+  const send = async (index: number) => {
+    // When a task clears its draft, its Send becomes Attach. Find Send in the task still being tested.
+    const button = () => fields()[index]?.closest('[data-slot="composer"]')
+      ?.querySelector<HTMLButtonElement>('button[data-phone-send][aria-label="发送消息"]')
+    await waitForCondition(() => !!button() && !button()!.disabled, 'this task can submit')
+    await act(async () => button()!.click())
+  }
   await waitForCondition(() => fields().length === 2, 'both real phone composers ready')
   await act(async () => { writeComposer(fields()[0], 'same words'); writeComposer(fields()[1], 'same words') })
   await send(0); await send(1)
@@ -217,6 +223,8 @@ it('phone task submission retries replace one failure and success leaves another
   expect(readComposer(fields()[1])).toBe('same words')
   await act(async () => writeComposer(fields()[1], 'a new message'))
   sendB.mockResolvedValue(undefined); await send(1)
+  expect(sendA).toHaveBeenCalledTimes(3)
+  expect(sendB.mock.calls.map(([draft]) => draft)).toEqual(['same words', 'a new message'])
   expect(sendNotices.size).toBe(1)
 })
 

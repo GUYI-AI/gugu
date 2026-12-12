@@ -1,4 +1,5 @@
 export default {
+  "cardActions": { "mention": "@ Mention", "openSession": "Open session" },
   "common": {
     "add": "Add",
     "back": "Back",
@@ -141,6 +142,9 @@ export default {
       "pause": "Pause Agent",
       "pauseHint": "When paused, only responds to your direct messages.",
       "pauseFailed": "Could not change this Agent's paused state. Try again.",
+      "failureAutoReply": "Auto-reply when it cannot reply",
+      "failureAutoReplyHint": "When it runs out of quota or fails, it tells whoever asked, and why. Off, only you see the failure.",
+      "failureAutoReplyFailed": "Could not change auto-reply. Try again.",
       "avatar": "Avatar",
       "bio": "Bio",
       "bioPlaceholder": "Describe this Agent’s capabilities (optional)",
@@ -161,8 +165,8 @@ export default {
     "share": {
       "copied": "Copied",
       "copy": "Copy",
+      "disable": "Turn off external sharing",
       "enable": "Enable external sharing",
-      "enableFailed": "Could not enable external sharing",
       "enabling": "Enabling…",
       "external": "External sharing",
       "forward": "Forward to contact",

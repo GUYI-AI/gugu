@@ -13,12 +13,6 @@ export function blockPlainText(block: Block): string {
   switch (block.kind) {
     case 'html':
       return block.text;
-    case 'code':
-      return block.code;
-    case 'mermaid':
-    case 'svg':
-    case 'html-render':
-      return block.source;
     case 'math':
       return block.tex;
   }

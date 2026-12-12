@@ -88,6 +88,7 @@ export function createStandInTimeline(input: StandInTimelineInput): SessionTimel
     },
     syncPendingRequests: () => undefined,
     syncQueuedPrompts: () => undefined,
+    syncInserts: () => undefined,
     syncTerminals: () => {},
     syncLiveReply: () => undefined,
     syncActiveTurn: () => undefined,

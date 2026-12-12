@@ -31,6 +31,7 @@ const managed: Installation = {
 };
 const fixtures = vi.hoisted(() => ({
   managed: false,
+  officeLocalOnly: false,
   install: vi.fn(),
   update: vi.fn(),
   settings: vi.fn(),
@@ -39,12 +40,13 @@ const fixtures = vi.hoisted(() => ({
 }));
 
 function status(machine: string | null): AgentInstallationStatus {
-  const active = machine === 'office' ? managed : machine === null ? (fixtures.managed ? managed : local) : undefined;
+  const installedOnOffice = fixtures.officeLocalOnly ? { ...local, version: '0.173.0', updateAvailable: false } : managed;
+  const active = machine === 'office' ? installedOnOffice : machine === null ? (fixtures.managed ? managed : local) : undefined;
   return {
     id: 'codex', status: active ? 'available' : 'missing', reading: active ? 'installed' : 'not-detected',
     command: active?.realpath ?? null, version: active?.version ?? null, latestVersion: '0.173.0',
     updateAvailable: active?.updateAvailable ?? false,
-    installations: machine === 'office' ? [managed] : machine === null ? (
+    installations: machine === 'office' ? [installedOnOffice] : machine === null ? (
       fixtures.managed ? [{ ...local, isActive: false }, managed] : [local]
     ) : [],
     used: active === managed ? { kind: 'method', method: 'mise' } : { kind: 'auto' },
@@ -101,6 +103,7 @@ let container: HTMLDivElement;
 
 beforeEach(() => {
   fixtures.managed = false;
+  fixtures.officeLocalOnly = false;
   vi.resetAllMocks();
   queryClient.clear();
   followRendererSession('SIGNED_IN', 'program-detail-browser');
@@ -141,7 +144,7 @@ it('upgrades a user-installed copy through the managed install, and waits for th
   const localCopy = page.getByRole('radio', { name: /Installed on this computer/ });
   const managedCopy = page.getByRole('radio', { name: /Managed by Gugu/ });
   await expect.element(localCopy).toBeChecked();
-  await expect.element(managedCopy).toBeDisabled();
+  await expect.element(managedCopy).toBeEnabled();
   const install = Promise.withResolvers<unknown>();
   fixtures.install.mockReturnValueOnce(install.promise);
   await page.getByRole('button', { name: 'Upgrade', exact: true }).click();
@@ -188,4 +191,22 @@ it('shows device versions, scopes both tabs and reset to the selected device, an
   await expect.element(page.getByRole('button', { name: 'Install', exact: true })).toBeVisible();
   expect(frame().offsetHeight).toBe(492);
   expect(dialog.element().textContent).not.toMatch(/Create Agent|Accounts|Terminal configuration/);
+});
+
+
+it('installs an absent managed copy on the selected online device, not on this computer', async () => {
+  fixtures.officeLocalOnly = true;
+  fixtures.install.mockImplementationOnce(async () => {
+    fixtures.officeLocalOnly = false;
+    return { success: true };
+  });
+  await mount();
+  await page.getByTestId('agent-settings-device').click();
+  await page.getByRole('menuitem', { name: /MacBook Pro/ }).click();
+  const managedCopy = page.getByRole('radio', { name: /Managed by Gugu/ });
+  await expect.element(page.getByRole('radio', { name: /Installed on this computer/ })).toBeChecked();
+  await expect.element(page.getByRole('button', { name: 'Upgrade', exact: true })).not.toBeInTheDocument();
+  await page.getByText('Managed by Gugu', { exact: true }).click();
+  await expect.element(managedCopy).toBeChecked();
+  expect(fixtures.install).toHaveBeenCalledExactlyOnceWith('office', 'codex', 'mise', undefined);
 });

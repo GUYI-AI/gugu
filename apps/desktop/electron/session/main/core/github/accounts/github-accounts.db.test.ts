@@ -60,6 +60,24 @@ describe('github account helpers', () => {
     ]);
   });
 
+  it('keeps the token in the registry’s own store on a host without a vault, also over a gh account', async () => {
+    const connect = (accessToken: string | undefined, credentialSource: 'cli' | 'device_flow') =>
+      upsertGitHubAccount(fixture.registry, {
+        accessToken,
+        credentialSource,
+        providerAccount: { providerId: 'github', providerAccountId: '42', host: 'github.com', login: 'monalisa', avatarUrl: '' },
+      }, null);
+    await connect(undefined, 'cli');
+    await expect(fixture.registry.resolveSecret(GITHUB_PROVIDER_ID, 'github.com:42')).resolves.toBeNull();
+
+    for (const token of ['gho_first', 'gho_again']) {
+      const { account } = await connect(token, 'device_flow');
+      expect(account.credentialSource).toBe('device_flow');
+      await expect(fixture.registry.resolveSecret(GITHUB_PROVIDER_ID, 'github.com:42')).resolves.toBe(token);
+    }
+    expect(fixture.vault.saved.size).toBe(0);
+  });
+
   it('moves tokens the app store kept into the vault, leaving gh accounts, ids and the default alone', async () => {
     const legacy = (accountId: string, credentialSource: string, secret?: string) =>
       fixture.registry.upsertAccount({

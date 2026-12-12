@@ -5,7 +5,9 @@
 import { describe, expect, test, vi } from 'vitest'
 import {
   createDeviceRuntimeHostLoop,
+  createLocalDeviceIdResolver,
   deterministicDeviceId,
+  type DeviceHeartbeatTableClient,
   type DeviceRuntimeIdentityClient,
 } from '@gugu/core'
 import { runDueScheduledTasks, type AgentScheduledTaskRow } from '@gugu/core/cloud/agentScheduledTasks'
@@ -69,6 +71,16 @@ type Wake = {
   subscriptions: number
 }
 
+/** The process's one per-owner device id resolver, as device-heartbeat-host builds it, on this fixture's client. */
+const resolverFor = (env: NodeJS.ProcessEnv, client: CountingClient) => createLocalDeviceIdResolver({
+  getAuth: async () => ({ accessToken: 'token', userId: USER_ID }),
+  heartbeatClient: () => client as unknown as DeviceHeartbeatTableClient,
+  capabilities: async () => ({ terminals: [], runtimes: [] }),
+  machineIdentifier: () => MACHINE_ID,
+  env,
+  warn: () => undefined,
+})
+
 function startedHost(
   env: NodeJS.ProcessEnv,
   client: CountingClient,
@@ -87,6 +99,7 @@ function startedHost(
     capabilities: { terminals: [], runtimes: [] },
     authProvider: { getAuth: async () => ({ accessToken: 'token', userId: USER_ID }) },
     makeIdentityClient: () => client as unknown as DeviceRuntimeIdentityClient,
+    resolveDeviceId: resolverFor(env, client),
     runtimeBridge: {
       create: async () => {},
       injectAgentInbox: async () => 'accepted' as const,
@@ -286,8 +299,31 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
     })
     host.start()
     try {
-      await waitFor(() => heartbeatsBeforeRpc !== null && client.upserts.length >= 1, '首轮订了设备 RPC,也写了心跳(阳控)')
-      expect(heartbeatsBeforeRpc).toBe(0)
+      await waitFor(() => heartbeatsBeforeRpc !== null && client.upserts.length >= 2, '首轮订了设备 RPC,也写了心跳(阳控)')
+      // The one registration before it is the device id resolver's (it hands out an id only once the row exists, for every
+      // asker); the host's own heartbeat, the one carrying this runtime's presence, comes after the subscription.
+      expect(heartbeatsBeforeRpc).toBe(1)
+    } finally {
+      await host.stop()
+    }
+  })
+
+  test('cold start registers this computer once: the host asks the process\'s one resolver instead of reserving the row again', async () => {
+    const env = await isolatedGuguEnv('gugu-device-once-')
+    const client = newClient()
+    const resolver = resolverFor(env, client)
+    // Another asker (device self-check, the session page's identity) resolves first, as at sign-in; then the host starts.
+    const asked = resolver()
+    const { host } = startedHost(env, client, { superviseIntervalMs: 60_000, resolveDeviceId: resolver })
+    host.start()
+    try {
+      const resolved = await asked
+      await waitFor(() => client.count(LEASE) >= 1, 'the first tick renewed its lease (positive control)')
+      // One reserve (the resolver's), two full registrations: the resolver's one-time registration and the host's first heartbeat.
+      expect(client.deviceIdentityLookups).toBe(1)
+      expect(client.upserts).toHaveLength(2)
+      expect(client.count('register_gugu_device')).toBe(3)
+      expect(resolved).toBe(DEVICE_ID)
     } finally {
       await host.stop()
     }
