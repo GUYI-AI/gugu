@@ -778,6 +778,19 @@ describe('a first sign-in: the list after the channels it brought (@@@first-whol
     expect(at!.names()).toContain('many39')
   })
 
+  it('no channel refused: the list once more as the last group channel answers, not later', async () => {
+    manyGroups(40)
+    backend.held = []
+    await start()
+    await wait(3_000)
+    for (const answer of backend.held.splice(0)) answer()
+    backend.held = null
+    const whileJoining: Array<ReadonlyArray<readonly string[] | null>> = []
+    for (let steps = 0; !headsAnswered() && steps < 60_000; steps += 1) { whileJoining.push(lists()); await wait(1) }
+    expect(whileJoining.every(read => read.length === 1)).toBe(true)
+    expect([headsAnswered(), lists()]).toEqual([true, [null, null]])
+  })
+
   it('one group channel always refused: the list twice all the same, and nothing by id (the second list answers for it)', async () => {
     sockets.refused.add('chat:g1:head')
     await start()

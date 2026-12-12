@@ -163,12 +163,13 @@ export function resetBackend(): void {
 }
 
 /** Starts the account on this disk, as the app does when it is signed in or started again. */
-export async function startAccount(adapter: unknown, options: { atEnd?: (id: string) => boolean; newest?: (id: string) => number } = {}) {
+/** `viewer`: the account it opens the repository for (another sign-in than ME). */
+export async function startAccount(adapter: unknown, options: { atEnd?: (id: string) => boolean; newest?: (id: string) => number; viewer?: string } = {}) {
   const { openImRepository } = await import('../../../../../apps/desktop/src/lib/imRepository')
   const { createAccountList } = await import('../../../../../apps/desktop/src/lib/sync/accountList')
   const { createAccountListeners } = await import('../../../../../apps/desktop/src/lib/account/accountLog')
   const { requests } = await import('../../../../../apps/desktop/src/lib/connection/clock')
-  const repository = await openImRepository(ME, { adapter: adapter as never })
+  const repository = await openImRepository(options.viewer ?? ME, { adapter: adapter as never })
   const published: ChatItem[][] = [], loads: unknown[] = [], removed: string[] = [], unreadable: string[] = []
   const listeners = createAccountListeners(requests)
   const account = createAccountList({
