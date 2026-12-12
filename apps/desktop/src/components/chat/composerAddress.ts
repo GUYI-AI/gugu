@@ -76,7 +76,7 @@ export function composeDraftDelivery(input: DeliveryInput) {
     // Attachments carry an explicit list even when empty. Text preview uses null when no-one is named.
     return { wire, preview: wire.length || route === 'attachments' ? wire : null }
   }
-  return { typed, words, files, annotations: input.annotations, explicit: namedUsers, route, canSubmit, fileIds, replyId, isWhisper, recipients }
+  return { typed, words, files, annotations: input.annotations, named, explicit: namedUsers, route, canSubmit, fileIds, replyId, isWhisper, recipients }
 }
 
 export type ComposerDelivery = ReturnType<typeof composeDraftDelivery>
