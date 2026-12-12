@@ -78,8 +78,8 @@ export type Conversation = {
   soughtAt: number
   /** Whether I may still read its messages, when that had to be asked (access.ts). */
   readable: { at: number; value: boolean } | null
-  /** Never listed: when a read that answered for it was last taken as saying it is not in my list (@@@two-orders). For
-   * that order alone; it is no word of its being out of the list. Of this run only. */
+  /** When a read that answered for it was last taken as saying it is not in my list, listed before or not (@@@two-orders).
+   * For that order alone: why it is out, and at which number, is `listed`'s. Of this run only. */
   absentAt?: number
 }
 
@@ -248,7 +248,8 @@ function named({ preview, preview_mine, first_call, latest_call }: Base, read: n
  * @@@two-orders - which of two words on whether it is in my list is the later, told only two ways: two that carry its
  * list number, by the number; and a read sent after a word was taken, whose answer was read later than that word. The
  * clocks at which two reads were sent say nothing of each other: one sent first may be answered from a later moment. A
- * read that is neither is no word on it: it is read again, by id, once.
+ * read that is neither is no word on it, either way (a row that would list it, a lack that would take it out): what is
+ * held stays, and it is read again, by id, once. The second order holds while the server answers from one committed view.
  */
 type ListWord = 'taken' | 'kept' | 'unsure'
 /** Whether a row lists it. `sent`: when its read went out, null for one that was pushed. `notListedAt`: when a whole list
@@ -259,11 +260,12 @@ function listWord(c: Conversation, v: string, sent: number | null, notListedAt: 
   if (order < 0) return 'kept'
   // Pushed: by the number. A read that lacked it gave no number of its own, so at the same number a push lists it.
   if (sent === null) return order > 0 || held!.out === 'unlisted' ? 'taken' : 'kept'
-  // Not in my list by a read (no number): only a read sent after that was taken outweighs it.
-  if (!held) return sent > Math.max(notListedAt, c.absentAt ?? 0) ? 'taken' : 'unsure'
-  if (held.out === 'unlisted') return sent > held.at ? 'taken' : 'unsure'
-  // Listed, or out by the server's word with its number: by the number. The same one says nothing new.
-  return order > 0 ? 'taken' : 'kept'
+  // Listed: by the number; the same one says nothing new.
+  if (held?.out === null) return order > 0 ? 'taken' : 'kept'
+  // Out by the server's word: only past its number. Then, as for any not in my list, only a read sent after the last
+  // lack was taken: a lack has no number, so a higher one says nothing of it.
+  if (held && held.out !== 'unlisted' && order === 0) return 'kept'
+  return sent > Math.max(c.absentAt ?? 0, held ? 0 : notListedAt) ? 'taken' : 'unsure'
 }
 
 /** A whole row: `sent` is the clock at which its read went out, null for one that was pushed. */
@@ -335,13 +337,11 @@ export const withRead = (c: Conversation, seq: number): Conversation => seq > re
 export const withOut = (c: Conversation, v: string | null, out: OutReason, now: number): Conversation =>
   v !== null && c.listed && compareVersion(c.listed.v, v) >= 0 ? c : { ...c, listed: { v: v ?? c.listed?.v ?? '0', out, at: now } }
 
-/** A read sent at `sent` that answers for this conversation did not list it. Anything taken since stands; one taken
- * before is out as of now, and out again is out as of now (@@@two-orders). */
+/** A read sent at `sent` that answers for this conversation did not list it (@@@two-orders). Sent after what is held was
+ * taken: not in my list as of now, out for no reason the server gave if it was listed. Sent before: listed, it stays but
+ * is in doubt, read again by id; out, nothing new. */
 export function withoutRow(c: Conversation, sent: number, now: number): Conversation {
   const next = { ...c, readAt: Math.max(c.readAt, sent) }
-  if (!c.listed) return { ...next, absentAt: now }
-  if (c.listed.at > sent) return next
-  // Out again: whether I may still read it, if asked since it went out, is still the answer.
-  const readable = c.listed.out !== null && c.readable && c.readable.at >= c.listed.at ? { ...c.readable, at: now } : c.readable
-  return { ...next, listed: { ...c.listed, out: c.listed.out ?? 'unlisted', at: now }, readable }
+  if (c.listed && c.listed.at > sent) return c.listed.out === null ? { ...next, doubtAt: now, soughtAt: now } : next
+  return { ...next, absentAt: now, listed: c.listed && (c.listed.out === null ? { ...c.listed, out: 'unlisted', at: now } : c.listed) }
 }
