@@ -3,30 +3,47 @@ import { isWebLink } from '@/session/shared/link-menu'
 import { openWebLink } from '@renderer/lib/open-web-link'
 import { openPathWithFailureToast, revealPathWithFailureToast } from '@renderer/lib/local-file-actions'
 import { platform } from '@/platform'
-import { allDirectoryRows, directoryDevices } from '@renderer/lib/remote-sessions/session-directory'
-import { isAbsolutePath } from '@renderer/features/sessions/stores/workspace-path'
+import { allDirectoryRows, deviceSessionsOf, directoryDevices, liveDeviceSessions } from '@renderer/lib/remote-sessions/session-directory'
+import { homeDirectory } from '@renderer/lib/machine-paths'
+import { expandHomeTilde, isAbsolutePath, isPathInsideWorkspace, resolveWorkspacePath } from '@renderer/features/sessions/stores/workspace-path'
 import type { MessageActionTarget } from './messageActionItems'
 export { selectLinkForMenu } from '@/lib/selectLinkForMenu'
 
 /** Where the files a message names by path are: `local` only when they are on this computer (its session runs here). */
 export type LinkFilePlace = {
   local: boolean
-  /** The path a link names, relative ones read against the working copy where it is known; only an absolute one goes to Finder. */
-  path: (named: string) => string
-  /** The working copy the files are in: the default app may then open them outside home too. */
+  /** The working copy relative paths are read in, where it is known. */
+  root?: string
+  /** The working copy the files are in, for the default app. */
   workspace?: { projectId: string; workspaceId: string }
 }
 
 /**
+ * The file a path names, and whether this computer's Finder and default app can take it (`here`): it is on this computer,
+ * absolute once read (`~/` as this computer's home, a relative path in the working copy), and inside home — the main
+ * process refuses anything outside home (`showItemInFolder`), so a row there could only fail. A path that cannot be read
+ * keeps the words it was written with. Attachment card and link menu alike.
+ */
+export function placedFile(place: LinkFilePlace | null, named: string): { path: string; here: boolean } {
+  const home = place?.local ? homeDirectory.peekValue() : undefined
+  if (place?.local && home === undefined) void homeDirectory.prefetch()
+  const path = named.startsWith('~/') ? (home ? expandHomeTilde(named, home) : named) : place ? resolveWorkspacePath(place.root, named) : named
+  return { path, here: !!home && isAbsolutePath(path) && isPathInsideWorkspace(home, path) }
+}
+
+/**
  * A group message's files are its sender's. The message does not say which of its tasks wrote it: the files are on this
- * computer only when every task of that agent of mine is here. A relative path is read in the task's working copy, which
- * this menu does not load: only an absolute one is offered to Finder.
+ * computer only when every task of that agent of mine is here — and that is known only once every machine's list has been
+ * read (one still loading may hold another task of it). A relative path is read in the task's working copy, which this
+ * menu does not load: only an absolute one is offered to Finder.
  */
 export function senderFilePlace(senderId: string | null | undefined): LinkFilePlace | null {
-  const here = directoryDevices().find(device => device.is_current_device)?.device_id
+  const devices = directoryDevices(), live = liveDeviceSessions()
+  const here = devices.find(device => device.is_current_device)?.device_id
   if (!senderId || !here || platform.kind !== 'electron') return null
+  const read = devices.every(device => { const listed = deviceSessionsOf(device, live); return !listed.loading && listed.error === null })
   const tasks = allDirectoryRows().filter(row => row.session.agent?.userId === senderId)
-  return { local: tasks.length > 0 && tasks.every(row => row.deviceId === here), path: named => named }
+  return { local: read && tasks.length > 0 && tasks.every(row => row.deviceId === here) }
 }
 
 type LinkActions = Pick<MessageActionTarget, 'linkKind' | 'onOpenLink' | 'onOpenLinkSystem' | 'onOpenLinkWithApp' | 'onRevealLink' | 'onCopyLink'>
@@ -46,10 +63,10 @@ export function messageLinkActions(link: HTMLAnchorElement | null, placeOf: () =
   const file = classifyFileLink(href)
   if (file.kind !== 'workspace-file') return { linkKind: 'other', onOpenLink: open, onCopyLink: act(() => copy(href)) }
   const place = placeOf()
-  const path = place ? place.path(file.path) : file.path
+  const { path, here } = placedFile(place, file.path)
   return {
     linkKind: 'path', onOpenLink: open,
-    ...(place?.local && isAbsolutePath(path) ? { onOpenLinkWithApp: act(() => void openPathWithFailureToast(path, place.workspace)), onRevealLink: act(() => void revealPathWithFailureToast(path)) } : {}),
+    ...(here ? { onOpenLinkWithApp: act(() => void openPathWithFailureToast(path, place?.workspace)), onRevealLink: act(() => void revealPathWithFailureToast(path)) } : {}),
     onCopyLink: act(() => copy(path)),
   }
 }

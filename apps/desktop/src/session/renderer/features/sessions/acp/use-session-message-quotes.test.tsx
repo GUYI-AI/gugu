@@ -14,6 +14,7 @@ import { revealPathWithFailureToast } from '@renderer/lib/local-file-actions';
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 // No task page is loaded here: links are read without a working copy (absolute paths), on the real machine routing.
 vi.mock('../stores/session-selectors', async original => ({ ...(await original<object>()), getSessionPageStore: () => undefined }));
+vi.mock('@renderer/lib/machine-paths', () => ({ homeDirectory: { peekValue: () => '/Users/me', prefetch: vi.fn(async () => {}) } }));
 vi.mock('@renderer/lib/local-file-actions', async original => ({ ...(await original<object>()), revealPathWithFailureToast: vi.fn(async () => {}), openPathWithFailureToast: vi.fn(async () => {}) }));
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>();
@@ -140,7 +141,7 @@ it('discards a menu from the previous task and drops its listeners on unmount', 
 });
 
 // @@@link-menu: a file a task names by its path is offered to this computer's Finder and default app only when the task
-// runs here; its copy row copies the path. A web link keeps its three rows.
+// runs here and the file is inside home (the main process refuses the rest); its copy row copies the path it read.
 it('offers Finder for a linked file only when its task runs on this computer', async () => {
   const link = (href: string) => {
     const anchor = document.createElement('a');
@@ -149,6 +150,7 @@ it('offers Finder for a linked file only when its task runs on this computer', a
     bubble.append(anchor);
     return anchor;
   };
+  machineRegistry.claimLocal(['project-here']);
   await mount(store('here'));
   const local = contextMenu(link('/Users/me/clip.mp4'));
   expect(local).toMatchObject({ linkKind: 'path' });
@@ -158,6 +160,21 @@ it('offers Finder for a linked file only when its task runs on this computer', a
   local.onCopyLink?.();
   expect(platform.writeClipboardText).toHaveBeenLastCalledWith('/Users/me/clip.mp4');
   expect(contextMenu(link('https://example.com/a'))).toMatchObject({ linkKind: 'web', onOpenLinkSystem: expect.any(Function) });
+
+  // `~/` is this computer's home, not a folder named `~` in the working copy.
+  const tilde = contextMenu(link('~/clip.mp4'));
+  tilde.onCopyLink?.();
+  expect(platform.writeClipboardText).toHaveBeenLastCalledWith('/Users/me/clip.mp4');
+  expect(tilde.onRevealLink).toBeTypeOf('function');
+  // Outside home the main process refuses both: no rows that can only fail.
+  const outside = contextMenu(link('/tmp/clip.mp4'));
+  expect(outside).toMatchObject({ linkKind: 'path', onCopyLink: expect.any(Function) });
+  expect(outside.onRevealLink).toBeUndefined();
+  expect(outside.onOpenLinkWithApp).toBeUndefined();
+
+  // A project nobody has claimed yet is not this computer's.
+  await mount(store('unknown', 'project-unclaimed'));
+  expect(contextMenu(link('/Users/me/clip.mp4')).onRevealLink).toBeUndefined();
 
   machineRegistry.register('device-elsewhere', ['project-elsewhere']);
   await mount(store('there', 'project-elsewhere'));

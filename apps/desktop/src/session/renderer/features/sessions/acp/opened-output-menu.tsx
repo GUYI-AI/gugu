@@ -17,6 +17,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { log } from '@renderer/utils/logger';
 import { openPathWithFailureToast, REVEAL_LABEL_KEY, revealPathWithFailureToast } from '@renderer/lib/local-file-actions';
 import { reopenSessionOutput, sessionFilePlace } from '../stores/open-file-in-file-editor';
+import { placedFile } from '@/components/chat/messageLink';
 
 /**
  * 附件卡右边「侧边栏 ▾」那张菜单(#7193,「Open in ▾」):点整行是默认的「在侧边栏打开」
@@ -65,7 +66,8 @@ export function useOpenedOutputMenu({ projectId, sessionId }: { projectId: strin
   // An Edited row names its file as the patch did, which may be relative to the working copy.
   const place = sessionFilePlace(projectId, sessionId);
   const namedPath = openedFilePath(output);
-  const filePath = namedPath && place.path(namedPath);
+  const file = namedPath ? placedFile(place, namedPath) : null;
+  const filePath = file?.path;
   const menu = (
     <DropdownMenu open onOpenChange={trigger.onOpenChange}>
       <DropdownMenuContent anchor={anchor} align="end" data-testid="opened-output-menu">
@@ -76,7 +78,7 @@ export function useOpenedOutputMenu({ projectId, sessionId }: { projectId: strin
         <DropdownMenuSeparator />
         {filePath ? (
           <>
-            {place.local ? (
+            {file?.here ? (
               <>
                 <DropdownMenuItem onClick={() => void openPathWithFailureToast(filePath, place.workspace)}>{translate('transcript.outputMenu.app')}</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => void revealPathWithFailureToast(filePath)}>{translate(REVEAL_LABEL_KEY)}</DropdownMenuItem>

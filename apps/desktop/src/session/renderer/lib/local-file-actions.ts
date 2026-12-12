@@ -28,7 +28,7 @@ export async function revealPathWithFailureToast(filePath: string): Promise<void
  * `workspace`:文件在这个工作区里时带上 —— 主进程据此也放行 home 外的工作区(外接盘、/opt…,#7191);不带就只认 home 里的路径。
  */
 export async function openPathWithFailureToast(filePath: string, workspace?: { projectId: string; workspaceId: string }): Promise<void> {
-  const result = await rpc.app.openPath(filePath, workspace);
+  const result = await rpc.app.openPath(filePath, workspace).catch((error: unknown) => ({ success: false as const, error }));
   if (!result.success) {
     log.error({ err: result.error, filePath }, 'openPath failed');
     notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: fileBaseName(filePath) }), description: messageForUser(result.error), tier: 'error' });

@@ -33,3 +33,8 @@ export function isPathInsideWorkspace(workspacePath: string, filePath: string): 
   const path = filePath.replace(/\\/g, '/');
   return path === root || path.startsWith(`${root}/`);
 }
+
+/** `~/x` on a computer whose home is `home`: the main process's `expandAbsoluteOrTildePath` rule (only the `~/` prefix). */
+export function expandHomeTilde(filePath: string, home: string): string {
+  return filePath.startsWith('~/') ? `${home.replace(/[\\/]+$/, '')}/${filePath.slice(2)}` : filePath;
+}
