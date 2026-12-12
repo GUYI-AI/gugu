@@ -1,0 +1,48 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { TopicInviteSheet } from '@/components/chat/RoomCardActions'
+import { publishSelfIdentity } from '@/lib/selfIdentityBridge'
+import { AppUnreadBindingSection } from '@renderer/features/apps/panel/app-unread-binding-section'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
+import { chat, clickElement, createReactHarness, displayIdentity, renderWithAppProviders, typeInto } from '../../../support/testHarness'
+
+let ui: ReturnType<typeof createReactHarness>
+const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!
+const ids = () => [...document.querySelectorAll<HTMLElement>('[data-pick-row]')].map(row => row.dataset.pickRow)
+
+beforeEach(() => { ui = createReactHarness() })
+afterEach(() => { ui.cleanup(); publishSelfIdentity(null) })
+
+it('searching a topic invitation never offers existing participants or people outside the source', async () => {
+  const identitiesById = Object.fromEntries(['self', 'joined', 'outside', 'can-invite'].map(id =>
+    [id, displayIdentity(id, { display_name: '设计' })]))
+  const source = chat({ id: 'group', kind: 'group', member_user_ids: ['self', 'joined', 'can-invite'] })
+  const topic = chat({ id: 'topic', kind: 'topic', source_chat_id: 'group', member_user_ids: ['joined'] })
+  await renderWithAppProviders(ui, <TopicInviteSheet chat={topic} onClose={vi.fn()} />, {
+    auth: { id: 'self' }, chat: { identitiesById, chats: [source, topic] },
+  })
+  await typeInto(byId('topic-invite-picker').querySelector('input')!, 'sheji')
+  expect(ids()).toEqual(['can-invite'])
+})
+
+it('ranks only the conversations offered for binding and submits the selected one', async () => {
+  const visible = ['设计评审', '设计'].map((name, index) => ({ id: 'room-' + index, name, kind: 'group' as const }))
+  const choices = { ownerId: 'self', authority: 'revision', selected: null, chats: visible }
+  const setUnreadBinding = vi.fn(async () => ({ success: true as const }))
+  const api = { unreadBindingChoices: async () => ({ success: true as const, data: choices }), setUnreadBinding }
+  publishSelfIdentity({ userId: 'self', displayName: 'Me', guguNumber: null })
+  await renderWithAppProviders(ui, <AppUnreadBindingSection extensionId="mail" name="inbox" api={api}
+    disabled={false} translate={translateSessionMessage} />, {
+    chat: { chats: [...visible.map(item => chat({ ...item, avatar: null })), chat({ id: 'outside', kind: 'group', name: '设计' })] },
+  })
+  await clickElement(byId('app-unread-binding-choose'))
+  const input = byId('app-unread-binding-sheet').querySelector('input')!
+  await typeInto(input, 'sj')
+  expect(ids()).toEqual(['room-0', 'room-1'])
+  await typeInto(input, '设计')
+  expect(ids()).toEqual(['room-1', 'room-0'])
+  await clickElement(document.querySelector<HTMLElement>('[data-pick-row="room-1"]')!)
+  expect(setUnreadBinding).toHaveBeenCalledExactlyOnceWith({
+    extensionId: 'mail', name: 'inbox', ownerId: 'self', authority: 'revision', chatId: 'room-1',
+  })
+})

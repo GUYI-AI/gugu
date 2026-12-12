@@ -8,6 +8,7 @@ import type { PlaceChange } from '../../session/shared/extensions/app-places'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { Avatar, type AvatarProps } from '../Avatar'
 import { ChatPickSheet } from '../chat/ChatPickSheet'
+import { matchText } from '@/lib/mentionMatch'
 import { pickSections, type PickItem } from '@/lib/pick/pickSections'
 import { avatarFace } from '@/lib/pick/sources'
 import { highlightText } from '../chat/highlightText'
@@ -150,32 +151,28 @@ function AppPlacesPicker({ places, chosen, onDone, onClose }: {
   const { t } = useTranslation('messaging')
   const [picked, setPicked] = useState(() => new Set(chosen))
   const [query, setQuery] = useState('')
-  const q = query.trim().toLocaleLowerCase()
+  const q = query.trim()
   // 「话题「x」在这个群里」 with x marked as a name is: the sentence around the topic's name.
   const [hintBefore, hintAfter] = t('chatArea.appEnable.topicHint', { name: '\u0000' }).split('\u0000')
   const recent = (kind: EnablePlace['kind']) => places.filter((place) => place.kind === kind).sort((a, b) => (b.lastAt ?? '').localeCompare(a.lastAt ?? ''))
-  const rows = [...recent('agent'), ...recent('group')].flatMap((place): PickItem[] => {
+  const rows = [...recent('agent'), ...recent('group')].map((place): PickItem => {
     const name = place.name ?? ''
-    const byName = !q || name.toLocaleLowerCase().includes(q)
-    const topic = byName || place.kind !== 'group' ? undefined : place.topics?.find((one) => one.toLocaleLowerCase().includes(q))
-    if (!byName && topic === undefined) return []
-    return [
-      {
-        id: place.id,
-        name,
-        face: avatarFace(placeAvatar(place)),
-        badge: <PlaceMarks place={place} />,
-        trailing: place.kind === 'group' ? t('chatArea.appEnable.members', { count: place.memberCount ?? 0 }) : undefined,
-        hint: topic === undefined ? undefined : <span className={QUIET}>{hintBefore}{highlightText(topic, query.trim())}{hintAfter}</span>,
-      },
-    ]
+    const topics = place.kind === 'group' ? place.topics : undefined
+    const topic = q && !matchText(name, q) ? topics?.find(one => matchText(one, q)) : undefined
+    return {
+      id: place.id, name, also: topics,
+      face: avatarFace(placeAvatar(place)),
+      badge: <PlaceMarks place={place} />,
+      trailing: place.kind === 'group' ? t('chatArea.appEnable.members', { count: place.memberCount ?? 0 }) : undefined,
+      hint: topic === undefined ? undefined : <span className={QUIET}>{hintBefore}{highlightText(topic, q)}{hintAfter}</span>,
+    }
   })
   return (
     <ChatPickSheet
       title={t('chatArea.appEnable.pickerTitle')}
       onClose={onClose}
       testId="app-places-picker"
-      sections={pickSections([{ id: 'places', items: rows }])}
+      sections={pickSections([{ id: 'places', items: rows }], query)}
       selected={picked}
       onToggle={(id) =>
         setPicked((now) => {
