@@ -17,7 +17,7 @@ const screens = new AppProjections(() => {});
 /** The projection principal of a task's page: gugu's own, not an App's. */
 const SESSION_APP_PAGE = 'gugu:task-page';
 
-type Open = { id: string; viewers: number; page: SessionAppPageScreenTarget; close(): Promise<void> };
+type Open = { id: string; viewers: number; page: SessionAppPageScreenTarget; close(): Promise<void>; closing?: Promise<void> };
 const open = new Map<string, Promise<Open>>();
 
 type CdpInput = { method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText'; params: Record<string, unknown> };
@@ -125,7 +125,7 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
  */
 export async function connectSessionAppPageScreen(sessionId: string, page: () => Promise<SessionAppPageScreenTarget | null>,
   send: (packet: ProjectionHostPacket) => void, state: (state: SessionAppPageState) => void = () => {}, presentation = false,
-): Promise<{ receive(packet: unknown): Promise<void>; control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>; close(): void }> {
+): Promise<{ receive(packet: unknown): Promise<void>; control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>; close(): void | Promise<void> }> {
   let entry = open.get(sessionId);
   if (!entry) {
     const target = await page();
@@ -135,6 +135,11 @@ export async function connectSessionAppPageScreen(sessionId: string, page: () =>
     void entry.catch(() => { if (open.get(sessionId) === entry) open.delete(sessionId); });
   }
   const screen = await entry;
+  // Standalone's capture keeps a stable layout until its previous viewer fully closes.
+  if (screen.closing) {
+    await screen.closing;
+    return connectSessionAppPageScreen(sessionId, page, send, state, presentation);
+  }
   let viewer: ReturnType<AppProjections['connect']>;
   try {
     viewer = screens.connect({ extensionId: SESSION_APP_PAGE, sessionId }, screen.id, { transport: 'device', presentation, send, onClose: () => () => {} });
@@ -145,6 +150,7 @@ export async function connectSessionAppPageScreen(sessionId: string, page: () =>
   }
   screen.viewers += 1;
   let closed = false;
+  let closing: Promise<void> | undefined;
   // The toolbar there: where the page is, its title, whether it is loading, whether it can go back or forward.
   const report = () => state(screen.page.state());
   screen.page.on('state', report);
@@ -153,12 +159,18 @@ export async function connectSessionAppPageScreen(sessionId: string, page: () =>
     receive: viewer.receive,
     control: (control) => screen.page.control(control),
     close() {
-      if (closed) return;
+      if (closed) return closing;
       closed = true;
       screen.page.off('state', report);
       viewer.close();
       screen.viewers -= 1;
       if (screen.viewers === 0 && open.get(sessionId) === entry) {
+        if (screen.page.serializedScreenClose) {
+          closing = screen.closing = screen.close().catch(() => {}).finally(() => {
+            if (open.get(sessionId) === entry) open.delete(sessionId);
+          });
+          return closing;
+        }
         open.delete(sessionId);
         void screen.close().catch(() => {});
       }
