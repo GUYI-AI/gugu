@@ -88,3 +88,70 @@ it('does not cancel the next copy when a previous turn commits late or its strea
     expect(host.commit).toHaveBeenCalledTimes(1);
   } finally { watcher.dispose(); }
 });
+
+it('copies only a changed placement while the agent is quiet, without reviving the copy on commit', async () => {
+  vi.useFakeTimers();
+  const watcher = await watch();
+  const turn = (text: string) => ({ ...active(text, 200), id: 'silent' });
+  const edit = (text: string, waits = false) => host.life({ sessionId: 's', pending: { items: [
+    { seq: 10, messageId: 'steer', state: 'queued', text, waits },
+  ] } } as unknown as LifeView);
+  try {
+    host.update(turn('before'));
+    edit('old');
+    host.update(turn('before after'));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(host.copy).toHaveBeenCalledTimes(1);
+    expect(host.copy.mock.calls[0]![2].items[1]).toMatchObject({ id: 'steer', text: 'old' });
+
+    edit('one');
+    await vi.advanceTimersByTimeAsync(600);
+    edit('new');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(host.copy).toHaveBeenCalledTimes(2);
+    expect(host.copy.mock.calls[1]![2].items).toMatchObject([
+      { text: 'before' }, { id: 'steer', text: 'new' }, { text: ' after' },
+    ]);
+    edit('new');
+    edit('tmp');
+    edit('new');
+    await watcher.committed({ ...end(active('older')), source: 'revision' });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(host.copy).toHaveBeenCalledTimes(2);
+
+    edit('new', true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(host.copy).toHaveBeenCalledTimes(3);
+    expect(host.copy.mock.calls[2]![2].items).toEqual(turn('before after').items);
+    edit('new');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(host.copy).toHaveBeenCalledTimes(4);
+    edit('last');
+    await watcher.committed(end(turn('before after')));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(host.copy).toHaveBeenCalledTimes(4);
+    expect(host.commit.mock.calls.at(-1)![0].turn.items.at(-1)).toMatchObject({ id: 'steer', text: 'last' });
+  } finally { watcher.dispose(); }
+});
+
+it('queues a change back to the original text even if the intervening write is still in flight', async () => {
+  vi.useFakeTimers();
+  const watcher = await watch();
+  const blocked = Promise.withResolvers<void>();
+  const edit = (text: string) => host.life({ sessionId: 's', pending: { items: [
+    { seq: 11, messageId: 'change', state: 'queued', text },
+  ] } } as unknown as LifeView);
+  try {
+    host.update({ ...active('answer'), id: 'slow' });
+    edit('first');
+    await vi.advanceTimersByTimeAsync(1000);
+    host.copy.mockImplementationOnce(() => blocked.promise);
+    edit('other');
+    await vi.advanceTimersByTimeAsync(1000);
+    edit('first');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(host.copy.mock.calls.map(([, , turn]) => turn.items.at(-1))).toMatchObject([
+      { text: 'first' }, { text: 'other' }, { text: 'first' },
+    ]);
+  } finally { blocked.resolve(); watcher.dispose(); }
+});
