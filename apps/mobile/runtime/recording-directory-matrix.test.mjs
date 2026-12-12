@@ -338,3 +338,57 @@ for (const plan of metadataPlans) {
     assert.deepEqual(f.events.filter(event => event.frameComplete).map(event => [event.bytes, event.recordingId]), [[0, before.id]])
   })
 }
+
+const receivedIntegrityPlans = [
+  { label: 'same-length finalization, corrupt prefix', corrupt: 512, offline: true, title: true },
+  { label: 'ordinary reconnect, corrupt prefix', corrupt: 512, offline: true },
+  { label: 'lost ACK, corrupt pending block', corrupt: 1_700, lostAck: true },
+  { label: 'still connected, publish must verify', corrupt: 1_700 },
+  { label: 'normal retry, intact prefix', offline: true, title: true },
+  { label: 'lost ACK, intact pending block', lostAck: true },
+  { label: 'ordinary publish, intact recording' },
+]
+for (const plan of receivedIntegrityPlans) {
+  test(`desktop staged bytes: ${plan.label}`, async t => {
+    const f = await fixture(t)
+    f.put(concat(lead, audio.subarray(0, 417))); await f.pulse()
+    f.put(concat(lead, audio.subarray(0, 835))); await f.pulse()
+    assert.equal(f.accepted(), 835)
+    if (plan.offline) f.offline(true)
+    if (plan.lostAck) f.loseAck()
+    const complete = concat(lead, audio, tag)
+    f.put(complete); await f.pulse()
+    if (plan.title) f.put(alteredMetadata(complete, plan))
+    if (plan.corrupt) await f.corruptStage(plan.corrupt)
+    const before = f.counts.chunk
+    f.offline(false)
+    await drain(f, 60)
+    const output = await f.received(true)
+    const credited = f.events.reduce((total, event) => total + (event.bytes ?? 0), 0)
+    t.diagnostic(JSON.stringify({ credited, transmitted: f.counts.chunk - before, published: output.length,
+      firstMismatch: output[0]?.data.findIndex((byte, i) => audio[i] !== byte) }))
+    if (plan.corrupt) {
+      assert.equal(output.length, 0)
+      assert.equal(f.counts.chunk, before)
+      assert.ok(f.reports.includes('recording_conflict'))
+      if (plan.lostAck || plan.offline) assert.equal(credited, 835)
+      return
+    }
+    assert.deepEqual(output, [{ data: audio, interrupted: false }])
+    assert.equal(f.counts.chunk, 2)
+    assert.equal(credited, audio.length)
+  })
+}
+
+test('a corrupt extended stage cannot overwrite the last verified playback snapshot', async t => {
+  const f = await fixture(t)
+  f.put(concat(lead, audio.subarray(0, 417))); await f.pulse()
+  f.put(concat(lead, audio)); await f.pulse(); await drain(f)
+  assert.deepEqual(await f.received(true), [{ data: audio, interrupted: false }])
+  f.put(concat(lead, audio, mp3('Z'), tag)); await f.pulse()
+  assert.equal(f.accepted(), audio.length + 417)
+  await f.corruptStage(1_700)
+  await drain(f)
+  assert.ok(f.reports.includes('recording_conflict'))
+  assert.deepEqual(await f.received(true), [{ data: audio, interrupted: false }])
+})

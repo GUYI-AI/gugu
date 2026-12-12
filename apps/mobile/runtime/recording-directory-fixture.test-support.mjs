@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, open, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createRecordingStreamHandlers } from '../../desktop/electron/recording-stream.ts'
 import { recordingCheckpoints } from './recording-checkpoints.mjs'
@@ -88,6 +88,19 @@ export async function fixture(t) {
   t.after(() => stream.stop())
   return {
     counts, reports, events, proof,
+    async corruptStage(offset) {
+      const destination = join(output, ownerId)
+      const names = (await readdir(destination)).filter(file => file.endsWith('.mp3.pending'))
+      if (names.length !== 1) throw new Error('Expected exactly one staged recording')
+      const file = await open(join(destination, names[0]), 'r+')
+      try {
+        const byte = Buffer.alloc(1)
+        if ((await file.read(byte, 0, 1, offset)).bytesRead !== 1) throw new Error('No staged byte at this position')
+        byte[0] ^= 1
+        await file.write(byte, 0, 1, offset)
+        await file.sync()
+      } finally { await file.close() }
+    },
     transfers: () => recordingCheckpoints(join(dir, 'transfers')).list(proof),
     losePublish() { losePublish = true },
     publishedCount: () => publishedCount,

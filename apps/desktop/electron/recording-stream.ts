@@ -9,7 +9,8 @@ export const RECORDING_STATUS = 'recording-stream.status'
 export const RECORDING_PUBLISH = 'recording-stream.publish'
 export const RECORDING_INTERRUPT = 'recording-stream.interrupt'
 const CHUNK_BYTES = 96 * 1024
-const EDGE_BYTES = 64
+const BOUNDARY_BYTES = 8
+const RECEIPT = /^[0-9a-f]{64}$/
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 type RecordingId = { recordingId: string; startedAt: number }
 type RecordingChunk = RecordingId & { offset: number; data: string }
@@ -41,10 +42,57 @@ const present = (path: string) => stat(path).then(() => true, error => { if (mis
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 const fileChanged = () => refused('recording_conflict', 'Recording data does not match')
 
-async function readEdge(file: File, offset: number, length: number) {
-  const bytes = Buffer.alloc(length)
-  if ((await file.read(bytes, 0, length, offset)).bytesRead !== length) throw new Error('Recording changed during read')
-  return digest(bytes)
+async function boundary(file: File, position: number) {
+  if (position < 0) return 0
+  const bytes = Buffer.alloc(BOUNDARY_BYTES)
+  if ((await file.read(bytes, 0, bytes.length, position)).bytesRead !== bytes.length) return NaN
+  const offset = Number(bytes.readBigUInt64BE())
+  return Number.isSafeInteger(offset) ? offset : NaN
+}
+
+// Write-ahead chunk boundaries survive a lost reply or a receiver restart. The
+// journal has no audio or trusted digest: all receipt hashes come from the file.
+async function reserveBoundary(path: string, size: number, offset: number, end: number) {
+  let file: File
+  try {
+    const create = size === 0 ? constants.O_CREAT : 0
+    file = await open(path, constants.O_RDWR | create | constants.O_NOFOLLOW, 0o600)
+  } catch (error) { if (missing(error)) return false; throw error }
+  try {
+    const info = await file.stat()
+    if (!info.isFile() || info.size % BOUNDARY_BYTES) return false
+    const last = await boundary(file, info.size - BOUNDARY_BYTES)
+    if (last === end) return await boundary(file, info.size - 2 * BOUNDARY_BYTES) === offset
+    if (last !== size || offset !== size) return false
+    const bytes = Buffer.alloc(BOUNDARY_BYTES)
+    bytes.writeBigUInt64BE(BigInt(end))
+    if ((await file.write(bytes, 0, bytes.length, info.size)).bytesWritten !== bytes.length) return false
+    await file.sync()
+    return true
+  } finally { await file.close() }
+}
+
+async function receipt(file: File, journal: string, size: number) {
+  const hash = createHash('sha256')
+  if (!size) return hash.digest('hex')
+  let ends: File
+  try { ends = await open(journal, constants.O_RDONLY | constants.O_NOFOLLOW) }
+  catch (error) { if (missing(error)) return null; throw error }
+  try {
+    const info = await ends.stat()
+    if (!info.isFile() || info.size % BOUNDARY_BYTES) return null
+    const bytes = Buffer.alloc(CHUNK_BYTES)
+    let offset = 0
+    for (let position = 0; position < info.size && offset < size; position += BOUNDARY_BYTES) {
+      const end = await boundary(ends, position)
+      const length = end - offset
+      if (!(length > 0 && length <= bytes.length && end <= size)) return null
+      if ((await file.read(bytes, 0, length, offset)).bytesRead !== length) return null
+      hash.update(digest(bytes.subarray(0, length)), 'hex')
+      offset = end
+    }
+    return offset === size ? hash.digest('hex') : null
+  } finally { await ends.close() }
 }
 
 async function status(path: string) {
@@ -54,10 +102,10 @@ async function status(path: string) {
   try {
     const info = await file.stat()
     if (!info.isFile()) return fileChanged()
-    const length = Math.min(info.size, EDGE_BYTES)
-    const head = await readEdge(file, 0, length)
-    const tail = await readEdge(file, info.size - length, length)
-    return { result: { exists: true, offset: info.size, edges: { head, tail } } }
+    const proof = await receipt(file, `${path}.ranges`, info.size)
+    const after = await file.stat()
+    if (!proof || info.size !== after.size || info.ctimeMs !== after.ctimeMs) return fileChanged()
+    return { result: { exists: true, offset: info.size, proof } }
   } finally { await file.close() }
 }
 
@@ -74,6 +122,7 @@ async function append(path: string, offset: number, bytes: Buffer, logged?: (eve
       const { bytesRead } = await file.read(overlap, 0, existing, offset)
       if (bytesRead !== existing || !overlap.equals(bytes.subarray(0, existing))) return fileChanged()
     }
+    if (existing < bytes.length && !await reserveBoundary(`${path}.ranges`, info.size, offset, offset + bytes.length)) return fileChanged()
     let written = existing
     while (written < bytes.length) {
       const result = await file.write(bytes, written, bytes.length - written, offset + written)
@@ -87,8 +136,9 @@ async function append(path: string, offset: number, bytes: Buffer, logged?: (eve
 }
 
 async function publish(path: string, payload: unknown) {
-  const { offset } = payload as { offset?: number }
-  if (!Number.isSafeInteger(offset) || !offset || offset < 1) return refused('invalid_payload', 'Invalid recording length')
+  const { offset, proof } = payload as { offset?: number; proof?: unknown }
+  if (!Number.isSafeInteger(offset) || !offset || offset < 1 || typeof proof !== 'string' || !RECEIPT.test(proof))
+    return refused('invalid_payload', 'Invalid recording proof')
   if (await present(`${path}.interrupted`)) return refused('recording_interrupted', 'Recording has been interrupted')
   const stage = `${path}.pending`
   const file = await open(stage, constants.O_RDONLY | constants.O_NOFOLLOW)
@@ -102,8 +152,13 @@ async function publish(path: string, payload: unknown) {
   try {
     await copyFile(stage, temporary, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
     const copy = await open(temporary, constants.O_RDWR | constants.O_NOFOLLOW)
-    try { await copy.sync() }
-    finally { await copy.close() }
+    try {
+      const before = await copy.stat()
+      if (!before.isFile() || before.size !== offset || await receipt(copy, `${stage}.ranges`, offset) !== proof) return fileChanged()
+      const after = await copy.stat()
+      if (before.size !== after.size || before.ctimeMs !== after.ctimeMs) return fileChanged()
+      await copy.sync()
+    } finally { await copy.close() }
     await rename(temporary, path)
     return { result: { offset } }
   } finally { await rm(temporary, { force: true }) }

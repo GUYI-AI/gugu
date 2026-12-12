@@ -27,6 +27,13 @@ const freshRow = recording => ({ id: randomUUID(), sourceId: recording.id, start
   start: recording.consentedOffset, offset: 0, aligned: false, pending: null, edges: null, blocks: [], done: false })
 const needsRecovery = row => row.tailWarned || row.recoveryNeeded
 const moved = row => ({ ...row, offset: row.pending.end, aligned: true, edges: row.pending.edges, blocks: [...(row.blocks ?? []), { offset: row.offset, size: row.pending.end - row.offset, digest: row.pending.digest }], pending: null })
+function receiptProof(row, includePending = false) {
+  const hash = createHash('sha256')
+  for (const block of row.blocks) hash.update(block.digest, 'hex')
+  if (includePending) hash.update(row.pending.digest, 'hex')
+  return hash.digest('hex')
+}
+
 const isConflict = error => ['recording_missing', 'recording_conflict', INTERRUPTED].includes(error?.code)
 const conflict = (code) => Object.assign(new Error(code), { code })
 
@@ -112,11 +119,11 @@ function stateForScope({ checkpoint, remote, proof, report: emit, signal, author
     const status = await call('status', row)
     if (status.interrupted) throw conflict(INTERRUPTED)
     if (!status.exists && row.offset > 0) throw conflict('recording_missing')
-    if (status.offset === row.offset && (row.offset === 0 || sameEdges(status.edges, row.edges))) {
+    if (status.offset === row.offset && (row.offset === 0 || status.proof === receiptProof(row))) {
       reconciled.add(row.id)
       return row
     }
-    if (row.pending && status.offset === row.pending.end && sameEdges(status.edges, row.pending.edges)) {
+    if (row.pending && status.offset === row.pending.end && status.proof === receiptProof(row, true)) {
       const next = await acknowledge(row)
       reconciled.add(row.id)
       return next
@@ -192,7 +199,7 @@ function stateForScope({ checkpoint, remote, proof, report: emit, signal, author
     // SAF has no recording-close event; quiet is an immutable verified snapshot, not completion.
     if (!await recording.stillCurrent(signal, true)) return
     if (row.publishedOffset !== row.offset) {
-      const reply = await call('publish', row, { offset: row.offset })
+      const reply = await call('publish', row, { offset: row.offset, proof: receiptProof(row) })
       if (reply.offset !== row.offset) throw conflict('recording_conflict')
     }
     await save({ ...row, publishedOffset: row.offset, tailWarned: false, recoveryNeeded: false })
