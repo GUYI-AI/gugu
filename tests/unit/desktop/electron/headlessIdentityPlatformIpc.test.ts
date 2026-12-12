@@ -9,6 +9,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   catalog: vi.fn<SessionpagePlatformHooks['catalog']>(),
+  sweep: vi.fn(async () => undefined),
   clearBackoff: vi.fn<(sessionId: string) => void>(),
   unsubscribe: () => {},
 }))
@@ -38,6 +39,7 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-cata
 }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model', () => ({
   clearPlatformIssueBackoff: mocks.clearBackoff,
+  sweepStalePlatformSettingsFiles: mocks.sweep,
 }))
 
 type Handler = Parameters<HostIpcMain['handle']>[1]
@@ -71,6 +73,10 @@ describe('headless platform model IPC', () => {
   afterEach(() => {
     wiring.dispose()
     handlers.clear()
+  })
+
+  it('only sweeps the terminal settings scope at startup', () => {
+    expect(mocks.sweep).toHaveBeenCalledExactlyOnceWith('terminal')
   })
 
   it('trims valid retry IDs and refuses blank or non-string IDs before clearing backoff', () => {

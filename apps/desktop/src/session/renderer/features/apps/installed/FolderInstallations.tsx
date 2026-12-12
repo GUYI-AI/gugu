@@ -53,7 +53,7 @@ function DeviceFolderRows({ owners, hostKey, section, children, render }: Props 
       const meta = t('installedManager.skillFrom.project', { project: owner.name, names: names(skill.readers), root: skill.root })
       folderItems.set(skill.dir, { id: skill.dir, name: skill.name, group: folder.path, icon: skillIcon,
         version: t('installedManager.projectReaders', { names: names(skill.readers), root: skill.root }),
-        open: () => setDetail(<SkillFileView dir={skill.dir} name={skill.name} meta={meta} projectId={owner.id} onBack={() => setDetail(null)} />),
+        open: () => setDetail(<SkillFileView skill={skill} meta={meta} projectId={owner.id} onBack={() => setDetail(null)} />),
       })
     }
   }
