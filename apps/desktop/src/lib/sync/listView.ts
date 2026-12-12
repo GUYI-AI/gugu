@@ -24,9 +24,10 @@ export function messageLine(raw: Preview, quoted: string | null | undefined): st
 
 type Quotes = ReadonlyMap<string, string | null>
 
-/** The last thing that happened in it: a message, or my own turn with an agent of mine, which shows no words. */
+/** The last thing that happened in it: a message, or my own turn with an agent of mine, which shows no words. A sticker
+ * is said as an image, not by its file's name: the server marks it (`is_sticker`). */
 function activityOf(c: Conversation, preview: Preview | null, quotes: Quotes): Pick<ChatItem,
-  'last_message_at' | 'last_message_preview' | 'last_message_notice' | 'last_message_send_group_size' | 'native_personal_activity_at'> {
+  'last_message_at' | 'last_message_preview' | 'last_message_notice' | 'last_message_send_group_size' | 'last_message_is_sticker' | 'native_personal_activity_at'> {
   const own = c.seat.activity?.value.at ?? null
   const shown = preview && !isPendingDelivery(preview as unknown as Parameters<typeof isPendingDelivery>[0]) ? preview : null
   if (own && (!shown || Date.parse(own) > Date.parse(shown.created_at))) {
@@ -37,12 +38,14 @@ function activityOf(c: Conversation, preview: Preview | null, quotes: Quotes): P
     // A system row says itself in the viewer's language.
     last_message_notice: shown && parseSystemNotice(shown as unknown as Parameters<typeof parseSystemNotice>[0]),
     last_message_send_group_size: shown && number(shown, 'send_group_size'), native_personal_activity_at: own,
+    ...(shown?.is_sticker === true ? { last_message_is_sticker: true } : {}),
   }
 }
 
 const callOf = (chatId: string, call: Preview | null): ChatCallPreview | null => call && {
   chat_id: chatId, message_id: call.id, seq: call.seq, created_at: call.created_at,
   preview: sendGroupPreview(number(call, 'send_group_size')) ?? composerCardLine(word(call, 'preview') ?? ''),
+  ...(call.is_sticker === true ? { is_sticker: true } : {}),
 }
 
 /** A listed conversation's row. A direct one whose other side is not known yet has its row too, with no name. */

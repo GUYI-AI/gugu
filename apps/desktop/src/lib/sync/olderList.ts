@@ -13,7 +13,8 @@ const asOf = <T>(value: T): { v: string; value: T } => ({ v: BEFORE, value })
 function previewOf(row: ChatItem): Preview | null {
   if (!row.last_message_at || row.last_message_preview === null || row.last_message_at === row.native_personal_activity_at) return null
   return { id: '', seq: row.next_message_seq - 1, created_at: row.last_message_at, preview: row.last_message_preview,
-    ...(row.last_message_send_group_size ? { send_group_size: row.last_message_send_group_size } : {}) }
+    ...(row.last_message_send_group_size ? { send_group_size: row.last_message_send_group_size } : {}),
+    ...(row.last_message_is_sticker ? { is_sticker: true } : {}) }
 }
 
 function cellOf(row: ChatItem): Conversation {

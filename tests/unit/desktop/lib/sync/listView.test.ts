@@ -44,6 +44,31 @@ it('a message my agent has not taken yet is not the last one shown', async () =>
   expect(row('d')).toMatchObject({ last_message_preview: null, last_message_notice: null })
 })
 
+it.each([
+  ['a sticker', { content_type: 'attachment', is_sticker: true }, true],
+  ['a file that is no sticker', { content_type: 'attachment', is_sticker: false }, undefined],
+  ['an answer from a backend without the marker', { content_type: 'attachment' }, undefined],
+] as const)('the last message is %s: marked so (#5251)', async (_case, marker, expected) => {
+  const { row } = await drawn((each) => { each.preview = { ...each.preview!, preview: 'sticker.webp', ...marker } })
+  expect(row('d').last_message_preview).toBe('sticker.webp')
+  expect(row('d').last_message_is_sticker).toBe(expected)
+})
+
+it('a sticker my own later turn hides is not marked; the latest call carries its own marker; the next message takes it away (#5251)', async () => {
+  const later = await drawn((each) => { own('2099-01-01T00:00:00.000Z')(each); each.preview = { ...each.preview!, is_sticker: true } })
+  expect(later.row('d').last_message_is_sticker).toBeUndefined()
+  const { table, row } = await drawn((each) => {
+    each.preview = { ...each.preview!, is_sticker: true }
+    each.latest_call = { ...each.preview, preview: 'note.webp' }
+  })
+  expect(row('d')).toMatchObject({ last_message_is_sticker: true, latest_call: { preview: 'note.webp', is_sticker: true } })
+  table.write([{ kind: 'message', id: 'd', message: { id: 'late', seq: 9, head_seq: null, mine: false, call: null, whisper: false, send_group_id: null,
+    preview: { id: 'late', seq: 9, created_at: '2099-01-01T00:00:00.000Z', preview: 'words' } } }])
+  await Promise.resolve()
+  expect(row('d').last_message_preview).toBe('words')
+  expect(row('d').last_message_is_sticker).toBeUndefined()
+})
+
 it('in the order of their last activity; a row nothing happened to stays the object it was', async () => {
   const { table, view, published, row } = await drawn()
   const before = row('g')
