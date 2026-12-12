@@ -30,7 +30,7 @@ export function TeamOrganizationList({ context, tree, organization, openPerson, 
         </Button>
         {canManageCard({ context, tree, card: item }) && <IconButton size="sm" aria-label={t('departmentManage', { name: item.name })} onClick={() => setCommand({ key: item.key })}><MoreHorizontal /></IconButton>}
       </> : item.kind === 'person' ? <Button variant="ghost" onClick={() => openPerson(seatTarget(item.seat))}>
-        <Avatar name={item.seat.name} avatarUrl={item.seat.avatar} seed={item.seat.identity_id} isAgent={false} size={30} /><PersonName seat={item.seat} /><PhonePersonAgents agents={item.agents} />
+        <Avatar name={item.seat.name} avatarUrl={item.seat.avatar} seed={item.seat.identity_id} isAgent={false} size={30} /><PersonName seat={item.seat} phone /><PhonePersonAgents agents={item.agents} />
       </Button> : item.kind === 'more' ? <Button variant="ghost" onClick={() => openMore(item.unitId)}>
         <span className="gg-team-mail-icon"><Users size={16} /></span><strong>{t('organizationMore', { count: item.count })}</strong><small>{size.agents(item.agents)}</small><ChevronRight size={16} />
       </Button> : <LoadingIndicator size="inline" ariaLabel={t('loading')} />}

@@ -4,7 +4,8 @@ import { TeamApiError, TeamResponseError } from '../../session/shared/team/error
 import type { TeamRole, TeamStopReason } from '../../session/shared/team/types'
 import './catalog'
 
-export function teamRoleLabel(role: TeamRole, t: TFunction<'team'>): string {
+export function teamRoleLabel(role: TeamRole, t: TFunction<'team'>, compact = false): string {
+  if (compact && role !== 'member') return t(role === 'superadmin' ? 'phoneRoleSuper' : 'phoneRoleAdmin')
   return t(role === 'superadmin' ? 'roleSuper' : role === 'admin' ? 'roleAdmin' : 'roleMember')
 }
 

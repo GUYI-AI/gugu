@@ -27,8 +27,8 @@ export function TeamPhoneRosterRow(props: RosterRowActions & { row: ActiveSeat }
     {picking && <td><TeamCheckbox checked={picked} disabled={!canSelect} label={t('selectMember', { name: row.name })} onChange={checked => selection.select([row], checked)} /></td>}
     <td className="gg-team-phone-who"><Avatar name={row.name} avatarUrl={row.avatar} seed={row.identity_id} isAgent={false} size="md" /><div>
       <div><strong>{row.name}{row.id === context.member_id && t('selfMarker')}</strong>
-        {row.role !== 'member' && <span className="gg-team-role" data-role={row.role}>{teamRoleLabel(row.role, t)}</span>}</div>
-      <small>{where && where + t('listSeparator')}{words(row.agents)}</small>
+        {row.role !== 'member' && <span className="gg-team-role" data-role={row.role}>{teamRoleLabel(row.role, t, true)}</span>}</div>
+      <small>{where && <><span title={where}>{where}</span>{t('listSeparator')}</>}{words(row.agents)}</small>
     </div></td>
     {admin && <td><PhoneUsage row={row} view={view} /></td>}
   </tr>

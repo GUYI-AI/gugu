@@ -42,10 +42,10 @@ export function OrganizationLegend() {
   return <div className="gg-team-canvas-legend">{(['working', 'waiting', 'idle'] as const).map(state => <span key={state}><i data-state={state} />{t(state)}</span>)}<small>{t('organizationVisible')}</small></div>
 }
 
-export function PersonName({ seat }: { seat: ActiveSeat }) {
+export function PersonName({ seat, phone = false }: { seat: ActiveSeat; phone?: boolean }) {
   const { t } = useTranslation('team')
   return <span className="gg-team-branch-name"><strong title={seat.name}>{seat.name}</strong>
-    {seat.role !== 'member' && <span className="gg-team-role" data-role={seat.role}>{teamRoleLabel(seat.role, t)}</span>}</span>
+    {seat.role !== 'member' && <span className="gg-team-role" data-role={seat.role}>{teamRoleLabel(seat.role, t, phone)}</span>}</span>
 }
 
 /** How many agents in words: the count, or only the size they let others see. */
