@@ -97,7 +97,7 @@ final class GuguRecordingSync {
         synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
             if (!userMatches(context, owner) || !owned(values, owner) || !uri.equals(scopedUri(values))
                 || !values.edit().putString("epoch", UUID.randomUUID().toString()).putString("target", target)
-                    .putLong("enabledAt", System.currentTimeMillis()).putStringSet("baseline", baseline).remove("failure").commit())
+                    .putLong("enabledAt", System.currentTimeMillis()).putStringSet("baseline", baseline).remove("failure").remove("incompleteRecordings").commit())
                 throw new SecurityException("Recording consent changed while selecting files");
         }
     }
@@ -118,16 +118,27 @@ final class GuguRecordingSync {
         }
     }
 
-    static void report(Context context, String owner, String code, String recordingId) {
+    static void report(Context context, String owner, String code, String recordingId, boolean frameComplete, boolean terminal) {
         var values = prefs(context);
-        if (!owned(values, owner) || !values.contains("epoch")) return;
-        if (code.isEmpty()) {
-            if (!recordingId.isEmpty() && recordingId.equals(values.getString("failureRecording", ""))
-                && "recording_pending_frame".equals(values.getString("failure", "")))
-                values.edit().remove("failure").remove("failureRecording").apply();
-            return;
+        synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
+            if (!owned(values, owner) || !values.contains("epoch")) return;
+            var pending = new HashSet<>(values.getStringSet("incompleteRecordings", java.util.Collections.emptySet()));
+            if ("recording_pending_frame".equals(code) && !recordingId.isEmpty()) {
+                if (pending.add(recordingId)) values.edit().putStringSet("incompleteRecordings", pending).apply();
+            } else {
+                var update = values.edit();
+                if ((frameComplete || terminal) && pending.remove(recordingId)) update.putStringSet("incompleteRecordings", pending);
+                if (!code.isEmpty()) update.putString("failure", code).putString("failureRecording", recordingId);
+                else if (frameComplete && !recordingId.isEmpty() && recordingId.equals(values.getString("failureRecording", "")))
+                    update.remove("failure").remove("failureRecording");
+                update.apply();
+            }
         }
-        values.edit().putString("failure", code).putString("failureRecording", recordingId).apply();
+    }
+
+    private static String failure(SharedPreferences values) {
+        return values.getStringSet("incompleteRecordings", java.util.Collections.emptySet()).isEmpty()
+            ? values.getString("failure", "") : "recording_pending_frame";
     }
 
     static boolean enabled(Context context, String owner) {
@@ -146,7 +157,7 @@ final class GuguRecordingSync {
             .put("permission", mine && hasLiveGrant(context, scopedUri(values))).put("notifications", notificationsAllowed(context))
             .put("enabled", mine && enabled(context, owner) && GuguAgentHostService.readState(context, owner).optBoolean("ready"))
             .put("configured", mine && values.contains("epoch")).put("target", mine ? values.getString("target", "") : "")
-            .put("failure", mine ? values.getString("failure", "") : "");
+            .put("failure", mine ? failure(values) : "");
     }
 
     static JSObject configuration(Context context, String owner) {

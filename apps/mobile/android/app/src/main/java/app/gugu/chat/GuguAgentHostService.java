@@ -424,10 +424,10 @@ public class GuguAgentHostService extends Service {
                 if (event.optBoolean("failed")) {
                     String code = event.optString("code", "sync_failed");
                     if (!code.matches("[a-z_]{1,48}")) code = "sync_failed";
-                    GuguRecordingSync.report(GuguAgentHostService.this, owner, code, event.optString("recordingId"));
+                    GuguRecordingSync.report(GuguAgentHostService.this, owner, code, event.optString("recordingId"), false, event.optBoolean("terminal"));
                     android.util.Log.w("GuguRecordingSync", code);
                 } else {
-                    GuguRecordingSync.report(GuguAgentHostService.this, owner, "", event.optString("recordingId"));
+                    GuguRecordingSync.report(GuguAgentHostService.this, owner, "", event.optString("recordingId"), event.optBoolean("frameComplete"), false);
                     android.util.Log.i("GuguRecordingSync", "sent bytes=" + event.optInt("bytes") + " offset=" + event.optLong("offset"));
                 }
             } else if ("native_tool".equals(type)) {

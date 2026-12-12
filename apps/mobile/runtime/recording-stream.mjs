@@ -5,6 +5,7 @@ import { wholeFrames } from './recording-frames.mjs'
 const CHUNK_BYTES = 96 * 1024
 const INTERVAL_MS = 2_000
 const EDGE_BYTES = 64
+const VERIFY_READS_PER_SCAN = 8
 const INTERRUPTED = 'recording_interrupted'
 const sameConsent = (left, right) => left?.epoch === right?.epoch && left?.target === right?.target && left?.ownerId === right?.ownerId
 const abortError = () => new DOMException('Recording sync stopped', 'AbortError')
@@ -22,7 +23,7 @@ async function edgeDigests(recording, start, end, signal) {
 const sameEdges = (left, right) => left?.head === right?.head && left?.tail === right?.tail
 const freshRow = recording => ({ id: randomUUID(), sourceId: recording.id, startedAt: recording.startedAt,
   start: recording.consentedOffset, offset: 0, aligned: false, pending: null, edges: null, blocks: [], done: false })
-const moved = row => ({ ...row, offset: row.pending.end, aligned: true, edges: row.pending.edges, blocks: [...(row.blocks ?? []), { offset: row.offset, size: row.pending.end - row.offset, digest: row.pending.digest }], pending: null })
+const moved = row => ({ ...row, offset: row.pending.end, aligned: true, edges: row.pending.edges, blocks: [...(row.blocks ?? []), { offset: row.offset, size: row.pending.end - row.offset, digest: row.pending.digest }], tailWarned: row.pending.partial && row.tailWarned, pending: null })
 const isConflict = error => ['recording_missing', 'recording_conflict', INTERRUPTED].includes(error?.code)
 const conflict = (code) => Object.assign(new Error(code), { code })
 
@@ -31,11 +32,35 @@ function tracked(files, row, replacement) {
   return replacement
 }
 
+async function verifyRanges(recording, row, index, signal) {
+  const blocks = row.blocks
+  for (let read = 0; read < VERIFY_READS_PER_SCAN && index < blocks.length; read += 1) {
+    signal.throwIfAborted()
+    const start = blocks[index].offset
+    let end = index + 1
+    while (end < blocks.length && blocks[end].offset + blocks[end].size - start <= CHUNK_BYTES) end += 1
+    const size = blocks[end - 1].offset + blocks[end - 1].size - start
+    const data = await recording.read(row.start + start, size, signal)
+    if (data.length !== size || !matchingBlocks(data, blocks, index, end, start)) return null
+    index = end
+  }
+  return index
+}
+
+function matchingBlocks(data, blocks, index, end, start) {
+  for (let block = index; block < end; block += 1) {
+    const { offset, size, digest: expected } = blocks[block]
+    if (digest(data.subarray(offset - start, offset - start + size)) !== expected) return false
+  }
+  return true
+}
+
 function stateForScope({ checkpoint, remote, proof, report, signal, authorize, now }) {
   const files = new Map()
   const errors = new Map()
   const revisions = new Map()
   const reconciled = new Set()
+  const verifications = new Map()
   let hydrated = false
 
   const save = async row => {
@@ -58,6 +83,12 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
     return remote(proof.target, method, { ...positionInfo(row), ...extra }, signal, authorize)
   }
 
+  async function acknowledge(row) {
+    const next = await save(moved(row))
+    report?.({ bytes: next.offset - row.offset, offset: next.offset, recordingId: row.id, frameComplete: !row.pending.partial })
+    return next
+  }
+
   async function reconcile(row) {
     if (reconciled.has(row.id)) return row
     const status = await call('status', row)
@@ -68,7 +99,7 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
       return row
     }
     if (row.pending && status.offset === row.pending.end && sameEdges(status.edges, row.pending.edges)) {
-      const next = await save(moved(row))
+      const next = await acknowledge(row)
       reconciled.add(row.id)
       return next
     }
@@ -78,7 +109,7 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
   async function interrupt(row, code) {
     if (row.offset || row.pending) await call('interrupt', row)
     await save({ ...row, done: true })
-    report?.({ failed: true, code })
+    report?.({ failed: true, code, recordingId: row.id, terminal: true })
   }
 
   async function readChunk(recording, row) {
@@ -88,15 +119,21 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
     return { row, data, partial, more: raw.length === CHUNK_BYTES }
   }
 
-  async function unchangedHistory(recording, row) {
-    if (row.offset === 0) return true
-    if (!row.blocks?.length) return false
-    for (const block of row.blocks) {
-      signal.throwIfAborted()
-      const data = await recording.read(row.start + block.offset, block.size, signal)
-      if (data.length !== block.size || digest(data) !== block.digest) return false
+  async function verifyHistory(recording, row) {
+    if (row.offset === 0) return 'verified'
+    if (!row.blocks?.length) return 'rewritten'
+    const revision = recording.contentRevision
+    const previous = verifications.get(row.id)
+    const index = previous?.revision === revision && previous?.offset === row.offset ? previous.index : 0
+    const result = await verifyRanges(recording, row, index, signal)
+    if (result === null) return 'rewritten'
+    if (result === row.blocks.length) {
+      verifications.delete(row.id)
+      return 'verified'
     }
-    return true
+    // Never reuse a partial audit after the source changes, or send while it is incomplete.
+    if (revision !== undefined) verifications.set(row.id, { revision, offset: row.offset, index: result })
+    return 'pending'
   }
 
   async function resetRecording(recording, row) {
@@ -106,7 +143,9 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
 
   async function transfer(recording, initial) {
     let row = await reconcile(initial)
-    if (!await unchangedHistory(recording, row)) {
+    const history = await verifyHistory(recording, row)
+    if (history === 'pending') return true
+    if (history === 'rewritten') {
       await resetRecording(recording, row)
       return
     }
@@ -122,11 +161,12 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
     const edges = await edgeDigests(recording, row.start, row.start + end, signal)
     if (!edges) throw conflict('recording_source_changed')
     if (digest(await recording.read(row.start + row.offset, data.length, signal)) !== digest(data)) throw conflict('recording_source_changed')
-    if (!row.pending) row = await save({ ...row, tailWarned: false, pending: { end, edges, digest: digest(data) } })
+    if (recording.stillCurrent && !await recording.stillCurrent(signal)) return true
+    if (!row.pending) row = await save({ ...row, pending: { end, edges, digest: digest(data), partial: chunk.partial } })
     const received = await call('chunk', row, { offset: row.offset, data: data.toString('base64') })
     if (received.offset !== end) throw conflict('recording_conflict')
-    await save(moved(row))
-    report?.({ bytes: data.length, offset: end, recordingId: row.id })
+    const next = await acknowledge(row)
+    if (chunk.partial && !chunk.more) await noteTail(recording, next)
     return chunk.more
   }
 
@@ -134,11 +174,14 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
     if (data.length) return false
     if (recording.finished && partial) await interrupt(row, 'recording_incomplete_frame')
     else if (recording.finished) await save({ ...row, done: true })
-    else if (recording.quiet && partial && !row.tailWarned) {
-      await save({ ...row, tailWarned: true })
-      report?.({ failed: true, code: 'recording_pending_frame', recordingId: row.id })
-    }
+    else if (partial) await noteTail(recording, row)
     return true
+  }
+
+  async function noteTail(recording, row) {
+    if (!recording.quiet || row.tailWarned) return
+    await save({ ...row, tailWarned: true })
+    report?.({ failed: true, code: 'recording_pending_frame', recordingId: row.id })
   }
 
   async function one(sourceId, task) {
@@ -151,8 +194,9 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
       if (row) reconciled.delete(row.id)
       const failures = (retry?.failures ?? 0) + 1
       errors.set(sourceId, { failures, until: now() + Math.min(30_000, INTERVAL_MS * 2 ** Math.min(failures - 1, 4)) })
-      report?.({ failed: true, code: typeof error?.code === 'string' ? error.code : 'sync_failed' })
-      if (row && isConflict(error)) await save({ ...row, done: true })
+      const terminal = Boolean(row && isConflict(error))
+      report?.({ failed: true, code: typeof error?.code === 'string' ? error.code : 'sync_failed', recordingId: row?.id, terminal })
+      if (terminal) await save({ ...row, done: true })
     }
   }
 

@@ -10,31 +10,41 @@ const changed = (file, previous) => file.size !== previous.size || file.time !==
 const replaced = (file, previous) => !previous?.present || !previous.generation || file.size < previous.size
   || (file.size === previous.size && file.time !== previous.time)
 
-function handle(row, proof, persist, read, now) {
+function handle(row, proof, persist, read, active, now) {
   const quiet = now - row.changedAt >= QUIET_MS
   return {
     ownerId: proof.ownerId, epoch: proof.epoch, id: row.generation, startedAt: row.startedAt, consentedOffset: 0,
-    revision: `${row.size}:${row.time}:${quiet}`, quiet,
+    contentRevision: `${row.size}:${row.time}`, revision: `${row.size}:${row.time}:${quiet}`, quiet,
     read: (offset, length, cancellation) => read(proof, row.sourceId, offset, length, cancellation, row.fileIdentity),
+    stillCurrent: active && (async signal => {
+      const [entry] = await active(proof, [row.sourceId], signal)
+      return entry?.id === row.sourceId && entry.size === row.size && entry.time === row.time
+    }),
     invalidate: () => persist({ ...row, generation: randomUUID(), eligible: false, changedAt: now, startedAt: row.time || now }),
   }
 }
 
-async function observe(file, previous, { proof, signal, timestamp, persist, fileIdentity }) {
-  if (replaced(file, previous)) { await persist(baseline(file, timestamp)); return }
-  if (!changed(file, previous)) return
-  let key
-  try { key = await fileIdentity?.(proof, file.id, signal) }
+async function identify(file, { proof, signal, fileIdentity }) {
+  if (!fileIdentity) return undefined
+  try { return await fileIdentity(proof, file.id, signal) }
   catch (error) {
     signal.throwIfAborted()
     if (error?.name === 'AbortError') throw error
-    // A candidate may disappear between its directory row and the open file descriptor.
-    await persist(missing(previous))
+    // The SAF row can disappear before its descriptor opens.
+    return null
+  }
+}
+
+async function observe(file, previous, context) {
+  const { timestamp, persist, fileIdentity } = context
+  if (!replaced(file, previous) && !changed(file, previous)) return
+  const key = await identify(file, context)
+  const first = replaced(file, previous) || (fileIdentity && (!previous.fileIdentity || previous.fileIdentity !== key))
+  if (first) {
+    await persist({ ...baseline(file, timestamp), fileIdentity: key })
     return
   }
-  const row = previous.fileIdentity && previous.fileIdentity !== key ? baseline(file, timestamp)
-    : { ...previous, size: file.size, time: file.time, eligible: true, changedAt: timestamp }
-  await persist({ ...row, fileIdentity: key })
+  await persist({ ...previous, size: file.size, time: file.time, eligible: true, changedAt: timestamp, fileIdentity: key })
 }
 
 /** Discover only inside the granted tree, and admit each file generation only after fresh observed growth. */
@@ -79,6 +89,6 @@ export function recordingDirectorySource({ checkpoint, list, read, version, acti
     }
     if (discover) { lastVersion = currentVersion; discoveryAt = timestamp }
     return [...observed.values()].filter(row => row.present && row.eligible)
-      .map(row => handle(row, proof, persist, read, timestamp))
+      .map(row => handle(row, proof, persist, read, active, timestamp))
   }
 }

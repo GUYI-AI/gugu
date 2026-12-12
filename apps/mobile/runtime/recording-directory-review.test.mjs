@@ -10,7 +10,7 @@ import { startRecordingStream } from './recording-stream.mjs'
 
 const frame = label => Buffer.concat([Buffer.from([255, 251, 144, 0]), Buffer.alloc(413, label)])
 const mp3 = frames => Buffer.concat([...frames].map(frame))
-const requests = { list: 0, active: 0, read: 0, chunk: 0 }
+const requests = { list: 0, active: 0, identity: 0, read: 0, readBytes: 0, chunk: 0 }
 
 async function fixture(t) {
   const dir = await mkdtemp(join(process.cwd(), '.d17-directory-test-'))
@@ -24,29 +24,43 @@ async function fixture(t) {
   const proof = { ownerId, target: 'desktop', epoch: randomUUID(), enabledAt: time - 1 }
   const files = new Map()
   const reports = []
+  const events = []
+  let offline = false
+  let loseAck = false
   const entries = ids => [...files.values()].filter(file => !ids || ids.includes(file.id))
-  const recordings = recordingDirectorySource({
+  const makeSource = () => recordingDirectorySource({
     checkpoint: recordingCheckpoints(join(dir, 'observations')),
     version: async () => generation,
-    fileIdentity: async (_proof, id) => files.get(id).inode,
+    fileIdentity: async (_proof, id) => { counts.identity += 1; return files.get(id).inode },
     list: async () => { counts.list += 1; return entries() },
     active: async (_proof, ids) => { counts.active += 1; return entries(ids) },
-    read: async (_proof, id, offset, length) => { counts.read += 1; return files.get(id).data.subarray(offset, offset + length) },
+    read: async (_proof, id, offset, length) => {
+      counts.read += 1
+      const bytes = files.get(id).data.subarray(offset, offset + length)
+      counts.readBytes += bytes.length
+      return bytes
+    },
     now: () => time,
   })
-  const stream = startRecordingStream({
-    ownerId, config: async () => proof, recordings, signal: new AbortController().signal, now: () => time,
-    checkpoint: recordingCheckpoints(join(dir, 'transfers')), report: event => reports.push(event.code),
+  const makeStream = () => startRecordingStream({
+    ownerId, config: async () => proof, recordings: makeSource(), signal: new AbortController().signal, now: () => time,
+    checkpoint: recordingCheckpoints(join(dir, 'transfers')), report: event => { reports.push(event.code); events.push(event) },
     remote: async (_target, method, payload) => {
+      if (offline) throw new Error('Offline')
       if (method === 'chunk') counts.chunk += 1
       const reply = await handlers[`recording-stream.${method}`](payload, { request: { user_id: ownerId } })
       if (reply.error) throw reply.error
+      if (loseAck && method === 'chunk') { loseAck = false; throw new Error('lost ACK after write') }
       return reply.result
     },
   })
+  let stream = makeStream()
   t.after(() => stream.stop())
   return {
-    counts, reports,
+    counts, reports, events,
+    offline(value) { offline = value },
+    loseAck() { loseAck = true },
+    restart() { stream.stop(); stream = makeStream() },
     put(data, id = 'same.mp3', inode = 'original') { time += 2_001; generation += 1; files.set(id, { id, data, size: data.length, time, inode }) },
     remove(id = 'same.mp3') { generation += 1; files.delete(id) },
     async pulse(elapsed = 0) { time += elapsed; await stream.pulse() },
@@ -143,4 +157,89 @@ test('E: two idle rounds with 500 static entries enumerate the directory once an
   assert.equal(f.counts.read, 0)
   assert.equal(f.counts.chunk, 0)
   assert.deepEqual(await f.received(), [])
+})
+
+const withTail = (prefix, tail) => Buffer.concat([mp3(prefix), frame(tail).subarray(0, 83)])
+
+test('F: the first observation stores identity and larger static replacement sends no bytes', async t => {
+  const f = await fixture(t)
+  f.put(mp3('A')); await f.pulse()
+  assert.equal(f.counts.identity, 1)
+  f.put(mp3('XYZ'), 'same.mp3', 'replacement'); await f.pulse()
+  await f.pulse(31_000)
+  assert.equal(f.counts.read, 0)
+  assert.equal(f.counts.chunk, 0)
+  assert.deepEqual(await f.received(), [])
+})
+
+test('G: a reconnect after an offline quiet threshold reports the residual tail once and sends only AB', async t => {
+  const f = await fixture(t)
+  f.put(mp3('A')); await f.pulse()
+  f.offline(true)
+  f.put(withTail('AB', 'C')); await f.pulse()
+  f.offline(false)
+  await f.pulse(31_000)
+  await f.pulse(32_000)
+  assert.deepEqual(await f.received(), [{ data: mp3('AB'), interrupted: false }])
+  assert.equal(f.reports.filter(code => code === 'recording_pending_frame').length, 1)
+})
+
+test('H: a committed chunk with a lost ACK reconciles once and recovers only its own unfinished tail', async t => {
+  const f = await fixture(t)
+  f.put(mp3('A')); f.put(mp3('D'), 'other.mp3'); await f.pulse()
+  f.put(withTail('AB', 'C')); f.put(withTail('DE', 'F'), 'other.mp3'); await f.pulse()
+  await f.pulse(31_000)
+  const pending = f.events.filter(event => event.code === 'recording_pending_frame').map(event => event.recordingId)
+  assert.equal(new Set(pending).size, 2)
+  f.loseAck()
+  f.put(mp3('ABC')); await f.pulse()
+  f.restart()
+  await f.pulse(4_000)
+  await f.pulse(31_000)
+  const recovered = f.events.filter(event => event.frameComplete)
+  assert.equal(recovered.length, 1)
+  assert.equal(recovered[0].bytes, 417)
+  assert.equal(recovered[0].offset, 1_251)
+  assert.ok(pending.includes(recovered[0].recordingId))
+  assert.equal(f.counts.chunk, 3)
+  const saved = await f.received()
+  assert.equal(saved.length, 2)
+  assert.ok(saved.some(file => file.data.equals(mp3('ABC')) && !file.interrupted))
+})
+
+test('I: 60 rounds of continuous normal growth still append all bytes with bounded reads', async t => {
+  const f = await fixture(t)
+  const scans = []
+  for (let count = 1; count <= 61; count += 1) {
+    const before = f.counts.read
+    f.put(mp3('A'.repeat(count))); await f.pulse()
+    scans.push(f.counts.read - before)
+  }
+  t.diagnostic(JSON.stringify({ reads: f.counts.read, readBytes: f.counts.readBytes, last: scans.at(-1), max: Math.max(...scans), calls: f.counts.chunk }))
+  assert.deepEqual(await f.received(), [{ data: mp3('A'.repeat(61)), interrupted: false }])
+  assert.equal(f.counts.chunk, 60)
+  assert.ok(Math.max(...scans) <= 12)
+})
+
+test('J: a stable prefix beyond one audit budget continues on the next scan, with no unchecked append', async t => {
+  const f = await fixture(t)
+  f.put(mp3('A')); await f.pulse()
+  const base = mp3('A'.repeat(2_115))
+  f.put(base); await f.pulse()
+  for (let n = 0; n < 10; n += 1) await f.pulse(2_000)
+  assert.deepEqual(await f.received(), [{ data: base, interrupted: false }])
+  const before = f.counts.read
+  const next = Buffer.concat([base, mp3('D')])
+  f.put(next); await f.pulse()
+  assert.equal(f.counts.read - before, 8)
+  assert.deepEqual(await f.received(), [{ data: base, interrupted: false }])
+  await f.pulse(2_000)
+  assert.deepEqual(await f.received(), [{ data: next, interrupted: false }])
+
+  const mutated = Buffer.concat([next, mp3('E')])
+  mutated[base.length - 100] ^= 1
+  f.put(mutated); await f.pulse()
+  assert.deepEqual(await f.received(), [{ data: next, interrupted: false }])
+  await f.pulse(2_000)
+  assert.deepEqual(await f.received(), [{ data: next, interrupted: true }])
 })
