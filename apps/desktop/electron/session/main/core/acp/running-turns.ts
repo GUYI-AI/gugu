@@ -1,16 +1,25 @@
+import { isDeepStrictEqual } from 'node:util';
 import { sessionSummarySchema, transcriptTurnSchema, type AcpRuntimeApiContract, type SessionSummary, type TranscriptTurn } from '@gugu/session-core/acp';
 import { ReplicaState } from '@gugu/session-wire';
 import type { ContractClient } from '@gugu/session-wire/api';
 import { z } from 'zod';
 import { journalCommittedTurn, journalLineId, keepRunningTurn } from '@main/core/sessions/session-journal';
 import { keepNativePromptReceipts } from '@main/core/sessions/native-prompt-receipts';
-import { runningTurnIs, turnAsDrawn, turnEnded, watchSessionInserts } from '@main/core/sessions/session-inserts';
+import { onSessionInserts, runningTurnIs, turnAsDrawn, turnEnded, watchSessionInserts } from '@main/core/sessions/session-inserts';
 import { log } from '@main/lib/logger';
 
 const sessionSummaryListSchema = z.record(z.string(), sessionSummarySchema);
 
 /** How often a streaming turn's copy is written at most. */
 const COPY_EVERY_MS = 1_000;
+
+type Watched = {
+  providerId: string;
+  replica: ReplicaState<TranscriptTurn | null>;
+  timer: ReturnType<typeof setTimeout> | null;
+  latest: TranscriptTurn | null;
+  requested: TranscriptTurn | null;
+};
 
 type Client = Pick<ContractClient<AcpRuntimeApiContract>, 'sessions' | 'session'>;
 
@@ -19,7 +28,7 @@ type Client = Pick<ContractClient<AcpRuntimeApiContract>, 'sessions' | 'session'
  * its session works. A commit ends the stream immediately. Only a successful journal write retires the copy.
  */
 export async function watchRunningTurns(client: Client): Promise<{ committed(event: Parameters<typeof journalCommittedTurn>[0]): Promise<void>; dispose(): void }> {
-  const watched = new Map<string, { providerId: string; replica: ReplicaState<TranscriptTurn | null>; timer: ReturnType<typeof setTimeout> | null; latest: TranscriptTurn | null }>();
+  const watched = new Map<string, Watched>();
   const committed = new Set<string>();
   const key = (sessionId: string, turn: TranscriptTurn) => `${sessionId}/${journalLineId(turn)}`;
 
@@ -29,24 +38,40 @@ export async function watchRunningTurns(client: Client): Promise<{ committed(eve
     one.timer = null;
     const turn = one.latest;
     if (!turn || turn.outcome || turn.endedAt !== undefined || committed.has(key(sessionId, turn))) return;
+    const drawn = turnAsDrawn(sessionId, turn);
+    // A session-wide insert notification can concern another turn or just a receipt. Compare only when
+    // the runtime has stayed quiet since the last request, never on the streaming path.
+    if (one.requested && isDeepStrictEqual(one.requested.items, drawn.items)) return;
     // A prompt's receipt, and the turn it opened, are kept once the runtime has it, not when the turn ends: the record
     // gets the prompt before then, and a turn that never ends is never committed (`@@@turn-identity`).
     try { keepNativePromptReceipts(sessionId, turn); } catch (error) { log.warn('runningTurns: a running turn\'s receipts were not kept', { sessionId, error: String(error) }); }
     // As drawn: a host that dies in this turn leaves the messages sent into it where they stood.
-    void keepRunningTurn(sessionId, one.providerId, turnAsDrawn(sessionId, turn)).catch((error: unknown) => log.warn('runningTurns: a running turn was not copied', { sessionId, error: String(error) }));
+    // Compare against the newest queued write, even if an older one is still on disk.
+    one.requested = drawn;
+    void keepRunningTurn(sessionId, one.providerId, drawn).catch((error: unknown) => {
+      if (one.requested === drawn) one.requested = null;
+      log.warn('runningTurns: a running turn was not copied', { sessionId, error: String(error) });
+    });
+  };
+  const schedule = (sessionId: string) => {
+    const one = watched.get(sessionId);
+    if (!one?.latest || one.timer || committed.has(key(sessionId, one.latest))) return;
+    one.timer = setTimeout(() => write(sessionId), COPY_EVERY_MS);
   };
   const watch = (sessionId: string, providerId: string) => {
-    const one = {
+    const one: Watched = {
       providerId,
-      timer: null as ReturnType<typeof setTimeout> | null,
-      latest: null as TranscriptTurn | null,
+      timer: null,
+      latest: null,
+      requested: null,
       replica: new ReplicaState<TranscriptTurn | null>(client.session.state({ sessionId }, 'activeTurn'), {
         schema: transcriptTurnSchema.nullable(),
         onChange: (turn) => {
           if (turn && committed.has(key(sessionId, turn))) return;
           one.latest = turn;
+          one.requested = null;
           runningTurnIs(sessionId, turn);
-          one.timer ??= setTimeout(() => write(sessionId), COPY_EVERY_MS);
+          schedule(sessionId);
         },
       }),
     };
@@ -67,6 +92,7 @@ export async function watchRunningTurns(client: Client): Promise<{ committed(eve
   };
 
   const stopInserts = watchSessionInserts();
+  const stopCopies = onSessionInserts(schedule);
   const sessions = new ReplicaState<Record<string, SessionSummary>>(client.sessions.state(undefined, 'list'), { schema: sessionSummaryListSchema, onChange: follow });
   await sessions.ready;
   follow(sessions.current());
@@ -85,6 +111,7 @@ export async function watchRunningTurns(client: Client): Promise<{ committed(eve
       await journalCommittedTurn({ ...event, turn: drawn });
     },
     dispose() {
+      stopCopies();
       stopInserts();
       void sessions.dispose();
       for (const sessionId of [...watched.keys()]) unwatch(sessionId);
