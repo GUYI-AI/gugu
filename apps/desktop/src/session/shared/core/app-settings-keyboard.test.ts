@@ -20,6 +20,12 @@ describe('keys the user set before commands were merged', () => {
     expect(keyboard({ 'session.viewTerminals': null })).toEqual({});
   });
 
+  it('persists the opt-in alongside overrides', () => {
+    const enabled = { vimNavigation: true, 'session.focusComposer': 'Alt+I' };
+    expect(keyboard(enabled)).toEqual(enabled);
+    expect(keyboard({ vimNavigation: false })).toEqual({ vimNavigation: false });
+  });
+
   it('leaves every other key as it is', () => {
     const own = { 'session.focusComposer': 'Alt+I', 'chat.markAllRead': 'Shift+Escape', 'session.tabNext': null };
     expect(keyboard(own)).toEqual(own);

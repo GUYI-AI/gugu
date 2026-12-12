@@ -20,7 +20,7 @@ import { bridgeHotkeys } from '@renderer/lib/aux-document';
 import { getEffectiveHotkey } from '@shared/effective-hotkey';
 import type { CommandId } from '@shared/commands';
 
-const saved = vi.hoisted(() => ({ keyboard: {} as Record<string, string | null> }));
+const saved = vi.hoisted(() => ({ keyboard: {} as import('@shared/effective-hotkey').ShortcutOverrides }));
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings(saved.keyboard) } });
 
 // The task page runs inside an open shadow root in the gugu shell; these cases put the focused element there too.
@@ -167,6 +167,8 @@ describe('the registry', () => {
   });
 
   it('a terminal gives up F6 and Shift+Escape on every platform, and keeps Ctrl+[ and Ctrl+]', async () => {
+    saved.keyboard = { vimNavigation: true };
+    await act(async () => root.render(<KeyboardDispatcher key="vim" />));
     const next = vi.fn(), previous = vi.fn(), composer = vi.fn();
     provide({ scopeId: 'app', getCommands: () => [
       { id: 'app.focusNextPane', execute: next }, { id: 'app.focusPreviousPane', execute: previous }, { id: 'session.focusComposer', execute: composer },

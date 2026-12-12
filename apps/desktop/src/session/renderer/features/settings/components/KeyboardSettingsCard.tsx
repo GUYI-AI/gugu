@@ -6,7 +6,9 @@ import { commandCategoryLabel, commandDescription, commandLabel } from '@rendere
 import { useAppSettingsKey, type AppSettingsKeyApi } from '@renderer/features/settings/use-app-settings-key';
 import type { AppSettings } from '@shared/core/app-settings';
 import { SHORTCUTS_BY_CATEGORY } from '@shared/commands';
-import { defaultShortcutOwner, shortcutConflict } from '@shared/effective-hotkey';
+import { defaultShortcutOwner, isVimCommand, shortcutConflict } from '@shared/effective-hotkey';
+import { SettingsRow } from '@/components/settings/SettingsPrimitives';
+import { Switch } from '@/components/ui/Switch';
 import { SettingValue } from './SettingControls';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import {
@@ -103,8 +105,15 @@ const KeyboardSettingsForm: React.FC<{ keyboard: AppSettings['keyboard']; api: A
   return (
     <div className="gg-settings-surface p-4">
       <div className="space-y-6">
+        <SettingsRow
+          title={translate('keyboard.vimNavigation')}
+          description={translate('keyboard.vimDescription')}
+          control={<Switch aria-label={translate('keyboard.vimNavigation')} checked={keyboard.vimNavigation === true}
+            disabled={saving || api.unavailable} onCheckedChange={(vimNavigation) => update({ vimNavigation })} />}
+        />
         {[...SHORTCUTS_BY_CATEGORY]
-          .map(([category, shortcuts]) => [category, shortcuts.filter(([key]) => terminalEnabled || !TERMINAL_SHORTCUTS.has(key))] as const)
+          .map(([category, shortcuts]) => [category, shortcuts.filter(([key]) =>
+            (terminalEnabled || !TERMINAL_SHORTCUTS.has(key)) && (keyboard.vimNavigation || !isVimCommand(key)))] as const)
           .filter(([, shortcuts]) => shortcuts.length > 0)
           .map(([category, shortcuts]) => (
           <div key={category}>

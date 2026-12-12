@@ -1,12 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { COMMANDS, type CommandId } from './commands';
+import { resolveDefaultHotkey } from './shortcuts';
 import { effectiveAliases, getEffectiveHotkey } from './effective-hotkey';
 
 describe('saved keyboard assignments across factory binding changes', () => {
+  it('gates all region keys and aliases without losing overrides or taking history keys', () => {
+    for (const id of ['app.focusPreviousPane', 'app.focusNextPane', 'session.focusComposer', 'session.leaveComposer'] as const) {
+      expect(getEffectiveHotkey(id, {})).toBeNull();
+      expect(effectiveAliases(id, {})).toEqual([]);
+    }
+    expect(getEffectiveHotkey('app.focusNextPane', { vimNavigation: true })).toBe('Mod+]');
+    expect(getEffectiveHotkey('app.focusNextPane', { vimNavigation: true, 'app.navigateForward': 'Mod+]' })).toBeNull();
+    expect(resolveDefaultHotkey(COMMANDS['app.navigateBack'], 'mac')).toBeUndefined();
+    expect(resolveDefaultHotkey(COMMANDS['app.navigateForward'], 'mac')).toBeUndefined();
+    expect(resolveDefaultHotkey(COMMANDS['app.navigateBack'], 'other')).toBe('Alt+ArrowLeft');
+    expect(resolveDefaultHotkey(COMMANDS['app.navigateForward'], 'other')).toBe('Alt+ArrowRight');
+  });
+
   const editable = Object.keys(COMMANDS) as CommandId[];
   it.each(editable)('keeps an assigned or cleared %s', id => {
-    expect(getEffectiveHotkey(id, { [id]: 'Alt+F10' })).toBe('Alt+F10');
-    expect(getEffectiveHotkey(id, { [id]: null })).toBeNull();
+    expect(getEffectiveHotkey(id, { vimNavigation: true, [id]: 'Alt+F10' })).toBe('Alt+F10');
+    expect(getEffectiveHotkey(id, { vimNavigation: true, [id]: null })).toBeNull();
   });
 
   it('only advertises and accepts compatibility keys when the user left them available', () => {

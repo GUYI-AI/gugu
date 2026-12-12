@@ -1,6 +1,8 @@
 import { detectPlatform, matchesKeyboardEvent, parseHotkey, type Hotkey } from '@tanstack/react-hotkeys';
 import { observer } from 'mobx-react-lite';
 import { useEffect } from 'react';
+import { desktopIpc } from '@/platform/desktopIpc';
+import { readAuxLayers } from '@renderer/app/aux-layers';
 import { revealSessionpage } from '@/hooks/useSessionpageReveal';
 import { effectiveAliases } from '@shared/effective-hotkey';
 import { isImeComposing } from '@/lib/ime';
@@ -143,7 +145,14 @@ function install(): () => void {
   sync();
   const stopVisibility = subscribeEmbedVisibility(sync);
   const stopKeys = bindDocumentKeys(document);
-  return () => { stopVisibility(); stopKeys(); };
+  const stopSwipe = desktopIpc()?.eventOn('window:tab-history-swipe', data => {
+    const { frameName, direction } = data as { frameName: string; direction: string };
+    const doc = frameName ? readAuxLayers().find(layer => layer.doc.defaultView?.name === frameName)?.doc : document;
+    if (doc && (direction === 'left' || direction === 'right')) {
+      commandRegistry.dispatch(direction === 'left' ? 'app.navigateBack' : 'app.navigateForward', undefined, doc);
+    }
+  });
+  return () => { stopVisibility(); stopKeys(); stopSwipe?.(); };
 }
 
 /** Pop-outs own their document and its text fields. Only the main window owns the sidebar key layers. */
@@ -159,7 +168,7 @@ export function bindDocumentKeys(doc: Document, auxiliary?: (event: KeyboardEven
   const bubble = (event: KeyboardEvent) => {
     if (auxiliary) {
       if (!event.defaultPrevented && dispatchKey(event, 'aux')) return;
-      if (!closesList && overrides && !commandRegistry.shortcutsPaused && !isImeComposing(event))
+      if (!closesList && overrides?.vimNavigation && !commandRegistry.shortcutsPaused && !isImeComposing(event))
         auxiliary(event, getEffectiveHotkey('session.leaveComposer', overrides));
       return;
     }
