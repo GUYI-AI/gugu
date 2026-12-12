@@ -7,6 +7,7 @@ import { useBackLayer } from '../ui/sheetStack'
 import type { AnnotationConversation } from '@/session/shared/browser-annotation'
 import { selectionMenu, type FileReference } from '@/session/shared/extensions/file-selection'
 import { useLocale } from '@/i18n'
+import { bindPreviewMathCopy } from '../../../preinstalled-apps/workspace/selection-lines.js'
 import { fileTextRange, sourceLineRange, type FileTextRange } from './file-text-range'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
 import { FileSelectionMenu, type AgentSelection } from './FileSelectionMenu'
@@ -43,6 +44,9 @@ function useFileSelection(content: string, kind: FileTextKind, selectable?: File
   const gesture = useRef<SelectionGesture>({ selecting: false, anchor: null, dragFrom: null, lines: null }).current
   const close = () => { gesture.lines = null; setSelection(null) }
   useBackLayer(close, !!selection)
+  useEffect(() => {
+    if (kind === 'markdown' && root.current) return bindPreviewMathCopy(root.current)
+  }, [kind])
   useEffect(() => {
     const element = root.current
     if (!element || !selectable) return

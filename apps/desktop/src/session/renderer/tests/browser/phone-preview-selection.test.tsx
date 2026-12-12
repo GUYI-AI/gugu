@@ -28,8 +28,9 @@ vi.mock('@renderer/features/settings/use-app-settings-key', async () => {
 })
 
 const actions = ['cite', 'send', 'formula', 'plain', 'agent', 'cancel', 'archived', 'switch', 'switch-confirm']
-it.each([...actions, 'scroll', 'desktop-escape', 'desktop-nav', 'desktop-rebind', 'sheet-nav', 'sheet-keys', 'sheet-height', 'sheet-back', 'sheet-close', ...actions.map(action => 'desktop-' + action)])('a file selection stays native until %s', async (scenario) => {
-  const mobile = !scenario.startsWith('desktop-'), action = scenario.replace('desktop-', '')
+const collapse = ['cite', 'send', 'agent', 'plain', 'formula', 'cancel', 'switch', 'other'].map(action => 'collapse-' + action)
+it.each([...actions, ...collapse, 'scroll', 'desktop-escape', 'desktop-nav', 'desktop-rebind', 'sheet-nav', 'sheet-keys', 'sheet-height', 'sheet-back', 'sheet-close', ...actions.map(action => 'desktop-' + action)])('a file selection stays native until %s', async (scenario) => {
+  const mobile = !scenario.startsWith('desktop-'), action = scenario.replace(/^(desktop|collapse)-/, '')
   await page.viewport(mobile ? 375 : 1440, 700)
   const host = document.body.appendChild(document.createElement('div'))
   host.className = 'gugu-skin'
@@ -126,6 +127,51 @@ it.each([...actions, 'scroll', 'desktop-escape', 'desktop-nav', 'desktop-rebind'
       await act(async () => userEvent.click(document.querySelector('[data-testid="forward-' + (action === 'cancel' ? 'cancel' : 'send') + '"]')!))
     }
   }
+  // A touch can clear the native selection between pressing a header action and its click.
+  async function tapAfterCollapse(other: typeof file) {
+    const id = ['cite', 'send'].includes(action) ? action : 'agent'
+    const target = button(id)!
+    const pointer = (type: string) => target.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 3, isPrimary: true,
+    }))
+    await act(async () => { pointer('pointerdown') })
+    expect(document.getSelection()!.isCollapsed).toBe(false)
+    if (action === 'plain') {
+      // The click can also arrive before selectionchange has removed the toolbar.
+      await act(async () => {
+        document.getSelection()!.removeAllRanges()
+        pointer('pointerup')
+        target.click()
+      })
+      expect(document.querySelector('[data-pick-row="private"]')).not.toBeNull()
+      return true
+    }
+    await act(async () => {
+      document.getSelection()!.removeAllRanges()
+      document.dispatchEvent(new Event('selectionchange'))
+    })
+    expect(document.getSelection()!.rangeCount).toBe(0)
+    if (action === 'switch') await render(false, other)
+    await act(async () => { pointer(action === 'cancel' ? 'pointercancel' : 'pointerup') })
+    if (action === 'cancel' || action === 'switch') {
+      expect(button(id)).toBeNull()
+      await act(async () => target.click())
+    } else {
+      expect(button(id)).toBe(target)
+      await act(async () => button(action === 'other' ? 'send' : id)!.click())
+      if (action !== 'other') return true
+    }
+    expect(document.querySelector('[data-annotation-editor], [data-pick-row]')).toBeNull()
+    expect(sendMessageToChat).not.toHaveBeenCalled()
+    expect(draft.items).toHaveLength(0)
+    return false
+  }
+  function systemCopy() {
+    const copy = new ClipboardEvent('copy', { cancelable: true, clipboardData: new DataTransfer() })
+    document.dispatchEvent(copy)
+    expect(copy.defaultPrevented).toBe(action === 'formula')
+    if (action === 'formula') expect(copy.clipboardData!.getData('text/plain')).toBe(formula)
+  }
   async function testSelection(body: Element, top: number) {
     const items = [...document.querySelectorAll<HTMLElement>(menu + ' [data-file-selection-action]')]
     expect(items.map(item => item.dataset.fileSelectionAction)).toEqual([...(mobile ? [] : ['copy']), 'cite', 'send', 'agent'])
@@ -135,6 +181,7 @@ it.each([...actions, 'scroll', 'desktop-escape', 'desktop-nav', 'desktop-rebind'
     if (action !== 'formula') await select(19)
     if (!mobile) await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
     const selected = action === 'formula' ? formula : 'next Friday'
+    if (['formula', 'agent'].includes(scenario)) systemCopy()
     if (!mobile && (action === 'formula' || action === 'plain')) {
       const copy = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(undefined)
       await act(async () => userEvent.click(button('copy')!))
@@ -149,7 +196,7 @@ it.each([...actions, 'scroll', 'desktop-escape', 'desktop-nav', 'desktop-rebind'
       expect(close).not.toHaveBeenCalled()
       return
     }
-    if (action === 'cite') {
+    if (action === 'cite' && !scenario.startsWith('collapse-')) {
       if (mobile) {
         const back = vi.fn()
         const release = commandRegistry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.navigateBack', execute: back }] })
@@ -165,14 +212,15 @@ it.each([...actions, 'scroll', 'desktop-escape', 'desktop-nav', 'desktop-rebind'
       expect(document.activeElement).toBe(button('cite'))
     }
     const other = { name: 'other.md', target: 'gugu-file://' + crypto.randomUUID() }
-    if (action === 'switch') {
+    if (scenario.startsWith('collapse-')) {
+      if (!await tapAfterCollapse(other)) return
+    } else if (action === 'switch') {
       await render(false, other)
       await act(async () => { document.dispatchEvent(new Event('selectionchange')) })
       expect(button('cite')).toBeNull()
       expect(cite).not.toHaveBeenCalled()
       return
-    }
-    if (action === 'scroll') {
+    } else if (action === 'scroll') {
       const root = body as HTMLElement
       root.style.flex = '0 0 200px'
       const spacer = root.appendChild(document.createElement('div'))
@@ -184,8 +232,10 @@ it.each([...actions, 'scroll', 'desktop-escape', 'desktop-nav', 'desktop-rebind'
       await act(async () => { root.dispatchEvent(new Event('scroll')) })
       expect(button('agent')).not.toBeNull()
       return
-    }
-    await act(async () => action === 'cite' ? userEvent.keyboard('{Enter}') : userEvent.click(button(action === 'send' ? action : 'agent')!))
+    } else await act(async () => action === 'cite' ? userEvent.keyboard('{Enter}') : userEvent.click(button(action === 'send' ? action : 'agent')!))
+    await verifyAction(selected, other)
+  }
+  async function verifyAction(selected: string, other: typeof file) {
     if (action === 'cite') {
       expect(cite).toHaveBeenCalledWith(expect.objectContaining({ quote: '', refs: [expect.objectContaining({ label: expect.stringContaining('notes.md') })] }))
       expect(close).toHaveBeenCalledTimes(mobile ? 1 : 0)

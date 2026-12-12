@@ -1,5 +1,5 @@
 import { markdownLiteral } from './markdown-literal.js'
-import { lineNumberSelection, previewSelectionLines, previewSelectionText } from './selection-lines.js'
+import { bindPreviewMathCopy, lineNumberSelection, previewSelectionLines, previewSelectionText } from './selection-lines.js'
 /* global gugu */ // window.gugu: the platform runtime puts it on the page before this module runs.
 // 文件 (code: workspace) — the built-in App for chat and computer files: the file list, a
 // markdown source editor with a preview, and JSON files as editable text. Several people and agents edit the same
@@ -3645,6 +3645,7 @@ function selectionWatch(cm) {
   })
 }
 
+bindPreviewMathCopy($('preview-doc'))
 // The preview's selection is the page's own; its lines are the source lines its ends fall on (`previewSelectionLines`),
 // its words a formula's TeX once (`previewSelectionText`).
 document.addEventListener('selectionchange', () => {

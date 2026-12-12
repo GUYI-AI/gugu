@@ -207,6 +207,24 @@ describe('Cite: pills to the picked lines, and no quote beside them', () => {
     expect(placesOf(await menuOf())).toEqual([{ lines: '6-7', h: fingerprint('## 风险\n- 支付接口可能延期') }])
   })
 
+  test('system copy takes a formula once from the Files preview, not the editor or another page', () => {
+    const para = document.createElement('p')
+    para.innerHTML = documentToHtml('Compute $x^2$ exactly.', { trust: 'chat', sourceLines: true })
+    const setData = vi.fn()
+    const copy = () => {
+      document.getSelection()!.selectAllChildren(para)
+      document.dispatchEvent(Object.assign(new Event('copy', { cancelable: true }), { clipboardData: { setData } }))
+    }
+    try {
+      document.body.append(para)
+      copy()
+      expect(setData).not.toHaveBeenCalled()
+      $('preview-doc').append(para)
+      copy()
+      expect(setData).toHaveBeenCalledExactlyOnceWith('text/plain', 'Compute $x^2$ exactly.')
+    } finally { para.remove() }
+  })
+
   test('a selection in the preview is placed by the source lines its ends fall on', async () => {
     const blocks = [...document.querySelectorAll('#preview [data-line]')]
     // From the paragraph on lines 3–4 into the block on lines 6–7 (a heading and its list, no blank line between).

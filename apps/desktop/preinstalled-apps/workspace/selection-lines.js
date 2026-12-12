@@ -65,9 +65,11 @@ function sourceLineAt(node, offset) {
 }
 
 /** The words of a preview selection: a formula once, as its TeX (`$…$`), not its drawing and its hidden source both. */
-export function previewSelectionText(range) {
+export function previewSelectionText(range, onlyMath = false) {
   const words = range.cloneContents()
-  for (const math of words.querySelectorAll('.katex')) {
+  const formulas = words.querySelectorAll('.katex')
+  if (onlyMath && !formulas.length) return null
+  for (const math of formulas) {
     // gugu's own drawing keeps the TeX as the hidden part's text; KaTeX's MathML keeps it in an annotation.
     const source = math.querySelector('.katex-mathml')
     const tex = source?.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? source?.textContent
@@ -75,4 +77,21 @@ export function previewSelectionText(range) {
   }
   for (const source of words.querySelectorAll('.katex-mathml')) source.remove()
   return words.textContent
+}
+
+// System Copy may target the document, not the preview. Leave other selections to the browser.
+export function bindPreviewMathCopy(root) {
+  const doc = root.ownerDocument
+  const copy = event => {
+    const selection = doc.getSelection()
+    if (event.defaultPrevented || !event.clipboardData || selection?.rangeCount !== 1 || selection.isCollapsed) return
+    const range = selection.getRangeAt(0)
+    if (!root.contains(range.commonAncestorContainer)) return
+    const text = previewSelectionText(range, true)
+    if (!text) return
+    event.clipboardData.setData('text/plain', text)
+    event.preventDefault()
+  }
+  doc.addEventListener('copy', copy)
+  return () => doc.removeEventListener('copy', copy)
 }

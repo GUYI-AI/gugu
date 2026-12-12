@@ -219,13 +219,23 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
       await read().sendMessageToChat(latest.id, [words, note.text].filter(Boolean).join('\n'))
     }} />
   const key = JSON.stringify([conversation, file?.target, owner])
-  useLayoutEffect(() => () => { setWords(''); setVisible(false) }, [key, kind, content, mobile])
+  // Native selection can collapse between touch-down and click; only the pressed action may use this snapshot.
+  const snapshot = (id: string) => {
+    const body = selectionRoot.current!
+    const pick = commentTarget(kind, body, content)
+    return pick && { id, pick, words: kind === 'text' ? body.ownerDocument.getSelection()!.toString() : pick.text }
+  }
+  const pressed = useRef<ReturnType<typeof snapshot>>(null)
+  useLayoutEffect(() => () => { pressed.current = null; setWords(''); setVisible(false) }, [key, kind, content, mobile])
   const active = mobile && !!conversation && !!file
   useLayoutEffect(() => {
     const body = selectionRoot.current
     if (!active || !body) return
     const listeners = new AbortController()
-    const update = () => setVisible(!!commentTarget(kind, body, content))
+    const update = () => setVisible(!!pressed.current || !!commentTarget(kind, body, content))
+    const cancel = () => { if (pressed.current) { pressed.current = null; update() } }
+    body.ownerDocument.addEventListener('pointerdown', cancel, { capture: true, signal: listeners.signal })
+    body.ownerDocument.addEventListener('pointercancel', cancel, listeners)
     body.ownerDocument.addEventListener('selectionchange', update, listeners)
     const removeKeys = registerKeyLayer(event => selectionKey(body.closest('aside')?.querySelector<HTMLElement>('.gg-preview-selection') ?? null, event))
     body.addEventListener('scroll', update, { signal: listeners.signal, capture: true })
@@ -255,12 +265,13 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
   if (!visible || !conversation || !file || !selectable) return { dialog, key }
   const press = async (id: string) => {
     const body = selectionRoot.current!
-    const pick = commentTarget(kind, body, content)
-    if (!pick) return
-    const native = body.ownerDocument.getSelection()!
+    const action = pressed.current ?? snapshot(id)
+    pressed.current = null
+    if (action?.id !== id) { setVisible(false); return }
+    const { pick } = action
     if (id === 'send') openCommentLine(conversation, pick.at, body, { kind: 'file', file, text: pick.text, places: pick.places }, commentContainer ?? null, 'bottom')
-    if (id === 'agent') setWords(kind === 'markdown' ? pick.text : native.toString())
-    native.removeAllRanges()
+    if (id === 'agent') setWords(action.words)
+    body.ownerDocument.getSelection()?.removeAllRanges()
     setVisible(false)
     if (id === 'cite') { await selectable.cite(selectionCite(conversation, file, pick)); dismiss() }
   }
@@ -272,7 +283,7 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
       && !dispatchKey(event.nativeEvent, 'bubble')) selectionKey(event.currentTarget, event.nativeEvent)
   }}>
     {actions.map(({ id, label }, i) => <Button key={id} tabIndex={i ? -1 : 0} variant="ghost" aria-label={label} data-file-selection-action={id}
-      onPointerDown={event => event.preventDefault()} onClick={() => void press(id)}>
+      onPointerDown={event => { event.preventDefault(); pressed.current = snapshot(id) }} onClick={() => void press(id)}>
       {id === 'cite' ? <Reply /> : id === 'send' ? <MessageSquare /> : <SquareArrowRight />}<span>{label}</span>
     </Button>)}
   </div> }
