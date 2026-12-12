@@ -510,6 +510,42 @@ describe('cancelled standalone opens across a profile reset', () => {
     };
   }
 
+  it.each(['queued', 'reserved'] as const)('keeps %s ownership while reaping a cancelled open', async mode => {
+    const f = resetFixture('refused-close');
+    const local = 'persist:gugu-browser-profile-cancelled';
+    const foreign = 'persist:gugu-browser-profile-reset-foreign';
+    try {
+      await f.open('anchor');
+      const controller = new AbortController();
+      const opening = observe(f.open('x', controller.signal));
+      await turn();
+      expect(f.held()?.method).toBe('Page.enable');
+      controller.abort(new Error('cancelled'));
+      await opening.done;
+      expect(opening.value()).toMatchObject({ message: 'close refused' });
+
+      let other: unknown;
+      const resetting = f.reset(async () => {
+        const attempt = observe(f.pool.pageFor({
+          browserId: 'x', partition: foreign, url: 'https://foreign.test/x',
+          signal: new AbortController().signal,
+        }));
+        await attempt.done;
+        other = attempt.value();
+      });
+      // Both calls register synchronously before the reset reaches its first await.
+      if (mode === 'reserved') f.pool.reserveTab('x', local);
+      const retry = mode === 'queued' ? f.open('x') : undefined;
+      await Promise.all([resetting, retry]);
+      if (retry) expect((await retry).isDestroyed()).toBe(false);
+      expect(other).toMatchObject({ message: 'The browser tab belongs to another profile' });
+      expect(f.pool.livePartitions).not.toContain(foreign);
+      await f.pool.closeTab('x');
+      f.pool.reserveTab('x', foreign);
+      await f.pool.closeTab('x');
+    } finally { await f.pool.dispose(); }
+  });
+
   it('never restores a refused-close target whose first open was cancelled before delivery', async () => {
     const f = resetFixture('refused-close');
     try {

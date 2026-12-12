@@ -91,7 +91,10 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
     const registration = this.registerTab(browserId, partition);
     registration.opens++;
     return this.serial(partition, async () => {
-      try { return await this.open(input, registration); }
+      try {
+        this.assertQueuedOwner(browserId, registration);
+        return await this.open(input, registration);
+      }
       catch (error) {
         const tab = this.profiles.get(partition)?.tabs.get(browserId);
         if (registration.opens === 1 && !registration.explicit && tab?.owner !== registration) {
@@ -100,6 +103,15 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
         throw error;
       } finally { registration.opens--; }
     });
+  }
+
+  private assertQueuedOwner(browserId: string, registration: Reservation): void {
+    const queued = this.partitionsByTab.get(browserId);
+    const live = this.liveByTab.get(browserId);
+    if (registration.retired || queued?.partition !== registration.partition ||
+        (live && live.partition !== registration.partition)) {
+      throw new Error('The browser tab belongs to another profile');
+    }
   }
 
   async existingPage(browserId: string): Promise<Screen | null> {
@@ -171,7 +183,9 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
       if (tab.delivered) continue;
       // Keep ownership on failure. In particular, do not query page readiness for a target without an ID.
       await this.closePage(partition, browserId);
-      if (tab.owner) this.release(browserId, tab.owner);
+      const owner = tab.owner;
+      // The reservation can have been reused after the old target was created.
+      if (owner && !owner.opens && !owner.explicit && !owner.closes) this.release(browserId, owner);
     }
   }
 
