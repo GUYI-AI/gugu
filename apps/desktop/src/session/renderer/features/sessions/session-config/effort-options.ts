@@ -39,7 +39,8 @@ export function resolveComposerTargetEfforts(
 /**
  * 推理档的**规范阶梯**。档名的取值域全库就这一条有序阶梯(`none < minimal < low < medium <
  * high < xhigh < max`,models.dev 2026-08-25 全量核过:2819/2821 个带 effort 的模型都是它的
- * 子集),`ultra` 是 codex 在 max 之上自己多的一档(它同时会自动分派子任务)。
+ * 子集),`ultra` 是 codex 在 max 之上自己多的一档(它同时会自动分派子任务),`persistent` 是
+ * codex 0.177 给 gpt-6.3-astra 加的一档(「Keep working on long-running tasks」)。
  *
  * 键就是档位 id,值是词表里那两条 key —— 这里**只登记 id 与 key 的对应**,一个字的文案都不写。
  */
@@ -54,12 +55,13 @@ const EFFORT_LABEL_KEYS = {
   xhigh: ['sessionSettings.effortXhigh', 'sessionSettings.effortXhighHint'],
   max: ['sessionSettings.effortMax', 'sessionSettings.effortMaxHint'],
   ultra: ['sessionSettings.effortUltra', 'sessionSettings.effortUltraHint'],
+  persistent: ['sessionSettings.effortPersistent', 'sessionSettings.effortPersistentHint'],
   ultracode: ['sessionSettings.effortUltracode', 'sessionSettings.effortUltracodeHint'],
 } as const satisfies Record<string, readonly [SessionMessageLookupKey, SessionMessageLookupKey]>;
 
 /**
  * 一组推理档 id 写成一句给人看的话(模型悬浮详情卡,#7056):「低 · 高 · 极高」。
- * 与下面同一条「全换或全不换」:有一个阶梯外的 id 就整句不给(null),❌ 半中半英。
+ * 有一个阶梯外的 id 就整句不给(null):一句话里 ❌ 半中半英。
  */
 export function effortNamesLine(ids: readonly string[], translate: Translate): string | null {
   if (ids.length === 0 || !ids.every((id) => Object.hasOwn(EFFORT_LABEL_KEYS, id))) return null;
@@ -75,28 +77,21 @@ export function effortNamesLine(ids: readonly string[], translate: Translate): s
  * 界面此前原样摆出来,于是英文壳下「Reasoning effort」的取值是「极高」「最高」,
  * 中文壳下换个 harness 又变回英文 —— **界面语言由数据来源决定**,那不是本地化。
  *
- * Desktop uses an all-or-none catalog. Phone menus use the same words for known rungs
- * even when a host appends a custom rung. A custom rung retains its host label.
+ * 认得的档(上面那张表里有的 id)一律换成词表里的词;表外的档(harness 自定义的档)保留 harness
+ * 自己报的名字。桌面和手机同一条规则。
  *
- * 桌面历史上在权限档上按「这一档独一份才改名」做,
- * 结果是 5 英 1 中,比全英还糟(见 `permission-mode-options.ts` 抬头)。所以只要这份清单里
- * 出现一个阶梯外的 id(harness 自定义的档、`Thinking Off` 这类开关值),桌面就整份原样交出去。
+ * ⚠️ 桌面此前是「全换或全不换」:有一个表外 id 就整份原样交出。可「原样」并不是 harness 的词 ——
+ * `harnessCatalogToEfforts` 已经把认得的档换成了插件那份硬编码中文,于是 codex 给 gpt-6.3-astra
+ * 多报一档 `persistent`,英文界面整份推理档就变回「低 / 中 / 高 / 极高 / 最高 / 超量」加一个
+ * `persistent`(生产反馈 2026-12-13)。
  *
  * ❌ 不改插件那份 `effortOptions`:那张表的职责是**这家引擎有哪几档**(每一档都得送得到进程),
  * 不是文案表。id 留在那儿,词归词表。
  */
-export function localizeEffortOptions(
-  options: Options | null,
-  translate: Translate,
-  policy: 'all-or-none' | 'known' = 'all-or-none'
-): Options | null {
+export function localizeEffortOptions(options: Options | null, translate: Translate): Options | null {
   if (!options) return null;
-  const ids = Object.keys(options);
-  if (ids.length === 0) return options;
-  if (policy === 'all-or-none' && !ids.every((id) => Object.hasOwn(EFFORT_LABEL_KEYS, id))) return options;
-
   const localized = { ...options };
-  for (const id of ids) {
+  for (const id of Object.keys(options)) {
     if (!Object.hasOwn(EFFORT_LABEL_KEYS, id)) continue;
     const [nameKey, hintKey] = EFFORT_LABEL_KEYS[id as keyof typeof EFFORT_LABEL_KEYS];
     localized[id] = {

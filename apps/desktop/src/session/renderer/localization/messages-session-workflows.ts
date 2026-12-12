@@ -513,6 +513,8 @@ export const enUSSessionWorkflowMessages = {
   'sessionSettings.effortMaxHint': 'Maximum reasoning depth, for the hardest problems.',
   'sessionSettings.effortUltra': 'Ultra',
   'sessionSettings.effortUltraHint': 'Maximum reasoning, with automatic child agents.',
+  'sessionSettings.effortPersistent': 'Persistent',
+  'sessionSettings.effortPersistentHint': 'Keeps working on long-running tasks.',
   'sessionSettings.effortUltracode': 'UltraCode',
   'sessionSettings.effortUltracodeHint':
     'Extra-high reasoning with dynamic workflows for complex coding tasks.',
@@ -1132,6 +1134,8 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionSettings.effortMaxHint': '最大推理深度，适合最困难的问题。',
   'sessionSettings.effortUltra': '超量',
   'sessionSettings.effortUltraHint': '最大推理，并自动分派子智能体。',
+  'sessionSettings.effortPersistent': '持续',
+  'sessionSettings.effortPersistentHint': '长时间持续工作，适合长任务。',
   'sessionSettings.effortUltracode': 'UltraCode',
   'sessionSettings.effortUltracodeHint': '极高推理并按需编排动态工作流，适合复杂编程工作。',
   'sessionSettings.grokPermissionFullAccess': '仅完全访问',
