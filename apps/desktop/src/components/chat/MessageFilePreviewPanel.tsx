@@ -29,7 +29,7 @@ import { FileTextContent, type FileTextSelection } from '../preview/FileTextCont
 import type { HtmlPreviewAnnotationContext } from '../preview/use-html-preview-annotations'
 import type { DocumentPreviewKind } from './documentPreview'
 import type { MessageActionItem } from './messageActionItems'
-import { lazy, Suspense, useLayoutEffect, useContext, useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
+import { lazy, Suspense, useCallback, useLayoutEffect, useContext, useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { PaneContext } from '@renderer/features/tabs/pane-context'
 import { FileToolbar } from '@renderer/features/tabs/file-toolbar'
 import { Button as ToolbarButton } from '@renderer/lib/ui/button'
@@ -228,17 +228,19 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
   type Press = NonNullable<ReturnType<typeof snapshot>> & { button: HTMLElement; pointerId: number; released: boolean }
   const pressed = useRef<Press | null>(null)
   useLayoutEffect(() => () => { pressed.current = null; setWords(''); setVisible(false) }, [key, kind, content, mobile])
+  const update = useCallback(() => {
+    const body = selectionRoot.current
+    setVisible(!!pressed.current || !!body && !!commentTarget(kind, body, content))
+  }, [selectionRoot, kind, content])
+  const cancel = useCallback(() => { if (pressed.current) { pressed.current = null; update() } }, [update])
   const active = mobile && !!conversation && !!file
   useLayoutEffect(() => {
     const body = selectionRoot.current
     if (!active || !body) return
     const listeners = new AbortController()
-    const update = () => setVisible(!!pressed.current || !!commentTarget(kind, body, content))
-    const cancel = () => { if (pressed.current) { pressed.current = null; update() } }
     const capture = { capture: true, signal: listeners.signal }
     body.ownerDocument.addEventListener('pointerdown', cancel, capture)
     body.ownerDocument.addEventListener('pointercancel', cancel, capture)
-    body.ownerDocument.addEventListener('keydown', cancel, capture)
     body.ownerDocument.addEventListener('pointerup', event => {
       const tap = pressed.current
       if (!tap) return
@@ -249,10 +251,13 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
       else tap.released = true
     }, capture)
     body.ownerDocument.addEventListener('selectionchange', update, listeners)
-    const removeKeys = registerKeyLayer(event => selectionKey(body.closest('aside')?.querySelector<HTMLElement>('.gg-preview-selection') ?? null, event))
+    const removeKeys = registerKeyLayer(event => {
+      cancel()
+      selectionKey(body.closest('aside')?.querySelector<HTMLElement>('.gg-preview-selection') ?? null, event)
+    }, body.ownerDocument)
     body.addEventListener('scroll', update, { signal: listeners.signal, capture: true })
     return () => { removeKeys(); listeners.abort(); dismissCommentLine(body) }
-  }, [active, selectionRoot, key, kind, content])
+  }, [active, selectionRoot, key, update, cancel])
   useEffect(() => {
     const body = selectionRoot.current, viewer = body?.closest('aside')
     if (!body || !viewer || !conversation || !file || !sends) return
@@ -291,7 +296,7 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
   }
   const items = selectionMenu(conversation, true, selectable.sends, resolvedLocale, true).filter(item => item.id !== 'copy')
   const actions = agents.length ? [...items, { id: 'agent', label }] : items
-  return { dialog, key, buttons: <div className="gg-preview-selection" role="toolbar" onKeyDown={event => {
+  return { dialog, key, buttons: <div className="gg-preview-selection" role="toolbar" onKeyDownCapture={cancel} onKeyDown={event => {
     // The sheet stops navigation keys before document bubble. Give commands first refusal here, too.
     if (!event.defaultPrevented && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)
       && !dispatchKey(event.nativeEvent, 'bubble')) selectionKey(event.currentTarget, event.nativeEvent)
