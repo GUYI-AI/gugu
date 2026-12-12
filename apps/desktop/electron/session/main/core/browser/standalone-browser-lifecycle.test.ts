@@ -560,6 +560,100 @@ describe('standalone Chrome pipe joined to the desktop policy', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it.each(['owned-address', 'owned-blank', 'other-opener', 'closed-sibling'])('retries a blocked OAuth opening with a sibling tab: %s', async mode => {
+    vi.useFakeTimers();
+    try {
+      const targets = [{ targetId: 'T1', type: 'page', openerId: '' }];
+      const f = fixture(() => false, standaloneFixture, command => {
+        if (command.method === 'Target.getTargets') return { targetInfos: targets };
+        if (command.method === 'Runtime.evaluate') return { result: { type: 'undefined' } };
+        return undefined;
+      });
+      const page = await f.open('opener') as PageTarget;
+      const chrome = f.chromes[0]!;
+      const host = pageFeatureHost();
+      await wireStandalonePageFeatures(page, host);
+      const help = 'https://fixture.test/help';
+      if (mode !== 'other-opener') {
+        chrome.deliver(windowRequest(page.targetId, help, TAB, true), pausedWindow(page.targetId, 'help', help));
+        await turn();
+        expect(host.openInNewTab).toHaveBeenCalledExactlyOnceWith(help, 'help');
+        await f.browser.pageFor('help-tab', help, AbortSignal.timeout(1_000), 'help');
+      }
+      if (mode === 'closed-sibling') chrome.deliver({ method: 'Target.targetDestroyed', params: { targetId: 'help' } });
+      else targets.push({ targetId: 'help', type: 'page', openerId: mode === 'other-opener' ? 'Q' : page.targetId });
+
+      const url = 'https://github.com/login/oauth/authorize?state=synthetic';
+      chrome.deliver(windowRequest(page.targetId, url, TAB, false));
+      await vi.advanceTimersByTimeAsync(2_100);
+      const first = chrome.commands.length;
+      chrome.deliver(windowRequest(page.targetId, url, POPUP, true),
+        pausedWindow(page.targetId, 'retry', mode === 'owned-address' ? url : 'about:blank'));
+      await turn();
+      expect(host.openLoginWindow).toHaveBeenCalledExactlyOnceWith(url, 'retry');
+      expect(chrome.commands.slice(first).filter(command => command.method === 'Runtime.runIfWaitingForDebugger').map(command => command.sessionId)).toEqual(['held-retry']);
+      expect(chrome.commands.filter(command => command.method === 'Target.createTarget')).toHaveLength(1);
+      expect(chrome.commands.some(command => command.method === 'Page.navigate' || command.method === 'Target.closeTarget')).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('does not ignore an unclaimed same-opener target in the blocked-opening snapshot', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture(() => false, standaloneFixture, command => {
+        if (command.method === 'Target.getTargets') return { targetInfos: [{ targetId: 'T1', type: 'page' },
+          { targetId: 'unclaimed', type: 'page', openerId: 'T1' }] };
+        if (command.method === 'Runtime.evaluate') return { result: { type: 'undefined' } };
+        return undefined;
+      });
+      const page = await f.open('opener') as PageTarget;
+      const chrome = f.chromes[0]!;
+      const host = pageFeatureHost();
+      await wireStandalonePageFeatures(page, host);
+      const url = 'https://github.com/login/oauth/authorize?state=synthetic';
+      chrome.deliver(windowRequest(page.targetId, url, TAB, false));
+      await vi.advanceTimersByTimeAsync(2_100);
+      chrome.deliver(windowRequest(page.targetId, url, POPUP, true), pausedWindow(page.targetId, 'retry', url));
+      await turn();
+      expect(host.openLoginWindow).not.toHaveBeenCalled();
+      expect(chrome.commands.some(command => command.method === 'Runtime.runIfWaitingForDebugger')).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('does not retroactively count a host handoff that completes during the evidence probe', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture(command => command.method === 'Target.getTargets', standaloneFixture, command => {
+        if (command.method === 'Runtime.evaluate') return { result: { type: 'undefined' } };
+        return undefined;
+      });
+      const page = await f.open('opener') as PageTarget;
+      const chrome = f.chromes[0]!;
+      const host = pageFeatureHost();
+      let confirm!: () => void;
+      host.openInNewTab.mockReturnValueOnce(new Promise<void>(resolve => { confirm = resolve; }));
+      await wireStandalonePageFeatures(page, host);
+      const help = 'https://fixture.test/help';
+      chrome.deliver(windowRequest(page.targetId, help, TAB), pausedWindow(page.targetId, 'help', help));
+      await turn();
+      expect(host.openInNewTab).toHaveBeenCalledExactlyOnceWith(help, 'help');
+
+      const url = 'https://github.com/login/oauth/authorize?state=synthetic';
+      chrome.deliver(windowRequest(page.targetId, url, TAB, false));
+      await turn();
+      const snapshot = chrome.commands.find(command => command.method === 'Target.getTargets')!;
+      confirm(); // The help ID was not owned when the blocked request was recorded.
+      await turn();
+      chrome.reply(snapshot, { targetInfos: [{ targetId: page.targetId }, { targetId: 'help', openerId: page.targetId }] });
+      await vi.advanceTimersByTimeAsync(2_100);
+      const first = chrome.commands.length;
+      chrome.deliver(windowRequest(page.targetId, url, POPUP, true), pausedWindow(page.targetId, 'retry', url));
+      await turn();
+      expect(host.openLoginWindow).not.toHaveBeenCalled();
+      expect(chrome.commands.slice(first).some(command => command.method === 'Runtime.runIfWaitingForDebugger')).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('does not infer a blocked opening from no gesture when Chrome created a target during the evidence round-trip', async () => {
     vi.useFakeTimers();
     try {

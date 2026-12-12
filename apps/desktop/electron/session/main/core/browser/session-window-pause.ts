@@ -172,11 +172,14 @@ export class WindowPauser {
   private release(id: string, targetGone = true, reason?: Error): void {
     if (targetGone) this.loginPopups.delete(id);
     const hold = this.holds.get(id);
-    if (!hold) return;
-    clearTimeout(hold.timer);
-    this.holds.delete(id);
-    hold.done.abort(reason);
-    for (const owner of this.owners.values()) owner.windowGone?.(id, targetGone);
+    if (hold) {
+      clearTimeout(hold.timer);
+      this.holds.delete(id);
+      hold.done.abort(reason);
+    }
+    if (hold || targetGone) {
+      for (const owner of this.owners.values()) owner.windowGone?.(id, targetGone);
+    }
   }
 
   private hold(id: string, session: string, owner?: WindowOwner): void {

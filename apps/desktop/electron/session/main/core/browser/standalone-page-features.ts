@@ -7,6 +7,7 @@ export type FeaturePage = {
   reportNewWindows(): Promise<void>;
   /** A Gugu tab will show a window Chrome created for this page: it may start loading. */
   keepWindow(popup: string, login: boolean): Promise<WindowClaim>;
+  windowHandedOff?(popup: string): void;
   /** No Gugu tab will show a window Chrome created for this page: it is closed, if possible before it asks for its address. */
   closeWindow(popup: string): Promise<void>;
   /** This page is itself a window another page opened. */
@@ -20,8 +21,8 @@ export type LoadFailure = { errorCode: number; errorDescription: string; validat
 
 export type FeatureHost = {
   /** A new Gugu tab next to the one that opened it. `popup` names the window Chrome already created for it, which the tab shows. */
-  openInNewTab(url: string, popup?: string): void;
-  openLoginWindow(url: string, popup?: string): void;
+  openInNewTab(url: string, popup?: string): void | Promise<void>;
+  openLoginWindow(url: string, popup?: string): void | Promise<void>;
   /** The files the person picks for an `<input type=file>`; `null` when they cancel. */
   chooseFiles(options: { multiple: boolean }): Promise<string[] | null>;
   /** The page this tab shows closed itself (window.close()): the tab goes with it. */
@@ -52,8 +53,9 @@ export async function wireStandalonePageFeatures(page: FeaturePage, host: Featur
       }
       // A claimed Chrome target stays in this process and is not navigated again.
       if (window && await page.keepWindow(window, decision === 'window') !== 'kept') return;
-      if (decision === 'window') host.openLoginWindow(url, window);
-      else host.openInNewTab(url, window);
+      if (decision === 'window') await host.openLoginWindow(url, window);
+      else await host.openInNewTab(url, window);
+      if (window) page.windowHandedOff?.(window);
     })().catch(error => host.report('Standalone browser could not open a window of a page', error));
   });
 

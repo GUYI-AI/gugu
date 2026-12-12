@@ -60,6 +60,7 @@ export interface SessionAppPageContents {
    */
   reportNewWindows?(): Promise<void>;
   keepWindow?(popup: string, login: boolean): Promise<WindowClaim>;
+  windowHandedOff?(popup: string): void;
   /** Close an announced target the host did not adopt. */
   closeWindow?(popup: string): Promise<void>;
   /** This page is a window another page opened, shown in a tab: it was adopted, not loaded by Gugu. */
@@ -548,6 +549,8 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
   }
 
   keepWindow(popup: string, login: boolean): Promise<WindowClaim> { return this.windows.keep(popup, login); }
+
+  windowHandedOff(popup: string): void { this.windows.windowHandedOff(popup); }
 
   closeWindow(popup: string): Promise<void> { return this.windows.close(popup); }
 

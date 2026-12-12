@@ -30,6 +30,8 @@ export class PageWindows {
   private readonly expiredTargets = new Map<string, OpenRequest>();
   private readonly conflicts = new Map<string, Conflict>();
   private windowVersion = 0;
+  private readonly offeredTargets = new Set<string>();
+  private readonly hostedTargets = new Set<string>();
 
   constructor(private readonly connection: PauserConnection, readonly targetId: string,
     private readonly announce: (event: WindowOpen) => void, private readonly report: (error: unknown) => void) {}
@@ -42,13 +44,14 @@ export class PageWindows {
   request(request: OpenRequest, openerSession?: string): void {
     if (!this.pauser) return;
     this.windowVersion++;
+    const hostedBeforeRequest = request.userGesture === false ? new Set(this.hostedTargets) : undefined;
     const deadline = Date.now() + WINDOW_DECISION_MS;
     const timer = setTimeout(() => this.expire(request), WINDOW_DECISION_MS);
     timer.unref?.();
     this.requests.set(request, { timer, deadline });
     this.match();
-    if (request.userGesture === false && openerSession) {
-      void this.verifyNoTarget(request, openerSession, this.windowVersion).catch(() => {});
+    if (hostedBeforeRequest && openerSession) {
+      void this.verifyNoTarget(request, openerSession, this.windowVersion, hostedBeforeRequest).catch(() => {});
     }
   }
 
@@ -60,7 +63,8 @@ export class PageWindows {
     this.expired.delete(request);
   }
 
-  private async verifyNoTarget(request: OpenRequest, openerSession: string, version: number): Promise<void> {
+  private async verifyNoTarget(request: OpenRequest, openerSession: string, version: number,
+    hostedBeforeRequest: ReadonlySet<string>): Promise<void> {
     const wait = { signal: AbortSignal.timeout(WINDOW_DECISION_MS), timeoutMs: WINDOW_DECISION_MS, onTimeout: () => {} };
     // The gesture bit only selects a possible blocked request to probe. The opener
     // must answer after window.open returns, then the browser must confirm no target.
@@ -68,14 +72,14 @@ export class PageWindows {
       { result?: { type?: string }; exceptionDetails?: unknown };
     if (opener?.exceptionDetails || opener?.result?.type !== 'undefined' || this.windowVersion !== version) return;
     const snapshot = await this.connection.send('Target.getTargets', {}, undefined, wait) as { targetInfos?: SnapshotTarget[] };
-    if (this.windowVersion !== version || !this.snapshotHasNoPopup(snapshot?.targetInfos)) return;
+    if (this.windowVersion !== version || !this.snapshotHasNoPopup(snapshot?.targetInfos, hostedBeforeRequest)) return;
     this.forgetRequest(request);
     this.match();
   }
 
-  private snapshotHasNoPopup(targets: SnapshotTarget[] | undefined): boolean {
+  private snapshotHasNoPopup(targets: SnapshotTarget[] | undefined, hostedBeforeRequest: ReadonlySet<string>): boolean {
     return Array.isArray(targets) && targets.some(target => target.targetId === this.targetId)
-      && !targets.some(target => target.openerId === this.targetId);
+      && !targets.some(target => target.openerId === this.targetId && !hostedBeforeRequest.has(target.targetId ?? ''));
   }
 
   private expire(request: OpenRequest): void {
@@ -92,6 +96,8 @@ export class PageWindows {
   windowGone(id: string, targetGone: boolean): void {
     this.paused.delete(id);
     if (!targetGone) return;
+    this.offeredTargets.delete(id);
+    this.hostedTargets.delete(id);
     const expired = this.expiredTargets.get(id);
     if (expired) {
       this.expiredTargets.delete(id);
@@ -143,6 +149,7 @@ export class PageWindows {
     this.requests.delete(request);
     this.paused.delete(window.id);
     this.pauser?.limit(window.id, pending.deadline - Date.now());
+    this.offeredTargets.add(window.id);
     this.announce({ ...request, popup: window.id, opener: window.opener });
   }
 
@@ -195,6 +202,10 @@ export class PageWindows {
     }
   }
 
+  windowHandedOff(id: string): void {
+    if (this.offeredTargets.delete(id)) this.hostedTargets.add(id);
+  }
+
   keep(id: string, login: boolean): Promise<WindowClaim> { return this.pauser?.keep(id, login) ?? Promise.resolve('gone'); }
 
   async close(id: string): Promise<void> { await this.pauser?.close(id); }
@@ -207,6 +218,8 @@ export class PageWindows {
     this.expired.clear();
     this.expiredTargets.clear();
     this.conflicts.clear();
+    this.offeredTargets.clear();
+    this.hostedTargets.clear();
     this.windowVersion++;
   }
 }
