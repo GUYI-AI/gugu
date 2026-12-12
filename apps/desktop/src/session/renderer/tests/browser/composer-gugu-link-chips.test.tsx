@@ -82,8 +82,9 @@ describe('Gugu links in the real composer editor', () => {
     const pill = pills(editable)[0]!
     expect(pill.textContent).toBe(names[file])
     expect(pill.getAttribute('data-link-mark')).toBe('file')
-    expect(getComputedStyle(pill)).toMatchObject({ borderRadius: '4px', paddingLeft: '4px', paddingRight: '4px' })
-    expect(getComputedStyle(pill).boxShadow).not.toBe('none')
+    // Drawn as the sent bubble draws it (`.gg-md a.gg-file-pill`): a link-tinted fill, no ring.
+    expect(getComputedStyle(pill)).toMatchObject({ borderRadius: '3px', paddingLeft: '3px', paddingRight: '3px', boxShadow: 'none' })
+    expect(getComputedStyle(pill).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
     expect(editable.querySelector('a')).toBeNull()
     expect(editor.getText()).toBe('先看 ' + file + '。')
     expect(await clipboardText(editable)).toBe('先看 ' + file + '。')
