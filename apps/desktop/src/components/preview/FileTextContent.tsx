@@ -17,7 +17,7 @@ import './file-text-content.css'
 
 type Selection = { range: Range; quote: FileTextRange }
 type FileTextKind = 'text' | 'markdown'
-type SelectionGesture = { selecting: boolean; anchor: number | null; dragFrom: number | null; lines: Selection | null }
+type SelectionGesture = { selecting: boolean; touchId: number | null; anchor: number | null; dragFrom: number | null; lines: Selection | null }
 
 /** Conversation, file and actions offered by the native selection menu. */
 export interface FileTextSelection {
@@ -40,7 +40,7 @@ function readFileSelection(element: HTMLDivElement, content: string, kind: FileT
 function useFileSelection(content: string, kind: FileTextKind, selectable?: FileTextSelection) {
   const root = useRef<HTMLDivElement>(null)
   const [selection, setSelection] = useState<Selection | null>(null)
-  const gesture = useRef<SelectionGesture>({ selecting: false, anchor: null, dragFrom: null, lines: null }).current
+  const gesture = useRef<SelectionGesture>({ selecting: false, touchId: null, anchor: null, dragFrom: null, lines: null }).current
   const close = () => { gesture.lines = null; setSelection(null) }
   useBackLayer(close, !!selection)
   useEffect(() => {
@@ -55,11 +55,16 @@ function useFileSelection(content: string, kind: FileTextKind, selectable?: File
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(update)
     }
-    const end = () => { gesture.selecting = false; gesture.dragFrom = null; capture() }
+    const end = () => { gesture.selecting = false; gesture.touchId = null; gesture.dragFrom = null; capture() }
+    const clicked = (event: globalThis.MouseEvent) => {
+      if (gesture.touchId !== null && event.detail > 0 && 'pointerId' in event && gesture.touchId === event.pointerId) end()
+    }
+    doc.addEventListener('click', clicked, true)
     const listeners = Object.entries({ selectionchange: capture, pointerup: end, pointercancel: end })
     for (const [event, handler] of listeners) doc.addEventListener(event, handler)
     return () => {
       cancelAnimationFrame(frame)
+      doc.removeEventListener('click', clicked, true)
       for (const [event, handler] of listeners) doc.removeEventListener(event, handler)
     }
   }, [content, kind, selectable, gesture])
@@ -94,6 +99,7 @@ function useFileSelection(content: string, kind: FileTextKind, selectable?: File
     if (!isDom(event.target, 'Element') || !event.target.closest('.gg-file-line-number')) gesture.lines = null
     if (event.button !== 0) return
     gesture.selecting = true
+    gesture.touchId = event.pointerType === 'touch' ? event.pointerId : null
     setSelection(null)
   }
   return { root, selection, close, lineEvents, begin }
