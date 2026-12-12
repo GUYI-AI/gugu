@@ -1,7 +1,7 @@
 import { cloudReadTarget, nativeItemId, writeRead } from '../readWriter'
 import type { NativeUnreadTarget } from '../nativeUnreadTargets'
 import { UI_EVENTS } from '../uiEvents'
-import type { ChatCallPosition, ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import type { ChatItem, ChatMessagePosition, MessageItem } from '@gugu/core/shared/types/chat'
 import { chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import { rendererLogger } from '../log'
 import type { UnreadLocatorCommit } from '../chatUnreadLocatorWindow'
@@ -12,7 +12,7 @@ const unreadLocatorLog = rendererLogger('chat/unread-locator')
 export type UnreadLocator = {
   message_id: string
   message_seq: number
-  first_call: ChatCallPosition | null
+  first_call: ChatMessagePosition | null
 }
 
 export function unreadLocatorOf(chat: Pick<ChatItem, 'id' | 'first_unread' | 'first_call'> | undefined): UnreadLocator | null {
@@ -80,12 +80,7 @@ export type OpenableUnreadTarget = {
  * the locator lands on the first of those; 0 = only news. consume: ends the entry (seen, jumped to, or no longer presented);
  * a newer entry for the chat survives it.
  */
-export type CapturedUnreadEntry = OpenableUnreadTarget & {
-  calls: number
-  /** The @ button's stops as the list had them when it opened (first_call.seqs): the opening's read clears the list's. */
-  callSeqs: readonly number[]
-  consume: () => void
-}
+export type CapturedUnreadEntry = OpenableUnreadTarget & { calls: number; consume: () => void }
 
 export type UnreadMessageRevealRequest = {
   token: string

@@ -15,7 +15,7 @@
 import { readListMemberships } from './readListMemberships'
 import { readCallPreview } from '../listCallPreview'
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
-import type { ChatCallPosition, ChatItem, ChatMessagePosition, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
+import type { ChatItem, ChatMessagePosition, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { isPendingDelivery, parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import {
   assemble,
@@ -71,7 +71,7 @@ import { ingestMessages } from '../messageIngest'
 import { messageAccessWrites } from '../messageRevisionWrites'
 import { forgetArchivedGroups, noteGroupArchived } from '../archivedGroupsRead'
 import { messagePreviewLines } from '../messagePreviews'
-import { applyAttention, CALL_STOPS_MAX } from '../listRowAttention'
+import { applyAttention } from '../listRowAttention'
 import { attachListChannels, type LineEvent, type TopicPort } from '../listChannels'
 import { announceMessageArrivals } from '../messageArrivals'
 import { announceTopicLineChange } from '../topicLineChanges'
@@ -1000,19 +1000,6 @@ export function lineValue(row: Record<string, unknown>, preview: PreviewValue | 
     if (typeof number !== 'number' || !Number.isInteger(number) || number < 0) throw new Error(`unread row for ${chatId} has no ${field}`)
     return number
   }
-  // first_call.seqs (gugu-supabase #642): the stops of the @ button. A backend before it gives none, read as the first
-  // call alone (callStops).
-  const callPosition = (value: unknown): ChatCallPosition | null => {
-    const at = position(value, 'first_call')
-    if (!at) return null
-    const seqs = (value as { seqs?: unknown }).seqs
-    if (seqs === undefined) return at
-    if (!Array.isArray(seqs) || seqs.length === 0 || seqs.length > CALL_STOPS_MAX || seqs[0] !== at.seq
-      || seqs.some((seq, i) => typeof seq !== 'number' || !Number.isInteger(seq) || (i > 0 && seq <= (seqs[i - 1] as number)))) {
-      throw new Error(`unread row for ${chatId} has malformed first_call.seqs`)
-    }
-    return { ...at, seqs: seqs as number[] }
-  }
   const calls = count(row.calls, 'calls')!
   const latest = count(row.latest_seq, 'latest_seq')!
   const head = count(row.head_seq, 'head_seq', true)
@@ -1020,7 +1007,7 @@ export function lineValue(row: Record<string, unknown>, preview: PreviewValue | 
     chat_id: chatId,
     first_unread: position(row.first_unread, 'first_unread'),
     calls,
-    first_call: callPosition(row.first_call),
+    first_call: position(row.first_call, 'first_call'),
     ...(row.latest_call === undefined ? {} : { latest_call: readCallPreview(row.latest_call, chatId) }),
     preview, latest_seq: latest, order: head ?? latest, seen_seq: latest, origin: 'read',
   }

@@ -1,9 +1,10 @@
 import type { LiveCall } from './liveCalls'
 
 /**
- * @@@call-stop-cursor — the @ button of one opening of a conversation: the calls captured from the list's
- * first_call.seqs when it opened, then the ones that land while it stays open, in seq order. `next` is the stop the
- * button goes to; each press moves past it. Nothing is written back: the opening's read already cleared the list's calls.
+ * @@@call-stop-cursor — the @ button of one opening of a conversation: the first call the list named when it opened,
+ * the ones the server gives after it a batch at a time (readNextCalls), and the ones that land while it stays open, in
+ * seq order. `next` is the stop the button goes to; each press moves past it. Nothing is written back: the opening's read
+ * already cleared the list's calls.
  */
 export type CallStopCursor = {
   chatId: string
@@ -13,10 +14,24 @@ export type CallStopCursor = {
   /** The sends (sender:send_group_id) already a stop: the other files of one send are not another. */
   albums: ReadonlySet<string>
   next: number
+  /** The server's calls are known up to here; `more`: it may hold some after. */
+  asked: number
+  more: boolean
+  /** The list's count when it opened: what the button shows while the server may hold more than is known. */
+  calls: number
 }
 
-export function startCallStops(chatId: string, seqs: readonly number[]): CallStopCursor {
-  return { chatId, opening: {}, seqs: [...new Set(seqs)].sort((a, b) => a - b), albums: new Set(), next: 0 }
+export function startCallStops(chatId: string, firstCall: number | null, calls = 0): CallStopCursor {
+  return { chatId, opening: {}, seqs: firstCall === null ? [] : [firstCall], albums: new Set(), next: 0,
+    asked: firstCall ?? 0, more: firstCall !== null, calls }
+}
+
+/** The server's next batch after `cursor.asked`; fewer than `batch` means it holds no more. */
+export function withServerCalls(cursor: CallStopCursor, seqs: readonly number[], batch: number): CallStopCursor {
+  const known = new Set(cursor.seqs)
+  const added = seqs.filter(seq => !known.has(seq))
+  return { ...cursor, seqs: added.length ? [...cursor.seqs, ...added].sort((a, b) => a - b) : cursor.seqs,
+    asked: seqs.length ? seqs[seqs.length - 1]! : cursor.asked, more: seqs.length === batch }
 }
 
 export function withLiveCalls(cursor: CallStopCursor, calls: readonly LiveCall[]): CallStopCursor {
@@ -33,12 +48,22 @@ export function withLiveCalls(cursor: CallStopCursor, calls: readonly LiveCall[]
   return { ...cursor, seqs: seqs.sort((a, b) => a - b), albums: albums ?? cursor.albums }
 }
 
+/** The stops still ahead: those known, or while the server may hold more, the list's count less those passed. */
 export function remainingCallStops(cursor: CallStopCursor | null): number {
-  return cursor ? cursor.seqs.length - cursor.next : 0
+  if (!cursor) return 0
+  const known = cursor.seqs.length - cursor.next
+  return cursor.more ? Math.max(known, cursor.calls - cursor.next, 1) : known
 }
 
 export function currentCallStop(cursor: CallStopCursor | null): number | undefined {
   return cursor ? cursor.seqs[cursor.next] : undefined
+}
+
+/** The press has to ask the server first: nothing known is ahead, or what is ahead lies past what the server answered. */
+export function needsServerCalls(cursor: CallStopCursor): boolean {
+  if (!cursor.more) return false
+  const stop = cursor.seqs[cursor.next]
+  return stop === undefined || stop > cursor.asked
 }
 
 /** Past the stop at `seq` (reached, or no longer there); a cursor already past it stays as it is. */

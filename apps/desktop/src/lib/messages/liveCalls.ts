@@ -3,9 +3,9 @@ import { isPendingDelivery } from '@gugu/core/shared/ui/systemNotice'
 import type { ChannelMessage } from '../channelMessageRow'
 
 /**
- * @@@live-calls — the calls that land on an open conversation's channel, for its @ button. The list's first_call.seqs is
- * read when the conversation opens; a call arriving afterwards is only on this channel. The same calls as the list's
- * (gugu-supabase #642): naming me, @all or replying to me, in the main line, not mine, readable by me (a whisper to me
+ * @@@live-calls — the calls that land on an open conversation's channel, for its @ button. The list's first_call is
+ * read when the conversation opens and the server's later calls asked for on presses; a call arriving afterwards also
+ * shows on this channel, at once. The same calls as the list's: naming me, @all or replying to me, in the main line, not mine, readable by me (a whisper to me
  * is). The files of one send are one stop (`album`).
  */
 export type LiveCall = { chatId: string; seq: number; album?: string }

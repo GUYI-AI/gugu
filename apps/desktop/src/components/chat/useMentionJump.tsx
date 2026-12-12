@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { requestUnreadMessageReveal, type CapturedUnreadEntry } from '@/lib/chatUnreadLocator'
-import { currentCallStop, passCallStop, remainingCallStops, startCallStops, withLiveCalls, type CallStopCursor } from '@/lib/messages/callStopCursor'
+import {
+  currentCallStop, needsServerCalls, passCallStop, remainingCallStops, startCallStops, withLiveCalls, withServerCalls, type CallStopCursor,
+} from '@/lib/messages/callStopCursor'
 import { watchLiveCalls } from '@/lib/messages/liveCalls'
+import { NEXT_CALLS_BATCH, readNextCalls } from '@/lib/messages/nextCalls'
 import { isAppActive } from '@/lib/onScreenChat'
 import { readMainMessageAt } from '@/store/chatWindowPublication'
 import { MentionJump } from './ConversationUnreadJumps'
@@ -15,7 +18,7 @@ export type MentionJumpScope = {
 }
 type Input = MentionJumpScope & {
   chatId: string | null | undefined
-  /** This opening's entry: its callSeqs are the list's first_call.seqs as they were when it opened. */
+  /** This opening's entry: the list's first_call and calls as they were when it opened. */
   entry: CapturedUnreadEntry | null | undefined
   messages: readonly MessageItem[]
   isAtBottomRef: RefObject<boolean>
@@ -24,9 +27,9 @@ type Input = MentionJumpScope & {
 }
 
 /**
- * The @ button of one opening of a conversation (@@@call-stop-cursor). It starts from the calls the list named when the
- * conversation opened, adds the ones that land while it is open unless they land in view, and each press goes to the
- * next of them in order. Jumping does not run the first-unread window/commit path: that path writes the read watermark.
+ * The @ button of one opening of a conversation (@@@call-stop-cursor). It starts from the first call the list named when
+ * the conversation opened, asks the server for the ones after it a batch at a time as presses use them up, adds the ones
+ * that land while it is open unless they land in view, and each press goes to the next of them in order. Jumping does not run the first-unread window/commit path: that path writes the read watermark.
  */
 export function useMentionJump(input: Input) {
   const { accountId, chatId, entry, messages, presented, isAtBottomRef, scrollerRef, onError } = input
@@ -39,32 +42,45 @@ export function useMentionJump(input: Input) {
 
   // Another conversation starts empty; a new opening with something unread starts from its entry. The stops outlive the
   // entry: the 「↑ New messages」 pill consumes it once seen.
-  useEffect(() => { setCursor(chatId ? startCallStops(chatId, []) : null) }, [chatId])
-  useEffect(() => { if (entry && entry.chatId === chatId) setCursor(startCallStops(entry.chatId, entry.callSeqs)) }, [entry, chatId])
+  useEffect(() => { setCursor(chatId ? startCallStops(chatId, null) : null) }, [chatId])
+  useEffect(() => {
+    if (entry && entry.chatId === chatId) setCursor(startCallStops(entry.chatId, entry.locator.first_call?.seq ?? null, entry.calls))
+  }, [entry, chatId])
   useEffect(() => watchLiveCalls((calls) => {
     // A call landing at the bottom I am reading is seen as it lands.
     if (presentedRef.current && isAtBottomRef.current && isAppActive()) return
     setCursor(current => current && withLiveCalls(current, calls))
   }), [isAtBottomRef])
 
-  const stop = currentCallStop(cursor)
   const jump = async () => {
     const viewport = scrollerRef.current
     const started = cursor
-    if (!accountId || !chatId || !started || stop === undefined || !viewport || busy) return
+    if (!accountId || !chatId || !started || remainingCallStops(started) === 0 || !viewport || busy) return
     const current = () => cursorRef.current?.opening === started.opening
-    const pass = (seq: number) => setCursor(now => now?.opening === started.opening ? passCallStop(now, seq) : now)
+    let here = started
+    const update = (step: (cursor: CallStopCursor) => CallStopCursor) => {
+      here = step(here)
+      setCursor(now => now?.opening === started.opening ? step(now) : now)
+    }
     setBusy(true)
     try {
-      // One press reaches one stop; a stop whose message is gone (or hidden from me) is passed on the way.
-      for (let at = started.next; at < started.seqs.length; at++) {
-        const seq = started.seqs[at]!
+      // One press reaches one stop; a stop whose message is gone (or hidden from me) is passed on the way. The server is
+      // asked only when what is known runs out (or a call landed past what it answered).
+      for (;;) {
+        if (needsServerCalls(here)) {
+          const seqs = await readNextCalls(chatId, here.asked)
+          if (!current()) return
+          update(cursor => withServerCalls(cursor, seqs, NEXT_CALLS_BATCH))
+        }
+        const seq = currentCallStop(here)
+        if (seq === undefined) return
+        const pass = () => update(cursor => passCallStop(cursor, seq))
         const message = messages.find(row => row.chat_id === chatId && row.seq === seq && !row.thread_root_id)
           ?? await readMainMessageAt(accountId, chatId, seq)
         if (!current()) return
-        if (!message || message.retracted_at || message.unreadable) { pass(seq); continue }
+        if (!message || message.retracted_at || message.unreadable) { pass(); continue }
         await requestUnreadMessageReveal({ chatId, locator: { message_id: message.id, message_seq: seq, first_call: null } }, current, viewport)
-        pass(seq)
+        pass()
         return
       }
     } catch (error) {
