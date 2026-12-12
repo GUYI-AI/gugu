@@ -1221,6 +1221,7 @@ const enUSCoreMessages = {
   'transcript.sessionNotice.modelSubstitutedUnknown': 'The engine is not running the model picked',
   'transcript.sessionNotice.effortUnavailable':
     'The reasoning level picked is not accepted by this model. Running {running} instead',
+  'transcript.sessionNotice.effortNotOffered': 'This model does not offer {effort}.',
   'transcript.sessionNotice.modelLeaksToolMarkers':
     '{running} may show raw tool-call markers in its replies. The tools still run; another model avoids them',
   'transcript.sessionNotice.autoReviewUnavailable':
@@ -2570,6 +2571,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'transcript.sessionNotice.modelUnavailableDefault': '此智能体原先选择的模型在此不可用，已改用引擎的默认模型',
   'transcript.sessionNotice.modelSubstitutedUnknown': '引擎运行的不是所选模型',
   'transcript.sessionNotice.effortUnavailable': '此模型不支持所选推理档位，当前使用的是 {running}',
+  'transcript.sessionNotice.effortNotOffered': '此模型不提供「{effort}」这一档。',
   'transcript.sessionNotice.modelLeaksToolMarkers': '{running} 的回复中可能出现工具调用标记。工具照常执行，更换模型可避免此问题',
   'transcript.sessionNotice.autoReviewUnavailable': '这个模型不支持 Auto（AI 审查），本会话暂用其他权限档。请换一个权限档',
   'transcript.sessionNotice.changePermission': '更换权限',

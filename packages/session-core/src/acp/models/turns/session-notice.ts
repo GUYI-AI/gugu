@@ -86,6 +86,8 @@ export const transcriptSessionNoticeSchema = z.object({
    * 「现在用的是 X」这句话 —— 没有它，用户只知道自己选的那个不行，不知道现在跑的是什么。
    */
   effectiveValue: z.string().optional(),
+  /** What the person had asked for, when the row names it (`effort-unavailable`: the level not taken). */
+  requestedValue: z.string().optional(),
   /** 供应商那句标题(只有 `provider-notice` 带)。 */
   title: z.string().optional(),
   /**
