@@ -49,8 +49,9 @@ describe('running one with bash -s on this computer', () => {
 
   it('answers `timeout` when the script exited and left something holding its output, without throwing', async () => {
     const started = Date.now()
-    // Its own session: not in the script's process group, so killing the group (already gone) finds nothing (ESRCH).
-    const run = await runScript(null, 'setsid sleep 4 &\necho left\n', 400)
+    // Job control gives the background job its own process group, on Linux and macOS alike (macOS has no `setsid`):
+    // killing the script's group (already gone) finds nothing (ESRCH) and the job keeps the output open.
+    const run = await runScript(null, 'set -m\nsleep 4 &\necho left\n', 400)
     expect(run).toMatchObject({ ended: 'timeout', stdout: 'left\n' })
     expect(Date.now() - started).toBeLessThan(3_000)
   })
