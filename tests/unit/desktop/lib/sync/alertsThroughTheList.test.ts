@@ -18,6 +18,7 @@ const { subscribeMessageArrivals } = await import('../../../../../apps/desktop/s
 type Account = Awaited<ReturnType<typeof startAccount>>
 let at: Account | null = null
 let packages: string[] = []
+let disk: ReturnType<typeof createMemoryLocalSyncDb>
 let stopArrivals = (): void => undefined
 const banners = vi.fn(async (_payload: unknown) => undefined)
 
@@ -30,7 +31,8 @@ beforeEach(async () => {
   banners.mockClear()
   packages = []
   stopArrivals = subscribeMessageArrivals((_viewer, arrivals) => packages.push(...arrivals.map(a => a.id)))
-  at = await startAccount(createMemoryLocalSyncDb(), { alerts: true })
+  disk = createMemoryLocalSyncDb()
+  at = await startAccount(disk, { alerts: true })
   await wait(1_000)
 })
 afterEach(async () => { stopArrivals(); await at?.stop(); at = null; await wait(2_000); vi.restoreAllMocks(); vi.useRealTimers() })
@@ -57,6 +59,23 @@ describe('a banner per message, an App package per message', () => {
     expect(banners).toHaveBeenCalledTimes(1)
     expect(packages).toEqual([sent[0]!.payload.message_id])
   })
+
+  it('the same unread push after restart rings again without a second App delivery', async () => {
+    const sent = calling(true)
+    const id = sent[0]!.payload.message_id
+    push(sent); await wait()
+    expect(banners).toHaveBeenCalledTimes(1)
+    expect(packages).toEqual([id])
+    await at!.stop()
+    at = await startAccount(disk, { alerts: true })
+    await wait(1_000)
+    expect(at.row('g1')?.first_unread?.message_id).toBe(id)
+    expect(banners).toHaveBeenCalledTimes(1)
+    push(sent); await wait()
+    expect(banners).toHaveBeenCalledTimes(2)
+    expect(packages).toEqual([id])
+  })
+
   it.each([
     ['its head without my call, then my call', false, 'head-first'],
     ['its head with my call, then my call', true, 'head-first'],

@@ -666,6 +666,36 @@ describe('a topic open as the main conversation', () => {
     expect(setListenMode).toHaveBeenCalledWith('topic-1', 'a1', 'active')
   })
 
+  it('the same topic member card and actions when its roster read fails, without task or action rows', async () => {
+    const { MemberProfileCard } = await import('../../../apps/desktop/src/components/MemberProfileCard')
+    const { groupRoster } = await import('../../../apps/desktop/src/hooks/useRoomCollab')
+    const { applyLocalePreference, getLocaleSnapshot } = await import('../../../apps/desktop/src/i18n/runtime')
+    const locale = getLocaleSnapshot().preference
+    function Card() {
+      const shown = useTopicScopedMemberProfile({ profile: opened, mainTopicChatId: 'topic-1', currentUserId: 'owner-1', groupEditControlsFor: () => groupEdit })
+      return shown && <MemberProfileCard member={shown.profile.member} editControls={shown.editControls} onWhisper={vi.fn()} onFindMessages={vi.fn()} />
+    }
+    const show = async () => {
+      await renderWithAppProviders(harness, <Card />, { auth: { id: 'owner-1' }, contacts: { contacts: [] } })
+      await settle()
+      const card = harness.container.querySelector<HTMLElement>('.gg-pop')!
+      expect(card.textContent).toContain('Claude 28')
+      expect(card.textContent).not.toMatch(/Current task|Latest action/)
+      return { text: card.textContent, buttons: [...card.querySelectorAll('button')].map(button => button.textContent) }
+    }
+    try {
+      applyLocalePreference('en-US', false)
+      const read = await show()
+      expect(read.buttons).toContain('Whisper')
+      await harness.render(null)
+      const failed = new Error('topic roster unavailable')
+      rostersRead.mockImplementation(() => { throw failed })
+      const missing = await show()
+      expect(groupRoster.peek('topic-1', 'topic')).toMatchObject({ error: failed })
+      expect(missing).toEqual(read)
+    } finally { await harness.render(null); applyLocalePreference(locale, false) }
+  })
+
   it('counter-example: a card opened in a group keeps the group\'s listen mode and edit controls', async () => {
     await harness.render(createNode(Probe, { mainTopicChatId: null }))
     await settle()

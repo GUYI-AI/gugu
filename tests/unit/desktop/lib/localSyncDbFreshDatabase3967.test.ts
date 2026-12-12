@@ -154,6 +154,24 @@ describe('local IM cache moves into an index-free database (#3967)', () => {
     expect(await migrationState(factory)).toEqual({ key: 'legacy', state: 'done' })
   })
 
+  it('a successful late write through a legacy window does not cross into the verified copy', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const factory = new IDBFactory()
+    await seedLegacy(factory)
+    const old = await request(factory.open(LEGACY))
+    const current = await openLocalSyncDb(factory)
+    try {
+      expect(await migrationState(factory)).toEqual({ key: 'legacy', state: 'verified' })
+      const late = { ...OUTBOX, clientMessageId: 'unsent-2' }
+      const write = old.transaction('outbox', 'readwrite')
+      write.objectStore('outbox').put({ accountId: 'account-a', id: late.clientMessageId, value: late })
+      await done(write)
+      expect(await request(old.transaction('outbox').objectStore('outbox').count())).toBe(2)
+      expect((await current.loadAccount('account-a')).outbox.map(row => row.value)).toEqual([OUTBOX])
+    } finally { old.close(); current.close() }
+    await expectCopied(factory)
+  })
+
   it.each(['missing', 'rejected', 'unnamed'])('still migrates when the database list is %s', async reason => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange)
     const factory = new IDBFactory()

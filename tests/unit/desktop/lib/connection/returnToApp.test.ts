@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { notifyManager } from '@tanstack/react-query'
-import { createElement } from 'react'
+import { act, createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { freshLink } from '../../../../support/freshLink'
 import { createReactHarness } from '../../../../support/testHarness'
@@ -25,6 +25,10 @@ vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => {
   return { dataClient: { realtime: new RealtimeClient('wss://backend.test/realtime/v1', { params: { apikey: 'anon' } }) } }
 })
 
+const status = vi.hoisted(() => vi.fn(async () => ({ provider: 'missing', supported: true, phase: 'idle', selected: 'builtin' })))
+vi.mock('@renderer/features/apps/apps-location', () => ({ openAppsLocation: vi.fn() }))
+vi.mock('@renderer/lib/ipc', () => ({ rpc: { browser: { kernelStatus: status } } }))
+
 const { followConnection } = await import('../../../../../apps/desktop/src/lib/connection')
 const { link } = await import('../../../../../apps/desktop/src/lib/connection/link')
 const rm = await import('../../../../../apps/desktop/src/lib/replica')
@@ -41,6 +45,27 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); rm.queryClient.clear() })
 
 describe('a return to the app', () => {
+  it('a return between browser kernel polls neither reads nor resets the 500 ms cadence', async () => {
+    const { BrowserKernelSettingsConnected } = await import('@renderer/features/settings/components/BrowserKernelSettingsConnected')
+    const harness = createReactHarness()
+    status.mockClear()
+    const returned = vi.fn()
+    const off = link.onReturn(returned)
+    vi.useFakeTimers()
+    const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+    try {
+      await harness.render(createElement(BrowserKernelSettingsConnected))
+      await tick(250)
+      expect(status).toHaveBeenCalledTimes(1)
+      await act(async () => { host.presence!(false); host.presence!(true); host.foreground!() })
+      expect(returned).toHaveBeenCalled()
+      await tick(249)
+      expect(status).toHaveBeenCalledTimes(1)
+      await tick(1)
+      expect(status).toHaveBeenCalledTimes(2)
+    } finally { off(); harness.cleanup({ keepReads: true }); vi.useRealTimers() }
+  })
+
   it('left and came back, focused, or told again that the person is here: nothing is read', async () => {
     const reads = vi.fn(async () => 'v')
     const model = rm.replica({ name: 'test-return-once', scope: 'account', read: reads })
