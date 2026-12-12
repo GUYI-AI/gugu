@@ -355,10 +355,11 @@ async function onTurnComplete(payload: Json) {
   turnRunning = false;
   current = null;
   for (const steer of heldSteers.splice(0)) steer.resolve('promptRequired');
-  if (turn && !turn.streamedText && typeof payload.text === 'string' && payload.text) {
+  const status = payload.status;
+  if (status !== 'error' && turn && !turn.streamedText && typeof payload.text === 'string' && payload.text) {
     sessionUpdate({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: payload.text } });
   }
-  if (turn && !turn.streamedReasoning && typeof payload.reasoning === 'string' && payload.reasoning) {
+  if (status !== 'error' && turn && !turn.streamedReasoning && typeof payload.reasoning === 'string' && payload.reasoning) {
     sessionUpdate({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: payload.reasoning } });
   }
   const usage = usageUpdate(payload.usage);
@@ -376,13 +377,8 @@ async function onTurnComplete(payload: Json) {
     turn.streamedReasoning = false;
     return;
   }
-  const status = payload.status;
   if (status === 'error') {
-    settle(turn, null, {
-      code: -32603,
-      message: String(payload.error || payload.failure_reason || 'Hermes turn failed'),
-      data: { errorSurface: payload.error_surface ?? null },
-    });
+    settle(turn, null, { code: -32603, message: 'Hermes turn failed' });
   } else {
     settle(turn, { stopReason: status === 'interrupted' ? 'cancelled' : 'end_turn' });
   }
@@ -491,11 +487,11 @@ function onEvent({ type, runtimeSessionId, payload }: GatewayEvent) {
     }
     case 'error':
       announceAgentBuilt();
-      process.stderr.write(`[hermes-serve-acp] hermes error: ${String(payload.message ?? '')}\n`);
+      process.stderr.write('[hermes-serve-acp] hermes error\n');
       return;
     case 'notification.show':
       if (payload.level === 'error' || payload.level === 'warn') {
-        process.stderr.write(`[hermes-serve-acp] hermes ${String(payload.level)}: ${String(payload.text ?? '')}\n`);
+        process.stderr.write(`[hermes-serve-acp] hermes ${payload.level}\n`);
       }
       return;
     default:
@@ -553,7 +549,7 @@ async function onServerRequest(method: string, params: Json): Promise<Json> {
   }
   // sudo / secret / vault / preview / terminal.read / window.read / tour / display.install.sudo: nothing in Gugu
   // answers these, and an empty value is Hermes' own "declined".
-  process.stderr.write(`[hermes-serve-acp] declined hermes request ${method}\n`);
+  process.stderr.write('[hermes-serve-acp] declined hermes request\n');
   return { value: '' };
 }
 
@@ -649,7 +645,7 @@ reader.on('line', (line) => {
   try {
     message = JSON.parse(line) as Json;
   } catch {
-    process.stderr.write(`[hermes-serve-acp] non-JSON ACP input: ${line.slice(0, 200)}\n`);
+    process.stderr.write('[hermes-serve-acp] non-JSON ACP input\n');
     return;
   }
   if (message.id !== undefined && !message.method) {
@@ -665,13 +661,12 @@ reader.on('line', (line) => {
     handleNotification(method);
     return;
   }
-  const run = () => handleRequest(message.id, method, (message.params ?? {}) as Json).catch((error: Error & { code?: number; data?: unknown }) => {
+  const run = () => handleRequest(message.id, method, (message.params ?? {}) as Json).catch((error: Error & { code?: number }) => {
     const prompt = prompts.find((entry) => entry.acpId === message.id);
     if (prompt) prompts.splice(prompts.indexOf(prompt), 1);
     respond(message.id, null, {
       code: error instanceof GatewayError || typeof error.code === 'number' ? (error.code as number) : -32603,
       message: error.message || String(error),
-      ...(error.data !== undefined ? { data: error.data } : {}),
     });
   });
   // Settings apply one at a time: model and effort read and write the same selection.

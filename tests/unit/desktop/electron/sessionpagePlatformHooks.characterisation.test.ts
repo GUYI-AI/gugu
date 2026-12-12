@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { createSessionpagePlatformHooks } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-hooks'
 import * as credentials from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model'
 import type { SessionpagePlatformModel } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model'
@@ -106,4 +107,23 @@ it('resumes turn waiters without sweeping expired launches; current generation s
   expect(hooks.targetForSession('expired')).toMatchObject({
     sessionId: 'expired', projectId: 'project', providerId: 'pi', surface: 'acp', credentialGeneration: 'latest', expiresAt,
   })
+})
+
+it.each(['qwen', 'pi'])('waits for a controlled stop of a pre-relay %s terminal, then resumes on a new lease', async (providerId) => {
+  installHostLocaleStore(new HostLocaleStore(() => ['en-US']))
+  const { hooks } = fixture()
+  const session = {
+    ...info('legacy'), providerId, baseCommand: providerId, baseArgs: [], workspaceId: 'workspace',
+    isResuming: true, resumeProviderSessionId: 'native-session',
+  }
+  // A pre-relay host left the CLI in tmux without a persisted route. The new host settled its old lease.
+  const attach = () => hooks.ptyPlatform({ ...session, start: 'reattach' })
+  await expect(attach()).rejects.toMatchObject({ awaitsPerson: true })
+  await expect(attach()).rejects.toMatchObject({ awaitsPerson: true })
+  expect(credentials.platformModelForSession).not.toHaveBeenCalled()
+  // The person's Stop removed tmux. Only now can a spawn consume a new route.
+  const resumed = await hooks.ptyPlatform({ ...session, start: 'fresh' })
+  expect(resumed.reusedHeld).toBe(false)
+  await expect(attach()).resolves.toEqual({ platform: resumed.platform, reusedHeld: true })
+  expect(credentials.platformModelForSession).toHaveBeenCalledTimes(1)
 })

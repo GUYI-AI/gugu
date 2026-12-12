@@ -127,7 +127,8 @@ export async function startServe(opts: {
   try {
     const port = await new Promise<number>((resolve, reject) => {
       child = spawnOwnedChild(opts.bin, ['serve', '--isolated', '--host', '127.0.0.1', '--port', '0'], {
-        stdio: ['ignore', 'pipe', 'pipe'],
+        // Vendor stderr can echo a freshly minted key the bridge never sees. Report the exit code, not that stream.
+        stdio: ['ignore', 'pipe', 'ignore'],
         env,
         onError: reject,
       });
@@ -138,7 +139,6 @@ export async function startServe(opts: {
         const ready = /^HERMES_(?:BACKEND|DASHBOARD)_READY port=(\d+)/m.exec(buffered);
         if (ready) resolve(Number(ready[1]));
       });
-      proc.stderr?.on('data', (chunk: Buffer) => process.stderr.write(chunk));
       proc.on('exit', (code, signal) => {
         cleanup();
         reject(new Error(`hermes serve exited before it was ready (code=${code} signal=${signal})`));

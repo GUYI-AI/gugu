@@ -194,6 +194,8 @@ export function resetPlatformRelayPersistenceForTest(): void {
   relayRestore = null
   beginRelayRestore = null
   credentialEndpoint?.server.close()
+  // A real host exit also tears down active responses, not only the listener.
+  credentialEndpoint?.server.closeAllConnections()
   credentialEndpoint = undefined
   credentialRoutes.clear()
   for (const held of activeAccessSessions.values()) if (held.keepAliveTimer) clearTimeout(held.keepAliveTimer)
@@ -692,13 +694,14 @@ async function writeRelayKeyHelper(secret: string): Promise<{ helperPath: string
     basePath: join(tmpdir(), `${CREDENTIAL_FILE_PREFIX}${process.pid}-${randomUUID().slice(0, 8)}`),
     secret,
   })
-  await writeFile(helper.path, helper.contents, { mode: 0o600 })
+  await writeFile(helper.path, helper.contents, { mode: 0o600 }).catch(async error => {
+    await rm(helper.path, { force: true }).catch(() => undefined)
+    throw error
+  })
   return { helperPath: helper.path, helperCommand: helper.command }
 }
 
-async function writeSessionCredentialFiles(
-  sessionId: string,
-): Promise<{ credentialConfigPath: string; helperPath: string; helperCommand: string; credentialRoute: string }> {
+async function writeSessionCredentialFiles(): Promise<{ credentialConfigPath: string; helperPath: string; helperCommand: string; credentialRoute: string }> {
   // 只写取票要用的两份:helper 与装 secret 的 curl 配置,都是 0600 数据文件(没有执行位)。
   // ❌ 不再把网关令牌落盘:helper 经回环端点向宿主要票,令牌只在宿主内存里(见 credentialForRuntimeRequest)。
   // 文件名都带 CREDENTIAL_FILE_PREFIX + pid,release 与启动时的残留清扫按这个前缀收。
@@ -713,13 +716,11 @@ async function writeSessionCredentialFiles(
   })
   const helperPath = helper.path
   const credentialConfigPath = helper.config.path
-  credentialRoutes.set(credentialRoute, sessionId)
   try {
     await writeFile(credentialConfigPath, helper.config.contents, { mode: 0o600 })
     // 数据文件,不给执行位:POSIX 由 `/bin/sh` 读它,Windows 的 `.cmd` 由 cmd.exe 读它(见 credentialHelperFile)。
     await writeFile(helperPath, helper.contents, { mode: 0o600 })
   } catch (error) {
-    credentialRoutes.delete(credentialRoute)
     await Promise.all([
       rm(credentialConfigPath, { force: true }),
       rm(helperPath, { force: true }),
@@ -1126,6 +1127,12 @@ async function rotatePlatformLease(sessionId: string): Promise<boolean> {
     held.renewalFailedAt = undefined
     clearPlatformIssueBackoff(sessionId)
     held.leaseStartedAt = issuedAt
+    // The request was counted before admission, possibly against an already expired deadline.
+    if (held.inFlight) {
+      clearTimeout(held.keepAliveTimer)
+      held.keepAliveTimer = undefined
+      armKeepAlive(sessionId, held)
+    }
     persistRelaySession(sessionId)
     observeLease(held, replacement.accessSessionId, () => ({
       leaseExpiresAt: replacement.expiresAt, operation: 'issue', outcome: 'success', classification: 'lease-reissued',
@@ -1586,6 +1593,36 @@ async function platformLaunchReviewer(
   return { model: resolution.ok && resolution.reviewer.kind === 'platform' ? aliasOf(reviewer) : reviewer, review }
 }
 
+async function platformAgentIdentity(
+  input: PlatformModelForSessionInput & { authProvider: RuntimeAuthProvider }, selection?: AgentModelSelection,
+) {
+  // #4277 按当下账号找这条会话的 agent:活动行归别家 ⇒ 视为还没有身份,交给 ensureAgentUserId
+  // (provisioning 会停放别家的行、给当前账号登记),❌ 拿别家的 agent 去签额度(RLS 必拒)。
+  const currentOwnerUserId = (await input.authProvider.getAuth())?.userId ?? null
+  const agentUserId = await guguAgentUserIdForSession(
+    input.identitySessionId ?? input.sessionId,
+    input.env ?? process.env,
+    currentOwnerUserId,
+  )
+    ?? (selection ? await input.ensureAgentUserId?.() ?? null : null)
+  if (!agentUserId) {
+    // 同上:身份签不出来(这个 provider 不注册咕咕身份、或 provisioning 失败)时,选了平台模型的会话
+    // 必须停下。悄悄跑 BYOK 是「界面说 A、实际跑 B」,而且用户的 Key 在他不知情时被花掉了。
+    if (selection) {
+      throw platformRefusal(
+        input.surface === 'cui' ? 'no-identity-chat' : 'no-identity-terminal',
+        `session has no gugu identity (${input.providerId} registers none); cannot issue platform quota`,
+      )
+    }
+    return null
+  }
+
+  // @@@5331 平台令牌要拿公网身份行才签得出来 —— 会话启动本身不等它,但走到签令牌
+  // 这一步必须等它落地(内网身份即刻、公网身份后台落地,见 #5323)。
+  await input.awaitCloudIdentity?.(agentUserId)
+  return agentUserId
+}
+
 async function resolvePlatformModelForSession(input: PlatformModelForSessionInput): Promise<SessionpagePlatformModel> {
   const env = input.env ?? process.env
   // 选了 harness 自家模型 = 这次会话不上平台。在问 agent 之前就返回:agent 级配置在这条路上已经
@@ -1606,30 +1643,9 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
     await assertUserModelAllowed(env, input.providerId, input.platformModel.modelId)
   }
 
-  // #4277 按当下账号找这条会话的 agent:活动行归别家 ⇒ 视为还没有身份,交给 ensureAgentUserId
-  // (provisioning 会停放别家的行、给当前账号登记),❌ 拿别家的 agent 去签额度(RLS 必拒)。
-  const currentOwnerUserId = (await input.authProvider.getAuth())?.userId ?? null
-  const agentUserId = await guguAgentUserIdForSession(
-    input.identitySessionId ?? input.sessionId,
-    env,
-    currentOwnerUserId,
-  )
-    ?? (selection ? await input.ensureAgentUserId?.() ?? null : null)
-  if (!agentUserId) {
-    // 同上:身份签不出来(这个 provider 不注册咕咕身份、或 provisioning 失败)时,选了平台模型的会话
-    // 必须停下。悄悄跑 BYOK 是「界面说 A、实际跑 B」,而且用户的 Key 在他不知情时被花掉了。
-    if (selection) {
-      throw platformRefusal(
-        input.surface === 'cui' ? 'no-identity-chat' : 'no-identity-terminal',
-        `session has no gugu identity (${input.providerId} registers none); cannot issue platform quota`,
-      )
-    }
-    return NOT_ON_PLATFORM
-  }
-
-  // @@@5331 平台令牌要拿公网身份行才签得出来 —— 会话启动本身不等它,但走到签令牌
-  // 这一步必须等它落地(内网身份即刻、公网身份后台落地,见 #5323)。
-  await input.awaitCloudIdentity?.(agentUserId)
+  const connected = { ...input, authProvider: input.authProvider }
+  const agentUserId = await platformAgentIdentity(connected, selection)
+  if (!agentUserId) return NOT_ON_PLATFORM
 
   // The creation composer persists its selected effort in the conversation config. Read that
   // record here, at the shared platform injection boundary, so every surface uses the same value.
@@ -1666,6 +1682,36 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   })
   clearPlatformIssueBackoff(input.sessionId)
   if (!launch.access) return NOT_ON_PLATFORM
+
+  const staged: string[] = []
+  const id = launch.access.accessSessionId
+  try {
+    return await activatePlatformLaunch(connected, { ...launch, access: launch.access },
+      { agentUserId, issuedAt, recordedEffort, selection, staged })
+  } catch (error) {
+    // Until publication, release by session would find nothing. Only roll back this issue's own files and lease.
+    if (platformCredentialGenerationForSession(input.sessionId) === id) {
+      await releasePlatformModelForSession(input.sessionId, id)
+    } else {
+      forgetReviewRoute(input.sessionId)
+      await Promise.allSettled(staged.map(path => rm(path, { force: true })))
+      await revokePlatformModelAccess(input.authProvider, id).catch(() => {
+        log.warn({ sessionId: input.sessionId }, 'Launch rollback could not settle the lease; retained in the ledger')
+      })
+    }
+    throw error
+  }
+}
+
+type Launch = Awaited<ReturnType<typeof resolveAgentModelLaunch>>
+async function activatePlatformLaunch(
+  input: PlatformModelForSessionInput & { authProvider: RuntimeAuthProvider },
+  launch: Launch & { access: NonNullable<Launch['access']> },
+  { agentUserId, issuedAt, recordedEffort, selection, staged }: {
+    agentUserId: string; issuedAt: number; recordedEffort: string | null; selection?: AgentModelSelection; staged: string[]
+  },
+): Promise<SessionpagePlatformModel> {
+  const env = input.env ?? process.env
 
   // 起始推理档 = 记录里那一档 ∩ 该模型在目录里认的档 ∩ 这家引擎的词表(与 composer 能选的档同一个交集)。
   // 不在交集里的(旧存档、换模型留下的旧档)不武装、harness 用默认 —— 原样交给 OpenCode 家族的物化器会抛错,
@@ -1721,12 +1767,14 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
     && dialectModelArgsTargetVisibleClient(dialect)
   const wantsSettingsDocument = contract ? needsSettingsDocument(contract) : legacyVisibleClientArgv
   const credentialEndpoint = await ensureCredentialEndpoint()
-  const credentialHelper = delivery === 'credential-helper' ? await writeSessionCredentialFiles(input.sessionId) : null
+  const credentialHelper = delivery === 'credential-helper' ? await writeSessionCredentialFiles() : null
+  if (credentialHelper) staged.push(credentialHelper.credentialConfigPath, credentialHelper.helperPath)
   // A relayed session whose credentials travel in a settings document names a key command there, never the key
   // itself (@@@relay-key-off-argv).
-  const relayKeyHelper = delivery === 'credential-proxy' && wantsSettingsDocument
+  const relayKeyHelper = input.providerId === 'claude' && delivery === 'credential-proxy' && wantsSettingsDocument
     ? await writeRelayKeyHelper(credentialEndpoint.secret)
     : null
+  if (relayKeyHelper) staged.push(relayKeyHelper.helperPath)
   const credentialRoute = credentialHelper?.credentialRoute ?? randomUUID()
   const platformProvider: PlatformProvider = credentialHelper
     ? {
@@ -1844,20 +1892,8 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
       ? { ...CLAUDE_TUI_BASE_SETTINGS, ...materialized.settingsOverride }
       : materialized.settingsOverride
     : undefined
-  let settingsPath: string | undefined
-  try {
-    settingsPath = settingsDocument ? await writeSessionSettingsFile(settingsDocument) : undefined
-  } catch (error) {
-    if (credentialHelper) {
-      credentialRoutes.delete(credentialHelper.credentialRoute)
-      await Promise.all([
-        rm(credentialHelper.credentialConfigPath, { force: true }),
-        rm(credentialHelper.helperPath, { force: true }),
-      ]).catch(() => undefined)
-    }
-    if (relayKeyHelper) await rm(relayKeyHelper.helperPath, { force: true }).catch(() => undefined)
-    throw error
-  }
+  const settingsPath = settingsDocument ? await writeSessionSettingsFile(settingsDocument) : undefined
+  if (settingsPath) staged.push(settingsPath)
   // Codex remote TUI owns no inference, but it still runs Codex's startup auth gate. Current Codex skips
   // that gate only when the client itself sees a custom provider declaration; OPENAI_API_KEY alone is the
   // default-provider login input and still renders the menu. Reuse the exact secret-free provider block

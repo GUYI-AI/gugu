@@ -8,7 +8,9 @@
 // 登录态(RuntimeAuthProvider)、身份供给(SessionpageProvisionDeps),两样在两种宿主里都有。❌ 不在网页版另写一份:两份就会漂,而这正是 #5012 要消灭的那个形状。
 //
 // ⚠️ 本模块 ❌ 不碰 BrowserWindow / ipcMain / app,只被宿主接线调用。
-import type { RuntimeAuthProvider } from '@gugu/core'
+import { cachedAgentModelSelection, type RuntimeAuthProvider } from '@gugu/core'
+import { hostCopy } from '../host-locale-store'
+import { localAgentForSession } from './sessionpage-session-agent'
 import { hasCredentialSink, requireInjectionContract, shouldReuseHeldPlatformToken } from '../engine-injection-contract'
 import { findInjectionContract } from '../engine-injection-contract'
 import {
@@ -422,6 +424,20 @@ function codexAcpLaunch(
   }
 }
 
+// A previous host could detach these CLIs with a static ticket and no relay route. A tmux attach
+// cannot replace their settings. Never interrupt active work: only the person's Stop, followed by
+// a normal fresh spawn of the same conversation, can install a new route and resume its native id.
+async function requireAttachableTerminal(context: PlatformHooksContext, info: EmdashPtySessionpageStartInfo) {
+  if (info.start !== 'reattach' || (info.providerId !== 'qwen' && info.providerId !== 'pi')) return
+  if (info.platformModel === null) return
+  if (info.platformModel === undefined) {
+    const owner = (await context.authProvider()?.getAuth())?.userId
+    const agent = await localAgentForSession(info.sourceSessionId ?? info.sessionId, context.env, owner)
+    if (!agent || cachedAgentModelSelection(agent).source !== 'platform') return
+  }
+  throw Object.assign(new Error(hostCopy().sessionPlatform.stopOldTerminal), { awaitsPerson: true })
+}
+
 async function resolvePtyPlatform(context: PlatformHooksContext, info: EmdashPtySessionpageStartInfo) {
   const { deps, env, provisionDeps, authProvider } = context
   // Startup wake can precede tmux lease recovery. Reuse follows the engine contract: Codex binds the
@@ -438,6 +454,7 @@ async function resolvePtyPlatform(context: PlatformHooksContext, info: EmdashPty
   // #6264 接回 tmux 里还在跑的 agent(不会起新的):它手里就是当初那份凭据,原样交回,❌ 另签一张
   // (重签会先撤掉、删掉它正在用的那份)。接回还是新起由起进程的那一处判定(`info.start`),这里不再问 tmux。
   if (held && info.start === 'reattach') return { platform: held, reusedHeld: true }
+  await requireAttachableTerminal(context, info)
   const platform = await orConnectionModel(context, await platformModelForSession({
     sessionId: info.sessionId,
     providerId: info.providerId,

@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { createServer, ServerResponse } from 'node:http'
+import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -102,6 +103,7 @@ vi.mock('../../../../apps/desktop/electron/model-access', async (importOriginal)
   resolveAgentModelLaunch: (...args: unknown[]) => resolveAgentModelLaunch(...args),
   revokePlatformModelAccess: (...args: unknown[]) => revokePlatformModelAccess(...args),
   renewPlatformModelAccess: (...args: unknown[]) => renewPlatformModelAccess(...args),
+  claimPlatformAccessForThisProcess: async () => undefined,
   markPlatformAccessDetached: (...args: unknown[]) => markPlatformAccessDetached(...args),
 }))
 vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/getSessions', () => ({
@@ -421,6 +423,118 @@ describe('#2503 session-page sessions carry the designated model', () => {
       expect(failures).toEqual([[expect.objectContaining({ generation: 'sess-1', classification: 'serviceUnavailable' })]])
     } finally {
       await releasePlatformModelForSession(SESSION)
+    }
+  })
+
+  const replacementFor = (relayUrl: string) => ({
+    accessSessionId: 'replacement', relayUrl, token: 'fixture', model: 'glm-5.2-codex',
+    modelId: 'glm-5.2', protocol: 'openai-responses', expiresAt: new Date(Date.now() + 900_000).toISOString(),
+    contextWindow: 1_000_000, switchableModels: [], membershipLocked: [],
+  })
+
+  it.each([900_000, -1])('renews the admitted lease during an open stream (initial expiry %i ms) and stops on close', async ttl => {
+    let finish!: () => void
+    const upstream = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write('data: one\\n\\n')
+      finish = () => res.end()
+    })
+    await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
+    const relayUrl = 'http://127.0.0.1:' + (upstream.address() as { port: number }).port
+    // Keep the socket timers real; advance only the relay's deadline, not the HTTP stack's idle timeout.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const arm = vi.spyOn(globalThis, 'setTimeout')
+    const stop = vi.spyOn(globalThis, 'clearTimeout')
+    try {
+      agentOnThisSession()
+      platformLaunch('glm-5.2-codex', ttl, 1_000_000, [], 'first', relayUrl)
+      issuePlatformModelAccess.mockResolvedValue(replacementFor(relayUrl))
+      renewPlatformModelAccess.mockImplementation(async () => ({
+        expiresAt: new Date(Date.now() + 900_000).toISOString(), membershipLocked: [],
+      }))
+      const { platformProvider: local } = await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
+      const response = await fetch(local!.baseUrl + '/responses', {
+        method: 'POST', headers: { authorization: 'Bearer ' + local!.apiKey }, body: '{}',
+      })
+      expect(response.status).toBe(200)
+      const first = arm.mock.calls.findIndex(([, ms]) => ms === 450_000)
+      expect(first).toBeGreaterThanOrEqual(0)
+      expect(renewPlatformModelAccess).not.toHaveBeenCalled()
+      clearTimeout(arm.mock.results[first]!.value)
+      vi.setSystemTime(Date.now() + 450_001)
+      const renew = arm.mock.calls[first]![0]
+      if (typeof renew !== 'function') throw new Error('Missing keep-alive callback')
+      renew()
+      await new Promise<void>(resolve => setImmediate(resolve))
+      expect(renewPlatformModelAccess).toHaveBeenCalledExactlyOnceWith(authProvider, ttl < 0 ? 'replacement' : 'first')
+      const next = arm.mock.calls.findIndex(([, ms], index) => index > first && ms === 450_000)
+      expect(next).toBeGreaterThan(first)
+      finish()
+      await response.text()
+      expect(stop.mock.calls.some(([id]) => id === arm.mock.results[next]!.value)).toBe(true)
+    } finally {
+      finish?.()
+      arm.mockRestore()
+      stop.mockRestore()
+      vi.useRealTimers()
+      await releasePlatformModelForSession(SESSION)
+      upstream.closeAllConnections()
+      upstream.close()
+    }
+  })
+
+  it('does not replay a broken stream; a removed route and a stopped listener fail differently', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'gugu-relay-outage-'))
+    const boot = async () => {
+      configurePlatformRelayPersistence({ dataDir, log: createLogger('test') })
+      return restorePlatformRelaySessions({ authProvider, liveSessions: async () => new Set([SESSION]) })
+    }
+    let received = 0
+    const upstream = createServer((_req, res) => {
+      received++
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write('data: one\\n\\n')
+      if (received > 1) res.end()
+    })
+    await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
+    try {
+      resetPlatformRelayPersistenceForTest()
+      await boot()
+      const relayUrl = 'http://127.0.0.1:' + (upstream.address() as { port: number }).port
+      agentOnThisSession()
+      platformLaunch('glm-5.2-codex', 900_000, 1_000_000, [], 'first', relayUrl)
+      const { platformProvider: local } = await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
+      const send = () => fetch(local!.baseUrl + '/responses', {
+        method: 'POST', headers: { authorization: 'Bearer ' + local!.apiKey, connection: 'close' }, body: '{}',
+      })
+      const response = await send()
+      const reader = response.body!.getReader()
+      expect((await reader.read()).done).toBe(false)
+      resetPlatformRelayPersistenceForTest()
+      await expect(reader.read()).rejects.toThrow()
+      // No pool: this is a new TCP connection in the gap before rebind.
+      const probe = createConnection(Number(new URL(local!.baseUrl).port), '127.0.0.1')
+      const result = await new Promise<string | undefined>(resolve => {
+        probe.once('connect', () => resolve('connected'))
+        probe.once('error', (error: NodeJS.ErrnoException) => resolve(error.code))
+      })
+      probe.destroy()
+      expect(result).toBe('ECONNREFUSED')
+      expect((await boot()).restored).toEqual([SESSION])
+      expect(received).toBe(1)
+      issuePlatformModelAccess.mockResolvedValue(replacementFor(relayUrl))
+      const later = await send()
+      expect(later.status).toBe(200)
+      await later.text()
+      await releasePlatformModelForSession(SESSION)
+      expect((await send()).status).toBe(404)
+      expect(received).toBe(2)
+    } finally {
+      await releasePlatformModelForSession(SESSION)
+      resetPlatformRelayPersistenceForTest()
+      await rm(dataDir, { recursive: true, force: true })
+      upstream.closeAllConnections()
+      upstream.close()
     }
   })
 
@@ -1019,6 +1133,17 @@ describe('#2503 session-page sessions carry the designated model', () => {
     expect(config.provider['gugu-platform'].options.apiKey).not.toBe('sk-session')
   })
   // #7103 内部不变量坏了:界面只说「咕咕这边出错了」,写给开发者的那句只进日志。
+  it.each(['codebuddy', 'dsh'])('does not create a Claude key command for %s', async providerId => {
+    agentOnThisSession()
+    platformLaunch('glm-5.2', 900_000, 1_000_000)
+    try {
+      const model = await platformModelForSession({ surface: 'cui', sessionId: SESSION, providerId, authProvider })
+      expect(model.platformProvider?.apiKeyCommand === undefined).toBe(true)
+    } finally {
+      await releasePlatformModelForSession(SESSION)
+    }
+  })
+
   it('rejects an OpenCode platform launch without a context window before spawning', async () => {
     agentOnThisSession()
     platformLaunch('glm-5.2-codex')
@@ -1026,6 +1151,8 @@ describe('#2503 session-page sessions carry the designated model', () => {
     await expect(platformModelForSession({
       surface: 'tui', sessionId: SESSION, providerId: 'opencode', authProvider,
     })).rejects.toThrow('gugu-models:service-unavailable')
+    expect(revokePlatformModelAccess).toHaveBeenCalledExactlyOnceWith(authProvider, 'sess-1')
+    expect(heldPlatformModelForSession(SESSION)).toBeNull()
   })
   it('refuses to start an engine it cannot pin, instead of spending the turn', async () => {
     agentOnThisSession()

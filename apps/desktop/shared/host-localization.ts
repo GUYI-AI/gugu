@@ -183,6 +183,7 @@ const HOST_CATALOG = {
       later: '稍后',
     },
     sessionPlatform: {
+      stopOldTerminal: '旧终端仍在运行。请等当前工作完成，停止智能体，再重新打开这条会话。',
       /**
        * 会话跑到一半、咕咕额度的凭据签不出来时,agent 自己界面上显示的那一句(claude 显示为
        * `apiKeyHelper failed: exited 1: <这一句>`,codex / opencode 显示为请求被拒的原因)。
@@ -348,6 +349,7 @@ const HOST_CATALOG = {
       later: 'Later',
     },
     sessionPlatform: {
+      stopOldTerminal: 'The previous terminal is still running. Let it finish, stop the agent, then reopen this conversation.',
       credentialUnavailable: {
         signedOut: 'Gugu: you are signed out. Sign in again in Gugu, then resend',
         modelUnavailable: 'Gugu: this model is currently unavailable. Switch to another model, then resend',
