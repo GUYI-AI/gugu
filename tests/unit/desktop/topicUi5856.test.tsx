@@ -12,7 +12,7 @@ import * as attachmentReader from '../../../apps/desktop/src/lib/attachmentBytes
 import { followRendererSession, queryClient as attachmentQueryClient } from '../../../apps/desktop/src/lib/replica'
 
 import type { TopicSummary } from '@gugu/core/shared/types/chat'
-import { createNode, createReactHarness, clickElement, deferred, message, renderWithAppProviders, unread } from '../../support/testHarness'
+import { createNode, createReactHarness, clickElement, deferred, message, renderWithAppProviders } from '../../support/testHarness'
 import { chatWindowStub } from '../../support/chatWindowStub'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 
