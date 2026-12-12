@@ -4,7 +4,7 @@ import { page } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import type { CapturedUnreadEntry } from '@/lib/chatUnreadLocator'
 import { chat, createReactHarness, message, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
 
@@ -26,8 +26,8 @@ const entryOf = (consume: () => void): CapturedUnreadEntry => ({ chatId: 'group'
 const pill = () => harness!.container.querySelector('[data-unread-above]')
 const settled = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)))
 
-async function present(entry: CapturedUnreadEntry, view: { hidden?: boolean; strict?: boolean; gone?: boolean } = {}) {
-  const panel = view.gone ? null : <div style={{ height: 600, display: 'flex', flexDirection: 'column' }}><ChatAreaPanel hidden={view.hidden} /></div>
+async function present(entry: CapturedUnreadEntry, view: { hidden?: boolean; strict?: boolean; gone?: boolean; mobile?: boolean } = {}) {
+  const panel = view.gone ? null : <div style={{ height: 600, display: 'flex', flexDirection: 'column' }}><ChatAreaPanel hidden={view.hidden} mobile={view.mobile} /></div>
   await renderWithAppProviders(harness!, view.strict ? <StrictMode>{panel}</StrictMode> : panel, { chat: {
     chats: [group], activeChat: group, activeChatId: 'group', messages, unreadEntry: entry, jumpToUnreadEntry: vi.fn(async () => {}) } })
 }
@@ -56,4 +56,26 @@ it('keeps the entry through a StrictMode remount of the same opening', async () 
   await until('the pill shows', () => !!pill())
   await settled()
   expect(consume).not.toHaveBeenCalled()
+})
+
+it.each([1100, 375])('points to an unmounted mention above, then clears its count on the first press at %ipx', async width => {
+  await page.viewport(width, 700)
+  harness = createReactHarness()
+  const call = { message_id: 'm7', seq: 7 }
+  const entry = { ...entryOf(vi.fn()), calls: 1, locator: { message_id: call.message_id, message_seq: call.seq, first_call: call } }
+  await present(entry, { mobile: width === 375 })
+  const viewport = harness.container.querySelector<HTMLElement>('[data-unread-stream-surface="main"]')!
+  const mention = () => harness!.container.querySelector('[data-unread-mention]')
+  const row = () => viewport.querySelector('[data-msg-id="m7"]')
+  await until('mention at the loaded tail', () => !!mention() && !!viewport.querySelector('[data-msg-id="m40"]'))
+  await untilStable('mounted range', () => [viewport.scrollTop, viewport.scrollHeight, mention()?.textContent])
+  expect(row()).toBeNull()
+  const before = mention()?.textContent
+  await page.getByRole('button', { name: /mention of you/ }).click()
+  await until('mention reached', () => !!row() && !mention()?.hasAttribute('aria-busy'))
+  const target = row()!.getBoundingClientRect(), view = viewport.getBoundingClientRect()
+  expect(target.bottom).toBeGreaterThan(view.top)
+  expect(target.top).toBeLessThan(view.bottom)
+  expect.soft(before).toContain('↑')
+  expect(mention()).toBeNull()
 })

@@ -52,7 +52,8 @@ export function withLiveCalls(cursor: CallStopCursor, calls: readonly LiveCall[]
 export function remainingCallStops(cursor: CallStopCursor | null): number {
   if (!cursor) return 0
   const known = cursor.seqs.length - cursor.next
-  return cursor.more ? Math.max(known, cursor.calls - cursor.next, 1) : known
+  // A possible next page is not itself an unread call.
+  return cursor.more ? Math.max(known, cursor.calls - cursor.next) : known
 }
 
 export function currentCallStop(cursor: CallStopCursor | null): number | undefined {

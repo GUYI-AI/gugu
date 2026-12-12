@@ -129,11 +129,13 @@ async function stopMessage(messages: readonly MessageItem[], accountId: string, 
   return message && !message.retracted_at && !message.unreadable ? message : null
 }
 
-/** The stop at `seq` is not above the viewport: its row is on screen or under it, or it is not loaded and comes after what is. */
+/** The stop at `seq` is not above the viewport: its row is on screen or under it, or it follows the mounted range. */
 function stopIsBelow(scroller: HTMLElement, messages: readonly MessageItem[], seq: number): boolean {
   const message = messages.find(row => row.seq === seq && !row.thread_root_id)
   const row = message && messageRowElement(scroller, message.id, seq)
   if (row) return row.getBoundingClientRect().bottom > scroller.getBoundingClientRect().top
-  const first = messages.find(row => !row.thread_root_id)
+  // The virtual list can start well after the loaded window. Compare seqs, not a row index (albums share a row).
+  const firstId = scroller.querySelector<HTMLElement>('[data-msg-id]')?.dataset.msgId
+  const first = messages.find(row => firstId ? row.id === firstId : !row.thread_root_id)
   return first !== undefined && seq > first.seq
 }
