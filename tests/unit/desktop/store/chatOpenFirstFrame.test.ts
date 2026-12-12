@@ -650,6 +650,75 @@ describe('打开会话的第一帧', () => {
     harness.cleanup()
   })
 
+  it.each<{ reads: Record<string, number>; expected: Record<string, number> }>([
+    { reads: { a1: 5, live: 6 }, expected: { a1: 5, live: 8 } },
+    { reads: { a1: 1 }, expected: { a1: 1 } },
+    { reads: {}, expected: {} },
+  ])('paints warm group reads only for display before the next answer $reads', async ({ reads, expected }) => {
+    list.rows = [{ ...chatA, kind: 'group' }]
+    network.resolve()
+    const answer = deferred<Record<string, number>>()
+    const known = { a1: 3, left: 1 }
+    readSeqs.mockResolvedValueOnce(known).mockReturnValueOnce(answer.promise)
+    const harness = await mount()
+    try {
+      await act(async () => { select('chatA') })
+      await vi.waitFor(() => expect(framesOf('chatA').at(-1)?.memberReadSeqs).toEqual(known), WAIT)
+      await act(async () => { select(null) })
+      frames.length = 0
+      await act(async () => { select('chatA') })
+      const first = framesOf('chatA')[0]!
+      expect(first.messages.map(row => row.id)).toEqual(['msgA1'])
+      expect(first.memberReadSeqs).toEqual(known)
+      expect(sharedAccess.read('chatA').memberReadSeqs).toEqual({})
+      await act(async () => {
+        if ('live' in reads) {
+          for (const receive of channelListeners.get('chat:chatA|*')!) receive({ user_id: 'live', last_read_seq: 8 }, 'read')
+        }
+        answer.resolve(reads)
+        await conversationOpened('user1', 'chatA')
+      })
+      expect(framesOf('chatA').at(-1)?.memberReadSeqs).toEqual(expected)
+      expect(openConversation).toHaveBeenCalledTimes(2)
+    } finally { answer.resolve({}); harness.cleanup() }
+  })
+
+  it.each(['user2', null])('forgets warm group reads on a roster change, window removal and switching account to %s', async id => {
+    const { useChatWindowCache } = await import('../../../../apps/desktop/src/store/chatWindowPublication')
+    const { announceRosterChanges } = await import('../../../../apps/desktop/src/lib/rosterChanges')
+    const harness = createReactHarness()
+    const groups = { current: [{ ...chatA, kind: 'group' as const }] }
+    let owner!: ReturnType<typeof useChatWindowCache>['cache']
+    function Owner({ viewer }: { viewer: string | null }) {
+      owner = useChatWindowCache(viewer, groups).cache
+      return null
+    }
+    try {
+      await harness.render(createElement(Owner, { viewer: 'user1' }))
+      const before = owner
+      const close = () => {
+        before.set('chatA', [msgA1])
+        const leave = before.subscribe('chatA', () => {})
+        before.patchView('chatA', { memberReadSeqs: { a1: 3 } })
+        leave()
+        expect(before.view('chatA', {}).memberReadSeqs).toEqual({ a1: 3 })
+      }
+      close()
+      announceRosterChanges('user1', [{ chatId: 'chatA', memberId: null, left: false }])
+      expect(before.view('chatA', {}).memberReadSeqs).toEqual({})
+      close()
+      before.delete('chatA')
+      expect(before.view('chatA', {}).memberReadSeqs).toEqual({})
+      close()
+      before.clear()
+      expect(before.view('chatA', {}).memberReadSeqs).toEqual({})
+      close()
+      await harness.render(createElement(Owner, { viewer: id }))
+      expect(before.view('chatA', {}).memberReadSeqs).toEqual({})
+      expect(owner.view('chatA', {}).memberReadSeqs).toEqual({})
+    } finally { harness.cleanup() }
+  })
+
   it('does not attach the previous chat’s watermarks to bodies painted before the new watermarks arrive', async () => {
     network.resolve()
     const watermarks = deferred<Record<string, number>>()

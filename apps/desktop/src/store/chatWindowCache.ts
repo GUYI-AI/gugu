@@ -18,7 +18,13 @@ type Listener = (rows: MessageItem[]) => void
 
 /** Account data and receipts are shared; each presenter owns its history range and navigation. */
 export class ChatWindowCache extends Map<string, MessageItem[]> {
-  constructor(private readonly accountId: string | null = null) { super() }
+  constructor(private readonly accountId: string | null = null, private readonly isGroup: (id: string) => boolean = () => false) { super() }
+  // Display only. Never feed a prior opening's reads into the new opening's monotone merge.
+  private readonly readSeeds = new Map<string, Record<string, number>>()
+  clearReadSeeds(): void { this.readSeeds.clear() }
+  forgetReadSeed(chatId: string): void {
+    if (this.readSeeds.delete(chatId)) this.publish(chatId)
+  }
   private readonly histories = new Map<string, { window: ChatHistoryWindow; stop: () => void; stopReading?: () => void; receipts: Set<string>; peopleRead: Set<string>; view: ConversationSnapshot }>()
   private readonly listeners = new Map<string, Map<Listener, ConversationViewport>>()
   override set(chatId: string, rows: MessageItem[]): this {
@@ -51,6 +57,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     this.getHistory(chatId)?.reset(chatId)
     for (const viewport of this.listeners.get(chatId)?.values() ?? []) viewport.window?.reset(chatId)
     this.patchView(chatId, { activeThreadRootId: null, threadMessages: [], loadingThread: false, memberReadSeqs: {} })
+    this.readSeeds.delete(chatId)
     const deleted = super.delete(chatId)
     if (deleted) this.publish(chatId)
     return deleted
@@ -75,15 +82,17 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
   view(chatId: string, viewport?: ConversationViewport): ConversationSnapshot {
     const window = this.history(chatId, viewport), shared = this.histories.get(chatId)!.view
     if (!viewport) return shared
-    if (viewport.shared !== shared || viewport.snapshot?.messageWindow !== window.getSnapshot()) {
+    const memberReadSeqs = this.readSeeds.get(chatId) ?? shared.memberReadSeqs
+    if (viewport.shared !== shared || viewport.snapshot?.messageWindow !== window.getSnapshot() || viewport.snapshot.memberReadSeqs !== memberReadSeqs) {
       viewport.shared = shared
-      viewport.snapshot = { ...shared, messageWindow: window.getSnapshot() }
+      viewport.snapshot = { ...shared, memberReadSeqs, messageWindow: window.getSnapshot() }
     }
     return viewport.snapshot!
   }
   patchView(chatId: string, patch: Partial<ConversationSnapshot>): void {
     const entry = this.histories.get(chatId)
     if (!entry || Object.entries(patch).every(([key, value]) => Object.is(entry.view[key as keyof ConversationSnapshot], value))) return
+    if (patch.memberReadSeqs && this.accountId) this.readSeeds.set(chatId, patch.memberReadSeqs)
     entry.view = { ...entry.view, ...patch }
     this.publish(chatId)
   }
@@ -138,6 +147,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
         const history = this.histories.get(chatId)
         history?.stopReading?.(); history?.window.invalidate(); history?.stop(); this.histories.delete(chatId)
         const rows = this.get(chatId)
+        if (!rows?.length || !this.isGroup(chatId)) this.readSeeds.delete(chatId)
         if (rows) super.set(chatId, trimToMessageWindow(rows))
       }
     }

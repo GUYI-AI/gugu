@@ -1,7 +1,8 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
-import type { MessageItem } from '@gugu/core/shared/types/chat'
+import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { AccountImRepository } from '../lib/imRepository'
+import { subscribeRosterChanges } from '../lib/rosterChanges'
 import { chatService } from '../lib/chat'
 import { openConversation, refreshStoredRange, type OpenedConversation } from '../lib/conversationReads'
 import { seedCacheFromDisk } from './chatDiskWindow'
@@ -27,8 +28,14 @@ export async function refreshConversationWindow(options: {
   } finally { revalidating.delete(chatId) }
 }
 
-export function useChatWindowCache(accountId?: string | null) {
-  const cache = useMemo(() => new ChatWindowCache(accountId), [accountId])
+export function useChatWindowCache(accountId: string | null, chats: { current: readonly ChatItem[] }) {
+  const cache = useMemo(() => new ChatWindowCache(accountId, id => chats.current.find(row => row.id === id)?.kind === 'group'), [accountId, chats])
+  useEffect(() => {
+    const stop = subscribeRosterChanges((viewer, changes) => {
+      if (viewer === accountId) for (const { chatId } of changes) cache.forgetReadSeed(chatId)
+    })
+    return () => { stop(); cache.clearReadSeeds() }
+  }, [accountId, cache])
   return { cache, subscribeChatWindow: cache.subscribe }
 }
 

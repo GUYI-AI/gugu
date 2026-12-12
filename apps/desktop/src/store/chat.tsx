@@ -68,7 +68,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const unreadNavigationRef = useRef<ReturnType<typeof useChatUnreadStreamNavigation> | null>(null)
   const activeThreadRootIdRef = useRef<string | null>(null)
   // Account facts/read ownership are shared; history and navigation belong to each presenter.
-  const { cache } = useChatWindowCache(userId)
+  const { cache } = useChatWindowCache(userId, chatsRef)
   const startConversationRef = useRef<(chatId: string) => () => void>(() => () => undefined)
   const subscribeChatWindow = useCallback<ChatConversationAccess['subscribe']>((chatId, listener, viewport) =>
     cache.subscribe(chatId, listener, () => startConversationRef.current(chatId), viewport), [cache])
