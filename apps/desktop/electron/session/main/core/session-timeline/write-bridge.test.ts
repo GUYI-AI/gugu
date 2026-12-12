@@ -340,12 +340,12 @@ describe('session text admission fencing', () => {
   });
 });
 
-it('forwards a remote person Stop to the active turn without holding the host queue', async () => {
+it('retires insert cancellation attempts before forwarding a remote person Stop', async () => {
   const cancel = vi.fn(async (id: string, personStop?: true) => {
     state.calls.push(`cancel:${id}:${personStop}`);
     return true;
   });
   bridge.setSessionCancel(cancel);
   await expect(bridge.deliverSessionCancel(target)).resolves.toEqual({ cancelled: true });
-  expect(state.calls).toEqual(['cancel:conv-1:true']);
+  expect(state.calls).toEqual(['stop:conv-1', 'cancel:conv-1:true']);
 });

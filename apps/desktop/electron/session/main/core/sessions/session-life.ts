@@ -89,6 +89,8 @@ interface Entry {
   recoveryEpoch: number;
   /** Ephemeral, one-use consent. Restart, account change, stop or replacing the row invalidates it. */
   resendConfirmations: Map<string, ResendConfirmation>;
+  /** A cancellation refusal belongs to this live entry, not to the persisted insert intent. */
+  insertCancellations?: Map<string, { turnId: string; retry: boolean }>;
   since: number;
   /** The store's `resumes`, read when the entry is made and again as each run starts (a first start records its native id). */
   resumes: boolean;
@@ -771,6 +773,31 @@ export class SessionLife {
       && this.ports.store(sessionId).unaccepted(sessionId).some(row => row.message.id === messageId && row.state === 'queued' && isInserted(row) && !isCompact(row));
   }
 
+  /** Claims the exact old turn's cancellation. Only a confirmed refusal can make it claimable again. */
+  beginInsertCancellation(sessionId: string, messageId: string, turnId: string, retry: boolean): ((refused: boolean) => void) | undefined {
+    const entry = this.entries.get(sessionId);
+    if (!entry || !this.insertWaitsBehindTurn(sessionId, messageId)) return;
+    const attempts = entry.insertCancellations ??= new Map<string, { turnId: string; retry: boolean }>();
+    const previous = attempts.get(messageId);
+    if (retry ? !previous?.retry || previous.turnId !== turnId : previous !== undefined) return;
+    const attempted = { turnId, retry: false };
+    attempts.set(messageId, attempted);
+    if (retry) this.publish(sessionId, entry);
+    return refused => {
+      if (this.entries.get(sessionId) !== entry || attempts.get(messageId) !== attempted) return;
+      attempts.delete(messageId);
+      if (!refused || !this.insertWaitsBehindTurn(sessionId, messageId)) return;
+      attempts.set(messageId, { turnId, retry: true });
+      this.publish(sessionId, entry);
+    };
+  }
+
+  /** Stop retires insert cancellation attempts before idle; the queued messages themselves still drain at idle. */
+  stopTurn(sessionId: string): void {
+    const entry = this.entries.get(sessionId);
+    if (entry && retireInsertCancellations(entry)) this.publish(sessionId, entry);
+  }
+
   /** Lifecycle facts only (status feed, session_get): no pending rows read. */
   status(sessionId: string): LifeStatus {
     const entry = this.known(sessionId);
@@ -843,6 +870,7 @@ export class SessionLife {
       throw error;
     }
     entry.life = life;
+    const retiredRetries = (life.kind !== 'ready' || life.agent !== 'busy') && retireInsertCancellations(entry);
     this.logCommitted(sessionId, event, previous, life, committed);
     this.leaseRun(sessionId, entry, event, life, oldRun, effects);
     for (const effect of effects) if (effect.e === 'abort') oldRun?.abort.abort();
@@ -860,7 +888,7 @@ export class SessionLife {
       this.entries.delete(sessionId);
       this.ports.removed(sessionId);
       // The internal sealed archived result of delete is never a published projection; its IO still runs below.
-    } else if (previous !== life || effects.length) this.publish(sessionId, entry);
+    } else if (shouldPublishLife(previous, life, effects, retiredRetries)) this.publish(sessionId, entry);
     this.queueEffects(sessionId, entry, effects, committed, oldRun, removed);
   }
 
@@ -1057,7 +1085,7 @@ export class SessionLife {
     return { sessionId, version: entry.version, kind: life.kind,
       stage: stageOf(entry), resumes: entry.resumes,
       pending: { count: rows.filter(row => row.state === 'queued' || row.state === 'dispatching').length,
-        items: rows.map(row => pendingItem(row, life, held.has(row.seq))) },
+        items: rows.map(row => pendingItem(row, life, held.has(row.seq), entry.insertCancellations?.get(row.message.id)?.retry === true)) },
       hold: hold?.reason ?? null,
       failure: life.kind === 'failed' ? { at: life.hold.reason === 'start-failed' ? life.hold.stage : null,
         step: life.hold.reason === 'start-failed' && life.hold.stage === 'channel' ? entry.step?.at ?? null : null,
@@ -1092,11 +1120,24 @@ export function beginSessionLifeHostQuit(): void {
   installed?.beginHostQuit();
 }
 
-function pendingItem(row: PendingRow, life: Life, held: boolean): LifeView['pending']['items'][number] {
+function retireInsertCancellations(entry: Entry): boolean {
+  const attempts = entry.insertCancellations;
+  if (!attempts?.size) return false;
+  attempts.clear();
+  return true;
+}
+
+function shouldPublishLife(previous: Life, life: Life, effects: readonly Effect[], retiredRetries: boolean): boolean {
+  return previous !== life || effects.length > 0 || retiredRetries;
+}
+
+function pendingItem(row: PendingRow, life: Life, held: boolean, insertCancellationRetry: boolean): LifeView['pending']['items'][number] {
   return { seq: row.seq, messageId: row.message.id, preview: row.message.text.slice(0, 160), text: row.message.text, kind: row.kind, sentAt: row.sentAt,
     ...(row.message.delivery?.annotations?.length ? { annotations: row.message.delivery.annotations } : {}),
     ...(row.message.delivery?.waits ? { waits: true as const } : {}), ...(row.message.delivery?.queueEdit ? { queueEdit: row.message.delivery.queueEdit } : {}),
-    ...(isInserted(row) ? { inserted: true as const } : {}), ...(held ? { held: true as const } : {}), discardable: discardable(row) || settledByHand(row),
+    ...(isInserted(row) ? { inserted: true as const,
+      ...(insertCancellationRetry && row.state === 'queued' && !held ? { insertCancellationRetry: true as const } : {}),
+    } : {}), ...(held ? { held: true as const } : {}), discardable: discardable(row) || settledByHand(row),
     resendable: (row.state === 'unknown' || resendableFailure(row)) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null };
 }
 

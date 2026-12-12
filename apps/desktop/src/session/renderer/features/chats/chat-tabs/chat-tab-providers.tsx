@@ -22,7 +22,7 @@ import { ChatSummaryAvatar } from './chat-summary-avatar';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
 import { groupPageSlot, isFolderItem, panelItemKey, WORKSPACE_APP_KIND, type PanelItem } from './chat-panel-item';
 import { TabKindMark } from '@renderer/features/apps/app-mark';
-import { takeRestore } from './chat-tab-restores';
+import { restoreClosedTab, stageTabRestore } from './chat-tab-restores';
 import { RetainedTabContent, useRetainedTabs } from '@renderer/features/tabs/retained-tab-content';
 
 /** The chat itself: its messages and composer, first in its strip, never closed. */
@@ -196,16 +196,17 @@ export const chatPanelTabProvider = createTabProvider<typeof CHAT_PANEL_TAB_KIND
   // The host's preview holds a message and a file version of this moment: gone with the window, as before.
   isPersistent: (item) => item.kind !== null,
   initialize: stateResource,
-  // Closing hands back what it was opened from (a link's message) — once the tab is
-  // gone (the engine removes it after this answer), as closeChatTab does.
+  // Closing hands back what it was opened from (a link's message), once the tab is gone.
   onBeforeClose: (entry, _resource, ctx, request) => {
-    if (request.navigation) return true;
-    const restore = takeRestore(chatIdOfView(ctx), entry.state);
-    if (restore) setTimeout(restore, 0);
+    if (!request.navigation) stageTabRestore(chatIdOfView(ctx), entry.tabId, entry.state);
     return true;
   },
   dispose: (entry, _resource, ctx) => appSurfaceStore.forget(null, groupPageSlot(chatIdOfView(ctx), entry.tabId)),
-  closed: (tabId, ctx) => appViewStore.closeSlot(null, groupPageSlot(chatIdOfView(ctx), tabId)),
+  closed: (tabId, ctx) => {
+    const slot = groupPageSlot(chatIdOfView(ctx), tabId);
+    appViewStore.closeSlot(null, slot);
+    restoreClosedTab(slot);
+  },
   TabBarItem: PanelTabItem,
   TabBarItemDragPreview: PanelTabDragPreview,
   TabContent: PanelTabContent,

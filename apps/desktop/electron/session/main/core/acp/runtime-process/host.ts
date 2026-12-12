@@ -898,11 +898,15 @@ function exposeRendererWire(): () => void {
   );
 }
 
-/** A window's cancel stops the active turn, not the host queue. */
+/** A window's Stop retires insert cancellation attempts, not queued messages. */
 function personStops(client: AcpRuntimeClient): AcpRuntimeClient {
   return {
     ...client,
-    cancelTurn: (input, meta) => client.cancelTurn({ ...input, personStop: true }, meta),
+    cancelTurn: async (input, meta) => {
+      const { sessionLife } = await import('@main/core/sessions/session-life');
+      sessionLife().stopTurn(input.sessionId);
+      return client.cancelTurn({ ...input, personStop: true }, meta);
+    },
   };
 }
 

@@ -122,8 +122,8 @@ it.each(cases)('$surface/$theme/$count/$width: pending files align above the edi
   let composerHost: HTMLElement = harness.container
   if (surface === 'new-task') {
     await act(async () => { requestGroupAgentCreation('position-task') })
-    await until('group creation sheet mounts', () => !!document.querySelector('[data-testid="phone-group-agent-sheet"]'))
-    composerHost = document.querySelector<HTMLElement>('[data-testid="phone-group-agent-sheet"]')!
+    await until('group creation page mounts', () => !!document.querySelector('[data-testid="agent-watch-create-page"]'))
+    composerHost = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"]')!
     await page.getByTestId('agent-watch-create-folder').click()
     await page.getByTestId('phone-task-folder').click()
   }

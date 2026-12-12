@@ -272,12 +272,12 @@ export const invariantCases: readonly { name: string; run: () => void }[] = [
     effect(next, { e: 'dispatch', gen: G, seq: seq(20), steer: false })
     const s = kind(next, 'ready'); assert.ok(s.kind === 'ready'); assert.equal(s.agent, 'idle')
   } },
-  { name: 'a delivery after the backlog steers mid-reply; the backlog and a row being edited wait', run() {
+  { name: 'a delivery steers mid-reply, one queued while the session started too; a row being edited waits', run() {
     const busy = decide(decide(starting('channel'), { k: 'stage-ok', gen: G, out: output('channel') }, pending([], [5]))[0], { k: 'turn-busy', gen: G })[0]
     const steered = (q: PendingView) => decide(busy, deliver, q)[1].flatMap(e => e.e === 'dispatch' ? [[e.seq, e.steer]] : [])
     assert.deepEqual(steered(pending([20], [], { eager: [20] })), [[20, true]])
     assert.deepEqual(steered(pending([20], [], { eager: [20], editing: [20] })), [])
-    assert.deepEqual(steered(pending([4], [], { eager: [4] })), [])
+    assert.deepEqual(steered(pending([4], [], { eager: [4] })), [[4, true]])
     assert.deepEqual(decide(ready('next-tool-call', 'busy'), { k: 'turn-idle', gen: G }, pending([20, 21], [], { editing: [20] }))[1], [])
   } },
   { name: 'discarding takes any queued row, never one on its way, and leaves a stop in place', run() {
