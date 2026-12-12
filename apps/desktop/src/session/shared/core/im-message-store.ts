@@ -346,8 +346,9 @@ function writtenChat(write: ImMessageWrite): string {
 }
 
 /**
- * Chats an ingest reads or writes: its rows' chats, every topic below a chat it touches (an access change can remove
- * them) and each such chat's source (whose departure decides an observer topic's).
+ * Chats an ingest reads or writes: its rows' chats, the topics a topic list names (it notes each one's source, known
+ * here or not), every topic below a chat it touches (an access change can remove them) and each such chat's source
+ * (whose departure decides an observer topic's).
  */
 export function chatsOfBatch(batch: ImMessageBatch, children: (chatId: string) => readonly string[],
   source: (chatId: string) => string | null): Set<string> {
@@ -355,6 +356,7 @@ export function chatsOfBatch(batch: ImMessageBatch, children: (chatId: string) =
   const visit = (write: ImMessageWrite) => {
     chats.add(writtenChat(write))
     if (write.type === 'chatAccess' && write.access.sourceChatId) chats.add(write.access.sourceChatId)
+    if (write.type === 'topicList') for (const topic of write.topics) chats.add(topic)
   }
   for (const write of batch.writes) visit(write)
   for (const range of [...batch.ranges ?? [], ...batch.verified ?? []]) chats.add(range.chatId)
