@@ -806,7 +806,7 @@ export interface ServerSessionBrowser {
 
 type RunningSessionBrowser = { process: ChildProcess; connection: PipeConnection };
 type OwnedStandaloneTarget = { target: PageTarget; connection: PipeConnection; closing?: Promise<void> };
-type PageSource = { connection?: PipeConnection };
+type PageSource = { connection?: PipeConnection; published?: PageTarget };
 type PageOpening = { source: PageSource; ready: Promise<PageTarget> };
 
 function tracedStderrTail(stderr: string, clipped: boolean): string {
@@ -1073,6 +1073,7 @@ export function createServerSessionBrowser(options: {
     target.once('destroyed', () => {
       if (pages.get(sessionId)?.source === source) pages.delete(sessionId);
     });
+    source.published = target;
     return target;
   }
 
@@ -1137,7 +1138,8 @@ export function createServerSessionBrowser(options: {
       return target;
     },
     async existingPage(sessionId) {
-      const target = await pages.get(sessionId)?.ready.catch(() => null);
+      const opening = pages.get(sessionId);
+      const target = standalone ? opening?.source.published : await opening?.ready.catch(() => null);
       return target && !target.isDestroyed() ? target : null;
     },
     async closeSession(sessionId) {

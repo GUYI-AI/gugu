@@ -459,3 +459,127 @@ describe('Standalone Chrome lifecycle over the real pipe adapter', () => {
     chrome.exit();
   });
 });
+
+describe('cancelled standalone opens across a profile reset', () => {
+  function resetFixture(mode: 'late-id' | 'refused-close') {
+    const partition = 'persist:gugu-browser-profile-cancelled';
+    const url = 'https://fixture.test/cancelled';
+    const rigs: ReturnType<typeof fixture>[] = [];
+    let held: Command | undefined;
+    let refused = false;
+    const pool = new StandaloneBrowserPool({
+      profilesRoot: process.cwd(),
+      installation: async () => ({ executable: '/fixture-chrome', version: 'fixture' }),
+      create: () => {
+        const rig = fixture(command => {
+          const chrome = rig.chromes[0]!;
+          if (command.method === 'Browser.close') {
+            queueMicrotask(() => chrome.exit());
+            return true;
+          }
+          if (!held && (mode === 'late-id'
+            ? command.method === 'Target.createTarget' && command.params.url === url
+            : command.method === 'Page.enable' && command.sessionId === 'watch-T2')) {
+            held = command;
+            return true;
+          }
+          if (command.method !== 'Target.closeTarget') return false;
+          if (mode === 'refused-close' && !refused) {
+            refused = true;
+            queueMicrotask(() => chrome.deliver({ id: command.id, error: { message: 'close refused' } }));
+          } else {
+            queueMicrotask(() => {
+              chrome.reply(command, { success: true });
+              chrome.deliver({ method: 'Target.targetDestroyed', params: { targetId: command.params.targetId } });
+            });
+          }
+          return true;
+        });
+        rigs.push(rig);
+        return rig.browser;
+      },
+    });
+    const open = (browserId: string, signal = new AbortController().signal) => pool.pageFor({
+      browserId, partition, signal, url: browserId === 'x' ? url : 'https://fixture.test/' + browserId,
+    });
+    return {
+      pool, open, rigs, held: () => held,
+      requests: () => rigs.flatMap(rig => rig.chromes.flatMap(chrome => chrome.commands))
+        .filter(command => command.method === 'Target.createTarget' && command.params.url === url),
+      reset: (clean: () => Promise<void>) => pool.resetProfile(partition, clean),
+    };
+  }
+
+  it('never restores a refused-close target whose first open was cancelled before delivery', async () => {
+    const f = resetFixture('refused-close');
+    try {
+      await f.open('anchor');
+      const controller = new AbortController();
+      const opening = observe(f.open('x', controller.signal));
+      await turn();
+      expect(f.held()?.method).toBe('Page.enable');
+      controller.abort(new Error('cancelled'));
+      await opening.done;
+      expect(opening.value()).toMatchObject({ message: 'close refused' });
+      await f.reset(async () => {});
+      expect(f.requests()).toHaveLength(1);
+      expect(await f.pool.existingPage('anchor')).not.toBeNull();
+      expect(await f.pool.existingPage('x')).toBeNull();
+    } finally { await f.pool.dispose(); }
+  });
+
+  it('rejects reset in bounded time while the target ID is unknown, then cleans up a late reply without restoring it', async () => {
+    const f = resetFixture('late-id');
+    const firstDeadline = new AbortController();
+    const resetDeadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+      .mockReturnValueOnce(firstDeadline.signal).mockReturnValueOnce(resetDeadline.signal);
+    try {
+      const anchor = await f.open('anchor');
+      const controller = new AbortController();
+      const opening = observe(f.open('x', controller.signal));
+      await turn();
+      expect(f.held()?.method).toBe('Target.createTarget');
+      controller.abort(new Error('cancelled'));
+      await turn();
+      firstDeadline.abort(new Error('target creation did not return'));
+      await opening.done;
+      expect(opening.value()).toMatchObject({ message: 'target creation did not return' });
+      const foreign = 'persist:gugu-browser-profile-reset-foreign';
+      expect(() => f.pool.reserveTab('x', foreign)).toThrow('another profile');
+
+      const cleaning = vi.fn(async () => {});
+      const resetting = observe(f.reset(cleaning));
+      await turn();
+      resetDeadline.abort(new Error('target creation is still pending'));
+      await turn();
+      const resetFinishedBeforeReply = resetting.settled();
+      const pendingOther = observe(f.open('other'));
+      await turn();
+      const otherFinishedBeforeReply = pendingOther.settled();
+      const anchorBeforeReply = await f.pool.existingPage('anchor');
+
+      const chrome = f.rigs[0]!.chromes[0]!;
+      chrome.reply(f.held()!, { targetId: 'late-cancelled-target' });
+      await Promise.all([resetting.done, pendingOther.done]);
+      await turn();
+      expect(resetFinishedBeforeReply).toBe(true);
+      expect(resetting.value()).toMatchObject({ message: 'target creation is still pending' });
+      expect(otherFinishedBeforeReply).toBe(true);
+      expect(anchorBeforeReply).toBe(anchor);
+      expect(cleaning).not.toHaveBeenCalled();
+      expect(chrome.commands).toContainEqual(expect.objectContaining({ method: 'Target.closeTarget',
+        params: { targetId: 'late-cancelled-target' } }));
+      await f.reset(async () => {});
+      expect(f.requests()).toHaveLength(1);
+      expect(await f.pool.existingPage('x')).toBeNull();
+      expect(await f.pool.existingPage('anchor')).not.toBeNull();
+      expect(await f.pool.existingPage('other')).not.toBeNull();
+      f.pool.reserveTab('x', foreign);
+      await f.pool.closeTab('x');
+    } finally {
+      timeout.mockRestore();
+      await f.pool.dispose();
+    }
+  });
+});

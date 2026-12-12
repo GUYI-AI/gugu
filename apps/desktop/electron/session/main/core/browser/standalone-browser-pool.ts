@@ -24,7 +24,7 @@ type Options<Page, Screen extends StandaloneProfilePage> = {
   create(input: Installation & { profile: string }): StandaloneBrowserDriver<Page, Screen>;
 };
 type Reservation = { partition: string; opens: number; closes: number; explicit?: boolean; retiring?: boolean; retired?: boolean };
-type Tab<Screen> = { url?: string; owner?: Reservation; screen?: Screen; unwatch?: () => void };
+type Tab<Screen> = { url?: string; owner?: Reservation; screen?: Screen; unwatch?: () => void; delivered?: true };
 type ResetTab = { owner: Reservation; cancellation: AbortController };
 type ReopenTab = { browserId: string; url: string; hold: ResetTab };
 type Entry<Page, Screen extends StandaloneProfilePage> = {
@@ -105,7 +105,7 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
   async existingPage(browserId: string): Promise<Screen | null> {
     const registration = this.liveByTab.get(browserId);
     const entry = registration && this.profiles.get(registration.partition);
-    return !entry?.closing && entry?.tabs.has(browserId) ? entry.browser.existingPage(browserId) : null;
+    return !entry?.closing && entry?.tabs.get(browserId)?.delivered ? entry.browser.existingPage(browserId) : null;
   }
 
   async closeTab(browserId: string): Promise<void> {
@@ -148,7 +148,10 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
       try {
         try {
           if (entry?.closing) await this.stopProfile(partition, entry);
-          if (entry && !entry.closing) await this.closeForReset(partition, entry, reopen, holds);
+          if (entry && !entry.closing) {
+            await this.reapUndelivered(partition, entry);
+            if (!entry.closing) await this.closeForReset(partition, entry, reopen, holds);
+          }
           await clean(operation => this.withHost(partition, operation));
         } catch (error) { errors.push(error); }
         for (const tab of reopen) {
@@ -161,6 +164,15 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
         }
       }
     });
+  }
+
+  private async reapUndelivered(partition: string, entry: Entry<Page, Screen>): Promise<void> {
+    for (const [browserId, tab] of entry.tabs) {
+      if (tab.delivered) continue;
+      // Keep ownership on failure. In particular, do not query page readiness for a target without an ID.
+      await this.closePage(partition, browserId);
+      if (tab.owner) this.release(browserId, tab.owner);
+    }
   }
 
   private async closeForReset(
@@ -235,6 +247,7 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
       signal.throwIfAborted();
       if (!input.browserId.startsWith(PROFILE_TAB)) await this.watchLocation(entry.browser, input.browserId, tab, signal);
       signal.throwIfAborted();
+      if (owner) tab.delivered = true;
       return page;
     } catch (error) {
       if (!previous && !this.shutdown.signal.aborted) await this.closePage(input.partition, input.browserId);
