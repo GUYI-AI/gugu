@@ -225,7 +225,8 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
     const pick = commentTarget(kind, body, content)
     return pick && { id, pick, words: kind === 'text' ? body.ownerDocument.getSelection()!.toString() : pick.text }
   }
-  const pressed = useRef<ReturnType<typeof snapshot>>(null)
+  type Press = NonNullable<ReturnType<typeof snapshot>> & { button: HTMLElement; pointerId: number; released: boolean }
+  const pressed = useRef<Press | null>(null)
   useLayoutEffect(() => () => { pressed.current = null; setWords(''); setVisible(false) }, [key, kind, content, mobile])
   const active = mobile && !!conversation && !!file
   useLayoutEffect(() => {
@@ -234,8 +235,19 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
     const listeners = new AbortController()
     const update = () => setVisible(!!pressed.current || !!commentTarget(kind, body, content))
     const cancel = () => { if (pressed.current) { pressed.current = null; update() } }
-    body.ownerDocument.addEventListener('pointerdown', cancel, { capture: true, signal: listeners.signal })
-    body.ownerDocument.addEventListener('pointercancel', cancel, listeners)
+    const capture = { capture: true, signal: listeners.signal }
+    body.ownerDocument.addEventListener('pointerdown', cancel, capture)
+    body.ownerDocument.addEventListener('pointercancel', cancel, capture)
+    body.ownerDocument.addEventListener('keydown', cancel, capture)
+    body.ownerDocument.addEventListener('pointerup', event => {
+      const tap = pressed.current
+      if (!tap) return
+      // Touch capture can still target the button when the finger lifted outside.
+      const hit = isDom(event.target, 'Element') && event.target.hasPointerCapture(event.pointerId)
+        ? body.ownerDocument.elementFromPoint(event.clientX, event.clientY) : event.target
+      if (tap.pointerId !== event.pointerId || !isDom(hit, 'Node') || !tap.button.contains(hit)) cancel()
+      else tap.released = true
+    }, capture)
     body.ownerDocument.addEventListener('selectionchange', update, listeners)
     const removeKeys = registerKeyLayer(event => selectionKey(body.closest('aside')?.querySelector<HTMLElement>('.gg-preview-selection') ?? null, event))
     body.addEventListener('scroll', update, { signal: listeners.signal, capture: true })
@@ -263,9 +275,11 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
   }, [commentContainer, file, content, conversation, kind, selectionRoot, sends])
   if (!mobile) return { dialog, key, onSelection: setVisible, agent: agents.length && conversation && file ? { label, press: setWords } : undefined }
   if (!visible || !conversation || !file || !selectable) return { dialog, key }
-  const press = async (id: string) => {
+  const press = async (id: string, event: React.MouseEvent<HTMLElement>) => {
     const body = selectionRoot.current!
-    const action = pressed.current ?? snapshot(id)
+    const tap = pressed.current, click = event.nativeEvent
+    const samePointer = !('pointerType' in click && click.pointerType) || ('pointerId' in click && click.pointerId === tap?.pointerId)
+    const action = tap?.released && tap.button === event.currentTarget && samePointer ? tap : snapshot(id)
     pressed.current = null
     if (action?.id !== id) { setVisible(false); return }
     const { pick } = action
@@ -283,7 +297,11 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
       && !dispatchKey(event.nativeEvent, 'bubble')) selectionKey(event.currentTarget, event.nativeEvent)
   }}>
     {actions.map(({ id, label }, i) => <Button key={id} tabIndex={i ? -1 : 0} variant="ghost" aria-label={label} data-file-selection-action={id}
-      onPointerDown={event => { event.preventDefault(); pressed.current = snapshot(id) }} onClick={() => void press(id)}>
+      onPointerDown={event => {
+        event.preventDefault()
+        const action = snapshot(id)
+        pressed.current = action && { ...action, button: event.currentTarget, pointerId: event.pointerId, released: false }
+      }} onClick={event => void press(id, event)}>
       {id === 'cite' ? <Reply /> : id === 'send' ? <MessageSquare /> : <SquareArrowRight />}<span>{label}</span>
     </Button>)}
   </div> }

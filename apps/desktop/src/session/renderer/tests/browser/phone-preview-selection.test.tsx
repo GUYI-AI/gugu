@@ -29,7 +29,7 @@ vi.mock('@renderer/features/settings/use-app-settings-key', async () => {
 
 const actions = ['cite', 'send', 'formula', 'plain', 'agent', 'cancel', 'archived', 'switch', 'switch-confirm']
 const collapse = ['cite', 'send', 'agent', 'plain', 'formula', 'cancel', 'switch', 'other'].map(action => 'collapse-' + action)
-it.each([...actions, ...collapse, 'scroll', 'desktop-escape', 'desktop-nav', 'desktop-rebind', 'sheet-nav', 'sheet-keys', 'sheet-height', 'sheet-back', 'sheet-close', ...actions.map(action => 'desktop-' + action)])('a file selection stays native until %s', async (scenario) => {
+it.each([...actions, ...collapse, 'sheet-drag-cite', 'sheet-drag-comment', 'sheet-drag-clear', 'sheet-keyboard-live', 'scroll', 'desktop-escape', 'desktop-nav', 'desktop-rebind', 'sheet-nav', 'sheet-keys', 'sheet-height', 'sheet-back', 'sheet-close', ...actions.map(action => 'desktop-' + action)])('a file selection stays native until %s', async (scenario) => {
   const mobile = !scenario.startsWith('desktop-'), action = scenario.replace(/^(desktop|collapse)-/, '')
   await page.viewport(mobile ? 375 : 1440, 700)
   const host = document.body.appendChild(document.createElement('div'))
@@ -81,7 +81,35 @@ it.each([...actions, ...collapse, 'scroll', 'desktop-escape', 'desktop-nav', 'de
       expect(document.activeElement).toBe(focused)
     } finally { release() }
   }
+  async function testAbandonedPress() {
+    const comment = button('send')!
+    if (action === 'sheet-keyboard-live') {
+      // A release on the button does not guarantee that a click follows.
+      await act(async () => {
+        for (const type of ['pointerdown', 'pointerup']) comment.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 3, isPrimary: true,
+        }))
+      })
+    } else await act(async () => userEvent.dragAndDrop(comment, document.querySelector('[data-file-cite] p')!))
+    if (action === 'sheet-drag-clear') {
+      await act(async () => { document.getSelection()!.removeAllRanges(); document.dispatchEvent(new Event('selectionchange')) })
+      expect(button('send')).toBeNull()
+      return
+    }
+    await select(19)
+    await act(async () => userEvent.keyboard('{Alt>}{F10}{/Alt}'))
+    expect(document.activeElement).toBe(button('cite'))
+    if (action === 'sheet-drag-cite') {
+      await act(async () => userEvent.keyboard('{Enter}'))
+      expect(cite).toHaveBeenCalledOnce()
+    } else {
+      await act(async () => userEvent.keyboard('{ArrowRight}{Enter}'))
+      await act(async () => userEvent.keyboard('Check{Enter}'))
+      expect(draft.items[0]).toMatchObject({ text: 'next Friday', annotation: 'Check' })
+    }
+  }
   async function testSheet() {
+    if (action.startsWith('sheet-drag-') || action === 'sheet-keyboard-live') return testAbandonedPress()
     if (action === 'sheet-keys') {
       await userEvent.keyboard('{Alt>}{F10}{/Alt}')
       expect(document.activeElement).toBe(button('cite'))

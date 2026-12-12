@@ -24,15 +24,8 @@ export function lineNumberSelection(cm) {
  */
 export function previewSelectionLines(range) {
   if (!range || range.collapsed) return null
-  const scope = range.commonAncestorContainer
-  const walker = scope.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
   let first = null, last = null
-  for (let node = scope.nodeType === Node.TEXT_NODE ? scope : walker.nextNode(); node; node = walker.nextNode()) {
-    if (!range.intersectsNode(node)) continue
-    const start = node === range.startContainer ? range.startOffset : 0
-    const end = node === range.endContainer ? range.endOffset : node.length
-    // A selection ending before a run's first character (Chromium's paragraph selection) has picked nothing of it.
-    if (start >= end) continue
+  for (const [node, start, end] of selectedRuns(range)) {
     const from = sourceLineAt(node, start)
     if (from === null) continue
     first ??= from
@@ -64,19 +57,38 @@ function sourceLineAt(node, offset) {
   return Math.min(last, first + (before.toString().match(/\n/g)?.length ?? 0))
 }
 
+function* selectedRuns(range) {
+  const scope = range.commonAncestorContainer
+  const walker = scope.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
+  for (let node = scope.nodeType === Node.TEXT_NODE ? scope : walker.nextNode(); node; node = walker.nextNode()) {
+    if (!range.intersectsNode(node)) continue
+    const start = node === range.startContainer ? range.startOffset : 0
+    const end = node === range.endContainer ? range.endOffset : node.length
+    // A selection ending before a run's first character (Chromium's paragraph selection) has picked nothing of it.
+    if (start >= end) continue
+    yield [node, start, end]
+  }
+}
+
+function texOf(math) {
+  // gugu's own drawing keeps the TeX as the hidden part's text; KaTeX's MathML keeps it in an annotation.
+  const source = math.querySelector('.katex-mathml')
+  const tex = source?.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? source?.textContent ?? ''
+  return math.closest('.katex-display') ? `$$${tex}$$` : `$${tex}$`
+}
+
 /** The words of a preview selection: a formula once, as its TeX (`$…$`), not its drawing and its hidden source both. */
 export function previewSelectionText(range, onlyMath = false) {
-  const words = range.cloneContents()
-  const formulas = words.querySelectorAll('.katex')
-  if (onlyMath && !formulas.length) return null
-  for (const math of formulas) {
-    // gugu's own drawing keeps the TeX as the hidden part's text; KaTeX's MathML keeps it in an annotation.
-    const source = math.querySelector('.katex-mathml')
-    const tex = source?.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? source?.textContent
-    if (tex) math.replaceWith(math.closest('.katex-display') ? `$$${tex}$$` : `$${tex}$`)
+  // A fragment cloned from inside a glyph may not contain the formula or its hidden TeX.
+  let selectedText = '', previousMath = null, hasMath = false
+  for (const [node, start, end] of selectedRuns(range)) {
+    // A formula is drawn twice (its TeX hidden, its glyphs shown): said once, whole, as its TeX.
+    const math = node.parentElement?.closest('.katex')
+    if (!math) selectedText += node.data.slice(start, end)
+    else if (math !== previousMath) { selectedText += texOf(math); hasMath = true }
+    previousMath = math
   }
-  for (const source of words.querySelectorAll('.katex-mathml')) source.remove()
-  return words.textContent
+  return onlyMath && !hasMath ? null : selectedText
 }
 
 // System Copy may target the document, not the preview. Leave other selections to the browser.

@@ -225,6 +225,30 @@ describe('Cite: pills to the picked lines, and no quote beside them', () => {
     } finally { para.remove() }
   })
 
+  test.each([
+    ['inside', '$x^2$'],
+    ['start', '$x^2$ exactly.'],
+    ['end', 'Compute $x^2$'],
+  ])('system copy restores the whole formula at the %s of a Files selection', (edge, expected) => {
+    const host = document.createElement('div')
+    host.innerHTML = documentToHtml('Compute $x^2$ exactly.', { trust: 'chat', sourceLines: true })
+    $('preview-doc').append(host)
+    try {
+      const range = document.createRange()
+      range.selectNodeContents(host)
+      const glyph = document.createTreeWalker(host.querySelector('.katex-html')!, NodeFilter.SHOW_TEXT).nextNode()!
+      if (edge !== 'end') range.setStart(glyph, 0)
+      if (edge !== 'start') range.setEnd(glyph, 1)
+      const selection = document.getSelection()!
+      selection.removeAllRanges()
+      selection.addRange(range)
+      const setData = vi.fn(), before = range.toString()
+      document.dispatchEvent(Object.assign(new Event('copy', { cancelable: true }), { clipboardData: { setData } }))
+      expect(setData).toHaveBeenCalledExactlyOnceWith('text/plain', expected)
+      expect(selection.getRangeAt(0).toString()).toBe(before)
+    } finally { host.remove() }
+  })
+
   test('a selection in the preview is placed by the source lines its ends fall on', async () => {
     const blocks = [...document.querySelectorAll('#preview [data-line]')]
     // From the paragraph on lines 3–4 into the block on lines 6–7 (a heading and its list, no blank line between).
