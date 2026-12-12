@@ -53,7 +53,8 @@ export type StageResult = {
 export type Admission =
   | Readonly<{ kind: 'free' }>
   | Readonly<{ kind: 'awaiting'; seq: Seq; idleSeen: boolean }>
-type UserStopHold = Readonly<{ reason: 'user-stop'; barrier: Seq | null }>
+/** New stops name stable message IDs; older persisted stops carry only their sequence cutoff. */
+type UserStopHold = Readonly<{ reason: 'user-stop'; barrier: Seq | null; messageIds?: readonly string[] }>
 type SignOutHold = Readonly<{ reason: 'sign-out'; ownerUserId: string; prior: UserStopHold | null }>
 /**
  * awaitsPerson: the leg said only the person can resolve it: nothing starts it again on its own, and new input waits in
@@ -62,13 +63,16 @@ type SignOutHold = Readonly<{ reason: 'sign-out'; ownerUserId: string; prior: Us
  */
 export type StartFailedHold = Readonly<{
   reason: 'start-failed'; barrier: Seq | null; stage: StageName; cause: SerializedError; awaitsPerson?: true; recheckOnInput?: true
+  /** The person's stop in force when it failed: it outlives the failure and the retry. */
+  stopped?: UserStopHold
 }>
 /** v3.1 #9: an effect threw. Like start-failed, its barrier keeps the failed batch from retrying on its own. */
-type FaultHold = Readonly<{ reason: 'effect-fault'; barrier: Seq | null; cause: SerializedError }>
+type FaultHold = Readonly<{ reason: 'effect-fault'; barrier: Seq | null; cause: SerializedError; stopped?: UserStopHold }>
 type FailureHold = StartFailedHold | FaultHold
 export type Hold = UserStopHold | SignOutHold | FailureHold
 export type Destination =
-  | Readonly<{ kind: 'rest'; wakeAfter: boolean }>
+  /** stopped: the person's stop that goes on holding its rows through the start that follows. */
+  | Readonly<{ kind: 'rest'; wakeAfter: boolean; stopped?: UserStopHold }>
   | Readonly<{ kind: 'held'; hold: UserStopHold | SignOutHold | StartFailedHold }>
   | Readonly<{ kind: 'archived' }>
   | Readonly<{ kind: 'deleted' }>
@@ -86,10 +90,13 @@ type Residue = Readonly<{ gen: Gen | null; have: Partial<StageOut> }>
 export type LifeShape =
   | Readonly<{ kind: 'dormant'; hold: UserStopHold | SignOutHold | null; lastExit: ExitFact | null }>
   /** told: rows through this seq were already told this session could not start (N4: a retry does not tell them again). */
-  | Readonly<{ kind: 'starting'; gen: Gen; progress: Progress; told: Seq | null }>
+  | Readonly<{ kind: 'starting'; gen: Gen; progress: Progress; told: Seq | null; /** The person's stop, kept through the start. */ held: UserStopHold | null }>
   /** agent: whether the agent is working (its transport's own busy/idle signal, and the rows handed to it); a waiting row
-   * goes only while it is idle. backlog: the last row queued before this run was ready (those wait, #4708). */
-  | Readonly<{ kind: 'ready'; gen: Gen; have: StageOut; admission: Admission; agent: 'idle' | 'busy'; backlog: Seq | null }>
+   * goes only while it is idle. backlog: the last row queued before this run was ready (those wait, #4708).
+   * hold: the person stopped a running turn; the messages it held wait for them (sent now, or deleted), as after a
+   * stopped start. It lets go once none of those rows is left. */
+  | Readonly<{ kind: 'ready'; gen: Gen; have: StageOut; admission: Admission; agent: 'idle' | 'busy'; backlog: Seq | null
+    hold: UserStopHold | null }>
   | Readonly<{ kind: 'stopping'; gen: Gen | null; destination: Destination; have: Partial<StageOut> }>
   // residue: what faulted runs may still hold; a later start, archive or delete tears it down first. Never persisted.
   | Readonly<{ kind: 'failed'; hold: FailureHold; residue: readonly Residue[] }>
@@ -98,7 +105,7 @@ export type Life = Brand<LifeShape, 'Life'>
 
 export type Receipt =
   /** channelLost: the row went back to the queue once because its channel was gone before admission (#552). */
-  | Readonly<{ state: 'queued'; channelLost?: SerializedError }>
+  | Readonly<{ state: 'queued'; channelLost?: SerializedError; disarmInsert?: true }>
   | Readonly<{ state: 'dispatching'; attempt: Attempt }>
   | Readonly<{ state: 'accepted'; nativeReceiptId: string | null }>
   | Readonly<{ state: 'failed'; cause: SerializedError }>
@@ -128,6 +135,8 @@ export type Event =
   | InterruptEvent
   | Readonly<{ k: 'settled'; gen: Gen | null }>
   | Readonly<{ k: 'restore' }>
+  /** The person stopped the running turn: what waits for the agent now waits for them (sent now, or deleted). */
+  | Readonly<{ k: 'turn-stop' }>
   /** The person discards a queued row before it went. */
   | Readonly<{ k: 'discard-row'; seq: Seq }>
   | Readonly<{ k: 'signed-in'; userId: string }>
@@ -142,7 +151,8 @@ export type Effect =
   | RunStageEffect
   /** steer: it goes in even while the agent works (an insert, or a delivery on a harness that takes one mid-reply). */
   | Readonly<{ e: 'dispatch'; gen: Gen; seq: Seq; steer: boolean }>
-  | Readonly<{ e: 'write-receipt'; seq: Seq; receipt: Receipt }>
+  /** resentAt (ISO): the person sent the row again, and its time runs from there. */
+  | Readonly<{ e: 'write-receipt'; seq: Seq; receipt: Receipt; resentAt?: string }>
   | Readonly<{ e: 'abort'; gen: Gen }>
   | Readonly<{ e: 'teardown'; gen: Gen | null; have: Partial<StageOut> }>
   | Readonly<{ e: 'write-hold'; hold: Hold | null }>
@@ -159,10 +169,16 @@ export interface PendingView {
   readonly dispatching: readonly Seq[]
   /** Queued rows the person inserted (send now): first when the agent is idle, and in mid-reply where the harness takes it. */
   readonly inserted?: readonly Seq[]
+  /** In-flight inserts need disarming on refusal; unlike queued inserts, Stop still holds them. */
+  readonly dispatchingInserts?: readonly Seq[]
+  /** Queued rows that never go in mid-reply, inserted or not. */
+  readonly betweenTurns?: readonly Seq[]
   /** Queued deliveries that go in mid-reply where the harness takes one; a person's own message waits unless inserted. */
   readonly eager?: readonly Seq[]
   /** Queued rows the person is editing: nothing goes until the edit ends, as a waiting head holds the rows behind it. */
   readonly editing?: readonly Seq[]
+  /** The person's open rows, by queue slot. Message IDs survive reordering; include in-flight rows that may requeue. */
+  readonly ownIds: Readonly<Record<number, string>>
 }
 
 /** The owner allocates the next generation; the reducer owns no counters or clocks. */

@@ -6,7 +6,7 @@ import { SearchField } from '@/components/ui/SearchField'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { ArrowRight } from '@/lib/icons'
 import { teamRoleLabel } from './copy'
-import type { TeamChoice } from './types'
+import type { TeamChoice } from '../../session/shared/team/types'
 
 export function TeamChoiceList({ choices, busy, onChoose, onChangeEmail }: {
   choices: TeamChoice[]

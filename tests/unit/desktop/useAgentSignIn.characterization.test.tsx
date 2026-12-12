@@ -93,7 +93,10 @@ it('opens the library machine and refreshes readings there on either modal outco
   expect(calls.refresh).toHaveBeenCalledTimes(2);
   expect(calls.agentReadings.mock.calls).toEqual([['remote-device'], ['remote-device']]);
   expect(calls.tag.mock.calls).toEqual([['subscriptions', 'remote-device', agent.id], ['subscriptions', 'remote-device', agent.id]]);
-  expect(calls.models).not.toHaveBeenCalled();
+  expect(calls.models.mock.calls).toEqual([
+    [agent.id, 'acp', 'remote-device'], [agent.id, 'acp', 'remote-device'],
+  ]);
+  expect(calls.credentials).not.toHaveBeenCalled();
 });
 
 it('opens the local sign-in and forces its catalog and credential readings on close', async () => {
@@ -106,6 +109,6 @@ it('opens the local sign-in and forces its catalog and credential readings on cl
   modal.onClose?.();
   expect(calls.refresh).toHaveBeenCalledTimes(1);
   expect(calls.tag).toHaveBeenCalledWith('subscriptions', null, agent.id);
-  expect(calls.models).toHaveBeenCalledWith(agent.id);
+  expect(calls.models).toHaveBeenCalledWith(agent.id, 'acp', null);
   expect(calls.credentials).toHaveBeenCalledWith(undefined, agent.id);
 });

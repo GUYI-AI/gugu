@@ -71,14 +71,15 @@ export function composerModelTriggerLabel(label: string, siblings: readonly stri
 
 /**
  * The one model-search rule, for the phone and desktop model lists alike. Besides the model itself it matches who
- * offers it (provider, group, row tag): owner 11-25 removed the provider groups from the menu and left finding one
- * provider's models to the search ("OpenAI", "智谱", "Gugu").
+ * offers it (provider, group, row tag, compact label): owner 11-25 removed the provider groups from the menu and left
+ * finding one provider's models to the search ("OpenAI", "智谱", "Gugu"). Platform rows carry their localized Gugu
+ * source only in the compact label.
  */
 export function modelMatchesSearch(search: string, model: {
-  id: string; name: string; description?: string; providerLabel?: string; groupLabel?: string; tag?: string;
+  id: string; name: string; shortName?: string; description?: string; providerLabel?: string; groupLabel?: string; tag?: string;
 }): boolean {
   const query = search.trim().toLocaleLowerCase();
-  return !query || [model.id, model.name, model.description, model.providerLabel, model.groupLabel, model.tag]
+  return !query || [model.id, model.name, model.shortName, model.description, model.providerLabel, model.groupLabel, model.tag]
     .some(value => value?.toLocaleLowerCase().includes(query));
 }
 
@@ -326,10 +327,11 @@ export interface ComposerModelMenuProps {
   /** @@@unknown-slot Reserves the model label while the options or persisted choice load. */
   modelUnknown?: boolean;
   /** `effortPicked`: the person picked `effortId` themselves while switching (gugu-dev#1579), not carried over. */
-  onModelChange?: (modelId: string, effortId?: string, effortPicked?: boolean) => void;
+  onModelChange?: (modelId: string, effortId?: string, effortPicked?: boolean, enableFast?: true) => void;
   effortOptionsForModel?: (modelId: string) => Record<string, ComposerEffortOption> | null;
   /** A changing nonzero request opens the panel, including from model repair actions. */
   openRequest?: number;
+  openEffortRequest?: number;
   /** The desktop host can expose this mounted menu as a command. */
   registerOpenCommand?: (trigger: HTMLButtonElement, open: () => void) => () => void;
   settingNotice?: string | null;
@@ -434,8 +436,19 @@ function useComposerModelRowDetail(modelPanelOpen: boolean) {
     panelEl.querySelector(`[data-model-option-id="${CSS.escape(repairTarget)}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [panelEl, modelPanelOpen, repairTarget]);
 
-  // The hover controller anchors to the full row, including standalone action buttons.
-  const detailHoverProps = (key: string) => detailCard.getRowHoverProps(key, () => setKeyboardEntry(0));
+  // Mounting the list can put a row under a parked pointer. A boundary event is not a handoff from the keyboard.
+  const keyboardOwnsDetail = () => keyboardEntry > 0 && detailCard.getState().open;
+  const detailHoverProps = (key: string): ReturnType<typeof detailCard.getRowHoverProps> => {
+    const hover = detailCard.getRowHoverProps(key, () => setKeyboardEntry(0));
+    return {
+      onMouseEnter(event) { if (!keyboardOwnsDetail()) hover.onMouseEnter(event); },
+      onMouseLeave(event) { if (!keyboardOwnsDetail()) hover.onMouseLeave(event); },
+      onMouseMove(event) {
+        if (!keyboardOwnsDetail()) hover.onMouseMove?.(event);
+        else if (event.movementX || event.movementY) hover.onMouseEnter(event);
+      },
+    };
+  };
   return { detailCard, keyboardEntry, setKeyboardEntry, panelEl, setPanelEl, repairTarget, setRepairTarget, detailHoverProps };
 }
 
@@ -516,6 +529,7 @@ export function ComposerModelMenu({
   onModelChange,
   effortOptionsForModel,
   openRequest,
+  openEffortRequest,
   registerOpenCommand,
   settingNotice,
   menuNotice,
@@ -577,6 +591,20 @@ export function ComposerModelMenu({
   const selectedModelEntry = visibleModels.find(item => item.id === selectedRowId) ?? null;
 
   useComposerModelListFocus(modelPanelOpen, panelEl, focusListOnOpen, selectedRowId, modelItems.length);
+
+  // A typed /effort opens the selected model's existing detail card, just like ArrowRight.
+  // In non-list and phone layouts the same menu already exposes the thinking row directly.
+  const handledEffortRequest = useRef(0);
+  useEffect(() => {
+    if (!openEffortRequest || handledEffortRequest.current === openEffortRequest || !panelEl || !modelPanelOpen) return;
+    handledEffortRequest.current = openEffortRequest;
+    if (panel.kind !== 'shown' || panel.modelRow !== 'list' || phoneActions || disabled) return;
+    const option = modelOptions(panelEl).find(row => row.dataset.modelOptionId === selectedRowId);
+    if (!option || !selectedRowId) return;
+    focusListOnOpen.current = false;
+    setKeyboardEntry(previous => previous + 1);
+    detailCard.show(selectedRowId, option);
+  }, [openEffortRequest, modelPanelOpen, panelEl, panel, phoneActions, disabled, selectedRowId, focusListOnOpen, setKeyboardEntry, detailCard]);
 
   if (panel.kind !== 'shown') return null;
 
@@ -701,8 +729,8 @@ export function ComposerModelMenu({
         {m.icon ?? <Sparkles size={14} />}
       </span>
       <span data-slot="composer-model-name" className={styles.composerRowName}>{m.name}</span>
-      {m.tag && <span data-slot="composer-model-tag" className={styles.modelPanelItemTag}>{m.tag}</span>}
       <span className={styles.modelPanelItemTrailing}>
+        {m.tag && <span data-slot="composer-model-tag" className={menu.modelSourceTag}>{m.tag}</span>}
         {m.creditRate && <span className={styles.modelPanelItemRate} data-slot="composer-model-rate">{m.creditRate}</span>}
         <span className={menu.menuRowCheck} data-slot="composer-model-check" aria-hidden="true">
           {m.id === selectedRowId && <Check size={16} />}
@@ -712,6 +740,8 @@ export function ComposerModelMenu({
   }
   function renderModelDetail(detailItem: ComposerModelItem, detailAnchor: HTMLElement | null, modelRow: Extract<ComposerModelPanel, { kind: 'shown' }>['modelRow']) {
     const { detailIsSelected, detailEfforts } = readDetailEfforts(detailItem);
+    const detailFast = detailIsSelected ? fastMode
+      : !detailItem.disabled && detailItem.modelFeatures?.fastSupported && onModelChange ? false : undefined;
     return <ModelDetail key={detailItem.id} item={detailItem} contextThresholds={contextThresholds} picker={panelEl}
           efforts={detailEfforts} effort={detailIsSelected ? effectiveEffortItem
             : detailEfforts?.find(level => level.id === detailItem.modelFeatures?.defaultEffortId)} keyboardEntry={keyboardEntry}
@@ -722,8 +752,12 @@ export function ComposerModelMenu({
           }}
           onContextCommit={closeAfterSelection}
           contextEffort={detailIsSelected ? undefined : effortForModelSwitch(detailItem)}
-          fastControl={detailIsSelected && modelRow === 'list' && !phoneActions && fastMode !== undefined
-            ? <ComposerFastMode detailRow picker={panelEl} enabled={fastMode} disabled={disabled} onChange={onFastModeChange} renderHint={renderFastModeHint} />
+          fastControl={modelRow === 'list' && !phoneActions && detailFast !== undefined
+            ? <ComposerFastMode detailRow picker={panelEl} enabled={detailFast} disabled={disabled}
+                onChange={detailIsSelected ? onFastModeChange : () => {
+                  closeAfterSelection();
+                  onModelChange?.(detailItem.id, effortForModelSwitch(detailItem), false, true);
+                }} renderHint={renderFastModeHint} />
             : undefined}
           onDisabledAction={() => {
             detailCard.close();

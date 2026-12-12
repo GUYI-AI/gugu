@@ -1,3 +1,4 @@
+import { managementAgent } from '@renderer/lib/stores/agent-replicas';
 import { Tabs } from '@base-ui/react/tabs';
 import { refreshFailure } from '@/lib/replica';
 import { MODAL_CLOSE_TOP } from '@/components/ui/modalGeometry';
@@ -34,7 +35,7 @@ export function MarketAgentDetail({ agentId, titleId, devices, tab, onTabChange 
   const reading = useManagementAgent(agentId);
   const host = useLibraryHost();
   const agent = reading.state === 'value' ? reading.value : null;
-  const notice = deviceScopeNotice({ remote: host.remote, error: refreshFailure(reading), hasData: !!agent, now: Date.now() }, translate);
+  const notice = deviceScopeNotice({ remote: host.remote, error: refreshFailure(reading), hasData: !!agent }, translate);
   const readOnly = host.remote?.online === false || !!notice?.readOnly;
 
   const renderPanel = (installation?: AgentInstallationHeader) => (
@@ -78,7 +79,7 @@ export function MarketAgentDetail({ agentId, titleId, devices, tab, onTabChange 
         {devices}
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-6 pb-6">
-        {notice && <DeviceScopeNoticeLine notice={{ ...notice, inHeading: false }} onRetry={reading.state === 'unknown' ? undefined : () => void reading.retry?.()} />}
+        {notice && <DeviceScopeNoticeLine notice={{ ...notice, inHeading: false }} onRetry={async () => { await managementAgent.reread(host.remote?.deviceId ?? null, agentId); }} />}
         {installation ? <fieldset disabled={readOnly} className="contents" data-read-only={readOnly || undefined}>
           <Tabs.Panel value="program" className="space-y-2">{installation.program}</Tabs.Panel>
           <Tabs.Panel value="advanced">{installation.advanced}</Tabs.Panel>

@@ -1,4 +1,4 @@
-/* global gugu */ // An App program's gugu: the page's, for the page's own verbs (guide apps-programs).
+/* global gugu */ // An App program's gugu: the page's, for the page's own verbs (guide apps/agents).
 // The Files App's tools for an agent's chat files (moved into the App 2026-10-11): list, edit (rename / move), delete,
 // rules (a chat folder's own restrictions, read and replaced). A
 // file's bytes come and go through the host alone: download_file saves one here, file_put puts one there — new, or a
@@ -9,6 +9,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { formatMcpTimestamp } from './tool-timestamp.mjs'
 
 const CHAT = {
   type: 'string',
@@ -60,7 +61,7 @@ function chatOf(chatId) {
 const linkOfId = (id) => gugu.linkTo({ kind: 'file', file: id })
 const fileOf = async (entry) => ({ file: await linkOfId(entry.id) })
 const byOf = (entry) => (entry.createdBy?.id ? { id: entry.createdBy.id, name: entry.createdBy.name, kind: entry.createdBy.kind } : null)
-const rowOf = async (entry) => ({
+const rowOf = (timeZone) => async (entry) => ({
   ...await fileOf(entry),
   name: entry.name,
   path: entry.path,
@@ -68,7 +69,8 @@ const rowOf = async (entry) => ({
   size: entry.size,
   ...(entry.readOnly ? { read_only: true } : {}),
   by: byOf(entry),
-  updated_at: entry.updatedAt,
+  created_at: formatMcpTimestamp(entry.createdAt, timeZone),
+  updated_at: formatMcpTimestamp(entry.updatedAt, timeZone),
   metadata: entry.metadata ?? {},
 })
 
@@ -102,7 +104,7 @@ function agentFolder(agent, what) {
 }
 export const list = {
   description:
-    'Chat files (聊天文件 in the Files App), shared by a source group or private chat, newest first: file (its gugu-file:// link: what download_file saves on this computer, message_send sends and every file tool takes), name, path (from the top: 合同/2026/甲方.pdf), type (folder for a subfolder), size, read_only (only on a file that refuses every change), who made it; the header counts its text files, stored files and folders. folder lists only what is directly in that folder.',
+    'Chat files (聊天文件 in the Files App), shared by a source group or private chat, newest first: file (its gugu-file:// link: what download_file saves on this computer, message_send sends and every file tool takes), name, path (from the top: 合同/2026/甲方.pdf), type (folder for a subfolder), size, read_only (only on a file that refuses every change), who made it, when first put there (created_at), and when last modified (updated_at), in the owner’s local time zone; the header counts its text files, stored files and folders. folder lists only what is directly in that folder.',
   inputSchema: {
     type: 'object',
     required: ['chat_id'],
@@ -120,7 +122,7 @@ export const list = {
     },
   },
   annotations: { readOnlyHint: true },
-  async run({ chat_id: given, folder, name, kind, rows, save }, { agent } = {}) {
+  async run({ chat_id: given, folder, name, kind, rows, save }, { agent, ownerTimeZone } = {}) {
     const chat_id = chatOf(given)
     const window = windowOf(rows)
     if (folder !== undefined && typeof folder !== 'string') throw new Error('folder is a folder\'s path from the top (合同/2026); "" the top')
@@ -135,7 +137,7 @@ export const list = {
       const dir = join(agentFolder(agent, 'list'), chat_id)
       await mkdir(dir, { recursive: true })
       const path = join(dir, 'list.json')
-      await writeFile(path, JSON.stringify(await Promise.all(wanted.map(rowOf))))
+      await writeFile(path, JSON.stringify(await Promise.all(wanted.map(rowOf(ownerTimeZone)))))
       return { chat_id, total: wanted.length, saved_to: path }
     }
     const shown = wanted.slice(window.from - 1, window.to)
@@ -149,7 +151,7 @@ export const list = {
       total: wanted.length,
       rows: shown.length ? `${window.from}-${window.from + shown.length - 1}` : null,
       next: window.to < wanted.length ? `${window.to + 1}-${window.to + size}` : null,
-      items: await Promise.all(shown.map(rowOf)),
+      items: await Promise.all(shown.map(rowOf(ownerTimeZone))),
     }
   },
 }

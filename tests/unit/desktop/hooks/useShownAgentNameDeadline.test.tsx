@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 「正在生成名称…」只挂起名器的预算那么久,到点退回序号名 —— 哪怕定时器触发时服务器时钟的读数还差一点没到。
+// 「正在生成名称…」最多显示十秒,到点退回序号名 —— 哪怕定时器触发时服务器时钟的读数还差一点没到。
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness } from '../../../support/testHarness'
@@ -12,7 +12,7 @@ vi.mock('react-i18next', async (importOriginal) => ({
 }))
 
 const { useShownAgentName } = await import('../../../../apps/desktop/src/hooks/useShownAgentName')
-const { AGENT_NAMING_WINDOW_MS, SESSION_TITLE_TIMEOUT_MS } = await import('@gugu/core/shared/agentDefaultName')
+const { AGENT_NAMING_WINDOW_MS } = await import('@gugu/core/shared/agentDefaultName')
 
 const CREATED = Date.parse('2026-12-05T12:37:33Z')
 let harness = createReactHarness()
@@ -39,19 +39,16 @@ async function elapse(ms: number, lag = 0) {
 }
 
 describe('agent naming placeholder', () => {
-  it('a default name shows the placeholder while naming can still land, then its own name', async () => {
+  it('shows the default name at 10 seconds and accepts a generated name at 12 seconds', async () => {
     await harness.render(createNode(Probe, { name: 'Codex 2' }))
     expect(shown).toBe('agentName.naming')
-    await elapse(SESSION_TITLE_TIMEOUT_MS)
+    await elapse(9_999)
     expect(shown).toBe('agentName.naming')
-    await elapse(60_000)
+    await elapse(1)
     expect(shown).toBe('Codex 2')
-  })
-
-  it('falls back to the default name within the namer budget plus its start margin, not a minute later', async () => {
-    await harness.render(createNode(Probe, { name: 'Codex 2' }))
-    await elapse(AGENT_NAMING_WINDOW_MS)
-    expect(shown).toBe('Codex 2')
+    await elapse(2_000)
+    await harness.render(createNode(Probe, { name: '登录跳转' }))
+    expect(shown).toBe('登录跳转')
   })
 
   it('a timer that fires while the server clock is still short of the deadline arms again instead of sticking', async () => {

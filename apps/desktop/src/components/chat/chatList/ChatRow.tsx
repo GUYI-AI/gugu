@@ -1,9 +1,12 @@
+import { markdownPlainText, type PreviewLinkName } from '@/lib/markdownPlainText'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { memo, type KeyboardEventHandler } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BellOff, PanelLeft } from '@/lib/icons'
 import { ListRow } from '../../ui/ListRow'
-import { useChatStore } from '../../../store/chatContext'
+import { useAuth } from '../../../store/auth'
+import { previewLinkName } from '../composerLinkNamesModel'
+import { useChatStore, useChatStoreReader } from '../../../store/chatContext'
 import { ChatRowContextMenu } from '../ChatRowContextMenu'
 import { warmRowAuthority } from '../useGroupChatSettings'
 import { chatPreviewText } from '../../../lib/systemNoticeText'
@@ -69,6 +72,8 @@ interface ChatRowProps {
 export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, pinnedHome, pinnedSessionId }: ChatRowProps) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
+  const account = useAuth().user?.id, getStore = useChatStoreReader()
+  const resolveLink: PreviewLinkName = link => previewLinkName(account, getStore, link)
   const menu = useRowContextMenu()
   const longPress = useLongPress(at => { if (mobile) menu.openMenu(at) })
   const peerIdentity = identitiesById[chat.peer_user_id ?? '']
@@ -80,7 +85,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const peerName = isRoom ? '' : resolveOrLoud(peerIdentity?.display_name, `chat-list peer ${chat.peer_user_id ?? 'missing'} for chat ${chat.id}`)
   const displayName = chatDisplayName(chat, peerName)
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
-  const preview = latestCall?.preview ?? chatPreviewText(chat)
+  const preview = chatPreviewText(chat, latestCall, resolveLink) || (!latestCall && !isRoom && !chat.last_message_at && peerIdentity?.type === 'human' ? t('chatPreview.empty') : '')
   const newsDot = chatLineNews(chat, unreadCount)
 
   return (
@@ -88,6 +93,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
       <ListRow
         data-chat-id={chat.id}
         data-chat-row={chat.id}
+        data-chat-kind={chat.kind}
         data-join={joinPos}
         data-join-on={joinOnScreen || undefined}
         data-unread-message-id={chat.first_unread?.message_id ?? undefined}
@@ -130,7 +136,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
             <>
               {pinnedHome !== undefined && `${pinnedHome} · `}
               <span style={{ color: 'var(--color-draft)' }}>{t('chatList.draft')}</span>
-              {' '}{draft}
+              {' '}{markdownPlainText(draft, { resolveLink, chatId: chat.id })}
             </>
           ) : pinnedHome !== undefined ? [pinnedHome, preview].filter(Boolean).join(' · ') : preview
         }

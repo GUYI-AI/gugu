@@ -7,6 +7,7 @@ import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { ThemeProvider } from '@/store/theme'
 import { writeThemePreference } from '@renderer/lib/theme/host-theme'
+import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher'
 import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -41,6 +42,7 @@ afterEach(() => {
 })
 
 const capture = import.meta.env.VITE_MOBILE_DISMISS_EVIDENCE as string | undefined
+const panelEvidence = import.meta.env.VITE_PHONE_COMPOSER_PANEL_EVIDENCE === '1'
 const group = chat({ id: 'synthetic-panel-group', kind: 'group', name: '合成测试群', avatar: null })
 const person = displayIdentity('panel-group-member', { type: 'human', display_name: '测试成员' })
 const sample = message({
@@ -55,15 +57,18 @@ function phoneShell(children: ReactNode) {
         <div className="flex min-h-0 min-w-0 flex-[1_1_auto]">{children}</div>
       </PhoneChatPage>
     </PhoneViewportShell>
+    <KeyboardDispatcher />
   </LocalizationProvider></ThemeProvider>
 }
 
-async function renderGroup({ scrollable = false, withReaction = false } = {}) {
+async function renderGroup({ scrollable = false, withReaction = false, theme = 'dark', width = 390, signed = true }: {
+  scrollable?: boolean; withReaction?: boolean; theme?: 'dark' | 'light'; width?: number; signed?: boolean
+} = {}) {
   // The default browser runner's 720px host clips taller iframes. Keep the
   // normal regression fully visible; the Android evidence runner has room at 844px.
-  await page.viewport(390, capture ? 844 : 665)
+  await page.viewport(width, capture || import.meta.env.VITE_PHONE_DOCK_OCCLUSION ? 844 : 665)
   setLocalePreference('zh-CN')
-  writeThemePreference('dark')
+  writeThemePreference(theme)
   harness = createReactHarness()
   const root = harness.container
   root.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column'
@@ -75,7 +80,7 @@ async function renderGroup({ scrollable = false, withReaction = false } = {}) {
       sender_user_id: person.id, content: `供滚动测试的合成消息 ${i + 1}`,
     })), { ...sample, seq: 25 }]
     : [withReaction ? { ...sample, reactions: [{ emoji: '👍', count: 1, my_reaction: false }] } : sample])
-  await renderWithAppProviders(harness, phoneShell(<ChatAreaPanel imPage chatId={group.id} mobile navigationTarget />), {
+  await renderWithAppProviders(harness, phoneShell(<ChatAreaPanel imPage={signed} chatId={group.id} mobile navigationTarget />), {
     contacts: {}, auth: { id: 'user-1', avatarUrl: undefined },
     chat: { ...state, activeChat: group, activeChatId: group.id, chats: [group], identitiesById: { [person.id]: person },
       // ChatLineScope takes the actual reaction action from this conversation.
@@ -88,11 +93,11 @@ async function renderGroup({ scrollable = false, withReaction = false } = {}) {
     && !!viewport()?.querySelector('[data-msg-id="synthetic-bubble"]')
     && !!root.querySelector('[data-chat-composer] [contenteditable]'))
   await document.fonts.ready
-  expect(document.documentElement.dataset.theme).toBe('dark')
+  expect(document.documentElement.dataset.theme).toBe(theme)
   if (capture) {
     expect(navigator.userAgent).toContain('Android')
     expect(navigator.maxTouchPoints).toBeGreaterThan(0)
-    expect(root.getBoundingClientRect().width).toBe(390)
+    expect(root.getBoundingClientRect().width).toBe(width)
   }
   return { root, viewport: viewport()!, reaction }
 }
@@ -141,15 +146,18 @@ function directExpressions(root: HTMLElement) {
   return trigger!
 }
 
-const expressionSheet = () => document.querySelector<HTMLElement>('.gg-sheet-content[data-sheet-mobile="true"][role="dialog"]')
+const expressions = () => page.getByTestId('chat-composer-expression-panel')
+const sharedPanel = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+/** The signed tray rises over 250ms; its measured place is where that ends. */
+const traySettled = (root: HTMLElement) => Promise.all(sharedPanel(root)!.getAnimations().map(motion => motion.finished))
+const attachmentButton = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('[data-testid="chat-composer-attach-menu"]')!
 
-async function tapBlankMessageArea(viewport: HTMLElement, sheet?: HTMLElement) {
+async function tapBlankMessageArea(viewport: HTMLElement) {
   const rect = viewport.getBoundingClientRect()
   const x = Math.round(rect.width / 2)
   const y = [.4, .25, .15, .55, .7, .1].map(part => Math.round(rect.height * part)).find(y => {
     const screenY = rect.top + y
-    // Stay visibly above the popup and its shadow, and verify the browser's actual hit target.
-    if (sheet && screenY >= sheet.getBoundingClientRect().top - 16) return false
+    // The true scroll viewport ends above the dock while a phone panel is open.
     const hit = document.elementFromPoint(rect.left + x, screenY)
     return !!hit && viewport.contains(hit) && !hit.closest('[data-msg-id]')
   })
@@ -164,7 +172,7 @@ it('dismisses the real attachment panel when the message area blank space is tap
   await screenshot(root, 'panel-open')
   await tapBlankMessageArea(viewport)
   await screenshot(root, 'after-blank-tap')
-  expect(root.querySelector('[data-testid="chat-composer-attach-panel"]'), 'blank message tap must close the real attachment panel').toBeNull()
+  await until('blank message tap closes the real attachment panel', () => !root.querySelector('[data-testid="chat-composer-attach-panel"]'))
   expect(trigger.getAttribute('aria-expanded')).toBe('false')
 })
 
@@ -176,26 +184,17 @@ it('dismisses both WeChat-style phone composer panels when tapped in the blank t
   await expect.element(attachments()).not.toBeInTheDocument()
   expect(attach.getAttribute('aria-expanded')).toBe('false')
 
-  const expressions = directExpressions(root)
-  expect(expressions.getAttribute('aria-expanded')).toBe('false')
-  await tapCenter(expressions)
-  await until('the directly opened mobile sheet is visible and its entrance has settled', () => {
-    const sheet = expressionSheet()
-    return !!sheet && sheet.contains(document.activeElement)
-      && !sheet.hasAttribute('data-starting-style')
-      && sheet.getAnimations().every(animation => animation.playState !== 'running')
-  })
-  const sheet = expressionSheet()!
-  expect(expressions.getAttribute('aria-expanded')).toBe('true')
-  expect(sheet.getBoundingClientRect().height).toBeGreaterThan(0)
-  expect(sheet.getAttribute('aria-modal')).not.toBe('true')
-  const scrim = document.querySelector<HTMLElement>('.gg-sheet-backdrop[data-sheet-mobile="true"]')!
-  expect(scrim).not.toBeNull()
-  expect(getComputedStyle(scrim).pointerEvents).toBe('none')
+  const trigger = directExpressions(root)
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  await tapCenter(trigger)
+  await expect.element(expressions()).toBeVisible()
+  expect(trigger.getAttribute('aria-expanded')).toBe('true')
+  expect(sharedPanel(root)?.querySelector('[data-testid="chat-composer-expression-panel"]')).not.toBeNull()
+  expect(document.querySelector('.gg-sheet-backdrop[data-sheet-mobile="true"]')).toBeNull()
 
-  await tapBlankMessageArea(viewport, sheet)
-  await until('the same blank transcript closes the directly opened expression sheet', () => !expressionSheet())
-  expect(expressions.getAttribute('aria-expanded')).toBe('false')
+  await tapBlankMessageArea(viewport)
+  await expect.element(expressions()).not.toBeInTheDocument()
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
   await expect.element(attachments()).not.toBeInTheDocument()
 })
 
@@ -222,21 +221,183 @@ it('dismisses attachments on the same tap that runs a real message button', asyn
   expect(reaction.mock.calls).toEqual([['synthetic-bubble', '👍']])
 })
 
-it('dismisses the focused expression sheet on the same tap that runs a message button', async () => {
+it('dismisses the in-flow expression picker on the same tap that runs a message button', async () => {
   const { root, viewport, reaction } = await renderGroup({ withReaction: true })
   const button = viewport.querySelector<HTMLButtonElement>('[data-message-reactions] button')!
   await tapCenter(directExpressions(root))
-  const picker = expressionSheet
-  await until('the actual expressions sheet has focused and settled', () => {
-    const active = picker()
-    return !!active?.contains(document.activeElement) && active.getAnimations().every(animation => animation.playState !== 'running')
-  })
-  const backdrop = document.querySelector<HTMLElement>('.gg-sheet-backdrop[data-sheet-mobile="true"]')
-  expect(backdrop).not.toBeNull()
-  expect(picker()?.getAttribute('aria-modal')).not.toBe('true')
+  await expect.element(expressions()).toBeVisible()
+  expect(document.querySelector('.gg-sheet-backdrop[data-sheet-mobile="true"]')).toBeNull()
   await tapCenter(button)
-  await until('one tap both runs the reaction and closes expressions', () => reaction.mock.calls.length === 1 && !picker())
+  await until('one tap both runs the reaction and closes expressions', () => reaction.mock.calls.length === 1 && !sharedPanel(root))
   expect(reaction.mock.calls).toEqual([['synthetic-bubble', '👍']])
+})
+
+it.each([{ signed: true, surface: 'ordinary phone group' }, { signed: false, surface: 'embedded phone group' }])(
+  '$surface: moves the composer up, shrinks the transcript, then swaps either picker', async ({ signed }) => {
+  const { root, viewport } = await renderGroup({ signed })
+  const composer = root.querySelector<HTMLElement>('[data-chat-composer] [data-slot="composer"]')!
+  const composerTop = () => composer.getBoundingClientRect().top
+  const transcriptHeight = () => viewport.getBoundingClientRect().height
+  const avatar = () => viewport.querySelector<HTMLElement>('[data-avatar-track] [data-chat-dock-reads]')
+  await until('the group message avatar is positioned', () => (avatar()?.getBoundingClientRect().height ?? 0) > 0)
+  const avatarTop = () => avatar()!.getBoundingClientRect().top
+  const bubbleBottom = () => viewport.querySelector('[data-msg-id="synthetic-bubble"] [data-message-bubble]')!.getBoundingClientRect().bottom
+  const anchor = () => signed ? bubbleBottom() - avatarTop() : avatarTop()
+  const closed = { top: composerTop(), height: transcriptHeight(), avatarAnchor: anchor() }
+
+  await openAttachments(root)
+  const panel = sharedPanel(root)!
+  await traySettled(root)
+  const attachmentsBounds = panel.getBoundingClientRect()
+  expect(root.querySelector('[data-testid="chat-composer-attach-original"]') !== null).toBe(signed)
+  const open = { top: composerTop(), height: transcriptHeight() }
+  expect(open.top).toBeLessThan(closed.top)
+  expect(open.height).toBeLessThan(closed.height)
+  // The flow dock already shortened the scroll viewport; its height must not also push the sticky avatar.
+  expect(anchor()).toBeCloseTo(closed.avatarAnchor, 0)
+  expect(composer.getBoundingClientRect().bottom).toBeLessThanOrEqual(attachmentsBounds.top + 1)
+  expect(viewport.getBoundingClientRect().bottom).toBeLessThanOrEqual(attachmentsBounds.top + 1)
+
+  await tapCenter(directExpressions(root))
+  await expect.element(expressions()).toBeVisible()
+  await expect.element(attachments()).not.toBeInTheDocument()
+  expect(sharedPanel(root)).toBe(panel)
+  // The signed group's expressions take the keyboard slot; without photos its attachments are only the action row.
+  expect(panel.hasAttribute('data-phone-keyboard-slot')).toBe(signed)
+  const taller = panel.getBoundingClientRect().height - attachmentsBounds.height
+  expect(taller).toBeGreaterThan(0)
+  expect(composerTop()).toBeCloseTo(open.top - taller, 0)
+  expect(transcriptHeight()).toBeCloseTo(open.height - taller, 0)
+  expect(document.querySelector('.gg-sheet-backdrop[data-sheet-mobile="true"]')).toBeNull()
+  expect(anchor()).toBeCloseTo(closed.avatarAnchor, 0)
+
+  await tapCenter(attachmentButton(root))
+  await expect.element(attachments()).toBeVisible()
+  await expect.element(expressions()).not.toBeInTheDocument()
+  expect(sharedPanel(root)).toBe(panel)
+  expect(composerTop()).toBeCloseTo(open.top, 0)
+  expect(transcriptHeight()).toBeCloseTo(open.height, 0)
+})
+
+it.each([
+  { width: 347, theme: 'light' }, { width: 390, theme: 'light' },
+  { width: 347, theme: 'dark' }, { width: 390, theme: 'dark' },
+] as const)('covers the scrolled transcript behind its continuous dock at $width/$theme', async ({ width, theme }) => {
+  const { root, viewport } = await renderGroup({ width, theme, scrollable: true })
+  const dock = root.querySelector<HTMLElement>('[data-signed-phone-group] [data-chat-bottom-dock]')!
+  const pageColor = document.createElement('span')
+  pageColor.style.color = 'var(--bg)'
+  dock.appendChild(pageColor)
+  expect(getComputedStyle(dock).backgroundColor).toBe(getComputedStyle(pageColor).color)
+  pageColor.remove()
+  const bottom = viewport.scrollTop
+  viewport.scrollTop -= 56
+  await until('the transcript is genuinely away from its bottom', () => viewport.scrollTop < bottom)
+  const boundary = dock.getBoundingClientRect()
+  const behindDock = [...viewport.querySelectorAll('[data-message-bubble]')].some(message => {
+    const box = message.getBoundingClientRect()
+    return box.bottom > boundary.top + 2 && box.top < boundary.bottom - 2
+  })
+  expect(behindDock).toBe(true)
+  if (import.meta.env.VITE_PHONE_DOCK_OCCLUSION) {
+    const image = (step: string) => page.screenshot({ path: `d2-dock-occlusion/${width}-${theme}-${step}.png`, caret: 'hide', animations: 'disabled' })
+    await image('actual')
+    try {
+      dock.style.backgroundColor = 'transparent'
+      await image('transparent-control')
+    } finally {
+      dock.style.removeProperty('background-color')
+    }
+  }
+})
+
+it.each(['attachments', 'expressions'] as const)('returns the %s control to the actual editor without adding buttons', async kind => {
+  const { root } = await renderGroup()
+  const editor = root.querySelector<HTMLElement>('[data-chat-composer] [contenteditable]')!
+  const trigger = kind === 'attachments' ? attachmentButton(root) : directExpressions(root)
+  await tapCenter(trigger)
+  await expect.element(kind === 'attachments' ? attachments() : expressions()).toBeVisible()
+  expect(trigger.getAttribute('aria-label')).toBe('显示键盘')
+  expect(root.querySelectorAll('[data-phone-keyboard]')).toHaveLength(1)
+  await tapCenter(trigger)
+  await until('the real editor receives focus and the in-flow panel closes', () => document.activeElement === editor && !sharedPanel(root))
+  expect(trigger.hasAttribute('data-phone-keyboard')).toBe(false)
+})
+
+it.each(['attachments', 'expressions'] as const)('dismisses %s with Escape through the shell keyboard dispatcher', async kind => {
+  const { root } = await renderGroup()
+  const trigger = kind === 'attachments' ? attachmentButton(root) : directExpressions(root)
+  await tapCenter(trigger)
+  await expect.element(kind === 'attachments' ? attachments() : expressions()).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  await until('Escape closes the panel without opening the real editor', () => !sharedPanel(root))
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  expect(document.activeElement?.matches('[contenteditable]')).toBe(false)
+})
+
+function expectEdgeToEdgePanel(root: HTMLElement, panel: HTMLElement, signed: boolean, attachment: boolean) {
+  const viewport = root.getBoundingClientRect(), bounds = panel.getBoundingClientRect()
+  expect.soft(viewport.width).toBe(390)
+  expect.soft(bounds.left).toBeCloseTo(viewport.left, 2)
+  expect.soft(bounds.right).toBeCloseTo(viewport.right, 2)
+  expect.soft(bounds.bottom).toBeCloseTo(viewport.bottom, 2)
+  if (signed) {
+    expect.soft(panel.hasAttribute('data-phone-keyboard-slot')).toBe(true)
+    expect.soft(bounds.height).toBe(attachment ? 41 : 296)
+    expect.soft(panel.firstElementChild?.getBoundingClientRect().width).toBe(390)
+  } else {
+    // Embedded panels are content-sized up to their original keyboard cap. The larger emoji catalog scrolls there.
+    const scrollport = panel.firstElementChild as HTMLElement
+    const natural = scrollport.firstElementChild!.getBoundingClientRect().height + 1
+    const cap = Math.min(viewport.height * 0.44, 21 * parseFloat(getComputedStyle(document.documentElement).fontSize))
+    expect.soft(bounds.height).toBeCloseTo(Math.min(natural, cap), 1)
+    expect.soft(scrollport.getBoundingClientRect().width).toBe(366)
+    if (!attachment) {
+      expect.soft(scrollport.scrollHeight).toBeGreaterThan(scrollport.clientHeight)
+      const last = [...scrollport.querySelectorAll<HTMLElement>('[role="toolbar"] button')].at(-1)!
+      scrollport.scrollTop = scrollport.scrollHeight
+      expect.soft(scrollport.scrollTop).toBeGreaterThan(0)
+      expect.soft(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(scrollport.getBoundingClientRect().bottom + 1)
+      expect.soft(last.getBoundingClientRect().top).toBeGreaterThanOrEqual(scrollport.getBoundingClientRect().top - 1)
+    }
+  }
+}
+
+it.each([
+  { theme: 'light', signed: true }, { theme: 'dark', signed: true },
+  { theme: 'light', signed: false }, { theme: 'dark', signed: false },
+] as const)('fits both $theme pickers and leaves keyboard controls unfilled (signed=$signed)', async ({ theme, signed }) => {
+  const { root } = await renderGroup({ theme, signed })
+  for (const kind of ['attachments', 'expressions'] as const) {
+    const attachment = kind === 'attachments'
+    const trigger = attachment ? attachmentButton(root) : directExpressions(root)
+    await tapCenter(trigger)
+    await expect.element(attachment ? attachments() : expressions()).toBeVisible()
+    await traySettled(root)
+    expectEdgeToEdgePanel(root, sharedPanel(root)!, signed, attachment)
+    expect(trigger.hasAttribute('data-phone-keyboard')).toBe(true)
+    expect([trigger.offsetWidth, trigger.offsetHeight]).toEqual(signed ? [36, 40] : [attachment ? 44 : 40, 44])
+    await page.elementLocator(trigger).hover()
+    await until('the toolbar hover transition is settled', () => trigger.getAnimations().every(animation => animation.playState !== 'running'))
+    expect.soft(getComputedStyle(trigger).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+    expect.soft(getComputedStyle(trigger).backgroundImage).toBe('none')
+  }
+})
+
+it.runIf(panelEvidence).each(['light', 'dark'] as const)('captures real %s phone composer layouts', async theme => {
+  const { root } = await renderGroup({ theme })
+  const snap = async (state: string, keyboard?: HTMLElement) => {
+    await commands.parkPointer()
+    await page.screenshot({ element: root, path: `__screenshots__/mobile-composer-panel/${theme}-${state}.png` })
+    if (keyboard) await page.screenshot({ element: keyboard, path: `__screenshots__/mobile-composer-panel/${theme}-keyboard-${state}.png` })
+  }
+  await snap('closed')
+  const attachment = await openAttachments(root)
+  await snap('attachments', attachment)
+  const emoji = directExpressions(root)
+  await tapCenter(emoji)
+  await expect.element(expressions()).toBeVisible()
+  await snap('expressions', emoji)
 })
 
 it.runIf(!!capture)('does not dismiss during a real Android scroll or long press', async () => {

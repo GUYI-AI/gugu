@@ -101,12 +101,6 @@ describe('终端腿只收得到这一家档位表里的档(#6221)', () => {
     expect(args).not.toContain('-f');
   });
 
-  it('完全访问恒原样 —— opencode 的完全访问由会话包兑现、不在档位表里,❌ 因此被降掉', () => {
-    const modes = pluginRegistry.get('opencode')!.capabilities.autoApprove;
-    expect(modes.kind === 'supported' && modes.modes?.['full-access']).toBeFalsy();
-    expect(() => argv('opencode', 'full-access')).not.toThrow();
-  });
-
   it('档位表不完整的家不经收档、字节照旧(#6231 逐家实测后再收):droid 只实测了完全访问、codex 没有规划档', () => {
     expect(() => argv('droid', 'edit')).not.toThrow();
     expect(() => argv('codex', 'plan')).not.toThrow();

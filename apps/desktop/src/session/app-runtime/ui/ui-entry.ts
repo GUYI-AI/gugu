@@ -4,18 +4,12 @@ import { formatCalendarDate } from '@gugu/session-shared/format';
 import { FILE_ICON_VIEWBOX, fileMark, folderMark } from '@gugu/session-shared/file-marks';
 import tileCss from '@gugu/session-shared/file-tile.css?raw';
 import { deviceWords, ICONS, ICON_SVG_ATTRIBUTES, timePhrase } from './ui-core';
+import { attributesOf, type HostElementName } from './ui-elements';
 
 /**
  * `/_gugu/<ver>/ui.js` — the host's components for App pages, loaded right after gugu.js (which writes its tag), with
- * ui.css. Only what plain HTML cannot do, or what needs the host's data:
- *
- *   <gugu-icon name="bell">                  gugu's own Solar icons, named as lucide names them (bell, users, trash-2…)
- *   <gugu-avatar user="user:…" name>         a member's face (with `name`: and their name)
- *   <gugu-time datetime="2026-10-05T08:30">  「刚刚 / 3 分钟前 / 08:20 / 昨天 14:20 / 10月3日」, kept current
- *   <gugu-empty icon="archive">…</gugu-empty> an empty state around the App's own words and button
- *   <gugu-file-mark name="a.xlsx" mime tile>  a file's icon in its colour; with `tile`: the host's file tile, as on its output cards;
- *   <gugu-file-mark folder open>             a folder (API 63)
- *   <gugu-device-picker>                     the computer this App looks at; a press opens the host's list (API 81)
+ * ui.css. Only what plain HTML cannot do, or what needs the host's data.
+ * What each element takes is its row in ui-elements.ts.
  *
  * And the theme: `<html data-gugu-theme>` follows `context.themeMode`, which picks the palette in ui.css (gugu.js has set
  * it already, before the first paint, where the host knows it then: `GuguHost.theme`).
@@ -25,7 +19,7 @@ import { deviceWords, ICONS, ICON_SVG_ATTRIBUTES, timePhrase } from './ui-core';
  * change that); `::part(svg | face | img | name | icon | tile | glyph)` reach inside.
  */
 
-type Context = Partial<Pick<ExtensionHostContext, 'locale' | 'themeMode' | 'themeColors' | 'chat' | 'device'>>;
+type Context = Partial<Pick<ExtensionHostContext, 'locale' | 'themeMode' | 'themeColors' | 'typographyScale' | 'chat' | 'device'>>;
 interface PageGugu {
   chats?: { members(args: { chat: string }): Promise<{ members: ExtensionMember[] }> };
   getContext?: () => Promise<Context>;
@@ -75,8 +69,13 @@ async function chatMembers(user: string | null): Promise<ExtensionMember[] | und
   }
   return requestedMembers.read;
 }
-function setTheme({ themeMode, themeColors }: Context): void {
+function setTheme({ themeMode, themeColors, typographyScale }: Context): void {
   applyThemeColors(themeColors);
+  if (typographyScale) {
+    const root = document.documentElement.style;
+    root.setProperty('--text-scale', String(typographyScale.body));
+    root.setProperty('--title-scale', String(typographyScale.title));
+  }
   if ((themeMode === 'light' || themeMode === 'dark') && document.documentElement.dataset.guguTheme !== themeMode) {
     document.documentElement.dataset.guguTheme = themeMode;
   }
@@ -86,7 +85,7 @@ function setTheme({ themeMode, themeColors }: Context): void {
 const iconSheet = sheet(':host{display:inline-block}svg{display:block;width:100%;height:100%}');
 const warned = new Set<string>();
 class GuguIcon extends HTMLElement {
-  static observedAttributes = ['name', 'label'];
+  static observedAttributes = attributesOf('gugu-icon');
   static get names(): string[] {
     return [...ICONS.keys()];
   }
@@ -103,7 +102,7 @@ class GuguIcon extends HTMLElement {
     if (!ICONS.has(name) && !warned.has(name)) {
       warned.add(name);
       const near = [...ICONS.keys()].filter((known) => name && (known.includes(name) || name.includes(known))).slice(0, 6);
-      // A hint for the App's author (app_check reads it back), never a failure of the page.
+      // A hint for the App's author (an agent reads it in the tab's logs), never a failure of the page.
       void host()?.reportError?.(
         `gugu: <gugu-icon name="${name}">: no such icon.${near.length ? ` Close: ${near.join(', ')}.` : ''} All names: customElements.get('gugu-icon').names`,
         { level: 'hint' },
@@ -135,7 +134,7 @@ const avatarSheet = sheet(`
 `);
 const avatars = new Set<GuguAvatar>();
 class GuguAvatar extends HTMLElement {
-  static observedAttributes = ['user', 'size', 'name', 'label'];
+  static observedAttributes = attributesOf('gugu-avatar');
   private turn = 0;
   connectedCallback(): void {
     avatars.add(this);
@@ -184,7 +183,7 @@ function when(value: string | null): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 class GuguTime extends HTMLElement {
-  static observedAttributes = ['datetime'];
+  static observedAttributes = attributesOf('gugu-time');
   connectedCallback(): void {
     times.add(this);
     ticker ??= setInterval(() => {
@@ -222,7 +221,7 @@ const emptySheet = sheet(`
 ::slotted(small) { color: var(--em-foreground-muted); }
 `);
 class GuguEmpty extends HTMLElement {
-  static observedAttributes = ['icon'];
+  static observedAttributes = attributesOf('gugu-empty');
   connectedCallback(): void {
     this.draw();
   }
@@ -243,7 +242,7 @@ class GuguEmpty extends HTMLElement {
 // (API 63), drawn in currentColor so an App's own CSS can colour it (ui.css gives it --em-file-mute).
 const fileMarkSheet = sheet(`:host{display:inline-block}svg{display:block;width:100%;height:100%}${tileCss}`);
 class GuguFileMark extends HTMLElement {
-  static observedAttributes = ['name', 'mime', 'tile', 'folder', 'open'];
+  static observedAttributes = attributesOf('gugu-file-mark');
   connectedCallback(): void {
     this.draw();
   }
@@ -331,14 +330,18 @@ class GuguDevicePicker extends HTMLElement {
   }
 }
 
+const ELEMENTS: Record<HostElementName, CustomElementConstructor> = {
+  'gugu-icon': GuguIcon,
+  'gugu-avatar': GuguAvatar,
+  'gugu-time': GuguTime,
+  'gugu-empty': GuguEmpty,
+  'gugu-file-mark': GuguFileMark,
+  'gugu-device-picker': GuguDevicePicker,
+};
+
 function install(): void {
   if (customElements.get('gugu-icon')) return;
-  customElements.define('gugu-icon', GuguIcon);
-  customElements.define('gugu-avatar', GuguAvatar);
-  customElements.define('gugu-time', GuguTime);
-  customElements.define('gugu-empty', GuguEmpty);
-  customElements.define('gugu-file-mark', GuguFileMark);
-  customElements.define('gugu-device-picker', GuguDevicePicker);
+  for (const [name, element] of Object.entries(ELEMENTS)) customElements.define(name, element);
   void context().then(setTheme);
   // The host pushes a new context when the theme, the language or the members change: everything follows.
   host()?.onContextChanged?.((next) => {

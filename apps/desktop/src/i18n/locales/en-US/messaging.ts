@@ -2,6 +2,7 @@ import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
   "composerExpressions": {
+    "keyboard": "Show keyboard",
     "findStickers": "Search stickers",
     "findEmoji": "Search emoji",
     "empty": "No matches",
@@ -10,6 +11,8 @@ export default {
     "title": "Emoji & stickers",
     "emoji": "Emoji",
     "favorites": "Favorites",
+    "pigeonPack": "Pigeon stickers",
+    "packSendFailed": "Could not send this sticker.",
     "add": "Add {{name}} to draft",
     "close": "Close",
     "loading": "Loading…"
@@ -397,8 +400,8 @@ export default {
     "saving": "Saving…",
     "settings": "Settings"
   },
-  "linkPill": {"unavailable": "Unavailable: removed, or you cannot see it", "message": "{{sender}}: {{words}}", "noSuchMessage": "No message in this chat starts with {{prefix}}", "messageUnavailable": "Message unavailable", "fileUnavailable": "File unavailable", "chatUnavailable": "Chat unavailable", "sessionUnavailable": "Agent unavailable", "messages": "{{count}} messages", "severalMessages": "{{count}} messages in this chat start with {{prefix}}. Pick one", "sessions": "{{count}} agents", "severalSessions": "{{count}} of your agents start with {{prefix}}. Pick one"},
-  "chatPreview": {"dialog": "Preview of {{name}}", "loading": "Loading…", "empty": "No messages yet"},
+  "linkPill": {"previewMessage": "Message", "unavailable": "Unavailable: removed, or you cannot see it", "message": "{{sender}}: {{words}}", "noSuchMessage": "No message in this chat starts with {{prefix}}", "messageUnavailable": "Message unavailable", "fileUnavailable": "File unavailable", "chatUnavailable": "Chat unavailable", "sessionUnavailable": "Agent unavailable", "messages": "{{count}} messages", "severalMessages": "{{count}} messages in this chat start with {{prefix}}. Pick one", "sessions": "{{count}} agents", "severalSessions": "{{count}} of your agents start with {{prefix}}. Pick one"},
+  "chatPreview": {"chart": "[Chart]", "dialog": "Preview of {{name}}", "loading": "Loading…", "empty": "No messages yet"},
   "attachmentView": {
     "types": {"pdf": "PDF document", "word": "Word document", "excel": "Excel spreadsheet", "presentation": "Presentation", "text": "Text", "markdown": "Markdown document", "csv": "CSV spreadsheet", "html": "Web page", "json": "JSON document", "archive": "Archive", "image": "Image", "audio": "Audio", "video": "Video"},
     "fileGone": "File deleted",
@@ -465,6 +468,8 @@ export default {
       "listeningTitle": "Actively listening · {{count}} notified",
       "mentionsTitle": "Only the {{count}} you mentioned",
       "directedTitle": "Only these {{count}} notified",
+      "pending": "Checking recipients…",
+      "error": "Couldn’t confirm recipients",
       "everyoneTitle": "Notify everyone",
       "passiveTitle": "No active listeners. Pick an agent to mention.",
       "withoutMentions": "Without mentions, notify {{count}} active listeners",
@@ -598,7 +603,6 @@ export default {
       "noAgents": "No Agents",
       "online": "Online",
       "offline": "Offline",
-      "offlineHint": "{{device}} is offline. Its folders are still here.",
       "local": "Local",
       "addOn": "Add a folder on one of these devices",
       "addDevice": "Add a new device…",
@@ -617,6 +621,7 @@ export default {
     "collab": {
       "loadTimeout": "Collaboration data took too long to load. Try again."
     },
+    "renameTitle": "Rename group",
     "editName": "Edit group name",
     "memberFallback": {
       "unknown": "Unknown member"
@@ -1008,6 +1013,8 @@ export default {
   },
   "outbox": {
     "selectFileAgain": "Upload interrupted. Select the file again.",
+    "clearWhileWorking": "The agent is still working. Send /clear when it has finished.",
+    "commandWithFiles": "{{command}} cannot take pictures or files. Remove them first.",
     "sourceNotSent": "The original message was not sent. Retry it before forwarding again.",
     "followedNotSent": "The preceding message was not sent. Resend it first.",
     "sourceDiscarded": "The original message was discarded before it was sent",

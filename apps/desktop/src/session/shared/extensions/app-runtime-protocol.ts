@@ -61,21 +61,21 @@ export const APP_RUNTIME_GATE_PAGE = `${APP_RUNTIME_BASE}gate.html`;
 
 /**
  * One position of a JSON file written this often a second, every second for this long, is a clock or a frame loop kept in
- * the file: the App's error record gets one hint (摩擦单 F62 / F84), which `app_check` reads back with the
- * pages' records. Nothing is refused or slowed.
+ * the file: the page reports one hint (摩擦单 F62 / F84), which an agent working the page reads with
+ * `getLogs`. Nothing is refused or slowed.
  */
 export const BUSY_WRITES_PER_SECOND = 3;
 export const BUSY_SECONDS = 10;
 
 /**
  * 摩擦单 F96: an App page has no `alert` / `confirm` / `prompt` — a dialog that stops the page would freeze the host, and
- * a phone's frame has none. The runtime makes each of them throw this, on both; `app_check` says the same of a
+ * a phone's frame has none. The runtime makes each of them throw this, on both; `app_install` says the same of a
  * bundle's scripts that call one. One sentence for both, so the author reads what the guide says.
  */
 export const PAGE_DIALOGS = ['alert', 'confirm', 'prompt'] as const;
 export type PageDialog = (typeof PAGE_DIALOGS)[number];
 export function noPageDialog(name: PageDialog): string {
-  return `${name}() does not exist in an App page (a dialog that stops the page would freeze the host): use gugu.modal.open({ entry, title }) (guide: apps-page)`;
+  return `${name}() does not exist in an App page (a dialog that stops the page would freeze the host): use gugu.modal.open({ entry, title }) (guide: apps/ui/menus)`;
 }
 
 /**
@@ -482,101 +482,120 @@ export function fileSearchOf(value: unknown): AppFileSearch {
  * source chat).
  */
 export interface AppFolderRules {
+  /** @app Whose folder it is: a topic's is its group's. */
   chat: string;
+  /** @app The text; `''`: none. */
   rules: string;
+  /** @app What `setRules` takes. */
   revision: number;
+  /** @app When they changed. */
   updatedAt: string | null;
+  /** @app Whether the reader may change them. */
   canEdit: boolean;
 }
 
 /** A file as the page sees it (`GuguFileEntry`) — itself a ref: `{ chat, id }` or `{ session, id }`. */
 export interface AppFileEntry {
-  /** Durable workspace namespaces, including app={publisher,id}; never an access restriction. */
+  /** Durable workspace namespaces, including app={publisher,id}; never an access restriction. @app What Apps and gugu keep beside it; you never set it. */
   metadata?: Record<string, unknown>;
-  /** Author names and delete-menu eligibility are still being read; the file itself is already authorized. */
+  /** Author names and delete-menu eligibility are still being read; the file itself is already authorized. @internal */
   detailsPending?: boolean;
-  /** A chat file: its item id. A working-copy file: its path there (POSIX). */
+  /** A chat file: its item id. A working-copy file: its path there (POSIX). @app A chat file's id; in a working copy, its path. */
   id: string;
-  /** Where it lives: exactly one of these (`AppPlace`). */
+  /** Where it lives: exactly one of these (`AppPlace`). @app The chat it is in. */
   chat?: string;
+  /** @app Or the working copy. */
   workspace?: string;
+  /** @app As stored. */
   name: string;
-  /** The host-resolved name for saving a local copy, including the suffix its content type stands for. */
+  /** The host-resolved name for saving a local copy, including the suffix its content type stands for. @app What a saved copy is called. */
   savedName: string;
+  /** @app Its media type. */
   contentType: string;
-  /** `folder` (子文件夹): a chat folder's subfolder — listed, entered, moved, never opened. */
+  /** `folder` (子文件夹): a chat folder's subfolder — listed, entered, moved, never opened. @app A folder is listed, never opened. */
   type: 'text' | 'json' | 'binary' | 'folder';
-  /** The folder it is in (a `folder` entry's id); `null` at the top of the chat's folder, and for a working copy's file. */
+  /** The folder it is in (a `folder` entry's id); `null` at the top of the chat's folder, and for a working copy's file. @app Its folder's id; `null`: the top. */
   parentId: string | null;
-  /** A working copy's: its absolute path on the machine it is on. */
+  /** A working copy's: its absolute path on the machine it is on. @app In a working copy: on its machine. */
   absolutePath?: string;
   /**
    * A working copy's: the folder record a host's own drags of it name — this computer's row ids, opaque to an App.
+   * @internal
    */
   projectId?: string;
+  /** @internal */
   workspaceId?: string;
-  /** A working copy's: what git says of it, when it has changed. */
+  /** A working copy's: what git says of it, when it has changed. @app In a working copy: what git says when it changed. */
   gitStatus?: string;
-  /** Where it is from the top of the chat's folder (`合同/2026/甲方.pdf`); a working copy's file: its path there (its id). */
+  /** Where it is from the top of the chat's folder (`合同/2026/甲方.pdf`); a working copy's file: its path there (its id). @app From the top of its folder. */
   path: string;
   /**
    * A folder gugu keeps: `attachments` is 「附件」, where a chat's attachments go — it cannot be renamed, moved or deleted
    * (what is in it can), and is shown by this role, not by its stored name. `null` for every other entry.
+   * @app `attachments`: gugu's own 附件 folder, which stays put.
    */
   systemRole: 'attachments' | null;
-  /** The suffix the file is known by (`fileSuffixOf`): its content type's when the type names one, else its name's. */
+  /** The suffix the file is known by (`fileSuffixOf`): its content type's when the type names one, else its name's. @app What it is known by: `.vote.json`. */
   suffix: string;
-  /** The name as a person reads it (摩擦单 F39): without the suffix an App claims it by — `friday-dinner` for `friday-dinner.vote.json`. */
+  /** The name as a person reads it (摩擦单 F39): without the suffix an App claims it by — `friday-dinner` for `friday-dinner.vote.json`. @app To show: without the suffix an App claims. */
   displayName: string;
-  /** The App that opens it here (the most specific claim, or the one chosen to always use); `null` when none does. */
+  /** The App that opens it here (the most specific claim, or the one chosen to always use); `null` when none does. @app The App that opens it: `{ id, name, icon }`. */
   claimedBy: AppFileClaimant | null;
   /**
    * The file is its claiming App's own state here: that App's tab names it as its `chatFile` (App 模型 v2: derived from the
    * declaration, nothing stored on the file). The folder hides it until 「显示隐藏文件」.
+   * @app App data, hidden in the folder.
    */
   appState: boolean;
+  /** @app In bytes; `null`: not known yet. */
   size: number | null;
   /**
    * A file kept on the machine that sent its current content and uploaded only when someone opens it: that machine's
    * name, whose file storage setting it follows, and whether it is on (`online` — the file opens once it is).
    * Absent for every other file.
+   * @app Kept on the machine that sent it: `{ machine, owner, mine, online? }`; it opens while that is on.
    */
   storedOn?: { machine: string | null; owner: string; mine: boolean; online?: boolean };
   /**
    * How long its cloud copy is kept (`files.list`'s answer only, gugu-supabase #69): `expiresAt`, when it is cleared — `null`,
    * kept until someone deletes it — and `mine`, whether whoever reads uploaded it (only they change it, `files.keep`).
    * `null`: no cloud copy (a project file kept on its machine, a document, a folder). Absent where the read does not say.
+   * @app From `list`: when its cloud copy goes (`expiresAt`, `null`: it stays) and whether it is yours; `null`: no cloud copy.
    */
   keep?: { expiresAt: string | null; mine: boolean } | null;
-  /** Service-reported readability across authorized sources; absent on older services. Offline devices stay available. */
+  /** Service-reported readability across authorized sources; absent on older services. Offline devices stay available. @app Absent: not known. */
   availability?: 'available' | 'expired' | 'deleted' | 'unavailable';
-  /** Actual expiry time, or null unless expired. Legacy lists report cloud-copy expiry only without a device source. */
+  /** Actual expiry time, or null unless expired. Legacy lists report cloud-copy expiry only without a device source. @app When it expired. */
   expiredAt?: string | null;
-  /** `files.list`'s answer only: how many items are directly in a folder, counted up to 1000 (1000 means 1000 or more). Absent otherwise. */
+  /** `files.list`'s answer only: how many items are directly in a folder, counted up to 1000 (1000 means 1000 or more). Absent otherwise. @app From `list`: a folder's items, counted to 1000. */
   childCount?: number;
-  /** A working copy's entry that is a symbolic link (`files.list`'s answer): it may point nowhere, or outside. */
+  /** A working copy's entry that is a symbolic link (`files.list`'s answer): it may point nowhere, or outside. @app In a working copy. */
   symlink?: true;
   /**
    * A chat file that refuses every change (a file sent in a message, or made read-only): fixed when it was made, never
    * changed after. `files.copy` makes a writable copy of it. `false` for a working copy's file.
+   * @app Fixed when made: copy it to change it.
    */
   readOnly: boolean;
+  /** @app ISO time. */
   createdAt: string | null;
+  /** @app What `files.replace` checks. */
   updatedAt: string | null;
-  /** Who made it (真源 §2.4): `system` when no person or agent did. */
+  /** Who made it (真源 §2.4): `system` when no person or agent did. @app `{ id, name, kind: 'human' | 'agent' | 'system' }`. */
   createdBy: AppFilePerson | null;
-  /** Who last changed its content; null when unknown or unavailable for a working-copy file. */
+  /** Who last changed its content; null when unknown or unavailable for a working-copy file. @app The same, who changed it last. */
   updatedBy: AppFilePerson | null;
-  /** The chat messages it came from, for `gugu.showMessage` — ids only, never their content. */
+  /** The chat messages it came from, for `gugu.showMessage` — ids only, never their content. @app The messages it came from, for `showMessage`. */
   sourceMessageIds: string[];
   /**
    * `files.upload`'s answer only: the file of its folder that already had the name this one was picked with — the
    * database gave this one 「 (n)」 (子文件夹); `null` when it kept the name it was picked with.
+   * @app From `upload`: the file that already had the name.
    */
   clashWith?: string | null;
-  /** `files.search` / `files.recent`'s answers only: the chat it is in, by the name people know it by (a private chat: the other one in it). */
+  /** `files.search` / `files.recent`'s answers only: the chat it is in, by the name people know it by (a private chat: the other one in it). @app From `search` and `recent`. */
   chatName?: string;
-  /** `files.recent`'s answer only: when this person last opened it. */
+  /** `files.recent`'s answer only: when this person last opened it. @app From `recent`. */
   openedAt?: string;
 }
 
@@ -620,6 +639,8 @@ export const APP_FILE_MAX_BYTES = 25 * 1024 * 1024;
 export const APP_FRAME_MARKER = 'gugu.app-frame.v1';
 /** The meta key a tool call's own id rides on to the App's program, minted by main for that call (program-call.ts). */
 export const PROGRAM_CALL_META_KEY = 'gugu/call';
+/** Private host stamp for the shipped Files tool's timestamp display, not a tool argument. */
+export const WORKSPACE_OWNER_TIME_ZONE_META_KEY = 'gugu/internal/workspaceOwnerTimeZone';
 
 export type FrameToHost =
   /**
@@ -805,11 +826,17 @@ export const DEFAULT_TEXT_MAX_BYTES = 20 * 1024 * 1024;
  * `exact: false`: text in another encoding, which writing it back would change: show it read-only.
  */
 export interface AppFileText {
+  /** @app The file's entry. */
   entry: AppFileEntry;
+  /** @app The text. */
   content: string;
+  /** @app It is not text. */
   binary?: true;
+  /** @app `false`: another encoding, which saving would change: show it read-only. */
   exact?: boolean;
+  /** @app Over the limit: no content. */
   truncated: boolean;
+  /** @app In bytes. */
   totalSize: number;
 }
 

@@ -358,11 +358,6 @@ function livesInEntryRoom(sessionId: string): boolean {
 }
 
 function followFocusedLocation(navigation: typeof appState.navigation, focusedBlock: ScreenBlockContent | undefined): boolean {
-  // 正看着示例项目(#709):它不是导航里的哪一样,看的就是这一屏;❌ 跟回最近看过的会话(那会把它换下去)。
-  if (focusedBlock?.kind === 'sample-project') {
-    if (navigation.currentViewId !== 'screen') navigation.navigate('screen');
-    return true;
-  }
   // 正看着对话块:导航到那条对话(左边那一行高亮)。
   if (focusedBlock?.kind === 'chat') {
     const current = navigation.viewParamsStore.chat as { chatId?: string } | undefined;
@@ -542,15 +537,6 @@ function refillScreen(): void {
   const last = appState.navigation.viewParamsStore.session as Partial<ScreenSession> | undefined;
   if (!last?.projectId || !last.sessionId || auxWindows.windowOfSession(last.sessionId)) return;
   screenLayout.show({ projectId: last.projectId, sessionId: last.sessionId });
-}
-
-/** 这个账号没有(或删了)示例项目:屏上那块收掉;屏上空了就摆回最近看过的会话。 */
-export function forgetSampleProjectOnScreen(): void {
-  screenLayout.forgetContent({ kind: 'sample-project' });
-  refillScreen();
-  followFocus();
-  // 它是屏上唯一一块、也没有最近看过的会话可摆回:回首页(同 returnToScreen),❌ 留一屏空白。
-  if (!screenLayout.layout && appState.navigation.currentViewId === 'screen') appState.navigation.navigate('home');
 }
 
 /** 这个 App 不在一块里、也不在单独的窗里了:× 收起、退出、停用、被放进某条会话或新建任务页的面板。 */
@@ -920,12 +906,9 @@ function paneLayoutOfBlock(blockId: string) {
 }
 
 /** 落下:分出那一块(或挪过去);App 落进一格 = 放到那一格(从原处拿过来,和「+」里点它同一条路)。 */
-export function dropOnScreen(drop: BlockDrop, content: ScreenBlockContent): void {
+export function dropOnScreen(drop: BlockDrop, content: ScreenBlockContent): boolean | void {
   setBlockDropPreview(null);
-  if ('edge' in drop) {
-    placeOnScreen(content, drop.blockId, drop.edge);
-    return;
-  }
+  if ('edge' in drop) return placeOnScreen(content, drop.blockId, drop.edge);
   const paneLayout = paneLayoutOfBlock(drop.blockId);
   if (content.kind !== 'app' || !paneLayout) return;
   paneLayout.open(content.tabKind, {}, { from: null, intent: 'newTab' });

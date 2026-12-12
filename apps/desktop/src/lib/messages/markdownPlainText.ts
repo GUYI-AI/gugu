@@ -1,4 +1,7 @@
 import { fencedLineMask } from '@gugu/core/shared/markdownFences'
+import { linkPillReferences, type LinkPillReference } from '@gugu/session-shared/markdown/dialect'
+
+export type PreviewLinkName = (link: LinkPillReference) => string
 
 const INLINE_CODE = /((`+)(?!`)[^\n]*?\2(?!`))/
 
@@ -8,8 +11,13 @@ const INLINE_CODE = /((`+)(?!`)[^\n]*?\2(?!`))/
  * Previews arrive cut at a length limit, so a marker can lose its partner (`**10/27 全天复盘** **凌晨…`);
  * leftover markers outside code are dropped too, not just matched pairs.
  */
-export function markdownPlainText(text: string): string {
-  return withoutFencedBlocks(text.replace(/\r\n?/g, '\n'))
+export function markdownPlainText(text: string, { chartLabel, resolveLink, chatId }: { chartLabel?: string; resolveLink?: PreviewLinkName; chatId?: string } = {}): string {
+  if (resolveLink && /gugu-/i.test(text)) text = linkPillReferences(text, chatId).reduceRight((source, ref) => {
+    const before = source.slice(0, ref.start)
+    if (/\]\([ \t]*<?$/.test(before)) return source // Cut destination: let replaceInlineLinks keep the supplied label.
+    return before + Array.from(resolveLink(ref), char => `&#${char.codePointAt(0)};`).join('') + source.slice(ref.end)
+  }, text)
+  return withoutFencedBlocks(text.replace(/\r\n?/g, '\n'), chartLabel)
     .split(INLINE_CODE)
     .filter((_, index) => index % 3 !== 2)
     .map((part, index) => (index % 2 === 1 ? part : plainSegment(part)))
@@ -18,9 +26,12 @@ export function markdownPlainText(text: string): string {
     .trim()
 }
 
-function withoutFencedBlocks(text: string): string {
-  const mask = fencedLineMask(text);
-  return text.split('\n').filter((_, index) => !mask[index]).join('\n');
+function withoutFencedBlocks(text: string, chartLabel?: string): string {
+  const charts = new Map<number, string>();
+  const mask = fencedLineMask(text, (index, info) => {
+    if (chartLabel && /^(?:html-render|mermaid|svg)(?:\s|$)/i.test(info.trimStart())) charts.set(index, chartLabel);
+  });
+  return text.split('\n').flatMap((line, index) => charts.has(index) ? [charts.get(index)!] : mask[index] ? [] : [line]).join('\n');
 }
 
 function replaceInlineLinks(text: string): string {
@@ -30,7 +41,8 @@ function replaceInlineLinks(text: string): string {
   for (const match of text.matchAll(pattern)) {
     if (match.index < copied) continue;
     let depth = 1;
-    let end = match.index + match[0].length;
+    const start = match.index + match[0].length;
+    let end = start;
     let quote: string | null = null;
     for (; end < text.length && depth > 0; end += 1) {
       if (quote) {
@@ -41,9 +53,10 @@ function replaceInlineLinks(text: string): string {
       if (text[end] === '(') depth += 1;
       else if (text[end] === ')') depth -= 1;
     }
-    if (depth !== 0) continue;
     result += text.slice(copied, match.index) + (match[1] ? '' : match[2]);
-    copied = end;
+    // If the preview cuts off the closer (or the source never had one), consume only the destination.
+    // Angle-bracket destinations may contain spaces; a bare destination ends at the first whitespace.
+    copied = depth === 0 ? end : start + /^[ \t]*(?:<[^>\n]*(?:>|(?=\n|$))|\S*)/.exec(text.slice(start))![0].length;
   }
   return result + text.slice(copied);
 }
@@ -59,6 +72,7 @@ function plainSegment(text: string): string {
     return `${marker}${literals.length - 1}${marker}`;
   });
   return replaceInlineLinks(escaped)
+    .replace(/(?<!\$)\$(?![\s$])([^$\n]*?\S)\$(?![\d$])/g, '$1')
     .replace(/<([a-z][a-z\d+.-]{1,31}:[^<>\s]*|[a-z\d.!#$%&'*+/=?^_`{|}~-]+@[a-z\d](?:[a-z\d.-]*[a-z\d])?)>/gi, '$1')
     .replace(/^[ \t]{0,3}#{1,6}[ \t]+(.+?)[ \t]+#+[ \t]*$/gm, '$1')
     .replace(/^\s{0,3}#{1,6}\s+/gm, '')

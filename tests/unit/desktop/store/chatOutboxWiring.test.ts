@@ -760,3 +760,42 @@ it('a file a folder rule refuses offers no resend; a send the network failed sti
   expect(outboxRows().find(r => r.clientMessageId === 'offline-1')).not.toHaveProperty('refusedByRule')
   g.wiring.dispose()
 })
+
+
+it('keeps sticker intent in a staged row, its retryable commit and the authoritative ordinary attachment', async () => {
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  let answer!: () => void
+  const committed = vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) => {
+    await new Promise<void>(resolve => { answer = resolve })
+    return files.map(args => ({ ...persistedMessage(args.message_id), content_type: 'attachment', file_item_id: 'group-file', is_sticker: true }))
+  })
+  const id = 'sticker-1'
+  const f = wiringHarness(id)
+  const row = { ...optimisticMessage(id), content_type: 'attachment' as const, is_sticker: true }
+  await f.wiring.stageAttachment(row)
+  expect(outboxRows().find(row => row.clientMessageId === id)?.preview?.is_sticker).toBe(true)
+  await f.wiring.commitAttachment(row, { staging_key: 'staged', sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit(id, 'sticker.webp', { is_sticker: true }))
+  await vi.waitFor(() => expect(committed).toHaveBeenCalledOnce())
+  expect(committed.mock.calls[0]![1]).toBe('commit')
+  expect(committed.mock.calls[0]![2]).toEqual([expect.objectContaining({ message_id: id, is_sticker: true })])
+  expect(outboxRows().find(row => row.clientMessageId === id)).toMatchObject({ preview: { is_sticker: true },
+    operation: { kind: 'attachment', commit: { is_sticker: true } } })
+  answer()
+  await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id, seq: 42, file_item_id: 'group-file', is_sticker: true })))
+  f.wiring.dispose()
+})
+
+it('renders the server-derived marker of a normal forward without sending a claimed sticker flag', async () => {
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  const forwarded = vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) =>
+    files.map(args => ({ ...persistedMessage(args.message_id), content_type: 'attachment', file_item_id: 'forwarded-file', is_sticker: true })))
+  const f = wiringHarness('source')
+  const source = { ...persistedMessage('source'), content_type: 'attachment' as const, file_item_id: 'source-file', is_sticker: true }
+  await f.wiring.forward(source, 'chat-1', 'owner-1')
+  await vi.waitFor(() => expect(forwarded).toHaveBeenCalledOnce())
+  expect(forwarded.mock.calls[0]![1]).toBe('forward')
+  expect(forwarded.mock.calls[0]![2][0]).toMatchObject({ source_message_id: 'source', chat_id: 'chat-1' })
+  expect(forwarded.mock.calls[0]![2][0]).not.toHaveProperty('is_sticker')
+  await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ file_item_id: 'forwarded-file', is_sticker: true })))
+  f.wiring.dispose()
+})

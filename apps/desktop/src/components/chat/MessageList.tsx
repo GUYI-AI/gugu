@@ -1,3 +1,5 @@
+import { useDevicePreferences } from '@/lib/devicePreferences'
+import { PHONE_STANDARD_CHAT_PX, scaledChatTextPx } from '@/mobile/textScale'
 import type { ReadReceiptHandle } from '@/hooks/useReadReceiptPanel'
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createSelectStore, sameShallow, useSelect, type SelectStore } from '@/lib/selectStore'
@@ -218,6 +220,8 @@ const RowStoreContext = createContext<SelectStore<ListView> | null>(null)
 
 function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>): Map<string, RowView> {
   const views = new Map<string, RowView>()
+  // The signed phone group draws today's first normal message with its bubble clock only.
+  const phoneToday = props.mobile && props.isGroupChat ? new Date() : undefined
   rows.forEach((row, index) => {
     const msg = row.message
     const album = albums.get(msg.id)
@@ -227,7 +231,7 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
     const nextRow = rows[index + 1]
     // 连续消息合组：同一发送者、无时间分隔线切断、双方都是普通消息时，后续消息隐藏头像+名字/时间行，
     // 只留气泡（间距也收紧）。whisper 形态特殊，不参与合组。
-    const showTimeDivider = shouldShowTimeDivider(props.messages, index)
+    const showTimeDivider = shouldShowTimeDivider(props.messages, index, phoneToday)
     const prevMsg = prevRow?.message ?? null
     const view: RowView = {
       msg,
@@ -411,7 +415,7 @@ const MessageListSlot = memo(function MessageListSlot({ id, flash, seenRows, par
   )
 })
 const ROW_CONTENTS_STYLE: CSSProperties = { display: 'contents' }
-const ROW_STYLE: CSSProperties = { paddingBottom: 'var(--spacing-xs)' }
+const ROW_STYLE: CSSProperties = { paddingBottom: 'max(0px, calc(var(--gg-message-row-gap, var(--spacing-xs)) + var(--message-density-padding, 0px)))' }
 // Keep this row out of the stream, but not display:none: Chromium would also suppress its open top-layer popover.
 const PARKED_STYLE: CSSProperties = { position: 'absolute', width: 0, height: 0, overflow: 'hidden', visibility: 'hidden' }
 // 分页的起点下标(prepend 时往下减);列表本身已按文档流排,这个数只剩窗口记账用。
@@ -559,19 +563,34 @@ export function MessageList({
     } else if (rows.length > 0 && rows[0].message.seq > unreadAbove.messageSeq) unreadAt = -1
   }
   const showUnreadAbove = useRowAboveViewport(ownScrollerRef, resetKey, unreadMessageId, unreadAt, initialTopMostItemIndex !== null, unreadAbove?.onSeen)
-  const frameStyle = useMemo<CSSProperties>(() => ({ minHeight: 0, ...(style ?? { flex: 1 }), ...LIST_FRAME_STYLE, visibility: initialTopMostItemIndex === null ? 'hidden' : undefined }), [style, initialTopMostItemIndex])
+  const { chatFontSize, messageDensity } = useDevicePreferences()
+  const density = { compact: -1, standard: 0, loose: 1 }[messageDensity]
+  const phone = rowProps.mobile
+  const frameStyle = useMemo<CSSProperties>(() => ({ minHeight: 0, ...(style ?? { flex: 1 }), ...LIST_FRAME_STYLE,
+    ...(chatFontSize === 'standard' ? {} : {
+      '--font-prose': `${scaledChatTextPx(16, chatFontSize, phone)}px`,
+      '--lh-prose': `${scaledChatTextPx(16, chatFontSize, phone) * 1.5}px`,
+      '--font-prose-phone': `${scaledChatTextPx(PHONE_STANDARD_CHAT_PX, chatFontSize, true)}px`,
+      '--lh-prose-phone': `${scaledChatTextPx(PHONE_STANDARD_CHAT_PX, chatFontSize, true) * 20 / PHONE_STANDARD_CHAT_PX}px`,
+      '--font-body': `${scaledChatTextPx(14, chatFontSize, phone)}px`,
+      '--lh-body': `${scaledChatTextPx(14, chatFontSize, phone) * 20 / 14}px`,
+      '--font-caption': `${scaledChatTextPx(12, chatFontSize, phone)}px`,
+      '--lh-caption': `${scaledChatTextPx(12, chatFontSize, phone) * 1.5}px`,
+    }),
+    ...(density === 0 ? {} : { '--message-density-padding': `${4 * density}px` }),
+    visibility: initialTopMostItemIndex === null ? 'hidden' : undefined }), [style, initialTopMostItemIndex, chatFontSize, density, phone])
   return (
     <RowStoreContext.Provider value={rowStore}>
     <MessageAlbumContext.Provider value={albums}>
     <MessageQuoteSourceContext.Provider value={quoteSources}>
     <div style={frameStyle}>
       {/* 每换一条线(resetKey)换一个滚动容器:落点、贴底电平、锚定都从这条线自己的第一帧开始。 */}
-      <div key={scope} ref={handleScrollerRef} tabIndex={0} data-testid={AUTOMATION_TEST_IDS.chatMessageList} data-unread-stream-surface="main" data-chat-dock-reads="" data-message-avatars="true" data-image-gallery="" className="gg-scroll-top-fade" style={LIST_SCROLLER_STYLE}>
-        <div ref={contentRef} inert={readOnly || undefined}>
+      <div key={scope} ref={handleScrollerRef} tabIndex={0} data-testid={AUTOMATION_TEST_IDS.chatMessageList} data-unread-stream-surface="main" data-phone-chat-list={rowProps.mobile || undefined} data-chat-dock-reads="" data-message-avatars="true" data-image-gallery="" className="gg-scroll-top-fade" style={LIST_SCROLLER_STYLE}>
+        <div ref={contentRef} data-message-list-flow="" inert={readOnly || undefined}>
           {slots.map(({ id, parked }) => <MessageListSlot key={id} id={id} parked={parked} flash={id === rowProps.flashMessageId} seenRows={seenRows} />)}
           {end >= rows.length ? footer : null}
           {/* 会话底部那一摞浮在消息流上(ChatBottomDock 写的 --chat-dock-h),滚到底的最后一条落在它上面;没有它就是 0。 */}
-          <div aria-hidden data-chat-dock-reads="" className="h-[var(--chat-dock-h,0px)]" />
+          <div aria-hidden data-chat-dock-reads="" data-chat-dock-padding="" className="h-[var(--chat-dock-h,0px)]" />
         </div>
       </div>
       {unreadAbove && showUnreadAbove && <Button variant="primary" size="sm" data-unread-above="" style={UNREAD_ABOVE_STYLE} onClick={unreadAbove.onJump}>{t('chatArea.unreadAbove')}<TopicAttention calls={unreadAbove.calls} unread={false} /></Button>}

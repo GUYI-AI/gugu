@@ -55,7 +55,6 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   const registered = vi.fn(() => presenceProbe?.registered?.())
   const delivery = vi.fn(() => presenceProbe?.deliveryReady?.())
   const paneRelay = vi.fn()
-  const closeCheckPages = vi.fn()
   const forgetSessionStatus = vi.fn()
   const noteAgentEvent = vi.fn()
   const notifyAppAgentsChanged = vi.fn()
@@ -65,7 +64,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   const sessionHooks = new Map<string, (id: string) => void>()
   const rows: Record<string, Array<{ id: string }>> = { sessions: [], projects: [] }
   const states: Array<{ conversationId: string; runtime: 'acp'; status: { status: 'working'; detail: 'running' } }> = []
-  const pending = new Map<string, { queued: number[]; dispatching: number[] }>()
+  const pending = new Map<string, { queued: number[]; dispatching: number[]; ownIds?: Record<number, string> }>()
   const lifeRows = new Map<string, { archived: boolean; hold: Hold | null }>()
   const noop: unknown = new Proxy(function () { return noop }, {
     get(_target, key) {
@@ -124,7 +123,6 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
       on: (_name: string, callback: (event: unknown) => void) => { statusHooks.push(callback); return () => {} },
     } },
     '@main/core/acp/emdash-platform-injector': { checkpointEmdashPlatformSession: checkpoint },
-    '@main/core/apps/app-check': { closeCheckPages },
     '@main/core/apps/app-agents': { heardAgentEvent: noteAgentEvent },
     '@main/core/apps/app-bridge': { notifyAppAgentsChanged },
     '@main/core/agent-hooks/agent-hook-service': { agentHookService: new Proxy({
@@ -205,7 +203,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     await presenceProbe?.inspect?.(registered, delivery)
     await booting
     return { paneRelay, sessions, registered, statusHooks, sessionHooks, rows, states, pending, lifeRows,
-      closeCheckPages, forgetSessionStatus, noteAgentEvent, notifyAppAgentsChanged, checkpoint, agentHooks,
+      forgetSessionStatus, noteAgentEvent, notifyAppAgentsChanged, checkpoint, agentHooks,
       onSessionsGone: module.exports.onSessionsGone,
       activity: module.exports.sessionpageVersionSwitchActivity, readFailures: module.exports.sessionpageBootFailures,
       failures: module.exports.sessionpageBootFailures(), readFacts: module.exports.emdashSessionpageSessionFacts,
@@ -340,8 +338,7 @@ describe('real session host boot entry', () => {
     unsubscribe()
     f.sessionHooks.get('project:deleted')!('removed-project')
     expect(notified).toHaveBeenCalledOnce()
-    expect(f.closeCheckPages.mock.calls).toEqual([[{ sessionId: 'archived-task' }], [{ projectId: 'removed-project' }]])
-    expect(f.forgetSessionStatus.mock.calls).toEqual(f.closeCheckPages.mock.calls)
+    expect(f.forgetSessionStatus.mock.calls).toEqual([[{ sessionId: 'archived-task' }], [{ projectId: 'removed-project' }]])
   })
 
   it('checkpoints stop and error on headless hosts and also forwards all agent events to desktop apps', async () => {
@@ -392,7 +389,7 @@ describe('real session host boot entry', () => {
     { archived: false, hold: { reason: 'start-failed', barrier: 1 as never, stage: 'identity', awaitsPerson: true, cause: { name: 'IdentityMissing', message: 'Needs the person' } } },
   ] satisfies Array<{ archived: boolean; hold: Hold | null }>)('does not block upgrades on an old queue held for a person or archived ($hold.reason)', async row => {
     const result = await boot('')
-    result.pending.set('stopped', { queued: [1], dispatching: [] })
+    result.pending.set('stopped', { queued: [1], dispatching: [], ownIds: { 1: 'stopped-row' } })
     result.lifeRows.set('stopped', row)
     expect(result.activity()).toEqual({ busy: false, busyAgents: 0 })
   })

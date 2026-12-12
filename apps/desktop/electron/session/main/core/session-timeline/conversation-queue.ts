@@ -1,6 +1,7 @@
 import { getAcpRuntimeClient } from '@main/core/acp/runtime-process/host';
 import { readAcpSessionState } from '@main/core/acp/session-summary-reader';
 import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract';
+import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
 import { editedConversationQueueText } from '@shared/core/sessions/conversation-queue-text';
 import { sessionLife } from '@main/core/sessions/session-life';
@@ -52,7 +53,7 @@ export async function changeConversationQueue(sessionId: string, action: Session
 /** The action names the host's waiting rows: changed there (true); none of them: the runtime's own queue (false). */
 async function changedHostRows(sessionId: string, action: SessionpageQueueAction): Promise<boolean> {
   const view = sessionLife().read(sessionId);
-  const hosted = new Map(view.pending.items.filter(item => waitingMessage(item, view.hold)).map(item => [item.messageId, item.text]));
+  const hosted = new Map(view.pending.items.filter(item => waitingMessage(item)).map(item => [item.messageId, item.text]));
   const ids = action.kind === 'reorder' ? action.ids : [action.id];
   if (!ids.some(id => hosted.has(id))) return false;
   if (!ids.every(id => hosted.has(id))) throw new Error('The queue changed; reload it before reordering');
@@ -90,4 +91,6 @@ function assertQueueAction(action: SessionpageQueueAction | null | undefined): v
   if (!action || !['edit', 'delete', 'reorder', 'send-now'].includes(action.kind)) throw new Error('Unsupported queue action');
   if (action.kind === 'reorder' ? !Array.isArray(action.ids) || action.ids.some(id => typeof id !== 'string') : typeof action.id !== 'string') throw new Error('Invalid queue action');
   if (action.kind === 'edit' && (typeof action.text !== 'string' || action.queueEdit && (typeof action.queueEdit.draftText !== 'string' || typeof action.queueEdit.originalDraftText !== 'string'))) throw new Error('Invalid queue edit');
+  // A waiting `/compact` is sent or deleted, and no message becomes one by an edit: what was sent after it is already in line.
+  if (action.kind === 'edit' && CONTEXT_COMMAND.test(action.text)) throw new Error('queued_message_not_a_command');
 }

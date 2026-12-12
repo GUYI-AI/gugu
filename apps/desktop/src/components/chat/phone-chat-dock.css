@@ -1,11 +1,55 @@
-/* The phone floats the same dock as desktop; these rules only tighten its rows. */
+/* The slot already supplies 8px below the composer; the phone wrapper supplies only the native safe area. */
+.gg-phone-chat-dock { --phone-composer-bottom-pad: env(safe-area-inset-bottom); }
+/* The signed group has one continuous opaque dock; its overlay still lets the transcript scroll. */
+[data-signed-phone-group] .gg-phone-chat-dock { background-color: var(--bg); }
+/* On that surface a second fill under a rounded border only blurs its corners. */
+[data-signed-phone-group] .gg-phone-chat-dock .gg-phone-composer-control::before { background: transparent; }
+/* Other closed phone docks still float as on desktop, with tighter rows. */
 /* An empty running row collapses: the spacing is the content's margin, and :empty hides the content (no :has(): WebView < 105 drops it). */
 .gg-phone-chat-dock [data-running-bar-content]:empty { display: none; }
 /* The running strip already owns its spacing. Do not stack a desktop 42px
    reservation and the composer's separate top inset between these phone rows. */
 .gg-phone-chat-dock [data-running-bar-slot] { height: auto; }
-.gg-phone-chat-dock [data-running-bar-content] { margin-top: var(--spacing-xs); }
+.gg-phone-chat-dock [data-running-bar-content] { margin-top: 0; }
 .gg-phone-chat-dock .rtb-bar { padding-block: 0; }
 .gg-phone-chat-dock[data-running-status] :is([data-chat-composer], [data-topic-split-composer]) { padding-top: var(--spacing-sm) !important; }
 .gg-phone-chat-dock[data-running-status] [data-phone-composer-controls]:not([data-editing]) { padding-top: 0; }
 .gg-phone-chat-dock .rtb-more { display: inline-flex; align-items: center; }
+
+/* The open picker contains the bottom safe area itself. Do not leave either wrapper gap outside it. */
+[data-chat-bottom-dock][data-phone-composer-flow] { --phone-composer-bottom-pad: 0px; }
+[data-chat-bottom-dock][data-phone-composer-flow] > :last-child { padding-bottom: 0; }
+/* The same 8px editor gap stays above the in-flow picker when it replaces the native keyboard. */
+[data-chat-bottom-dock][data-phone-composer-flow] .gg-phone-composer-panel { margin-top: 8px; }
+
+/* Give both fixed picker action rows the tray surface beneath their glyphs and dividers. */
+[data-signed-phone-group] .gg-phone-chat-dock [data-phone-flow-expression-tabs] > [data-expression-footer],
+[data-signed-phone-group] .gg-phone-chat-dock .gg-phone-attach-bar { background-color: var(--page); }
+
+/* An open picker already takes layout space beside the transcript; do not reserve its height a second time. */
+[data-phone-picker-open] [data-chat-dock-padding] { height: 0; }
+/* Sticky transcript chrome avoids only a dock that overlaps the scroll viewport. */
+[data-phone-picker-open] [data-unread-stream-surface],
+[data-phone-picker-open] [data-unread-stream-surface] [data-chat-dock-reads] {
+  --chat-dock-avatar-h: 0px;
+  --gg-chat-dock-h: 0px;
+}
+
+/* Signed phone chat dock: the 36px face remains inside the existing 44px touch box. */
+.gg-phone-chat-dock [data-phone-composer-controls] { padding-block: 0; margin-bottom: 8px; }
+.gg-phone-chat-dock .gg-phone-composer-control { gap: 8px; padding-inline: 13px; font-weight: 700; line-height: normal; -webkit-font-smoothing: auto; }
+.gg-phone-chat-dock .gg-phone-composer-control::before { border-color: var(--border-strong); }
+/* The row scrolls sideways, and its clip would shave the first button's round corners; give them the same pixel. */
+.gg-phone-chat-dock .gg-phone-composer-controls-items { padding-inline: 1px; margin-inline: -1px; }
+/* A clipped label shaves its outer strokes; give the ink the one pixel the clip takes on each side. */
+.gg-phone-chat-dock .gg-phone-composer-control-label { padding-inline: 1px; margin-inline: -1px; }
+.gg-phone-chat-dock .gg-phone-composer-control-dot { width: 6px; height: 6px; }
+.gg-phone-chat-dock [data-phone-menu-direction='down'] { transform: rotate(180deg); }
+.gg-phone-chat-dock .rtb-bar { line-height: calc(16px * var(--text-scale, 1)); -webkit-font-smoothing: auto; }
+.gg-phone-chat-dock .rtb-pill { min-height: 20px; gap: 8px; padding: 0 12px 0 0; border: 1px solid var(--border); box-shadow: none; line-height: inherit; }
+
+/* Beat phone-look's generic chip inset without changing other chips or +N. */
+/* The name truncates itself; clipping the chip would cut its 18px face's edge a second time. */
+.gg-phone-chat-dock .rtb-tok .rtb-pill { padding: 0 12px 0 0; background: transparent; overflow: visible; }
+/* An ellipsis box ends on the text's advance and cut the last glyph's edge; give the ink 1px. */
+.gg-phone-chat-dock .rtb-nm { padding-inline-end: 1px; margin-inline-end: -1px; }

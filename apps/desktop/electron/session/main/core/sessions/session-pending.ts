@@ -4,7 +4,7 @@ import type { Receipt, Seq, SerializedError } from '@gugu/core/local/session-lif
 import { db, type DrizzleTx } from '@main/db/client';
 import { messages, sessionPending, sessionPendingSource, sessions } from '@main/db/schema';
 import type { LifeStore } from './session-life';
-import { pendingView, revisedDelivery, type PendingRow, type PendingSource, type PendingTurn } from './session-life-adapter';
+import { pendingView, revisedDelivery, stoppedDelivery, type PendingRow, type PendingSource, type PendingTurn } from './session-life-adapter';
 import { queueNativeInput, type NativePublicationContext } from './native-publication-journal';
 import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
 
@@ -151,6 +151,16 @@ export function isLifeSession(sessionId: string): boolean {
   return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).get() !== undefined;
 }
 
+function disarmStoppedInsert(tx: DrizzleTx, sessionId: string, seq: Seq, receipt: Receipt): void {
+  if (receipt.state !== 'queued' || !receipt.disarmInsert) return;
+  const row = tx.select({ id: messages.id, metadata: messages.metadata }).from(sessionPending)
+    .innerJoin(messages, eq(messages.id, sessionPending.messageId))
+    .where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.seq, seq))).get()!;
+  const meta = metadata(row.metadata);
+  tx.update(messages).set({ metadata: JSON.stringify({ ...meta, delivery: stoppedDelivery(meta.delivery) }) })
+    .where(eq(messages.id, row.id)).run();
+}
+
 export const lifeStore: LifeStore = {
   read(sessionId) {
     const row = db.select({ archivedAt: sessions.archivedAt, hold: sessions.lifeHold, providerSessionId: sessions.providerSessionId, config: sessions.config })
@@ -178,7 +188,7 @@ export const lifeStore: LifeStore = {
         .orderBy(asc(sessionPending.seq)).all();
       if (rows.length !== ids.length) return false;
       if (revision.kind === 'order') {
-        // The rows trade places: each seq slot stays (a stop's barrier still splits the queue where it did), its row changes.
+        // Only the slots trade owners; a user stop follows the message ID.
         const slots = rows.map(row => row.pending.seq);
         tx.delete(sessionPending).where(inArray(sessionPending.seq, slots)).run();
         revision.messageIds.forEach((id, index) => tx.insert(sessionPending).values({ ...rows.find(row => row.message.id === id)!.pending, seq: slots[index]! }).run());
@@ -210,6 +220,7 @@ export const lifeStore: LifeStore = {
         }
         if (effect.e === 'write-receipt') {
           const receipt = effect.receipt;
+          disarmStoppedInsert(tx, sessionId, effect.seq, receipt);
           const changed = tx.update(sessionPending).set({ state: receipt.state,
             attempt: receipt.state === 'dispatching' ? receipt.attempt : null,
             nativeReceiptId: receipt.state === 'accepted' ? receipt.nativeReceiptId : null,
@@ -217,6 +228,7 @@ export const lifeStore: LifeStore = {
             ...(receipt.state === 'dispatching' ? {} : { failure: receipt.state === 'failed' ? JSON.stringify(receipt.cause)
               : receipt.state === 'unknown' && receipt.cause ? JSON.stringify(receipt.cause)
               : receipt.state === 'queued' && receipt.channelLost ? JSON.stringify(receipt.channelLost) : null }),
+            enqueuedAt: effect.resentAt,
             settledAt: receipt.state === 'failed' || receipt.state === 'unknown' ? new Date().toISOString() : null,
           }).where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.seq, effect.seq))).run();
           if (changed.changes !== 1) throw new Error(`Receipt ${effect.seq} has no pending row`);

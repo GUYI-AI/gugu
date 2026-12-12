@@ -17,6 +17,7 @@ import { until, untilStable } from '../../../../../../../tests/support/awaitCond
 type Context = {
   themeMode: 'light' | 'dark';
   locale: string;
+  typographyScale?: { body: number; title: number };
   chat: { id: string; name: string; kind: 'group'; members: { id: string; name: string; kind: 'human' | 'agent'; avatar?: string }[] };
 };
 const FACE = 'data:image/svg+xml;utf8,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"%3E%3Crect width="2" height="2" fill="%23ecdab9"/%3E%3C/svg%3E';
@@ -111,6 +112,21 @@ describe('an App page with gugu\'s look', () => {
     await until('primary reaches the dark ink again', () => css(primary, 'background-color'), (value) => value === darkInk);
     push!({ ...context, themeMode: 'light' });
     await until('primary reaches the light ink again', () => css(primary, 'background-color'), (value) => value === lightInk);
+  });
+
+  it('applies body and title scales pushed with the theme to App typography', async () => {
+    const body = document.getElementById('plain')!;
+    const title = document.createElement('div');
+    title.style.fontSize = 'var(--em-font-title)';
+    document.body.append(title);
+    try {
+      push!({ ...context, typographyScale: { body: 1.5, title: 1.25 } });
+      await until('App body becomes 21px', () => css(body, 'font-size'), (value) => value === '21px');
+      expect(css(title, 'font-size')).toBe('20px');
+    } finally {
+      push!({ ...context, typographyScale: { body: 1, title: 1 } });
+      title.remove();
+    }
   });
 
   it('keeps rendered Markdown nodes for a same-theme context, and repaints when the theme changes', async () => {

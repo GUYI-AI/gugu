@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { frame } from '../../support/dialogExit'
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Device, DeviceSessionSummary } from '@gugu/core/shared/types/chat'
@@ -172,7 +171,6 @@ describe('ProjectsPage — 置顶分区与父子树(对齐桌面侧栏)', () => 
       .closest('.gg-aw-item-wrap')!
       .querySelector<HTMLButtonElement>('[data-testid="agent-watch-session-menu"]')!
     await act(async () => menu.click())
-    await frame()
     expect(document.querySelector('[role="menu"]'), 'owner 10-26:贴着 ⋯ 弹菜单,❌ 底部抽屉').not.toBeNull()
     await act(async () => document.querySelector<HTMLElement>('[data-testid="agent-watch-session-pin"]')!.click())
     expect(document.querySelector('[data-testid="agent-watch-session-pin"]'), '点了就收').toBeNull()
@@ -398,16 +396,17 @@ describe('ProjectsPage — 所有机器一页', () => {
     expect(heading(offlineGroup)).toBe('Repo')
     const toggle = offlineGroup.querySelector('[data-testid="agent-watch-session-group-toggle"]')!
     expect(machineState(toggle)?.getAttribute('data-state')).toBe('device_offline')
-    expect(machineState(toggle)?.textContent).toContain('ThinkPad')
+    expect(machineState(toggle)?.textContent).toBe('')
+    expect(harness.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('ThinkPad')
     expect(machineState(macGroup)).toBeNull()
-    // 页上只有分区页头里这一份,没有顶上一整块「机器离线」,也没有页头下的一行。
+    // Keep the status dot without repeating the machine copy in the heading.
     expect(harness.container.querySelectorAll('[data-testid="agent-watch-machine-state"]')).toHaveLength(1)
     expect(harness.container.textContent).not.toContain('未连接')
     await act(async () => (toggle as HTMLElement).click())
     expect(machineState(groups()[0])).toBeNull()
   })
 
-  describe('在线却此刻读不到那台机器(它一时连不上):画它自己上报过的那份', () => {
+  describe('在线却此刻读不到那台机器:保留摘要并集中说明', () => {
     const unreachable = '此刻连不上「ThinkPad」。'
     const reported = device({
       device_id: 'thinkpad',
@@ -417,7 +416,7 @@ describe('ProjectsPage — 所有机器一页', () => {
         agentStatus: null, lastInteractedAt: '2026-09-27T10:09:00.000Z', supported: true,
       }],
     })
-    // Directory says online, the read does not answer (and keeps retrying): 「连接中」 in the heading, ❌ 「设备离线」, ❌ a line.
+    const notice = () => harness.container.querySelector('[data-testid="machine-connection-notice"]')
     const note = (root: ParentNode) => root.querySelector('[data-testid="agent-watch-machine-state"]')
     const red = () => harness.container.querySelector('[data-testid="agent-watch-sessions-error"]')
 
@@ -428,6 +427,8 @@ describe('ProjectsPage — 所有机器一页', () => {
       expect(dug).not.toBeNull()
       expect(dug!.disabled).toBe(false)
       expect(red()).toBeNull()
+      expect(notice()?.textContent).toMatch(/暂时连不上|Cannot reach/)
+      expect(notice()?.textContent).toMatch(/上次的内容|last available content/)
       expect(note(groups()[0])?.getAttribute('data-state')).toBe('connecting')
       expect(harness.container.querySelector('[data-testid="agent-watch-projects-refreshing"]')).toBeNull()
     })
@@ -438,13 +439,20 @@ describe('ProjectsPage — 所有机器一页', () => {
       await renderPage([reported])
       expect(row(groups()[0], 'live-1')).not.toBeNull()
       expect(red()).toBeNull()
+      expect(notice()?.textContent).toMatch(/暂时连不上|Cannot reach/)
+      expect(notice()?.textContent).toMatch(/上次的内容|last available content/)
       expect(note(groups()[0])?.getAttribute('data-state')).toBe('connecting')
     })
 
-    it('阳控:一行都拿不出来(它也没报过摘要)才画红框', async () => {
+    it('一行都拿不出来时显示单一结果页，不露底层错误', async () => {
       updateDeviceSessions('thinkpad', { loading: false, error: unreachable })
       await renderPage([device({ device_id: 'thinkpad', label: 'ThinkPad' })])
-      expect(red()?.textContent).toContain(unreachable)
+      const result = harness.container.querySelector('[data-testid="machine-connection-empty"]')
+      expect(result).not.toBeNull()
+      expect(result?.querySelectorAll('button')).toHaveLength(1)
+      expect(result?.textContent).not.toContain(unreachable)
+      expect(notice()).toBeNull()
+      expect(red()).toBeNull()
     })
   })
 

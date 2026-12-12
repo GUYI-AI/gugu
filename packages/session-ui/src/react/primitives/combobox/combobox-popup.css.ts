@@ -8,7 +8,7 @@ import { tokenVars } from '@session-ui/theme/tokens.css';
 export const popupRoot = style({
   zIndex: 'var(--z-menu, 50)',
   minWidth: '220px',
-  maxWidth: '340px',
+  maxWidth: 'min(340px, calc(100vw - 16px))',
   // The list below scrolls; the surface itself does not.
   overflow: 'hidden',
   padding: 0,
@@ -23,6 +23,22 @@ export const popupList = style({
   overflowY: 'auto',
   // The 4px above the first and below the last item is the list's own padding (GrowingList `padding`).
   padding: '0 4px',
+});
+
+export const popupSection = style({ display: 'flex', alignItems: 'center', justifyContent: 'space-between' });
+
+/** As tall as the title's line, so a title with an action is no taller than one without. */
+export const popupSectionAction = style({
+  display: 'flex',
+  width: 24,
+  height: 24,
+  marginBlock: -4,
+  marginInlineEnd: -4,
+  alignItems: 'center',
+  justifyContent: 'center',
+  borderRadius: 'var(--radius-control)',
+  cursor: 'pointer',
+  selectors: { '&[data-highlighted]': { backgroundColor: 'var(--menu-item-hover)', color: 'var(--menu-fg)' } },
 });
 
 export const popupItemStacked = style({ alignItems: 'flex-start' });
@@ -59,22 +75,19 @@ export const popupItemAvatar = style({
 });
 
 export const popupItemLabel = style({
-  // Keep the primary label visible before allowing the description/path to take space.
   flexGrow: 1,
-  flexShrink: 0,
+  flexShrink: 1,
   flexBasis: 'auto',
   minWidth: 0,
-  maxWidth: '100%',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
 });
 
 export const popupItemDescription = style({
-  // High flex-shrink so the muted description ellipsizes before the (short)
-  // primary label, keeping the command/mention name visible.
+  // The muted description gives way entirely before the label loses a letter.
   flexGrow: 0,
-  flexShrink: 100,
+  flexShrink: 100000,
   flexBasis: 'auto',
   minWidth: 0,
   overflow: 'hidden',

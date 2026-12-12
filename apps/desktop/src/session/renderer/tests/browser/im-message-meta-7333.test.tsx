@@ -22,8 +22,10 @@ vi.mock('@/hooks/useAgentHarnessIdentity', () => ({ useAgentHarnessIdentity: () 
 const { MessageBubble } = await import('@/components/chat/MessageBubble');
 
 const CAPTION = { size: 12, leading: 18 } as const;
+const PHONE_TIME = { size: 12, leading: 16 } as const;
 const COMPACT = { size: 14, leading: 20 } as const;
 const PROSE = { size: 16, leading: 24 } as const;
+const PHONE_PROSE = { size: 15, leading: 20 } as const;
 const px = (value: string) => Number.parseFloat(value) || 0;
 const tier = (element: Element | null | undefined) => {
   if (!element) return null;
@@ -92,7 +94,12 @@ describe('the IM bubble\'s meta and quote bars in the master\'s tiers (#7333)', 
     expect(excerpt.getBoundingClientRect().height, 'the excerpt stays within two compact lines').toBeLessThanOrEqual(40);
     expect(getComputedStyle(title).whiteSpace).toBe('nowrap');
     expect(title.getBoundingClientRect().height, 'the source title stays within one compact line').toBeLessThanOrEqual(20);
-    expect(Math.round(excerpt.parentElement!.getBoundingClientRect().width), 'the quote bar outgrew its cap').toBeLessThanOrEqual(180);
+    const quote = excerpt.parentElement!.getBoundingClientRect();
+    const popup = excerpt.closest('[data-chat-reply-preview-popup]')!.getBoundingClientRect();
+    expect(quote.width, 'a long quote can use space formerly lost to the 180px cap').toBeGreaterThan(180);
+    expect(quote.left).toBeGreaterThanOrEqual(popup.left);
+    expect(quote.right).toBeLessThanOrEqual(popup.right);
+    expect(Math.round(popup.width)).toBeLessThanOrEqual(Math.min(320, window.innerWidth - 16));
     // The reply itself stays the message tier.
     expect(tier(byText(root, '好的,就按这个办。')?.closest('[style*="--font-prose"]'))).toEqual(PROSE);
   });
@@ -105,6 +112,26 @@ describe('the IM bubble\'s meta and quote bars in the master\'s tiers (#7333)', 
     expect(tier(excerpt)).toEqual(COMPACT);
     expect(tier(byText(root, '林知夏'))).toEqual(COMPACT);
     expect(tier(byText(root, '去爬山吧')?.closest('[style*="--font-prose"]'))).toEqual(PROSE);
+  });
+
+  it('on a phone the body is 15/20, the name 14/20 and the time 12/16; a file name moves to the next line whole; an unstarred message keeps no room for the star', async () => {
+    document.documentElement.toggleAttribute('data-phone-shell', true);
+    try {
+      const root = await renderBubble({ seq: 7, content: '把里面的 config.toml（可能只显示 config）改成 config-old.toml，再看 [a-b](https://example.com/a-b) 和 `c-d`' }, { compactMobile: true });
+      root.style.width = '347px';
+      expect(tier(root.querySelector('[data-message-bubble] .gg-md'))).toEqual(PHONE_PROSE);
+      expect(tier(root.querySelector('[data-message-sender-name="true"]'))).toEqual(COMPACT);
+      expect(tier(root.querySelector('[data-message-time="true"]'))).toEqual(PHONE_TIME);
+      const names = [...root.querySelectorAll<HTMLElement>('.gg-md-nb')];
+      expect(names.map((name) => name.textContent)).toEqual(['config-old.toml']);
+      for (let width = 240; width <= 347; width += 7) {
+        root.style.width = `${width}px`;
+        expect(names[0]!.getBoundingClientRect().height, `the name broke at ${width}px`).toBeLessThanOrEqual(20);
+      }
+      expect(root.querySelector<HTMLElement>('.msg-star-slot')!.getBoundingClientRect().width).toBe(0);
+    } finally {
+      document.documentElement.removeAttribute('data-phone-shell');
+    }
   });
 
   it('the whisper label and the AI-sent badge are 12/18', async () => {

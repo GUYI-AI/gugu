@@ -58,6 +58,7 @@
   z-index: var(--z-notice);
   width: min(360px, calc(100vw - 32px));
 }
+[data-product-tour-active] .gugu-notice-deck { z-index: var(--z-settings); }
 @media (max-width: 600px) {
   .gugu-notice-deck {
     top: calc(env(safe-area-inset-top, 0px) + 8px);

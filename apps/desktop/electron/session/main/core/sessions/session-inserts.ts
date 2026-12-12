@@ -1,6 +1,6 @@
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { drawnWith, InsertPlaces, type HeldInsert } from '@gugu/session-core/session-record/inserts';
-import { lifeInserts } from '@shared/core/sessions/session-life';
+import { lifeInserts, waitingMessage } from '@shared/core/sessions/session-life';
 import { log } from '@main/lib/logger';
 import { onSessionLifeView } from './host-session-feeds';
 import { sessionLife } from './session-life';
@@ -20,7 +20,9 @@ function hold(sessionId: string): InsertPlaces | null {
   if (!isLifeSession(sessionId)) return places.get(sessionId) ?? null;
   let one = places.get(sessionId);
   if (!one) places.set(sessionId, one = new InsertPlaces());
-  if (one.hold(lifeInserts(sessionLife().read(sessionId)), running.get(sessionId) ?? null)) for (const listener of listeners) listener(sessionId);
+  const view = sessionLife().read(sessionId);
+  const waiting = view.pending.items.filter(waitingMessage).map(row => row.messageId);
+  if (one.hold(lifeInserts(view), running.get(sessionId) ?? null, waiting)) for (const listener of listeners) listener(sessionId);
   return one;
 }
 

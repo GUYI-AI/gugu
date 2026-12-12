@@ -1,6 +1,6 @@
 /* 气泡里的名字行与右下角时间(MessageBubbleChrome.tsx)。 */
 
-/* 名字:正文小一号(14/20,正文是 16/24)、半粗;颜色 = 这个人的色相(--member-hue,组件按 id 给)× 随主题的亮度/彩度,
+/* 名字:比正文小(14/20,正文桌面 16/24、手机 15/20)、半粗;颜色 = 这个人的色相(--member-hue,组件按 id 给)× 随主题的亮度/彩度,
    两端主题在各自的气泡底上都够对比。 */
 .msg-sender {
   --member-ink-l: 0.8;
@@ -17,17 +17,17 @@
   color: oklch(var(--member-ink-l) var(--member-ink-c) var(--member-hue));
   white-space: nowrap;
 }
+[data-phone-shell] .msg-sender { margin-bottom: 0; }
 [data-theme='light'] .msg-sender {
   --member-ink-l: 0.5;
   --member-ink-c: 0.13;
 }
 /* 先缩归属标签,再省略名字;回复入口始终留在同一行。 */
-.msg-sender-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.msg-sender > .msg-sender-name { flex-shrink: 0; max-width: 100%; }
+.msg-sender-name { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .msg-sender:has(> .gg-chat-reply-quote) > .msg-sender-name { max-width: calc(100% - var(--lh-caption) - 6px); }
 .msg-sender-link { border: 0; border-radius: 0; padding: 0; min-height: 0; height: auto; background: transparent; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
 .msg-sender-link:hover, .msg-sender-link:focus-visible:not([data-pointer-focus]) { text-decoration: underline; }
-.msg-sender > .gg-chip { flex-shrink: 1; font-weight: var(--font-weight-regular); }
+.msg-sender > .gg-chip { flex-shrink: 100000; font-weight: var(--font-weight-regular); }
 /* Preserve the label’s intrinsic contribution so hiding it cannot shrink the bubble and lock it hidden. */
 .msg-sender[data-owner-hidden] > .gg-chip { visibility: hidden; padding-inline: 0; margin-left: -6px; }
 /* 「xx 的 agent」平时不显示,悬停在这条消息上才浮出(设计稿 #67);留着它的宽度,浮出时气泡不跳。
@@ -37,7 +37,7 @@
 /* 触屏没有悬停:手指点一下会被当成悬停,标签冒出来又只剩几个字。主人看名片。 */
 @media (hover: none) { .msg-sender > [data-message-agent-owner] { display: none; } }
 /* #3934 「Webhook」标签一直在:它说的是「这不是人、回它没人收到」,❌ 悬停才浮出。 */
-.msg-sender > [data-message-webhook-tag] { margin-left: 2px; min-height: 16px; line-height: 16px; border-radius: 6px; color: var(--muted-fg); background: var(--bubble-own); }
+.msg-sender > [data-message-webhook-tag] { flex-shrink: 0; margin-left: 2px; min-height: 16px; line-height: calc(16px * var(--text-scale, 1)); border-radius: 6px; color: var(--muted-fg); background: var(--bubble-own); }
 
 /* 时间:标注字号的灰字,钉在气泡右下角。 */
 .msg-time {
@@ -51,8 +51,13 @@
   user-select: none;
 }
 .msg-time[data-mine] { color: var(--text-on-bubble-muted); }
+[data-message-bubbleless] > .msg-time { color: var(--muted-fg); }
+.gg-message-single-emoji { font-size: 3em; line-height: 1.15; }
 .msg-time[data-inline] { position: absolute; right: 12px; bottom: 5px; }
 .msg-time:not([data-inline]) { display: flex; align-self: flex-end; margin-top: 2px; }
+[data-message-bubbleless] > .msg-time[data-mine]:not([data-inline]) { justify-content: flex-end; }
+[data-phone-shell] .msg-time[data-inline] { bottom: 1px; }
+[data-phone-shell] .msg-time:not([data-inline]) { margin-top: 0; }
 /* 时间(和回复标记)在正文末行的位子:共用的 @@@tail-room(session-shared markdown.css);这里只定它的宽。 */
 [data-star-slot] {
   --msg-star-space: 24px;
@@ -61,6 +66,10 @@
 @media (pointer: coarse) {
   [data-star-slot] { --msg-star-space: 33px; }
 }
+/* 手机:没收藏的消息不给收藏标记留位。 */
+[data-phone-shell] [data-star-slot]:not(:has(.gg-message-star)) { --msg-star-space: 0px; }
+[data-message-bubbleless] .msg-time[data-mine] .msg-star-slot:empty,
+[data-phone-shell] .msg-star-slot:empty { display: none; }
 [data-message-reply-footer] { --gg-md-tail-room: calc(10px + var(--lh-caption) + 4px + var(--msg-star-space, 0px)); }
 
 /* 组尾那条(或单独一条)的小尾巴,长在头像那一侧的下角(照 Telegram)。底色跟气泡走(inherit 到气泡的内联 background)。
@@ -113,6 +122,7 @@
   display: flex;
   gap: 2px;
   opacity: 0;
+  user-select: none; /* a selection across messages copies their words, not a blank line per button */
 }
 [data-message-actions-row]:is(:hover, [data-open]) > .gg-msg-actions-slot > .gg-msg-actions,
 .gg-msg-actions:has(:focus-visible:not([data-pointer-focus])) { opacity: 1; }
@@ -129,7 +139,7 @@
 [data-message-bubble]:has(.gg-md-html-render) { --gg-message-bubble-width: 100cqw; }
 [data-message-bubble] .gg-md:has(.gg-md-html-render) { align-self: stretch; }
 
-/* Ordinary bubbles and cards both place the bookmark after their timestamp. The slot stays when empty. */
+/* Ordinary bubbles and cards both place the bookmark after their timestamp. On desktop the slot stays when empty. */
 /* The sibling shares the card header's end inset (border + p-3) and vertical center (half of h-6). */
 .msg-card-with-star { position: relative; max-width: 100%; }
 .msg-card-with-star .msg-composer-card-time { padding-inline-end: var(--msg-star-space); }
@@ -151,4 +161,39 @@
 }
 @media (pointer: fine) {
   .msg-time[data-inline] .gg-message-star { top: calc(50% + 1px); }
+}
+
+/* Phone bubbles own their signed 4/12px top gaps; do not add desktop row padding again. */
+[data-phone-chat-list] { --gg-message-row-gap: 0px; padding-bottom: 8px; }
+/* Short phone transcripts rest above the dock; tall transcripts retain their natural scroll and normal row order. */
+[data-signed-phone-group] [data-phone-chat-list] { display: flex; flex-direction: column; }
+[data-signed-phone-group] [data-phone-chat-list] > [data-message-list-flow] { flex: none; margin-block-start: auto; }
+/* Keep the existing 44px profile target; only its 32px portrait sits on the signed bubble baseline.
+ * The sticky track still stops at its group and the actual message viewport, above the input dock. */
+[data-phone-chat-list] [data-avatar-track] > [data-chat-dock-reads] { bottom: var(--chat-dock-avatar-h, 0px); }
+[data-phone-chat-list] [data-avatar-track] [data-profile-member-id] > div {
+  translate: 0 calc((var(--msg-avatar-gutter-touch) - var(--msg-avatar-gutter)) / 2);
+}
+
+/* The sticky portrait is its own layer: give its round edge the page to blend into, as it has in the row. */
+[data-phone-chat-list] [data-avatar-track] [data-profile-member-id] > div { background: var(--bg); }
+
+/* Ordinary phone prose follows the fitted text column; code and other block renderers retain their own alignment. */
+[data-phone-chat-bubble] { -webkit-font-smoothing: auto; --gg-md-tail-room: calc(6px + var(--msg-star-space, 0px)); --gg-phone-tail-min: calc(38px + var(--msg-star-space, 0px)); }
+[data-phone-fit-text] .gg-md { --md-gap: 8px; --md-indent: 20px; --md-li-gap: 0px; }
+[data-phone-chat-bubble][data-message-reply-footer] { --gg-md-tail-room: calc(6px + 14px + 4px + var(--msg-star-space, 0px)); --gg-phone-tail-min: calc(56px + var(--msg-star-space, 0px)); }
+[data-phone-chat-bubble] .msg-time { line-height: 16px; color: var(--muted-fg); }
+[data-phone-chat-bubble] .msg-time[data-inline] { right: 10px; bottom: 4px; }
+/* The signed tail is drawn as a path (BubbleTime), not the desktop mask: the two do not share one antialiased edge. */
+[data-phone-chat-bubble][data-bubble-tail]::before { content: none; }
+.phone-bubble-tail { position: absolute; bottom: 0; left: -6px; width: 6px; height: 10px; display: block; color: var(--bubble-agent); pointer-events: none; }
+.phone-bubble-tail path { fill: currentColor; }
+[data-bubble-tail='mine'] > .phone-bubble-tail { left: auto; right: -6px; color: var(--bubble-own); transform: scaleX(-1); }
+/* The name's ellipsis box ends on its text advance and cut the last glyph's edge; give the ink 1px. */
+[data-phone-chat-bubble] .msg-sender > .msg-sender-name { padding-inline-end: 1px; margin-inline-end: -1px; }
+
+/* Match the signed short timestamp slot without capping localized or scaled text. */
+[data-phone-chat-bubble] .gg-md-tail-room .gg-md > p:last-child::after,
+[data-phone-chat-bubble] .gg-md-tail-room .gg-md > :is(ul, ol):last-child > li:last-child::after {
+  min-width: var(--gg-phone-tail-min);
 }

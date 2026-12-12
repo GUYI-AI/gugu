@@ -1,4 +1,4 @@
-// app_* 域 —— 会话页 tab 扩展的原子工具(manage / create / pack / install / check);找 App 是 app_search 的事(gugu-app-search-tool.ts);怎么写扩展在 guide 域(gugu-guide-tool.ts)。
+// app_* 域 —— 会话页 tab 扩展的原子工具(manage / create / pack / install);找 App 是 app_search 的事(gugu-app-search-tool.ts);怎么写扩展在 guide 域(gugu-guide-tool.ts)。
 // 与社交域、session 域注册在同一个会话 MCP server 上。单 server 下「域」是架构一等公民(#4191):
 // 本文件只有这个域的定义,注册机制在 sessionpage-tool-registrar.ts。
 //
@@ -15,7 +15,8 @@ import {
   type SessionpageToolDef,
 } from './sessionpage-tool-registrar'
 import { APP_RUNTIME_GLUE_MODULE } from '../../src/session/shared/extensions/app-runtime-protocol'
-import { APP_CHECK_ARGS, APP_CREATE_ARGS, APP_INSTALL_ARGS, APP_PACK_ARGS, APP_MANAGE_ARGS, appCheckTargetError } from '../../src/session/shared/extensions/app-tool-args'
+import { APP_CREATE_ARGS, APP_INSTALL_ARGS, APP_PACK_ARGS, APP_MANAGE_ARGS } from '../../src/session/shared/extensions/app-tool-args'
+import { describeToolFamilies } from './register-gugu-tool.mjs'
 
 export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
   {
@@ -29,14 +30,14 @@ export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
     // S1 (L5: under a minute) The common path whole, and nothing of the rest: the rest of manifest.json goes in
     // `manifest` as manifest.json writes it, checked there by the manifest's own schema — not described twice.
     description: [
-      'A chat App (a group, topic or private chat): template "group-json", your whole app.js in files["app.js"]; it looks like gugu by itself — semantic HTML, <gugu-avatar user>, <gugu-icon name> (guide apps-ui). app.js:',
+      'A chat App (a group, topic or private chat): template "group-json", your whole app.js in files["app.js"]; it looks like gugu by itself — semantic HTML, <gugu-avatar user>, <gugu-icon name> (guide apps/ui). app.js:',
       `  import { f, me, myName, $, $$, html, render } from '${APP_RUNTIME_GLUE_MODULE}'  // gugu's, not in your bundle; me: 'user:<uuid>'`,
       '  f.data.answers[me] = x  // live JSON, spread ok, never cloned; typed together: gugu.text(""), in data {"$text":""}; many adding: a map by id',
       '  f.presence.set(pos)  // per-frame state; the file: events, results (a catch)',
       '  let members = (await gugu.chats.members({ chat: (await gugu.getContext()).chat.id })).members  // { id, name, kind }: pick, never copy; manifest chat:read',
       '  // f.onChange(renderShared): render($("#shared"), html`…`) — inputs of file values too, rows by data-key; drafts, bind.text boxes: #controls',
       '  // wake only the agent it concerns: gugu.dispatch("your move", { to: { chat, member: member.id }, refs: [{ file: f.entry }] }) — state stays in the file; manifest.permissions.capabilities ["chat:relay"]',
-      '  // agents follow: a tool in tools.js, run(args, { agent }) — guide apps-programs',
+      '  // agents follow: a tool in tools.js, run(args, { agent }) — guide apps/agents/follow',
       'Then app_install with chat_id, data (in the chat already: {file}, its link, never a copy). Own pages: manifest.contributes.tabs + files["<name>.html"]. Text file: gugu.bind.text(textarea, f).',
     ].join('\n'),
     // 这一份就是主进程校验的那一份(app-tool-args.ts)。
@@ -52,7 +53,7 @@ export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
   {
     name: 'app_install',
     // 集体记忆对账第 7 条:D-17 重装没新增声明不弹框(extension-agent-actions.ts installPlan 的 asks),说明里补这半句。
-    description: 'Install an App on your owner\'s computer (here or with device): source_dir (app_create), a chat\'s .guguext (file, its link), or market; app (installed here) only shares it to a chat. For a chat App give chat_id and data: one call creates its data file, checks the App on it, posts its card and returns the file link. New capabilities need consent; same-folder reinstalls with nothing new replace quietly. asked:true means the person agreed here or on the other computer before installation. Switching an App on belongs to the person on their App page; never edit installed files.',
+    description: 'Install an App on your owner\'s computer (here or with device): source_dir (app_create), a chat\'s .guguext (file, its link), or market; app (installed here) only shares it to a chat. For a chat App give chat_id and data: one call creates its data file, posts its card and returns the file link. Read any startup or static diagnostics in the install result. New capabilities need consent; same-folder reinstalls with nothing new replace quietly. asked:true means the person agreed here or on the other computer before installation. Switching an App on belongs to the person on their App page; never edit installed files.',
     schema: z.object(APP_INSTALL_ARGS).strict().refine((args) => [args.source_dir, args.file, args.market, args.app].filter((given) => given !== undefined).length === 1, {
       message: 'app_install takes exactly one of source_dir, file, market or app',
     }).refine((args) => args.app === undefined || (args.chat_id !== undefined && args.device === undefined), {
@@ -69,32 +70,7 @@ export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
     }),
     action: 'install',
   },
-  {
-    name: 'app_check',
-    // Owner 10-13: the page is kept to go on with (page), it runs where it opens. Owner 10-14: you work it — the one
-    // sentence says so, and nothing else warns.
-    description: 'Run an installed App as a hidden page and work it as yourself: operations and shared-state writes are real. A widget message (message_id or widget_id) opens the original card with its data, sender and manifest size; tab_kind is inferred. Otherwise give tab_kind: file opens a chat file (its link), chat_id its side panel, file_path a session file. Returns loaded, errors with source/line (including separately labelled historical page errors), console, accessibility snapshot, pictures by default, and shown instead of changing the person’s screen or composer. Widget checks report their version, size, locale/theme or rendered:false with reason/text. Steps click/tap, fill, press and wait using roles/names from snapshot. The returned page continues where it stopped; give page with tab_kind and steps. Real operations and vote identity: the App reference docs, apps-widgets.md.',
-    schema: z.object(APP_CHECK_ARGS).strict().superRefine((args, ctx) => {
-      const message = appCheckTargetError(args)
-      if (message) ctx.addIssue({ code: 'custom', message })
-    }),
-    action: 'check',
-  },
 ]
-
-// F14 (L7-b) 列出来就得能用:app_check 要宿主真能把 App 开成隐藏页(有窗口、接上了那条检查通路)。做不到的宿主
-// 干脆不列它,❌ 列出来再逐次拒 —— agent 看见工具就会去调,拒了还会换着参数重试。这是进程级的一件事实:宿主加载会话页
-// 模块时问一次(main.ts loadEmdashBridge),不随 grant 变,所以工具清单仍不随 grant 变。
-let appCheckAvailable = false
-
-export function setAppCheckAvailable(available: boolean): void {
-  appCheckAvailable = available
-}
-
-/** F40 app_install { data } checks the App on its new data file only where app_check itself is listed. */
-export function isAppCheckAvailable(): boolean {
-  return appCheckAvailable
-}
 
 /** 把 app_* 原子工具注册进已有 MCP server，动作交给宿主的扩展分派器。 */
 export function registerGuguAppTools(
@@ -102,9 +78,10 @@ export function registerGuguAppTools(
   runAppAction: SessionDispatcher | undefined,
   track: GuguMcpRequestTracker,
 ): void {
+  describeToolFamilies(server, { app: 'Apps: find installed and market ones, make, install, pack; look after a fork.' })
   registerSessionpageTools(
     server,
-    APP_TOOL_DEFS.filter((def) => def.action !== 'check' || appCheckAvailable),
+    APP_TOOL_DEFS,
     runAppAction,
     (tool) => `${tool} is unavailable for this grant`,
     track,

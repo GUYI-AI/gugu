@@ -22,7 +22,7 @@
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/i18n/locales/en-US/settings.ts",
-    "count": 4
+    "count": 2
   },
   {
     "rule": "copy-leaks-internal-detail",
@@ -42,7 +42,7 @@
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/i18n/locales/zh-CN/settings.ts",
-    "count": 4
+    "count": 2
   },
   {
     "rule": "copy-leaks-internal-detail",
@@ -57,7 +57,7 @@
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/session/renderer/localization/messages-session-workflows.ts",
-    "count": 34
+    "count": 32
   },
   {
     "rule": "copy-leaks-internal-detail",
@@ -106,17 +106,7 @@
   },
   {
     "rule": "copy-leaks-raw-error-field",
-    "file": "apps/desktop/src/components/sessionpage/AgentSharePopover.tsx",
-    "count": 1
-  },
-  {
-    "rule": "copy-leaks-raw-error-field",
     "file": "apps/desktop/src/session/renderer/features/sessions/stores/git-worktree-store.ts",
-    "count": 1
-  },
-  {
-    "rule": "copy-leaks-raw-error-field",
-    "file": "apps/desktop/src/session/renderer/features/settings/agents-page/AcpAuthenticateSignIn.tsx",
     "count": 1
   },
   {

@@ -313,6 +313,24 @@ export type GuguLinkTarget =
   | { kind: 'session'; sessionId: string; projectId?: string; deviceId?: string; beside?: true }
   | { kind: 'server-login'; code: string }
 
+/** A tab reference for the local computer host, not a click destination or a grant. */
+export type ComputerTabAddress = { kind: 'session' | 'chat'; id: string; tabId: string }
+const computerTabPart = '[A-Za-z0-9_-]{1,128}'
+const computerTab = new RegExp(`^gugu-(session|chat)://(${computerTabPart})/tab/(${computerTabPart})$`)
+
+export function parseComputerTabLink(value: string): ComputerTabAddress | null {
+  const found = computerTab.exec(value)
+  const kind = found?.[1]
+  return found?.[0] === value && (kind === 'session' || kind === 'chat') && found?.[2] && found[3]
+    ? { kind, id: found[2], tabId: found[3] } : null
+}
+
+export function computerTabLink(ref: ComputerTabAddress): string {
+  const link = `gugu-${ref.kind}://${ref.id}/tab/${ref.tabId}`
+  if (!parseComputerTabLink(link)) throw new Error('Invalid scoped tab address')
+  return link
+}
+
 /** An agent's session, found by the one opening a link (its machine's mapping, else its machine's session list). Not a URL. */
 type AgentSessionTarget = { kind: 'session'; agentId: string; deviceId?: string }
 /** What a click may open: any link target, or an agent's session named by the agent. */
@@ -466,6 +484,14 @@ export function guguLink(target: Exclude<GuguLinkTarget, { kind: 'server-login' 
       if (!scheme) throw new Error('An external resource link needs the build scheme')
       return `${scheme}://session/${encodeURIComponent(target.sessionId).replace(/[()]/g, escaped)}`
   }
+}
+
+/** The same four inline pill subjects in a sent message and an editable draft. */
+export function linkPillTarget(href: string) {
+  const short = parseShortRef(href)
+  if (short) return short.kind === 'session' ? { kind: 'session' as const, sessionId: short.id } : { kind: 'msg' as const, prefix: short.id }
+  const target = parseGuguLink(href)
+  return target?.kind === 'file' || target?.kind === 'chat' || target?.kind === 'session' ? target : null
 }
 
 type LinkTargetOwner = { id: string; contributes: { tabs: readonly { name: string }[] } }

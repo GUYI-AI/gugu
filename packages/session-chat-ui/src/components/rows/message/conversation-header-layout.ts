@@ -1,18 +1,19 @@
 import type { ChatMessage } from '@session-chat/model';
 import type { MeasureCtx } from '@session-chat/core/define';
+import { conversationGaps } from '@session-chat/core/spacing';
 import { conversationReferenceInBubble, conversationShowsName, messageReplyReference } from '@session-chat/state/conversation-density';
-import { readableLabel } from '../readable-label';
+import { conversationLabel } from '../readable-label';
 import { processButtonLayout, processRowHeight, backgroundPillLayout } from './process-row-layout';
 
 // @@@sender-label-once — a sender line is laid out again for every measure of its row. Unwrapped, the label depends on its
 // text, the theme and the font epoch alone, so the most recently asked keep theirs.
 const SENDER_LABELS_KEPT = 4096;
-const senderLabels = new WeakMap<MeasureCtx['theme'], Map<string, ReturnType<typeof readableLabel>>>();
-function senderLabel(text: string, ctx: MeasureCtx): ReturnType<typeof readableLabel> {
+const senderLabels = new WeakMap<MeasureCtx['theme'], Map<string, ReturnType<typeof conversationLabel>>>();
+function senderLabel(text: string, ctx: MeasureCtx): ReturnType<typeof conversationLabel> {
   let kept = senderLabels.get(ctx.theme);
   if (!kept) senderLabels.set(ctx.theme, kept = new Map());
   const key = `${ctx.measureEpoch ?? 0}\n${text}`;
-  const label = kept.get(key) ?? readableLabel(text, ctx, Number.MAX_SAFE_INTEGER, 12, 18, 650);
+  const label = kept.get(key) ?? conversationLabel(text, ctx, Number.MAX_SAFE_INTEGER, 12, 18, 650);
   kept.delete(key);
   if (kept.size >= SENDER_LABELS_KEPT) kept.delete(kept.keys().next().value!);
   kept.set(key, label);
@@ -48,7 +49,8 @@ export function conversationHeaderLayout(item: ChatMessage, ctx: MeasureCtx, sen
   const processWidth = processWithBackgroundWidth(item.id, process, processCtx, processCtx.width);
   const lineHeight = Math.max(process ? processRowHeight(item.id, process, processCtx) : 0, quote * 18);
   const nameHeight = shown?.height ?? 0;
-  return { name: shown, nameWidth, gap, wrap, processCtx, processWidth,
+  const gapBelow = conversationGaps(ctx.theme.layout?.phone).header;
+  return { name: shown, nameWidth, gap, gapBelow, wrap, processCtx, processWidth,
     referenceInBubble: conversationReferenceInBubble(item, Boolean(shown)),
-    height: shown || process ? (wrap ? nameHeight + lineHeight : Math.max(nameHeight, lineHeight)) + 6 : 0 };
+    height: shown || process ? (wrap ? nameHeight + lineHeight : Math.max(nameHeight, lineHeight)) + gapBelow : 0 };
 }

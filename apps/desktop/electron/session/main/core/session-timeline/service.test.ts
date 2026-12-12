@@ -70,7 +70,7 @@ const state = vi.hoisted(() => ({
   /** 用例手里的那根线：调它就等于运行时报了一批新的待答审批。 */
   emitPending: null as null | ((requests: PendingRequest[], queuedPrompts: Pick<QueuedPrompt, 'id' | 'text' | 'origin'>[], reply?: null, terminals?: readonly import('@gugu/session-core/acp/client').TerminalState[], active?: import('@gugu/session-core/acp/client').TranscriptTurn | null) => void),
   /** 活运行时报的会话选项(live-options 的桩);默认三格都没有。 */
-  readOptions: vi.fn(async (): Promise<Record<string, unknown>> => ({ mode: null, model: null, effort: null })),
+  readOptions: vi.fn(async (_id?: string, _includeAdvertisedCommands?: true): Promise<Record<string, unknown>> => ({ mode: null, model: null, effort: null })),
   /** D-31 The waits the host reported to the status writer, in order. */
   hostWaits: [] as Array<{ sessionId: string; id: string; open: boolean }>,
   /** 聊天腿的 agent 此刻在不在跑(write-bridge `acpSessionLive` 的桩)。 */
@@ -244,7 +244,7 @@ vi.mock('@main/core/agent-status/agent-status-writer', () => ({
 }));
 vi.mock('./live-options', () => ({
   SessionOptionsError: class extends Error { code = 'x' },
-  readSessionOptions: () => state.readOptions(),
+  readSessionOptions: (id: string, includeAdvertisedCommands?: true) => state.readOptions(id, includeAdvertisedCommands),
   setSessionOption: async () => ({ mode: null, model: null, effort: null }),
 }));
 
@@ -921,6 +921,15 @@ describe('session timeline service', () => {
         { id: 'review-native', disabled: true, description: 'taskConfig.reviewOptionsUnreadable' },
       ] },
     } });
+  });
+
+  it('asks the already-live config for command advertisements only when the menu asks', async () => {
+    state.rows = [row({ provider: 'gemini', runtime: 'pty' })];
+    for (const variant of [undefined, true] as const) {
+      state.readOptions.mockClear();
+      await service.sessionOptions({ conversationId: 'conv-1', ...(variant ? { includeAdvertisedCommands: variant } : {}) } as import('@gugu/session-core/session-record/contract').SessionpageSessionOptionsRequest);
+      expect(state.readOptions).toHaveBeenCalledExactlyOnceWith('conv-1', variant);
+    }
   });
 
   // #980 打开会话、读会话选项都不叫醒 agent。

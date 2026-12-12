@@ -311,9 +311,8 @@ export function fileOpened(type: 'text' | 'json'): AppFileOpened {
 
 /**
  * A page with the runtime loaded afresh, its sync port on a fake file service; `open()` opens item-1.
- * `checkPage`: the check's page (摩擦单 F69), its host reporting counts to `host.checkPage.report`.
  */
-export async function loadPage<File>(type: 'text' | 'json' = 'text', options: { checkPage?: boolean } = {}) {
+export async function loadPage<File>(type: 'text' | 'json' = 'text') {
   vi.resetModules();
   const service = new FakeService();
   const { setSyncPortSource } = await import('./sync-link');
@@ -347,11 +346,10 @@ export async function loadPage<File>(type: 'text' | 'json' = 'text', options: { 
       close: vi.fn(async (_args: { docName: string }) => undefined),
     },
     clipboard: { writeText: async () => undefined },
-    ...(options.checkPage ? { checkPage: { report: vi.fn(async (_counts: unknown) => undefined) } } : {}),
   };
-  const gugu = createGugu(host as never, { files: async () => runtime }) as { files: { open(file: unknown): Promise<File> } };
+  const gugu = createGugu(host as never, { files: async () => runtime, codemirror: () => import('./codemirror-entry') }) as Record<string, unknown> & { files: { open(file: unknown): Promise<File> } };
   const open = () => gugu.files.open({ id: 'item-1' });
-  return { service, host, open, STALL_MS, internals, bindText };
+  return { service, host, gugu, open, STALL_MS, internals, bindText };
 }
 
 export async function until(check: () => boolean, ms = 3000): Promise<void> {

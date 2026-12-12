@@ -33,7 +33,7 @@ import '@/mobile/chat/phone-new-session.css'
 // Real page, Thread and input. Only account/device, the host, the folder placement and the input outbox are isolated.
 // These captures establish renderer behavior, not native picker, cloud upload or a real host admission.
 const fixture = vi.hoisted(() => ({
-  owner: 'attachment-page-owner', empty: false, offline: false, mount: vi.fn(),
+  owner: 'attachment-page-owner', empty: false, offline: false, mount: vi.fn(), registerProject: vi.fn(), inspectProject: vi.fn(),
   device: { device_id: 'attachment-device', label: 'Test device', hostname: 'fixture', platform: 'linux', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['codex'] } },
   create: vi.fn(), created: vi.fn(), close: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), place: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
 }))
@@ -44,8 +44,17 @@ vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: fi
 vi.mock('@/components/session-watch/useMachineLabel', () => ({ useMachineLabel: () => ({ label: () => 'Test device', isHome: () => false }) }))
 vi.mock('@/hooks/useWakeCloudComputer', () => ({ useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }) }))
 vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
-  SessionpageRpcError: class extends Error { code = 'fixture' },
-  machineRpc: (deviceId: string) => ({ sessionTimeline: { sessionCreateSkills: (input: unknown) => fixture.skills(deviceId, input) } }),
+  SessionpageRpcError: class extends Error { constructor(readonly code: string, message?: string) { super(message) } },
+  machineRpc: (deviceId: string) => ({
+    sessionTimeline: { sessionCreateSkills: (input: unknown) => fixture.skills(deviceId, input) },
+    projects: {
+      inspectProjectPath: fixture.inspectProject,
+      createProject: fixture.registerProject,
+      listProjectFolders: async (projectId: string) => ({ success: true, data: [
+        { kind: 'root', path: projectId === 'registered-project' ? '/work/selected' : '/fixture' },
+      ] }),
+    },
+  }),
   fetchCreateOptions: async () => ({ projects: [], lastUsed: null, harnesses: [{ id: 'codex', name: 'Codex', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: [] }] }),
   fetchCreateModels: (...args: unknown[]) => fixture.models(...args),
   createSession: fixture.create, ensureAgentChatOn: fixture.chat,
@@ -113,6 +122,11 @@ beforeEach(() => {
   fixture.owner = `attachment-page-owner-${++sequence}`
   fixture.empty = false; fixture.offline = false; fixture.mount.mockReset().mockResolvedValue(undefined)
   for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.place, fixture.enqueue, fixture.capture]) mock.mockReset()
+  fixture.inspectProject.mockReset().mockImplementation(async ({ path }) => ({
+    isDirectory: true, isGitRepo: false,
+    ...(path === '/fixture' ? { existingProject: { id: 'fixture-project' }, existingFolderPath: path } : {}),
+  }))
+  fixture.registerProject.mockReset().mockResolvedValue({ success: true, data: { id: 'registered-project' } })
   fixture.models.mockReset().mockResolvedValue(originalModels)
   fixture.create.mockResolvedValue(created)
   fixture.chat.mockResolvedValue('actual-dm')
@@ -187,26 +201,43 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   await until('starter text in the real composer', () => surface.querySelector('[contenteditable]')?.textContent === starter.textContent)
 })
 
+it.each([
+  [true, '该智能体的登录已失效，请重新登录。'],
+  [false, '该 harness 在该设备上尚未登录，请在电脑上登录后重试'],
+] as const)('says why the selected native model needs sign-in (expired=%s)', async (expired, message) => {
+  fixture.models.mockResolvedValue({
+    ...originalModels, harnessState: 'auth-required', harnessAuth: 'signed-out',
+    harnessAuthExpired: expired, selectedCredential: 'uncredentialed',
+  })
+  const surface = await mount('light')
+  const notice = () => surface.querySelector('[data-blocker="model_auth_required"]')?.textContent
+  await until('the host auth reading reaches the composer notice', () => !!notice())
+  expect(notice()).toBe(message)
+  expect(fixture.create).not.toHaveBeenCalled()
+})
+
 const voiceSurfaces = [
   { name: 'full page', theme: 'light', inGroup: false },
   { name: 'group sheet', theme: 'dark', inGroup: true },
 ] as const
 
-it.each(voiceSurfaces)('voice entry on the $name sends the finalized recording as the first prompt', async ({ theme, inGroup }) => {
+// The New agent input is the group chat's: the microphone dictates into the draft, and the draft is sent.
+it.each(voiceSurfaces)('voice entry on the $name dictates the first prompt into the draft', async ({ theme, inGroup }) => {
   const stop = vi.fn()
   fixture.capture.mockResolvedValue({ stop })
   const surface = await mount(theme, inGroup)
   const microphone = surface.querySelector<HTMLButtonElement>('[data-voice-microphone]')
-  const sendButton = surface.querySelector<HTMLButtonElement>('[data-phone-send]')!
   expect(microphone).not.toBeNull()
-  expect(microphone!.querySelector('svg')!.getBoundingClientRect().right).toBeLessThanOrEqual(sendButton.querySelector('svg')!.getBoundingClientRect().left)
   await page.elementLocator(microphone!).click()
   await until('the microphone is capturing inside the creation composer', () => fixture.capture.mock.calls.length === 1)
   // 0.3 s at speech level: quiet alone is never transcribed (`realtime-transcription`).
   fixture.capture.mock.calls[0]![1](new Uint8Array(14400).fill(0x22), .5)
-  await until('the recording row replaces the composer', () => !!surface.querySelector('[data-slot="composer-voice-row"]'))
-  const recording = page.elementLocator(surface.querySelector('[data-slot="composer-voice-row"]')!)
-  await recording.getByRole('button', { name: '发送消息' }).click()
+  const mic = () => surface.querySelector<HTMLButtonElement>('[data-voice-microphone]')!
+  await until('the same microphone is listening', () => mic().hasAttribute('data-listening'))
+  await page.elementLocator(mic()).click()
+  await until('the dictation lands in the draft', () => surface.querySelector('[contenteditable]')?.textContent === voicePrompt)
+  await until('the draft can be sent', () => surface.querySelector<HTMLButtonElement>('[data-phone-send]')?.disabled === false)
+  await page.elementLocator(surface.querySelector<HTMLElement>('[data-phone-send]')!).click()
   await until('the first prompt was submitted and accepted', () => fixture.created.mock.calls.length === 1)
   expect(stop).toHaveBeenCalled()
   expect(fixture.create).toHaveBeenCalledExactlyOnceWith(fixture.device.device_id, expect.objectContaining({ prompt: voicePrompt }))
@@ -455,13 +486,38 @@ it.each([false, true])('without a folder, sending asks for one; cancel keeps dra
   expect(fixture.create).not.toHaveBeenCalled()
   await page.getByTestId('phone-task-folder-card-close').click()
   expect(editor?.textContent).toBe('保留这条草稿')
+  expect(fixture.registerProject).not.toHaveBeenCalled()
   await submit()
-  await page.getByTestId('phone-task-browse-folder').click()
-  await page.getByRole('button', { name: '使用此目录' }).click()
+  // The folder exists in the host's normal picker but is not registered yet (actual host: folder_not_in_project).
+  fixture.create.mockImplementationOnce(async (_device, input: SessionpageSessionCreateRequest) => {
+    if (input.projectId !== 'registered-project') throw new Error('folder_not_in_project')
+    return created
+  })
+  await page.getByRole('button', { name: '使用这个文件夹' }).click()
+  await until('a request for the new session', () => fixture.create.mock.calls.length === 1)
+  expect(fixture.create).toHaveBeenCalledExactlyOnceWith('attachment-device', expect.objectContaining({
+    prompt: '保留这条草稿', projectId: 'registered-project', cwd: '/work/selected',
+  }))
+  expect(fixture.registerProject).toHaveBeenCalledExactlyOnceWith({
+    type: 'local', path: '/work/selected', name: 'selected',
+    initGitRepository: false, createDirectory: false, allowNonGit: true,
+  })
+  expect(fixture.registerProject.mock.invocationCallOrder[0]!).toBeLessThan(fixture.create.mock.invocationCallOrder[0]!)
   await until('one creation after explicit choice', () => fixture.created.mock.calls.length === 1)
-  expect(fixture.create).toHaveBeenCalledExactlyOnceWith('attachment-device', expect.objectContaining({ prompt: '保留这条草稿', cwd: '/work/selected' }))
   expect(fixture.mount).toHaveBeenCalledTimes(inGroup ? 1 : 0)
   if (inGroup) expect(fixture.mount).toHaveBeenCalledWith({ chatId: group.chatId, deviceId: 'attachment-device', path: '/work/selected' })
+})
+
+it('a folder the host no longer admits leaves the draft and never requests a session', async () => {
+  fixture.inspectProject.mockResolvedValueOnce({ isDirectory: false, isGitRepo: false })
+  const surface = await mount('light')
+  const editor = surface.querySelector<HTMLElement>('[contenteditable]')!
+  await page.elementLocator(editor).fill('这句不能丢')
+  await send()
+  await expect.element(page.getByTestId('agent-watch-create-error')).toHaveTextContent('无法在该设备上打开文件夹')
+  await expect.element(page.elementLocator(editor)).toHaveTextContent('这句不能丢')
+  expect(fixture.registerProject).not.toHaveBeenCalled()
+  expect(fixture.create).not.toHaveBeenCalled()
 })
 
 it.each([false, true])('no usable computer or configured phone tells the truth (group=%s)', async inGroup => {
@@ -481,8 +537,7 @@ it('does not dispatch through a rejected group mount or consume the draft', asyn
   const editor = surface.querySelector<HTMLElement>('[contenteditable]')!
   await page.elementLocator(editor).fill('保留这条草稿')
   await page.elementLocator(surface.querySelector<HTMLElement>('[data-phone-send]')!).click()
-  await page.getByTestId('phone-task-browse-folder').click()
-  await page.getByRole('button', { name: '使用此目录' }).click()
+  await page.getByRole('button', { name: '使用这个文件夹' }).click()
   await expect.element(page.getByTestId('phone-task-folder-card').getByRole('alert')).toBeVisible()
   expect(editor.textContent).toBe('保留这条草稿')
   expect(fixture.create).not.toHaveBeenCalled()

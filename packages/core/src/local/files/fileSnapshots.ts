@@ -35,7 +35,7 @@ export async function copySnapshot(source: string, target: string) {
 }
 
 const cleanupRemoteFileDirectory = async (directory: string) => rm(await requireAgentFileTreeAccess(directory), { recursive: true, force: true })
-
+export const privateFilePart = (directory: string) => join(directory, `${randomUUID()}.part`)
 /**
  * @@@positional-chunks - a read's chunks are kept in one file, `<temp>/open-<key>/data`, each written once at its own
  * offset (`index * FILE_CHUNK_BYTES`): the connections of a read write at the same time, with no file made or renamed
@@ -232,7 +232,7 @@ export async function createFileSink(tempRoot: string, size: number, destination
   const directory = destination ? dirname(destination) : await mkdtemp(join(tempRoot, FILE_SINK_PREFIX))
   await requireAgentFileTreeAccess(directory)
   await chmod(directory, 0o700)
-  const partial = destination ? `${destination}.${randomUUID()}.part` : join(directory, 'data.part'), path = destination ?? join(directory, 'data')
+  const partial = destination ? privateFilePart(directory) : join(directory, 'data.part'), path = destination ?? join(directory, 'data')
   await requireAgentFileAccess(partial)
   let handle = await open(partial, 'wx', 0o600)
   let written = 0, committed = false, disposed = false
@@ -352,7 +352,7 @@ export function createFileSaver(providers: FileProviders): NonNullable<FileProvi
     await mkdir(target, { recursive: true, mode: 0o700 })
     // The store commits by a link from a private name: two agents saving one new file both succeed, where a rename onto the
     // other's read-only file fails on Windows.
-    const written = store ? await requireAgentFileAccess(`${path}.${randomUUID()}.part`) : path
+    const written = store ? await requireAgentFileAccess(privateFilePart(target)) : path
     // Bytes this machine already has (its file cache, a file it keeps) are cloned into the store, not read again: where
     // the filesystem shares blocks (APFS, btrfs, XFS, ReFS) the store's name takes no more room.
     const own = store && revision.sha256 ? await providers.here?.(revision.sha256, context) : null
@@ -412,7 +412,7 @@ export const saveToFileStore = (file: FileHandle, guguHome: string, name = file.
  * `mode`, synced and renamed into place. A write that fails leaves nothing at `path` and no private name behind.
  */
 export async function writeFileAt(path: string, mode: number, fill: (partial: string) => Promise<void>): Promise<void> {
-  const target = dirname(path), partial = `${path}.${randomUUID()}.part`
+  const target = dirname(path), partial = privateFilePart(target)
   let createdDirectory: string | undefined
   try {
     await requireAgentFileAccess(path)

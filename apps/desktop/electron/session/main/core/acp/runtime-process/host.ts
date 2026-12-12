@@ -131,12 +131,6 @@ type SessionInjectionFacts = {
    * 只在有 id 可续时才读(首次启动本来就是新开);与上面那一格同源,❌ 不看渲染进程那份。
    */
   residentNeverRun: boolean;
-  sourceSession?: {
-    id: string;
-    title: string;
-    providerId: string;
-    providerSessionEndpoint?: string;
-  };
 };
 
 export async function readSessionInjectionFacts(input: {
@@ -174,16 +168,6 @@ export async function readSessionInjectionFacts(input: {
     providerSessionId: session?.providerSessionId ?? null,
     // ⚠️ 原样带上,`[]` 也带 —— `[]` = 用户决定过、一台没关;缺席 = 从没碰过。
     mcpDisabledServers: session?.mcpDisabledServers,
-    sourceSession: session
-      ? {
-          id: session.id,
-          title: session.title,
-          providerId: session.providerId,
-          ...(session.providerSessionEndpoint
-            ? { providerSessionEndpoint: session.providerSessionEndpoint }
-            : {}),
-        }
-      : undefined,
   };
 }
 
@@ -551,7 +535,7 @@ export function provisionStartIdentity(
 }
 
 function trustedSessionStartFacts(
-  input: { sourceSessionId?: string; forkFromProviderSessionId?: string; forkKeepsAgent?: boolean },
+  input: { forkFromProviderSessionId?: string; forkKeepsAgent?: boolean },
   facts: SessionInjectionFacts,
 ) {
   return {
@@ -572,9 +556,6 @@ function trustedSessionStartFacts(
     // 它续的就是这条会话,一句没聊过的原生会话在引擎里没有存档可分叉,与续接时同样缺的只是一次首启。
     freshIfProviderSessionMissing: (!input.forkFromProviderSessionId || input.forkKeepsAgent)
       && facts.residentNeverRun ? true : undefined,
-    ...(input.sourceSessionId && input.forkFromProviderSessionId && facts.sourceSession
-      ? { forkSourceSession: facts.sourceSession }
-      : {}),
   };
 }
 
@@ -786,6 +767,7 @@ export async function withHostResolvedCli<T extends { input: { providerId: strin
   command: T,
   /** What this start's platform launch armed for Claude's Auto mode; it replaces the catalog's verdict. */
   launchedReview?: ClaudeReviewRunContext,
+  signal?: AbortSignal,
 ): Promise<T & { input: T['input'] & { runContext: AgentRunContext } }> {
   const sessionId = command.input.sessionId;
   // 这一家配对的桥接还在下载(#6394,只在用户的 CLI 升级后第一次)就等它 —— 这时 worker 还没开始起会话,
@@ -796,6 +778,7 @@ export async function withHostResolvedCli<T extends { input: { providerId: strin
     sessionId,
     sourceSessionId: command.input.sourceSessionId,
     cwd: command.input.cwd,
+    startRuntime: { signal },
     bridgeWait: {
       onWaiting: (bridge) =>
         events.emit(sessionStartStageChannel, {
@@ -910,9 +893,21 @@ function exposeRendererWire(): () => void {
     },
     () => acpWorker.get(),
     (handle) =>
-      withTerminalOutputNegotiation(withValidation(acpApiContract, forwardController(acpApiContract, decorateRuntimeClient(handle.client)), runtimeWireValidationPolicy()), forwardController(acpRuntimeApiContract, handle.client)),
+      withTerminalOutputNegotiation(withValidation(acpApiContract, forwardController(acpApiContract, personStops(decorateRuntimeClient(handle.client))), runtimeWireValidationPolicy()), forwardController(acpRuntimeApiContract, handle.client)),
     { channel: ACP_WIRE_CHANNEL }
   );
+}
+
+/** A window's cancel is the person's Stop: what waits for the agent then waits for them (session-life `stopTurn`). */
+function personStops(client: AcpRuntimeClient): AcpRuntimeClient {
+  return {
+    ...client,
+    cancelTurn: async (input, meta) => {
+      const { sessionLife } = await import('@main/core/sessions/session-life');
+      sessionLife().stopTurn(input.sessionId);
+      return client.cancelTurn({ ...input, personStop: true }, meta);
+    },
+  };
 }
 
 function runtimeWireValidationPolicy() {

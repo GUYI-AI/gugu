@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ComposerModelMenu, type ComposerModelMenuProps } from '../../../../packages/session-ui/src/react/components/chat-composer/composer-model-menu';
+import { menuRow } from '../../../../packages/session-ui/src/styles/recipes/menu.css';
 import { MessageProvider } from '../../../../packages/session-ui/src/react/localization/message-provider';
 import { clickElement, createReactHarness, waitForCondition } from '../../../support/testHarness';
 
@@ -70,6 +71,21 @@ describe('composer model menu', () => {
     expect(onModelChange).toHaveBeenCalledExactlyOnceWith('new', expected);
   });
 
+  it('gives the passive rate row the same inset recipe as the thinking row', async () => {
+    await renderMenu({
+      modelItems: [{ id: 'old', name: 'Old model', creditRate: '1.00x' }],
+      effortItems: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }],
+      selectedEffort: 'high', onEffortChange: vi.fn(),
+    });
+    await clickElement(trigger()!);
+    const selected = document.querySelector<HTMLElement>('[data-model-option-id="old"]')!;
+    await act(async () => { selected.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+    const detail = document.querySelector('[data-slot="composer-model-detail"]');
+    const rateValue = detail?.querySelector('[data-slot="composer-model-detail-rate"]');
+    expect(detail?.querySelector('button')?.classList.contains(menuRow)).toBe(true);
+    expect(rateValue?.parentElement?.classList.contains(menuRow)).toBe(true);
+  });
+
   it('opens the current model’s effort choices from its row and commits the choice', async () => {
     const onEffortChange = vi.fn();
     const onModelChange = vi.fn();
@@ -92,6 +108,62 @@ describe('composer model menu', () => {
     await clickElement(low!);
     expect(onEffortChange).toHaveBeenCalledExactlyOnceWith('low');
     expect(onModelChange).not.toHaveBeenCalled();
+  });
+
+  it('offers Fast only on the focused model that supports it, then switches and requests Fast together', async () => {
+    const onModelChange = vi.fn();
+    const onFastModeChange = vi.fn();
+    const options = [
+      { id: 'old', name: 'Current model', modelFeatures: { defaultEffortId: 'low' } },
+      { id: 'new', name: 'Fast target', modelFeatures: { defaultEffortId: 'low', fastSupported: true } },
+      { id: 'no-fast', name: 'No Fast', modelFeatures: { defaultEffortId: 'low', fastSupported: false } },
+    ];
+    await renderMenu({ modelItems: options, onModelChange, onFastModeChange,
+      effortOptionsForModel: () => ({ low: { name: 'Low' }, high: { name: 'High' } }) });
+    await clickElement(trigger()!);
+    const openDetails = async (id: string) => {
+      const row = document.querySelector<HTMLElement>(`[data-model-option-id="${id}"]`)!;
+      await act(async () => { row.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+    };
+    await openDetails('no-fast');
+    expect(document.querySelector('[data-slot="composer-model-detail"]')?.textContent).toContain('No Fast');
+    expect(document.querySelector('[data-fast-mode-toggle]')).toBeNull();
+    await openDetails('new');
+    expect(document.querySelector('[data-slot="composer-model-detail"]')?.textContent).toContain('Fast target');
+    const fast = document.querySelector<HTMLButtonElement>('[data-fast-mode-toggle]');
+    expect(fast?.getAttribute('aria-checked')).toBe('false');
+    await clickElement(fast!);
+    expect(onModelChange).toHaveBeenCalledExactlyOnceWith('new', 'low', false, true);
+    expect(onFastModeChange).not.toHaveBeenCalled();
+  });
+
+  it('keeps the selected /effort card under a parked pointer until the pointer moves', async () => {
+    await renderMenu({
+      openRequest: 1, openEffortRequest: 1, selectedEffort: 'high', onEffortChange: vi.fn(),
+      effortItems: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }],
+    });
+    const detail = () => document.querySelector('[data-hover-card][data-open] [data-slot="composer-model-detail"]');
+    expect(detail()?.textContent).toContain('Old model');
+    expect(document.querySelector('button[aria-pressed="true"]')?.textContent).toBe('High');
+
+    const otherModel = document.querySelector<HTMLElement>('[data-model-option-id="new"]')!;
+    await act(async () => {
+      otherModel.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientX: 80, clientY: 100 }));
+    });
+    expect(detail()?.textContent).toContain('Old model');
+
+    await act(async () => {
+      otherModel.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 80, clientY: 100 }));
+    });
+    expect(detail()?.textContent).toContain('Old model');
+
+    await act(async () => {
+      const move = new MouseEvent('mousemove', { bubbles: true, clientX: 84, clientY: 100 });
+      // jsdom does not yet populate the browser's native movement fields.
+      Object.defineProperties(move, { movementX: { value: 4 }, movementY: { value: 0 } });
+      otherModel.dispatchEvent(move);
+    });
+    await waitForCondition(() => detail()?.textContent?.includes('New model') === true, 'moving the pointer changes the detail card');
   });
 
   it('closes the detail card while the list scrolls and opens it for the hovered row once the scroll ends', async () => {

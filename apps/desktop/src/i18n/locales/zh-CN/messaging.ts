@@ -2,6 +2,7 @@ import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
   "composerExpressions": {
+    "keyboard": "显示键盘",
     "findStickers": "搜索表情包",
     "findEmoji": "搜索表情",
     "empty": "没有匹配结果",
@@ -10,6 +11,8 @@ export default {
     "title": "表情与表情包",
     "emoji": "表情",
     "favorites": "收藏",
+    "pigeonPack": "鸽子表情包",
+    "packSendFailed": "未能发送这张表情包。",
     "add": "将「{{name}}」加入草稿",
     "close": "关闭",
     "loading": "载入中…"
@@ -396,8 +399,8 @@ export default {
     "saving": "保存中…",
     "settings": "设置"
   },
-  "linkPill": {"unavailable": "不可用：已删除，或你无权查看", "message": "{{sender}}：{{words}}", "noSuchMessage": "这个会话里没有以 {{prefix}} 开头的消息", "messageUnavailable": "消息不可用", "fileUnavailable": "文件不可用", "chatUnavailable": "聊天不可用", "sessionUnavailable": "智能体不可用", "messages": "{{count}} 条消息", "severalMessages": "此会话中有 {{count}} 条消息以 {{prefix}} 开头，请选择一条", "sessions": "{{count}} 个智能体", "severalSessions": "你有 {{count}} 个智能体以 {{prefix}} 开头，请选择一个"},
-  "chatPreview": {"dialog": "{{name}} 的预览", "loading": "加载中…", "empty": "还没有消息"},
+  "linkPill": {"previewMessage": "消息", "unavailable": "不可用：已删除，或你无权查看", "message": "{{sender}}：{{words}}", "noSuchMessage": "这个会话里没有以 {{prefix}} 开头的消息", "messageUnavailable": "消息不可用", "fileUnavailable": "文件不可用", "chatUnavailable": "聊天不可用", "sessionUnavailable": "智能体不可用", "messages": "{{count}} 条消息", "severalMessages": "此会话中有 {{count}} 条消息以 {{prefix}} 开头，请选择一条", "sessions": "{{count}} 个智能体", "severalSessions": "你有 {{count}} 个智能体以 {{prefix}} 开头，请选择一个"},
+  "chatPreview": {"chart": "[图表]", "dialog": "{{name}} 的预览", "loading": "加载中…", "empty": "还没有消息"},
   "attachmentView": {
     "types": {"pdf": "PDF 文档", "word": "Word 文档", "excel": "Excel 表格", "presentation": "演示文稿", "text": "文本", "markdown": "Markdown 文档", "csv": "CSV 表格", "html": "网页", "json": "JSON 文档", "archive": "压缩文件", "image": "图片", "audio": "音频", "video": "视频"},
     "fileGone": "文件已删除",
@@ -462,6 +465,8 @@ export default {
       "listeningTitle": "主动收听，会通知（{{count}}）",
       "mentionsTitle": "只通知你 @ 的 {{count}} 个",
       "directedTitle": "只通知这 {{count}} 个",
+      "pending": "正在确认收件人…",
+      "error": "无法确认收件人",
       "everyoneTitle": "通知所有人",
       "passiveTitle": "没有主动收听的智能体，点一个 @ 它",
       "withoutMentions": "不 @ 时通知主动收听的 {{count}} 个",
@@ -594,7 +599,6 @@ export default {
       "noAgents": "暂无智能体",
       "online": "在线",
       "offline": "离线",
-      "offlineHint": "「{{device}}」离线，文件夹仍保留在这里",
       "local": "本机",
       "addOn": "在以下设备上添加文件夹",
       "addDevice": "添加新设备…",
@@ -613,6 +617,7 @@ export default {
     "collab": {
       "loadTimeout": "调度数据加载超时，请稍后重试"
     },
+    "renameTitle": "修改群名",
     "editName": "编辑群名",
     "memberFallback": {
       "unknown": "未知成员"
@@ -1004,6 +1009,8 @@ export default {
   },
   "outbox": {
     "selectFileAgain": "上传已中断，请重新选择文件。",
+    "clearWhileWorking": "智能体还在干活，完成后再发 /clear。",
+    "commandWithFiles": "{{command}} 不能带图片或文件，请先移除。",
     "sourceNotSent": "原消息尚未送达，请先重试原消息再转发。",
     "followedNotSent": "前一条消息未发送，请先重新发送该消息。",
     "sourceDiscarded": "原消息未发出，已被丢弃",

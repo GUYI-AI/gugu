@@ -130,8 +130,8 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
   private readonly onEvent = (message: CdpMessage) => {
     if (message.method === 'Target.targetDestroyed' && message.params?.targetId === this.targetId) return this.destroy();
     if (message.method === 'Target.targetInfoChanged') {
-      const info = message.params?.targetInfo as { targetId?: string; title?: string; url?: string } | undefined;
-      if (info?.targetId === this.targetId) { this.title = info.title ?? this.title; this.url = info.url ?? this.url; this.changed(); }
+      const info = message.params?.targetInfo as { targetId?: string; url?: string } | undefined;
+      if (info?.targetId === this.targetId) { this.url = info.url ?? this.url; this.changed(); void this.readTitle(); }
       return;
     }
     if (message.method === 'Target.detachedFromTarget' && message.params?.sessionId === this.session) {
@@ -249,12 +249,12 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
     this.changed();
   }
 
-  /** The page's title once it loaded: target info changes are not reported for every title. */
+  /** The page's title, from the page: the browser's own copy can still be the address long after it loaded. */
   private async readTitle() {
-    if (this.destroyed) return;
-    const read = await this.connection.send('Target.getTargetInfo', { targetId: this.targetId }).catch(() => null) as
-      { targetInfo?: { title?: string } } | null;
-    const title = read?.targetInfo?.title;
+    if (!this.watchSession || this.destroyed) return;
+    const read = await this.connection.send('Runtime.evaluate', { expression: 'document.title || location.host', returnByValue: true }, this.watchSession).catch(() => null) as
+      { result?: { value?: unknown } } | null;
+    const title = read?.result?.value;
     if (typeof title === 'string' && title !== this.title) { this.title = title; this.changed(); }
   }
 
@@ -313,6 +313,7 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
   };
 
   isLoading() { return this.loading; }
+  isLoadingMainFrame() { return this.loading; }
   isDestroyed() { return this.destroyed; }
   getTitle() { return this.title; }
   getURL() { return this.url; }
@@ -380,7 +381,7 @@ export function createServerSessionBrowser(options: {
 
   async function launch() {
     const binary = options.binary();
-    if (!binary) throw new Error('Browser Use on this server needs Chrome or Chromium (GUGU_APP_BROWSER_CHROME selects it)');
+    if (!binary) throw new Error('Opening web pages on this server needs Chrome or Chromium (GUGU_APP_BROWSER_CHROME selects it)');
     const { stdout } = await promisify(execFile)(binary, ['--version'], { timeout: 15_000 });
     const userAgent = sessionBrowserUserAgent(stdout);
     await mkdir(options.profile, { recursive: true });

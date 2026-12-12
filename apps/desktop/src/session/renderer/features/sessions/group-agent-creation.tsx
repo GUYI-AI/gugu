@@ -1,3 +1,4 @@
+import { productTourTaskCancelled, productTourTaskCreated, useProductTourTask } from '@/lib/productTourTask';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
 import { readComposerVerbChat, setComposerVerb, takeComposerCarry, useComposerVerb, useComposerVerbRequest } from '@/lib/composerVerbBridge';
@@ -56,6 +57,7 @@ export const GroupAgentChatBody = observer(function GroupAgentChatBody({ chatId,
 const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { chatId: string }) {
   const { translate } = useSessionMessages();
   const draftKey = sessionDispatchDraftKey(chatId);
+  const tourTask = useProductTourTask(chatId);
   useState(() => {
     const carried = takeComposerCarry(chatId);
     if (carried) composerDrafts.set(draftKey, carried);
@@ -72,11 +74,18 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
       lastUsedLabel={translate('groupAgent.lastUsed')}
       composer={{
         placeholder: translate('groupAgent.placeholder'),
-        verb: composerVerbLook('task', { label: translate('sessionDispatch.agent'), onCancel: () => cancelComposerVerb(chatId, draftKey), testId: 'task-dispatch' }),
+        verb: composerVerbLook('task', {
+          label: translate('sessionDispatch.agent'), testId: 'task-dispatch',
+          onCancel: () => { cancelComposerVerb(chatId, draftKey); if (tourTask) productTourTaskCancelled(chatId); },
+        }),
         agentCardChatId: chatId,
         birthChatId: chatId,
+        tourTask,
       }}
-      onCreated={() => setComposerVerb(chatId, null)}
+      onCreated={({ cardId, sessionId }) => {
+        setComposerVerb(chatId, null);
+        if (tourTask) productTourTaskCreated(chatId, cardId ? { cardId, sessionId } : undefined);
+      }}
     />
   );
 });

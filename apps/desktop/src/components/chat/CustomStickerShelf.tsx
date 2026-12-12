@@ -36,9 +36,8 @@ export function CustomStickerShelf(props: Props) {
     const scope = input?.closest<HTMLElement>('[role="dialog"]') ?? panel
     if (!panel || !scope) return
     const paste = (event: ClipboardEvent) => {
-      // The heart panel must be active and focus inside this picker, never the chat composer.
-      if (!panel.getClientRects().length || !scope.contains(document.activeElement) ||
-          !(event.target instanceof Node) || !scope.contains(event.target)) return
+      // This listener receives only events from the picker. Its focus can live in a detached window's document.
+      if (!panel.getClientRects().length || !scope.contains(scope.ownerDocument.activeElement)) return
       const files = Array.from(event.clipboardData?.files ?? [])
       // Native file copies may lack a MIME type. A text-only or non-image paste belongs to the focused field.
       if (!files.some(file => file.type.startsWith('image/') || /\.(?:png|jpe?g|webp|gif)$/i.test(file.name))) return

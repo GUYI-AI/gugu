@@ -9,7 +9,6 @@
 // 它们说的是「这几格怎么搭配」,不是「这一格是什么」。
 import { z } from 'zod';
 import { parseGuguLink } from '@gugu/core/shared/ui/guguLink';
-import { APP_STEP_SCHEMA } from './extension-check';
 import { variantNameSchema } from './variants';
 import { APP_TEMPLATES } from './templates';
 
@@ -81,35 +80,10 @@ export const APP_INSTALL_ARGS = {
   device: z.string().min(1).optional(),
 };
 
-export const APP_CHECK_ARGS = {
-  // F14 (L7-b) The tab_kind app_install / app_search hand back: one value names the App and its tab.
-  tab_kind: z.string().min(1).describe('"<id>.<tab>" from app_install/app_search; inferred for a widget message, otherwise required.').optional(),
-  message_id: z.string().min(1).describe('A widget message (msg:…) you can read; checks that card with its original data. Instead of file/chat_id/file_path.').optional(),
-  widget_id: z.string().min(1).describe('Instead of message_id: the registered widget identity.').optional(),
-  // F5 The host already read chat_id / file as this agent (app-tool-host withMessageAttachment).
-  file: z.string().min(1).describe('A chat\'s file the tab opens, its gugu-file:// link (workspace__list): it runs opened on that file, in that file\'s chat. An App of chat files wants it.').optional(),
-  chat_id: z.string().min(1).describe('Only without file: a chat you are in, and the tab runs as it does in that chat\'s side panel. With file it must be that file\'s chat.').optional(),
-  // F94 In a session: a file of the caller's working copy, the page opened on it as a session tab claiming it would be.
-  file_path: z.string().min(1).describe('Instead, in a session: a file of your working copy the tab opens, as opening it there would.').optional(),
-  // Owner 10-12: what to click, fill, call and wait for once it settled; at a phone's width with touch (`phone`).
-  steps: z.array(APP_STEP_SCHEMA).min(1).max(30).describe('Once it settled, in order, as a person would: {"click":{role,name}}, {"fill":{role,name},"text"}, {"press":"Enter"} (or Escape, Tab, Backspace, an arrow: on what has the focus), {"waitFor":{role,name} or {text}} (up to 5 s); "look": true adds a picture after that step. Name a control by its role and name as the snapshot says them; several alike: add "within": {role,name} or {role,text}. One match or the step fails, listing candidates; the first failure stops the rest. Up to 15 s in all.').optional(),
-  phone: z.boolean().describe('With steps: run them at a phone\'s width, tapping instead of clicking.').optional(),
-  look: z.boolean().describe('Include pictures (default true).').optional(),
-  // Owner 10-13: go on with the page an earlier check of this session kept, where it was left.
-  page: z.string().min(1).describe('The page an earlier app_check of yours answered with: the steps go on there, where it was left (its selection, scroll, open dialog). Alone with tab_kind and steps.').optional(),
-};
-
-/** Public targets only; the host resolves a widget's chat and binding after checking its message. */
-export function appCheckTargetError(args: { tab_kind?: unknown; message_id?: unknown; widget_id?: unknown; file?: unknown; chat_id?: unknown; file_path?: unknown }): string | null {
-  const widget = args.message_id !== undefined || args.widget_id !== undefined;
-  if (args.message_id !== undefined && args.widget_id !== undefined) return 'app_check: pass message_id or widget_id, not both';
-  if (widget && [args.file, args.chat_id, args.file_path].some((value) => value !== undefined)) return 'app_check: a widget message cannot be combined with file, chat_id or file_path';
-  if (!widget && args.tab_kind === undefined) return 'app_check: tab_kind is required without a widget message';
-  return null;
-}
-
 /** A resource reference selects the installed copy on its registered device, never a local namesake. */
 export const APP_MANAGE_ARGS = {
-  url: z.string().refine((url) => parseGuguLink(url)?.kind === 'app-detail', { message: 'Use an App resource URL: gugu://app/<id>?device=<id>&variant=<slug>' }),
-  operation: z.enum(['read', 'switch', 'remove']).default('read'),
+  url: z.string().refine((url) => parseGuguLink(url)?.kind === 'app-detail', { message: 'Use an App resource URL: gugu://app/<id>?device=<id>&variant=<slug>' })
+    .describe('The link of an App or a fork, with its device and variant.'),
+  operation: z.enum(['read', 'switch', 'remove']).default('read')
+    .describe('read: its folder, what it is based on and what is new upstream. switch: that fork runs from now on. remove: after the person agrees, only the fork goes.'),
 };

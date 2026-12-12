@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "890392e1784903feb6de292fc71b761ce764a440",
-  "status": "gugu-supabase#582 (one search for people and agents: message_search_as p_from / p_starred / p_kinds, message_history_as p_around_seq / p_after_seq, message_star_set) is merged into dev and deployed to devdb."
+  "ref": "8ad80d40eeac74088d195ad16eaf3c08df6b128c",
+  "status": "gugu-supabase#614 and #616 (sticker presentation is preserved for attachment messages and forwards, including device-kept attachments) are merged into dev and deployed to devdb."
 }

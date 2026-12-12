@@ -815,6 +815,8 @@ export interface CommitArgs {
   /** #2581 Files sent at once: one id for the send and how many files it holds (2–SEND_GROUP_MAX_FILES). Not given, a file sent on its own. */
   send_group_id?: string
   send_group_size?: number
+  /** Same group file and permissions; readers present the image as a sticker. */
+  is_sticker?: boolean
   /** The comments sent beside the caption, on the captioned file only. */
   annotations?: import('../shared/turnAnnotations').TurnAnnotation[]
 }
@@ -916,8 +918,6 @@ export async function forwardAttachment(endpoint: AttachmentsEndpoint, args: For
 }
 
 export interface ShareArgs {
-  /** Supported by attachments/share; only validated personal sticker sends set this marker. */
-  is_sticker?: boolean
   item_id: string
   /**
    * Sent as a file that refuses every change: in the same chat, a writable file is sent as a read-only copy of it; in
@@ -932,6 +932,8 @@ export interface ShareArgs {
   thread_root_id?: string | null
   /** The message's text under the file card (首尾空白去掉;空的就没有). */
   caption?: string
+  /** Presentation only; ordinary forwards inherit the source on the server instead. */
+  is_sticker?: boolean
   /** #2581 Files sent at once by reference: one id for the send and how many files it holds, as on commit and forward. */
   send_group_id?: string
   send_group_size?: number

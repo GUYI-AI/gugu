@@ -2,6 +2,7 @@ import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import { createRoot } from 'react-dom/client'
+import { createPortal, flushSync } from 'react-dom'
 import { expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import type { Session } from '@supabase/supabase-js'
@@ -13,7 +14,7 @@ import { SearchField } from '@/components/ui/SearchField'
 import '@/i18n/registerMessagingCatalog'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { applyLocalePreference } from '@/i18n/runtime'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 
 // These library fixtures do not spend credits; the separate description suite exercises the gateway boundary.
 vi.mock('@/lib/voice/voice-access', async original => ({ ...await original<object>(), gatewayVoiceInvoke: vi.fn().mockRejectedValue(new Error('Synthetic library has no model ticket')) }))
@@ -145,6 +146,34 @@ async function mountLibrary() {
   }
 }
 
+// First in the file on purpose: only the first picker of a page can still be waiting for its code.
+it('opens Favorites on its stickers the first time too: the composer reads the first page before the picker is opened', async () => {
+  await page.viewport(1600, 900)
+  document.documentElement.removeAttribute('data-phone-shell')
+  const remote = fakeLibrary(), userId = 'test-sticker-first-open'
+  remote.items.push(...stickerFixtures(3))
+  const host = document.body.appendChild(document.createElement('div')), root = createRoot(host)
+  host.style.cssText = 'position:absolute;top:420px;width:720px'
+  applyLocalePreference('en-US', false)
+  publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
+  let release = () => {}
+  const loading: boolean[] = []
+  const watch = new MutationObserver(() => loading.push(!!document.querySelector('[data-sticker-loading], span[role="status"]')))
+  try {
+    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-first-open" currentUserId={userId} personalStickerShelf
+      onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
+    await until('both lists are read with the picker still closed', () => rpc.mock.calls.filter(([op]) => op === 'list_my_sticker_page').length === 2)
+    await Promise.all(rpc.mock.results.map(result => result.value))
+    release = remote.holdReads()
+    watch.observe(document.body, { childList: true, subtree: true })
+    await page.getByTestId('chat-composer-expressions').click()
+    const dialog = page.getByRole('dialog', { name: 'Emoji & stickers' })
+    await dialog.getByRole('tab', { name: 'Favorites', exact: true }).click()
+    await expect.element(dialog.getByRole('button', { name: 'Send Fixture 0' })).toBeVisible()
+    expect(loading).not.toContain(true)
+  } finally { watch.disconnect(); release(); root.unmount(); host.remove(); publishRendererSession('SIGNED_OUT', null) }
+})
+
 it('adds immediately using local text, keeps one-tap send, renames in place and restores a removed image', async () => {
   const remote = fakeLibrary(); notices.mockClear()
   const ocr = vi.fn(async (_bytes: Uint8Array) => 'Party cat')
@@ -237,14 +266,15 @@ it('opens emoji by default, switches by keyboard and searches all saved stickers
     expect(dialog.getByRole('heading', { name: 'Recently used' }).elements()).toHaveLength(0)
     expect(dialog.getByRole('searchbox').elements()).toHaveLength(0)
     const searchField = dialog.getByRole('searchbox', { name: 'Search stickers' })
-    expect(dialog.getByRole('tab').elements()).toHaveLength(2)
+    const pigeon = dialog.getByRole('tab', { name: 'Pigeon stickers', exact: true })
+    expect(dialog.getByRole('tab').elements().map(tab => tab.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Pigeon stickers'])
     // Read while Emoji is still open, so Favorites opens drawn.
     await until('the first page is on its way', () => rpc.mock.calls.filter(([op]) => op === 'list_my_sticker_page').length === 2)
 
     const emojiButton = emoji.element() as HTMLButtonElement
     emojiButton.focus()
     await userEvent.keyboard('{End}')
-    await expect.element(favorites).toHaveFocus()
+    await expect.element(pigeon).toHaveFocus()
     await expect.element(emoji).toHaveAttribute('aria-selected', 'true')
     await userEvent.keyboard('{Home}')
     await expect.element(emoji).toHaveFocus()
@@ -253,6 +283,7 @@ it('opens emoji by default, switches by keyboard and searches all saved stickers
     await expect.element(searchField).toBeVisible()
     const firstTile = (selector: string) => dialog.element().querySelector(selector)!.getBoundingClientRect().toJSON()
     await until('Favorites keeps the search visible while loading', () => !!dialog.element().querySelector('[data-sticker-skeleton]'))
+    await untilStable('the panel finished opening', () => firstTile('[data-sticker-skeleton]').x)
     const pendingTile = firstTile('[data-sticker-skeleton]')
     release()
     await expect.element(dialog.getByRole('button', { name: 'Send First' })).toBeVisible()
@@ -418,9 +449,9 @@ it('renders a true empty shelf as one square dashed Add tile, not a trailing emp
   } finally { await fixture.close() }
 })
 
-it.each([[350, false], [320, true]] as const)('fits the dark favorites picker into a %i px composer (phone sheet: %s)', async (width, phone) => {
+it.each([[350, false], [320, true]] as const)('fits the dark favorites picker into a %i px composer (phone shell marker: %s)', async (width, phoneShellMarker) => {
   await page.viewport(width, 790)
-  document.documentElement.toggleAttribute('data-phone-shell', phone)
+  document.documentElement.toggleAttribute('data-phone-shell', phoneShellMarker)
   const remote = fakeLibrary()
   remote.items.push(...stickerFixtures(7))
   const theme = document.documentElement.dataset.theme
@@ -428,33 +459,54 @@ it.each([[350, false], [320, true]] as const)('fits the dark favorites picker in
   const holder = document.body.appendChild(document.createElement('div')), root = createRoot(holder)
   holder.style.cssText = 'position:absolute;top:550px;width:100%'
   const userId = 'test-sticker-footer-narrow-' + width
+  const send = vi.fn<(files: File[]) => Promise<void>>(async () => {})
   publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
   try {
-    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-narrow" currentUserId={userId}
-      personalStickerShelf onSend={async () => {}} onSendAttachments={async () => {}} /></TooltipProvider></LocalizationProvider>)
-    await page.getByTestId('chat-composer-expressions').click()
-    const picker = page.getByRole('dialog', { name: 'Emoji & stickers' })
+    root.render(<LocalizationProvider><TooltipProvider><ChatMessageComposer chatId="library-narrow" signedPhoneGroup currentUserId={userId}
+      personalStickerShelf onSend={async () => {}} onSendAttachments={send} /></TooltipProvider></LocalizationProvider>)
+    const trigger = page.getByTestId('chat-composer-expressions')
+    await trigger.click()
+    // Both are narrow web viewports, so the picker is in-flow even without the shell marker.
+    const picker = page.getByRole('region', { name: 'Emoji & stickers', exact: true })
     await expect.element(picker).toBeVisible()
+    await expect.element(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(page.getByRole('dialog', { name: 'Emoji & stickers', exact: true }).elements()).toHaveLength(0)
     const footer = picker.element().querySelector('[data-expression-footer]')!
     const buttons = [...footer.querySelectorAll('button')]
-    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites'])
-    expect(buttons.map(button => button.querySelectorAll('svg').length)).toEqual([1, 1])
+    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Pigeon stickers'])
+    expect(buttons.map(button => button.querySelectorAll('svg, img').length)).toEqual([1, 1, 1])
     const { left, right } = picker.element().getBoundingClientRect()
     expect(left).toBeGreaterThanOrEqual(0)
     expect(right).toBeLessThanOrEqual(width)
-    expect(buttons.map(button => button.getBoundingClientRect().height)).toEqual([44, 44])
+    expect(holder.querySelector('[data-phone-chat-draft]')).not.toBeNull()
+    expect(footer.closest('[data-phone-flow-expression-tabs]')).not.toBeNull()
+    // Signed in-flow tabs are 40×32. The full-shell test also checks the 49px footer.
+    expect(buttons.map(button => button.getBoundingClientRect().width)).toEqual([40, 40, 40])
+    expect(buttons.map(button => button.getBoundingClientRect().height)).toEqual([32, 32, 32])
     await expect.poll(() => getComputedStyle(buttons[0]!).backgroundColor).not.toBe(getComputedStyle(buttons[1]!).backgroundColor)
     await picker.getByRole('tab', { name: 'Favorites' }).click()
     await expect.element(picker.getByRole('button', { name: 'Send Fixture 4' })).toBeVisible()
     const search = picker.getByRole('searchbox', { name: 'Search stickers' }).element()
       .closest('[data-slot="search-field"]')!.getBoundingClientRect()
     const cells = [...picker.element().querySelectorAll('[data-tile]')].map(tile => tile.getBoundingClientRect())
-    expect(cells.slice(0, 5).map(tile => tile.top)).toEqual(Array(5).fill(cells[0]!.top))
-    expect(cells[5]!.top).toBeGreaterThan(cells[4]!.top)
+    expect(cells.slice(0, 4).map(tile => tile.top)).toEqual(Array(4).fill(cells[0]!.top))
+    expect(cells[4]!.top).toBeGreaterThan(cells[3]!.top)
     expect(cells[0]!.left).toBe(search.left)
-    expect(Math.abs(cells[4]!.right - search.right)).toBeLessThanOrEqual(0.03125)
+    expect(Math.abs(cells[3]!.right - search.right)).toBeLessThanOrEqual(0.03125)
     expect(cells[0]!.top - search.bottom).toBe(8)
     expect(cells[0]!.width).toBeGreaterThanOrEqual(44)
+
+    await picker.getByRole('tab', { name: 'Pigeon stickers' }).click()
+    const pack = picker.getByRole('toolbar', { name: 'Pigeon stickers' })
+    await expect.element(pack).toBeVisible()
+    const tile = pack.getByRole('button').first()
+    await expect.element(tile).toBeVisible()
+    expect(tile.element().getBoundingClientRect().width).toBeGreaterThanOrEqual(44)
+    expect(picker.getByRole('searchbox').elements()).toHaveLength(0)
+    await tile.click()
+    await until('same ordinary attachment path with Favorites available', () => send.mock.calls.length === 1)
+    expect(send.mock.calls[0]![0][0]?.type).toBe('image/png')
+    await expect.element(picker).not.toBeInTheDocument()
   } finally {
     root.unmount(); holder.remove(); publishRendererSession('SIGNED_OUT', null)
     if (theme === undefined) delete document.documentElement.dataset.theme
@@ -618,6 +670,47 @@ it.each(['light', 'dark'] as const)('routes real composer clipboard events to th
     else html.dataset.theme = previousTheme
     await page.viewport(1600, 900)
   }
+}, 15_000)
+
+it('uses the focused detached chat window to save image clipboard data into Favorites', async () => {
+  const remote = fakeLibrary()
+  const detached = window.open('about:blank', 'sticker-detached-window', 'popup,width=1000,height=720')!
+  const owner = detached.document.defaultView!
+  const mount = owner.document.body.appendChild(owner.document.createElement('div'))
+  const anchor = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(anchor)
+  const userId = 'test-sticker-detached-focus'
+  applyLocalePreference('en-US', false)
+  publishRendererSession('SIGNED_IN', { user: { id: userId }, access_token: 'fixture-only' } as Session)
+  try {
+    flushSync(() => root.render(createPortal(<LocalizationProvider><textarea aria-label="Chat draft" /><div role="dialog" aria-label="Emoji & stickers">
+      <div role="tabpanel"><SearchField aria-label="Search stickers" />
+        <CustomStickerShelf userId={userId} query="" onPickSticker={async () => false} onSent={() => {}} />
+      </div>
+    </div></LocalizationProvider>, mount)))
+    const search = () => mount.querySelector<HTMLInputElement>('input[aria-label="Search stickers"]')
+    expect(mount.querySelector('[data-testid="sticker-file-picker"]')).not.toBeNull()
+    expect(search()?.ownerDocument).toBe(owner.document)
+
+    const data = new owner.DataTransfer()
+    data.items.add(await raster('Detached paste.png', '#a86dee'))
+    const paste = () => {
+      const event = new owner.ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })
+      search()!.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    const draft = mount.querySelector<HTMLTextAreaElement>('[aria-label="Chat draft"]')!
+    draft.focus()
+    expect(paste(), 'a paste outside the focused picker is not saved').toBe(false)
+
+    search()!.focus()
+    expect(owner.document.activeElement).toBe(search())
+    expect(document.activeElement).not.toBe(search())
+    expect(paste(), 'the focused detached Favorites panel receives the paste').toBe(true)
+    await until('exactly one image saved to Favorites', () => remote.items[0]?.name === 'Detached paste')
+    expect(rpc.mock.calls.filter(([op]) => op === 'import_my_sticker_batch')).toHaveLength(1)
+    expect(draft.value).toBe('')
+  } finally { root.unmount(); anchor.remove(); detached.close(); publishRendererSession('SIGNED_OUT', null) }
 }, 15_000)
 
 it('does not write past the existing 240-sticker capacity and reports the canonical full receipt', async () => {

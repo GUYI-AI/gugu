@@ -12,19 +12,19 @@ import {
 } from '@main/core/apps/app-authoring';
 import {
   claimedSuffixes,
-  declaredContexts,
   EXTENSION_API_VERSION,
   extensionTabKind,
   opensFilesSchema,
-  parseExtensionTabKind,
   programLine,
   type ExtensionMcpServerContribution,
   type ExtensionManifest,
 } from '@shared/extensions/manifest';
+import { JS_APPS } from '@shared/extensions/js-apps';
 import type { CloudMarketEntry } from '@shared/extensions/market';
 import { APP_RUNTIME_GLUE_MODULE } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
 import { installPlan } from './install-plan';
+import { appDiagnostics } from './app-diagnostics';
 import { windowNoteOf, requestAppInstallConsent } from './app-bridge-relay';
 import type { AppInstallConsentRequest, AppInstallConsentResult } from '@shared/extensions/host-actions';
 import { installAppFromAttachment } from './app-attachment-install';
@@ -33,23 +33,13 @@ import { installAppFromMarket } from './app-market-install';
 import { createAppFork, prepareForkVariant } from './app-forks';
 import { appVariants, removeAppVariant, prepareVariant, switchAppVariant } from './app-variants';
 import { installPrepared, notGivenNoteOf } from './install-prepared';
-import { resolvesInside } from '@shared/extensions/path-containment';
 import { readAppSkills, sessionHostLocale } from '../session-extension-services';
 import { appLine, skillLine, skillUseLine } from './app-agent-lines';
 import { EXTENSION_ARCHIVE_MIME, APP_ARCHIVE_SUFFIX, packAppArchive, packBundleCopy, packInstalledApp, unpackAppArchive } from './app-archive';
 import type { CloudAppMarket, CloudMarketListing } from './market-catalog';
-import { APP_CHECK_ARGS, APP_CREATE_ARGS, APP_INSTALL_ARGS, APP_PACK_ARGS, APP_MANAGE_ARGS, manifestFragmentSchema, appCheckTargetError } from '@shared/extensions/app-tool-args';
-import { WIDGET_CHECK_SCHEMA } from '@shared/extensions/extension-check';
+import { APP_CREATE_ARGS, APP_INSTALL_ARGS, APP_PACK_ARGS, APP_MANAGE_ARGS, manifestFragmentSchema } from '@shared/extensions/app-tool-args';
 import { handedConsentSchema, type HandedConsent } from '@shared/extensions/install-consent-flow';
 import { TEMPLATE_AUTHOR_FILES, TEMPLATE_LOOK, appTemplate, templateFileSuffix } from './app-templates';
-import {
-  APP_CHECK_PAGE_IDLE_MS,
-  APP_CHECK_TIMEOUT_MS,
-  APP_STEP_KEYS,
-  isAppStepKey,
-  type AppCheckReport,
-  type AppCheckRequest,
-} from '@shared/extensions/extension-check';
 
 /**
  * Dispatches what `gugu_session`'s app_* actions asked for.
@@ -114,8 +104,6 @@ const agentActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('pack_market'), market: z.string().min(1) }),
   // D-31 Built by the host for `app_install { device }`: the other machine handed back its ask, asked here as this agent's.
   z.object({ action: z.literal('ask_install'), request: z.custom<AppInstallConsentRequest>((value) => typeof value === 'object' && value !== null) }),
-  // item_id: the chat file the host read from `file` as this agent (app-tool-host withMessageAttachment), or its own check.
-  z.object({ action: z.literal('check'), ...APP_CHECK_ARGS, item_id: z.string().min(1).optional(), widget: WIDGET_CHECK_SCHEMA.optional() }),
 ]);
 
 /**
@@ -142,6 +130,7 @@ function forAgentsNote(installed: { manifest: ExtensionManifest; rootDir: string
         'so you do not have them.',
     };
   }
+  if (JS_APPS[manifest.id]) return { for_agents: appLine({ extensionId: manifest.id, name: manifest.name, instructions: `use ${JS_APPS[manifest.id]}` }) };
   const parts: string[] = [];
   if (manifest.contributes.instructions) {
     parts.push(appLine({ extensionId: manifest.id, name: manifest.name, instructions: manifest.contributes.instructions }));
@@ -210,11 +199,11 @@ const chatSuffixOf = (claims: z.infer<typeof opensFilesSchema> | undefined): str
 
 function groupJsonNote(suffix: string, sourceDir: string, ownAppJs: boolean): string {
   const dir = JSON.stringify(sourceDir);
-  // F40 The whole rest is one call: install here, the chat's data file, a check on it, the card — then one message.
+  // F40 The whole rest is one call: install here, the chat's data file, and the card — then one message.
   const install =
     `app_install {"source_dir":${dir},"chat_id":"<the chat>","data":{"file_path":"<a file you wrote, named with its file type>"}}` +
     ` (or "data":{"file":"<its gugu-file:// link>"}: one in the chat) — installs it on ` +
-    `your owner's computer, checks the App on that data file, and sends the card when the check is ok; then tell the chat, with the ` +
+    `your owner's computer, prepares that data file, and sends the card; then tell the chat, with the ` +
     'link it gives back. On a fix: install again with the same chat_id and data — the data file is kept.';
   if (ownAppJs) return `The ${suffix} files of a chat open in it; your app.js is in place. Next: ${install} `;
   return (
@@ -373,7 +362,7 @@ interface AppAgentActionDependencies {
   notifyInstalledChanged?: () => Promise<void>;
   /**
    * #6264 这台机器是咕咕 server:没有窗口,扩展的 tab 在这里出现不了(behavior gugu-server-multi-device)。161 10-15 起
-   * server 照样装 App(它的工具和技能给这台上的 agent 用),装完的回答当场说清 tab 在这里打不开;app_check 仍不能跑。
+   * server 照样装 App(它的工具和技能给这台上的 agent 用),装完的回答当场说清 tab 在这里打不开。
    */
   headless?: boolean;
   /** 可注入:真的那份要动 Electron session 与后台窗口。 */
@@ -382,137 +371,14 @@ interface AppAgentActionDependencies {
   appSourcesRoot?: () => string;
   /** The calling session's working copy, asked only when an agent passes a relative folder; null when it has none. */
   callerWorkspaceRoot?: () => Promise<string | null>;
-  /** The calling session itself: app_check { file_path } runs the page as a tab of it (F94). */
+  /** The calling session itself. */
   callerSessionId?: string;
-  /** The agent of the calling session (`user:<uuid>`), null when it has none: the one who works the page app_check opens. */
+  /** The agent of the calling session (`user:<uuid>`), null when it has none. */
   callerAgent?: () => Promise<string | null>;
   /** D-30 Whether an App is given to the calling session, as its catalog asks (main: the gateway's `inScopeOf`). */
   callerHasApp?: (appId: string) => Promise<boolean>;
-  /** F5 The host runs one tab as a hidden page and reads it back (main `checkExtensionSurface`). */
-  checkSurface?: (request: AppCheckRequest) => Promise<AppCheckReport>;
   /** `app_install { market }`: the market an agent installs from (main: `cloudExtensionMarket()`); injectable, it goes to the network. */
   market?: Pick<CloudAppMarket, 'entry' | 'list' | 'materialize' | 'hold' | 'held' | 'discard'>;
-}
-
-/** 咕咕 server 上 app_check 的那一句(给 agent,英文)。 */
-const HEADLESS_APP_CHECK_REFUSAL =
-  'cannot check Apps here: this session runs on a Gugu server, which has no window to run an App\'s page in. Apps run in the Gugu desktop app.';
-
-/** What `app_check` answers: the host's reading, and whether it is fit to tell the person. */
-/** Owner 10-13: the page is still there, as the check left it. */
-const kept = (report: AppCheckReport) =>
-  report.page ? `The page stays as it is now: app_check again with page "${report.page}" and more steps goes on from here (it closes ${APP_CHECK_PAGE_IDLE_MS / 60_000} min after, or when you app_install again). ` : '';
-
-function checkErrors(report: AppCheckReport, now: number) {
-  // What the page threw also comes through the runtime's reportError (摩擦单 F63), as "<message> (<file>:<line>)": said
-  // once, by the console's copy, which carries the line of source (F75).
-  const thrown = new Set(report.errors.filter((error) => error.kind !== 'reportError' && error.source).map((error) => `${error.message} (${error.source})`));
-  const own = report.errors.filter((error) => !(error.kind === 'reportError' && thrown.has(error.message)));
-  // F68 The check's own page and the App's real pages in one list, each saying where it came from and how long ago.
-  return [
-    ...own.map((error) => ({ ...error, page: error.kind === 'static' || error.kind === 'skill' ? 'the bundle' : 'this check' })),
-    ...report.pages.map((record) => ({
-      kind: 'reportError' as const,
-      level: record.level,
-      message: record.message,
-      page: pageOf(record.page),
-      ago: agoOf(record.at, now),
-    })),
-  ];
-}
-
-function checkWording(report: AppCheckReport, ok: boolean, hints: number,
-  failedStep: NonNullable<AppCheckReport['steps']>[number] | undefined) {
-  const why = report.stuck ? `It did not settle: at ${Math.round(report.elapsedMs / 1000)} s it was still waiting for ${STUCK_WORDS[report.stuck]}. ` : '';
-  const stepWords = !report.steps
-    ? ''
-    : failedStep
-      ? `Step ${failedStep.step} failed: ${failedStep.error}. A step that names the wrong control is yours to fix — its candidates say how to name the one you mean (with within) — a page that did not do what the step expected is the App's. `
-      : `All ${report.steps.length} steps did what they said. `;
-  const busy = report.readings ? busySentence(report.readings) : '';
-  const heard = hints ? ` Hints (advice to you, not failures): ${hints} — read them.` : '';
-  // The pictures go back as images (the tool registrar turns `pictures` into image blocks after this JSON).
-  const look = report.pictures?.length
-    ? `Look at the ${report.pictures.length} pictures after this text (${report.pictures.map((picture) => picture.label).join('; ')}): fix what looks wrong — cut off, crowded, unreadable, colours of your own instead of gugu's (guide apps-ui) — until it looks right. `
-    : '';
-  // #7126 Electron's own scripts failing while they started the page: gugu's problem, said as such, never counted in ok.
-  const host = report.host?.length
-    ? `gugu itself had trouble starting this page (host_errors, from Electron's own scripts): that is gugu's problem, not your App's — change nothing in your App for it.${ok ? '' : ' If the failures above may come from it, run app_check again before you change anything.'} `
-    : '';
-  return { why, stepWords, busy, heard, look, host };
-}
-
-function checkNextStep(report: AppCheckReport, ok: boolean, words: ReturnType<typeof checkWording>): string {
-  const { why, stepWords, busy, heard, look, host } = words;
-  return report.rendered === false ? report.text! : ok
-      ? `It loaded without errors.${heard} ${stepWords}${host}${busy}${report.tools?.length ? `Its tools for agents: ${report.tools.join(', ')}. ` : ''}Read snapshot too: it is what the person sees — if it says something is missing (no file bound, nothing to show), that is still a bug. ${look}${kept(report)}Tell the person it is done only when it works and looks right.`
-      : `It does not work yet: ${why}${stepWords}fix what load_error, errors and console say, app_install again, and app_check again.${heard} ${host}${busy}${look}${kept(report)}Do not tell the person it is done until a check comes back ok.`;
-}
-
-export function checkResult(report: AppCheckReport, now = Date.now()) {
-  const widget = report.widget ? { rendered: report.rendered, widget: report.widget, text: report.text, locale: report.locale, themeMode: report.themeMode, note: report.note } : {};
-  const errors = checkErrors(report, now);
-  const consoleErrors = report.console.filter((line) => line.level === 'error');
-  // A hint (`level: 'hint'`, 摩擦单 F62) is for the author to read, not a failure; a real page's error is one.
-  const failures = errors.filter((error) => error.level !== 'hint');
-  const hints = errors.length - failures.length;
-  // What it shows is not judged here: `text` goes back for the agent to read (摩擦单 F103 — a "blank" guess failed a page
-  // that painted late under load). ok is what the page reported: loaded, settled, nothing thrown.
-  // Owner 10-12 Steps the agent asked for: the check is ok only if each did what it said.
-  const failedStep = report.steps?.find((step) => step.ok !== true);
-  const ok = report.loaded && !report.stuck && failures.length === 0 && consoleErrors.length === 0 && failedStep === undefined;
-  const words = checkWording(report, ok, hints, failedStep);
-  return {
-    ok,
-    ...widget,
-    ...(report.reason ? { reason: report.reason } : {}),
-    loaded: report.loaded,
-    ...(report.loadError ? { load_error: report.loadError } : {}),
-    ...(report.stuck ? { stuck: report.stuck } : {}),
-    errors,
-    console: report.console,
-    ...(report.host?.length ? { host_errors: report.host } : {}),
-    snapshot: report.snapshot,
-    ...(report.steps ? { steps: report.steps } : {}),
-    ...(report.readings?.shown.length ? { shown: report.readings.shown } : {}),
-    ...(report.tools ? { tools: report.tools } : {}),
-    ...(report.pictures?.length ? { pictures: report.pictures } : {}),
-    ...(report.page ? { page: report.page } : {}),
-    elapsed_ms: report.elapsedMs,
-    next: checkNextStep(report, ok, words),
-  };
-}
-
-const STUCK_WORDS: Record<NonNullable<AppCheckReport['stuck']>, string> = {
-  load: 'the page to load',
-  'files.open': 'gugu.files.open(…) to resolve or reject',
-  quiet: 'the page to stop changing',
-};
-
-/** Which page a record came from, as the agent can find it again. */
-function pageOf(page: AppCheckReport['pages'][number]['page']): string {
-  if (page.itemId && page.chatId) return `${page.tabKind} on file ${page.itemId} of chat ${page.chatId}`;
-  if (page.chatId) return `${page.tabKind} in chat ${page.chatId}`;
-  if (page.sessionId) return `${page.tabKind} in session ${page.sessionId}`;
-  return page.tabKind;
-}
-
-function agoOf(at: string, now: number): string {
-  const seconds = Math.max(0, Math.round((now - Date.parse(at)) / 1000));
-  if (!Number.isFinite(seconds)) return 'unknown';
-  if (seconds < 90) return `${seconds} s ago`;
-  if (seconds < 90 * 60) return `${Math.round(seconds / 60)} min ago`;
-  return `${Math.round(seconds / 3600)} h ago`;
-}
-
-/**
- * F69 What the check's page did, said as the agent reads it: how often it wrote and set presence, and how much it handed
- * back instead of the person's screen (`shown`, owner 10-14). Facts only: a file written every frame is the runtime's F62
- * hint alone, which reaches here through the pages' records.
- */
-function busySentence(readings: NonNullable<AppCheckReport['readings']>): string {
-  const shown = readings.shown.length ? `; ${readings.shown.length} that would have reached your owner's screen came back to you in shown` : '';
-  return `During the check it wrote ${readings.writes} times, at most ${readings.writesPerSecond} a second; set presence ${readings.presenceSets} times, at most ${readings.presencePerSecond} a second${shown}. `;
 }
 
 /**
@@ -536,37 +402,13 @@ async function agentFolder(
   return target;
 }
 
-/**
- * F94 app_check { file_path }: the session's side of a check — a file of the caller's working copy, the page bound to
- * it as a session tab that claims it (worked as in a group). Never with a group's file or chat, never outside.
- */
-async function sessionFileOf(
-  filePath: string,
-  action: { chat_id?: string; item_id?: string },
-  callerWorkspaceRoot: (() => Promise<string | null>) | undefined,
-  callerSessionId: string | undefined
-): Promise<{ sessionId: string; filePath: string }> {
-  if (action.chat_id || action.item_id) {
-    throw new Error('app_check: file_path is a file of your working copy, in a session — give it without chat_id and file');
-  }
-  const root = callerWorkspaceRoot ? await callerWorkspaceRoot() : null;
-  if (!root || !callerSessionId) throw new Error('app_check: file_path needs a session with a working copy');
-  // The same containment as every other path an App or agent names (symlinks resolved): one check, never a second copy.
-  // An agent's path is often absolute: said from the working copy first (L11 R19).
-  const full = resolvesInside(root, path.isAbsolute(filePath) ? path.relative(root, filePath) : filePath);
-  if (!full) throw new Error(`app_check: ${filePath} is not a file of your working copy (${root})`);
-  if (full) await requireAgentFileAccess(full);
-  if (!fs.existsSync(full) || !fs.statSync(full).isFile()) throw new Error(`app_check: no file ${filePath} in your working copy`);
-  return { sessionId: callerSessionId, filePath: path.relative(root, full).split(path.sep).join('/') };
-}
-
 function createNext({ newlyAsked, asks }: ReturnType<typeof installPlan>): string {
   if (!asks) return 'Call app_install with this source_dir to make its tabs appear.';
   return `The next install call will ask the person to review and decide${newlyAsked.length > 0 ? ` on ${newlyAsked.join(', ')}` : ''}.`;
 }
 
 /**
- * `tab_kind` is the address open_in_tab and app_check take, handed over whole. ❌ 别只给 id 和 name 让调用方
+ * `tab_kind` is the address session_open_in_tab takes, handed over whole. ❌ 别只给 id 和 name 让调用方
  * 自己拼 —— 一个能直接给出的地址,留给对方拼就是留给对方猜分隔符,而猜错的那一次会安静地开出一个 unavailable tab。
  */
 function tabKinds(manifest: ExtensionManifest) {
@@ -593,22 +435,21 @@ function installNext(
   manifest: ExtensionManifest,
   /** What `app_install` was given, as the agent passes it again with chat_id: `{"source_dir":…}`, `{"market":…}` or `{"app":…}`. */
   from: { source_dir: string } | { market: string } | { app: string },
-  { checkAvailable, sentToGroup }: { checkAvailable: boolean; sentToGroup: boolean },
+  { opensHere, sentToGroup }: { opensHere: boolean; sentToGroup: boolean },
   /** `skillsLeftOut`: said first, on either path (the quiet reinstall too — an author fixing one goes that way). */
   leftOut: readonly string[]
 ): { next?: string } {
   const chatTab = manifest.contributes.tabs.find((tab) => claimedSuffixes(tab, 'chat').length > 0);
-  // 摩擦单 F114① (S23: an App claiming a working copy's TODO.md was never checked on it) A session's file is checked as a group's is.
+  // 摩擦单 F114① (S23: an App claiming a working copy's TODO.md was never checked on it) A session's file is opened as a group's is.
   const sessionTab = manifest.contributes.tabs.find((tab) => claimedSuffixes(tab, 'session').length > 0);
-  const checked = chatTab ?? sessionTab ?? manifest.contributes.tabs.at(0);
+  const opened = chatTab ?? sessionTab ?? manifest.contributes.tabs.at(0);
   const parts = leftOut.map((message) => `No agent gets this skill: ${message}`);
-  if (checked?.hostPage) {
+  if (opened?.hostPage) {
     parts.push('Open its tab_kind to review the host settings page. Use Check connection there to start its programs and read their actual status.');
-  } else if (checkAvailable && checked) {
-    const onFile = chatTab
-      ? ',"file":"<the gugu-file:// link of a chat file it opens>"'
-      : sessionTab ? ',"file_path":"<a file of your working copy it opens>"' : '';
-    parts.push(`app_check {"tab_kind":"${extensionTabKind(manifest.id, checked.name)}"${onFile}} until it is ok.`);
+  } else if (opensHere && opened) {
+    const how = chatTab ? '{"url":"<the gugu-file:// link of a chat file it opens>"}'
+      : sessionTab ? '{"path":"<a file of your working copy it opens>"}' : `{"app_tab":"${extensionTabKind(manifest.id, opened.name)}"}`;
+    parts.push(`Open it: session_open_in_tab ${how}. Then look at it and use it with js, until it works.`);
   }
   if (chatTab && sentToGroup) {
     parts.push(
@@ -663,7 +504,7 @@ async function marketVersionAsked(asked: string, market: Pick<CloudAppMarket, 'e
 async function installFromMarketForAgent(
   asked: string,
   chatId: string | undefined,
-  following: { checkAvailable: boolean; sentToGroup: boolean },
+  following: { opensHere: boolean; sentToGroup: boolean },
   dependencies: AppAgentActionDependencies
 ) {
   const market = dependencies.market ?? (await import('./market-catalog-root')).cloudAppMarket();
@@ -722,10 +563,10 @@ async function onlyMatch(market: Pick<CloudAppMarket, 'list'>, asked: string): P
 
 /**
  * 咕咕 server 上装好之后的那一句(给 agent,英文):161 10-15 起 server 照样装(缺口 2,改法 A),但它没有窗口 —— tab 在这里
- * 打不开,app_check 也跑不了;它的工具和技能给这台上的 agent 用。
+ * 打不开;它的工具和技能给这台上的 agent 用。
  */
 export const HEADLESS_INSTALLED_NOTE =
-  'Installed on this Gugu server, which has no window: its tabs open nowhere here (and app_check cannot run here); its tools and skills are for the agents on this server, as the person gave them.';
+  'Installed on this Gugu server, which has no window: its tabs open nowhere here; its tools and skills are for the agents on this server, as the person gave them.';
 
 export async function runAppAgentAction(
   rawAction: unknown,
@@ -733,10 +574,30 @@ export async function runAppAgentAction(
 ): Promise<unknown> {
   const action = agentActionSchema.parse(rawAction);
   const answer = await actOn(action, dependencies);
-  if (!dependencies.headless || (action.action !== 'install' && action.action !== 'install_attachment')) return answer;
-  const installed = answer as { installed?: boolean; next?: string };
-  if (installed.installed !== true) return answer;
-  return { ...installed, next: installed.next ? `${HEADLESS_INSTALLED_NOTE} ${installed.next}` : HEADLESS_INSTALLED_NOTE };
+  if (!isObject(answer) || answer.installed !== true) return answer;
+  const installedNow = action.action === 'install_attachment' || action.action === 'install_folder_package'
+    || (action.action === 'install' && action.app === undefined && action.variant === undefined);
+  const diagnosed = installedNow && typeof answer.id === 'string'
+    ? { ...answer, ...await installDiagnostics(answer.id, dependencies) }
+    : answer;
+  if (!dependencies.headless || (action.action !== 'install' && action.action !== 'install_attachment')) return diagnosed;
+  const next = typeof answer.next === 'string' && answer.next ? `${HEADLESS_INSTALLED_NOTE} ${answer.next}` : HEADLESS_INSTALLED_NOTE;
+  return { ...diagnosed, next };
+}
+
+async function installDiagnostics(appId: string, dependencies: AppAgentActionDependencies) {
+  try {
+    const installed = appsService().get(appId);
+    if (!installed) return { diagnostics_unavailable: true };
+    // A transferred package has no local agent grant. It is still installed, but only its bundle text is read here.
+    const mayProbe = !dependencies.headless && dependencies.callerSessionId
+      && await dependencies.callerAgent?.() && await dependencies.callerHasApp?.(appId);
+    const diagnostics = await appDiagnostics(installed, Boolean(mayProbe));
+    return diagnostics.length ? { diagnostics } : {};
+  } catch {
+    // A reading can fail after the install landed. Do not report it as a failed install or echo internal details.
+    return { diagnostics_unavailable: true };
+  }
 }
 
 /**
@@ -751,7 +612,7 @@ async function installFolder(
     consent?: HandedConsent;
     /** What `app_install` was given, said again in its next step; none for a package from another machine. */
     from: { source_dir: string } | null;
-    following: { checkAvailable: boolean; sentToGroup: boolean };
+    following: { opensHere: boolean; sentToGroup: boolean };
   },
   dependencies: AppAgentActionDependencies,
 ) {
@@ -816,7 +677,6 @@ function actOn(action: AppAgentAction, dependencies: AppAgentActionDependencies)
     case 'pack_market': return packMarketAppForAgent(action, dependencies);
     case 'ask_install': return askAppInstallConsentForAgent(action, dependencies);
     case 'install_attachment': return installAppAttachmentForAgent(action, dependencies);
-    case 'check': return checkAppForAgent(action, dependencies);
   }
 }
 
@@ -957,8 +817,8 @@ async function installAppForAgent(action: AppAgentActionOf<'install'>, dependenc
   if ([action.source_dir, action.market, action.app].filter((given) => given !== undefined).length !== 1) {
     throw new Error('app_install takes exactly one of source_dir, file, market or app');
   }
-  // A Gugu server has no window to run a page in: app_check is not offered as the next step there.
-  const following = { checkAvailable: dependencies.checkSurface !== undefined && !dependencies.headless, sentToGroup: action.chat_id !== undefined };
+  // A Gugu server has no window to run a page in: opening it is not offered as the next step there.
+  const following = { opensHere: !dependencies.headless, sentToGroup: action.chat_id !== undefined };
   // App 市场方案 10-07: an App from the market installs the one way every place installs one (installExtensionFromMarket,
   // 161 10-15) — the agent names which App, never where its bytes come from; the person is asked in its session.
   if (action.variant !== undefined) {
@@ -995,7 +855,7 @@ async function installAppFolderPackageForAgent(action: AppAgentActionOf<'install
     }
     const { dir } = await unpackAppArchive(appsService(), bytes, path.join(os.tmpdir(), 'gugu-folder-packages'));
     try {
-      const following = { checkAvailable: false, sentToGroup: false };
+      const following = { opensHere: false, sentToGroup: false };
       const result = await installFolder(dir, { chatId: action.chat_id, consent: action.consent, from: null, following }, dependencies);
       asked = (result as { outcome?: unknown }).outcome === 'ask';
       return result;
@@ -1059,90 +919,5 @@ async function installAppAttachmentForAgent(action: AppAgentActionOf<'install_at
     ...result,
     tabs: manifest.contributes.tabs.map((tab) => ({ name: tab.name, tab_kind: extensionTabKind(manifest.id, tab.name) })),
     ...forAgentsNote(installed, appsService().disclosure(result.id) === 'full', await callerHasApp(dependencies, result.id)),
-  };
-}
-
-async function checkAppForAgent(action: AppAgentActionOf<'check'>, dependencies: AppAgentActionDependencies): Promise<unknown> {
-  const { kind, tab } = resolveAppCheckTarget(action, dependencies);
-  // The tool is listed only where it works (F14); a host without it answering anyway is a build that got here by accident.
-  if (!dependencies.checkSurface) throw new Error('app_check is not available in this build of gugu');
-  validateAppCheckSteps(action);
-  const caller = dependencies.callerSessionId;
-  // Where it opens (owner 10-13): a file of the session's working copy; a group's file; a tab that claims no file is the
-  // App's own page, a tab of the caller's session as it opens there.
-  const session = action.file_path !== undefined
-    ? await sessionFileOf(action.file_path, action, dependencies.callerWorkspaceRoot, caller)
-    : !action.chat_id && caller && tab && declaredContexts(tab).length === 0 ? { sessionId: caller } : null;
-  // Owner 10-14: the page is worked by the agent that asks — what it does there is done in that agent's name; with no
-  // agent asking, nobody works it (the person never sees it), so there is no check.
-  const agent = caller ? await dependencies.callerAgent?.() : undefined;
-  if (!caller || !agent) throw new Error('app_check: the page is worked by the agent that asks, and none asks here');
-  const report = await dependencies.checkSurface(appCheckRequest(action, kind, session, caller, agent));
-  return checkResult(report);
-}
-
-function resolveAppCheckTarget(
-  action: AppAgentActionOf<'check'>,
-  dependencies: AppAgentActionDependencies,
-) {
-  if (dependencies.headless) throw new Error(HEADLESS_APP_CHECK_REFUSAL);
-  if (!action.widget) {
-    const error = appCheckTargetError(action);
-    if (error) throw new Error(error);
-    if (action.message_id !== undefined || action.widget_id !== undefined) throw new Error('app_check: the host must resolve the widget message first');
-  }
-  const kind = parseExtensionTabKind(action.tab_kind ?? '');
-  if (!kind) {
-    throw new Error(`app_check: "${action.tab_kind}" is not a tab_kind (<App id>.<tab name>) — take it from app_install or app_search`);
-  }
-  const service = appsService();
-  const entry = service.list().extensions.find((candidate) => candidate.manifest.id === kind.extensionId);
-  if (!entry && !action.widget) {
-    throw new Error(`app_check: ${kind.extensionId} is not installed — app_install it first (app_search shows what is)`);
-  }
-  if (!action.widget && !service.isEnabled(kind.extensionId)) {
-    throw new Error(`app_check: ${kind.extensionId} is switched off; the person switches it back on in Apps`);
-  }
-  const tabs = entry?.manifest.contributes.tabs ?? [];
-  const tab = tabs.find((candidate) => candidate.name === kind.tabName);
-  if (!tab && !action.widget) {
-    throw new Error(`app_check: ${kind.extensionId} has no tab "${kind.tabName}"; its tab_kinds: ${tabs.map((candidate) => extensionTabKind(kind.extensionId, candidate.name)).join(', ')}`);
-  }
-  return { kind, tab };
-}
-
-function validateAppCheckSteps(action: AppAgentActionOf<'check'>): void {
-  if (action.page !== undefined && [action.widget ? undefined : action.chat_id, action.item_id, action.file_path, action.phone].some((given) => given !== undefined)) {
-    throw new Error('app_check: a page goes on where it opened, at its size — give page with tab_kind and steps alone');
-  }
-  if (action.phone !== undefined && !action.steps && !action.widget) throw new Error('app_check: phone is the size steps run at — give it with steps');
-  const badKey = action.steps?.findIndex((step) => 'press' in step && !isAppStepKey(step.press)) ?? -1;
-  if (badKey >= 0) {
-    const { press } = action.steps![badKey] as { press: string };
-    throw Object.assign(new Error(`app_check: step ${badKey + 1} presses "${press}" — press takes ${APP_STEP_KEYS.join(', ')}`), { code: 'invalid' });
-  }
-}
-
-function appCheckRequest(
-  action: AppAgentActionOf<'check'>,
-  kind: NonNullable<ReturnType<typeof parseExtensionTabKind>>,
-  session: { sessionId: string; filePath?: string } | null,
-  caller: string,
-  agent: string,
-): Parameters<NonNullable<AppAgentActionDependencies['checkSurface']>>[0] {
-  return {
-    extensionId: kind.extensionId,
-    tabName: kind.tabName,
-    ...(action.chat_id ? { chatId: action.chat_id } : {}),
-    ...(action.item_id ? { itemId: action.item_id } : {}),
-    ...(session ?? {}),
-    timeoutMs: APP_CHECK_TIMEOUT_MS,
-    ...(action.steps ? { steps: action.steps } : {}),
-    ...(action.phone ? { phone: true } : {}),
-    ...(action.look === undefined ? {} : { look: action.look }),
-    ...(action.widget ? { widget: action.widget } : {}),
-    caller,
-    operator: { kind: 'agent', id: agent },
-    ...(action.page ? { page: action.page } : {}),
   };
 }

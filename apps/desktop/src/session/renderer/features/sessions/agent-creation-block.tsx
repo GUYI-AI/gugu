@@ -17,7 +17,7 @@ import { composerDrafts } from './composer-drafts';
 import { ComposerEmptyHero, starterKeys } from './composer-empty-hero';
 import { ComposerTray } from './composer-tray';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName } from './session-composer-styles';
-import { ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolder, type ComposerFolderPlace } from './composer-device-folder-pickers';
+import { ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolderPlace } from './composer-device-folder-pickers';
 import { machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
 import { agentFolderPlaces, defaultFolder, sameFolder, usableFirst } from './agent-folder-default';
 import { openFolderProject } from './open-folder-project';
@@ -27,15 +27,13 @@ import type { Expert } from '@/lib/experts';
 import { openAppsLocation } from '@renderer/features/apps/apps-location';
 import { openChatOnScreen } from '@renderer/features/chats/open-chat';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
-import type { ExpertCreation } from './create-session-modal/use-create-session-callback';
+import type { CreatedSession, ExpertCreation } from './create-session-modal/use-create-session-callback';
 import { ComposerExpertPicker, useExpertCatalog } from './composer-expert-picker';
 import { expertChoices } from './expert-choice';
 import { handTeamToNewGroup } from './expert-team-handoff';
 
 
-type Selection = { deviceId: string | null; folder: ComposerFolder | null };
 type ComposerExtras = Omit<Parameters<typeof NewSessionComposer>[0], 'draftKey' | 'workspaceId' | 'onSessionCreated' | 'projectId'>;
-type Created = { projectId: string; sessionId: string };
 
 const openFolder = async (machine: string | null, path: string) => (await openFolderProject(machine, path)).folder;
 
@@ -66,7 +64,9 @@ function useAddedComputerPick(ids: readonly (string | null)[], usable: (id: stri
  */
 function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, initialDeviceId }: { memoryKey: string; draftKey: string; chatId: string | null; required?: boolean; initialDeviceId?: string }) {
   const { translate, locale } = useSessionMessages();
-  const [selection, setSelection] = useState<Selection | undefined>();
+  // In the draft, not here: a send that fails comes back to a remounted box, which keeps the folder picked like the words.
+  const draft = composerDrafts.forKey(draftKey);
+  const selection = draft.folderSelection;
   const { userId, memory } = useGroupFolderMemory(memoryKey, required);
   const localDeviceId = useThisDeviceId();
   const mountsReading = useAgentCreationMounts(chatId);
@@ -101,7 +101,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
         throw error;
       }
     }
-    setSelection({ deviceId: picked.deviceId, folder: picked });
+    draft.setFolderSelection({ deviceId: picked.deviceId, folder: picked });
   });
   const path = !selection && !waiting && !readFailed && !missing ? defaultPlace?.path : undefined;
   const connecting = Boolean(path && remote && remoteHostsStore.connectionState(remote) === 'connecting');
@@ -144,7 +144,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
 
   const pickFolder = (folder: ComposerFolderPlace) => { answer(browse.pick(folder)); };
   const addingMachine = useAddedComputerPick(ownedIds, (id) => hostAcceptsWork(remoteHostsStore.device(id)), (id) => {
-    setSelection({ deviceId: id, folder: null });
+    draft.setFolderSelection({ deviceId: id, folder: null });
     browse.clearFailed();
     setMountFailed(false);
   });
@@ -167,7 +167,8 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
         onAddMachine={addingMachine}
         open={menuOpen}
         needsFolder={!choice && !pending && !menuOpen && composerDrafts.hasInput(draftKey)}
-        finalFocus={() => { if (composerRef.current) focusSessionComposer(composerRef.current); return false; }}
+        // Runs after the closing animation, when the next menu may already be open and own the focus.
+        finalFocus={() => { if (composerRef.current && document.activeElement === document.body) focusSessionComposer(composerRef.current); return false; }}
         onOpenChange={(open) => { setMenuOpen(open); if (!open) answer(false); }}
         canBrowse={browse.canBrowse}
         disabled={browse.browsing}
@@ -282,7 +283,7 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   lastUsedLabel: string;
   /** A computer asked for before the block opened: the default folder is one on it. */
   initialDeviceId?: string;
-  onCreated?: (result: Created) => void;
+  onCreated?: (result: CreatedSession) => void;
   composer?: ComposerExtras;
   testId: string;
 }) {
@@ -337,7 +338,7 @@ export const AgentDispatchTray = observer(function AgentDispatchTray({ chatId, g
   draftKey: string;
   trailing: ReactNode;
   composer: ComposerExtras;
-  onCreated: (result: Created) => void;
+  onCreated: (result: CreatedSession) => void;
 }) {
   const place = useAgentFolderChoice({ memoryKey: chatId, draftKey, chatId: groupId, required: Boolean(groupId && groupId === composer.birthChatId) });
   return (

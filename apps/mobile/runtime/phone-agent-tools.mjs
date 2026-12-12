@@ -10,8 +10,8 @@ import { phoneFileSender } from './phone-agent-files.mjs'
 import { expressionBackendError } from '../../../packages/core/src/shared/ui/agentExpressionCompatibility.ts'
 import { groupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
 import { SEND_GROUP_MAX_FILES } from '../../../packages/core/src/cloud/attachmentsApi.ts'
-import { searchAgentStickers, assertActiveStickerOwner, readAgentSticker, stickerIdForSend } from '../../../packages/core/src/shared/ui/agentStickerLibrary.ts'
-import { assertStickerReuseGroup, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
+import { searchAgentStickers, assertActiveStickerOwner, readAgentSticker, stickerNameForSend } from '../../../packages/core/src/shared/ui/agentStickerLibrary.ts'
+import { assertStickerReuseGroup, confirmedStickerReceipt, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
 
 const toolResult = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }], details: data })
 const text = (value, name) => { if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`); return value.trim() }
@@ -117,7 +117,7 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     job.sent = [...new Set([...(job.sent ?? []), messageId])]
     await store.save()
     if (firstConfirmed) emit({ type: 'file_sent', sessionId: agent.sessionId, agentUserId: agent.agentUserId, messageId, chatId: id })
-    return toolResult({ ok: true, message_id: `msg:${messageId}`, chat_id: id, file: groupFileLink(data.file_item_id) })
+    return toolResult({ ok: true, message_id: `msg:${messageId}`, chat_id: id, file: groupFileLink(data.file_item_id), ...confirmedStickerReceipt(data) })
   }
   const sendText = async (callId, args) => {
     await authorize(job.usedGroups ?? [])
@@ -143,12 +143,11 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     return toolResult({ ok: true, message_id: `msg:${messageId}`, chat_id: id, message: data })
   }
   const messageSend = async (callId, args) => {
-    if (Object.hasOwn(args, 'sticker_name')) throw new Error('message_send: use sticker_id from sticker_catalog; nothing was sent')
-    const stickerId = stickerIdForSend(args)
-    if (stickerId !== undefined) {
+    const stickerName = stickerNameForSend(args)
+    if (stickerName !== undefined) {
       return sendFile.savedSticker(args, callId, async () => {
         await checkStickerActor()
-        const picture = await readAgentSticker(stickerRpc, stickerId)
+        const picture = await readAgentSticker(stickerRpc, stickerName)
         await checkStickerActor()
         return picture
       }, checkStickerActor)
@@ -161,14 +160,14 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
   }
   const tools = [
     {
-      name: 'sticker_catalog', label: 'Find saved stickers', description: 'Find saved stickers by search words and choose a sticker_id for message_send. For saving or managing, look up sticker_save or sticker_manage in catalog_list.',
+      name: 'sticker_catalog', label: 'Find saved stickers', description: 'Find saved stickers by search words and use the exact name for message_send. For saving or editing, look up sticker_save or sticker_manage in catalog_list.',
       parameters: { type: 'object', additionalProperties: false, properties: { query: { type: 'string', maxLength: 240 } } },
       execute: async (_callId, args) => {
         if (Object.keys(args).some(key => key !== 'query')) throw new Error('sticker_catalog: only a search query is allowed')
         await checkStickerActor()
         const found = await searchAgentStickers(stickerRpc, args.query)
         await checkStickerActor()
-        return toolResult(found)
+        return toolResult({ names: found.candidates.map(row => row.name), ...found })
       },
     },
     {
@@ -178,15 +177,15 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
       execute: async (callId, args) => toolResult(await saveAgentSticker(stickerHost, args, stableId('phone-sticker-save', agent.agentUserId, job.id, callId))),
     },
     {
-      name: 'sticker_manage', label: 'Manage personal stickers', description: 'Only on an explicit owner request you understood, cite that exact owner text or use the current owner panel input. Edit or delete at most 20 by id and revision. Deletion is permanent and this tool cannot undo it.',
+      name: 'sticker_manage', label: 'Edit personal stickers', description: 'Only on an explicit owner request you understood, cite that exact owner text or use the current owner panel input. Edit at most 20 saved stickers by id and revision.',
       parameters: { type: 'object', additionalProperties: false, properties: { chat_id: { type: 'string' }, owner_request_message_id: { type: 'string' },
-        operations: { type: 'array', maxItems: 20, items: { type: 'object', required: ['action', 'id', 'revision'], properties: { action: { enum: ['update', 'delete'] }, id: { type: 'string' }, revision: { type: 'integer' }, patch: { type: 'object' } } } } } },
+        operations: { type: 'array', maxItems: 20, items: { type: 'object', required: ['action', 'id', 'revision'], properties: { action: { enum: ['update'] }, id: { type: 'string' }, revision: { type: 'integer' }, patch: { type: 'object' } } } } } },
       execute: async (_callId, args) => toolResult(await manageAgentStickers(stickerHost, args)),
     },
     {
       name: 'message_send', label: 'Send a Gugu message', description: 'Sends a message as your own Gugu Agent identity. Take chat_id from this turn\'s delivery or message_conversations, and recipient addresses from message_members. Replying to a chat delivery requires this tool; printing a final answer sends nothing. In a group, name recipients explicitly by typed address; when replying, pass reply_to_message_id. With file_path (a complete file a phone media read, phone_file_write or download_file returned; never content or base64) the file goes into the chat\'s folder and the text is its caption; permissions, membership and the file hash are rechecked before sending.',
       parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, text: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string', description: 'The message this replies to, in chat_id: its msg: id, its first 8+ characters, or #<seq>.' }, whisper: { type: 'boolean' },
-        sticker_id: { type: 'string', description: 'Personal sticker id from sticker_catalog.' },
+        sticker_name: { type: 'string', minLength: 1, maxLength: 64, description: 'Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.' },
         reuse_sticker_from: { type: 'string', minLength: 1, maxLength: 90, description: STICKER_REUSE_DESCRIPTION },
         file_path: { type: 'string', description: 'A file on this phone, as a phone tool or download_file returned it.' },
         file_name: { type: 'string', description: 'Default: the file\'s own name.' },

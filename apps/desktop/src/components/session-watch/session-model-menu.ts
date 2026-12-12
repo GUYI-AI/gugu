@@ -86,6 +86,7 @@ export function sessionModelView(menu: SessionModelMenu, live: SessionOptionGrou
   const options = assembleComposerModelOptions(
     own, menu.platformModels, menu.agentName, undefined, runningPlatformModel, ownModelTag(menu.providerId, { credentialKind }), {
       connections: menu.customModels ?? [], currentOptionId: selectedId,
+      currentSubscriptionConnectionId: catalog.subscriptionGroups?.find(group => group.current)?.connectionId,
       agent: { id: menu.providerId ?? '', name: menu.agentName, capabilities: { modelProtocols: menu.modelProtocols, customModel: menu.customModelCapability } },
     }
   ) ?? {}

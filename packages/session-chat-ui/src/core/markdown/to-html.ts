@@ -56,10 +56,6 @@ const ARTIFACT_TAG = 'gg-artifact';
 
 type ArtifactNode = { type: 'ggArtifact'; index: number };
 
-function mentionLabel(mention: MdastMention): string {
-  return mention.tone === 'command' ? mention.label : (mention.name ?? mention.label);
-}
-
 /**
  * A chat file a message links, as the host read it (`ChatSessionState.setFileReading`): its own name, and why it cannot
  * be opened from here. Its pill is built with it, so it is measured at the width its name paints at.
@@ -73,7 +69,7 @@ function mentionChip(mention: MdastMention, files?: FileLinkReadings): Element {
   const id = mention.target ?? mention.label;
   const read = mention.mentionKind === 'file' ? files?.readings.get(id) : undefined;
   // Named the way the chat's pill names it: the file's own name once read, the link's words before (a bare link has none).
-  const words = mentionLabel(mention);
+  const words = mention.name ?? mention.label;
   const text = read?.name ?? (read?.reason != null && (!words || words === id) ? files!.unreadable : words);
   // A file's place stays whole: the name is what gets cut when the pill is too wide (`fileLabelParts`).
   const { name, place } = mention.mentionKind === 'file' ? fileLabelParts(text) : { name: text, place: '' };
@@ -94,7 +90,6 @@ function mentionChip(mention: MdastMention, files?: FileLinkReadings): Element {
     dataPaneOpener: '',
     dataMentionEngine: mention.engine,
     dataMentionTitle: mention.title,
-    dataMentionTone: mention.tone,
     dataUnavailable: read?.reason != null ? 'true' : undefined,
     // The label is cut to one line: the whole of it, then where it points (an unreadable file: why).
     title: read?.reason ?? [text, ...(text === id ? [] : [id]), ...(mention.title ? [mention.title] : [])].join('\n'),
@@ -142,8 +137,10 @@ function rehypeChips(mentions: readonly MdastMention[], wholeDocument = false, f
           if (chip.properties.dataMentionKind === 'file' && typeof href === 'string' && parseGroupFileLink(href)) linked?.add(href);
           return chip;
         }
-        // A link's site icon (link-icons.ts) is a fixed box in the link's words, never a picture.
-        if (child.tagName === 'img' && child.properties.dataLinkIcon === undefined) return imageChip(child, wholeDocument);
+        // Surface-supplied icons and Fluent emoji are decorative fixed boxes, not message picture slots.
+        if (child.tagName === 'img' && child.properties.dataLinkIcon === undefined && child.properties.dataFluentStill === undefined) {
+          return imageChip(child, wholeDocument);
+        }
         if (child.tagName === 'a') child.properties.dataPaneOpener = '';
         visit(child);
         if (child.tagName !== 'table') return child;
@@ -164,7 +161,7 @@ function artifactBlock(node: RootContent): Block | null {
 
 /** What a reader sees: mention labels and formula sources included, markup excluded. */
 function readerText(node: Nodes | MdastMention): string {
-  if (node.type === 'mention') return mentionLabel(node as MdastMention);
+  if (node.type === 'mention') return (node as MdastMention).name ?? (node as MdastMention).label;
   if (node.type === 'break') return '\n';
   if ('value' in node) return node.value;
   if ('children' in node) return (node.children as Nodes[]).map(readerText).join('');

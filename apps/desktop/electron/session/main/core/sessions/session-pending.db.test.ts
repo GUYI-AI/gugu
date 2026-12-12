@@ -1,7 +1,8 @@
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
-import type { Seq } from '@gugu/core/local/session-life/types';
+import { heldRows, hydrateLife, step } from '@gugu/core/local/session-life/step';
+import type { Attempt, AuthEpoch, Seq } from '@gugu/core/local/session-life/types';
 
 const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined }));
 vi.mock('@main/db/client', () => ({
@@ -194,6 +195,18 @@ describe('session_pending store', () => {
     expect(lifeStore.row('s', seq)).toMatchObject({ state: 'unknown', failure: cause });
   });
 
+
+  it('reordering persisted rows cannot release a held message, including after the host restarts', () => {
+    const queue = (id: string) => enqueuePending({ sessionId: 's', messageId: id, text: id, kind: 'ordinary' }).seq;
+    queue('old');
+    const [, effects] = step(hydrateLife(lifeStore.read('s')), { k: 'interrupt', reason: 'user-stop' },
+      lifeStore.pending('s'), { next: { auth: 1 as AuthEpoch, attempt: 1 as Attempt } });
+    lifeStore.commit('s', effects);
+    queue('new');
+    expect(lifeStore.reviseQueued('s', { kind: 'order', messageIds: ['new', 'old'] })).toBe(true);
+    const held = heldRows(hydrateLife(lifeStore.read('s')), lifeStore.pending('s'));
+    expect(held.map(seq => lifeStore.row('s', seq).message.id)).toEqual(['old']);
+  });
 
   it('revises waiting rows in place: the order trades rows across the same seq slots, the words and the edit stay on their row', () => {
     const waiting = (id: string) => enqueuePending({ sessionId: 's', messageId: id, text: id, kind: 'ordinary', delivery: { queue: true, origin: 'manual', waits: true } }).seq;

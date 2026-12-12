@@ -5,13 +5,13 @@
  * 走目录树(递归列目录 / 搜内容 / Spotlight 结果)同样不进没连上的根,也不进 ~/Library(别的 App 的数据,碰了会连弹授权框),
  * 符号链接不跟进去。删除只有「移到废纸篓」;覆盖、替换之前先问人,被替换掉的那个也进废纸篓。
  */
-import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { DEVICE_ACTION_CONFIRMED_ARG } from '@gugu/core/shared/deviceActions'
+import { privateFilePart } from '@gugu/core/local/files/fileSnapshots'
 import { agentFileBoundary, PRIVATE_PERMISSION_STATE_REFUSAL, requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 import {
   MAC_PRIVACY,
@@ -338,7 +338,7 @@ async function readLines(file: string, start: number, end: number | undefined, m
  * 克隆、复制都不成(比如文件属于别的用户,-p 改不了属主)时退到只保留权限位,并在结果里说 metadataKept: false。
  */
 async function replaceContents(ctx: ActionRunContext, file: string, data: Buffer): Promise<{ metadataKept: boolean }> {
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.gugu-${randomUUID().slice(0, 8)}.tmp`)
+  const tmp = privateFilePart(path.dirname(file))
   try {
     let kept = false
     for (const flags of [['-c', '-p'], ['-p']]) {

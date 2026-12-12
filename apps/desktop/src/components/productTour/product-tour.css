@@ -6,7 +6,10 @@
 .product-tour-ring { position: fixed; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .product-tour-ring rect { fill: none; stroke: var(--primary); stroke-width: 2px; rx: var(--radius-control); }
 .product-tour-positioner { z-index: calc(var(--z-settings) - 1); }
-.product-tour-bubble { width: 300px; border: 1px solid var(--border-color); border-radius: var(--radius-surface); padding: var(--spacing-lg); background: var(--card); color: var(--fg); box-shadow: var(--shadow-popover); }
+/* Real popup portals keep their existing layers. Yield both paint and hit testing while they are open,
+   except when the highlighted control lives in that popup. The portal can belong to the embedded renderer. */
+:is([data-product-tour-yielding], [data-product-tour-dragging]) :is(.product-tour-spotlight, .product-tour-positioner) { visibility: hidden; }
+.product-tour-bubble { width: min(300px, var(--available-width, 300px)); border: 1px solid var(--border-color); border-radius: var(--radius-surface); padding: var(--spacing-lg); background: var(--card); color: var(--fg); box-shadow: var(--shadow-popover); }
 .product-tour-arrow { width: 12px; height: 12px; transform: rotate(45deg); background: var(--card); }
 .product-tour-arrow[data-side="right"] { left: -6px; border-left: 1px solid var(--border-color); border-bottom: 1px solid var(--border-color); }
 .product-tour-arrow[data-side="left"] { right: -6px; border-right: 1px solid var(--border-color); border-top: 1px solid var(--border-color); }
@@ -16,6 +19,7 @@
 /* Keep the feature film aligned with the original feature-layer / feature-card design; colors are the theme's tokens (both themes). */
 .product-tour-kicker { font-size: var(--font-caption); color: var(--text-secondary); margin-bottom: var(--spacing-sm); }
 .product-tour-bubble h2 { font-size: var(--font-title); font-weight: var(--font-weight-medium); margin: 0 0 var(--spacing-sm); }
+.product-tour-failure-title { overflow-wrap: anywhere; }
 .product-tour-bubble p { font-size: var(--font-body); line-height: var(--lh-body); color: var(--text-secondary); margin: 0 0 var(--spacing-md); text-wrap: pretty; }
 .product-tour-actions, .product-tour-actions > div { display: flex; align-items: center; gap: var(--spacing-sm); }
 .product-tour-actions { justify-content: space-between; margin-top: var(--spacing-md); }
@@ -75,3 +79,8 @@
 .product-tour-feature-dots button[aria-current="step"] { width: var(--control-h-sm); background: transparent; }
 .product-tour-dot { width: 8px; height: 8px; border-radius: 99px; background: var(--border-strong); }
 .product-tour-feature-dots button[aria-current="step"] .product-tour-dot { width: 22px; background: var(--fg); }
+
+.product-tour-bubble .product-tour-note { color: var(--text-secondary); }
+.product-tour-card-failure { color: var(--danger-fg); font-size: var(--font-caption); }
+.product-tour-card-failure[data-offline] { color: var(--text-secondary); }
+.product-tour-card-failure > button { color: inherit; text-decoration: underline; }
