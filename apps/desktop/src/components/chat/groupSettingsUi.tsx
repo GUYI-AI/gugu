@@ -36,6 +36,7 @@ const closeStyle: CSSProperties = {
 const navRowStyle: CSSProperties = {
   ...settingsCenteredRowStyle, cursor: 'pointer', margin: '0 -8px', padding: '13px 8px', borderRadius: 'var(--radius-control)',
 }
+const fieldRowStyle: CSSProperties = { ...navRowStyle, cursor: 'default' }
 const navTitleStyle: CSSProperties = { ...settingsRowTitleStyle, flexShrink: 0 }
 const navValueStyle: CSSProperties = {
   flex: 1, minWidth: 0, display: 'flex', justifyContent: 'flex-end', alignItems: 'center',
@@ -102,18 +103,20 @@ export function SettingsPageHead({ title, onBack, onClose, action, mobile }: {
 }
 
 /** 进入下一层的行:标题 + 右侧摘要 + chevron。 */
+/** Without onClick it is a field row: its value is a control of its own (the alias input), no chevron. */
 export function SettingsNavRow({ title, value, onClick, testId }: {
   title: string
   value?: ReactNode
-  onClick: () => void
+  onClick?: () => void
   testId?: string
 }) {
   return (
-    <div className="gg-row" role="button" tabIndex={0} data-testid={testId} style={navRowStyle} onClick={onClick}
-      onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick() } }}>
+    <div className={onClick ? 'gg-row' : undefined} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} data-testid={testId}
+      style={onClick ? navRowStyle : fieldRowStyle} onClick={onClick}
+      onKeyDown={onClick ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick() } } : undefined}>
       <span style={navTitleStyle}>{title}</span>
       <span style={navValueStyle}>{typeof value === 'string' ? <span className="min-w-0 line-clamp-2 text-start">{value}</span> : value}</span>
-      <ChevronRight size={16} style={chevronStyle} />
+      {onClick ? <ChevronRight size={16} style={chevronStyle} /> : null}
     </div>
   )
 }

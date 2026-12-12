@@ -5,6 +5,7 @@ import { useMobileShell } from '../../hooks/useMobileShell'
 import type { ChatItem, GroupCollabSnapshot, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { GroupChatFolderRow, GroupMembersRow } from './GroupInfoRows'
 import { GroupHeader } from './GroupHeader'
+import { GroupAliasRow } from './GroupAliasRow'
 import { GroupDetailsMain } from './GroupDetailsMain'
 import { GroupFoldersPage } from './GroupFoldersPage'
 import { useGroupFolderDetails } from './useGroupFolderDetails'
@@ -213,6 +214,7 @@ function renderGroupMainSettings({
         <SettingsNavRow title={t('group.settings.rules')} testId="group-settings-rules" value={settings ? firstLine(settings.group_prompt) ?? t('group.settings.rulesUnset') : undefined} onClick={() => openTextPage('rules')} />
         <SettingsNavRow title={t('group.folders.title')} testId="group-settings-devices-folders" value={folderSummary} onClick={openFolders} />
         <SettingsNavRow title={t('group.settings.description')} testId="group-settings-description" value={settings ? firstLine(settings.description) ?? t('group.settings.descriptionUnset') : undefined} onClick={() => openTextPage('description')} />
+        <GroupAliasRow mobile chat={chat} />
         {viewerIsManager && settings ? (
           <SettingsNavRow title={t('group.settings.manage')} testId="group-settings-manage" onClick={() => push('manage')} />
         ) : null}
