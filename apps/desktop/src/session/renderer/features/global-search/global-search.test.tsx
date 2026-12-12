@@ -719,6 +719,19 @@ describe('names in global search', () => {
     expect(closed).toBe(1)
   })
 
+  it('breaks equal name matches by the latest DM, not address book or empty chat creation order', async () => {
+    publishContactSummaries([
+      { id: 'old', name: '设计甲' }, { id: 'empty', name: '设计乙' }, { id: 'new', name: '设计丙' }, { id: 'exact', name: '设计' },
+    ])
+    publishChatSummaries([
+      { id: 'created', kind: 'dm', peer_user_id: 'empty', ...unread(0), created_at: '2026-11-03T00:00:00Z' },
+      { id: 'recent', kind: 'dm', peer_user_id: 'new', ...unread(0), last_message_at: '2026-11-02T00:00:00Z' },
+      { id: 'earlier', kind: 'dm', peer_user_id: 'old', ...unread(0), last_message_at: '2026-11-01T00:00:00Z' },
+    ])
+    await render('设计', false)
+    expect(nameRows().map(rowTitle)).toEqual(['设计', '设计丙', '设计甲', '设计乙'])
+  })
+
   it('selects a name from the keyboard when the row has no scrollIntoView', async () => {
     publishContactSummaries([{ id: 'person-1', name: '设计师小林' }])
     await render('设计', false)
