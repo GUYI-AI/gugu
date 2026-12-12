@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TopicInviteSheet } from '@/components/chat/RoomCardActions'
 import { publishSelfIdentity } from '@/lib/selfIdentityBridge'
@@ -25,7 +26,7 @@ it('searching a topic invitation never offers existing participants or people ou
   expect(ids()).toEqual(['can-invite'])
 })
 
-it('ranks only the conversations offered for binding and submits the selected one', async () => {
+async function openBindingPicker() {
   const visible = ['设计评审', '设计'].map((name, index) => ({ id: 'room-' + index, name, kind: 'group' as const }))
   const choices = { ownerId: 'self', authority: 'revision', selected: null, chats: visible }
   const setUnreadBinding = vi.fn(async () => ({ success: true as const }))
@@ -37,6 +38,22 @@ it('ranks only the conversations offered for binding and submits the selected on
   })
   await clickElement(byId('app-unread-binding-choose'))
   const input = byId('app-unread-binding-sheet').querySelector('input')!
+  return { input, setUnreadBinding }
+}
+
+it.each(['🚀', '!!!'])('does not bind the first chat on Enter when %s folds to an empty key', async query => {
+  const { input, setUnreadBinding } = await openBindingPicker()
+  expect(ids()).toEqual(['room-0', 'room-1'])
+  await typeInto(input, query)
+  await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
+  expect(setUnreadBinding).not.toHaveBeenCalled()
+  expect(ids()).toEqual([])
+  await typeInto(input, '')
+  expect(ids()).toEqual(['room-0', 'room-1'])
+})
+
+it('ranks only the conversations offered for binding and submits the selected one', async () => {
+  const { input, setUnreadBinding } = await openBindingPicker()
   await typeInto(input, 'sj')
   expect(ids()).toEqual(['room-0', 'room-1'])
   await typeInto(input, '设计')

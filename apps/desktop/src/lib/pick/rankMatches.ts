@@ -7,7 +7,9 @@ import { matchText } from '@/lib/mentionMatch';
 export function rankPickMatches<T>(items: readonly T[], query: string, texts: (item: T) => readonly (string | null | undefined)[],
   { recallOnly = false, recentAt }: { recallOnly?: boolean; recentAt?: (item: T) => number } = {},
 ): T[] {
-  if (!normalizeMentionKey(query)) return [...items];
+  if (!query) return [...items];
+  // A typed query with no searchable characters must leave Enter without a target.
+  if (!normalizeMentionKey(query)) return [];
   return items
     .map((item, index) => ({ item, index, recent: recentAt?.(item) ?? 0, score: Math.max(0, ...texts(item).map((text) => matchText(text, query)?.score ?? 0)) }))
     .filter((row) => recallOnly || row.score > 0)
