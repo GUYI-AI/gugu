@@ -35,6 +35,18 @@ jobs:
           pnpm exec vitest run --project session-browser "$test_file" -t "$filter" 2>&1 | tee test-results/5325-before.log
           git restore "$css" "$test_file"
           pnpm exec vitest run --project session-browser "$test_file" -t "$filter" 2>&1 | tee test-results/5325-after.log
+          # Vitest resolves custom screenshot paths relative to the test file, not the checkout root.
+          screenshot_dir="$PWD/$(dirname "$test_file")/test-results"
+          artifact_dir="$PWD/test-results"
+          mkdir -p "$artifact_dir"
+          for phase in before after; do
+            for theme in light dark; do
+              file="5325-$phase-375-125-$theme.png"
+              test -s "$screenshot_dir/$file"
+              cp "$screenshot_dir/$file" "$artifact_dir/$file"
+              test -s "$artifact_dir/$file"
+            done
+          done
       - name: Upload the four fixture captures and geometry evidence
         if: always()
         uses: actions/upload-artifact@v4
