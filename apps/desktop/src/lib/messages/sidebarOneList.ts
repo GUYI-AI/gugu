@@ -93,14 +93,14 @@ type AgentTask = Pick<DeviceSessions['sessions'][number], 'conversationId' | 'pa
 
 /**
  * Before #5252 a whole tree could be created outside groups. A desktop private chat has no child
- * column, so its children's existing DMs must remain reachable when the parent loads. Only an
- * explicit null means no birth chat. Walk down from visible roots so cycles never qualify.
+ * column, so its children's existing DMs must remain reachable when the parent loads. A task
+ * dispatched from a DM carries that DM's ID. An unknown origin or unresolved ID proves nothing.
  */
-function ungroupedTasks(tasks: ReadonlyMap<string, AgentTask>): Set<string> {
+function ungroupedTasks(tasks: ReadonlyMap<string, AgentTask>, directChats: ReadonlySet<string>): Set<string> {
   const outside = new Set<string>()
   const children = new Map<string, string[]>()
   for (const { conversationId, parentConversationId, bornInChatId } of tasks.values()) {
-    if (bornInChatId !== null) continue
+    if (bornInChatId !== null && (!bornInChatId || !directChats.has(bornInChatId))) continue
     if (!parentConversationId || !tasks.has(parentConversationId)) {
       outside.add(conversationId)
       continue
@@ -115,9 +115,12 @@ function ungroupedTasks(tasks: ReadonlyMap<string, AgentTask>): Set<string> {
   return outside
 }
 
-export function agentTaskHomes(machines: readonly { sessions: readonly AgentTask[] }[]): AgentSessionHomes {
+export function agentTaskHomes(
+  machines: readonly { sessions: readonly AgentTask[] }[],
+  chats: readonly Pick<ChatItem, 'id' | 'kind'>[] = [],
+): AgentSessionHomes {
   const tasks = new Map(machines.flatMap(({ sessions }) => sessions.map(session => [session.conversationId, session] as const)))
-  const outside = ungroupedTasks(tasks)
+  const outside = ungroupedTasks(tasks, new Set(chats.filter(chat => chat.kind === 'dm').map(chat => chat.id)))
   const nested = new Set<string>()
   const bornIn = new Map<string, Set<string | null>>()
   for (const session of tasks.values()) {
@@ -218,8 +221,8 @@ export function useAgentHomes(
   // A group read as dissolved is gone before the chat list drops it (archivedGroupsRead): its agents get their own row.
   const archivedGroups = useSyncExternalStore(subscribeArchivedGroups, readArchivedGroups)
   const sessions = useMemo(
-    () => agentTaskHomes(devices.map((device) => deviceSessionsOf(device, directory))),
-    [devices, directory],
+    () => agentTaskHomes(devices.map((device) => deviceSessionsOf(device, directory)), chats),
+    [devices, directory, chats],
   )
   return useMemo(
     () => ({

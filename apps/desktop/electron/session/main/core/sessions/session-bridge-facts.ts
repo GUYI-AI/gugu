@@ -73,6 +73,7 @@ export function sessionpageSessionDigest(limit: number): HostSessionDigestEntry[
     isPinnedToSidebar: session.isPinnedToSidebar === true,
     unseen: session.unseen === true,
     parentConversationId: session.parentConversationId ?? null,
+    ...(session.bornInChatId !== undefined ? { bornInChatId: session.bornInChatId } : {}),
     // Use the previous roster load; omit agent IDs until the first one completes.
     ...(agents ? { agentUserId: agents.get(session.conversationId)?.slice('user:'.length) ?? null } : {}),
   }))
