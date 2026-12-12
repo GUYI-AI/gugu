@@ -1051,7 +1051,7 @@ export function ChatRoot(props: ChatRootProps) {
       const committedLength = committedUnits().length;
       for (let i = Math.min(sizedCommittedLength, committedLength); i < Math.min(virt.count, us.length); i++) {
         const before = i >= sizedCommittedLength ? sizedActiveIds[i - sizedCommittedLength] : undefined;
-        if (us.at(i)?.id !== before) virt.setSize(i, seed(i));
+        if (us.at(i)?.id !== before) onHeightChanged(i, virt.setSize(i, seed(i)));
       }
       virt.setCount(us.length, seed);
       placeRows();
