@@ -30,8 +30,7 @@ import { committedTurnsObserved, forgetRevertedTurns, observeCommittedTurn } fro
 import { openNativeConversationPreviews } from '@main/core/sessions/session-conversation-live';
 import { publishNativeMessagePreviewChanged } from '../../session-timeline/native-preview-events';
 import { createHistoryReverter } from './history-revert';
-import { commitLeftRunningTurns, journalCommittedTurn, revertJournal } from '@main/core/sessions/session-journal';
-import { turnAsDrawn } from '@main/core/sessions/session-inserts';
+import { commitLeftRunningTurns, revertJournal } from '@main/core/sessions/session-journal';
 import { watchRunningTurns } from '../running-turns';
 import { connectNativePromptPreparation } from './native-prompt-preparation';
 import { applyStartToAuthExpiry, applyTurnToAuthExpiry, type AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns';
@@ -269,9 +268,8 @@ const acpWorker = lazyWorker(
         onEvent: event => {
           void observeCommittedTurn(event).catch((error: unknown) => log.error('Committed turn: its effects failed', { sessionId: event.sessionId, error }));
           if (runtimePorts) void applyTurnToAuthExpiry(event, runtimePorts.authExpiryWriter);
-          // Written as drawn, with the messages sent into it where they stood (`session-inserts.ts`).
-          void journalCommittedTurn(event.source === 'replay' ? event : { ...event, turn: turnAsDrawn(event.sessionId, event.turn) });
-          if (event.source !== 'replay') runningTurns.committed(event.sessionId, event.turn);
+          void runningTurns.committed(event).catch((error: unknown) =>
+            log.error('Committed turn: could not finish saving it', { sessionId: event.sessionId, turnId: event.turn.id, error }));
         },
       }));
       const conversationPreviews = openNativeConversationPreviews(committedTurnsObserved);
