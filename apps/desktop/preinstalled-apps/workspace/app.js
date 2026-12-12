@@ -2809,7 +2809,10 @@ function startRename(li, entry) {
   }
   input.onkeydown = (event) => {
     if (event.key === 'Enter') finish(true)
-    if (event.key === 'Escape') finish(false)
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      finish(false)
+    }
   }
   input.onblur = () => finish(true)
 }

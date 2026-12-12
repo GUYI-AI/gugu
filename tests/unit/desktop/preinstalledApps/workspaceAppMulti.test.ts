@@ -92,6 +92,21 @@ beforeEach(async () => {
 })
 
 describe('picking', () => {
+  test('Escape cancels F2 rename before it clears the underlying selection', async () => {
+    await select('a')
+    const file = row('a').querySelector<HTMLButtonElement>('.file-open')!
+    file.focus()
+    expect(document.activeElement).toBe(file)
+    file.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true }))
+    const edit = row('a').querySelector<HTMLInputElement>('.rename-input')!
+    expect(document.activeElement).toBe(edit)
+    edit.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await until('rename closed', () => !document.querySelector('.rename-input'))
+    expect(picked()).toEqual(['a'])
+    pressEscape()
+    expect(picked()).toEqual([])
+  })
+
   test('Select highlights the row; a later press toggles, and Escape lets go of all', async () => {
     expect(bar().hidden).toBe(true)
     await select('a')
