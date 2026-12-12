@@ -28,8 +28,11 @@ it('picks a real group and disclosed topic with Enter and Space, without double-
   const toggle = vi.fn()
   const submit = vi.fn()
   await act(async () => root.render(
-    <ChatPickSheet testId="synthetic-picker" title="Pick" rows={[{
-      id: 'one', name: 'Group', topics: [{ id: 'topic', name: 'Topic' }],
+    <ChatPickSheet testId="synthetic-picker" title="Pick" sections={[{
+      id: 'groups', more: 0, rows: [{
+        item: { id: 'one', name: 'Group', face: () => null }, more: 0,
+        topics: [{ id: 'topic', name: 'Topic', face: () => null }],
+      }],
     }]} selected={new Set()} query="" placeholder="Find" empty="Empty" actionLabel="Apply"
     onClose={vi.fn()} onQuery={vi.fn()} onAction={submit} onToggle={toggle} />,
   ))

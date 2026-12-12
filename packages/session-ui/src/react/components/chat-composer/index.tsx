@@ -112,7 +112,7 @@ import { ComposerMicrophone, ComposerRecordingRow, type ComposerVoice } from './
 import './phone-chat-draft.css';
 import { PhoneEditorKey } from './phone-editor-key';
 import { PhoneGlyphSwap } from './phone-glyph-swap';
-import { PhoneDraftTools } from './phone-draft-tools';
+import { fitPhonePermission, PhoneDraftTools } from './phone-draft-tools';
 export type { ComposerVoice } from './composer-voice';
 
 export type ComposerQueuedPromptEdit = { id: string; text: string; originalDraftText: string; pending?: boolean };
@@ -194,7 +194,7 @@ export interface ChatComposerProps {
   /** Extra control(s) appended to the toolbar-left row, after the permission selector. */
   toolbarExtra?: React.ReactNode;
   /** Compact phone chat row: expressions, then attachment in the same position as Send. */
-  phoneChatActions?: { expressions: React.ReactNode; attachment?: React.ReactNode; signedLayout?: boolean };
+  phoneChatActions?: { expressions: React.ReactNode; attachment?: React.ReactNode; roomControls?: React.ReactNode; signedLayout?: boolean };
   /** Host-owned recipient information immediately before the send action. */
   beforeSubmit?: React.ReactNode;
   /** Render the existing model control in a host-owned phone navigation row. */
@@ -963,6 +963,7 @@ function renderSignedPhoneDraftActions(
   chat: NonNullable<ChatComposerProps['phoneChatActions']>,
 ) {
   return <PhoneDraftTools send={state.showPhoneAttach ? null : renderComposerSendActions(props, state, translate)}>
+    {chat.roomControls}
     {props.voice && <ComposerMicrophone voice={props.voice} disabled={state.disabled} icon={PhoneChatMic} pulse />}
     {chat.expressions}
     {chat.attachment}
@@ -1016,6 +1017,7 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
       triggerTitle={(selected) => selected?.name ?? detachedPermissionLabel?.name ?? translate('composer.permissions')}
       renderTrigger={(selected) => (
         <span
+          ref={props.phoneChatActions?.signedLayout ? fitPhonePermission : undefined}
           data-slot="composer-permission-mode"
           data-permission-mode-id={selected?.id}
           // 档 2 起名字被收掉、只剩图标:悬停时把名字说出来。

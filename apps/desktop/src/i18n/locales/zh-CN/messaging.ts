@@ -188,7 +188,7 @@ export default {
     "editTitle": "编辑公告",
     "empty": "暂无群公告",
     "like": "点赞",
-    "loading": "加载中...",
+    "loading": "加载中…",
     "pin": "置顶公告",
     "pinned": "置顶",
     "post": "发布公告",
@@ -320,13 +320,13 @@ export default {
   "chatList": {
     "unpinFromSidebar": "取消固定到左侧栏",
     "hide": "从列表隐藏",
-    "createAgent": "创建智能体",
+    "createAgent": "新建智能体",
     "addContact": "添加联系人",
     "clearSearch": "清除搜索",
     "create": "新建",
     "createTask": "新建智能体",
     "createGroup": "新建群聊",
-    "createGroupMobile": "发起群聊",
+    "createGroupMobile": "新建群聊",
     "disableNotifications": "关闭通知",
     "deleteFailed": "无法删除这条对话",
     "deleteChat": "删除聊天",
@@ -341,8 +341,8 @@ export default {
     "moreTopics_one": "更多话题（{{count}}）",
     "moreTopics_other": "更多话题（{{count}}）",
     "empty": "暂无对话",
-    "emptyHint": "点击上方“创建智能体”开始对话",
-    "emptyHintMobile": "点右上角的铅笔图标，创建智能体开始对话",
+    "emptyHint": "点击上方“新建智能体”开始对话",
+    "emptyHintMobile": "点右上角的铅笔图标，新建智能体开始对话",
     "enableNotifications": "开启通知",
     "markRead": "标为已读",
     "markAllRead": "全部标为已读",
@@ -400,7 +400,7 @@ export default {
     "discard": "丢弃",
     "done": "完成",
     "download": "下载",
-    "loading": "加载中...",
+    "loading": "加载中…",
     "retry": "重试",
     "save": "保存",
     "saving": "保存中…",
@@ -453,7 +453,6 @@ export default {
   },
   "composePick": {
     "title": "选择发送位置",
-    "chats": "对话",
     "action": "放入输入框"
   },
   "composer": {
@@ -569,13 +568,13 @@ export default {
     "forwarding": "转发中…",
     "noResults": "未找到对话",
     "noTargets": "暂无可转发的对话",
-    "people": "联系人",
     "note": "留言",
     "preview": {
       "attachment": "[附件]",
       "card": "[卡片]",
       "empty": "[空消息]"
     },
+    "searchSources": "搜索名字或设备",
     "searchChats": "搜索对话",
     "selected": "已选 {{count}} 个",
     "selected_one": "已选 {{count}} 个",
@@ -657,7 +656,7 @@ export default {
       "clearSearch": "清除搜索",
       "add": "添加",
       "addMembers": "添加成员",
-      "newAgent": "创建智能体",
+      "newAgent": "新建智能体",
       "makeAdmin": "设为管理员",
       "manage": "管理 {{name}}",
       "noMatches": "没有匹配「{{query}}」的成员",
@@ -692,7 +691,7 @@ export default {
         "requesterLeft": "申请人已退出群聊，申请已失效"
       }
     },
-    "nameLoading": "加载中...",
+    "nameLoading": "加载中…",
     "namePlaceholder": "群名称",
     "picker": {
       "agentRequestPending": "已提交审批，等待群主或管理员批准",

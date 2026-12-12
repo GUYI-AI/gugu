@@ -85,7 +85,7 @@ export default {
   "about": {
     "githubStar": "在 GitHub 上点 Star",
     "brand": "咕咕",
-    "checking": "检查中...",
+    "checking": "检查中…",
     "checkUpdates": "检查更新",
     "currentVersion": "当前版本",
     "iconAlt": "咕咕应用图标",
@@ -172,7 +172,7 @@ export default {
     "save": "保存",
     "saved": "已保存",
     "saveFailed": "保存失败",
-    "saving": "保存中...",
+    "saving": "保存中…",
     "uploadAvatar": "点击上传头像",
     "uploadFailed": "上传失败"
   },
