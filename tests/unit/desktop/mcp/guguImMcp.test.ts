@@ -1,3 +1,4 @@
+import { TOOL_OUTPUT_BYTE_BUDGET } from '../../../../apps/desktop/shared/mcp/mcp-tool-description-budget.mjs'
 import { testAttachmentUploads } from '../../../support/attachmentUploadHost'
 import { parseMarkdown } from '@gugu/session-shared/markdown/dialect'
 import { verifiedFileHandle } from '../../../support/verifiedFileHandle'
@@ -2175,6 +2176,24 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     ])
     await client.close()
   })
+  test('cross-chat search keeps the RPC prefix under the byte budget, not the largest local sequences', async () => {
+    const h = harness()
+    const rpc = h.deps.restRpc
+    const rows = Array.from({ length: 50 }, (_, index) => ({
+      id: 'm' + index, seq: index + 1, chat_id: 'room-' + index, content_type: 'text', content: 'deploy ' + '测'.repeat(240),
+    }))
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) =>
+      name === 'message_search_as' ? rows : rpc(name, body, profile)
+    const client = await connect(h.deps)
+    const result = text(await client.callTool({ name: 'message_search', arguments: { query: 'deploy', limit: 50 } }))
+    const hits = JSON.parse(result) as Array<{ seq: number }>
+    expect(hits.length).toBeGreaterThan(1)
+    expect(hits.length).toBeLessThan(rows.length)
+    expect(Buffer.byteLength(result)).toBeLessThanOrEqual(TOOL_OUTPUT_BYTE_BUDGET)
+    expect(hits.map(hit => hit.seq)).toEqual(rows.slice(0, hits.length).map(row => row.seq))
+    await client.close()
+  })
+
   test('message_search without chat_id searches every chat the agent itself is in, read as the agent', async () => {
     const h = harness()
     const rpcs: Array<[string, Record<string, unknown>]> = []

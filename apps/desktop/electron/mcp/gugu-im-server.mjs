@@ -363,7 +363,9 @@ function encodeImOutput(name, args, out) {
   const trimmed = out.trim()
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     try {
-      return JSON.stringify(encodeImValue(JSON.parse(trimmed), { messageRows }))
+      const encoded = encodeImValue(JSON.parse(trimmed), { messageRows })
+      // Cross-chat search has no seq cursor; budget the ordered prefix including typed IDs.
+      return JSON.stringify(name === 'message_search' && !args.chat_id ? withinOutputBudget(encoded, 'rpc') : encoded)
     } catch {
       return out
     }
@@ -1589,16 +1591,16 @@ function searchSnippet(row, query) {
 }
 
 /**
- * Message rows kept under one tool output's byte budget (TOOL_OUTPUT_BYTE_BUDGET): the rows nearest the newest stay, the
- * oldest go — the agent pages back with before_seq, as it would for more. At least one row always comes back.
+ * Keep a cross-chat search prefix: local sequences are incomparable. Within a chat, keep the
+ * newest rows so the agent can page back with before_seq. Always return at least one row if any.
  */
-function withinOutputBudget(rows) {
+function withinOutputBudget(rows, order = 'newest') {
   if (rows.length <= 1 || Buffer.byteLength(JSON.stringify(rows), 'utf8') <= TOOL_OUTPUT_BYTE_BUDGET) return rows
-  const newestFirst = [...rows].sort((a, b) => Number(b?.seq ?? 0) - Number(a?.seq ?? 0))
+  const priority = order === 'rpc' ? rows : [...rows].sort((a, b) => Number(b?.seq ?? 0) - Number(a?.seq ?? 0))
   const kept = new Set()
   let bytes = 2
-  for (const row of newestFirst) {
-    const size = Buffer.byteLength(JSON.stringify(row), 'utf8') + 1
+  for (const row of priority) {
+    const size = Buffer.byteLength(JSON.stringify(row), 'utf8') + (kept.size ? 1 : 0)
     if (kept.size > 0 && bytes + size > TOOL_OUTPUT_BYTE_BUDGET) break
     kept.add(row)
     bytes += size
@@ -1961,7 +1963,7 @@ async function searchMyChats(args, deps) {
     p_limit: clampLimit(args.limit, 20, 1, 100),
     ...searchFilters(args),
   })
-  return JSON.stringify(withinOutputBudget((rows ?? []).map(withFolderFile).map((row) => searchSnippet(row, args.query))))
+  return JSON.stringify((rows ?? []).map(withFolderFile).map((row) => searchSnippet(row, args.query)))
 }
 
 // agent 自己所在的会话,连同它在每个会话里的 role / listen_mode(chat.list_my_chats_as,按它自己的成员行判)。
@@ -3677,7 +3679,7 @@ export const TOOL_DEFS = [
   {
     name: 'message_search',
     messageRows: true,
-    description: 'Search a chat\'s messages, threads, topics and imported history included; without chat_id, every chat you are in, newest first. Every word must appear; "quote" a phrase. A long hit comes back as the stretch around it (truncated: true); message_history with around has it whole.',
+    description: 'Search a chat\'s messages, threads, topics and imports included, newest first. Without chat_id: all your chats in server order (relevance for words, newest otherwise), no paging. Every word must appear; "quote" a phrase. A long hit comes back as the stretch around it (truncated: true); message_history with around has it whole.',
     schema: z.object({
       query: z.string().describe('Words, all of which must appear; may be empty with from_user_ids or starred.'),
       chat_id: chatIdSchema.optional(),

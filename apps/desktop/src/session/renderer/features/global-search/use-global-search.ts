@@ -60,7 +60,7 @@ const messageSearch = replica({
     // Words typed on leave this search unshown: its request stops, and the database stops running it.
     // Every filter is the database's (sender, stars, kinds), so a filter finds older messages than the newest page.
     const { data, error } = await postgrest(chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: query, p_limit: SEARCH_LIMIT,
-      p_from: from ? [from] : null, p_starred: starred, p_kinds: kinds.length ? kinds : null }))
+      p_from: from ? [from] : null, p_starred: starred, p_kinds: [...kinds, 'non_system'] }))
     if (error) throw new Error(error.message)
     return visibleMessageRows(owner, data as MessageRow[])
   },
@@ -205,7 +205,6 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null, fromId, starred, kindsAsked] : null, options)
   // Read indexed turns even inside a chat so removing the in: chip can report the newly visible turns.
   const turns = useReplica(sessionTurnSearch, turnsAnswer ? [query] : null, options)
-  const shownRow = (row: MessageRow) => row.content_type !== 'system'
   const shownTurn = (hit: SessionTurnHit) => !inSession || hit.sessionId === inSession.taskId
   const hiddenHits = () => {
     if (!runnable || !query || !inChat) return null
@@ -213,7 +212,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     const hits = turnsAnswer && inFacet(facet, 'task', false) ? answered(turns)?.hits ?? null : []
     if (!rows || !hits) return null
     return {
-      count: rows.filter(row => row.chat_id !== inChat.chatId && shownRow(row) && inFacet(facet, 'message', row.file_item_id !== null)).length
+      count: rows.filter(row => row.chat_id !== inChat.chatId && inFacet(facet, 'message', row.file_item_id !== null)).length
         + hits.filter(shownTurn).length,
       capped: Math.max(rows.length, hits.length) >= SEARCH_LIMIT,
     }
@@ -235,7 +234,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     const close = (chatId: string) => { const summary = summaries.get(chatId); return summary?.kind === 'dm' || summary?.pinned === true }
     const score = (facts: RankFacts) => ranked ? relevance(facts, query, now) : 0
     // Parse each timestamp once. Calling instant in the sort comparator would parse O(n log n) timestamps.
-    const messageEntries = rows.filter(shownRow).map(row => {
+    const messageEntries = rows.map(row => {
       const hit = toMessageHit(row, query), at = instant(hit.at)
       return { hit, at, score: score({ text: messageText(row, hit.fileName), at, mentionsMe: row.mentions_reader, close: close(row.chat_id) }) }
     })
