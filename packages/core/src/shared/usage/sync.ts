@@ -6,7 +6,7 @@ export const USAGE_SYNC_INTERVAL_MS = 30 * 60_000
 const MIN_INTERVAL_MS = 10 * 60_000
 const ROW_SHAPE_VERSION = 2
 export type UsageSyncState = { fullAt?: number; lastAt?: number; shape?: number }
-export type UsageSyncIdentity = { userId: string; deviceId: string }
+type UsageSyncIdentity = { userId: string; deviceId: string }
 export type UsageSyncResult = 'unsupported' | 'throttled' | 'synced'
 export interface UsageSyncDependencies {
   identity(): Promise<UsageSyncIdentity | null>

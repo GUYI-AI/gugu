@@ -130,7 +130,8 @@ export const acpApiContract = defineContract({
   }),
   cancelTurn: fallible({
     input: cancelTurnCommandSchema,
-    data: z.void(),
+    /** alreadyEnded: a cancel bound to a turn (turnId) that had ended; nothing was stopped. */
+    data: z.object({ alreadyEnded: z.literal(true) }).nullable(),
     error: acpCancelTurnErrorSchema,
   }),
   stopBackgroundTask: fallible({

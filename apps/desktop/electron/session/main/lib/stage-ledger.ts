@@ -18,7 +18,7 @@ import { log } from './logger';
  * ❌ 不把逐段日志直接提到 warn：正常启动每次刷十几行 warn，等于把这条通道变成噪音，
  * 下次真出事时没人看得见。慢才说话，是这条账本的全部意义。
  */
-export interface StageLedger {
+interface StageLedger {
   /** 记一段完成。`extra` 里的字段随这一段落盘。 */
   mark(stage: string, extra?: Record<string, unknown>): void;
   /** 链路收尾。总耗时超过预算时打一行 warn，带上完整分段与最慢的那一段。 */

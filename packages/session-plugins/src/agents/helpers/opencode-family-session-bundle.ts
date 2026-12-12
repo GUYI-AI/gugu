@@ -30,10 +30,13 @@ export interface OpenCodeFamilySessionBrand {
     mcpServers: SessionCapabilityBundle['mcpServers'],
     surface: HarnessSessionSurface,
   ) => Record<string, unknown>;
-  readonly sessionCreatePatch: (autonomy: SessionCapabilityBundle['autonomy']) => Readonly<{ agent?: string }> | undefined;
+  /** Fields for serve's `POST /session`; only the serve/attach brands create one. */
+  readonly sessionCreatePatch?: (autonomy: SessionCapabilityBundle['autonomy']) => Readonly<{ agent?: string }> | undefined;
   readonly eventModulePath: string;
   readonly eventModuleContent: string;
   readonly eventModuleRetiredReason: string;
+  /** The plugin that reports a directly launched terminal's turns; the serve/attach brands read them from serve. */
+  readonly statusPluginFiles?: Readonly<Record<string, string>>;
   /** When the session's model is on this provider, its small requests (titles) stay there too. */
   readonly smallModelFollowsProvider?: string;
 }
@@ -70,6 +73,16 @@ function report(
   };
 }
 
+/** A directory, not a file: 2.x skips a plugin path that is a file. */
+function statusPluginOf(brand: OpenCodeFamilySessionBrand, surface: HarnessSessionSurface, runHome: string) {
+  const directory = join(runHome, 'plugins', 'gugu-status');
+  const files = surface === 'tui' ? Object.entries(brand.statusPluginFiles ?? {}) : [];
+  return {
+    config: files.length > 0 ? { plugin: [directory] } : {},
+    artifacts: files.map(([name, content]) => ({ path: join(directory, name), content, mode: 0o600 as const })),
+  };
+}
+
 export function materializeOpenCodeFamilySession(
   brand: OpenCodeFamilySessionBrand,
   ctx: SessionMaterializationContext,
@@ -86,6 +99,7 @@ export function materializeOpenCodeFamilySession(
   const runHome = openCodeFamilyRunHome(spec, bundle);
   const promptValue = (bundle.promptBlocks.platform ?? '') + (bundle.promptBlocks.identity ?? '');
   const instructionsPath = join(runHome, 'instructions', 'gugu-session.md');
+  const statusPlugin = statusPluginOf(brand, ctx.surface, runHome);
   const baseConfig = parseOpenCodeFamilyConfig(spec, bundle.env[spec.configEnvKey]);
   const merge = (base: Record<string, unknown>, patch: Record<string, unknown>) =>
     mergeOpenCodeFamilyOwnedConfig(spec, base, patch);
@@ -101,6 +115,7 @@ export function materializeOpenCodeFamilySession(
       //    变成「MCP 令牌缺失」,病根指错了地方(单测抓到过,GATE-FAIL test:unit)。
       mcp: openCodeFamilyMcpConfig(spec, bundle),
       ...(promptValue ? { instructions: [instructionsPath] } : {}),
+      ...statusPlugin.config,
     }
   );
   // spec `mcp-session-toggle`:用户在 `/mcp` 里关掉的那几台,写成 `mcp.<名>.enabled = false`。
@@ -130,25 +145,29 @@ export function materializeOpenCodeFamilySession(
     ? { small_model: config.model }
     : {};
   const env = definedEnv(bundle.env);
-  const threshold = spec.configEnvKey === 'OPENCODE_CONFIG_CONTENT'
-    ? contextCompactionSettings(bundle.env, bundle.model?.contextWindow) : undefined;
-  const compaction = threshold
-    ? { compaction: { ...baseConfig.compaction as Record<string, unknown> | undefined, buffer: threshold.reserve } } : {};
+  const threshold = contextCompactionSettings(bundle.env, bundle.model?.contextWindow);
+  const compactionSetting = threshold && (spec.configEnvKey === 'KILO_CONFIG_CONTENT'
+    // Kilo applies this percentage to the full context and still respects its own safety buffer.
+    ? { threshold_percent: (threshold.tokens + 0.5) / (threshold.tokens + threshold.reserve) * 100 }
+    : { buffer: threshold.reserve });
+  const compaction = compactionSetting
+    ? { compaction: { ...baseConfig.compaction as Record<string, unknown> | undefined, ...compactionSetting } } : {};
   env[spec.configEnvKey] = JSON.stringify({ ...configWithToggles, ...smallModel, ...compaction });
-  const createPatch = brand.sessionCreatePatch(bundle.autonomy);
+  const createPatch = brand.sessionCreatePatch?.(bundle.autonomy);
 
   // @@@no-workspace-plugin-4895 — event module 不再投放到**任何** task surface。
   // 这一族把工作区里任何 `<brand>/plugins/*.js` 当 plugin origin,在应答 ACP `initialize` 前
   // 同步冷装 plugin 依赖树;冷装一旦超过 `DEFAULT_READY_TIMEOUT_MS`(10s)
   // 用户就看到 `Failed to load chat. / ACP initialize/ready timed out after 10000ms`(#4895)。
   // 而这个模块本就零消费者:acp 是 `<cli> acp` + connectStdioAcp 的 **stdio** 子进程,
-  // 经 `buildAgentEnv({ agentApiVars: true })` 起,**从不拿到 `GUGU_HOOK_*`**;tui 走
-  // serve/attach,回合边界从 serve 的 `/event` SSE 读,attach 那条 pty 同样没有 hook env。
+  // 经 `buildAgentEnv({ agentApiVars: true })` 起,**从不拿到 `GUGU_HOOK_*`**;tui 的回合边界
+  // 要么从 serve 的 `/event` SSE 读,要么由配置里按绝对路径点名的状态插件报(不在工作区里)。
   // ⇒ 两条腿都不投放。materializer 反而在两条腿上发 `retiredArtifacts`,按**逐字节**回收咕咕自己
   // 历史上写进工作区的那份插件。
-  const artifacts = promptValue
-    ? [{ path: instructionsPath, content: promptValue, mode: 0o600 as const }]
-    : [];
+  const artifacts = [
+    ...(promptValue ? [{ path: instructionsPath, content: promptValue, mode: 0o600 as const }] : []),
+    ...statusPlugin.artifacts,
+  ];
   const retiredArtifacts = [
     {
       path: join(ctx.cwd, brand.eventModulePath),

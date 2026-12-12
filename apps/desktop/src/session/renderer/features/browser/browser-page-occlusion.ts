@@ -15,7 +15,7 @@ import { isElementVisible } from '@/lib/elementVisibility'
 export type PageRect = { left: number; top: number; width: number; height: number };
 
 /** 点不着、采样看不见的那几类浮层(Base UI 的弹层内容、toast、看图、拖拽落点预览),外加显式登记的。 */
-export const PAGE_OCCLUDER_SELECTOR = [
+const PAGE_OCCLUDER_SELECTOR = [
   ...[
     'dropdown-menu-content',
     'dropdown-menu-sub-content',
@@ -81,7 +81,7 @@ function dropStale(set: Set<Element>): void {
 const RESIZE_HANDLE_SELECTOR = '[role="separator"]';
 
 /** 网页那一块上撒的采样点:内部 cols × rows 的网格,外加四个角(各往里收 `inset`,避开边线上的分隔条)。 */
-export function occlusionSamplePoints(rect: PageRect, cols = 5, rows = 4, inset = 3): Array<[number, number]> {
+function occlusionSamplePoints(rect: PageRect, cols = 5, rows = 4, inset = 3): Array<[number, number]> {
   if (rect.width <= inset * 2 || rect.height <= inset * 2) return [];
   const points: Array<[number, number]> = [];
   for (let col = 0; col < cols; col++) {
@@ -95,7 +95,7 @@ export function occlusionSamplePoints(rect: PageRect, cols = 5, rows = 4, inset 
   return points;
 }
 
-export function rectsOverlap(a: PageRect, b: { left: number; top: number; right: number; bottom: number }): boolean {
+function rectsOverlap(a: PageRect, b: { left: number; top: number; right: number; bottom: number }): boolean {
   return b.right > a.left && b.left < a.left + a.width && b.bottom > a.top && b.top < a.top + a.height;
 }
 

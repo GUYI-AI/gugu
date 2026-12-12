@@ -9,7 +9,7 @@ import type { AgentEvent } from '@shared/core/agents/agentEvents';
 import type { RawHookRequest } from './hook-server';
 import { learnHarnessConfigRoot } from './harness-config-roots';
 
-export type SessionContext = {
+type SessionContext = {
   sessionId: string;
   projectId: string;
   providerId: string;
@@ -20,9 +20,10 @@ export type SessionContext = {
   receivedAt: number;
 };
 
-export type ParsedHookEvent =
+type ParsedHookEvent =
   | { kind: 'status'; event: AgentEvent }
-  | { kind: 'session'; ctx: SessionContext; providerSessionId: string }
+  | { kind: 'title'; ctx: SessionContext; title: string }
+  | { kind: 'session'; ctx: SessionContext; providerSessionId: string; transcriptPath?: string }
   | { kind: 'ignore' };
 
 async function resolveContext(raw: RawHookRequest): Promise<SessionContext | null> {
@@ -58,7 +59,7 @@ function parseBody(raw: RawHookRequest): Record<string, unknown> {
 }
 
 /** 规范 hook 事件 → `AgentEvent`(纯函数;`timestamp` 是 hook 到达 hook server 的那一刻,`ctx.receivedAt`)。 */
-export function canonicalToAgentEvent(
+function canonicalToAgentEvent(
   canonical: CanonicalHookEvent & { kind: 'status' },
   ctx: SessionContext
 ): AgentEvent {
@@ -95,14 +96,17 @@ export async function parseHookEvent(raw: RawHookRequest): Promise<ParsedHookEve
   const plugin = getPlugin(ctx.providerId);
   // harness 在 hook 里报了它实际用的配置目录:记下,在场读者和会话记录都先认它(见 harness-config-roots)。
   learnHarnessConfigRoot({ sessionId: ctx.sessionId, providerId: ctx.providerId, report: body });
-  const parser = plugin?.behavior.hooks?.parseHookEvent ?? defaultHookEventParser;
+  const parser = plugin.behavior.hooks?.parseHookEvent ?? defaultHookEventParser;
   const canonical = parser(raw.type, body);
 
   if (canonical.kind === 'ignore') return { kind: 'ignore' };
 
   if (canonical.kind === 'session') {
-    return { kind: 'session', ctx, providerSessionId: canonical.providerSessionId };
+    return { kind: 'session', ctx, providerSessionId: canonical.providerSessionId,
+      ...(typeof body.transcript_path === 'string' ? { transcriptPath: body.transcript_path } : {}) };
   }
+
+  if (canonical.kind === 'title') return { kind: 'title', ctx, title: canonical.title };
 
   return { kind: 'status', event: canonicalToAgentEvent(canonical, ctx) };
 }

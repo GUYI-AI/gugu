@@ -256,3 +256,65 @@ describe('inline message editor', () => {
     expect(el.querySelector('[data-user-card]')?.getAttribute('data-user-card')).toBe('other');
   });
 });
+
+describe('user message attachments', () => {
+  const chip = (el: HTMLElement, kind: 'file' | 'image') =>
+    el.querySelector<HTMLButtonElement>(`button[data-attachment-chip][data-kind="${kind}"]`)!;
+
+  it('opens a linked file through the host link handler', () => {
+    const file = { id: 'f1', name: 'report.csv', kind: 'file' as const, href: 'https://example.test/report.csv' };
+    const onOpenLink = vi.fn();
+    const onViewAttachment = vi.fn();
+    const resolveAttachment = vi.fn();
+    const el = renderCard({
+      generating: false,
+      message: () => ({ ...MESSAGE, attachments: [file] }),
+      commands: { onOpenLink, onViewAttachment, resolveAttachment },
+    });
+
+    expect(chip(el, 'file').textContent).toContain('CSV');
+    chip(el, 'file').click();
+    expect(onOpenLink).toHaveBeenCalledExactlyOnceWith(file.href);
+    expect(onViewAttachment).not.toHaveBeenCalled();
+    expect(resolveAttachment).not.toHaveBeenCalled();
+  });
+
+  it('hands an unlinked file to the viewer without a thumbnail', () => {
+    const file = { id: 'f1', name: 'LICENSE', kind: 'file' as const };
+    const onViewAttachment = vi.fn();
+    const el = renderCard({
+      generating: false,
+      message: () => ({ ...MESSAGE, attachments: [file] }),
+      commands: { onViewAttachment },
+    });
+
+    expect(chip(el, 'file').textContent).toBe(file.name);
+    chip(el, 'file').click();
+    expect(onViewAttachment).toHaveBeenCalledExactlyOnceWith({
+      attachment: file, itemId: MESSAGE.id, source: 'user-message', thumb: undefined,
+    });
+  });
+
+  it('passes the resolved image and its thumbnail to the viewer', async () => {
+    const image = { id: 'i1', name: 'diagram.png', href: 'https://example.test/diagram.png' };
+    const dataUrl = 'data:image/png;base64,iVBORw0KGgo=';
+    const resolveAttachment = vi.fn().mockResolvedValue(dataUrl);
+    const onViewAttachment = vi.fn();
+    const onOpenLink = vi.fn();
+    const el = renderCard({
+      generating: false,
+      message: () => ({ ...MESSAGE, attachments: [image] }),
+      commands: { resolveAttachment, onViewAttachment, onOpenLink },
+    });
+
+    const button = chip(el, 'image');
+    await vi.waitFor(() => expect(button.querySelector('img')?.getAttribute('src')).toBe(dataUrl));
+    const thumb = button.querySelector('img');
+    button.click();
+    expect(resolveAttachment).toHaveBeenCalledExactlyOnceWith(image);
+    expect(onViewAttachment).toHaveBeenCalledExactlyOnceWith({
+      attachment: { ...image, dataUrl }, itemId: MESSAGE.id, source: 'user-message', thumb,
+    });
+    expect(onOpenLink).not.toHaveBeenCalled();
+  });
+});

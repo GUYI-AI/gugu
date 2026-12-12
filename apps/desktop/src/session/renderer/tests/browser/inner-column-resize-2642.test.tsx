@@ -5,8 +5,9 @@ import { page, userEvent } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { TabStripShell } from '@renderer/features/tabs/tab-bar';
 import { TabChip, TabSlot } from '@renderer/features/tabs/tab-bar/tab-chip';
-import { BlockHomeColumn, homeColumnAway } from '@renderer/features/sidebar/home-column';
-import { setInnerSidebarFolded } from '@renderer/features/sidebar/inner-sidebar-fold';
+import { ScreenHomeColumn, screenColumnRestoreLane } from '@renderer/features/sidebar/home-column';
+import { screenColumnFolded, setScreenColumnFolded } from '@renderer/features/sidebar/inner-sidebar-fold';
+import { screenLayout } from '@renderer/app/screen-layout';
 import { sidebarFolds } from '@renderer/features/sidebar/sidebar-folds';
 import {
   INNER_SIDEBAR_BODY_MIN_PX,
@@ -25,17 +26,14 @@ import { readInterface, writeInterface } from '@/lib/viewStateTable';
  * GUYI-AI/gugu#2642 the inner column (a group's / project's agents and topics) is resized by dragging its right edge, with
  * the same handle as the list's edge: the line only on hover, live while dragging, stored on release under its own key,
  * arrow keys step it. It stops at its minimum (no collapse mid-drag: the column has its own fold button) and never takes
- * more than 40% of its block (@@@block-home: the column is the left part of the block whose home it is).
+ * more than 40% of the screen (@@@screen-home: the column stays outside the split message area).
  */
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
-vi.mock('@renderer/features/sample-project/use-sample-project', () => ({ useSampleProject: () => ({ shown: false, settled: true, owner: null }) }));
 // The column's own contents have their own tests (inner-sidebar.test.tsx): here it is a face filling its slot.
 vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
   const { createElement } = await import('react');
-  const { observable } = await import('mobx');
   return {
-    innerSidebarShownFor: observable.box<string | null>(null),
     HomeColumnBody: () => createElement('div', { 'data-region': 'inner-sidebar', className: 'relative isolate flex h-full w-full flex-col bg-background-tertiary' }, '群里的智能体与话题'),
   };
 });
@@ -50,8 +48,8 @@ beforeEach(async () => {
   writeInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY, undefined);
   sidebarFolds.clear();
   publishChatSummaries([
-    { id: 'group', kind: 'group', name: '产品讨论群', unread_count: 0, member_user_ids: [] },
-    { id: 'dm', kind: 'dm', unread_count: 0 },
+    { id: 'group', kind: 'group', name: '产品讨论群', first_unread: null, calls: 0, member_user_ids: [] },
+    { id: 'dm', kind: 'dm', first_unread: null, calls: 0 },
   ]);
   document.documentElement.dataset.platform = 'mac';
   document.documentElement.dataset.theme = 'light';
@@ -66,17 +64,18 @@ afterEach(() => {
 
 /** One block, `width` wide, showing a chat: its column on the left, the chat's tab strip and page on the right. */
 async function renderBlock({ chatId = 'group', width = 1100 }: { chatId?: string; width?: number } = {}) {
+  screenLayout.restore({ layout: { pane: 'b' }, blocks: { b: { kind: 'chat', chatId } }, focused: 'b', entry: `chat:${chatId}` });
   harness = createReactHarness();
   await harness.render(
     <div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0 }}>
       <SessionLocalizationProvider>
         <div ref={(element) => { if (element) blockBox = element; }} data-screen-block="b" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width, display: 'flex' }}>
-          <BlockHomeColumn blockId="b" content={{ kind: 'chat', chatId }} anchor={{}}>
+          <ScreenHomeColumn>
             <TabStripShell>
               <TabSlot><TabChip isActive isFocusedPane label="产品讨论群" /></TabSlot>
             </TabStripShell>
             <div data-reading-surface="">reading surface</div>
-          </BlockHomeColumn>
+          </ScreenHomeColumn>
         </div>
       </SessionLocalizationProvider>
     </div>
@@ -85,7 +84,7 @@ async function renderBlock({ chatId = 'group', width = 1100 }: { chatId?: string
   return {
     column: () => q('[data-region="inner-sidebar"]'),
     slot: () => q('[data-panel-slot="inner"]'),
-    content: () => q('[data-block-content]')!,
+    content: () => q('[data-screen-content]')!,
     handles: () => [...harness.container.querySelectorAll<HTMLElement>('[data-panel-resize-handle]')],
     guards: () => [...harness.container.querySelectorAll<HTMLElement>('[data-panel-resize-drag-guard]')],
     handle: () => q('[data-panel-resize-handle]'),
@@ -129,9 +128,12 @@ it('the column\'s right edge has a handle like the list\'s: a 4px separator on t
   await nextPaint();
   expect(centreX(handle), 'it rides on the column\'s right edge').toBeCloseTo(ui.slot()!.getBoundingClientRect().right);
   expect(getComputedStyle(handle).cursor).toBe('col-resize');
+  const line = handle.querySelector<HTMLElement>(':scope > [data-panel-resize-indicator]')!;
   expect(getComputedStyle(handle).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(getComputedStyle(line).opacity).toBe('0');
   await userEvent.hover(handle);
-  await expect.poll(() => getComputedStyle(handle).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+  await expect.poll(() => getComputedStyle(line).opacity).toBe('1');
+  expect(getComputedStyle(handle).backgroundColor).toBe('rgba(0, 0, 0, 0)');
   // Real hit testing on both halves of the strip: the handle takes the pointer, not the column or the tab strip.
   const box = handle.getBoundingClientRect();
   for (const x of [box.left + 0.5, box.right - 0.5]) {
@@ -178,11 +180,15 @@ it('dragging past the minimum stops there (no collapse); past the cap it stops a
   expect(width(ui.content()) / 1100, 'the content keeps at least 60% of the block').toBeGreaterThanOrEqual(0.6 - 0.01);
 });
 
-it('arrow keys step it by 16 and store it', async () => {
+it('keyboard focus shows the line and arrow keys step it by 16 and store it', async () => {
   const ui = await renderBlock();
   await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX);
   const handle = ui.handle()!;
+  await userEvent.hover(ui.content());
+  await userEvent.keyboard('{Tab}');
   handle.focus();
+  const line = handle.querySelector<HTMLElement>(':scope > [data-panel-resize-indicator]')!;
+  await expect.poll(() => getComputedStyle(line).opacity).toBe('1');
   await userEvent.keyboard('{ArrowRight}');
   await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX + 16);
   expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBe(INNER_SIDEBAR_DEFAULT_WIDTH_PX + 16);
@@ -210,14 +216,15 @@ it('a narrower block makes the column give way; the stored width comes back with
   await settled(ui, 400);
 });
 
-it('a block too narrow for column and content folds its own column away, without touching the switch; its expand button opens it there', async () => {
+it('a screen too narrow for column and content temporarily folds its shared column away, without touching the switch; its expand button opens it there', async () => {
   const ui = await renderBlock({ width: INNER_SIDEBAR_DEFAULT_WIDTH_PX + INNER_SIDEBAR_BODY_MIN_PX - 20 });
   await settled(ui, 0);
-  expect(homeColumnAway('b')).toBe(true);
-  expect(sidebarFolds.has('inner'), 'the user\'s switch is untouched').toBe(false);
+  expect(screenColumnRestoreLane('b')).toBe(true);
+  expect(screenColumnFolded(), 'the block\'s own fold is untouched').toBe(false);
   await act(async () => ui.expand()!.click());
   await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX);
-  expect(homeColumnAway('b')).toBe(false);
+  // The expand button is held until the move has landed, a frame after the width is within half a pixel of its end.
+  await expect.poll(() => screenColumnRestoreLane('b')).toBe(false);
   // Wide again and narrow again: crowded out again (the opening held only while it was crowded).
   blockBox.style.width = '1200px';
   await expect.poll(() => width(ui.content())).toBeGreaterThan(900);
@@ -251,7 +258,7 @@ it('folding the column takes its handle and guard away and leaves the expand but
   writeInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY, 320);
   const ui = await renderBlock();
   await settled(ui, 320);
-  await act(async () => runInAction(() => setInnerSidebarFolded(true)));
+  await act(async () => runInAction(() => setScreenColumnFolded(true)));
   expect(ui.handles()).toHaveLength(0);
   expect(ui.guards()).toHaveLength(0);
   await settled(ui, 0);

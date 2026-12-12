@@ -1,0 +1,92 @@
+import { i18n } from '@/i18n/runtime'
+import { rendererLogger } from '@/lib/log'
+import { isAuthError } from '@supabase/supabase-js'
+import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
+import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
+import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
+import { sessionStartupFailureCopy } from '@/session/renderer/features/sessions/session-input-failure-copy'
+import { authSessionFailureCopy } from './authSessionFailureCopy'
+
+const CONVERSATION_FAILURES = {
+  GHH01: 'groupSettings.hideHistoryRetired',
+  native_conversation_publication_denied: 'nativePublication.denied',
+  dm_friendship_required: 'humanDm.friendshipRequired',
+  conversation_delete_owner_required: 'conversationDelete.ownerRequired',
+  conversation_dm_identity_unverified: 'conversationDelete.identityUnverified',
+  conversation_agent_in_use: 'conversationDelete.agentInUse',
+  conversation_assistant_in_use: 'conversationDelete.assistantInUse',
+  human_group_owner_required: 'conversationDelete.groupOwnerRequired',
+  human_group_required: 'conversationDelete.groupRequired',
+  group_manager_required: 'conversationDelete.managerRequired',
+  group_not_visible: 'conversationDelete.notVisible',
+  assistant_retired: 'assistant.retired',
+  queued_message_not_a_command: 'transcript.queuedNotACommand',
+  permission_command_withheld: 'transcript.permissionCommandWithheld',
+} as const
+type ServerDenial = keyof typeof CONVERSATION_FAILURES
+const isServerDenial = (value: unknown): value is ServerDenial => typeof value === 'string' && Object.hasOwn(CONVERSATION_FAILURES, value)
+
+/** Recognize only the server's stable denials, including persisted attachment/IPC wrappers; null: none of them. */
+export function serverDenial(error: unknown): ServerDenial | null {
+  if (typeof error === 'object' && error !== null) {
+    const value = error as { code?: unknown; hint?: unknown; reason?: unknown }
+    const named = [value.code, value.hint, value.reason].find(isServerDenial)
+    if (named) return named
+  }
+  const line = String((error as Error)?.message ?? error)
+    .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '')
+    .replace(/^Error:\s*/, '').split(/\r?\n/, 1)[0]!.trim()
+    .replace(/^attachments\/[a-z-]+:\s*/, '')
+    .replace(/^Native personal-message publication failed:\s*/, '')
+  return isServerDenial(line) ? line : null
+}
+
+/** The existing UI error boundary preserves the cause and removes sensitive text. */
+const networkFailure = /^(?:TypeError: )?(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.|Network request failed)$/;
+
+const diagnosticNames = new Set([
+  'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError',
+  'DOMException', 'AbortError', 'TimeoutError', 'NetworkError', 'NotAllowedError', 'NotFoundError', 'InvalidStateError',
+  'SecurityError', 'AuthError', 'AuthApiError', 'AuthUnknownError', 'AuthSessionMissingError', 'PostgrestError',
+  'SessionpageRpcError', 'MachineUnreachableError',
+])
+const diagnosticCodes = new Set([
+  'EACCES', 'EPERM', 'ENOENT', 'ENOTDIR', 'ENOSPC', 'EIO', 'EEXIST', 'EBUSY', 'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED',
+  'ENETUNREACH', 'EHOSTUNREACH', 'ENOTFOUND', 'EAI_AGAIN', 'ERR_NETWORK', 'ERR_CANCELED', 'ABORT_ERR',
+  'host_call_timeout', 'host_update_required', 'device_offline', 'unreachable', 'timeout', 'method_not_found',
+  'harness_install_failed', 'harness_runtime_missing', 'permission_denied', 'invalid_request', 'unauthenticated',
+])
+const stableDiagnosticCode = /^(?:(?:[0-9][0-9A-Z]|F0|HV|P0|XX)[0-9A-Z]{3}|PGRST[0-9]{3})$/
+
+/** Keep typed diagnostics, not provider prose. Even name/code may come from a remote response. */
+export function safeErrorDiagnostic(error: unknown): { name: string; code?: string } {
+  if (typeof error !== 'object' || error === null) return { name: 'Error' }
+  const own = Object.getOwnPropertyDescriptor(error, 'name')?.value
+  const prototype = Object.getPrototypeOf(error)
+  const name = own ?? (error instanceof DOMException ? error.name : prototype && Object.getOwnPropertyDescriptor(prototype, 'name')?.value)
+  const code = Object.getOwnPropertyDescriptor(error, 'code')?.value
+  return {
+    name: typeof name === 'string' && diagnosticNames.has(name) ? name : 'Error',
+    ...(typeof code === 'string' && (diagnosticCodes.has(code) || isServerDenial(code) || stableDiagnosticCode.test(code)) ? { code } : {}),
+  }
+}
+
+export function messageForUser(error: unknown, display?: { fallback: string; scope?: string }): string {
+  const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code.toLowerCase() : ''
+  const auth = isAuthError(error) || code.startsWith('auth_') || ['pgrst301', 'pgrst303'].includes(code)
+    ? authSessionFailureCopy(error) : null
+  if (auth) return auth
+  const kind = codexStartupKind(error)
+  if (isCodexProviderStartupKind(kind)) return sessionStartupFailureCopy({ startupReason: kind }, translateSessionMessage)
+  const denial = serverDenial(error)
+  if (denial) return translateSessionMessage(CONVERSATION_FAILURES[denial])
+  const raw = String((error as Error)?.message ?? error)
+  if (!display) return safeFailureLine(raw)
+
+  // This opt-in keeps opaque errors out of normal UI. Never log arbitrary response text, URLs, or identifiers.
+  const network = networkFailure.test(raw)
+  if (display.scope) rendererLogger(display.scope).warn({ ...safeErrorDiagnostic(error), ...(network ? { message: raw } : {}) }, 'operation failed')
+  if (network) return i18n.t('errors.offline', { ns: 'common' })
+  if (raw === 'Wire transport disconnected' || raw.startsWith('[session] host bridge unavailable:')) return safeFailureLine(raw)
+  return display.fallback
+}

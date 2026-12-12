@@ -2,7 +2,7 @@ import { providerConsumesStartupPrompt } from '@gugu/session-core/agents/plugins
 import type { AgentCapabilities } from '@shared/core/agents/agent-payload';
 import { sessionRuntimeOfView, type SessionView } from '@shared/core/sessions/sessions';
 
-export type FirstTurnTransport = 'startup' | 'local-session';
+type FirstTurnTransport = 'startup' | 'local-session';
 
 /**
  * 会话页新建任务的首轮**这一条消息**走哪个 transport —— 这是唯一一处定义它的地方。

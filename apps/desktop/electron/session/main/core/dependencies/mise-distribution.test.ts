@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { acpRegistryExecutable, resolveMiseDistribution, vendorPlatformLookupKey } from './mise-distribution';
-import { miseProgress } from './mise-process';
+import { miseProgress } from '../../../../foundation/mise-process';
 
 const target = {
   kind: 'mise' as const,
@@ -36,6 +36,16 @@ describe('mise source resolution', () => {
     expect(result.config).toContain('strip_components = 1');
     expect(result.config).toContain('bin_path = "bin"');
     expect(result.version).toBe('1.2.3');
+  });
+  it('a pinned target asks for its pinned version, never latest (OpenCode 2.x: 2.4.3)', async () => {
+    const fetcher = vi.fn(async (url: string) => Response.json(url.endsWith('/%40vendor%2Fagent/2.0.1')
+      ? { version: '2.0.1', optionalDependencies: { '@vendor/agent-win32-x64': 'npm:@vendor/agent@2.0.1-win32-x64' } }
+      : url.endsWith('/latest') ? { version: '9.9.9' } : { dist: { tarball: '/@vendor/agent/-/agent.tgz', integrity } }));
+    vi.stubGlobal('fetch', fetcher);
+    const result = await resolveMiseDistribution({ ...target, version: '2.0.1' }, 'official', undefined, 'win32', 'x64');
+    expect(fetcher.mock.calls[0]![0]).toBe('https://registry.npmjs.org/%40vendor%2Fagent/2.0.1');
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/latest'))).toBe(false);
+    expect(result.version).toBe('2.0.1');
   });
   it('does not relabel another source’s cached version', async () => {
     registry();

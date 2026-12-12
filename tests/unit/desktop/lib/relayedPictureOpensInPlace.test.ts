@@ -4,6 +4,7 @@
 // folder version, as every message thumbnail does — it neither reads the message again nor follows the file to the group
 // that holds it. A file that is not a picture still opens where it lives (its chat's files), as before.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { awaitFact } from '../../../support/awaitFact'
 import type { ImageViewerRequest } from '@/lib/imageViewer'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { attachmentEnvelope } from '@gugu/core/shared/ui/attachmentModels'
@@ -26,7 +27,7 @@ function groupMessage(fileName: string, mime: string): MessageItem {
   return {
     id: 'a1111111-2222-4333-8444-555555555551', chat_id: GROUP, sender_id: 'user-1', content_type: 'attachment',
     content: attachmentEnvelope(fileName, 2048, mime), created_at: '2026-11-26T01:00:00Z',
-    file_item_id: 'f1111111-2222-4333-8444-555555555552', file_version: 3,
+    file_item_id: 'f1111111-2222-4333-8444-555555555552',
   } as unknown as MessageItem
 }
 
@@ -42,11 +43,12 @@ afterEach(() => { unregister() })
 it('a relayed picture opens in the image viewer where it is, not in the group that holds the file', async () => {
   chat.message = groupMessage('shot.png', 'image/png')
   const [picture] = originalMessagePresentation(chat.message)!.attachments!
-  expect(picture).toMatchObject({ kind: 'image', href: 'gugu-file://f1111111-2222-4333-8444-555555555552?v=3' })
+  expect(picture).toMatchObject({ kind: 'image', href: 'gugu-file://f1111111-2222-4333-8444-555555555552' })
   openTranscriptImage(picture!, undefined, vi.fn())
-  await vi.waitFor(() => expect(opened).toHaveLength(1))
+  await awaitFact('the image viewer opened', () => opened.length > 0 || undefined)
+  expect(opened).toHaveLength(1)
   expect(getMessageById, 'the message is not read again before the viewer opens').not.toHaveBeenCalled()
-  expect(opened[0]!.items[0]!.resource?.target).toMatchObject({ kind: 'file', itemId: 'f1111111-2222-4333-8444-555555555552', version: 3 })
+  expect(opened[0]!.items[0]!.resource?.target).toMatchObject({ kind: 'file', itemId: 'f1111111-2222-4333-8444-555555555552' })
   expect(nav.followLink, 'no navigation to the file').not.toHaveBeenCalled()
   expect(nav.openLinkTarget, 'no chat or file page opened').not.toHaveBeenCalled()
 })

@@ -1,4 +1,4 @@
-import type { SshLinkFailure } from '../lib/sshLink'
+import type { SshLinkFailure } from '../../shared/ssh-link'
 import { sshLinkProblems, sshUpgrades } from '../lib/sshLinkChannel'
 import { useSelect } from '../lib/selectStore'
 

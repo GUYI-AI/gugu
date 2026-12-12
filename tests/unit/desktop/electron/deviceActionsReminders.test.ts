@@ -81,6 +81,22 @@ describe('提醒事项动作族', () => {
     expect(store.read().groups.reminders).toBe(true)
   })
 
+  it('按 id 操作列表先检查 list_id，再检查更新字段', async () => {
+    const { call, invoke } = setup(() => null)
+    for (const action of ['reminders.lists.get', 'reminders.lists.update', 'reminders.lists.delete']) {
+      expect(await invoke(action, { list_id: '  ' })).toMatchObject({
+        code: 'invalid_args', message: 'list_id is required (from reminders.lists)',
+      })
+    }
+    expect(await invoke('reminders.lists.update', { list_id: 'L-shop' })).toMatchObject({
+      code: 'invalid_args', message: 'pass name and/or color',
+    })
+    expect(await invoke('reminders.lists.update', { list_id: 'L-shop', color: 'orange' })).toMatchObject({
+      code: 'invalid_args', message: 'color must be a hex color like #FF9500',
+    })
+    expect(call).not.toHaveBeenCalled()
+  })
+
   it('建提醒(第一版的参数照旧):先在默认列表里查同名没完成的,没有就建', async () => {
     const created = reminder({ reminder_id: 'NEW', title: '交房租', due: '2026-10-20T09:00:00+08:00', list: '提醒' })
     const { call, invoke } = setup((m) => (m === 'reminders.items.list' ? { reminders: [reminder()] } : created))

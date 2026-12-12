@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from 'react'
+import type { MouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
@@ -10,9 +10,8 @@ import { ComposerCardHead } from './ComposerCardView'
 import { partialQuotedContent } from './messageQuoteContent'
 import { quoteSummary } from './quoteSummary'
 import { ChatReplyQuote, type ReplyQuoteDisclosure } from './ChatReplyQuote'
-import { SourcePreview } from '@/components/markdown/SourcePreview'
-import { imSourcePreview } from './messageQuote.css'
 import { useQuotedSystemNoticeText } from './messageQuoteSource'
+import { MessageQuoteFrame } from './MessageQuoteFrame'
 import { shownMemberName } from '../../lib/memberFallbackName'
 
 /** 被引那条是谁说的;说话的身份已移除时照样写名字,带「（已移除）」(#4028)。 */
@@ -24,7 +23,7 @@ function quotedSenderName(msg: MessageItem, memberProfiles: Record<string, Membe
 
 /**
  * 气泡里引的那一条:谁说的 + 原话,点一下跳到被引用的消息。
- * 引的是一张任务卡(gugu-dev#181):第一行是卡头「✳ 新任务」(谁的卡不用说,卡上有),第二行是原话。
+ * 引的是一张 Agent 卡(gugu-dev#181):第一行是卡头「✳ 新建 Agent」(谁的卡不用说,卡上有),第二行是原话。
  */
 export function MessageQuote({ msg, quoterIsAgent, memberProfiles, onShowMessage, disclosure }: {
   msg: MessageItem
@@ -54,42 +53,9 @@ export function MessageQuote({ msg, quoterIsAgent, memberProfiles, onShowMessage
 }
 
 /**
- * 引用块那一面:左边一道竖线、第一行是谁(或卡头)、第二行是原话。只管长相,❌ 读任何数据 ——
- * 群里的引用(MessageQuote)和示例项目(#709)里 agent 引它那张卡画的是同一面。
- */
-export function MessageQuoteFrame({ mine, head, text, onClick, preview }: {
-  mine: boolean
-  head: ReactNode
-  text: string
-  preview?: boolean
-  /** 给了 = 点一下跳到被引用的那一条。 */
-  onClick?: (event: MouseEvent) => void
-}) {
-  const { t } = useTranslation('messaging')
-  return (
-    <div role={onClick ? "button" : undefined} title={t('message.showQuoted')} onClick={onClick} style={{
-      cursor: onClick ? 'pointer' : 'inherit',
-      display: 'inline-block',
-      overflow: 'hidden',
-      borderLeft: `3px solid ${mine ? 'var(--bubble-quote-bar-mine)' : 'var(--bubble-quote-bar-other)'}`,
-      paddingLeft: '7px',
-      // 气泡比 180 窄时跟着气泡收(窄格里冲出气泡边)。
-      maxWidth: 'min(180px, 100%)',
-    }}>
-      {head && <div style={{ fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', fontWeight: 600, opacity: 0.6, marginBottom: '1px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-        {head}
-      </div>}
-      {preview ? <SourcePreview text={text} lines={2} className={imSourcePreview} /> : <div style={{ fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', opacity: 0.55, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-        {text}
-      </div>}
-    </div>
-  )
-}
-
-/**
  * 私聊里引的那一条:气泡上方一行「发送者 · 短摘要」(owner 10-28,与会话页 #705 同一格式),点一下跳到被引用的消息。
  * 私聊里能引的只有这条私聊自己的消息,所以没有群名那一段;发送者写被引那条自己的发送者(本人、对方、agent 照写),
- * 引的是任务卡时照 gugu-dev#181 写卡头。明确回复目标保留无字标记；只在悬停标记或手机点击标记时展示引用正文。
+ * 引的是 Agent 卡 时照 gugu-dev#181 写卡头。明确回复目标保留无字标记；只在悬停标记或手机点击标记时展示引用正文。
  * 群里照旧是上面的 MessageQuote。
  */
 export function DirectMessageQuote({ msg, quoterIsAgent, memberProfiles, onShowMessage, disclosure }: {

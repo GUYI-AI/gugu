@@ -31,13 +31,13 @@ export const SESSION_SHELL_CHANNELS = {
   retryBirthGroupJoin: 'sessionpage:retry-birth-group-join',
 } as const
 
-export type SessionShellChannel = (typeof SESSION_SHELL_CHANNELS)[keyof typeof SESSION_SHELL_CHANNELS]
+type SessionShellChannel = (typeof SESSION_SHELL_CHANNELS)[keyof typeof SESSION_SHELL_CHANNELS]
 
 export const SESSION_PRIVATE_AGENT_ERROR = 'SESSION_PRIVATE_EXTERNAL_AGENT'
 
 const SHELL_CHANNEL_SET: ReadonlySet<string> = new Set(Object.values(SESSION_SHELL_CHANNELS))
 
-export function isSessionShellChannel(channel: string): channel is SessionShellChannel {
+function isSessionShellChannel(channel: string): channel is SessionShellChannel {
   return SHELL_CHANNEL_SET.has(channel)
 }
 
@@ -131,7 +131,7 @@ export type SessionShellInvoke = (channel: string, ...args: unknown[]) => Promis
  * 「这个形态的壳不提供这条能力」—— 一个**已知状态**,调用方按状态处理(入口置灰、走别的路),
  * ❌ 与「查询故障」混为一谈。跨传输后原型会丢,所以按 name 判,不按 instanceof。
  */
-export class SessionShellUnsupportedError extends Error {
+class SessionShellUnsupportedError extends Error {
   override readonly name = 'SessionShellUnsupportedError'
   constructor(readonly channel: SessionShellChannel) {
     super(`session shell does not answer ${channel} in this form`)

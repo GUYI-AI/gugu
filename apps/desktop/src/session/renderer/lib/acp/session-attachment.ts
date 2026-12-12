@@ -2,7 +2,7 @@ import type { LifeView } from '@shared/core/sessions/session-life';
 import type { AcpLiveConnection } from './acp-live-connection';
 
 type Disposable = { dispose(): void };
-export type AttachmentPorts<T extends Disposable> = {
+type AttachmentPorts<T extends Disposable> = {
   connection: Pick<AcpLiveConnection, 'connected' | 'generation' | 'whenConnected' | 'onDisconnect'>;
   readLife(): Promise<LifeView>;
   onLife(listener: (view: LifeView) => void): () => void;
@@ -40,7 +40,7 @@ function attachWhileReady<T extends Disposable>(ports: AttachmentPorts<T>, signa
         if (!valid()) { session.dispose(); return; }
         finished = true;
         resolve(session);
-      }, error => { if (valid()) fail(error); });
+      }, (error: unknown) => { if (valid()) fail(error); });
     };
     off = ports.onLife(accept);
     abort = () => fail(signal.reason);

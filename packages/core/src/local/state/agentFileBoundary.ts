@@ -1,3 +1,4 @@
+import type { Stats } from 'node:fs'
 import { lstat, readdir, readlink, realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, parse, resolve, sep } from 'node:path'
 import { privateStorageBoundaryRegistrations, protectedPrivateStorages } from './protectedPrivateStorage'
@@ -19,7 +20,7 @@ async function protectedFileIdentities(roots: readonly string[]) {
   const walk = async (file: string): Promise<void> => {
     if (seen.has(file)) return
     seen.add(file)
-    const info = await lstat(file, { bigint: true }).catch(error => { if (missing(error)) return null; throw new Error('Private permission state could not be verified') })
+    const info = await lstat(file, { bigint: true }).catch((error: unknown) => { if (missing(error)) return null; throw new Error('Private permission state could not be verified') })
     if (!info) return
     if (++visited > 10_000 || info.isSymbolicLink()) throw new Error('Private permission state could not be verified')
     if (info.isDirectory()) {
@@ -41,12 +42,11 @@ async function canonicalTarget(file: string): Promise<string> {
   let current = parse(absolute).root
   const pending = components(absolute.slice(current.length)).reverse()
   let links = 0
-  while (pending.length) {
-    const component = pending.pop()!
+  for (let component = pending.pop(); component !== undefined; component = pending.pop()) {
     if (component === '.') continue
     if (component === '..') { current = dirname(current); continue }
     const candidate = join(current, component)
-    let entry
+    let entry: Stats
     try { entry = await lstat(candidate) }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
@@ -57,10 +57,9 @@ async function canonicalTarget(file: string): Promise<string> {
     if (entry.isSymbolicLink()) {
       if (++links > 40) throw new Error('Too many symbolic links in Agent file path')
       const target = await readlink(candidate)
-      if (isAbsolute(target)) {
-        current = parse(target).root
-        pending.push(...components(target.slice(current.length)).reverse())
-      } else pending.push(...components(target).reverse())
+      const targetRoot = isAbsolute(target) ? parse(target).root : ''
+      if (targetRoot) current = targetRoot
+      pending.push(...components(target.slice(targetRoot.length)).reverse())
     } else {
       // Canonical casing/platform aliases; a race that invalidates an existing entry fails closed.
       current = await realpath(candidate)
@@ -88,7 +87,7 @@ export async function agentFileBoundary() {
     // Whole-tree copy, move, replacement and trash would expose or alter private state through an ancestor.
     overlaps: (file: string) => roots.some(root => within(file, root) || within(root, file)),
     async assertIdentity(file: string) {
-      const info = await stat(file, { bigint: true }).catch(error => { if (missing(error)) return null; throw error })
+      const info = await stat(file, { bigint: true }).catch((error: unknown) => { if (missing(error)) return null; throw error })
       if (info && protectedFiles.files.has(identity(info))) throw new Error(PRIVATE_PERMISSION_STATE_REFUSAL)
     },
     /** cp/rg preserve nested links; consumers such as browser directory upload must also inspect their targets. */
@@ -98,13 +97,13 @@ export async function agentFileBoundary() {
       const seen = new Set<string>(), active = new Set<string>()
       const walk = async (target: string): Promise<void> => {
         if (skip(target)) return
-        let info = await lstat(target, { bigint: true }).catch(error => { if (missing(error)) return null; throw error })
+        let info = await lstat(target, { bigint: true }).catch((error: unknown) => { if (missing(error)) return null; throw error })
         if (!info) return
         if (info.isSymbolicLink()) {
           if (!followLinks) return
           target = await canonicalTarget(target)
           if (roots.some(root => within(target, root) || within(root, target))) throw new Error(PRIVATE_PERMISSION_STATE_REFUSAL)
-          info = await lstat(target, { bigint: true }).catch(error => { if (missing(error)) return null; throw error })
+          info = await lstat(target, { bigint: true }).catch((error: unknown) => { if (missing(error)) return null; throw error })
           if (!info) return
           if (info.isSymbolicLink()) throw new Error('Agent file tree could not be verified against private permission state')
         }

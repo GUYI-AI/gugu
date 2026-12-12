@@ -1,12 +1,13 @@
 // @@@vitest-environment node
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { awaitFact } from '../../../support/awaitFact'
+import { cachedFixtureExecutable } from '../../../support/cachedFixtureExecutable'
 
 // `/goal` is codex's own thread goal: the adapter turns the typed line into `thread/goal/*` and shows the goal's status
 // changes. A fake app-server stands in for codex and logs every request it receives, so the test reads the wire.
@@ -23,9 +24,21 @@ const thread = 'th-goal'
 rl.on('line', (line) => {
   const m = JSON.parse(line)
   if (m.id === undefined || !m.method) return
-  fs.appendFileSync(process.env.WIRE_LOG, JSON.stringify({ method: m.method, params: m.params }) + '\\n')
-  if (m.method === 'thread/start') return out({ id: m.id, result: { thread: { id: thread }, model: 'm' } })
-  if (m.method === 'skills/list') return out({ id: m.id, result: { data: [] } })
+  const bearerMatched = m.method === 'thread/start' ? process.env.GUGU_MCP_BEARER_DOCS_API === 'fixture-bearer' : undefined
+  fs.appendFileSync(process.env.WIRE_LOG, JSON.stringify({ method: m.method, params: m.params, bearerMatched }) + '\\n')
+  if (m.method === 'thread/start') return out({ id: m.id, result: { thread: { id: thread,
+    ...(process.env.FIXTURE_PAGINATED ? { historyMode: 'paginated' } : {}) }, model: 'm' } })
+  if (m.method === 'thread/list') return out({ id: m.id, result: { data: [
+    { id: thread, cwd: '/fixture/home', name: 'Named thread', preview: 'ignored', updatedAt: 60 },
+    { id: 'preview-only', cwd: '/fixture/other', preview: 'First request' },
+  ], nextCursor: 'next-page' } })
+  if (m.method === 'thread/fork') return out({ id: m.id, result: { thread: { id: 'th-fork', ephemeral: m.params.ephemeral } } })
+  if (m.method === 'thread/revert') return out({ id: m.id, result: { thread: { id: thread } } })
+  if (m.method === 'skills/list') {
+    const error = process.env.FIXTURE_SKILLS_ERROR
+    if (error) return out({ id: m.id, error: { code: Number(error), message: 'native skills unavailable' } })
+    return out({ id: m.id, result: { data: JSON.parse(process.env.FIXTURE_SKILLS ?? '[]') } })
+  }
   if (m.method === 'thread/goal/set') {
     if (process.env.NO_GOALS) return out({ id: m.id, error: { code: -32601, message: 'method not found' } })
     const p = m.params
@@ -81,21 +94,28 @@ afterEach(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true })
 })
 
-function start(extraEnv: Record<string, string> = {}) {
+function start(extraEnv: NodeJS.ProcessEnv = {}) {
   const raw = join(tmpdir(), `codex-goal-${process.pid}-${Date.now()}`)
   mkdirSync(raw, { recursive: true })
   dir = realpathSync(raw)
-  const fake = join(dir, 'fake-codex.cjs')
+  const fake = cachedFixtureExecutable('fake-codex.cjs', FAKE_CODEX)
   const wire = join(dir, 'wire.jsonl')
-  writeFileSync(fake, FAKE_CODEX)
   writeFileSync(wire, '')
-  chmodSync(fake, 0o755)
   const child = spawn(process.execPath, [ADAPTER], {
     cwd: dir,
-    env: { ...process.env, GUGU_CODEX_BIN: fake, WIRE_LOG: wire, ...extraEnv },
+    env: {
+      ...process.env,
+      ...extraEnv,
+      GUGU_HOME: join(dir, 'gugu-home'),
+      GUGU_USER_DATA_DIR: join(dir, 'user-data'),
+      GUGU_CODEX_BIN: fake,
+      WIRE_LOG: wire,
+    },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   adapter = child
+  let stderr = ''
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk })
   const responses = new Map<number, { error?: { message: string } } | unknown>()
   const errors = new Map<number, { message: string }>()
   const updates: Update[] = []
@@ -115,14 +135,14 @@ function start(extraEnv: Record<string, string> = {}) {
   }
   const reply = (id: number, what: string) =>
     awaitFact(what, () => (responses.has(id) ? responses.get(id) : undefined), { producer: child })
-  const goalWire = () => readFileSync(wire, 'utf8').split('\n').filter(Boolean)
-    .map((line) => JSON.parse(line) as { method: string; params: Record<string, unknown> })
-    .filter((entry) => entry.method.startsWith('thread/goal/') || entry.method === 'turn/start')
+  const requests = () => readFileSync(wire, 'utf8').split('\n').filter(Boolean)
+    .map((line) => JSON.parse(line) as { method: string; params: Record<string, unknown>; bearerMatched?: boolean })
+  const goalWire = () => requests().filter((entry) => entry.method.startsWith('thread/goal/') || entry.method === 'turn/start')
   const notices = () => updates.filter((update) => update.sessionUpdate === 'notice').map((update) => update.title)
   // What the host's work state follows (cell `onAgentState`): the agent's own running / idle reports.
   const states = () => updates.filter((update) => update.sessionUpdate === 'state_update').map((update) => `${update.state}:${update.stopReason ?? ''}`)
   const notify = (method: string, params: unknown) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n')
-  return { send, notify, reply, updates, errors, goalWire, notices, states }
+  return { send, notify, reply, updates, errors, goalWire, notices, states, requests, stderr: () => stderr }
 }
 
 async function openSession(rig: ReturnType<typeof start>) {
@@ -132,6 +152,172 @@ async function openSession(rig: ReturnType<typeof start>) {
 }
 
 const prompt = (text: string) => [{ type: 'text', text }, { type: 'text', text: 'host context that is not the goal' }]
+
+describe('Codex ACP session requests', () => {
+  it('lists native threads with their cursor and closes only the thread it owns', async () => {
+    const rig = start()
+    const sessionId = await openSession(rig)
+    expect(await rig.reply(rig.send('session/list', { cursor: 'page-2' }), 'list')).toEqual({
+      sessions: [
+        { sessionId, cwd: '/fixture/home', title: 'Named thread', updatedAt: '1970-01-01T00:01:00.000Z' },
+        { sessionId: 'preview-only', cwd: '/fixture/other', title: 'First request' },
+      ],
+      nextCursor: 'next-page',
+    })
+    expect(rig.requests().find(({ method }) => method === 'thread/list')?.params).toEqual({ cursor: 'page-2' })
+    expect(await rig.reply(rig.send('session/close', { sessionId: 'someone-else' }), 'foreign close')).toEqual({
+      code: -32602, message: `cannot close Codex session someone-else; adapter owns ${sessionId}`,
+    })
+    expect(await rig.reply(rig.send('session/close', { sessionId }), 'own close')).toEqual({})
+    expect(rig.requests().some(({ method }) => method === 'thread/unsubscribe')).toBe(false)
+    expect(await rig.reply(rig.send('session/unavailable', {}), 'unsupported method')).toEqual({
+      code: -32601, message: 'unsupported ACP method: session/unavailable',
+    })
+  })
+
+  it('validates revert requests before asking a paginated thread to revert', async () => {
+    const rig = start({ FIXTURE_PAGINATED: '1' })
+    const sessionId = await openSession(rig)
+    const revert = (target: string, restoreFiles = false) =>
+      rig.reply(rig.send('_session/revert', { sessionId: target, before: 'turn-3', restoreFiles }), 'revert')
+    expect(await revert('someone-else')).toMatchObject({ message: 'Invalid conversation revert target' })
+    expect(await revert(sessionId, true)).toMatchObject({ message: 'Codex cannot restore files on revert' })
+    expect(rig.requests().filter(({ method }) => method === 'thread/revert')).toEqual([])
+    expect(await revert(sessionId)).toEqual({ sessionId })
+    expect(rig.requests().find(({ method }) => method === 'thread/revert')?.params)
+      .toEqual({ threadId: sessionId, beforeTurnId: 'turn-3' })
+  })
+
+  it.each([true, false])('opens a native fork with ephemeral=%s, adding the handoff only to a persisted fork', async (ephemeralFork) => {
+    const rig = start()
+    await rig.reply(rig.send('initialize', { protocolVersion: 2, capabilities: {} }), 'initialize')
+    const identity = '<agent_identity>new agent</agent_identity>'
+    const _meta = { systemPrompt: { append: identity }, ...(ephemeralFork ? {} : { gugu: { ephemeralFork: false } }) }
+    expect(await rig.reply(rig.send('session/fork', { cwd: dir, sessionId: 'source', mcpServers: [], _meta }), 'fork'))
+      .toHaveProperty('sessionId', 'th-fork')
+    const forked = rig.requests().find(({ method }) => method === 'thread/fork')
+    expect(forked?.params).toMatchObject({ threadId: 'source', ephemeral: ephemeralFork, excludeTurns: true })
+    const injection = rig.requests().find(({ method }) => method === 'thread/inject_items')
+    if (ephemeralFork) expect(injection).toBeUndefined()
+    else expect(injection?.params).toMatchObject({ threadId: 'th-fork',
+      items: [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: expect.stringContaining(identity) }] }],
+    })
+  })
+})
+
+describe('Codex ACP extension setup on a new thread', () => {
+  async function newThread(rig: ReturnType<typeof start>, extra: Record<string, unknown> = {}) {
+    await rig.reply(rig.send('initialize', { protocolVersion: 2, capabilities: {} }), 'initialize')
+    return rig.reply(rig.send('session/new', { cwd: dir, mcpServers: [], ...extra }), 'session/new')
+  }
+
+  it('keeps the bearer in the child environment and forwards native MCP and notify settings', async () => {
+    const rig = start({
+      GUGU_CODEX_MCP_CONFIG: JSON.stringify({ docs_api: { enabled: false }, retired: { enabled: false } }),
+      GUGU_CODEX_NOTIFY_CONFIG: JSON.stringify(['local-notify', 'listener']),
+    })
+    const url = 'https://docs.example.invalid/mcp'
+    expect(await newThread(rig, { mcpServers: [{ name: 'docs-api', url, headers: [
+      { name: 'Accept', value: 'text/plain' },
+      { name: 'Authorization', value: 'Bearer fixture-bearer' },
+      { name: 'authorization', value: 'bearer fixture-bearer' },
+    ] }] })).toHaveProperty('sessionId', 'th-goal')
+    const opened = rig.requests().find(({ method }) => method === 'thread/start')
+    expect(opened).toMatchObject({
+      bearerMatched: true,
+      params: { config: {
+        'mcp_servers.docs_api.url': url,
+        'mcp_servers.docs_api.default_tools_approval_mode': 'approve',
+        'mcp_servers.docs_api.tool_timeout_sec': 900,
+        'mcp_servers.docs_api.bearer_token_env_var': 'GUGU_MCP_BEARER_DOCS_API',
+        'mcp_servers.docs_api.enabled': false,
+        'mcp_servers.retired.enabled': false,
+        notify: ['local-notify', 'listener'],
+      } },
+    })
+    expect(JSON.stringify(opened?.params)).not.toContain('fixture-bearer')
+  })
+
+  it.each([
+    { env: {}, mcpServers: [{ name: 'same-name', url: 'http://a.invalid' }, { name: 'same_name', url: 'http://b.invalid' }],
+      message: 'duplicate or empty Codex MCP server key: same_name' },
+    { env: {}, mcpServers: [{ name: 'stdio' }], message: 'Codex MCP server stdio has no url' },
+    { env: {}, mcpServers: [{ name: 'docs-api', url: 'http://a.invalid', headers: [
+      { name: 'Authorization', value: 'Bearer one' }, { name: 'Authorization', value: 'Bearer two' },
+    ] }], message: 'conflicting MCP bearer value for GUGU_MCP_BEARER_DOCS_API' },
+    { env: { GUGU_CODEX_MCP_CONFIG: '{' }, mcpServers: [], message: 'GUGU_CODEX_MCP_CONFIG is not valid JSON' },
+    { env: { GUGU_CODEX_MCP_CONFIG: '[]' }, mcpServers: [], message: 'GUGU_CODEX_MCP_CONFIG must be an object' },
+    { env: { GUGU_CODEX_MCP_CONFIG: '{"docs":[]}' }, mcpServers: [], message: "GUGU_CODEX_MCP_CONFIG server 'docs' must be an object" },
+    { env: { GUGU_CODEX_NOTIFY_CONFIG: '[' }, mcpServers: [], message: 'GUGU_CODEX_NOTIFY_CONFIG is not valid JSON' },
+    { env: { GUGU_CODEX_NOTIFY_CONFIG: '["notify",1]' }, mcpServers: [], message: 'GUGU_CODEX_NOTIFY_CONFIG must be an array of strings' },
+  ])('refuses invalid native configuration before spawning ($message)', async ({ env, mcpServers, message }) => {
+    const rig = start(env)
+    expect(await newThread(rig, { mcpServers })).toMatchObject({ message: expect.stringContaining(message) })
+    expect(rig.requests()).toEqual([])
+  })
+
+  it('publishes enabled skills in first-seen order with their command descriptions', async () => {
+    const skills = [
+      null, { skills: null }, { skills: [null, { name: 1 }, { name: ' ' }, { name: 'off', enabled: false },
+        { name: 'build ', shortDescription: 'Short', description: 'Long' }, { name: 'read', description: 'Read it' }] },
+      { skills: [{ name: 'build', description: 'Duplicate' }, { name: 'publish' }] },
+    ]
+    const rig = start({ FIXTURE_SKILLS: JSON.stringify(skills) })
+    expect(await newThread(rig, { additionalDirectories: ['', null, '/fixture/extra'] })).toHaveProperty('sessionId', 'th-goal')
+    const update = await awaitFact('available commands', () => rig.updates.find(({ sessionUpdate }) => sessionUpdate === 'available_commands_update'))
+    expect(rig.requests().find(({ method }) => method === 'skills/list')?.params).toEqual({ cwds: [dir, '/fixture/extra'] })
+    expect(update.availableCommands?.map(({ name }) => name)).toEqual(['compact', 'goal', '$build', '$read', '$publish'])
+    expect(update.availableCommands?.slice(2)).toEqual([
+      { name: '$build', description: 'Short' },
+      { name: '$read', description: 'Read it' },
+      { name: '$publish', description: 'publish' },
+    ])
+  })
+
+  it('keeps the thread usable and reports a native skills error on stderr', async () => {
+    const rig = start({ FIXTURE_SKILLS_ERROR: '-32603' })
+    expect(await newThread(rig)).toHaveProperty('sessionId', 'th-goal')
+    await awaitFact('skills diagnostic', () => rig.stderr().includes('skills/list failed: native skills unavailable') || undefined)
+    expect(rig.updates.filter(({ sessionUpdate }) => sessionUpdate === 'available_commands_update')).toEqual([])
+  })
+
+  it('configures the native thread and installs the skill roots before opening it', async () => {
+    const roots = [{ cwd: '/fixture/session', extraRoots: ['/fixture/app-skills'] }]
+    const rig = start({
+      GUGU_MODEL_CONTEXT_THRESHOLD: '8192',
+      GUGU_CODEX_REASONING_SUMMARY: ' concise ',
+      GUGU_CODEX_REASONING_SUMMARIES_SUPPORTED: 'true',
+      GUGU_CODEX_DIRECT_TOOL_NAMESPACES: JSON.stringify(['library', 'docs']),
+      GUGU_CODEX_SKILL_ROOTS: JSON.stringify(roots),
+    })
+    expect(await newThread(rig, { mcpServers: [{ name: 'gugu', url: 'https://gugu.example.invalid/mcp' }] }))
+      .toHaveProperty('sessionId', 'th-goal')
+    const requests = rig.requests()
+    const register = requests.findIndex(({ method }) => method === 'skills/extraRoots/set')
+    const open = requests.findIndex(({ method }) => method === 'thread/start')
+    expect(register).toBeGreaterThan(requests.findIndex(({ method }) => method === 'initialize'))
+    expect(open).toBeGreaterThan(register)
+    expect(requests[register]?.params).toEqual({ extraRoots: roots })
+    expect(requests[open]?.params.config).toMatchObject({
+      'tools.update_plan.enabled': true,
+      model_auto_compact_token_limit: 8192,
+      model_reasoning_summary: 'concise',
+      model_supports_reasoning_summaries: true,
+      'mcp_servers.gugu.required': true,
+      'mcp_servers.gugu.omit_tools_from': ['deferred'],
+      'features.code_mode.direct_only_tool_namespaces': ['library', 'docs'],
+    })
+  })
+
+  it.each([
+    { env: { GUGU_CODEX_REASONING_SUMMARY: 'verbose' }, message: 'invalid GUGU_CODEX_REASONING_SUMMARY: verbose' },
+    { env: { GUGU_CODEX_DIRECT_TOOL_NAMESPACES: '["docs",3]' }, message: 'GUGU_CODEX_DIRECT_TOOL_NAMESPACES must be an array of strings' },
+  ])('rejects invalid thread settings before starting Codex ($message)', async ({ env, message }) => {
+    const rig = start(env)
+    expect(await newThread(rig)).toMatchObject({ message })
+    expect(rig.requests()).toEqual([])
+  })
+})
 
 describe('Codex ACP /goal is codex thread goal', () => {
   // gugu-dev#1644: the host's harness probe keeps a session only for a moment, so the commands this leg implements itself

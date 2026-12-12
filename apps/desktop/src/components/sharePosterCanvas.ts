@@ -13,7 +13,7 @@ import { normalizeAvatarUrl, reportInvalidAvatarUrl } from '@gugu/core/shared/ui
  */
 const POSTER_FONT_STACK = "Sora, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
 
-export interface PosterOptions {
+interface PosterOptions {
   title: string
   subtitle: string
   qrDataUrl: string
@@ -52,7 +52,7 @@ function normalizePosterMemberAvatarUrls(urls: Array<string | null>): Array<stri
  * Draws a share poster onto an off-screen canvas and returns it.
  * The caller can then call canvas.toBlob() / canvas.toDataURL() as needed.
  */
-export function drawSharePoster(opts: PosterOptions, images: Map<string, HTMLImageElement>): HTMLCanvasElement {
+function drawSharePoster(opts: PosterOptions, images: Map<string, HTMLImageElement>): HTMLCanvasElement {
   const W = opts.width ?? 360
   const isContact = opts.variant === 'contact'
   const H = opts.height ?? (isContact ? 376 : 480)

@@ -9,7 +9,3 @@ export type LiveStateRef<
   keySchema: KeySchema;
   dataSchema: DataSchema;
 };
-
-export type LiveStateKey<Ref extends LiveStateRef> = z.infer<Ref['keySchema']>;
-
-export type LiveStateData<Ref extends LiveStateRef> = z.infer<Ref['dataSchema']>;

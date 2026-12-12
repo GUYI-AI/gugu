@@ -162,7 +162,7 @@ describe('HookServer across a host-process restart (#6264)', () => {
     const fs = await import('node:fs');
     const os = await import('node:os');
     const path = await import('node:path');
-    const { EndpointPorts, PersistedRecords } = await import('@main/lib/stable-endpoint');
+    const { EndpointPorts, PersistedRecords } = await import('../../../../foundation/stable-endpoint');
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-hooks-'));
     const persistence = () => ({
       ports: new EndpointPorts(dataDir),

@@ -23,7 +23,7 @@ async function sessionRoot(sessionId: string): Promise<string | null> {
   return row?.workspacePath || row?.projectPath || null;
 }
 
-export function openExternalDeps(): OpenExternalDeps {
+function openExternalDeps(): OpenExternalDeps {
   return {
     route: sharedRemotePaneRoute(),
     sessionRoot,

@@ -154,6 +154,24 @@ describe('watchSessionState', () => {
     expect(replicas.every((r) => r.disposed)).toBe(true);
   });
 
+  it("reports the runtime's own state, and a lost session once as over, with its cause", async () => {
+    const seen: unknown[] = [];
+    const watch = await watchSessionState('rt', (_requests, _queue, _reply, _terminals, _active, told) => seen.push(told ?? null));
+    push('list', { rt: summary('rt') });
+    await Promise.resolve();
+    push('session:rt', { pendingPermissions: [], queuedPrompts: [], isGenerating: true, lifecycle: 'working', backgroundAgentCount: 1, backgroundCommandTaskIds: ['bg-1'] });
+    expect(seen.at(-1)).toEqual({ lifecycle: 'working', generating: true, backgroundCommandTaskIds: ['bg-1'], backgroundAgentCount: 1 });
+    const failure = { kind: 'adapter-exit', exitCode: null, signal: 'SIGKILL', message: 'killed' };
+    push('list', { rt: { ...summary('rt', 'lost'), failure } });
+    const over = { lifecycle: 'lost', failure, generating: false, backgroundCommandTaskIds: [], backgroundAgentCount: 0 };
+    expect(seen.at(-1)).toEqual(over);
+    // Other sessions changing the list do not tell it again.
+    const told = seen.length;
+    push('list', { rt: { ...summary('rt', 'lost'), failure }, other: summary('other') });
+    expect(seen).toHaveLength(told);
+    watch.dispose();
+  });
+
   it('attaches when the runtime starts later and detaches the old stream when it is replaced', async () => {
     runtime.available = false;
     const seen: unknown[] = [];

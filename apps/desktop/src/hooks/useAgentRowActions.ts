@@ -8,7 +8,6 @@ export type AgentRowActions = {
   onToggleSelection: (contact: ContactUser) => void
   onStartChat?: (contact: ContactUser) => void
   onPin: (contact: ContactUser) => void
-  onMarkUnread: (contact: ContactUser) => void
   onToggleNotif: (contact: ContactUser) => void
   onRemove: (contact: ContactUser) => void
 }
@@ -18,12 +17,11 @@ export function useAgentRowActions(handlers: Pick<AgentRowActions, 'onSelect'> &
   const onToggleSelection = useStableHandler((contact: ContactUser) => handlers.onToggleSelection?.(contact))
   const onStartChat = useStableHandler((contact: ContactUser) => handlers.onStartChat?.(contact))
   const onPin = useStableHandler((contact: ContactUser) => handlers.onPin?.(contact))
-  const onMarkUnread = useStableHandler((contact: ContactUser) => handlers.onMarkUnread?.(contact))
   const onToggleNotif = useStableHandler((contact: ContactUser) => handlers.onToggleNotif?.(contact))
   const onRemove = useStableHandler((contact: ContactUser) => handlers.onRemove?.(contact))
   const canStartChat = !!handlers.onStartChat
   return useMemo(
-    () => ({ onSelect, onToggleSelection, onStartChat: canStartChat ? onStartChat : undefined, onPin, onMarkUnread, onToggleNotif, onRemove }),
-    [canStartChat, onSelect, onToggleSelection, onStartChat, onPin, onMarkUnread, onToggleNotif, onRemove],
+    () => ({ onSelect, onToggleSelection, onStartChat: canStartChat ? onStartChat : undefined, onPin, onToggleNotif, onRemove }),
+    [canStartChat, onSelect, onToggleSelection, onStartChat, onPin, onToggleNotif, onRemove],
   )
 }

@@ -22,6 +22,8 @@ final class GuguIOSAppRuntime {
     private let retirementQueue = DispatchQueue(label: "app.gugu.native-retirement", qos: .userInitiated)
     private let hostServiceLock = NSRecursiveLock()
     private var hostServiceStorage: GuguIOSHostService?
+    private lazy var retirementStore = GuguIOSOwnerRetirementStore(directory: root.appendingPathComponent("retirement", isDirectory: true),
+        deferredDirectory: root.appendingPathComponent("host", isDirectory: true))
     let backendConfiguration: GuguIOSBackendConfiguration
     let calendarStore = EventKitPhoneCalendarStore()
     private lazy var calendarService: PhoneCalendarService = PhoneCalendarService(store: calendarStore)
@@ -78,7 +80,27 @@ final class GuguIOSAppRuntime {
                     retirementId: capability.retirementId, completion: completion)
             } catch { completion(.failure(error)) }
         }
-    }, retirementStore: GuguIOSOwnerRetirementStore(directory: root.appendingPathComponent("retirement", isDirectory: true)))
+    }, retirementStore: retirementStore, stopLocal: { [weak self] completion in
+        guard let self else { completion(.failure(Self.unavailable())); return }
+        self.retirementQueue.async {
+            do {
+                try self.lifecycle.stopAll()
+                Task { @MainActor in
+                    self.pushPlatform.unregister(); self.pushPlatform.clearDelivered(); self.pushCleanupClient.invalidate()
+                    completion(.success(()))
+                }
+            } catch { completion(.failure(error)) }
+        }
+    }, localSignOutCommitted: { [weak self] original, id in
+        Task { @MainActor in
+            guard let self, let proof = await GuguIOSLocalSignOutCleanup.run(original: original, configuration: self.backendConfiguration),
+                  let session = try? original.originalSessionId() else { return }
+            do { try self.pushCleanupClient.confirmLocalSignOut(proof) }
+            catch { return }
+            try? self.retirementStore.confirmDeferredCleanup(id: id, original: .init(binding: original.binding,
+                sessionId: session, accessSHA256: GuguIOSOwnerRetirementStore.digest(original.accessToken)))
+        }
+    })
 
     /// Construction performs no configure/HTTP and does not register a plugin.
     /// The same instance must own ordinary calls and sealed native cleanup.
@@ -117,6 +139,10 @@ final class GuguIOSAppRuntime {
             guard let self else { throw Self.unavailable() }
             let binding = try self.currentBinding()
             return .init(ownerId: binding.ownerId, deviceId: binding.deviceId, installationId: binding.installationId)
+        }, currentSessionId: { [weak self] binding in
+            guard let self else { throw Self.unavailable() }
+            let native = GuguIOSHostBinding(ownerId: binding.ownerId, deviceId: binding.deviceId, installationId: binding.installationId)
+            return try self.ownerSession.credentials(expectedBinding: native).originalSessionId()
         }, requireOwnerUI: { try Self.requireForegroundOwnerUI() },
         preferences: { .init(chatEnabled: false, taskEnabled: false, chatSoundEnabled: false, taskSoundEnabled: false) },
         foregroundPresentation: { _ in false }, onHint: { _ in })
@@ -153,7 +179,8 @@ final class GuguIOSAppRuntime {
          GuguCalendarPermissionsPlugin(store: calendarStore, ownerAccess: ownerAccess),
          GuguAgentPlugin(service: try nativeHostService()),
          GuguPushNotificationsPlugin(client: pushCleanupClient, platform: pushPlatform,
-             ownerSession: ownerSession, configuration: backendConfiguration)]
+             ownerSession: ownerSession, configuration: backendConfiguration,
+             sequenceFile: root.appendingPathComponent("push-write-sequence"))]
     }
 
     private lazy var accountClosure = GuguIOSClosureComposition.make(root: root, ownerSession: ownerSession,

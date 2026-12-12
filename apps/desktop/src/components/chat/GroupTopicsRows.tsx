@@ -1,57 +1,95 @@
+import type { ReactNode } from 'react'
+import { CallBadge } from './CallBadge'
 import { useTranslation } from 'react-i18next'
-import { chatAttention } from '@gugu/core/shared/ui/chatModels'
+import { MessageSquare } from '@/lib/icons'
+import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { Chip } from '../ui/Chip'
-import { MenuItem } from '../ui/Menu'
-import { ListRowContent } from '../ui/ListRow'
+import { MenuItem, MenuSearch, useMenuSearch } from '../ui/Menu'
 import { openTopicChat } from '@/hooks/useTopicSurface'
-import { useGroupTopics } from './useGroupTopics'
 import { ConversationRowContextMenu } from './ConversationRowContextMenu'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
 import { useMarkChatsRead } from '../../hooks/useMarkChatsRead'
-import { hasUnreadInRows } from '../../session/shared/conversation-row-menu'
+import { useLongPress } from '../../hooks/useLongPress'
+import { useMobileShell } from '../../hooks/useMobileShell'
+import { useChatStore } from '../../store/chatContext'
+import { useToast } from '../toastContext'
+import { messageForUser } from '@/lib/userFacingError'
+import { hasUnreadInRows } from '@renderer/lib/conversation-row-menu'
 import { RowHoverCardController } from '../ui/rowHoverCardController'
 import { useChatPreviewHover } from '../chatPreviewHover'
-import './group-topics.css'
 
 /**
  * The topic menu's hover card: the topic's last messages beside its row, while Ctrl/Cmd is held (a plain hover
  * over the topic list should not pull at the reader, owner 11-30). */
 const topicMenuPreviewCard = new RowHoverCardController('topic-menu', undefined, { modifier: true })
 
-/** 行几何是 ListRow 的(会话列表同一把尺),这里只把菜单行的上下内距换成列表行的。 */
-const topicRowStyle = { padding: 'var(--row-pad) 10px' }
-
-export function TopicUnreadChip({ count, muted = false }: { count: number; muted?: boolean }) {
-  return count > 0 ? <Chip tone={muted ? 'default' : 'accent'} shape="count">{count > 99 ? '99+' : count}</Chip> : null
-}
-
-/** 叫到你的条数:红底,和项目行上的数同一个来源。 */
-export function TopicCallChip({ count, at = false }: { count: number; at?: boolean }) {
-  return <Chip tone="danger" shape="count">{at ? '@' : ''}{count > 99 ? '99+' : count}</Chip>
-}
-
-export function GroupTopicsRows({ chatId }: { chatId: string }) {
+/** A topic's mark wherever it is drawn: the calls on you as a red @count, else a grey dot for news that does not call you. */
+export function TopicAttention({ calls, unread, latest }: { calls: number; unread: boolean; latest?: ChatItem['latest_call'] }) {
   const { t } = useTranslation('messaging')
-  const topics = useGroupTopics(chatId)
-  return <div className="gg-topic-list">
-    {topics.map(topic => <TopicMenuRow key={topic.id} topic={topic} topics={topics} />)}
-    {topics.length === 0 && <MenuItem disabled><span className="gg-topic-empty">{t('history.empty.topics')}<small>{t('topic.menu.emptyHint')}</small></span></MenuItem>}
-  </div>
+  if (calls > 0) return <CallBadge count={calls} latest={latest} at />
+  return unread ? <Chip shape="dot" role="img" aria-label={t('chatList.newsNotCallingYou')} title={t('chatList.newsNotCallingYou')} /> : null
 }
 
-function TopicMenuRow({ topic, topics }: { topic: ChatItem; topics: ChatItem[] }) {
+/** A topic in the menu: its chat-list row when the reader has one (`chat`), else only what the group lists of it. */
+export type TopicMenuRowModel = { id: string; name: string; chat: ChatItem | null }
+
+/**
+ * The topics of a group, as rows of the shared menu: the desktop 详情 page's Topics tile and the phone's Topics button
+ * draw these same rows. The caller gives the rows (the desktop its chat-list topics, the phone every topic the group
+ * lists) and their order.
+ */
+export function GroupTopicsRows({ topics, currentId, lead, onOpen = openTopicChat }: {
+  topics: readonly TopicMenuRowModel[]
+  /** The topic the reader is in: its row carries the menu's trailing check. */
+  currentId?: string
+  /** Rows above the topics (the phone's way back to the group); they go while a search is typed. */
+  lead?: ReactNode
+  onOpen?: (topicId: string) => void
+}) {
+  const { t } = useTranslation('messaging')
+  const { search, shown } = useMenuSearch(topics, topic => topic.name)
+  const chats = topics.flatMap(topic => topic.chat ? [topic.chat] : [])
+  return <>
+    {search && <MenuSearch {...search} />}
+    {!search?.value && lead}
+    {shown.map(topic => <TopicMenuRow key={topic.id} topic={topic} chats={chats} checked={currentId === undefined ? undefined : topic.id === currentId} onOpen={onOpen} />)}
+    {topics.length === 0 && <MenuItem disabled><span className="flex flex-col gap-1">{t('history.empty.topics')}<small className="text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('topic.menu.emptyHint')}</small></span></MenuItem>}
+  </>
+}
+
+type TopicRowProps = { topic: TopicMenuRowModel; checked?: boolean; onOpen: (topicId: string) => void }
+
+/** A row of the shared menu (MenuItem): the topic's icon and name, its mark at the trailing edge (TopicAttention). */
+function TopicMenuRow({ topic, chats, ...row }: TopicRowProps & { chats: ChatItem[] }) {
+  return topic.chat ? <OwnTopicMenuRow topic={topic} chat={topic.chat} chats={chats} {...row} /> : <TopicMenuItem topic={topic} {...row} />
+}
+
+function TopicMenuItem({ topic, checked, onOpen, row, mark }: TopicRowProps & { row?: React.HTMLAttributes<HTMLDivElement>; mark?: ReactNode }) {
+  return <MenuItem data-testid="group-menu-topic" icon={<MessageSquare />} checked={checked} onClick={() => onOpen(topic.id)}
+    render={<div data-pane-opener="" data-topic-id={topic.id} {...row} />} mark={mark}>{topic.name}</MenuItem>
+}
+
+/** A topic the reader has a chat-list row for: its marks, its preview, and its own menu on right click or a long press
+ * (mark read, pin). */
+function OwnTopicMenuRow({ chat, chats, ...row }: TopicRowProps & { chat: ChatItem; chats: ChatItem[] }) {
+  const { t } = useTranslation('messaging')
+  const { toast } = useToast()
+  const { pinChat } = useChatStore('pinChat')
+  const mobile = useMobileShell()
   const menu = useRowContextMenu()
   const markRead = useMarkChatsRead()
-  const calls = chatAttention(topic).askingYou
-  const preview = useChatPreviewHover(topicMenuPreviewCard, topic)
-  return <><div className="gg-topic-menu-row" data-topic-id={topic.id} {...preview.hover} onContextMenu={(event) => { preview.dismiss(); menu.onContextMenu(event) }}>
+  const preview = useChatPreviewHover(topicMenuPreviewCard, chat)
+  const longPress = useLongPress(at => { if (mobile) { preview.dismiss(); menu.openMenu(at) } })
+  const pinned = Boolean(chat.is_pinned)
+  const pin = () => { pinChat(chat.id, !pinned).catch((error: unknown) => toast(t('chatArea.management.pinFailed', { reason: messageForUser(error) }), 'error')) }
+  return <>
     {menu.menuPos && <ConversationRowContextMenu {...menu.menuPos} onClose={menu.closeMenu} entry="topic-popup"
-      state={{ kind: 'topic', hasUnread: hasUnreadInRows([topic]), hasTopicsUnread: hasUnreadInRows(topics) }}
-      run={{ 'mark-read': () => markRead(topic.id), 'mark-topics-read': () => markRead(topics.map((row) => row.id)) }} />}
-    <MenuItem data-testid="group-menu-topic" data-pane-opener="" className="gg-topic-menu-open" style={topicRowStyle} render={<div data-emphasis={topic.unread_count > 0 || undefined} />} onClick={() => openTopicChat(topic.id)}>
-      <ListRowContent title={topic.name}
-        meta={topic.unread_count > 0 ? (calls > 0 ? <TopicCallChip count={calls} at /> : <TopicUnreadChip count={topic.unread_count} muted={topic.is_muted} />) : undefined} />
-    </MenuItem>
-  </div>{preview.card}</>
+      state={{ kind: 'topic', hasUnread: hasUnreadInRows([chat]), hasTopicsUnread: hasUnreadInRows(chats), pinned }}
+      run={{ 'mark-read': () => markRead(chat.id), 'mark-topics-read': () => markRead(chats.map((one) => one.id)), pin }} />}
+    <TopicMenuItem {...row}
+      row={{ ...(mobile ? longPress : preview.hover), onContextMenu: (event) => { preview.dismiss(); menu.onContextMenu(event) } }}
+      mark={<TopicAttention calls={chatAttention(chat).askingYou} unread={chatHasUnread(chat)} latest={chat.latest_call} />} />
+    {preview.card}
+  </>
 }

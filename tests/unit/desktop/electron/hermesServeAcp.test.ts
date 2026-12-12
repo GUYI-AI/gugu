@@ -1,6 +1,6 @@
 // @@@vitest-environment node
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, rmSync, existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { awaitFact } from '../../../support/awaitFact'
+import { cachedFixtureExecutable } from '../../../support/cachedFixtureExecutable'
 import { readDeliveryEnvelope, recoverDeliveryEnvelopes, renderDeliveryEnvelope } from '../../../../packages/core/src/local/agent/deliveryEnvelope'
 import { nativePromptMeta, indexNativePrompts, originalNativePrompt } from '../../../../packages/session-core/src/acp/native-prompt'
 
@@ -18,17 +19,18 @@ const ADAPTER = resolve(__dirname, '../../../../apps/desktop/electron/runtime/he
 const WS_MODULE = createRequire(__filename).resolve('ws')
 
 const FAKE_HERMES = String.raw`#!/usr/bin/env node
+if (process.argv[2] !== 'serve') process.exit(3)
 const fs = require('node:fs')
 const path = require('node:path')
 const { WebSocketServer } = require(process.env.FAKE_WS_MODULE)
 const record = (entry) => fs.appendFileSync(process.env.FAKE_RECORD, JSON.stringify(entry) + '\n')
-if (process.argv[2] !== 'serve') process.exit(3)
 record({
   kind: 'spawn',
   argv: process.argv.slice(2),
   managed: JSON.parse(fs.readFileSync(path.join(process.env.HERMES_MANAGED_DIR, 'config.yaml'), 'utf8')),
   env: {
     platformKeyCommand: process.env.GUGU_HERMES_PLATFORM_KEY_COMMAND ?? null,
+    platformKey: process.env.GUGU_HERMES_PLATFORM_KEY ?? null,
     secret0: process.env.GUGU_HERMES_SECRET_0 ?? null,
     bridgeInputsLeaked: ['GUGU_HERMES_BIN', 'GUGU_PLATFORM_MODELS', 'GUGU_HERMES_PLATFORM_MODEL'].filter((k) => k in process.env),
   },
@@ -51,10 +53,12 @@ wss.on('connection', (ws, req) => {
   let built = false
   const announceBuild = () => setTimeout(() => { built = true; record({ kind: 'built' }); event('session.info', { ...info }) }, 100)
   const steers = []
+  let rowSeq = 0
   const until = async (check) => { while (!check()) await new Promise((r) => setTimeout(r, 10)) }
   async function turn(text) {
     running = true
     interrupted = false
+    const userRow = ++rowSeq
     history.push({ role: 'user', text })
     record({ kind: 'turn', reasoning: info.reasoning_effort })
     event('message.start', {})
@@ -76,7 +80,8 @@ wss.on('connection', (ws, req) => {
     event('message.delta', { text: 'answer:' + text.slice(0, 20) })
     history.push({ role: 'assistant', text: 'answer' })
     running = false
-    event('message.complete', { text: 'answer', status: interrupted ? 'interrupted' : 'complete', usage: { context_used: 100, context_max: 1000 } })
+    event('message.complete', { text: 'answer', status: interrupted ? 'interrupted' : 'complete', usage: { context_used: 100, context_max: 1000 },
+      ...(text.includes('ROWS') ? { persisted_turn: { row_ids: [userRow], complete: true, user_row_id: userRow } } : {}) })
   }
   event('gateway.ready', { skin: {}, change_events: true, replay_epoch: 'x' })
   ws.on('message', async (raw) => {
@@ -149,9 +154,7 @@ function startBridge(env: Record<string, string>, permissionAnswer: (params: Rec
   const raw = join(tmpdir(), `hermes-serve-acp-${process.pid}-${Date.now()}`)
   mkdirSync(raw, { recursive: true })
   dir = realpathSync(raw)
-  const fake = join(dir, 'hermes')
-  writeFileSync(fake, FAKE_HERMES)
-  chmodSync(fake, 0o755)
+  const fake = cachedFixtureExecutable('hermes', FAKE_HERMES)
   const recordPath = join(dir, 'record.jsonl')
   const child = spawn(process.execPath, [ADAPTER], {
     cwd: dir,
@@ -207,7 +210,7 @@ describe('hermes serve bridge', () => {
     expect(spawned.managed.providers['gugu-platform']).toMatchObject({ base_url: 'https://relay.test.invalid/v1', key_cmd: "/bin/sh '/tmp/gugu-platform-credential-1-test.sh'", transport: 'codex_responses' })
     expect(spawned.managed.providers['gugu-platform']).not.toHaveProperty('api_key')
     expect(spawned.managed.mcp_servers.gugu).toEqual({ url: 'http://127.0.0.1:44100/mcp', headers: { Authorization: '${GUGU_HERMES_SECRET_0}' } })
-    expect(spawned.env).toEqual({ platformKeyCommand: null, secret0: 'Bearer mcp-secret', bridgeInputsLeaked: [] })
+    expect(spawned.env).toEqual({ platformKeyCommand: null, platformKey: null, secret0: 'Bearer mcp-secret', bridgeInputsLeaked: [] })
     expect(bridge.rpcs('session.create')[0]).toEqual({
       cwd: dir,
       source: 'acp',
@@ -224,6 +227,21 @@ describe('hermes serve bridge', () => {
     await awaitFact('commands', () => bridge.updates.find((u) => u.sessionUpdate === 'available_commands_update'))
     const commands = bridge.updates.find((u) => u.sessionUpdate === 'available_commands_update')!.availableCommands as { name: string }[]
     expect(commands.map((c) => c.name)).toEqual(['compress', 'my-skill'])
+  })
+
+  it('keeps a custom connection on its own endpoint with its key in the child environment only', async () => {
+    const bridge = startBridge({
+      GUGU_HERMES_PLATFORM_BASE_URL: 'https://custom.test.invalid/v1',
+      GUGU_HERMES_PLATFORM_KEY: 'fixture-connection',
+      GUGU_HERMES_PLATFORM_MODEL: 'custom-1',
+    })
+    expect((await newSession(bridge)).error).toBeUndefined()
+    const spawned = bridge.records().find((r) => r.kind === 'spawn')
+    const provider = spawned.managed.providers['gugu-platform']
+    expect(provider).toMatchObject({ base_url: 'https://custom.test.invalid/v1', api_key: '${GUGU_HERMES_PLATFORM_KEY}' })
+    expect(provider).not.toHaveProperty('key_cmd')
+    expect(spawned.env).toMatchObject({ platformKeyCommand: null, platformKey: 'fixture-connection' })
+    expect(JSON.stringify([spawned.managed, spawned.argv])).not.toContain('fixture-connection')
   })
 
   it('effort, model and approvals are session-scoped config.set calls, the way Hermes Desktop sets them', async () => {
@@ -249,6 +267,15 @@ describe('hermes serve bridge', () => {
     await bridge.request('session/set_config_option', { sessionId: 'stored-1', configId: 'effort', value: 'high' })
     await bridge.request('session/prompt', { sessionId: 'stored-1', prompt: [{ type: 'text', text: 'go' }] })
     expect(bridge.records().filter((r) => r.kind === 'turn').map((r) => r.reasoning)).toEqual(['high'])
+  })
+
+  it('a prompt is answered with the row id Hermes committed for its user message, when Hermes reports one', async () => {
+    const bridge = startBridge(PLATFORM_ENV)
+    await newSession(bridge)
+    const ask = (text: string) => bridge.request('session/prompt', { sessionId: 'stored-1', prompt: [{ type: 'text', text }] })
+    expect((await ask('ROWS one')).result).toEqual({ stopReason: 'end_turn', userMessageId: '1' })
+    expect((await ask('no receipt')).result).toEqual({ stopReason: 'end_turn' })
+    expect((await ask('ROWS three')).result).toEqual({ stopReason: 'end_turn', userMessageId: '3' })
   })
 
   it('a prompt streams and ends with its turn; the session title reads the message body, not the delivery envelope', async () => {

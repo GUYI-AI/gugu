@@ -5,5 +5,5 @@ export const EXIT_SIGNED_OUT = 79
 
 /** The compatibility run-account command shares main but remains under its old supervisor. */
 export function isSingleServerRun(): boolean {
-  return process.env.GUGU_SERVER_MODE === '1' && (process.argv[2] === undefined || process.argv[2] === 'run')
+  return process.env.GUGU_SERVER_MODE === '1' && (process.argv.at(2) === undefined || process.argv.at(2) === 'run')
 }

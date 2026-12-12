@@ -1,12 +1,12 @@
 export default {
   thisPhone: '这台手机',
-  groupJoinFailed: 'Agent 已创建，暂时无法加入群聊。可在项目中继续',
-  groupJoinDenied: 'Agent 已创建，但无法加入群聊',
-  groupJoinPending: 'Agent 已创建，入群申请等待管理员审核',
+  groupJoinFailed: '智能体已创建，暂时无法加入群聊。可在智能体列表中继续',
+  groupJoinDenied: '智能体已创建，但无法加入群聊',
+  groupJoinPending: '智能体已创建，入群申请等待管理员审核',
   closeSheet: '关闭面板',
   directory: {
-    deviceChanged: '账号或设备连接已改变，请重新打开项目列表。',
-    hostChanged: '账号或手机宿主状态已改变，请重新打开项目列表。',
+    deviceChanged: '账号或设备连接已改变，请重新打开列表。',
+    hostChanged: '账号或手机宿主状态已改变，请重新打开列表。',
   },
   setup: {
     missingIdentity: '手机设置缺少账号或安装标识。',
@@ -18,7 +18,7 @@ export default {
     channelClosed: '手机设备频道已断开：{{status}}',
     channelSubscribeFailed: '手机设备频道订阅失败：{{status}}',
     hostAuthChanged: '手机宿主的登录状态已改变',
-    sessionMismatch: '手机上的 Agent 与当前账号或设备不一致',
+    sessionMismatch: '手机上的智能体与当前账号或设备不一致',
     registrationMismatch: '手机设备登记信息不一致',
     nativeRegistrationUnreadable: '无法读取这台手机的原生设备登记。请更新手机安装包后重试。',
     installIdUnavailable: '无法保存设备标识（localStorage 不可用），这台手机无法登记为设备。',
@@ -26,11 +26,11 @@ export default {
   },
   phonePermissions: {
     systemPurpose: {
-      notifications: '接收 Agent 进展和聊天新消息',
-      batteryOptimization: '切走后 Agent 继续运行',
+      notifications: '接收智能体进展和聊天新消息',
+      batteryOptimization: '切走后智能体继续运行',
       camera: '扫码加好友、进群',
       microphone: '发语音消息',
-      fileAccess: '打开你选择的项目目录',
+      fileAccess: '打开你选择的文件夹',
     },
     rows: {
       calendar: { title: '日历', purpose: '读取和管理日程' },
@@ -50,7 +50,7 @@ export default {
     rowLabel: '{{title}}，{{status}}',
     partialReadFailed: '部分权限状态读取失败，点击对应项可重新读取。',
     openSettingsFailed: '无法打开系统权限设置，请在系统设置中找到咕咕。',
-    agentGroup: '此手机上的 Agent 可用',
+    agentGroup: '此手机上的智能体可用',
   },
   ios: {
     calendarStatusInvalid: '未读到有效的日历权限状态，请重新读取。',
@@ -65,7 +65,7 @@ export default {
     hostAccountMismatch: '本机宿主请求账号不匹配。',
     settingsNotConfigured: '本机设置入口尚未配置。',
     settingsSuperseded: '本机设置请求已被替代。',
-    notificationSettingsUnknown: '尚未读到已保存的本机 Agent 通知设置。',
+    notificationSettingsUnknown: '尚未读到已保存的本机智能体通知设置。',
     ownerUnavailable: '此安装包暂未提供本机身份核验。',
     ownerInvalid: '未读到有效的本机身份，请重新核验。',
     retirementFailed: '本机身份退役尚未完成，请重试。',

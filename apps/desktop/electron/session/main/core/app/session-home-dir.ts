@@ -40,7 +40,7 @@ function asciiAppDir(tier: string): string {
  * 这里只决定**新建**任务工作区时用哪个目录:它的路径落库在隐式项目那一行里,行在就用行里的,不再经过这里
  * ⇒ 改这里不会挪动已有的会话(#6948)。`paths` 只给单测换成 `path.win32` 用。
  */
-export function resolveSessionHomeDir(
+function resolveSessionHomeDir(
   userDataDir: string,
   appDataDir: string,
   tier: string,

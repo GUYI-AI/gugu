@@ -2,12 +2,12 @@
 // GUYI-AI/gugu#2548 the sidebar starts expanded, and as one list it collapses to a rail of avatars instead of away.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 // Reduced motion lands every collapse on its end value at once (PanelTrack), so the widths below are read without waiting on a spring.
-window.matchMedia = ((query: string) => ({ matches: query.includes('prefers-reduced-motion'), media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('prefers-reduced-motion'), media: query, addEventListener() {}, removeEventListener() {} }));
 
 const {
   innerSidebarMaxWidth,
@@ -53,7 +53,7 @@ describe('the sidebar starts expanded', () => {
     writeInterface('gugu.taskpage.sidebarWidth', Number('300'));
     await mount();
     expect(layout.isLeftOpen).toBe(true);
-    expect(layout.leftAnimatedWidth.get()).toBe(300);
+    expect(layout.track.drawn('list')).toBe(300);
   });
 
   it('comes back folded after a restart when the user had folded it', async () => {
@@ -64,32 +64,25 @@ describe('the sidebar starts expanded', () => {
     root = createRoot(host);
     await mount();
     expect(layout.isLeftOpen).toBe(false);
-    expect(layout.leftAnimatedWidth.get()).toBe(SIDEBAR_RAIL_PX);
-  });
-
-  it('zen mode folds it for the moment only: the next start is expanded', async () => {
-    await mount();
-    await act(async () => layout.toggleZenMode());
-    expect(layout.isLeftOpen).toBe(false);
-    expect(sidebarFolds.has('left')).toBe(false);
+    expect(layout.track.drawn('list')).toBe(SIDEBAR_RAIL_PX);
   });
 
   it('starts at the default width when nothing is stored', async () => {
     await mount();
     expect(layout.isLeftOpen).toBe(true);
-    expect(layout.leftAnimatedWidth.get()).toBe(SIDEBAR_DEFAULT_WIDTH_PX);
+    expect(layout.track.drawn('list')).toBe(SIDEBAR_DEFAULT_WIDTH_PX);
   });
 });
 
 describe('collapsing', () => {
   it('it collapses to the rail, never away', async () => {
     await mount();
-    expect(layout.leftAnimatedWidth.get()).toBe(SIDEBAR_DEFAULT_WIDTH_PX);
+    expect(layout.track.drawn('list')).toBe(SIDEBAR_DEFAULT_WIDTH_PX);
     await act(async () => layout.setCollapsed('left', true));
-    expect(layout.leftAnimatedWidth.get()).toBe(SIDEBAR_RAIL_PX);
+    expect(layout.track.drawn('list')).toBe(SIDEBAR_RAIL_PX);
     await act(async () => layout.toggleLeft());
     expect(layout.isLeftOpen).toBe(true);
-    expect(layout.leftAnimatedWidth.get()).toBe(SIDEBAR_DEFAULT_WIDTH_PX);
+    expect(layout.track.drawn('list')).toBe(SIDEBAR_DEFAULT_WIDTH_PX);
   });
 
   it('the occupied width runs from the rail to the full width with the same spring progress', () => {

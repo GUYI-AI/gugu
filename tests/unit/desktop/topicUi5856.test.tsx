@@ -16,10 +16,10 @@ import { createNode, createReactHarness, clickElement, deferred, message, render
 import { chatWindowStub } from '../../support/chatWindowStub'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 
-const listTopicsOfChat = vi.fn<(sourceChatId: string) => Promise<TopicSummary[]>>()
+const listTopicsOfChat = vi.fn<(sourceChatId: string, topicChatId?: string) => Promise<TopicSummary[]>>()
 vi.mock('../../../apps/desktop/src/lib/topics', () => ({
   topicService: {
-    listTopicsOfChat: (sourceChatId: string) => listTopicsOfChat(sourceChatId),
+    listTopicsOfChat: (sourceChatId: string, topicChatId?: string) => topicChatId === undefined ? listTopicsOfChat(sourceChatId) : listTopicsOfChat(sourceChatId, topicChatId),
   },
 }))
 
@@ -30,6 +30,7 @@ vi.mock('../../../apps/desktop/src/lib/chatMessageRevalidation', async (importOr
 }))
 
 const { useTopicsOfChat, topicsSourceChatId } = await import('../../../apps/desktop/src/hooks/useTopics')
+const { announceTopicLineChange } = await import('../../../apps/desktop/src/lib/topicLineChanges')
 const { useTopicSurface } = await import('../../../apps/desktop/src/hooks/useTopicSurface')
 const { TopicAnchorCard } = await import('../../../apps/desktop/src/components/chat/TopicAnchorCard')
 const { canSourceTopic } = await import('../../../apps/desktop/src/components/chat/topicAnchorModels')
@@ -265,7 +266,6 @@ describe('一条会话在界面上叫什么(会话列表 / 转发目标 / 话题
   it('❌ dm/ai 的对端解析不出来时必须是空串,不许拿兜底名冒充(#1623 / #1624)', () => {
     // 假名字会把「对端解析失败」这个 bug 藏起来:#1623 就是一条 agent 私聊安静地画成「聊天」。
     expect(chatDisplayName({ kind: 'dm', name: '', peer_alias: null }, undefined)).toBe('')
-    expect(chatDisplayName({ kind: 'ai', name: '', peer_alias: null }, undefined)).toBe('')
     expect(chatDisplayName({ kind: 'dm', name: '', peer_alias: null }, '  ')).toBe('')
   })
 })
@@ -340,6 +340,24 @@ describe('useTopicsOfChat', () => {
     expect([...observed.byMessage!.keys()]).toEqual(['msg-b'])
   })
 
+  // @@@topic-lines
+  it('the group head keeps the list: a topic message counts once with no read, a row reads that topic, a gap reads all', async () => {
+    listTopicsOfChat.mockResolvedValue([topic({ chat_id: 'topic-1', message_count: 2, last_message_at: '2026-09-18T00:00:00.000Z' })])
+    await renderWithAppProviders(harness, createNode(Probe, { sourceChatId: 'chat-A' }), { auth: { id: 'user-1' }, chat: chatWindowStub() })
+    await vi.waitFor(() => expect(observed.topics).toHaveLength(1))
+    listTopicsOfChat.mockClear()
+    const head = { kind: 'message' as const, topicId: 'topic-1', messageId: 'm-3', createdAt: '2026-09-18T00:03:00.000Z' }
+    await act(async () => { announceTopicLineChange('user-1', 'chat-A', head); announceTopicLineChange('user-1', 'chat-A', head) })
+    expect(observed.topics[0]).toMatchObject({ message_count: 3, last_message_at: '2026-09-18T00:03:00.000Z' })
+    await act(async () => { announceTopicLineChange('user-1', 'chat-B', { ...head, messageId: 'm-4' }) })
+    expect(observed.topics[0]!.message_count).toBe(3)
+    expect(listTopicsOfChat).not.toHaveBeenCalled()
+    await act(async () => { announceTopicLineChange('user-1', 'chat-A', { kind: 'row', topicId: 'topic-1' }); await Promise.resolve() })
+    expect(listTopicsOfChat).toHaveBeenLastCalledWith('chat-A', 'topic-1')
+    await act(async () => { announceTopicLineChange('user-1', 'chat-A', { kind: 'all' }); await Promise.resolve() })
+    expect(listTopicsOfChat).toHaveBeenLastCalledWith('chat-A')
+  })
+
   it('sourceChatId 为 null 时不请求（话题上不再开话题，单层不嵌套）', async () => {
     await harness.render(createElement(Probe, { sourceChatId: null }))
     expect(listTopicsOfChat).not.toHaveBeenCalled()
@@ -376,196 +394,36 @@ describe('useTopicsOfChat', () => {
   })
 })
 
-// @@@5856 会话列表里「话题挂在来源线底下」的两条规则 + 「开成分栏」那条请求的收发。
-//
-// owner 2026-09-19:「怎么还有把一个 topic 当做群的形式表达,我前面提的 7 个问题,不是让你改了吗」
-// 这一组钉的是**我上一版真的做错了的三件事**:
-//   ① 话题占了一行平级的会话(他截图框的就是这个)。
-//   ② 点子行毫无反应 —— 请求在聊天区挂载之前发出去,没人接,丢了。
-//   ③ 分栏是 subject-scoped 的:点下去那一刻主区显示的还是上一条线,当场开分栏会记到旧线名下,
-//      切过去之后立刻不显示,看起来还是「点了没反应」。
-describe('会话列表:话题是来源线的子行,不是一行平级的会话', () => {
-  type Row = {
-    id: string; kind: string; name: string
-    source_chat_id?: string | null; last_message_at?: string
-    is_pinned?: boolean; is_marked_unread?: boolean; unread_count?: number
-  }
-  const chat = (id: string, over: Partial<Row> = {}): Row =>
-    ({ id, kind: 'group', name: id, last_message_at: '2026-09-19T00:00:00Z', unread_count: 0, ...over })
-  const topicRow = (id: string, source: string, over: Partial<Row> = {}): Row =>
-    chat(id, { kind: 'topic', source_chat_id: source, ...over })
-  const byTime = (a: Row, b: Row) => (b.last_message_at ?? '').localeCompare(a.last_message_at ?? '')
-  const all = () => true
-  const allListed = () => true
-  const nest = async () => import('../../../apps/desktop/src/components/chatListTopicNesting')
-
-  it('话题按来源线归组，并且永远不占一行顶层', async () => {
-    const { groupTopicsBySource, isTopLevelChatRow } = await nest()
-    const rows = [chat('g1'), topicRow('t1', 'g1'), chat('g2'), topicRow('t2', 'g1'), topicRow('t3', 'g2')]
-    const nesting = groupTopicsBySource(rows as never, all, byTime as never, allListed)
-    expect(nesting.bySource.get('g1')?.map((r) => r.id)).toEqual(['t1', 't2'])
-    expect(nesting.bySource.get('g2')?.map((r) => r.id)).toEqual(['t3'])
-    for (const row of rows) {
-      expect(isTopLevelChatRow(row as never, nesting, all, all)).toBe(row.kind !== 'topic')
-    }
-  })
-
-  it('来源线底下的子行：置顶的话题排在没置顶的前面，再按时间', async () => {
-    const { groupTopicsBySource } = await nest()
-    const rows = [chat('g1'), topicRow('new', 'g1', { last_message_at: '2026-11-03T00:00:00Z' }), topicRow('mid', 'g1', { last_message_at: '2026-11-02T00:00:00Z' }), topicRow('old', 'g1', { last_message_at: '2026-11-01T00:00:00Z', is_pinned: true })]
-    const nesting = groupTopicsBySource(rows as never, all, byTime as never, allListed)
-    expect(nesting.bySource.get('g1')?.map((r) => r.id)).toEqual(['old', 'new', 'mid'])
-  })
-
-  it('溯源指针缺失的话题不归到任何一条线下（❌ 也不因此凭空消失）', async () => {
-    const { groupTopicsBySource, isTopLevelChatRow } = await nest()
-    const orphan = topicRow('t-orphan', 'g1', { source_chat_id: null })
-    const nesting = groupTopicsBySource([chat('g1'), orphan] as never, all, byTime as never, allListed)
-    expect(nesting.bySource.size).toBe(0)
-    // 挂不上去 ⇒ 退回顶层。人还在这条话题里、它照样给人发通知,❌ 不许从列表上蒸发。
-    expect(isTopLevelChatRow(orphan as never, nesting, all, all)).toBe(true)
-  })
-
-  // @@@5856 找茬第十轮的阻断:群主把来源群解散/归档之后,我仍是话题成员、话题仍 active、
-  // 消息照样通知我,但子行没地方挂 ⇒ 两条话题一起从列表上消失,连搜都搜不到。
-  it('来源线被归档/已退出:它底下的话题退回顶层，❌ 不许跟着一起消失', async () => {
-    const { groupTopicsBySource, isTopLevelChatRow, splitSunkTopics } = await nest()
-    const archived = chat('发版群')
-    const t1 = topicRow('分片下载', '发版群')
-    const listed = (row: { id: string }) => row.id !== '发版群'
-    const nesting = groupTopicsBySource(
-      [archived, t1] as never, (row) => listed(row), byTime as never,
-      (sourceId) => listed({ id: sourceId }),
-    )
-    expect(nesting.bySource.size).toBe(0)
-    expect(isTopLevelChatRow(t1 as never, nesting, listed as never, all)).toBe(true)
-    // 反例:来源线还在时它就该老老实实当子行,❌ 不许两头都出现。
-    const healthy = groupTopicsBySource([archived, t1] as never, all, byTime as never, allListed)
-    expect(isTopLevelChatRow(t1 as never, healthy, all, all)).toBe(false)
-    expect(splitSunkTopics(healthy.bySource.get('发版群') ?? [], () => false).live.map((r) => r.id))
-      .toEqual(['分片下载'])
-  })
-
-  it('搜到的是话题、来源线一个字都不匹配时，来源线照样占一行 —— 否则那条话题无处可挂', async () => {
-    const { groupTopicsBySource, isTopLevelChatRow } = await nest()
-    const source = chat('发版群')
-    const hit = topicRow('分片下载', '发版群')
-    const miss = chat('别的群')
-    const matchesSearch = (row: { id: string }) => row.id === '分片下载'
-    const nesting = groupTopicsBySource(
-      [source, hit, miss] as never, matchesSearch as never, byTime as never, allListed)
-    expect(nesting.bySource.get('发版群')?.map((r) => r.id)).toEqual(['分片下载'])
-    // 正例与反例都要:命中了才留,没命中也没有子行的照样被搜索筛掉。
-    expect(isTopLevelChatRow(source as never, nesting, all, matchesSearch as never)).toBe(true)
-    expect(isTopLevelChatRow(miss as never, nesting, all, matchesSearch as never)).toBe(false)
-  })
-
-  // @@@5856 找茬第十轮的阻断:isSunkTopic 只对 kind==='topic' 为真,而话题永不占顶层 ⇒
-  // 列表底部那个「更早」分段恒空,沉降在产品里整个死掉了(spec:「没有开关,只有沉降」)。
-  // 沉降必须发生在**子行**这一层。
-  it('沉降发生在子行这一层：静了太久的收进「更早」，活着的照常显示', async () => {
-    const { groupTopicsBySource, splitSunkTopics } = await nest()
-    const live = topicRow('活的', 'g1', { last_message_at: '2026-09-19T00:00:00Z' })
-    const old = topicRow('沉了的', 'g1', { last_message_at: '2026-08-01T00:00:00Z' })
-    const nesting = groupTopicsBySource([chat('g1'), live, old] as never, all, byTime as never, allListed)
-    const isSunk = (row: { id: string }) => row.id === '沉了的'
-    const split = splitSunkTopics(nesting.bySource.get('g1') ?? [], isSunk as never)
-    expect(split.live.map((r) => r.id)).toEqual(['活的'])
-    expect(split.sunk.map((r) => r.id)).toEqual(['沉了的'])
-    // 反例:一条都没沉时不许凭空冒出「更早」那一行。
-    expect(splitSunkTopics(nesting.bySource.get('g1') ?? [], () => false).sunk).toEqual([])
-  })
-
-  // owner 2026-09-20 实测后将每条来源线的上限收至 3 条。
-  it('子行最多摊开 3 条,多出来的并进同一个「更多」——❌ 不是消失,也❌ 不另加一个折叠控件', async () => {
-    const { groupTopicsBySource, splitSunkTopics } = await nest()
-    // 从新到旧 8 条;byTime 把它们排成 t8…t1。
-    const rows = Array.from({ length: 8 }, (_, index) => topicRow(
-      `t${index + 1}`, 'g1', { last_message_at: `2026-09-${String(10 + index).padStart(2, '0')}T00:00:00Z` },
-    ))
-    const nesting = groupTopicsBySource([chat('g1'), ...rows] as never, all, byTime as never, allListed)
-    const split = splitSunkTopics(nesting.bySource.get('g1') ?? [], () => false)
-    expect(split.live).toHaveLength(3)
-    expect(split.live.map((r) => r.id)).toEqual(['t8', 't7', 't6'])
-    // 多出来的五条进「更多」,一条都不许丢。
-    expect(split.sunk.map((r) => r.id)).toEqual(['t5', 't4', 't3', 't2', 't1'])
-    // 阳控:刚好 3 条时不显示「更多」。
-    const few = groupTopicsBySource([chat('g2'), ...rows.slice(0, 3).map((r) => ({ ...r, source_chat_id: 'g2' }))] as never, all, byTime as never, allListed)
-    expect(splitSunkTopics(few.bySource.get('g2') ?? [], () => false).sunk).toEqual([])
-  })
-
-  it('条数与时间两道并存:先按时间沉,再按条数收,「更早」里时间序不乱', async () => {
-    const { groupTopicsBySource, splitSunkTopics } = await nest()
-    const rows = Array.from({ length: 7 }, (_, index) => topicRow(
-      `u${index + 1}`, 'g1', { last_message_at: `2026-09-${String(10 + index).padStart(2, '0')}T00:00:00Z` },
-    ))
-    const nesting = groupTopicsBySource([chat('g1'), ...rows] as never, all, byTime as never, allListed)
-    // u1 静太久 ⇒ 时间沉;剩下六条里只摊开三条,溢出的三条排在时间沉的前面(它们更新)。
-    const split = splitSunkTopics(nesting.bySource.get('g1') ?? [], ((row: { id: string }) => row.id === 'u1') as never)
-    expect(split.live.map((r) => r.id)).toEqual(['u7', 'u6', 'u5'])
-    expect(split.sunk.map((r) => r.id)).toEqual(['u4', 'u3', 'u2', 'u1'])
-  })
-
-  // 角标数的是未读;有未读的话题若被条数上限并进「更多」,角标就清不掉(owner 10-19 现场:总群第 5 条话题 3 条未读)。
-  it('有未读的话题不受 3 条上限，读完就回到上限之内', async () => {
-    const { groupTopicsBySource, splitSunkTopics } = await nest()
-    const rows = Array.from({ length: 5 }, (_, index) => topicRow(
-      `v${index + 1}`, 'g1', { last_message_at: `2026-09-${String(10 + index).padStart(2, '0')}T00:00:00Z`, unread_count: index === 0 ? 3 : 0 },
-    ))
-    const nesting = groupTopicsBySource([chat('g1'), ...rows] as never, all, byTime as never, allListed)
-    const split = splitSunkTopics(nesting.bySource.get('g1') ?? [], () => false)
-    expect(split.live.map((r) => r.id)).toEqual(['v5', 'v4', 'v3', 'v1'])
-    expect(split.sunk.map((r) => r.id)).toEqual(['v2'])
-    // 阴控:同一条读完(unread_count 0)就照常按条数收进「更多」。
-    const read = rows.map((r) => ({ ...r, unread_count: 0 }))
-    const after = splitSunkTopics(groupTopicsBySource([chat('g1'), ...read] as never, all, byTime as never, allListed).bySource.get('g1') ?? [], () => false)
-    expect(after.live.map((r) => r.id)).toEqual(['v5', 'v4', 'v3'])
-    expect(after.sunk.map((r) => r.id)).toEqual(['v2', 'v1'])
-  })
-
-  it('more reveals all read and old topics inline in the original order', async () => {
-    const { splitSunkTopics } = await nest()
-    const rows = Array.from({ length: 200 }, (_, index) => topicRow(`p${index}`, 'g1'))
-    expect(splitSunkTopics(rows as never, () => false).live).toHaveLength(3)
-    expect(splitSunkTopics(rows as never, () => true, undefined, true)).toEqual({ live: rows, sunk: [] })
-  })
-
-})
-
-// #62 a topic is a main conversation: the open topic catches up to its own summary for every reader. A source-line member who
-// never spoke in it gets no message_created for its rows, only the source line's chat_changed naming the topic.
+// #62 a topic is a main conversation: the open topic catches up to its own summary for every reader. Its list follows the
+// group's head channel, which every member of the group is on (@@@topic-lines), whether or not they spoke in the topic.
 describe('an open topic follows its summary for every reader, member or not', () => {
   beforeEach(() => followRendererSession('SIGNED_IN', 'user-1'))
-  type RevisionListener = (operations: readonly { revision: string; event: string; payload: unknown }[]) => void | Promise<void>
-  let listeners: Map<string, Set<RevisionListener>>
-  const subscribeAccountRevision = (event: string, listener: RevisionListener) => {
-    let bucket = listeners.get(event)
-    if (!bucket) { bucket = new Set(); listeners.set(event, bucket) }
-    bucket.add(listener)
-    return () => { bucket.delete(listener) }
-  }
-  async function emit(event: string, chatId: string, extra: Record<string, unknown> = {}) {
+  async function emit(groupId: string, topicId: string) {
     await act(async () => {
-      for (const listener of listeners.get(event) ?? []) await listener([{ revision: '1', event, payload: { chat_id: chatId, tombstone: false, ...extra } }])
+      announceTopicLineChange('user-1', groupId, { kind: 'row', topicId })
       await Promise.resolve()
     })
   }
   const refreshLine = vi.fn<(chatId: string) => Promise<unknown>>()
+  const createTopic = vi.fn(async () => null)
+  const onCreateFailed = vi.fn()
   let lineMessages: MessageItem[]
   let surface: ReturnType<typeof useTopicSurface> | null
-  function Probe({ chat }: { chat: Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'> }) {
-    surface = useTopicSurface({ chat, messages: lineMessages, lineSettled: true, refreshLine, subscribeAccountRevision, onCreateFailed: vi.fn() })
+  type Chat = Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'>
+  function Probe({ chat, lineSettled }: { chat: Chat; lineSettled: boolean }) {
+    surface = useTopicSurface({ chat, messages: lineMessages, lineSettled, refreshLine, onCreateFailed })
     return null
   }
-  async function mount(chat: Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'>) {
-    await renderWithAppProviders(harness, createNode(Probe, { chat }), { chat: chatWindowStub() })
+  async function mount(chat: Chat, lineSettled = true) {
+    await renderWithAppProviders(harness, createNode(Probe, { chat, lineSettled }), { chat: { ...chatWindowStub(), createTopic } })
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
   }
   beforeEach(() => {
-    listeners = new Map()
     lineMessages = []
     surface = null
     refreshLine.mockReset().mockResolvedValue(undefined)
+    createTopic.mockClear()
+    onCreateFailed.mockClear()
   })
 
   it('refreshes the open topic once for a newer summary, however often the source line repeats it', async () => {
@@ -575,17 +433,50 @@ describe('an open topic follows its summary for every reader, member or not', ()
     await mount({ id: 'topic-1', kind: 'topic', source_chat_id: 'chat-A' })
     expect(listTopicsOfChat).toHaveBeenCalledWith('chat-A')
     expect(surface?.anchorsByMessageId).toBeNull()
-    await emit('chat_changed', 'chat-A', { entity_id: 'topic-1' })
+    await emit('chat-A', 'topic-1')
     expect(refreshLine).not.toHaveBeenCalled()
     listTopicsOfChat.mockResolvedValue([topic({ is_participant: false, last_message_at: '2026-09-18T00:01:00.000Z', message_count: 2 })])
-    for (let i = 0; i < 3; i++) await emit('chat_changed', 'chat-A', { entity_id: 'topic-1' })
+    for (let i = 0; i < 3; i++) await emit('chat-A', 'topic-1')
     expect(refreshLine).toHaveBeenCalledExactlyOnceWith('topic-1')
   })
 
   it('a group line never refreshes itself from its topics\' summaries', async () => {
     listTopicsOfChat.mockResolvedValue([topic({ last_message_at: '2026-09-18T00:05:00.000Z' })])
     await mount({ id: 'chat-A', kind: 'group', source_chat_id: null })
-    await emit('chat_changed', 'chat-A', { entity_id: 'topic-1' })
+    await emit('chat-A', 'topic-1')
     expect(refreshLine).not.toHaveBeenCalled()
+  })
+
+  it('waits for the topic line to settle and compares only confirmed messages', async () => {
+    const chat: Chat = { id: 'topic-1', kind: 'topic', source_chat_id: 'chat-A' }
+    lineMessages = [
+      message({ id: 'confirmed', seq: 1, created_at: '2026-09-18T00:00:00.000Z' }),
+      message({ id: 'pending', seq: 0, created_at: '2026-09-18T00:02:00.000Z' }),
+    ]
+    listTopicsOfChat.mockResolvedValue([topic({ last_message_at: '2026-09-18T00:01:00.000Z' })])
+
+    await mount(chat, false)
+    expect(refreshLine).not.toHaveBeenCalled()
+    await mount(chat)
+
+    expect(refreshLine).toHaveBeenCalledExactlyOnceWith('topic-1')
+  })
+
+  it('reports a missing source and passes the current text to topic creation', async () => {
+    const chat: Chat = { id: 'chat-A', kind: 'group', source_chat_id: null }
+    listTopicsOfChat.mockResolvedValue([])
+    await mount(chat)
+    await act(async () => { await surface!.openTopicFromMessage('new-source') })
+    expect(onCreateFailed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      message: 'Topic source message is not in the current message window',
+    }))
+    expect(createTopic).not.toHaveBeenCalled()
+
+    lineMessages = [message({ id: 'new-source', chat_id: chat.id, content: 'Latest source text' })]
+    await mount(chat)
+    await act(async () => { await surface!.openTopicFromMessage('new-source') })
+    expect(createTopic).toHaveBeenCalledExactlyOnceWith({
+      sourceChatId: chat.id, sourceMessageId: 'new-source', name: 'Latest source text',
+    })
   })
 })

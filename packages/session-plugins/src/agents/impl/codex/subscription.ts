@@ -50,15 +50,16 @@ export function codexSubscriptionBehavior(): ISubscriptionBehavior {
 }
 
 export async function readCodexPlan(ctx: AgentAuthContext): Promise<SubscriptionPlanReading> {
+  const env: Partial<AgentAuthContext['env']> = ctx.env;
   // 用户自己挪了 CODEX_HOME 而 fs 照不到 ⇒ 读出来的会是别的账号，判不出。
-  if (ctx.env.CODEX_HOME?.trim() && !ctx.fsFollowsConfigRoot) {
+  if (env.CODEX_HOME?.trim() && !ctx.fsFollowsConfigRoot) {
     return { payer: 'unknown', message: 'CODEX_HOME 指到了别处，咕咕读不到那一份。' };
   }
   const configRaw = await ctx.fs.read('.codex/config.toml').catch(() => null);
   const custom = configRaw ? customProviderOf(configRaw) : null;
-  const officialApiKey = custom === 'api.openai.com' && (ctx.env.OPENAI_API_KEY?.trim() || ctx.env.CODEX_API_KEY?.trim());
-  if (custom && !officialApiKey) return { payer: 'custom-endpoint', endpoint: custom };
-  if (ctx.env.OPENAI_API_KEY?.trim() || ctx.env.CODEX_API_KEY?.trim()) return { payer: 'api-key' };
+  const apiKey = env.OPENAI_API_KEY?.trim() || env.CODEX_API_KEY?.trim();
+  if (custom && !(custom === 'api.openai.com' && apiKey)) return { payer: 'custom-endpoint', endpoint: custom };
+  if (apiKey) return { payer: 'api-key' };
   return planFromAuthJson(await readCodexCredentials(ctx));
 }
 
@@ -94,17 +95,15 @@ export async function readCodexUsage(
   if (plan.payer !== 'subscription') return usageUnavailable('not-reported');
   try {
     const native = Boolean(ctx.env[CODEX_NATIVE_AUTH_ENDPOINT]);
-    let credentials = native ? (await requestNativeCodexAccess(ctx.env, { useToken: true }))?.credentials ?? null : await readCodexCredentials(ctx);
-    let tokens = objectAt(credentials, 'tokens');
+    let tokens = objectAt(native ? (await requestNativeCodexAccess(ctx.env, { useToken: true }))?.credentials : await readCodexCredentials(ctx), 'tokens');
     const accessToken = tokens?.access_token;
     if (typeof accessToken !== 'string' || !accessToken) throw new Error('Codex 登录凭据中没有可读取的访问令牌。');
     // Refresh through Codex, the authority for this profile, rather than rotating its token independently.
     const payload = jwtPayload(accessToken);
     // `exp` is the issuer's clock; `serverNow()` is this runtime's best reading of real time (`@@@server-clock`).
     if (!native && typeof payload?.exp === 'number' && payload.exp * 1000 <= serverNow()) {
-      await askAppServer(ctx, 'account/read', { refreshToken: true });
-      credentials = await readCodexCredentials(ctx);
-      tokens = objectAt(credentials, 'tokens');
+      await withCodexAppServer(ctx, server => server.request('account/read', { refreshToken: true }));
+      tokens = objectAt(await readCodexCredentials(ctx), 'tokens');
     }
     const token = tokens?.access_token;
     if (typeof token !== 'string' || !token) throw new Error('Codex 登录已失效，请重新登录。');
@@ -122,30 +121,30 @@ export async function readCodexUsage(
   }
 }
 
-/** cockpit-tools codex_quota.rs: primary/secondary are positions; duration supplies their actual labels. */
+type AdditionalRateLimit = { limit_name?: unknown; metered_feature?: unknown; rate_limit?: unknown };
+
+/** primary/secondary are positions; the provider's duration supplies the labels. */
 export function windowsFromUsage(response: unknown, now = Date.now()): SubscriptionUsageWindow[] {
   const snapshots: Array<[string | undefined, unknown]> = [[undefined, objectAt(response, 'rate_limit')]];
-  const additional = (response as { additional_rate_limits?: unknown } | null)?.additional_rate_limits;
+  const additional = (response as { additional_rate_limits?: (AdditionalRateLimit | null)[] } | null)?.additional_rate_limits;
   if (Array.isArray(additional)) for (const item of additional) {
     const name = item?.limit_name ?? item?.metered_feature;
-    if (typeof name === 'string') snapshots.push([name, item.rate_limit]);
+    if (typeof name === 'string') snapshots.push([name, item?.rate_limit]);
   }
-  const windows: SubscriptionUsageWindow[] = [];
-  for (const [group, snapshot] of snapshots) for (const key of ['primary_window', 'secondary_window']) {
+  return snapshots.flatMap(([group, snapshot]) => ['primary_window', 'secondary_window'].flatMap(key => {
     const window = objectAt(snapshot, key);
     const usedPercent = finiteNumber(window?.used_percent);
-    if (usedPercent === undefined) continue;
+    if (usedPercent === undefined) return [];
     const seconds = finiteNumber(window?.limit_window_seconds);
     const resetAt = finiteNumber(window?.reset_at);
     const resetAfter = finiteNumber(window?.reset_after_seconds);
-    windows.push({
+    return [{
       ...(group ? { group } : {}),
       ...(seconds !== undefined && seconds > 0 ? { windowMinutes: Math.ceil(seconds / 60) } : {}),
       usedPercent: clampPercent(usedPercent),
       ...(resetAt !== undefined ? { resetsAt: resetAt * 1000 } : resetAfter !== undefined && resetAfter >= 0 ? { resetsAt: now + resetAfter * 1000 } : {}),
-    });
-  }
-  return windows;
+    }];
+  }));
 }
 
 /**
@@ -156,11 +155,7 @@ export type CodexPrepareOptions = { verifyThreads?: readonly { id: string; path:
 
 /** Native initialize is also the migration's index preparation entry; it never edits state tables. */
 export async function prepareCodexHistory(ctx: Pick<AgentAuthContext, 'cli' | 'env'>, options: CodexPrepareOptions = {}): Promise<void> {
-  await askAppServer(ctx, null, {}, options);
-}
-
-async function askAppServer(ctx: Pick<AgentAuthContext, 'cli' | 'env'>, method: string | null, params: unknown, options: CodexPrepareOptions = {}): Promise<unknown> {
-  return withCodexAppServer(ctx, (server) => method === null ? Promise.resolve(server.initialized) : server.request(method, params), options);
+  await withCodexAppServer(ctx, async server => server.initialized, options);
 }
 
 export type CodexAppServer = { initialized: unknown; request: (method: string, params: unknown) => Promise<unknown> };
@@ -181,9 +176,10 @@ async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 
   const { signal } = options;
   signal?.throwIfAborted();
   await options.processObserver?.beforeSpawn();
-  const binary = ctx.env.GUGU_CODEX_BIN?.trim() || ctx.cli;
+  const env: Partial<AgentAuthContext['env']> = ctx.env;
+  const binary = env.GUGU_CODEX_BIN?.trim() || ctx.cli;
   let failure: Error | null = null;
-  const owned = spawnOwnedChild(binary, [...options.args ?? [], ...nativeCodexSessionArgs(ctx.env), 'app-server'], { env: ctx.env, stdio: ['pipe', 'pipe', 'pipe'], onError: error => { failure = error; } });
+  const owned = spawnOwnedChild(binary, [...options.args ?? [], ...nativeCodexSessionArgs(env), 'app-server'], { env, stdio: 'pipe', onError: error => { failure = error; } });
   const child = owned.child;
   let stderrTail = '';
   child.stderr?.on('data', (chunk: Buffer) => {
@@ -192,7 +188,7 @@ async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 
     if (/failed to refresh token/i.test(stderrTail)) options.onAuthRefreshFailure?.();
   });
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
-  const lines = createJsonlReader({ input: child.stdout! });
+  const lines = createJsonlReader({ input: child.stdout });
   lines.on('line', line => {
     let message: { id?: number; result?: unknown; error?: { message?: unknown } };
     try { message = JSON.parse(line); } catch { return; }
@@ -205,7 +201,7 @@ async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 
   let nextId = 1;
   const request = (name: string, body: unknown) => new Promise<unknown>((resolve, reject) => {
     const id = nextId++; pending.set(id, { resolve, reject });
-    child.stdin!.write(JSON.stringify({ id, method: name, params: body }) + '\n');
+    child.stdin.write(JSON.stringify({ id, method: name, params: body }) + '\n');
   });
   const exited = new Promise<never>((_, reject) => {
     child.once('close', code => reject(failure ?? new Error('Codex app-server exited (' + code + ')')));
@@ -213,23 +209,25 @@ async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 
   });
   exited.catch(() => {});
   let abort!: () => void;
-  let initializeTimer: ReturnType<typeof setTimeout> | undefined;
   const aborted = new Promise<never>((_, reject) => {
     abort = () => reject(signal?.reason ?? new Error('Codex preparation cancelled'));
     signal?.addEventListener('abort', abort, { once: true });
   });
+  const timedRequest = (method: string, params: unknown, phase: 'initialize' | 'request') => {
+    const timeout = Promise.withResolvers<never>();
+    const timer = setTimeout(() => timeout.reject(new Error(`Codex app-server ${phase} timed out`)), options.requestTimeoutMs ?? APP_SERVER_TIMEOUT_MS);
+    const response = Promise.race([request(method, params), exited, aborted, timeout.promise]);
+    const clearTimer = () => clearTimeout(timer);
+    void response.then(clearTimer, clearTimer);
+    return response;
+  };
   try {
     if (options.processObserver) await options.processObserver.spawned(child.pid ?? 0);
-    const initializeTimeout = new Promise<never>((_, reject) => { initializeTimer = setTimeout(() => reject(new Error('Codex app-server initialize timed out')), options.requestTimeoutMs ?? APP_SERVER_TIMEOUT_MS); });
-    const initialized = await Promise.race([request('initialize', { clientInfo: { name: 'gugu', title: 'Gugu', version: '0' }, capabilities: null }), exited, aborted, initializeTimeout]);
-    clearTimeout(initializeTimer);
-    child.stdin!.write(JSON.stringify({ method: 'initialized' }) + '\n');
+    const initialized = await timedRequest('initialize', { clientInfo: { name: 'gugu', title: 'Gugu', version: '0' }, capabilities: null }, 'initialize');
+    child.stdin.write(JSON.stringify({ method: 'initialized' }) + '\n');
     const server: CodexAppServer = { initialized, request: async (method, params) => {
       signal?.throwIfAborted();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Codex app-server request timed out')), options.requestTimeoutMs ?? APP_SERVER_TIMEOUT_MS); });
-      try { return await Promise.race([request(method, params), exited, aborted, timeout]); }
-      finally { clearTimeout(timer); }
+      return await timedRequest(method, params, 'request');
     } };
     for (const expected of options.verifyThreads ?? []) {
       const response = await server.request('thread/read', { threadId: expected.id, includeTurns: false });
@@ -246,7 +244,6 @@ async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 
     throw error;
   } finally {
     signal?.removeEventListener('abort', abort); lines.close();
-    clearTimeout(initializeTimer);
     if (options.processObserver) {
       await owned.stop({ graceMs: 2_000 });
       await options.processObserver.closed();

@@ -6,8 +6,9 @@ import { runInAction } from 'mobx';
 import { WorkspaceLayout, WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
 import { WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
-import { BlockHomeColumn } from '@renderer/features/sidebar/home-column';
-import { setInnerSidebarFolded } from '@renderer/features/sidebar/inner-sidebar-fold';
+import { ScreenHomeColumn } from '@renderer/features/sidebar/home-column';
+import { setScreenColumnFolded } from '@renderer/features/sidebar/inner-sidebar-fold';
+import { screenLayout } from '@renderer/app/screen-layout';
 import { sidebarFolds } from '@renderer/features/sidebar/sidebar-folds';
 import { publishChatSummaries } from '@/lib/chatSummariesBridge';
 import '@/styles/tokens.css';
@@ -18,22 +19,19 @@ import '@renderer/index.css';
  * GUYI-AI/gugu#2548 叠一层(owner 11-12): beside the one list, the content is a card stacked on the list — the same
  * layering as the icon rail and the list. Direction A (owner 11-26, GUYI-AI/gugu-dev#1515, desktop-shell.css
  * @@@inner-on-card): a group's / project's inner column is the left part of that card — inside the reading surface, at its
- * left corners, no line between it and the messages (@@@block-home: the column is drawn in its block); its modules are
+ * left corners, no line between it and the messages (@@@screen-home: the column is drawn outside the split message area); its modules are
  * parted from the messages by one open line on the column's right edge, from under the head to the card's bottom gap
  * (inner-sidebar-head.css @@@inner-modules); folded, the content is the whole card again.
  */
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 vi.mock('@renderer/lib/components/titlebar/shell-titlebar', async (original) => ({ ...(await original<object>()), ShellSidebarToggle: () => null }));
-vi.mock('@renderer/features/sample-project/use-sample-project', () => ({ useSampleProject: () => ({ shown: false, settled: true, owner: null }) }));
 // The column as InnerSidebarFrame draws it (its rows have their own tests): a head, then the modules.
 const modules = vi.hoisted(() => ({ open: null as string | null }));
 vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
   const { createElement } = await import('react');
-  const { observable } = await import('mobx');
   const { InnerModuleStack } = await import('@renderer/features/sidebar/inner-sidebar-parts');
   return {
-    innerSidebarShownFor: observable.box<string | null>(null),
     HomeColumnBody: () => createElement('div', { 'data-region': 'inner-sidebar', className: 'relative flex h-full w-full flex-col' },
       createElement('div', { 'data-test-head': '', style: { height: 79 } }),
       createElement(InnerModuleStack, { open: modules.open, modules: [
@@ -51,8 +49,8 @@ beforeEach(async () => {
   sidebarFolds.clear();
   modules.open = null;
   publishChatSummaries([
-    { id: 'group', kind: 'group', name: 'Planning', unread_count: 0, member_user_ids: [] },
-    { id: 'dm', kind: 'dm', unread_count: 0 },
+    { id: 'group', kind: 'group', name: 'Planning', first_unread: null, calls: 0, member_user_ids: [] },
+    { id: 'dm', kind: 'dm', first_unread: null, calls: 0 },
   ]);
 });
 afterEach(() => {
@@ -70,7 +68,8 @@ async function renderDesktop(theme: 'light' | 'dark', inner: boolean, folded = f
   // themes run with the desktop window's marker like the real main window.
   document.documentElement.dataset.windowMaterial = 'opaque';
   modules.open = open;
-  if (folded) runInAction(() => setInnerSidebarFolded(true));
+  if (folded) runInAction(() => setScreenColumnFolded(true));
+  screenLayout.restore({ layout: { pane: 'b' }, blocks: { b: { kind: 'chat', chatId: inner ? 'group' : 'dm' } }, focused: 'b', entry: `chat:${inner ? 'group' : 'dm'}` });
   harness = createReactHarness();
   await harness.render(<div data-desktop-shell="" style={{ position: 'fixed', inset: 0, display: 'flex' }}>
     <div style={{ flex: 1, minWidth: 0, display: 'flex' }}>
@@ -81,9 +80,9 @@ async function renderDesktop(theme: 'light' | 'dark', inner: boolean, folded = f
               leftSidebar={<div>one list</div>}
               mainContent={
                 <div data-screen-block="b" className="relative flex h-full w-full min-h-0 min-w-0 flex-1">
-                  <BlockHomeColumn blockId="b" content={{ kind: 'chat', chatId: inner ? 'group' : 'dm' }} anchor={{}}>
-                    <WorkspaceContentLayout titlebarSlot={null} mainPanel={<div data-surface-chat="tools">reading surface</div>} />
-                  </BlockHomeColumn>
+                  <ScreenHomeColumn>
+                    <WorkspaceContentLayout titlebarSlot={null} mainPanel={<div data-surface-chat="tools" data-testid="session-chat-panel">reading surface</div>} />
+                  </ScreenHomeColumn>
                 </div>
               }
             />
@@ -96,7 +95,7 @@ async function renderDesktop(theme: 'light' | 'dark', inner: boolean, folded = f
   const list = harness.container.querySelector<HTMLElement>('[data-workspace-left-panel]')!;
   const surface = harness.container.querySelector<HTMLElement>('[data-workspace-content-surface]')!;
   const column = harness.container.querySelector<HTMLElement>('[data-region="inner-sidebar"]');
-  const content = harness.container.querySelector<HTMLElement>('[data-block-content]')!;
+  const content = harness.container.querySelector<HTMLElement>('[data-screen-content]')!;
   return { shell: shell.getBoundingClientRect(), list: list.getBoundingClientRect(), surface, column, content };
 }
 
@@ -181,6 +180,10 @@ for (const theme of ['light', 'dark'] as const) {
     const fades = column!.querySelector<HTMLElement>('[data-region="inner-sidebar-scroll"]')!;
     const line = column!.querySelector<HTMLElement>('[data-inner-line]')!;
     await expect.poll(() => place.getBoundingClientRect().width).toBeGreaterThan(150);
+    const panel = content.querySelector<HTMLElement>('[data-testid="session-chat-panel"]')!;
+    const inset = () => getComputedStyle(panel).paddingInlineStart;
+    const gap = getComputedStyle(panel).getPropertyValue('--spacing-lg').trim();
+    await expect.poll(inset).toBe(gap);
     const open = place.getBoundingClientRect().width;
     const headLeft = head.getBoundingClientRect().left;
     type Frame = { drawn: number; headLeft: number; lineRight: number; placeRight: number; marked: boolean; opacity: number };
@@ -201,7 +204,7 @@ for (const theme of ['light', 'dark'] as const) {
         if (until(frame)) return;
       }
     };
-    await act(async () => runInAction(() => setInnerSidebarFolded(true)));
+    await act(async () => runInAction(() => setScreenColumnFolded(true)));
     await record((frame) => frame.drawn < 0.5 && !frame.marked);
     const moving = frames.filter((frame) => frame.drawn > 0.5 && frame.drawn < open - 0.5);
     expect(moving.length, 'drawn on the way, not jumped').toBeGreaterThan(3);
@@ -212,9 +215,10 @@ for (const theme of ['light', 'dark'] as const) {
       expect(frame.opacity, 'faded out over the first half').toBeCloseTo(Math.max(0, Math.min(1, (2 * frame.drawn) / open - 1)), 1);
     }
     expect(frames.at(-1)!.marked, 'landed: the card has its corners back').toBe(false);
+    expect(inset(), 'no second resize of the messages once the column has landed').toBe('0px');
 
     frames.length = 0;
-    await act(async () => runInAction(() => setInnerSidebarFolded(false)));
+    await act(async () => runInAction(() => setScreenColumnFolded(false)));
     await record((frame) => frame.drawn > open - 0.5 && frame.opacity === 1);
     expect(frames.every((frame) => frame.marked), 'unfolding: the card gives up its corners from the first frame').toBe(true);
   });

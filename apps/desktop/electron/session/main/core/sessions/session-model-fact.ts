@@ -7,22 +7,21 @@ import { customModelRefFromOption, runtimeModelId } from '@gugu/session-core/mod
 // ⇒ 这里只依赖那份零 import 的 id 编码,几毫秒就能把合同的四种取值全判一遍。
 
 import { platformOptionId } from '@shared/platform-model-id';
+import { platformModelIdFromNativeOption } from '@gugu/session-core/acp/platform-model-address';
 
 /**
  * 这条会话跑在哪个模型上 —— 以及那句话是**谁**说的。两条来源，不是一条：咕咕平台模型记在
  * per-session 的平台决策里（`platform-model-selection`），harness 自家的模型记在 `sessions.model`。
  * 一条平台会话的 `sessions.model` 是空的，所以只读后者会把它报成「没钉模型」。
  *
- * ⚠️ 这里报的是**咕咕为这条会话钉了什么**，不是 harness 此刻正在用什么。ACP `SessionSummary`
- * 不带模型（见 session-core 的 sessionSummarySchema），咕咕因此观察不到 agent 自己中途换模型；
- * 报一个观察不到的事实等于编。
+ * ACP 的当前选择由运行时摘要写进会话记录；它是启动和中途换模型的事实，不从 CLI 默认配置猜。
+ * 没有运行时读数的会话仍按已记录的选择报告；自定义连接保留它自己的模型与可复用地址。
  */
 export type SessionModel = {
   /**
    * - `gugu`    跑在咕咕平台上，`id` 就是它用的模型；网关签不出这个模型时会话响亮起不来。
-   * - `harness` 明确用 harness 自己的账号：`id` 是钉给它的模型，`null` = 没钉，由 harness 自己默认。
-   * - `unset`   这条会话没做过这个决定（决策落地之前建的），启动时按 agent 级配置解析 ——
-   *             本层报不出它最终落到哪个，所以不猜。
+   * - `harness` 明确用 harness 自己的账号：`id` 优先取已记录的运行时读数，尚未报过才是启动选择。
+   * - `unset`   旧运行时没有报告计费来源，且会话没有来源选择，来源保持未知。
    */
   source: 'gugu' | 'harness' | 'unset';
   /**
@@ -45,30 +44,35 @@ export type SessionModel = {
   spawn_model_id?: string;
 };
 
+/** The selected model and the credential route reported by the same runtime. */
+export type ReportedSessionModel = { modelId: string; source?: 'harness' | 'gugu' };
+
 /** 三态决策 + harness 自家那格模型 → 快照事实。纯函数,不碰数据库。 */
 export function sessionModelFromDecision(
   platform: { modelId: string } | null | undefined,
   harnessModel: string | null,
+  reported: ReportedSessionModel | null = null,
 ): SessionModel {
-  if (platform) {
+  const reportedModel = reported?.modelId ?? null;
+  if (reported?.source === 'gugu' || (reported?.source !== 'harness' && platform)) {
+    const modelId = reportedModel ? platformModelIdFromNativeOption(reportedModel) ?? reportedModel : platform!.modelId;
     return {
       source: 'gugu',
-      id: platform.modelId,
-      spawn_model_id: platformOptionId(platform.modelId),
+      id: modelId,
+      spawn_model_id: platformOptionId(modelId),
     };
   }
   // 明确选了 harness 自家模型 ⇒ 一个平台变量都不注入,会话行上那个模型就是它跑的模型
   // （harness 自家的模型记在 config 上，`conversations` 表没有 model 列）。
-  if (platform === null || customModelRefFromOption(harnessModel)) {
+  if (reported?.source === 'harness' || platform === null || customModelRefFromOption(harnessModel)) {
+    const custom = customModelRefFromOption(harnessModel);
+    const modelId = custom ? runtimeModelId(harnessModel) ?? null : reportedModel ?? harnessModel;
     return {
       source: 'harness',
-      id: runtimeModelId(harnessModel) ?? null,
-      ...(harnessModel ? { spawn_model_id: harnessModel } : {}),
+      id: modelId,
+      ...(custom && harnessModel ? { spawn_model_id: harnessModel } : modelId ? { spawn_model_id: modelId } : {}),
     };
   }
-  // 没做过这个决定 ⇒ 启动时按 agent 级 model_access 解析,那份配置**可能正是一个平台模型**,
-  // 它一旦解析出来就盖过会话行上的模型。所以这里连 id 都报不出:报会话行上那个,就是在说一件
-  // 没观察到的事。❌ 别因为「手头正好有个字符串」就把它填上（review 实测:config.model=opus-4-6
-  // 而 agent 级解析成平台模型时，填了就是界面说 A、实际跑 B）。
-  return { source: 'unset', id: null };
+  // 没有来源选择的旧会话只报告真实运行时读数；不拿启动配置猜它最终用了哪个模型或计费来源。
+  return { source: 'unset', id: reportedModel };
 }

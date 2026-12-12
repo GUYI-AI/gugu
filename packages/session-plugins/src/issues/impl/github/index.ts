@@ -11,7 +11,7 @@ import { defineIssuesPlugin, registerIssuesPluginBehavior } from '../../plugin';
 import type { IssueListResult, IssueSearchOpts } from '../../types';
 import { toIssueData } from './mapper';
 
-export async function searchIssues(
+async function searchIssues(
   host: ConnectedIntegrationHostContext,
   opts: IssueSearchOpts
 ): Promise<IssueListResult> {

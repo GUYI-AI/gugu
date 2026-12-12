@@ -387,6 +387,25 @@ describe('fs.list', () => {
     expect(cut).toMatchObject({ total: 3, truncated: true })
     expect((cut.entries as unknown[]).length).toBe(1)
   })
+
+  it('sorts matching files before applying the result limit and keeps the full match count', async () => {
+    const { run } = setup({ grant: ['files.documents'] })
+    fs.writeFileSync(H('Documents/sub/bigger.txt'), 'x'.repeat(100))
+    const newest = new Date('2026-01-01T00:00:00Z')
+    const older = new Date('2025-01-01T00:00:00Z')
+    fs.utimesSync(H('Documents/sub/bigger.txt'), older, older)
+    fs.utimesSync(H('Documents/sub/deep.txt'), newest, newest)
+    const query = { path: '~/Documents/sub', pattern: '*.txt', limit: 1 }
+
+    expect(await run('fs.list', { ...query, sortBy: 'size' })).toMatchObject({
+      ok: true,
+      data: { total: 2, truncated: true, entries: [{ name: 'bigger.txt', size: 100 }] },
+    })
+    expect(await run('fs.list', { ...query, sortBy: 'modified' })).toMatchObject({
+      ok: true,
+      data: { total: 2, truncated: true, entries: [{ name: 'deep.txt', size: 4 }] },
+    })
+  })
 })
 
 describe('fs.read', () => {
@@ -402,6 +421,16 @@ describe('fs.read', () => {
     const pic = await run('fs.read', { path: '~/Documents/shot.png' })
     expect(pic).toMatchObject({ ok: true, data: { mimeType: 'image/png', pictures: [{ label: 'shot.png', mimeType: 'image/png', data: png.toString('base64') }] } })
     expect(data(pic).content).toBeUndefined()
+  })
+
+  it('reports original binary size when returning only a base64 prefix', async () => {
+    const { run } = setup({ grant: ['files.documents'] })
+    fs.writeFileSync(H('Documents/sample.bin'), Buffer.from([1, 2, 3, 4]))
+
+    expect(await run('fs.read', { path: '~/Documents/sample.bin', encoding: 'base64', maxBytes: 2 })).toMatchObject({
+      ok: true,
+      data: { size: 4, encoding: 'base64', content: 'AQI=', truncated: true },
+    })
   })
 
   it('参数不对在 preflight 就回', async () => {
@@ -426,11 +455,25 @@ describe('fs.write / fs.patch / fs.mkdir', () => {
     expect(data(replaced).metadataKept).toBeUndefined()
     expect(fs.readFileSync(H('Documents/note.txt'), 'utf8')).toBe('NEW')
     expect(fs.statSync(H('Documents/note.txt')).mode & 0o777).toBe(0o640)
-    expect(fs.readdirSync(H('Documents')).some((n) => n.includes('.gugu-'))).toBe(false)
+    expect(fs.readdirSync(H('Documents')).some((n) => n.endsWith('.part'))).toBe(false)
     expect(await run('fs.write', { path: '~/Documents/note.txt', content: 'x', mode: 'create' })).toMatchObject({ ok: false, code: 'invalid_args' })
     expect(await run('fs.write', { path: '~/Documents/note.txt', content: '+1', mode: 'append' })).toMatchObject({ ok: true })
     expect(fs.readFileSync(H('Documents/note.txt'), 'utf8')).toBe('NEW+1')
     expect(await run('fs.write', { path: '~/Documents/none/b.txt', content: 'x', createDirectories: false })).toMatchObject({ ok: false, code: 'invalid_args' })
+  })
+
+  it('preserves a 255-byte name and mode when replacing a confirmed file', async () => {
+    const name = 'a'.repeat(251) + '.txt'
+    const file = H('Documents/' + name)
+    const { run } = setup({ grant: ['files.documents'], exec: execFileAsync })
+    fs.writeFileSync(file, 'original', { mode: 0o640 })
+    const entries = fs.readdirSync(H('Documents')).sort()
+    expect(await run('fs.write', { path: file, content: 'replacement' })).toMatchObject({ ok: false, code: 'needs_confirmation' })
+    expect(fs.readFileSync(file, 'utf8')).toBe('original')
+    expect(data(await run('fs.write', { path: file, content: 'replacement', confirmed: true }))).toMatchObject({ created: false })
+    expect(fs.readFileSync(file, 'utf8')).toBe('replacement')
+    expect(fs.statSync(file).mode & 0o777).toBe(0o640)
+    expect(fs.readdirSync(H('Documents')).sort()).toEqual(entries)
   })
 
   it.runIf(process.platform === 'darwin')('覆盖保留扩展属性(Finder 标签、下载来源)', async () => {

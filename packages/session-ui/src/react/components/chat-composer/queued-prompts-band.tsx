@@ -1,8 +1,8 @@
 import { Button } from '@session-ui/react/primitives/button';
 import { DropdownMenu } from '@session-ui/react/primitives/dropdown-menu';
+import * as menu from '@session-ui/styles/recipes/menu.css';
 import { cx } from '@session-ui/styles/utilities/cx';
-import { ArrowRight, Ellipsis, ListTree, Pencil, X } from '../../../icons'
-import { GripVertical } from '../../../icons'
+import { ArrowRight, Ellipsis, GripVertical, ListTree, Pencil, X } from '../../../icons';
 import * as React from 'react';
 import * as styles from './queued-prompts-band.css';
 import { useMessages } from '../../localization/message-provider';
@@ -18,6 +18,9 @@ export type ComposerQueuedPrompt = {
    * 会话一连上就换成能操作的那一份。❌ 摆着按钮、点了才报「没连上」。
    */
   locked?: boolean;
+  /** The host accepted the insert request, but the engine has not yet acknowledged the message. */
+  awaitingReceipt?: boolean;
+  insertCancellationRetry?: boolean;
 };
 
 type QueuedRowLabels = { queued: string; reorder: string; drag: string; edit: string; imageOnly: string; sendNowLabel: string;
@@ -64,15 +67,18 @@ export function QueuedPromptsBand({
       let row = made.get(key);
       if (!row) {
         const place = { index: index + 1 };
+        const [sendNowLabel, sendNowTitle, sendNow] = steers
+          ? ['composer.steerQueuedPromptNow', 'composer.sendNowSteersTurn', 'composer.steerQueuedPrompt']
+          : ['composer.sendQueuedPromptNow', 'composer.sendNowCancelsTurn', 'composer.sendQueuedPrompt'];
         made.set(key, row = {
           queued: translate('composer.queuedLabel'),
           reorder: translate('composer.reorderQueuedPrompt', place),
           drag: translate('composer.dragToReorder'),
           edit: translate('composer.editQueuedPrompt', place),
           imageOnly: translate('composer.imageOnlyPrompt'),
-          sendNowLabel: translate(steers ? 'composer.steerQueuedPromptNow' : 'composer.sendQueuedPromptNow', place),
-          sendNowTitle: translate(steers ? 'composer.sendNowSteersTurn' : 'composer.sendNowCancelsTurn'),
-          sendNow: translate(steers ? 'composer.steerQueuedPrompt' : 'composer.sendQueuedPrompt'),
+          sendNowLabel: translate(sendNowLabel, place),
+          sendNowTitle: translate(sendNowTitle),
+          sendNow: translate(sendNow),
           remove: translate('composer.deleteQueuedPrompt'),
           actions: translate('composer.queuedPromptActions', place),
         });
@@ -80,15 +86,15 @@ export function QueuedPromptsBand({
       return row;
     };
   }, [locale, translate]);
+  const awaitingReceipt = translate('transcript.waitingToReceive');
   const [draggingId, setDraggingId] = React.useState<string | null>(null);
   const [dragOverId, setDragOverId] = React.useState<string | null>(null);
   const ids = prompts.filter((prompt) => !prompt.locked).map((prompt) => prompt.id);
 
   const reorder = (fromId: string, toId: string) => {
-    if (fromId === toId) return;
     const index = ids.indexOf(fromId);
     const nextIndex = ids.indexOf(toId);
-    if (index < 0 || nextIndex < 0) return;
+    if (index === nextIndex || Math.min(index, nextIndex) < 0) return;
     const next = [...ids];
     const [moved] = next.splice(index, 1);
     next.splice(nextIndex, 0, moved);
@@ -109,17 +115,16 @@ export function QueuedPromptsBand({
     setDragOverId(id);
   };
 
-  const handleDrop = (event: React.DragEvent<HTMLDivElement>, id: string) => {
-    event.preventDefault();
-    const draggedId = event.dataTransfer.getData('text/plain') || draggingId;
-    if (draggedId) reorder(draggedId, id);
+  const handleDragEnd = () => {
     setDraggingId(null);
     setDragOverId(null);
   };
 
-  const handleDragEnd = () => {
-    setDraggingId(null);
-    setDragOverId(null);
+  const handleDrop = (event: React.DragEvent<HTMLDivElement>, id: string) => {
+    event.preventDefault();
+    const draggedId = event.dataTransfer.getData('text/plain') || draggingId;
+    if (draggedId) reorder(draggedId, id);
+    handleDragEnd();
   };
 
   if (prompts.length === 0) return null;
@@ -133,28 +138,30 @@ export function QueuedPromptsBand({
     >
       <div className={styles.list} role="list">
         {prompts.map((prompt, index) => {
-          const isEditing = editingId === prompt.id;
+          const canAct = !prompt.locked && editingId !== prompt.id;
           const label = labels(index, !!prompt.sendNowSteers);
+          const leadingLabel = prompt.awaitingReceipt ? awaitingReceipt : label.queued;
+          const text = prompt.text.trim();
+          const textClass = cx(styles.promptText, !text && styles.emptyText);
+          const content = text ? renderPromptText?.(prompt.text) ?? text : label.imageOnly;
           return (
             <div
               key={prompt.id}
               role="listitem"
               data-queued-prompt-id={prompt.id}
               className={styles.row}
-              data-editing={isEditing || undefined}
+              data-editing={editingId === prompt.id || undefined}
               data-dragging={draggingId === prompt.id || undefined}
               data-drag-over={dragOverId === prompt.id || undefined}
               onDragOver={(event) => handleDragOver(event, prompt.id)}
-              onDragLeave={() =>
-                setDragOverId((current) => (current === prompt.id ? null : current))
-              }
+              onDragLeave={() => setDragOverId((current) => current === prompt.id ? null : current)}
               onDrop={(event) => handleDrop(event, prompt.id)}
             >
               {/* The row says it is waiting in words, not with a list glyph: read alone, 原文 + 现在插入 looks sent (UX 复审 B5-F05). */}
-              <span className={styles.leadingSlot} title={label.queued}>
-                <span className={styles.queueLabel}>{label.queued}</span>
-                <ListTree className={styles.queueIcon} aria-hidden />
-                {!isEditing && !prompt.locked && ids.length > 1 && (
+              <span className={styles.leadingSlot} title={leadingLabel}>
+                <span className={prompt.awaitingReceipt ? styles.receiptLabel : styles.queueLabel}>{leadingLabel}</span>
+                {!prompt.awaitingReceipt && <ListTree className={styles.queueIcon} aria-hidden />}
+                {canAct && ids.length > 1 && (
                   <button
                     type="button"
                     className={styles.dragHandle}
@@ -178,25 +185,23 @@ export function QueuedPromptsBand({
               </span>
 
               {prompt.locked ? (
-                <span className={cx(styles.promptText, !prompt.text.trim() && styles.emptyText)} data-locked="true">
-                  {prompt.text.trim() ? renderPromptText?.(prompt.text) ?? prompt.text.trim() : label.imageOnly}
+                <span className={textClass} data-locked="true">
+                  {content}
                 </span>
               ) : (
                 <button
                   type="button"
-                  className={cx(styles.promptText, !prompt.text.trim() && styles.emptyText)}
+                  className={textClass}
                   onClick={() => onEdit(prompt.id, prompt.text)}
                   disabled={!!editingId}
                   aria-label={label.edit}
                   title={label.edit}
                 >
-                  {prompt.text.trim()
-                    ? renderPromptText?.(prompt.text) ?? prompt.text.trim()
-                    : label.imageOnly}
+                  {content}
                 </button>
               )}
 
-              {!isEditing && !prompt.locked && (
+              {(canAct || prompt.insertCancellationRetry) && (
                 <div className={styles.actions}>
                   <Button
                     type="button"
@@ -213,36 +218,38 @@ export function QueuedPromptsBand({
                     <ArrowRight className={styles.actionIcon} />
                     {label.sendNow}
                   </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    icon
-                    aria-label={label.remove}
-                    title={label.remove}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onDelete(prompt.id);
-                    }}
-                  >
-                    <X className={styles.actionIcon} />
-                  </Button>
-                  <DropdownMenu.Root>
-                    <DropdownMenu.Trigger
-                      render={<Button type="button" variant="ghost" size="sm" icon />}
-                      aria-label={label.actions}
-                      title={label.actions}
-                      disabled={!!editingId}
+                  {canAct && <>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      icon
+                      aria-label={label.remove}
+                      title={label.remove}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onDelete(prompt.id);
+                      }}
                     >
-                      <Ellipsis className={styles.actionIcon} />
-                    </DropdownMenu.Trigger>
-                    <DropdownMenu.Content align="end" side="top" width="content">
-                      <DropdownMenu.Item onClick={() => onEdit(prompt.id, prompt.text)}>
-                        <Pencil className={styles.actionIcon} />
-                        {label.edit}
-                      </DropdownMenu.Item>
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Root>
+                      <X className={styles.actionIcon} />
+                    </Button>
+                    <DropdownMenu.Root>
+                      <DropdownMenu.Trigger
+                        render={<Button type="button" variant="ghost" size="sm" icon />}
+                        aria-label={label.actions}
+                        title={label.actions}
+                        disabled={!!editingId}
+                      >
+                        <Ellipsis className={styles.actionIcon} />
+                      </DropdownMenu.Trigger>
+                      <DropdownMenu.Content align="end" side="top" width="content">
+                        <DropdownMenu.Item onClick={() => onEdit(prompt.id, prompt.text)}>
+                          <span className={menu.menuRowIcon}><Pencil /></span>
+                          <span className={menu.menuRowLabel}>{label.edit}</span>
+                        </DropdownMenu.Item>
+                      </DropdownMenu.Content>
+                    </DropdownMenu.Root>
+                  </>}
                 </div>
               )}
             </div>

@@ -1,6 +1,6 @@
 import type { GroupAgentItem, GroupMemberRole } from '@gugu/core/shared/types/chat'
 import type { GroupRosterCandidate } from '@/lib/mention'
-import { memberAcceptsNotification, type GroupNotificationRules } from './groupNotificationRuleModel'
+import type { NotificationAudience } from './notificationAudience'
 
 export type NotificationMember = GroupRosterCandidate & { role: GroupMemberRole }
 export type ComposerNotification = {
@@ -13,45 +13,20 @@ export type ComposerNotification = {
   agents: NotificationMember[]
 }
 
-/** Display projection only. Sending keeps its existing explicit → opening call → cited-author precedence. */
-export function composerNotification(input: {
-  text: string
-  members: readonly GroupRosterCandidate[]
-  agents: readonly GroupAgentItem[] | null | undefined
-  recipientIds: readonly string[]
-  directed: boolean
-  mentionsOnly: boolean
-  rules?: GroupNotificationRules | null
-  currentUserId?: string | null
-}): ComposerNotification | null {
-  if (!input.text.trim() || !input.agents || !input.rules) return null
-  const roster = new Map(input.agents.filter(agent => agent.account_status !== 'removed').map(agent => [agent.id, agent]))
-  const removed = new Set(input.agents.filter(agent => agent.account_status === 'removed').map(agent => agent.id))
-  const members = input.members.filter(member => member.id !== input.currentUserId)
-    .filter(member => !removed.has(member.id) && (member.type !== 'agent' || roster.has(member.id) || input.recipientIds.includes(member.id)))
-    .map(member => ({ ...member, role: roster.get(member.id)?.role ?? 'member' as GroupMemberRole }))
-  const agents = members.filter(member => member.type === 'agent' && roster.has(member.id))
-  if (!agents.length && !members.some(member => member.type === 'agent' && input.recipientIds.includes(member.id))) return null
-  const all = input.recipientIds.includes('*')
-  const relevant = input.directed ? members.filter(member => all || input.recipientIds.includes(member.id)) : agents
-  if (relevant.some(member => input.rules!.levels[member.id] === undefined)) return null
-  const creator = input.rules.creatorId === input.currentUserId
-  const accepts = (member: NotificationMember, named: boolean) => {
-    const level = input.rules!.levels[member.id]
-    return level !== undefined && memberAcceptsNotification(level, creator, named)
+/** The server decides membership. The roster supplies display names, avatars and roles. */
+export function composerNotification(audience: NotificationAudience, members: readonly GroupRosterCandidate[],
+  roster: readonly GroupAgentItem[], explicit: readonly string[]): ComposerNotification | null {
+  const roles = new Map(roster.map(agent => [agent.id, agent.role]))
+  const people = members.map<NotificationMember>(member => ({ ...member, role: roles.get(member.id) ?? 'member' }))
+  const select = (ids: readonly string[]) => {
+    const known = new Set(ids)
+    return people.filter(member => known.has(member.id))
   }
-  const active = agents.filter(member => roster.get(member.id)?.listen_mode === 'active' && accepts(member, false))
-  const rawActiveCount = agents.filter(member => roster.get(member.id)?.listen_mode === 'active').length
-  const eligibleAgents = agents.filter(member => accepts(member, true))
-  const common = { active, agents: eligibleAgents, everyoneAccepted: false, rawActiveCount, blockedCount: agents.length - eligibleAgents.length }
-  if (all) {
-    const recipients = members.filter(member => accepts(member, input.recipientIds.includes(member.id)))
-    return { ...common, kind: 'everyone', recipients, everyoneAccepted: recipients.length === members.length }
-  }
-  if (input.directed) {
-    const ids = new Set(input.recipientIds)
-    const recipients = members.filter(member => ids.has(member.id) && accepts(member, true))
-    return { ...common, kind: recipients.length ? input.mentionsOnly ? 'mentions' : 'directed' : 'passive', recipients }
-  }
-  return { ...common, kind: active.length ? 'listening' : 'passive', recipients: active }
+  const recipients = select(audience.recipientIds)
+  // Never label an incomplete roster as the full audience.
+  if (recipients.length !== audience.recipientIds.length || (!roster.length && !recipients.some(person => person.type === 'agent'))) return null
+  const kind = audience.everyone ? 'everyone' : !recipients.length ? 'passive' : !audience.directed ? 'listening'
+    : explicit.length && recipients.every(person => explicit.includes(person.id)) ? 'mentions' : 'directed'
+  return { kind, recipients, agents: select(audience.agentIds), active: select(audience.activeIds),
+    blockedCount: audience.blockedCount, rawActiveCount: audience.rawActiveCount, everyoneAccepted: audience.everyoneAccepted }
 }

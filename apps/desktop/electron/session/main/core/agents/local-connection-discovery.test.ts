@@ -90,7 +90,7 @@ it('tells two connections that would carry the same name apart by their key endi
   await config('[model_providers.acme]\nname = "Acme"\nbase_url = "https://acme.example.test/v1"\nenv_key = "K"\n');
   const found = await scan({ OPENAI_API_KEY: OTHER_KEY, K: KEY });
   expect(found.connections.map(connection => connection.name).sort()).toEqual(['Acme', 'OpenAI (…QRST)', 'OpenAI (…WXYZ)']);
-  expect((await scan({ OPENAI_API_KEY: KEY })).connections.map(connection => connection.name)).toEqual(['OpenAI']);
+  expect((await scan({ OPENAI_API_KEY: KEY })).connections.map(connection => connection.name).sort()).toEqual(['Acme', 'OpenAI']);
 });
 
 it('takes a shell key even when Codex has no file at all', async () => {
@@ -163,10 +163,11 @@ it('a provider that already points at the official address and key is the offici
   expect(found.connections[0]).toMatchObject({ name: 'OpenAI', preset: 'openai' });
 });
 
-it('reports a provider whose key variable is missing instead of guessing a key or finding nothing', async () => {
+it('previews a provider whose key variable is missing without guessing or retaining a key', async () => {
   await config('[model_providers.acme]\nname = "Acme"\nbase_url = "https://acme.example.test/v1"\nenv_key = "ACME_API_KEY"\n');
   const found = await scan({ ACME_API_KEY: '  ' });
-  expect(found.connections).toEqual([]);
+  expect(found.connections).toEqual([expect.objectContaining({ source: 'codex-provider', name: 'Acme', keyLast4: '' })]);
+  expect(discoveredSecret(found.connections[0]!)).toBeUndefined();
   expect(found.issues).toEqual([{ code: 'key-missing', where: 'config.toml', provider: 'acme' }]);
 });
 

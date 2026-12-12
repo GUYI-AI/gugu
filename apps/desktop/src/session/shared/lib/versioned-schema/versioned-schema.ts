@@ -9,7 +9,7 @@ import z from 'zod';
  * then the matching version's schema is validated (dev only), then upgrade
  * functions run sequentially to reach the latest version.
  */
-export type ParseResult<T> =
+type ParseResult<T> =
   | { status: 'ok'; data: T }
   | {
       status: 'needs-context';
@@ -261,7 +261,7 @@ type BuilderState = {
  *   (same as TPrev until `.version()` is called, at which point it becomes the
  *   new version's output type).
  */
-export class VersionedSchemaBuilder<TPrev, TLatest> {
+class VersionedSchemaBuilder<TPrev, TLatest> {
   constructor(private readonly state: BuilderState) {}
 
   /**

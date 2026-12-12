@@ -423,6 +423,12 @@ const strArray = (args: Args, key: string): string[] | undefined =>
   Array.isArray(args[key]) && (args[key] as unknown[]).every((v) => typeof v === 'string') ? (args[key] as string[]).map((v) => v.trim()) : undefined
 const ids = (args: Args): number[] | undefined =>
   Array.isArray(args.messageIds) && (args.messageIds as unknown[]).every((v) => Number.isSafeInteger(v) && (v as number) > 0) ? (args.messageIds as number[]) : undefined
+const MESSAGE_IDS_ERROR = `messageIds must be 1-${MAX_LIMIT} positive integers`
+function validMessageCount(args: Args): number {
+  const count = ids(args)?.length ?? 0
+  return count > MAX_LIMIT ? 0 : count
+}
+const messageHints = (args: Args) => ({ mailbox: str(args, 'mailbox') || undefined, accountId: str(args, 'accountId') || undefined })
 const preview = (text: string, max = 40) => (text.length > max ? `${text.slice(0, max)}…` : text)
 const quoteList = (items: string[], max = 5) => items.slice(0, max).map((s) => `「${preview(s || '（无主题）', 30)}」`).join('') + (items.length > max ? ` 等 ${items.length} 封` : '')
 
@@ -473,8 +479,7 @@ function validateList(args: Args): string | null {
 async function listMessages(args: Args, ctx: FamilyContext, tag: string): Promise<Outcome> {
   const since = str(args, 'since') || new Date(ctx.deps.now().getTime() - DEFAULT_WINDOW_DAYS * 86_400_000).toISOString()
   const input = {
-    mailbox: str(args, 'mailbox') || undefined,
-    accountId: str(args, 'accountId') || undefined,
+    ...messageHints(args),
     unreadOnly: bool(args, 'unreadOnly') === true,
     since: new Date(Date.parse(since)).toISOString(),
     subject: str(args, 'subject') || undefined,
@@ -592,7 +597,7 @@ export function createMailFamily(): ActionFamily {
       },
       validate: messageIdError,
       async run(args, ctx) {
-        const input = { messageId: num(args, 'messageId'), mailbox: str(args, 'mailbox') || undefined, accountId: str(args, 'accountId') || undefined, maxContentLength: clampInt(num(args, 'maxContentLength'), 20_000, 1, 100_000) }
+        const input = { messageId: num(args, 'messageId'), ...messageHints(args), maxContentLength: clampInt(num(args, 'maxContentLength'), 20_000, 1, 100_000) }
         ctx.note('正在读这封邮件…')
         const r = await mail(ctx, GET_SCRIPT, input)
         const failure = scriptFailure(r, input)
@@ -622,7 +627,7 @@ export function createMailFamily(): ActionFamily {
       },
       validate: messageIdError,
       async run(args, ctx) {
-        const input = { messageId: num(args, 'messageId'), mailbox: str(args, 'mailbox') || undefined, accountId: str(args, 'accountId') || undefined, maxContentLength: clampInt(num(args, 'maxContentLength'), PREVIEW_DEFAULT_CHARS, 1, 5000) }
+        const input = { messageId: num(args, 'messageId'), ...messageHints(args), maxContentLength: clampInt(num(args, 'maxContentLength'), PREVIEW_DEFAULT_CHARS, 1, 5000) }
         const timeoutMs = clampInt(num(args, 'timeoutMs'), PREVIEW_MAX_TIMEOUT_MS, 1000, PREVIEW_MAX_TIMEOUT_MS)
         await launchHidden(ctx)
         // 自己的短超时:到点就停掉 osascript,回 timeout(❌ 等满整个调用的超时)。
@@ -670,15 +675,14 @@ export function createMailFamily(): ActionFamily {
         additionalProperties: false,
       },
       validate(args) {
-        const list = ids(args)
-        if (!list || list.length === 0 || list.length > MAX_LIMIT) return `messageIds must be 1-${MAX_LIMIT} positive integers`
+        if (!validMessageCount(args)) return MESSAGE_IDS_ERROR
         const flagIndex = num(args, 'flagIndex')
         if (args.flagIndex !== undefined && (flagIndex === undefined || !Number.isInteger(flagIndex) || flagIndex < -1 || flagIndex > 6)) return 'flagIndex must be an integer from -1 to 6'
         return ['read', 'flagged', 'junk'].some((k) => bool(args, k) !== undefined) || flagIndex !== undefined ? null : 'give at least one of read, flagged, flagIndex, junk'
       },
       async run(args, ctx) {
         const r = await mail(ctx, MARK_SCRIPT, {
-          messageIds: ids(args), mailbox: str(args, 'mailbox') || undefined, accountId: str(args, 'accountId') || undefined,
+          messageIds: ids(args), ...messageHints(args),
           read: bool(args, 'read'), flagged: bool(args, 'flagged'), flagIndex: num(args, 'flagIndex'), junk: bool(args, 'junk'),
         })
         const results = Array.isArray(r.results) ? (r.results as Array<{ updated?: boolean }>) : []
@@ -703,11 +707,7 @@ export function createMailFamily(): ActionFamily {
         },
         additionalProperties: false,
       },
-      validate: (args) => {
-        const list = ids(args)
-        if (!list || list.length === 0 || list.length > MAX_LIMIT) return `messageIds must be 1-${MAX_LIMIT} positive integers`
-        return str(args, 'toMailbox') ? null : 'toMailbox is required'
-      },
+      validate: (args) => !validMessageCount(args) ? MESSAGE_IDS_ERROR : str(args, 'toMailbox') ? null : 'toMailbox is required',
       async run(args, ctx) {
         const input = { messageIds: ids(args), toMailbox: str(args, 'toMailbox'), toAccountId: str(args, 'toAccountId') || undefined }
         const r = await mail(ctx, MOVE_SCRIPT, input)
@@ -736,10 +736,10 @@ export function createMailFamily(): ActionFamily {
         additionalProperties: false,
       },
       validate(args) {
-        const list = ids(args)
-        if (!list || list.length === 0 || list.length > MAX_LIMIT) return `messageIds must be 1-${MAX_LIMIT} positive integers`
+        const count = validMessageCount(args)
+        if (!count) return MESSAGE_IDS_ERROR
         const subjects = strArray(args, 'subjects')
-        return subjects && subjects.length === list.length ? null : 'subjects must list the subject of every message, in the same order as messageIds'
+        return subjects?.length === count ? null : 'subjects must list the subject of every message, in the same order as messageIds'
       },
       question: (args) => `要把这 ${ids(args)?.length ?? 0} 封邮件移到废纸篓吗？${quoteList(strArray(args, 'subjects') ?? [])}`,
       async run(args, ctx) {
@@ -902,8 +902,7 @@ export function createMailFamily(): ActionFamily {
 async function replyOrForward(args: Args, ctx: FamilyContext, forward: boolean): Promise<Outcome> {
   const input = {
     messageId: num(args, 'messageId'),
-    mailbox: str(args, 'mailbox') || undefined,
-    accountId: str(args, 'accountId') || undefined,
+    ...messageHints(args),
     subject: typeof args.subject === 'string' ? args.subject : '',
     content: typeof args.content === 'string' ? args.content : '',
     replyAll: bool(args, 'replyAll') === true,

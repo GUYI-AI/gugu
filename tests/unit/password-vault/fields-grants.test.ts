@@ -100,11 +100,11 @@ describe('key-value credentials, grants and person-only reveal', () => {
     expect(hidden.maskedAccount).toBe('a***')
   })
   it('grants per credential, dedupes subjects and keeps them across edits', async () => {
-    const { vault } = await fixture(), agent = `agent:${randomUUID()}`, project = `project:${randomUUID()}`
+    const { vault } = await fixture(), agent = `agent:${randomUUID()}`, other = `agent:${randomUUID()}`
     const saved = await vault.save(person, randomUUID(), { origin: 'https://a.example.test', account: 'a', password: 'p' })
     expect(saved.grants).toEqual([])
-    const granted = await vault.setGrants(person, saved.reference, [{ subject: agent, level: 'read' }, { subject: project, level: 'write' }, { subject: agent, level: 'write' }])
-    expect(granted.grants).toEqual([{ subject: agent, level: 'write' }, { subject: project, level: 'write' }])
+    const granted = await vault.setGrants(person, saved.reference, [{ subject: agent, level: 'read' }, { subject: other, level: 'write' }, { subject: agent, level: 'write' }])
+    expect(granted.grants).toEqual([{ subject: agent, level: 'write' }, { subject: other, level: 'write' }])
     const edited = await vault.save(person, randomUUID(), { origin: 'https://a.example.test', account: '', password: 'new' }, granted.reference)
     expect(edited.grants).toEqual(granted.grants)
     await expect(vault.setGrants(person, saved.reference, [{ subject: 'everyone', level: 'read' }])).rejects.toMatchObject({ code: 'INVALID_INPUT' })

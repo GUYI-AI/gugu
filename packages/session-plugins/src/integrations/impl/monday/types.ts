@@ -1,4 +1,3 @@
-import type { ApiClient as MondaySdkClient } from '@mondaydotcomorg/api';
 import z from 'zod';
 import { credentialString } from '../../helpers/credentials';
 
@@ -7,8 +6,6 @@ export const mondayCredentialsSchema = z.object({
 });
 
 export type MondayCredentials = z.infer<typeof mondayCredentialsSchema>;
-
-export type MondayClient = MondaySdkClient;
 
 export type MondayViewerQuery = {
   me?: {

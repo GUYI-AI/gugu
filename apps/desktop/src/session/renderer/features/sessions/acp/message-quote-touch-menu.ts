@@ -1,3 +1,4 @@
+import { isDom } from '@shared/dom-realm'
 /** Bubble padding offers the whole-message menu; its text keeps native selection. */
 export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement, open: (at: { x: number; y: number }) => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -8,8 +9,8 @@ export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement
     if (event.pointerType !== 'touch') return;
     clear(); fired = false;
     const target = event.target;
-    if (!(target instanceof Node) || text.contains(target)
-      || (target instanceof Element && target.closest('a,button,input,textarea,[contenteditable],img'))) return;
+    if (!isDom(target, 'Node') || text.contains(target)
+      || (isDom(target, 'Element') && target.closest('a,button,input,textarea,[contenteditable],img'))) return;
     const at = { x: event.clientX, y: event.clientY };
     start = at;
     timer = setTimeout(() => {

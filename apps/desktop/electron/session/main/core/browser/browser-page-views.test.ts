@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * 同一宿主内按页签状态显示或隐藏,前后台切换不改变原生窗口归属;页签挪走留一会儿、关了当场收,界面整页重载 / 窗关了一并收。
  */
 
+type OpenedPage = { url: string; loaded: unknown[]; emit(event: string): boolean; close(): void; isDestroyed(): boolean };
+type OpenedPageKeeper = (browserId: string, options: { webPreferences?: { partition?: string } }) => OpenedPage;
+
 const state = vi.hoisted(() => ({
   views: [] as any[],
   windows: [] as any[],
@@ -17,6 +20,7 @@ const state = vi.hoisted(() => ({
   nativeSessions: new Map<string, object>(),
   owners: new Map<string, any>(),
   adoptHook: undefined as (() => void) | undefined,
+  keepOpened: undefined as OpenedPageKeeper | undefined,
 }));
 
 vi.mock('electron', async () => {
@@ -40,6 +44,9 @@ vi.mock('electron', async () => {
     getTitle() {
       return 'title';
     }
+    isLoading() {
+      return false;
+    }
     loadURL(url: string) {
       this.loaded.push(url);
       this.url = url;
@@ -48,7 +55,7 @@ vi.mock('electron', async () => {
     setBackgroundThrottling = vi.fn();
     setWindowOpenHandler = vi.fn();
     executeJavaScript = vi.fn(async () => undefined);
-    capturePage = vi.fn(async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from([1, 2]) }));
+    capturePage = vi.fn(async () => ({ isEmpty: () => false, getAspectRatio: () => RECT.width / RECT.height, toJPEG: () => Buffer.from([1, 2]) }));
     beginFrameSubscription = vi.fn((_dirty: boolean, callback: (image: { isEmpty: () => boolean }) => void) => { queueMicrotask(() => callback({ isEmpty: () => false })); });
     endFrameSubscription = vi.fn();
     setVisualZoomLevelLimits() {
@@ -105,6 +112,7 @@ vi.mock('electron', async () => {
     app: state.nativeApp,
     webContents: { getAllWebContents: () => state.views.map(view => view.webContents) },
     WebContentsView,
+    session: { fromPartition: (partition: string) => state.nativeSessions.get(partition) },
     BaseWindow: class { constructor() { throw new Error('browser pages must not create windows'); } },
     BrowserWindow: { getAllWindows: () => state.windows },
     dialog: {
@@ -160,7 +168,7 @@ let mainWindow = fakeWindow();
 vi.mock('@main/app/window', () => ({ getMainWindow: () => mainWindow }));
 vi.mock('@main/lib/events', () => ({ events: { emit: (_channel: unknown, payload: unknown) => state.emitted.push(payload) } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
-vi.mock('../../../../devtools-lock', () => ({ hardenWebPreferences: <T>(prefs: T) => prefs }));
+vi.mock('../../../../foundation/devtools-lock', () => ({ hardenWebPreferences: <T>(prefs: T) => prefs }));
 vi.mock('./browser-webcontents-registry', async () => {
   return {
   browserWebContentsRegistry: {
@@ -171,6 +179,7 @@ vi.mock('./browser-webcontents-registry', async () => {
     isRegisteredForSession: (id: string, sid: string, partition: string) => sid === 'fixture-session' && state.registered.get(id) === partition,
     browsersOfSession: () => [...state.owners].map(([browserId, webContents]) => ({ browserId, webContents })),
     browserIdFor: (id: number) => [...state.owners].find(([, wc]) => wc.id === id)?.[0],
+    setOpenedPageKeeper: (keep: OpenedPageKeeper) => { state.keepOpened = keep; },
     adoptPageWebContents: (browserId: string, contents: any, placement: (typeof state.adopted)[number]['placement']) => {
       state.owners.set(browserId, contents);
       contents.once('destroyed', () => { if (state.owners.get(browserId) === contents) state.owners.delete(browserId); });
@@ -181,6 +190,7 @@ vi.mock('./browser-webcontents-registry', async () => {
 }; });
 
 import {
+  closeAgentBadgeLayers,
   destroyBrowserPage,
   layoutBrowserPage,
   leaseBrowserPagePresentation,
@@ -195,8 +205,8 @@ import {
   setBrowserPageZoom,
 } from './browser-page-views';
 import { acquireBrowserPage } from './browser-page-runtime';
-import { windowLayerResponse } from '../../../../window-layers';
-import { buildTagWindowName, isBuildTagWindowName } from '@shared/aux-window';
+import { windowLayerResponse } from '../../../../foundation/window-layers';
+import { agentBadgeOfFrame, agentBadgeWindowName, buildTagWindowName, isBuildTagWindowName } from '@shared/aux-window';
 
 const PARTITION = 'persist:gugu-browser-profile';
 const RECT = { x: 804, y: 81, width: 476, height: 819 };
@@ -229,6 +239,39 @@ beforeEach(() => {
 afterEach(() => {
   for (const browserId of ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8', 'b9']) destroyBrowserPage(browserId);
   vi.useRealTimers();
+});
+
+describe('@@@opened-page-tab a page a tab opened', () => {
+  it('becomes its new tab as itself: no second load, its dom-ready reported, closing itself closes the tab', async () => {
+    const opened = state.keepOpened!('b3', { webPreferences: { partition: PARTITION } });
+    opened.url = 'https://example.com/popup';
+    opened.emit('dom-ready');
+    const { result, view } = mount('b3', 'https://example.com/popup');
+    expect(result).toMatchObject({ success: true, reused: false });
+    expect(view.webContents).toBe(opened);
+    await settled(view);
+    await Promise.resolve();
+    expect(opened.loaded).toEqual([]);
+    expect(state.emitted).toContainEqual(expect.objectContaining({ browserId: 'b3', type: 'dom-ready' }));
+    opened.close();
+    expect(state.emitted).toContainEqual(expect.objectContaining({ browserId: 'b3', type: 'closed' }));
+  });
+
+  it('a tab closing its own page does not report it as closed by the page', () => {
+    mount('b5');
+    destroyBrowserPage('b5');
+    expect(state.emitted).not.toContainEqual(expect.objectContaining({ browserId: 'b5', type: 'closed' }));
+  });
+
+  it('is closed when no tab mounts it, and refused by a tab of another partition', () => {
+    vi.useFakeTimers();
+    const unclaimed = state.keepOpened!('b4', { webPreferences: { partition: PARTITION } });
+    vi.advanceTimersByTime(10_000);
+    expect(unclaimed.isDestroyed()).toBe(true);
+    const other = state.keepOpened!('b6', { webPreferences: { partition: 'persist:other' } });
+    expect(mount('b6').result).toMatchObject({ success: false, error: 'opened-page-partition-mismatch' });
+    expect(other.isDestroyed()).toBe(true);
+  });
 });
 
 describe('#7274 建网页', () => {
@@ -378,6 +421,16 @@ describe('#7274 网页在窗口里的样子跟着页签走', () => {
 
   it('截图(浮层压上来时换上的那张):从没摆好过的网页不截(视口 0×0,Chromium 会一直等)', async () => {
     mount('b1');
+    expect(await snapshotBrowserPage('b1')).toBeNull();
+  });
+
+  it('a frame handed back at another shape than the view now has (it was just resized) is not a picture of this page: the next one is asked for', async () => {
+    const { view } = mount('b1');
+    layoutBrowserPage({ browserId: 'b1', windowName: '', rect: RECT, mode: 'shown' });
+    const stale = { isEmpty: () => false, getAspectRatio: () => (RECT.width / RECT.height) * 1.25, toJPEG: () => Buffer.from([9]) };
+    view.webContents.capturePage.mockResolvedValueOnce(stale);
+    expect(await snapshotBrowserPage('b1')).toBe('data:image/jpeg;base64,AQI=');
+    view.webContents.capturePage.mockResolvedValue(stale);
     expect(await snapshotBrowserPage('b1')).toBeNull();
   });
 
@@ -533,6 +586,73 @@ describe('window layers', () => {
 
   it('a window.open that is no layer is not opened as one', () => {
     expect(windowLayerResponse(mainWindow as any, 'about:blank', 'gugu-aux:s1')).toBeNull();
+  });
+});
+
+describe('the Agent bar over a page: a window layer sized to the bar', () => {
+  /** The tab opens the layer with window.open; main puts that content into a layer of the window, never a new window. */
+  async function openBadge(frameName: string, host = mainWindow) {
+    const { WebContentsView } = await import('electron');
+    const guest = new (WebContentsView as unknown as new (options: object) => { webContents: object })({}).webContents;
+    state.views.pop();
+    const response = windowLayerResponse(host as never, 'about:blank', frameName);
+    expect(response).toMatchObject({ action: 'allow' });
+    const webPreferences = { sandbox: false, enablePreferredSizeMode: true };
+    expect(response!.createWindow({ webContents: guest, webPreferences } as never)).toBe(guest);
+    const layer = state.views.at(-1);
+    expect(layer.webContents).toBe(guest);
+    return layer;
+  }
+  const PAGE = toDip(RECT, 1);
+
+  it('sits above the page, bottom centre at its own size; hides while the page is covered and comes back', async () => {
+    const page = mount('b1').view;
+    layoutBrowserPage({ browserId: 'b1', windowName: '', rect: RECT, mode: 'shown' });
+    const badge = await openBadge('gugu-agent-badge:1:b1');
+    expect(mainWindow.children).toEqual([page, badge]);
+    expect(badge.visible).toBe(false);
+    badge.webContents.emit('preferred-size-changed', {}, { width: 180.4, height: 40 });
+    expect(badge.bounds).toEqual({ x: PAGE.x + Math.round((PAGE.width - 181) / 2), y: PAGE.y + PAGE.height - 40 - 4, width: 181, height: 40 });
+    expect(badge.visible).toBe(true);
+    layoutBrowserPage({ browserId: 'b1', windowName: '', rect: RECT, mode: 'occluded' });
+    expect(badge.visible).toBe(false);
+    layoutBrowserPage({ browserId: 'b1', windowName: '', rect: { ...RECT, width: 600 }, mode: 'shown' });
+    expect(badge.visible).toBe(true);
+    expect(badge.bounds).toMatchObject({ x: PAGE.x + Math.round((600 - 181) / 2) });
+    page.webContents.emit('enter-html-full-screen');
+    expect(badge.visible).toBe(false);
+    expect(mainWindow.webContents.focus).not.toHaveBeenCalled();
+  });
+
+  it('one bar per window: a reopened bar replaces the old one; closing by name spares the new one', async () => {
+    mount('b3');
+    layoutBrowserPage({ browserId: 'b3', windowName: '', rect: RECT, mode: 'shown' });
+    const old = await openBadge('gugu-agent-badge:31:b3');
+    const fresh = await openBadge('gugu-agent-badge:32:b3');
+    expect([old.webContents.destroyed, fresh.webContents.destroyed]).toEqual([true, false]);
+    closeAgentBadgeLayers(['gugu-agent-badge:31:b3']);
+    expect(fresh.webContents.destroyed).toBe(false);
+    closeAgentBadgeLayers(['gugu-agent-badge:32:b3']);
+    expect(fresh.webContents.destroyed).toBe(true);
+    expect(mainWindow.children).not.toContain(fresh);
+  });
+
+  it('closes with its page, and is closed at once when no such page exists', async () => {
+    mount('b1');
+    layoutBrowserPage({ browserId: 'b1', windowName: '', rect: RECT, mode: 'shown' });
+    const badge = await openBadge('gugu-agent-badge:5:b1');
+    destroyBrowserPage('b1');
+    expect(badge.webContents.destroyed).toBe(true);
+    const stray = await openBadge('gugu-agent-badge:9:missing');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(stray.webContents.destroyed).toBe(true);
+  });
+
+  it('names are unique per open and carry the page they belong to', () => {
+    const first = agentBadgeWindowName('b1:tab');
+    expect(first).not.toBe(agentBadgeWindowName('b1:tab'));
+    expect(agentBadgeOfFrame(first)).toEqual({ browserId: 'b1:tab' });
+    expect(agentBadgeOfFrame('gugu-aux:s1')).toBeNull();
   });
 });
 

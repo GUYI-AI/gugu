@@ -12,7 +12,7 @@ import type { InstallMethod, Platform } from '../capability';
  * Methods are checked in declaration order; the first match wins. Place more
  * specific methods before broader fallbacks (e.g. homebrew before curl for macOS).
  */
-export const INSTALL_METHOD_LOCATION_HINTS: Record<
+const INSTALL_METHOD_LOCATION_HINTS: Record<
   InstallMethod,
   Partial<Record<Platform, string[]>>
 > = {

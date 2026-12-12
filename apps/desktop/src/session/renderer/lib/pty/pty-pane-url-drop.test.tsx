@@ -4,6 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PasteFromClipboardHandler } from './use-pty';
 import { PtyPane, type RemoteTerminalFiles } from './pty-pane';
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 const io = vi.hoisted(() => ({ focus: vi.fn(), sendInput: vi.fn(), pasteText: vi.fn() }));
 let clipboardPaste: PasteFromClipboardHandler | undefined;

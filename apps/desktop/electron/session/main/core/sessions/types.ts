@@ -1,4 +1,3 @@
-import type { GuguPermissionMode } from '@gugu/session-core/acp';
 import { type Session, type SessionMessage } from '@shared/core/sessions/sessions';
 
 export interface SessionProvider {
@@ -27,10 +26,3 @@ export interface SessionProvider {
   destroyAll(): Promise<void>;
   detachAll(): Promise<void>;
 }
-
-export type SessionConfig = {
-  /** 咕咕的权限档;缺席(导入的会话)按编辑档(`resolveSessionPermissionMode`)。 */
-  permissionMode?: GuguPermissionMode;
-  /** Provider-native session id (e.g. Codex rollout UUID) used when resuming. */
-  providerSessionId?: string;
-};

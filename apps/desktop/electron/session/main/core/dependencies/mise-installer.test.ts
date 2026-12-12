@@ -3,12 +3,13 @@ import os from 'node:os';
 import lockfile from 'proper-lockfile';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { bundledMisePath, launcherRelease, managedLauncher, miseEnvironment, miseToolSlug, readManagedLauncherRelease, runMiseOperation, warmBundledMise } from './mise-installer';
+import * as egress from '@gugu/core/shared/egress';
+import { bundledMisePath, launcherRelease, printedVersion, managedLauncher, miseEnvironment, miseToolSlug, readManagedLauncherRelease, runMiseOperation, warmBundledMise } from './mise-installer';
 import { managedMiseBinDir } from './managed-agent-home';
 import * as progressMeter from './install-progress-meter';
 import * as selectionModule from './install-source-race';
 import { PlatformBuildMissingError } from './mise-distribution';
-import { installerEnvironment } from '../../../../egress/installer';
+import { installerEnvironment } from '../../../../foundation/egress/installer';
 
 const mocks = vi.hoisted(() => ({ appRoot: '', run: vi.fn(), exec: vi.fn(), resolve: vi.fn(), info: vi.fn(), env: {} as NodeJS.ProcessEnv }));
 vi.mock('@main/lib/logger', () => ({ log: { info: mocks.info, warn: vi.fn() } }));
@@ -21,7 +22,7 @@ vi.mock('@gugu/session-core/exec', async (original) => {
   return { ...real, execInProcessGroup: mocks.exec };
 });
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => mocks.appRoot } }));
-vi.mock('./mise-process', async (original) => ({ ...(await original<typeof import('./mise-process')>()), runMiseProcess: mocks.run }));
+vi.mock('../../../../foundation/mise-process', async (original) => ({ ...(await original<typeof import('../../../../foundation/mise-process')>()), runMiseProcess: mocks.run }));
 vi.mock('./mise-distribution', async (original) => ({ ...(await original<typeof import('./mise-distribution')>()), resolveMiseDistribution: mocks.resolve }));
 let home: string;
 let entries: Array<{ version: string; install_path: string; installed: boolean }>;
@@ -46,6 +47,10 @@ let abort: AbortController | undefined;
 const automatic = { kind: 'automatic' as const, fallbackRegistry: 'official', registries: ['official', 'npmmirror', 'huawei'] };
 
 describe('common automatic installation execution', () => {
+  beforeEach(() => {
+    vi.spyOn(egress, 'fetchWithEnv').mockImplementation(async () => new Response(null, { status: 404 }));
+  });
+
   it.each(['install', 'update'] as const)('%s retries one download failure after cleanup and reports the actual mirror', async (operation) => {
     const original = mocks.run.getMockImplementation()!;
     let attempts = 0;
@@ -72,6 +77,18 @@ describe('common automatic installation execution', () => {
     });
     expect((await runMiseOperation({ mise: { target, operation: 'install', source: automatic } })).success).toBe(false);
     expect(mocks.run.mock.calls.filter((c) => c[1][0] === 'install')).toHaveLength(2);
+  });
+  it("hands mise's own cause and its log, not the raw stderr, to the failure", async () => {
+    const { MiseCommandError } = await import('../../../../foundation/mise-process');
+    const original = mocks.run.getMockImplementation()!;
+    mocks.run.mockImplementation(async (command, args, options) => {
+      if (args[0] === 'install') throw new MiseCommandError('Failed to install http:gugu-agent@1: No space left on device (os error 28)', 'ERROR Failed to install http:gugu-agent@1: No space left on device (os error 28)');
+      return original(command, args, options);
+    });
+    const result = await runMiseOperation({ mise: { target, operation: 'install' } });
+    expect(result).toMatchObject({ success: false, error: { type: 'command-failed',
+      cause: 'Failed to install http:gugu-agent@1: No space left on device (os error 28)',
+      output: 'ERROR Failed to install http:gugu-agent@1: No space left on device (os error 28)' } });
   });
   it.each(['cleanup', 'verification', 'cancel'] as const)('%s failure does not retry', async (failure) => {
     const original = mocks.run.getMockImplementation()!;
@@ -175,6 +192,23 @@ describe('application-owned mise lifecycle', () => {
     expect(mocks.run.mock.calls.some((call) => JSON.stringify(call[1]) === JSON.stringify(['uninstall', '--all', tool]))).toBe(true);
     await expect(readFile(launcher())).rejects.toMatchObject({ code: 'ENOENT' });
   });
+  it('repairs the selected version when mise inventory still marks a missing executable as installed', async () => {
+    const installed = path.join(home, 'agents/mise/data/installs/http-gugu-agent', version);
+    await mkdir(installed, { recursive: true });
+    entries = [{ version, install_path: installed, installed: true }];
+    const normal = mocks.run.getMockImplementation()!;
+    mocks.run.mockImplementation(async (command, args, options) => {
+      if (args[0] === 'install' && !args.includes('--force')) return ''; // mise reuses the broken bytes.
+      if (args[0] === 'install') entries = [];
+      return normal(command, args, options);
+    });
+    const result = await runMiseOperation({ mise: { target, operation: 'install' } });
+    expect(result.success).toBe(true);
+    expect(await readFile(path.join(installed, 'bin/agent'), 'utf8')).toBe('actual native program');
+    expect(mocks.run.mock.calls.filter(call => call[1][0] === 'install').map(call => call[1]))
+      .toEqual([['install', '--force', tool + '@' + version]]);
+  });
+
   it('an upgrade retains all earlier installed versions, including a long-running older program', async () => {
     const earlier = path.join(home, 'agents/mise/data/installs/http-gugu-agent', '0.9.0');
     await mkdir(path.join(earlier, 'bin'), { recursive: true });
@@ -366,6 +400,31 @@ describe('application-owned mise lifecycle', () => {
       // 托管配置写下去的就是解析器给的那份(钉着 node)。
       expect(await readFile(path.join(home, 'agents/mise/operations/agent/global.toml'), 'utf8'))
         .toContain('node = "24.21.0"');
+    });
+
+    it('does not reinstall when an identical managed version already passes verification', async () => {
+      const request = { mise: { target: npmTarget, operation: 'install' as const } };
+      expect((await runMiseOperation(request)).success).toBe(true);
+      mocks.run.mockClear();
+      expect((await runMiseOperation(request)).success).toBe(true);
+      expect(mocks.run.mock.calls.filter(call => call[1][0] === 'install')).toEqual([]);
+    });
+
+    it.each([true, false])('only forces the agent during same-version repair (Node installed: %s)', async installed => {
+      entries = [{ version: '4.5.6', install_path: packageInstall(), installed: true }];
+      const original = mocks.run.getMockImplementation()!;
+      let missing = !installed;
+      mocks.run.mockImplementation(async (command, args, options) => {
+        if (args[0] === 'ls' && args[2] === 'node' && missing) return '[]';
+        if (args[0] === 'install' && args[1] === 'node@24.21.0') missing = false;
+        return original(command, args, options);
+      });
+      expect((await runMiseOperation({ mise: { target: npmTarget, operation: 'install' } })).success).toBe(true);
+      const commands = mocks.run.mock.calls.filter(call => call[1][0] === 'install').map(call => call[1]);
+      expect(commands).toEqual([
+        ...(!installed ? [['install', 'node@24.21.0']] : []),
+        ['install', '--force', 'npm:@vendor/js-agent@4.5.6'],
+      ]);
     });
 
     it('启动器把咕咕自己那份 node 前置到 PATH —— 那个壳是 `#!/usr/bin/env node`', async () => {
@@ -600,5 +659,20 @@ describe('warmBundledMise', () => {
     expect(options.signal).toBeInstanceOf(AbortSignal);
     mocks.run.mockRejectedValueOnce(new Error('spawn failed'));
     await expect(warmBundledMise()).resolves.toBeUndefined();
+  });
+});
+
+// After an install Gugu runs the executable's `--version` and requires the release it chose. Real outputs.
+describe('the version an installed executable prints', () => {
+  it.each([
+    ['opencode-ai 1.19.6', '1.19.6\n', '1.19.6'],
+    ['@opencode/cli 2.4.3', 'opencode v2.4.3\n', '2.4.3'],
+    ['claude', '2.1.312 (Claude Code)\n', '2.1.312'],
+    ['prerelease', 'tool 0.3.0-beta.2', '0.3.0-beta.2'],
+  ])('%s', (_label, stdout, version) => {
+    expect(printedVersion(stdout)).toBe(version);
+  });
+  it('does not read a version glued to a word', () => {
+    expect(printedVersion('abc2.4.3')).toBeUndefined();
   });
 });

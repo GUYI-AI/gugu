@@ -1,13 +1,14 @@
 import type { ReactNode } from 'react';
 import { Globe, Plus, X } from '@/lib/icons';
 import { FileMark } from '@gugu/session-ui/file-mark';
-import { TabKindMark } from '../extensions/extension-mark';
+import { TabKindMark } from '../apps/app-mark';
 import { WORKSPACE_APP_KIND } from '../chats/chat-tabs/chat-panel-item';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { TabViewContext } from '../tabs/core/tab-provider';
 import { recentToolPanel, useRecentTools, type RecentTool } from './workspace-recent-tools';
-import { useShortcutTitle, type WorkspacePanelAction } from '../sessions/pane-empty-state';
+import { useShortcutTitle } from '@renderer/lib/ui/shortcut';
+import type { WorkspacePanelAction } from '../sessions/pane-empty-state';
 import { openAppsLocation } from '@renderer/features/apps/apps-location';
 
 type WorkspaceRecentItem = {
@@ -18,14 +19,14 @@ type WorkspaceRecentItem = {
   remove: () => void;
 };
 
-export function BrowserWorkspaceStartPage({ actions, recent }: {
+function BrowserWorkspaceStartPage({ actions, recent }: {
   actions: readonly WorkspacePanelAction[];
   recent: readonly WorkspaceRecentItem[];
 }) {
   const { translate } = useSessionMessages();
   const shortcutTitle = useShortcutTitle();
   // Built-ins first, then Apps, then the door to add one: one row of tiles, the same tile as Recent.
-  const ordered = [...actions.filter((item) => item.section !== 'extensions'), ...actions.filter((item) => item.section === 'extensions')];
+  const ordered = [...actions.filter((item) => item.section !== 'apps'), ...actions.filter((item) => item.section === 'apps')];
   return (
     <div className="h-full overflow-auto bg-tab-face px-6 py-8 [container-type:inline-size]" data-workspace-new-tab-page="">
       <div className="mx-auto flex max-w-[720px] flex-col gap-9">
@@ -61,15 +62,15 @@ export function StartTile({ icon, label, title, disabled, onClick, corner }: {
   onClick: () => void;
   corner?: ReactNode;
 }) {
-  return <div className="group/tile relative min-w-0 rounded-md hover:bg-row-hover focus-within:bg-row-hover">
-    <Button variant="ghost" className="h-22 w-full flex-col gap-2 px-2 text-foreground hover:bg-transparent"
+  return <div className="group/tile relative min-w-0 rounded-md hover:bg-row-hover kbd-focus-within:bg-row-hover">
+    <Button variant="ghost" data-region-row="" className="h-22 w-full flex-col gap-2 px-2 text-foreground hover:bg-transparent"
       title={title} disabled={disabled} onClick={onClick}>
       {/* Action icons arrive sized for a row (size-3.5); the tile draws every one at the Recent size. An svg with no
           size class is the Button's (size-4, the more specific rule): an icon drawn here says its size. */}
       <span className="flex size-7 items-center justify-center [&_:is(svg,img,span)]:size-7">{icon}</span>
       <span className="w-full truncate text-center text-xs">{label}</span>
     </Button>
-    {corner && <span className="absolute top-1 right-1 opacity-0 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100">{corner}</span>}
+    {corner && <span className="absolute top-1 right-1 opacity-0 group-hover/tile:opacity-100 group-tile-kbd-focus:opacity-100">{corner}</span>}
   </div>;
 }
 

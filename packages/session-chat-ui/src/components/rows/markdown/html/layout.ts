@@ -16,8 +16,9 @@ import '@gugu/session-shared/markdown.css';
 import 'katex/dist/katex.min.css';
 import type { ResolvedTheme } from '@session-chat/core/config';
 import type { HtmlBlock } from '@session-chat/core/markdown/document';
+import { layFigures } from '@session-chat/core/markdown/figures';
 
-export type HtmlMetrics = { height: number; width: number };
+type HtmlMetrics = { height: number; width: number };
 
 const MAX_CACHE_ENTRIES = 2000;
 const metricsCache = new Map<string, HtmlMetrics>();
@@ -25,7 +26,15 @@ const proseLineCache = new Map<string, number>();
 let measureHost: HTMLElement | null = null;
 
 export function htmlBlockClass(block: HtmlBlock): string {
-  return block.flat ? 'gg-md gg-md--compact gg-md--transcript gg-md--flat' : 'gg-md gg-md--compact gg-md--transcript';
+  return `gg-md gg-md--compact gg-md--transcript${block.flat ? ' gg-md--flat' : ''}${block.tailRoom ? ' gg-md-tail-room' : ''}`;
+}
+
+/** The room `tailRoom` keeps (the shared @@@tail-room rule), on the element that is measured and the one painted alike. */
+export function applyTailRoom(el: HTMLElement, block: HtmlBlock): void {
+  for (const name of ['--gg-md-tail-room', '--gg-md-tail-line']) {
+    if (block.tailRoom) el.style.setProperty(name, `${block.tailRoom}px`);
+    else el.style.removeProperty(name);
+  }
 }
 
 /**
@@ -38,6 +47,11 @@ export function applyBodyType(el: HTMLElement, theme: ResolvedTheme): void {
   el.style.font = theme.fonts.body.font;
   el.style.removeProperty('line-height');
   el.style.setProperty('--font-family-mono', theme.themeVars.fontMono);
+  for (const heading of ['h1', 'h2'] as const) {
+    const size = theme.config.proseHeadings?.[heading];
+    if (size === undefined) el.style.removeProperty(`--md-${heading}`);
+    else el.style.setProperty(`--md-${heading}`, `${size}px`);
+  }
 }
 
 /**
@@ -55,13 +69,16 @@ function getMeasureHost(): HTMLElement {
   return host;
 }
 
-function measure(block: HtmlBlock, width: number, theme: ResolvedTheme): HtmlMetrics {
+function measure(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeight: number | undefined): HtmlMetrics {
   const el = document.createElement('div');
   el.className = htmlBlockClass(block);
   applyBodyType(el, theme);
+  applyTailRoom(el, block);
   el.innerHTML = block.html;
   const host = getMeasureHost();
   host.appendChild(el);
+  // A figure's box is sized as it is painted (a diagram's by `.gg-md--transcript` alone).
+  if (block.figure) layFigures(el, () => pageHeight);
   el.style.width = 'max-content';
   el.style.maxWidth = `${width}px`;
   const natural = el.getBoundingClientRect().width;
@@ -73,16 +90,17 @@ function measure(block: HtmlBlock, width: number, theme: ResolvedTheme): HtmlMet
   return { height, width: Math.min(width, Math.ceil(natural)) };
 }
 
-export function measureHtml(block: HtmlBlock, width: number, theme: ResolvedTheme): HtmlMetrics {
-  const type = `${theme.fonts.body.font}\u0000${theme.themeVars.fontMono}`;
-  const key = `${block.flat ? 'f' : 'b'}\u0000${width}\u0000${type}\u0000${block.html}`;
+/** `pageHeight`: what a page block's page last reported (the caller's read of the caches, so it measures again on a report). */
+export function measureHtml(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeight?: number): HtmlMetrics {
+  const type = `${theme.fonts.body.font}\u0000${theme.themeVars.fontMono}\u0000${theme.config.proseHeadings?.h1 ?? ""}/${theme.config.proseHeadings?.h2 ?? ""}`;
+  const key = `${block.flat ? 'f' : 'b'}${block.tailRoom ?? ''}\u0000${pageHeight ?? ''}\u0000${width}\u0000${type}\u0000${block.html}`;
   const hit = metricsCache.get(key);
   if (hit !== undefined) {
     metricsCache.delete(key);
     metricsCache.set(key, hit);
     return hit;
   }
-  const metrics = measure(block, width, theme);
+  const metrics = measure(block, width, theme, pageHeight);
   if (metricsCache.size >= MAX_CACHE_ENTRIES) metricsCache.delete(metricsCache.keys().next().value!);
   metricsCache.set(key, metrics);
   return metrics;

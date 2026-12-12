@@ -17,7 +17,8 @@ vi.mock('../../projects/utils', () => ({
   resolveWorkspace: (_projectId: string, workspaceId: string) => (workspaceId === 'ws' ? workspace : null),
 }));
 
-import { workspaceFileSystemController } from './controller';
+import { createWorkspaceFileSystemController } from './controller';
+const workspaceFileSystemController = createWorkspaceFileSystemController(async () => { throw new Error('Unexpected chat preview'); });
 
 const { getAbsolutePath } = workspaceFileSystemController;
 

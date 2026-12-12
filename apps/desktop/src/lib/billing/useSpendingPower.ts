@@ -144,16 +144,6 @@ export function refreshSpendingPower(): Promise<void> {
   return officialServicesEnabled() ? creditAccount.refresh() : Promise.resolve()
 }
 
-/** Whether the account is a member (a paid tier); null = not known (not read yet, or its plan unreadable): ❌ taken as free. */
-export function isMember(spending: SpendingSnapshot): boolean | null {
-  return spending.state === 'value' && spending.membership ? spending.membership.tier !== 'free' : null
-}
-
-/** Why the plan cannot be said: the read failed, or the plan's did while the balance's did not (a value without membership). */
-export function membershipFailure(spending: SpendingSnapshot): string | null {
-  return spending.state !== 'unknown' && !spending.membership ? spending.membershipError ?? spending.balanceError : null
-}
-
 export function useSpendingPower(user: { id: string } | null): SpendingSnapshot {
   const userId = officialServicesEnabled() ? user?.id ?? null : null
   const reading = useReplica(creditAccount, userId ? [] : null)
@@ -172,6 +162,7 @@ export function useSpendingPower(user: { id: string } | null): SpendingSnapshot 
       return { ...UNKNOWN_SNAPSHOT, state: 'error', balanceError: message(failure), windowsError: message(failure), activityRevision: revision }
     }
     const account = (reading as Extract<typeof reading, { state: 'value' }>).value
+    // An absent or unreadable plan leaves membership unknown. Only a known Free tier means free.
     const plan = account.plan ? membershipProjection(account.plan) : null
     return {
       state: 'value',

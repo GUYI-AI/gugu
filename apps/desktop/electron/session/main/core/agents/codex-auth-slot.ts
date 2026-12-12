@@ -106,6 +106,16 @@ async function writeAuth(root: string, text: string): Promise<void> {
   await atomicWriteText(join(root, AUTH_FILE), text);
 }
 
+/** Codex keeps the sign-in in a store other than auth.json (`cli_auth_credentials_store`); Gugu reads only the file. */
+export class CodexCredentialStoreError extends Error {
+  constructor(readonly store: string) {
+    super(
+      `Codex keeps its sign-in in "${store}" storage (cli_auth_credentials_store); ` +
+        'switching Codex subscriptions requires the default "file" storage'
+    );
+  }
+}
+
 /** 活动根的凭据不在 auth.json 里时,换文件等于什么都没换。 */
 export async function assertCodexFileCredentialStore(nativeRoot: string): Promise<void> {
   let raw: string;
@@ -121,12 +131,7 @@ export async function assertCodexFileCredentialStore(nativeRoot: string): Promis
   } catch {
     throw new Error(`Cannot read ${join(nativeRoot, 'config.toml')}; Codex subscriptions were not switched`);
   }
-  if (store !== undefined && store !== 'file') {
-    throw new Error(
-      `Codex keeps its sign-in in "${String(store)}" storage (cli_auth_credentials_store); ` +
-        'switching Codex subscriptions requires the default "file" storage'
-    );
-  }
+  if (store !== undefined && store !== 'file') throw new CodexCredentialStoreError(String(store));
 }
 
 /**
@@ -197,6 +202,46 @@ export async function bindLegacyCodexRootForLogin(paths: CodexAuthSlotPaths, con
   await recordLiveState(paths.liveStateFile, { connectionId, identity: live.identity, boundForLogin: true });
 }
 
+export function clearCodexLegacyAccountBinding(paths: CodexAuthSlotPaths, connectionId: string): Promise<void> {
+  return activationLock.runExclusive(paths.liveStateFile, async () => {
+    if ((await readLiveState(paths.liveStateFile))?.connectionId === connectionId) {
+      await rm(paths.liveStateFile, { force: true });
+    }
+  });
+}
+
+type SlotAuth = Awaited<ReturnType<typeof readAuth>>;
+
+function assertActivationOwner(isMigration: boolean, owner: string | null, expected: string | null): void {
+  if (isMigration && owner !== expected) throw new Error('Codex is in use; retry migration later');
+}
+
+function shouldRefreshLiveState(identity: string | null, recorded: LiveState | null, targetId: string): identity is string {
+  return Boolean(identity && (recorded?.connectionId !== targetId || recorded.identity !== identity));
+}
+
+function assertIncomingAuth(incoming: SlotAuth, restoringTerminal: boolean): void {
+  if ((!incoming && !restoringTerminal) || (restoringTerminal && incoming && !incoming.identity)) {
+    throw new Error('The selected Codex account has no saved sign-in; sign in to it again');
+  }
+}
+
+function putSlotAuth(root: string, auth: SlotAuth): Promise<void> {
+  return auth ? writeAuth(root, auth.text) : rm(join(root, AUTH_FILE), { force: true });
+}
+
+function commitActivation(path: string, targetId: string, incoming: SlotAuth, restoringTerminal: boolean): Promise<void> {
+  if (incoming?.identity || restoringTerminal) {
+    return recordLiveState(path, { connectionId: targetId, identity: incoming?.identity ?? '',
+      ...(restoringTerminal && incoming ? { nativeVaultCleanup: true } : {}) });
+  }
+  return rm(path, { force: true });
+}
+
+function assertRollbackOwnsLiveAuth(active: SlotAuth, incoming: SlotAuth): void {
+  if (active?.text !== incoming?.text) throw new Error('Codex sign-in changed during rollback');
+}
+
 /**
  * 把活动根换成 `targetId` 的账号。`connectionIds` = 全部 OAuth 连接(含 `native`),`currentId` = 换之前选中的连接。
  * 返回换之前活动根属于谁(`null` = 不认识的账号,已另存副本)。
@@ -215,19 +260,17 @@ export async function activateCodexAccount(
     const identity = (await readAuth(paths.nativeRoot))?.identity ?? null;
     const recorded = await readLiveState(paths.liveStateFile);
     const owner = await resolveLiveOwner(paths, connectionIds, currentId, identity, recorded);
-    if (migration && owner !== currentId) throw new Error('Codex is in use; retry migration later');
+    assertActivationOwner(Boolean(migration), owner, currentId);
     if (owner === targetId) {
       // Older installs may have the right credentials without a matching ownership record.
-      if (identity && (recorded?.connectionId !== targetId || recorded.identity !== identity)) {
+      if (shouldRefreshLiveState(identity, recorded, targetId)) {
         await recordLiveState(paths.liveStateFile, { connectionId: targetId, identity });
       }
       return owner;
     }
     const incoming = await readAuth(paths.vaultRoot(targetId));
     const restoringTerminal = Boolean(migration && targetId === 'native');
-    if ((!incoming && !restoringTerminal) || (restoringTerminal && incoming && !incoming.identity)) {
-      throw new Error('The selected Codex account has no saved sign-in; sign in to it again');
-    }
+    assertIncomingAuth(incoming, restoringTerminal);
     const live = await readAuth(paths.nativeRoot);
     const savedOwner = owner ? await readAuth(paths.vaultRoot(owner)) : null;
     let changedLive = false;
@@ -243,28 +286,20 @@ export async function activateCodexAccount(
         }
       }
       await migration?.verifySource();
-      if (incoming) await writeAuth(paths.nativeRoot, incoming.text);
-      else await rm(join(paths.nativeRoot, AUTH_FILE), { force: true });
+      await putSlotAuth(paths.nativeRoot, incoming);
       changedLive = true;
       // Commit the ownership record last. If this fails, the old record is
       // still in place and only credential changes need to be undone.
-      if (incoming?.identity || restoringTerminal) {
-        await recordLiveState(paths.liveStateFile, { connectionId: targetId, identity: incoming?.identity ?? '',
-          ...(restoringTerminal && incoming ? { nativeVaultCleanup: true } : {}) });
-      } else await rm(paths.liveStateFile, { force: true });
+      await commitActivation(paths.liveStateFile, targetId, incoming, restoringTerminal);
     } catch (error) {
       try {
         if (changedLive) {
-          if ((await readAuth(paths.nativeRoot))?.text !== incoming?.text) {
-            throw new Error('Codex sign-in changed during rollback');
-          }
-          if (live) await writeAuth(paths.nativeRoot, live.text);
-          else await rm(join(paths.nativeRoot, AUTH_FILE), { force: true });
+          assertRollbackOwnsLiveAuth(await readAuth(paths.nativeRoot), incoming);
+          await putSlotAuth(paths.nativeRoot, live);
         }
         // Keep the up-to-date vault copy if the active sign-in could not be restored.
         if (owner && savedLiveToVault) {
-          if (savedOwner) await writeAuth(paths.vaultRoot(owner), savedOwner.text);
-          else await rm(join(paths.vaultRoot(owner), AUTH_FILE), { force: true });
+          await putSlotAuth(paths.vaultRoot(owner), savedOwner);
         }
       } catch (rollbackError) {
         throw new AggregateError([error, rollbackError], 'Codex account activation failed and credentials could not be rolled back');

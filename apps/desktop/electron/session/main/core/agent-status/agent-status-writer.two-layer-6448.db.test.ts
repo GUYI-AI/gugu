@@ -82,7 +82,7 @@ describe('#6448 基础态 + 附属态 + 功能布尔', () => {
 
   beforeAll(async () => {
     await agentHookService.initialize();
-    agentStatusWriter.initialize();
+    agentStatusWriter.initialize(agentHookService);
   });
   afterAll(() => {
     agentStatusWriter.dispose();

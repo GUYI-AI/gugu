@@ -8,12 +8,12 @@ import { FileMark } from '@gugu/session-ui/file-mark';
 import { fileTabLabels } from '@renderer/features/tabs/file-tab-label';
 import { fileBaseName, filePathKey, resolveWorkspacePath } from '../stores/workspace-path';
 
-export interface FileViewState {
+interface FileViewState {
   path: string;
   isExternal?: boolean;
 }
 
-export interface FileViewOpenArgs {
+interface FileViewOpenArgs {
   path: string;
   /** Outside the session's working copy: addressed by its absolute path, on the session's machine. */
   external?: boolean;

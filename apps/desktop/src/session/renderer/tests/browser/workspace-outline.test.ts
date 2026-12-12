@@ -43,7 +43,7 @@ const file = {
 };
 const verbs = {
   openLink: async () => {}, openBrowserTab: async () => {}, reportError: async (message: string) => { throw new Error(message); },
-  files: { open: async () => file, readVersion: async () => file, onChanged: () => () => {}, list: async () => [entry] },
+  files: { open: async () => file, onChanged: () => () => {}, list: async () => [entry] },
 };
 const gugu = {
   ...verbs,

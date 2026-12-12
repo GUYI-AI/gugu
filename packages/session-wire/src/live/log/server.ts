@@ -86,7 +86,6 @@ export class LiveLog {
   private evictOldChunks(): void {
     while (this.chunks.length > 1 && this.bufferedBytes > this.maxBufferBytes) {
       const [removed] = this.chunks.splice(0, 1);
-      if (!removed) return;
       this.baseOffset += removed.bytes;
       this.bufferedBytes -= removed.bytes;
       this.truncated = true;

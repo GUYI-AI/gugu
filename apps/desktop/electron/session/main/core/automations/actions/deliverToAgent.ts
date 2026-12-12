@@ -12,18 +12,14 @@ import type { Automation } from '@shared/core/automations/automation';
 import type { AutomationRun } from '@shared/core/automations/automation-run';
 import { markRunDone, markRunFailed, updateRunOrThrow, type OnStepCompleted } from '../run-transitions';
 import { describeScheduleTime } from '../schedule-time';
-import type { HostSessionDeliveryReceipt } from '../../sessions/session-orchestration';
+import type { HostSessionDeliveryReceipt, messageSessionDeliveryFrom } from '../../sessions/session-orchestration';
 
 /** Additional startup reservations for one stable input; busy/dispatching waits do not spend this budget. */
 export const MAX_SCHEDULE_DELIVERY_RECOVERIES = 3;
 
-/**
- * #7221 agent 给自己排的那一类到点:把当初那句交代原样送回建它的那条会话 —— 同一身份、同一段对话,
- * 结果因此落在用户原来那条私聊里。❌ 新开会话。
- *
- * 送法与 `session_message` 的 `session:` 腿是同一条投递(`messageSessionFrom`):会话进程停着就先带着
- * 历史接回来再送。会话已归档或删除 = 建它的 agent 已不在:这次记为失败并写明原因,❌ 悄悄吞掉。
- */
+/** #7221 schedules deliver the original prompt to the creating session using the session_message delivery path.
+ * A stopped session resumes with its history. An archived or deleted session fails the run. */
+// ❌ Do not create a new session: the original identity and conversation carry the result back to the person's existing chat.
 export type AgentScheduleDeliveryDeps = {
   /** 这条会话在这台机器上、没归档。 */
   sessionPresent(sessionId: string): Promise<boolean>;
@@ -38,24 +34,28 @@ export type AgentScheduleDeliveryDeps = {
   ): Promise<HostSessionDeliveryReceipt>;
 };
 
+let deliverScheduledSessionMessage: typeof messageSessionDeliveryFrom | undefined;
+
+export function setAgentScheduleDelivery(deliver: typeof messageSessionDeliveryFrom): void {
+  deliverScheduledSessionMessage = deliver;
+}
+
 const defaultDeps: AgentScheduleDeliveryDeps = {
   async sessionPresent(sessionId) {
-    const [row] = await db
-      .select({ archivedAt: sessions.archivedAt })
+    const row = (await db.select({ archivedAt: sessions.archivedAt })
       .from(sessions)
       .where(eq(sessions.id, sessionId))
-      .limit(1);
+      .limit(1)).at(0);
     return !!row && row.archivedAt == null;
   },
   async deliver(sessionId, envelope, text, keyScope, receipt, reserveRecovery) {
-    // 动态取:会话编排拖着整套会话页运行时,调度器的单测不该为它付代价。
-    const { messageSessionDeliveryFrom } = await import('@main/core/sessions/session-orchestration');
-    return messageSessionDeliveryFrom(envelope, sessionId, text, { keyScope, receipt, recoverPending: reserveRecovery });
+    if (!deliverScheduledSessionMessage) throw new Error('Scheduled session delivery is not wired');
+    return deliverScheduledSessionMessage(envelope, sessionId, text, { keyScope, receipt, recoverPending: reserveRecovery });
   },
 };
 
 /** 投递信封里那一格「原定几点、重不重复、要取消用哪个 id」(标题在信封自己那一格 `schedule`):agent 据此知道是自己排的。 */
-export function agentScheduleContext(automation: Automation, run: AutomationRun): string {
+function agentScheduleContext(automation: Automation, run: AutomationRun): string {
   const trigger = run.triggerConfigSnapshot;
   const when = run.scheduledAt != null ? describeScheduleTime(run.scheduledAt, trigger.tz) : 'now';
   const repeat = trigger.at != null ? 'one-time' : `repeats on cron "${trigger.expr}"`;
@@ -73,19 +73,17 @@ export async function executeAgentDelivery(
   if (!sessionId) throw new Error('executeAgentDelivery: automation has no agent session');
 
   if (!(await deps.sessionPresent(sessionId))) {
-    const failed = await markRunFailed(run.id, {
+    onStepCompleted(await markRunFailed(run.id, {
       step: 'deliver',
       code: 'agent_gone',
       message: 'the agent that set this schedule is gone (its session was archived or deleted)',
-    });
-    onStepCompleted(failed);
+    }));
     return err('agent_gone');
   }
 
   const text = run.agentConfigSnapshot.prompt.trim() || automation.agentConfig?.prompt?.trim() || '';
   if (!text) {
-    const failed = await markRunFailed(run.id, { step: 'deliver', code: 'no_prompt' });
-    onStepCompleted(failed);
+    onStepCompleted(await markRunFailed(run.id, { step: 'deliver', code: 'no_prompt' }));
     return err('no_prompt');
   }
 
@@ -96,14 +94,13 @@ export async function executeAgentDelivery(
   try {
     const delivery = await deps.deliver(
       sessionId,
-      (messageId, said) =>
-        buildScheduledEnvelope({
-          messageId,
-          content: said,
-          title: automation.name,
-          context,
-          at: formatDeliveryTimestamp(receipt.at),
-        }),
+      (messageId, said) => buildScheduledEnvelope({
+        messageId,
+        content: said,
+        title: automation.name,
+        context,
+        at: formatDeliveryTimestamp(receipt.at),
+      }),
       text,
       `automation:${automation.id}`,
       receipt,
@@ -119,29 +116,33 @@ export async function executeAgentDelivery(
     );
     if (delivery.status === 'queued') {
       const recovery = delivery.recovery;
-      const attempts = recoveries;
       const message = recovery && recovery.state !== 'waiting' ? recovery.cause
         : pendingError?.message ?? `Message ${delivery.id} is durably queued but has not been admitted`;
-      const error = { step: 'deliver' as const, code: 'delivery_pending', message, deliveryRecoveryAttempts: attempts };
+      const error = { step: 'deliver' as const, code: 'delivery_pending', message, deliveryRecoveryAttempts: recoveries };
       if (recovery?.state === 'blocked' || recovery?.state === 'needed') {
-        const failed = await markRunFailed(run.id, { ...error,
+        onStepCompleted(await markRunFailed(run.id, { ...error,
           code: recovery.state === 'blocked' ? 'delivery_recovery_blocked' : 'delivery_recovery_exhausted',
-          message: `${message}; message ${delivery.id} remains queued; automatic startup recovery stopped (${attempts} reservations)` });
-        onStepCompleted(failed);
-        return err(error.message);
+          message: `${message}; message ${delivery.id} remains queued; automatic startup recovery stopped (${recoveries} reservations)` }));
+        return err(message);
       }
-      const queued = await updateRunOrThrow(run.id, { status: 'queued', finishedAt: null,
-        error: (recovery && recovery.state !== 'waiting') || pendingError ? error : null });
-      onStepCompleted(queued);
+      onStepCompleted(await updateRunOrThrow(run.id, { status: 'queued', finishedAt: null,
+        error: (recovery && recovery.state !== 'waiting') || pendingError ? error : null }));
       return err('delivery_not_admitted');
     }
     if (delivery.status !== 'delivered') throw new Error(`Scheduled input was ${delivery.status}, not admitted`);
   } catch (error) {
     if ((error as { code?: unknown } | null)?.code === 'SESSION_DIRECT_NOT_LIVE') {
-      const queued = await updateRunOrThrow(run.id, { status: 'queued', finishedAt: null,
-        error: { step: 'deliver', code: 'delivery_not_admitted', message: error instanceof Error ? error.message : String(error),
-          deliveryRecoveryAttempts: recoveries } });
-      onStepCompleted(queued);
+      // The session was woken and still not admitted: that is a failed start, so it spends the same startup budget
+      // as an ACP recovery. Without it a session that can never come back is restarted on every scheduler tick.
+      const message = error instanceof Error ? error.message : String(error);
+      const attempts = recoveries + 1;
+      if (attempts > MAX_SCHEDULE_DELIVERY_RECOVERIES) {
+        onStepCompleted(await markRunFailed(run.id, { step: 'deliver', code: 'delivery_recovery_exhausted',
+          message: `${message}; automatic startup recovery stopped (${recoveries} reservations)`, deliveryRecoveryAttempts: recoveries }));
+        return err(message);
+      }
+      onStepCompleted(await updateRunOrThrow(run.id, { status: 'queued', finishedAt: null,
+        error: { step: 'deliver', code: 'delivery_not_admitted', message, deliveryRecoveryAttempts: attempts } }));
       return err('delivery_not_admitted');
     }
     const message = error instanceof Error ? error.message : String(error);
@@ -151,8 +152,7 @@ export async function executeAgentDelivery(
       sessionId,
       error: message,
     });
-    const failed = await markRunFailed(run.id, { step: 'deliver', code: 'delivery_failed', message });
-    onStepCompleted(failed);
+    onStepCompleted(await markRunFailed(run.id, { step: 'deliver', code: 'delivery_failed', message }));
     return err(message);
   }
 

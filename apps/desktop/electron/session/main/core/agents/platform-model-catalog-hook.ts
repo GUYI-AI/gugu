@@ -62,6 +62,22 @@ export function getPlatformModelCatalogResolver(): PlatformModelCatalogResolver 
   return resolver;
 }
 
+/**
+ * `session_list_models` for output modalities other than text: the account's Gugu models that make them (gugu-dev#2548),
+ * each with what it makes and one call's price, as the host lists them from model-access's catalog. Account-wide, so
+ * harness and shape do not enter.
+ */
+export type AccountToolModelsResolver = (modalities: readonly string[]) => Promise<{ models: Record<string, unknown>[]; max_price_cny: number | null }>;
+let toolModelsResolver: AccountToolModelsResolver | null = null;
+
+export function setAccountToolModelsResolver(fn: AccountToolModelsResolver | null): void {
+  toolModelsResolver = fn;
+}
+
+export function getAccountToolModelsResolver(): AccountToolModelsResolver | null {
+  return toolModelsResolver;
+}
+
 type CustomModelEffortResolver = (ids: readonly string[]) => Promise<Map<string, CustomModelEffortResult>>;
 let customEffortResolver: CustomModelEffortResolver | null = null;
 
@@ -81,7 +97,7 @@ export function getCustomModelEffortResolver(): CustomModelEffortResolver | null
 export type GuguModelsOffer = { offered: true } | { offered: false; reason: string };
 /** `agents.modelCatalog` 的回包:harness 自家那一份 + 咕咕那一组的门。 */
 export type AgentModelCatalogAnswer = HarnessCatalogLookup & { gugu: GuguModelsOffer };
-export type PlatformModelGate = (query: PlatformModelCatalogQuery) => string | null;
+type PlatformModelGate = (query: PlatformModelCatalogQuery) => string | null;
 
 let gate: PlatformModelGate | null = null;
 

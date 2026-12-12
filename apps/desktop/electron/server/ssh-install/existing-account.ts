@@ -1,5 +1,6 @@
 import { redactSecrets } from '@gugu/session-shared/logger'
-import { desktopServerChannel, remoteServerPaths } from '../server-names'
+import { remoteServerPaths } from '../server-names'
+import { desktopServerChannel } from '../../foundation/server-channel'
 import { parseStatusJson } from '../server-status'
 
 export const EXISTING_IDENTITY_BEGIN = '__GUGU_EXISTING_IDENTITY_BEGIN__'

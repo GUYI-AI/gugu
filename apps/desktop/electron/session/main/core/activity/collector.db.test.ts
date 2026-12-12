@@ -15,12 +15,6 @@ vi.mock('@main/core/agent-status/agent-status-writer', () => ({ agentStatusWrite
     return () => { mocks.status = undefined; };
   },
 } }));
-// This machine's project bindings (project-public-id.ts): local project p1 is in project group chat-p1.
-vi.mock('../projects/project-public-id', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../projects/project-public-id')>();
-  const deps = { bindings: async () => [{ projectId: 'p1', chatId: 'chat-p1' }], get: async (id: string) => (id === 'p1' ? { name: 'P1' } : undefined) };
-  return { ...real, machineLocalProjectsOf: (id: string) => real.localProjectsOf(id, deps), machineOutwardProjectIds: async () => real.outwardProjectIds(await deps.bindings()) };
-});
 import { installActivityCollector, activityJournal } from './collector';
 import { sessionEvents } from '../sessions/session-events';
 import { rememberAgentQuestion, settleAgentQuestionRecord } from '../sessions/agent-question-store';
@@ -30,8 +24,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { runActivityAction, type ActivityAction } from './actions';
 import { projectEvents } from '../projects/project-events';
-import { scaffoldExtension } from '../extensions/extension-authoring';
-import { ExtensionsService } from '../extensions/extensions-service';
+import { scaffoldApp } from '../apps/app-authoring';
+import { AppsService } from '../apps/apps-service';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 
@@ -61,9 +55,9 @@ describe('boot-installed collector and real committed producers', () => {
     const manifest = { id: 'activity-demo', name: 'PRIVATE APP NAME', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en',
       platforms: ['desktop'],
       entry: 'index.html', contributes: { tabs: [{ name: 'main', title: 'PRIVATE TAB' }] } };
-    const make = (version: string, update = false) => scaffoldExtension({ targetDir, manifest: { ...manifest, version },
+    const make = (version: string, update = false) => scaffoldApp({ targetDir, manifest: { ...manifest, version },
       files: { 'index.html': '<p>PRIVATE APP SOURCE</p>' }, update });
-    const service = new ExtensionsService(join(home, 'installed'));
+    const service = new AppsService(join(home, 'installed'));
     make('1.0.0');
     const first = service.inspectDirectory(targetDir);
     expect(() => service.installFromDirectory(targetDir, 'wrong-digest', 'folder')).toThrow();
@@ -74,7 +68,7 @@ describe('boot-installed collector and real committed producers', () => {
     service.installFromDirectory(targetDir, service.inspectDirectory(targetDir).manifestDigest, 'folder');
     writeFileSync(join(targetDir, 'index.html'), 'PRIVATE UNSAVED-INSTALL EDIT');
     expect(() => make('3.0.0')).toThrow();
-    const internal = new ExtensionsService(join(home, 'internal'));
+    const internal = new AppsService(join(home, 'internal'));
     internal.installFromDirectory(targetDir, internal.inspectDirectory(targetDir).manifestDigest, 'preinstalled');
     expect(query().events.map(e => e.kind)).toEqual([
       'app.source_created', 'app.installed', 'app.source_updated', 'app.replaced', 'app.replaced',
@@ -132,17 +126,12 @@ describe('boot-installed collector and real committed producers', () => {
       expect(result.isError).not.toBe(true);
       expect(result.content).toMatchObject([{ type: 'text', text: expect.stringContaining('session.renamed') }]);
       expect(JSON.stringify(result)).not.toContain('SECRET');
-      // Projects are named by their project group: the filter takes it, the answer gives it, a local id is refused.
-      const list = (project_id: string) => client.callTool({ name: 'catalog_call', arguments: { tool: 'activity_list',
-        args: { since: '2020-01-01T00:00:00Z', until: '2100-01-01T00:00:00Z', project_id } } });
-      const byProject = await list('project:chat-p1');
-      expect(byProject.isError).not.toBe(true);
-      const events = JSON.parse((byProject.content as Array<{ text: string }>)[0]!.text).events as Array<{ kind: string; project_id?: string }>;
-      expect(events.map(event => [event.kind, event.project_id])).toEqual([['project.created', 'project:chat-p1']]);
-      expect(JSON.parse((await list('project:chat-elsewhere') as { content: Array<{ text: string }> }).content[0]!.text).events).toEqual([]);
-      const local = await list('project:p1');
-      expect(local.isError).toBe(true);
-      expect(JSON.stringify(local.content)).toContain('use project:chat-p1');
+      // A local project id never leaves this machine: events answer without one, and the query takes no project filter.
+      const events = JSON.parse((result.content as Array<{ text: string }>)[0]!.text).events as Array<Record<string, unknown>>;
+      expect(events.every(event => !('project_id' in event))).toBe(true);
+      const byProject = await client.callTool({ name: 'catalog_call', arguments: { tool: 'activity_list',
+        args: { since: '2020-01-01T00:00:00Z', until: '2100-01-01T00:00:00Z', project_id: 'p1' } } });
+      expect(byProject.isError).toBe(true);
     } finally { await client.close(); await host.dispose(); }
   });
 });

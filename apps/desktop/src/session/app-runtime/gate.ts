@@ -32,7 +32,7 @@ export function startGate(win: Window, at: Pick<Location, 'origin' | 'search'> =
   // The gugu page focuses the gate (a modal's first field): the focus goes on to the App.
   win.addEventListener('focus', () => frame.focus());
 
-  win.addEventListener('message', (event) => {
+  win.addEventListener('message', (event: MessageEvent<unknown>) => {
     const ports = [...event.ports];
     if (event.source === win.parent) {
       frame.contentWindow?.postMessage(event.data, appOrigin, ports);

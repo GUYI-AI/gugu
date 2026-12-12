@@ -1,7 +1,7 @@
 import { cancelFrame, frame, frameData, spring } from 'framer-motion';
 
 /** The spring every panel move plays: half a second, a touch of give, no visible overshoot. */
-export const PANEL_SPRING = { duration: 0.5, bounce: 0.1 } as const;
+const PANEL_SPRING = { duration: 0.5, bounce: 0.1 } as const;
 
 /**
  * @@@frame-clock — a move's time is the frames it is shown in. Each frame advances it by the frame loop's delta, which the

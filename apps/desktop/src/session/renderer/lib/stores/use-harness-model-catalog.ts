@@ -15,16 +15,15 @@ import type { AgentModelCatalogAnswer } from '@main/core/agents/platform-model-c
  * (`extension-bridge-relay` 那个坑的成因)。同样的做法 `lib/ipc.ts` 已经在用(`RpcRouter`)。
  */
 export type {
-  HarnessCatalogLookup,
-  HarnessCatalogState,
-  HarnessModelChoice,
+  HarnessCatalogState
 } from '@main/core/agents/harness-model-catalog';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { isAuthExpired, withAuthExpiry } from './harness-auth-expiry';
+import { isAuthExpired, withAuthExpiry, withoutSignedOutSubscriptions } from './harness-auth-expiry';
 import { useAgentAuthStatus } from './use-agent-auth-status';
 import type { SessionpageLeg } from '@shared/core/sessions/sessions';
 import { harnessModelCatalog } from './agent-replicas';
-import { useHostMachine, useHostReplica } from './host-replica';
+import { useReplica } from '@/lib/replica';
+import { useHostMachine } from './host-replica';
 
 /**
  * 这家 harness 现在能跑哪些模型 —— 问 harness 自己(the `harnessModelCatalog` replica, agent-replicas.ts).
@@ -67,21 +66,33 @@ export async function forceRefreshHarnessModelCatalog(
   await Promise.all(otherLegs.map((other) => harnessModelCatalog.refresh(machine, providerId, other)));
 }
 
+/** Remove a deleted account from both local views while the host refreshes the directory. */
+export function removeSubscriptionFromModelCatalog(machine: string | null, providerId: string, connectionId: string): void {
+  for (const leg of ['acp', 'tui'] as const) {
+    const reading = harnessModelCatalog.peek(machine, providerId, leg);
+    if (reading.state !== 'value' || !reading.value.state.subscriptionGroups?.some(group => group.connectionId === connectionId)) continue;
+    const { state } = reading.value;
+    harnessModelCatalog.at(machine, providerId, leg).set({ ...reading.value,
+      state: { ...state, subscriptionGroups: state.subscriptionGroups?.filter(group => group.connectionId !== connectionId) } });
+  }
+}
+
 export function useHarnessModelCatalog(
   providerId: string | null | undefined,
   /** 这份目录替哪条腿读(#6246):两条腿的配置根可能不同,清单也就可能不同。 */
-  leg: SessionpageLeg
+  leg: SessionpageLeg,
+  sessionId?: string,
 ) {
   // #6264 会话 / 新建框在别的机器上:问那台机器的同一个控制器(一套工作台)。
   // 那台机器没连上就不问:问不到只会落一个「读取失败」,而那不是这家 agent 的问题;连上时自己重取。
-  const { machine, online } = useHostMachine();
-  const reading = useHostReplica(harnessModelCatalog, providerId ? [providerId, leg] : null);
+  const { machine, online } = useHostMachine(sessionId);
+  const reading = useReplica(harnessModelCatalog, providerId ? [machine, providerId, leg] : null, { read: online });
   const probed: HarnessCatalogState = reading.state === 'value'
     ? reading.value.state
     : reading.state === 'error' ? { kind: 'unavailable', reason: errorReason(reading.error) } : { kind: 'unknown' };
   // #6264 目录探针判不出「登录已失效」,叠上那台机器的 worker 发布的那一格(只订阅,不探)。
-  const { auth } = useAgentAuthStatus(providerId, undefined, { probe: false, machine });
-  const state = withAuthExpiry(probed, isAuthExpired(auth));
+  const { auth, connectionAuth } = useAgentAuthStatus(providerId, { probe: false, machine });
+  const state = withoutSignedOutSubscriptions(withAuthExpiry(probed, isAuthExpired(auth)), connectionAuth);
 
   return {
     /** 还没探完时是 `unknown` —— 界面据此显示「读取中」，❌ 不显示「没有模型」。 */

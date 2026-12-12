@@ -2,7 +2,7 @@
 
 ## Source boundaries
 
-- This monorepo owns desktop/mobile clients, the headless server, common session and assistant runtime, memory and task orchestration.
+- This monorepo owns desktop/mobile clients, the headless server, common session runtime, memory and task orchestration.
 - Identity, messaging, sync, device RPC and permissions belong to the community gugu-supabase repository. Test the installed foundation rather than reading old private migration history.
 - Official hosting, model gateway and payment implementations are maintained privately. Public callers and protocols remain here; community operation must not require them.
 - Internal developer plugins, official release infrastructure and private runner operations are maintained outside this repository. They are optional for contributors.
@@ -11,7 +11,7 @@
 
 Product specifications are maintained privately by the maintainers; when a change alters user-facing behavior, describe the intended behavior in the PR.
 
-Keep the assistant runtime single-source across desktop and server. Do not replace authorization failures with successful empty responses.
+Do not replace authorization failures with successful empty responses.
 
 Use the Node version in .node-version and the pnpm version in package.json. Follow CONTRIBUTING.md for installation and validation. Keep credentials and personal environment files outside Git.
 

@@ -9,6 +9,7 @@ import {
 import {
   createUnverifiedSessionBundleBehavior,
   UNVERIFIED_SESSION_BUNDLE_DELIVERY,
+  UNVERIFIED_SESSION_BUNDLE_UNITS,
 } from '../../helpers/session-bundle';
 import {
   MANAGED_NODE_VERSION,
@@ -23,13 +24,7 @@ const sessionBundle = {
   shellEnv: { passThrough: ['CODEBUFF_API_KEY'] },
   surfaces: ['tui'],
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },
-  units: {
-    mcp: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-    env: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-    model: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-    autonomy: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-    promptBlocks: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-  },
+  units: { ...UNVERIFIED_SESSION_BUNDLE_UNITS },
   extension: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
   // 只写咕咕**真接通了**的维度;没写的落回 BASE_SESSION_COEXISTENCE(= 尚未接通)。
   coexistence: {
@@ -80,7 +75,7 @@ const sessionBundle = {
   },
 } satisfies SessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'codebuff',
     name: 'Codebuff',

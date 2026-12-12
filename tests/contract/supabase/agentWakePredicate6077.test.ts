@@ -10,7 +10,6 @@ import {
   unreadRowFromRpc,
   resetAgentInboxReaderStateForTests,
 } from '@gugu/core/local/agent/agentInboxReader'
-import { memoryGroupRulesLedger } from '@gugu/core/local/agent/groupRulesDelivery'
 
 interface DatabaseClient {
   connect(): Promise<void>
@@ -79,13 +78,14 @@ async function joinAll(room: Room, chat: string): Promise<void> {
   }
 }
 async function post(chat: string, sender: string, options: {
-  to?: string[] | null; replyTo?: string | null; whisper?: boolean; createdAt?: string
+  to?: string[] | null; replyTo?: string | null; whisper?: boolean; createdAt?: string; clientMessageId?: string
 } = {}): Promise<string> {
   const id = randomUUID()
   await db.query(`INSERT INTO chat.messages
-      (id,chat_id,sender_user_id,content,content_type,to_user_ids,reply_to_message_id,is_whisper,created_at)
-    VALUES ($1,$2,$3,'6077 message','text',$4,$5,$6,COALESCE($7::timestamptz, now()))`,
-  [id, chat, sender, options.to ?? null, options.replyTo ?? null, options.whisper ?? false, options.createdAt ?? null])
+      (id,chat_id,sender_user_id,content,content_type,to_user_ids,reply_to_message_id,is_whisper,created_at,client_message_id)
+    VALUES ($1,$2,$3,'6077 message','text',$4,$5,$6,COALESCE($7::timestamptz, now()),$8)`,
+  [id, chat, sender, options.to ?? null, options.replyTo ?? null, options.whisper ?? false, options.createdAt ?? null,
+    options.clientMessageId ?? null])
   return id
 }
 /** push:这条消息给谁排了 nudge。 */
@@ -122,9 +122,8 @@ describe('#6077 chat.message_wakes_agent 真值表(纯谓词,无夹具)', () => 
     ['无点名 · 话题 · active', ['B', 'active', 'all', 'topic', 'H', false, false, null, false, null], true],
     ['无点名 · passive 不醒', ['B', 'passive', 'all', 'group', 'H', false, false, null, false, null], false],
     ['unaddressed human DM names the peer (gugu-supabase #14)', ['B', 'active', 'all', 'dm', 'H', false, false, null, false, null], true],
-    // The backend now treats a person's unaddressed line in a direct chat (dm, ai) as addressed to the other member.
+    // The backend now treats a person's unaddressed line in a direct chat as addressed to the other member.
     ['无点名 · 私聊里人说的话点名对端', ['B', 'passive', 'all', 'dm', 'H', false, false, null, false, null], true],
-    ['无点名 · ai 会话里人说的话点名对端', ['B', 'passive', 'all', 'ai', 'H', false, false, null, false, null], true],
     ['无点名 · 私聊里 agent 说的话谁也不醒', ['B', 'active', 'all', 'dm', 'A', true, false, null, false, null], false],
     ['无点名 · agent 发的不唤醒人(#1671)', ['B', 'active', 'all', 'group', 'A', true, false, null, false, null], false],
     ['@A · A 是 passive 也醒', ['A', 'passive', 'all', 'group', 'H', false, false, ['A'], false, null], true],
@@ -147,7 +146,7 @@ describe('#6077 chat.message_wakes_agent 真值表(纯谓词,无夹具)', () => 
   ]
   it.each(cases)('%s', async (_name, args, expected) => {
     const { rows } = await db.query<{ wakes: boolean | null }>(
-      `SELECT chat.message_wakes_agent($1,$2,$3,$4,$5,$6,$7,$8::text[],$9,$10) AS wakes`, args)
+      `SELECT chat.message_wakes_agent($1,$2,$3,$4,$5,$6,$7,$8::text[],$9,$10,$11) AS wakes`, [...args, null])
     expect(rows[0]?.wakes).toBe(expected)
   })
 })
@@ -197,9 +196,9 @@ describe('#6077 push 与 pull 对同一条消息给出同一个收件集', () =>
   it('回复的路由目标不随收件人的可读性变:读不到被回复那条的旁观者,不会把「回复」当成无点名广播', async () => rollback(async () => {
     const room = await seed()
     await joinAll(room, room.group)
-    const old = await post(room.group, room.owner, { createdAt: new Date(Date.now() - 3_600_000).toISOString() })
-    await db.query(`UPDATE chat.chat_members SET hide_history_before = now() - interval '1 minute'
-      WHERE chat_id=$1 AND user_id=$2`, [room.group, room.b])
+    // B 读不到 old:它是一条 turn-failure 行,只给人看,agent 读不到(chat.can_read_message)。
+    // hide_history_before 已退役;whisper 也不行 —— 回复 whisper 本来就没有路由目标(message_reply_routing_target)。
+    const old = await post(room.group, room.owner, { clientMessageId: `turn-failure:${randomUUID()}` })
 
     const reply = await post(room.group, room.peer, { replyTo: old })
     expect(await pushed(reply)).toEqual([])
@@ -232,7 +231,7 @@ describe('#6077 push 与 pull 对同一条消息给出同一个收件集', () =>
     await db.query(`CREATE OR REPLACE FUNCTION chat.message_wakes_agent(
         p_agent_user_id TEXT, p_listen_mode TEXT, p_notification_level TEXT, p_chat_kind TEXT,
         p_sender_user_id TEXT, p_sender_is_agent BOOLEAN, p_sender_is_creator BOOLEAN,
-        p_to_user_ids TEXT[], p_is_whisper BOOLEAN, p_reply_target TEXT)
+        p_to_user_ids TEXT[], p_is_whisper BOOLEAN, p_reply_target TEXT, p_client_message_id TEXT)
       RETURNS BOOLEAN LANGUAGE sql IMMUTABLE AS 'SELECT true'`)
     const toA = await post(room.group, room.peer, { to: [room.a] })
     expect(await pushed(toA)).toEqual(sorted(room.a, room.b, room.p))
@@ -331,8 +330,7 @@ describe('#6077 场景(话题里两个 active agent,人只 @A)经真 reader', ()
     const seen: string[] = []
     await pullAgentInbox(agent, {
       accessToken: 'owner-authorized-sql-fixture',
-      groupRulesLedger: memoryGroupRulesLedger(),
-      fetchUnread: async () => {
+            fetchUnread: async () => {
         await db.query('SET LOCAL role TO authenticated')
         await db.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: room.owner, role: 'authenticated' })])
         try {

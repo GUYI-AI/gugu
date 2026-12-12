@@ -34,7 +34,7 @@ const badgeStyle: CSSProperties = {
   borderRadius: 'var(--radius-document)',
   // 实底危险角标:--danger-solid 那一对(红底白字 6.47);❌ 再搬一份角标专用红。
   background: 'var(--danger-solid)',
-  color: 'var(--danger-solid-fg)',
+  color: 'var(--color-white)',
   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
   fontSize: 'var(--font-caption)',
   fontWeight: 700,
@@ -55,7 +55,7 @@ const phoneStripStyle: CSSProperties = {
   borderBottomLeftRadius: 'var(--radius-sm)',
   borderBottomRightRadius: 'var(--radius-sm)',
   background: 'var(--danger-solid)',
-  color: 'var(--danger-solid-fg)',
+  color: 'var(--color-white)',
   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
   // 计数徽标那一档(10px),不乘系统字号 —— 角标是骨架,不是正文。
   fontSize: 'var(--text-micro, 10px)',

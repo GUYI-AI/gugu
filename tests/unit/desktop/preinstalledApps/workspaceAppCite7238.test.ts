@@ -11,7 +11,9 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { destroyCodeMirror } from '../../../support/destroyCodeMirror'
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { importPageScript } from '../../../support/pageScript'
 // @ts-expect-error — 内置 App 是不经构建的纯 ES module,没有类型;运行时 import 可用。
 import { fingerprint } from '../../../../apps/desktop/preinstalled-apps/workspace/lines.js'
 import { until } from '../../../support/awaitCondition'
@@ -44,7 +46,7 @@ const file = {
 }
 
 // One block per run of lines between blank lines, saying its lines (1-based) as `sourceLines` does — a run of list
-// lines a list whose items say theirs too.
+// lines a list whose items say theirs too — and each line's words theirs (`data-file-source-start` / `-end`).
 const md = {
   render: vi.fn((element: Element, text: string) => {
     if (text === SESSION_TEXT) {
@@ -54,13 +56,14 @@ const md = {
     const blocks: string[] = []
     let start = 0
     const lines = text.split('\n')
+    const words = (line: string, n: number) => `<span data-file-source-start="${n}" data-file-source-end="${n}">${line}</span>`
     lines.forEach((line, i) => {
       if (line.trim() && (i === 0 || !lines[i - 1]!.trim())) start = i + 1
       if (!line.trim() || (i < lines.length - 1 && lines[i + 1]!.trim())) return
       const run = lines.slice(start - 1, i + 1)
       blocks.push(run.every((l) => l.startsWith('- '))
-        ? `<ul data-line="${start}-${i + 1}">${run.map((l, k) => `<li data-line="${start + k}-${start + k}">${l.slice(2)}</li>`).join('')}</ul>`
-        : `<p data-line="${start}-${i + 1}">${run.join(' ')}</p>`)
+        ? `<ul data-line="${start}-${i + 1}">${run.map((l, k) => `<li data-line="${start + k}-${start + k}">${words(l.slice(2), start + k)}</li>`).join('')}</ul>`
+        : `<p data-line="${start}-${i + 1}">${run.map((l, k) => words(l, start + k)).join(' ')}</p>`)
     })
     element.innerHTML = `<div class="gg-md">${blocks.join('')}</div>`
   }),
@@ -142,16 +145,20 @@ async function edit(change: { from: number; to?: number; insert: string }) {
   await until('the preview is drawn again', () => md.render.mock.calls.length > 0)
 }
 
+let leavePage = () => {}
+afterAll(() => {
+  leavePage()
+  destroyCodeMirror(document)
+})
 beforeAll(async () => {
   // jsdom lays nothing out: a range has no boxes (the selection bar then has no place, as a hidden pane's).
   Range.prototype.getBoundingClientRect ??= () => new DOMRect()
   Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList
   const html = readFileSync(resolve(process.cwd(), 'apps/desktop/preinstalled-apps/workspace/index.html'), 'utf8')
   document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML
-  Object.assign(globalThis, { gugu })
-  Object.assign(window, { gugu })
+  vi.stubGlobal('gugu', gugu)
   // @ts-expect-error — 内置 App 是不经构建的纯 ES module,没有类型;运行时 import 可用。
-  await import('../../../../apps/desktop/preinstalled-apps/workspace/app.js')
+  leavePage = await importPageScript(() => import('../../../../apps/desktop/preinstalled-apps/workspace/app.js'))
   await until('the file is in the editor', () => document.querySelector('.cm-editor') !== null && view().state.doc.toString() === TEXT)
 })
 
@@ -189,11 +196,11 @@ describe('Cite: pills to the picked lines, and no quote beside them', () => {
     // From the paragraph on lines 3–4 into the block on lines 6–7 (a heading and its list, no blank line between).
     const [from, to] = [blocks.find((b) => b.getAttribute('data-line') === '3-4')!, blocks.find((b) => b.getAttribute('data-line') === '6-7')!]
     const range = document.createRange()
-    range.setStart(from.firstChild!, 0)
-    range.setEnd(to.firstChild!, 6)
+    range.setStart(from.firstChild!.firstChild!, 0)
+    range.setEnd(to.firstChild!.firstChild!, 5)
     document.getSelection()!.addRange(range)
     document.dispatchEvent(new Event('selectionchange'))
-    // It ends six characters into line 6 (`## 风险`): the list item on line 7 is not picked.
+    // It ends at the end of line 6 (`## 风险`): the list item on line 7 is not picked.
     expect(placesOf(await menuOf())).toEqual([{ lines: '3-6', h: fingerprint(TEXT.split('\n').slice(2, 6).join('\n')) }])
   })
 })
@@ -260,8 +267,9 @@ describe("a link's find= opens the file at its words", () => {
 
   test('in the preview, the words within their block are what the page highlights', () => {
     const ranges: Range[] = []
-    Object.assign(globalThis.CSS ??= {} as typeof CSS, { highlights: { set: (_: string, h: { r: Range }) => ranges.push(h.r), delete: () => true } })
-    Object.assign(globalThis, { Highlight: class { r: Range; constructor(r: Range) { this.r = r } } })
+    const css = globalThis.CSS
+    vi.stubGlobal('CSS', { ...css, highlights: { set: (_: string, h: { r: Range }) => ranges.push(h.r), delete: () => true } })
+    vi.stubGlobal('Highlight', class { r: Range; constructor(r: Range) { this.r = r } })
     try {
       find({ find: '十月上线' })
       expect(ranges.at(-1)?.toString()).toBe('十月上线')
@@ -270,7 +278,7 @@ describe("a link's find= opens the file at its words", () => {
       expect(words()).toBe('API')
       expect(ranges.at(-1)?.toString()).toBe('API')
     } finally {
-      delete (globalThis.CSS as { highlights?: unknown }).highlights
+      vi.stubGlobal('CSS', css)
     }
   })
 

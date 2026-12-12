@@ -13,7 +13,7 @@ function BlockLeafRender(props: { node: Measured<BlockLeafLayout> }) {
   return <Dynamic component={def.Render} node={props.node as any} />;
 }
 
-export type BlockStackViewProps = {
+type BlockStackViewProps = {
   node: Measured<StackLayout>;
 };
 

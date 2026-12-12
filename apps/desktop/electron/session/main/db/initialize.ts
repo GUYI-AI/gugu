@@ -92,7 +92,7 @@ export function applyMigrations(
   recordDatabaseSpaceChange(connection, pending.map(m => m.tag).join(', '), spaceBefore);
 }
 
-const SEARCH_INDEX_VERSION = '10';
+const SEARCH_INDEX_VERSION = '11';
 /**
  * Creates the FTS5 full-text search virtual table used by the command palette.
  * This is managed outside the Drizzle migration system because Drizzle cannot
@@ -104,11 +104,12 @@ function ensureSearchIndex(connection: BetterSqlite3.Database): void {
   connection.transaction(() => {
     // Bump this version string whenever the FTS schema changes — the table is
     // dropped and recreated, and backfill() + seedCommands() repopulate it.
-    // 7: a session is indexed by its one name (task-name.ts), not the dropped `sessions.title` (6 was
+    // 7: a session is indexed by its one name (session-name.ts), not the dropped `sessions.title` (6 was
     // already taken by the said-in-tasks search, so installs that built 6 rebuild once more).
     // 8: turn_text_rows.item_id holds the message's source identity, the one a reveal compares.
     // 9: extract each turn's identity before expanding its messages, including in live-write triggers.
     // 10: turn text and the turn index are written from each session's timeline (core/session-index), not session_turns.
+    // 11: search_index.keywords holds the folded name keys (normalizeMentionKey) the palette's query is folded to.
     const row = connection.prepare(`SELECT value FROM kv WHERE key = 'fts_version'`).get() as
       | { value: string }
       | undefined;

@@ -116,54 +116,39 @@ export function sortAppProcesses(processes: ResourceAppProcess[]): ResourceAppPr
   });
 }
 
+// A task groups its agent PTY (task ID) and its lifecycle PTYs (workspace ID) in one bucket.
+function matchResourceSession(project: ReturnType<typeof appState.projects.projects.get>, scopeId: string) {
+  const sessions = project?.mountedProject?.sessionManager.sessions;
+  if (!sessions) return;
+  const direct = sessions.get(scopeId);
+  if (direct) return { id: scopeId, session: direct };
+  // Lifecycle scripts use the workspace id, but belong with the owning session.
+  for (const [id, session] of sessions) {
+    if (session.workspaceId === scopeId) return { id, session };
+  }
+}
+
+function describeResourceEntry(entry: ResourcePtyEntry, project: ReturnType<typeof appState.projects.projects.get>) {
+  const projectKey = project ? entry.projectId : UNKNOWN_PROJECT_ID;
+  const projectName = project ? project.name ?? project.data?.name ?? entry.projectId.slice(0, 8) : 'Other';
+  const match = matchResourceSession(project, entry.scopeId);
+  const bucketKey = match?.id ?? entry.scopeId;
+  const sessionName = match ? match.session.displayName : entry.scopeId;
+  const conv = match && getPageSessions(match.id)?.sessions.get(entry.leafId);
+  const terminal = match && getTerminalsForSession(match.id)?.terminals.get(entry.leafId);
+  return {
+    projectKey, projectName, bucketKey, sessionName,
+    providerId: conv?.data.providerId ?? entry.providerId,
+    displayTitle: conv?.data.title ?? terminal?.data.name ?? entry.title,
+  };
+}
+
 export function buildGroups(entries: ResourcePtyEntry[]): Group[] {
   const projects = appState.projects.projects;
   const byProject = new Map<string, { projectName: string; sessions: Map<string, SessionBucket> }>();
 
   for (const entry of entries) {
-    const projectStore = projects.get(entry.projectId);
-    let sessionName = entry.scopeId;
-    // The bucket key normally matches the entry's scopeId, but lifecycle
-    // scripts are scoped by workspaceId while agents are scoped by conversationId.
-    // Resolving both to the owning task id groups them under the same branch.
-    let bucketKey = entry.scopeId;
-    let providerId: AgentProviderId | undefined;
-    let displayTitle: string | undefined;
-    let projectName = 'Other';
-    let projectKey = UNKNOWN_PROJECT_ID;
-
-    if (projectStore) {
-      projectKey = entry.projectId;
-      projectName = projectStore.name ?? projectStore.data?.name ?? entry.projectId.slice(0, 8);
-      const mounted = projectStore.mountedProject;
-      // Agent PTYs use the task id as scopeId; lifecycle-script PTYs use the
-      // workspace id. Try the direct lookup first, then fall back to matching
-      // a task by its workspaceId so scripts attach to their owning branch.
-      let sessionId = entry.scopeId;
-      let session = mounted?.sessionManager.sessions.get(entry.scopeId);
-      if (!session && mounted) {
-        for (const [id, candidate] of mounted.sessionManager.sessions) {
-          if (candidate.workspaceId === entry.scopeId) {
-            sessionId = id;
-            session = candidate;
-            break;
-          }
-        }
-      }
-      if (session) {
-        bucketKey = sessionId;
-        sessionName = session.displayName;
-        const conv = getPageSessions(sessionId)?.sessions.get(entry.leafId);
-        const terminal = getTerminalsForSession(sessionId)?.terminals.get(entry.leafId);
-        providerId = conv?.data.providerId;
-        displayTitle = conv?.data.title ?? terminal?.data.name;
-      }
-    }
-
-    // Fall back to metadata supplied by the sampler (covers cases where the
-    // owning project isn't mounted, so the conversation/terminal join above misses).
-    providerId ??= entry.providerId;
-    displayTitle ??= entry.title;
+    const { projectKey, projectName, bucketKey, sessionName, providerId, displayTitle } = describeResourceEntry(entry, projects.get(entry.projectId));
 
     const project = byProject.get(projectKey) ?? {
       projectName,

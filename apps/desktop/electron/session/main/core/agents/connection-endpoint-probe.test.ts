@@ -306,6 +306,12 @@ it('asks every protocol side by side and ends at the deadline, reporting what ha
   // Every protocol was already asked before the deadline: none waited for another.
   expect(vi.mocked(hanging).mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(4);
 });
+it('reads only the lists when asked for the list alone, sending no generating request', async () => {
+  const paths: string[] = [];
+  const result = await probeEndpointProtocols({ baseUrl: 'https://relay.test/v1', apiKey: 'dummy-key', env: {}, modelId: 'mine', listOnly: true }, servesOnly('mine', paths));
+  expect(result).toEqual({ endpoints: [], models: ['a-first', 'mine'], failures: [] });
+  expect(paths.every(path => path.startsWith('GET ') && path.endsWith('/models'))).toBe(true);
+});
 it('logs one line per request with the protocol, path, status or reason and time, never the key or host', async () => {
   logged.length = 0;
   await probeEndpointProtocols({ baseUrl: 'https://relay.test/v1', apiKey: 'dummy-key', env: {}, modelId: 'mine' }, servesOnly('mine'));

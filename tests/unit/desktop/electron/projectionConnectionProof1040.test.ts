@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createProjectionHostIdentity } from '../../../../apps/desktop/electron/projection-host-identity';
-import { createProjectionConnectionProofs } from '../../../../apps/desktop/electron/projection-connection-proof';
+import { createProjectionConnectionProofs } from '../../../../apps/desktop/electron/session/main/core/apps/projection-connection-proof';
 const asker = (id = 'fixture-asker') => {
   const detached = new Set<() => void>();
   return { id, onDetached(callback: () => void) { detached.add(callback); return () => { detached.delete(callback); }; },

@@ -94,13 +94,8 @@ const vendorManifestPlatformsSchema = z.record(
 );
 
 const githubRepoSchema = z.templateLiteral([z.string(), '/', z.string()]);
-
-/**
- * 一个 harness 的**哪条腿**要跑这个程序(与渲染层 `SessionpageLeg` 同一对值,插件契约)。
- * 伴随程序(`companions`)按腿认领;没被认领的腿跑主程序。
- */
-export const HOST_DEPENDENCY_LEGS = ['tui', 'acp'] as const;
-export type HostDependencyLeg = (typeof HOST_DEPENDENCY_LEGS)[number];
+/** An exact published version (`2.4.3`) a dependency is pinned to; see the mise target's `version`. */
+const pinnedVersionSchema = z.string().regex(/^\d+\.\d+\.\d+$/);
 
 export const installOptionSchema = z.object({
   method: z.enum(INSTALL_METHODS),
@@ -116,6 +111,13 @@ export const installOptionSchema = z.object({
         kind: z.literal('mise'),
         package: z.string().regex(/^(?:@[A-Za-z0-9._~-]+\/)?[A-Za-z0-9._~-]+$/),
         binary: z.string().regex(/^[A-Za-z0-9_-]+$/),
+        /**
+         * The exact version this target installs: the one Gugu has verified. Absent = the package's `latest`.
+         * A pin is for a CLI whose new releases can damage state the person shares with their own copy
+         * (OpenCode 2.x rewrites the session database its own CLI also opens), so a release goes out only
+         * after it is verified. npm-registry backends only (`platform-archive`, `npm`).
+         */
+        version: pinnedVersionSchema.optional(),
         /**
          * 内置 mise 用哪种后端取这一家 —— 两种,按**厂商的分发形态**选,不是偏好:
          *
@@ -214,13 +216,16 @@ export const installOptionSchema = z.object({
   registry: z.string().optional(),
   /** npm package queried for per-registry version display. Present with registry. */
   registryPackage: z.string().optional(),
+  /** The pinned version of `registryPackage` (the target's `version`); absent = `latest`. */
+  registryVersion: pinnedVersionSchema.optional(),
 });
 export type InstallOption = z.output<typeof installOptionSchema>;
 export type InstallTarget = NonNullable<InstallOption['target']>;
 
 /** Where to look up the latest published version. */
 export const releaseSourceSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('npm'), package: z.string() }),
+  /** `version`: the pinned version (the install target's `version`), read instead of `latest`. */
+  z.object({ kind: z.literal('npm'), package: z.string(), version: pinnedVersionSchema.optional() }),
   /** 官方 ACP 注册表里这一条的 `version`(registry.json 一次取回,所有家共用那一份)。#6335 */
   z.object({ kind: z.literal('acp-registry'), agentId: z.string().regex(ACP_REGISTRY_AGENT_ID) }),
   /** 厂商的按平台版本清单里的 `version`(取本机那一格 —— 装的也是那一格)。#6335 */
@@ -266,7 +271,7 @@ const windowsRegisteredPathSchema = z.object({
 export type WindowsRegisteredPath = z.output<typeof windowsRegisteredPathSchema>;
 
 const knownPathList = z.array(z.string().min(1));
-const hostDependencyBaseSchema = z.object({
+export const hostDependencyDescriptorSchema = z.object({
   /**
    * Binary names to try in order; first success wins.
    *
@@ -308,39 +313,6 @@ const hostDependencyBaseSchema = z.object({
   uninstall: uninstallStrategySchema.optional(),
 });
 
-/**
- * 伴随程序 —— 一个 harness 的某几条腿跑的是**另一个程序**(#6335:Antigravity 的聊天面板腿是
- * `agy_acp_server`,终端腿是 `agy`,Google 把两者做成两个独立发行的程序)。
- *
- * 每个伴随程序是一份**完整的**宿主依赖:有自己的依赖 id、自己的探测/安装/更新/卸载、自己的
- * 「用哪一份」选择 —— 依赖管理器里它就是一行普通的 agent 依赖,只是多一个属主(`ownerId`)。
- * 用户面上它不单列:属主那一家「装」= 两个都装,读数按腿合并(`agent-payload-builder`)。
- *
- * ❌ 不许嵌套(伴随程序自己不再带伴随程序);❌ 两个伴随程序不许认领同一条腿。
- */
-export const hostDependencyCompanionSchema = z.object({
-  /** 依赖 id —— 全局唯一,❌ 不许与任何插件 id 撞(`antigravity-cli`)。 */
-  id: z.string().regex(ACP_REGISTRY_AGENT_ID),
-  /** 给人看的名字(安装失败、进度里「第几个程序」时说得出是哪一个)。 */
-  name: z.string().min(1),
-  /** 这个程序服务哪几条腿。没被任何伴随程序认领的腿跑主程序。 */
-  legs: z.array(z.enum(HOST_DEPENDENCY_LEGS)).min(1),
-  dependency: hostDependencyBaseSchema,
-});
-export type HostDependencyCompanion = z.output<typeof hostDependencyCompanionSchema>;
-
-export const hostDependencyDescriptorSchema = hostDependencyBaseSchema.extend({
-  companions: z
-    .array(hostDependencyCompanionSchema)
-    .refine(
-      (companions) => {
-        const legs = companions.flatMap((companion) => companion.legs);
-        return new Set(legs).size === legs.length;
-      },
-      'two companions claim the same leg',
-    )
-    .optional(),
-});
 export type HostDependencyDescriptor = z.output<typeof hostDependencyDescriptorSchema>;
 
 export const hostDependencyCapability = definePluginCapability()(

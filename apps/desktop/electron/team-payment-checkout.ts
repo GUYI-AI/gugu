@@ -10,7 +10,7 @@ interface Dependencies {
   open(input: { url: string; parameters: Record<string, string>; closed(): void }): OpenedPayment
   report(error: unknown): void
 }
-export type TeamPaymentAnswer = { ok: true; order?: TeamTopupOrder } | { ok: false; error: { code: string } }
+type TeamPaymentAnswer = { ok: true; order?: TeamTopupOrder } | { ok: false; error: { code: string } }
 const safeCodes = new Set(['unauthenticated', 'team_identity_required', 'forbidden', 'membership_disabled', 'region_mismatch',
   'invalid_request', 'invalid_amount', 'quote_expired', 'idempotency_conflict', 'coupon_invalid', 'coupon_unavailable',
   'coupon_not_applicable', 'rate_limited', 'not_found', 'billing_unavailable', 'dependency_unavailable', 'invalid_response', 'context_changed', 'payment_open_failed'])

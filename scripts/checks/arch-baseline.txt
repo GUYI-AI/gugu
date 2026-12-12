@@ -1,0 +1,9 @@
+# Wrong-layer imports and import cycles that exist today: lines may be removed, never added.
+# Rules and definitions: scripts/checks/arch-ratchet.mts. After a fix: node scripts/checks/arch-ratchet.mts prune
+layer contract-imports-neutral apps/desktop/src/session/shared/core/agents/create-efforts.ts -> apps/desktop/electron/session/main/core/agents/harness-model-catalog.ts
+layer contract-imports-neutral apps/desktop/src/session/shared/extensions/path-containment.ts -> path
+layer contract-imports-neutral apps/desktop/src/session/shared/extensions/program-confinement.ts -> fs
+layer contract-imports-neutral apps/desktop/src/session/shared/extensions/program-confinement.ts -> path
+layer contract-imports-neutral apps/desktop/src/session/shared/extensions/program-confinement.ts -> url
+layer contract-imports-neutral apps/desktop/src/session/shared/extensions/release/release-contract.mjs -> crypto
+layer contract-imports-neutral apps/desktop/src/session/shared/platform-model-labels.ts -> apps/desktop/src/session/renderer/lib/platform-model-labels.ts

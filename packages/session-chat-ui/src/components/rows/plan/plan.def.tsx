@@ -24,7 +24,7 @@ import {
   type PlanStyleVars
 } from './plan.css';
 
-export type PlanVars = {
+type PlanVars = {
   /** Fixed height (px) of the plan header row. */
   rowH: number;
   /** Vertical padding (px) between the header and the entry list, top and bottom. */

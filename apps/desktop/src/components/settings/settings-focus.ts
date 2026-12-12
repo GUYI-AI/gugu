@@ -2,7 +2,7 @@
  * One settings row to bring into view when the settings open on its page (an action like Auto mode's
  * "choose a review model"). The row takes it when it mounts, or at once if its page is already open.
  */
-export type SettingsFocusAnchor = 'review-model';
+type SettingsFocusAnchor = 'review-model';
 
 const SETTINGS_FOCUS_EVENT = 'gugu:settings-focus';
 let pending: SettingsFocusAnchor | null = null;

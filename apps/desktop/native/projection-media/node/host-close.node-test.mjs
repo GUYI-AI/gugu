@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openMediaProcess } from './host.mjs'
 
-test('close bounds acknowledged but lingering helpers, escalates signals, and waits for actual exit', { timeout: 20000 }, async t => {
+test('close bounds acknowledged but lingering helpers, escalates signals, and waits for actual exit', async t => {
   const root = await mkdtemp(join(tmpdir(), 'projection-media-close-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   for (const ignoreTerm of [false, true]) {

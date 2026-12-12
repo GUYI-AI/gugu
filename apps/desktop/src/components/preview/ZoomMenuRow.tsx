@@ -14,7 +14,7 @@ import { zoomForCommand, type FileZoomKind, type FileZoomView } from './file-con
 export function ZoomMenuRow({ kind, view }: { kind: FileZoomKind; view: FileZoomView }) {
   const { t } = useTranslation('messaging')
   const zoom = useSyncExternalStore(view.subscribe, () => view.get(kind), () => 1)
-  const min = kind === 'image' ? 1 : DOCUMENT_MIN_ZOOM
+  const min = DOCUMENT_MIN_ZOOM
   const run = (command: FileZoomCommand) => view.set(kind, clampZoom(zoomForCommand(zoom, command), min, DOCUMENT_MAX_ZOOM))
   const step = (command: 'zoomOut' | 'zoomIn', disabled: boolean) => (
     <Button size="icon-xs" variant="ghost" aria-label={t(`chatArea.filePreview.${command}`)} title={t(`chatArea.filePreview.${command}`)} disabled={disabled} onClick={() => run(command)}>

@@ -1,5 +1,6 @@
 import { Globe, Server } from '@/lib/icons'
-import { useShortcutTitle, type WorkspacePanelAction } from '../sessions/pane-empty-state';
+import { useShortcutTitle } from '@renderer/lib/ui/shortcut';
+import type { WorkspacePanelAction } from '../sessions/pane-empty-state';
 import { START_TILE_GRID, StartTile } from './browser-workspace-start-page';
 import * as styles from './browser-start-page.css';
 import type { ProjectsTranslate } from '@renderer/localization/messages-projects';
@@ -18,8 +19,8 @@ export function BrowserStartPage({
   const shortcutTitle = useShortcutTitle();
   const localUrls = devServerUrls.filter(isLocalUrl);
   const order = ['review', 'terminal', 'files', 'side-session', 'browser', 'ports'];
-  const tiles = [...actions.filter((action) => action.section !== 'extensions')
-    .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)), ...actions.filter((action) => action.section === 'extensions')];
+  const tiles = [...actions.filter((action) => action.section !== 'apps')
+    .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)), ...actions.filter((action) => action.section === 'apps')];
 
   return (
     <div className={styles.startPage}>
@@ -71,7 +72,7 @@ export function BrowserStartPage({
   );
 }
 
-export function formatServerAddress(url: string): string {
+function formatServerAddress(url: string): string {
   try {
     const parsed = new URL(url);
     return parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;

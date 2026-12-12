@@ -3,11 +3,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives'
 import { RENDERER_CONTENT_MENU_OPEN, RENDERER_MESSAGE_MENU_OPEN, finishRendererContentMenu, type RendererContentContextMenu, type RendererMessageMenu } from '@/lib/contentContextMenu'
 import { desktopIpc } from '@/platform/desktopIpc'
-import { CONTENT_CONTEXT_MENU_ACTION, CONTENT_CONTEXT_MENU_OPEN, type ContentContextMenu } from '@/session/shared/content-context-menu'
+import { CONTENT_CONTEXT_MENU_OPEN, type ContentContextMenu } from '@/session/shared/content-context-menu'
 import { useToast } from './toastContext'
 import { ContentMenu } from './ContentMenu'
 import { MsgMoreMenu } from './chat/MsgMoreMenu'
-import { MobileFileContextMenu } from './preview/MobileFileContextMenu'
 import { useHostLayer } from './HostLayer'
 
 /** Only presentation crosses into the renderer; the host retains the captured action closures. */
@@ -23,7 +22,7 @@ export function ContentContextMenuHost() {
   const finish = useCallback((requestId: string, actionId?: string) => {
     setMenu(current => current?.requestId === requestId ? null : current)
     if (finishRendererContentMenu(requestId, actionId)) return
-    void desktopIpc()?.invoke(CONTENT_CONTEXT_MENU_ACTION, { requestId, actionId })
+    void desktopIpc()?.rpc['content-context-menu:action']({ requestId, actionId })
       .catch(error => toast(String(error), 'error'))
   }, [toast])
 
@@ -71,7 +70,6 @@ export function ContentContextMenuHost() {
       <ContentMenu key={menu.requestId} menu={menu} onClose={() => finish(menu.requestId)} onAction={actionId => finish(menu.requestId, actionId)} />
     </UiPortalContainerProvider>}
     {messageMenu && <MessageMenu key={messageMenu.requestId} menu={messageMenu} onClose={() => setMessageMenu(menu => menu?.lift ? { ...menu, open: false } : null)} />}
-    <MobileFileContextMenu />
   </>
 }
 

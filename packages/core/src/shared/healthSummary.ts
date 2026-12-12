@@ -9,10 +9,10 @@
 
 export const HEALTH_SUMMARY_VERSION = 1 as const
 
-export const BASELINE_STATUSES = ['optimal', 'typical', 'above', 'below', 'high', 'low'] as const
-export type BaselineStatus = (typeof BASELINE_STATUSES)[number]
+const BASELINE_STATUSES = ['optimal', 'typical', 'above', 'below', 'high', 'low'] as const
+type BaselineStatus = (typeof BASELINE_STATUSES)[number]
 
-export const HEALTH_SIGNAL_KEYS = ['sleep', 'steps', 'resting_hr', 'hrv', 'active_kcal'] as const
+const HEALTH_SIGNAL_KEYS = ['sleep', 'steps', 'resting_hr', 'hrv', 'active_kcal'] as const
 export type HealthSignalKey = (typeof HEALTH_SIGNAL_KEYS)[number]
 
 /** 哪个方向算好:up = 越多越好,down = 越低越好。 */
@@ -130,8 +130,8 @@ export function median(values: readonly number[]): number | null {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
 }
 
-export const BASELINE_WINDOW_DAYS = 14
-export const BASELINE_MIN_DAYS = 3
+const BASELINE_WINDOW_DAYS = 14
+const BASELINE_MIN_DAYS = 3
 
 /** 这一天的值和它之前那几天(只放之前的,❌ 含这一天)比出来的状态;之前不到 3 天有数据 = null。 */
 export function baselineStatus(
@@ -178,7 +178,7 @@ const latest = (v: unknown, at: string): HealthLatest | null => {
   return { value: v.value, at: v.at }
 }
 
-export type HealthSummaryRead = { ok: true; summary: HealthSummary } | { ok: false; problem: string }
+type HealthSummaryRead = { ok: true; summary: HealthSummary } | { ok: false; problem: string }
 
 export function readHealthSummary(raw: unknown): HealthSummaryRead {
   try {
@@ -192,8 +192,8 @@ export function readHealthSummary(raw: unknown): HealthSummaryRead {
     if (typeof background.granted !== 'boolean') throw new Problem('background.granted')
     const body = raw.body
     if (!isObj(body)) throw new Problem('body')
-    const strings = (k: string) => arr(raw, k, 'root').map((v, i) => {
-      if (typeof v !== 'string') throw new Problem(`${k}[${i}]`)
+    const strings = (values: unknown[], path: string) => values.map((v, i) => {
+      if (typeof v !== 'string') throw new Problem(`${path}[${i}]`)
       return v
     })
     const days = arr(raw, 'days', 'root').map((d, i): HealthDay => {
@@ -275,10 +275,7 @@ export function readHealthSummary(raw: unknown): HealthSummaryRead {
         in_bed_minutes: numOrNull(n, 'in_bed_minutes', 'last_night') ?? 0,
         asleep_minutes: numOrNull(n, 'asleep_minutes', 'last_night') ?? 0,
         stages,
-        sources: arr(n, 'sources', 'last_night').map((source, index) => {
-          if (typeof source !== 'string') throw new Problem(`last_night.sources[${index}]`)
-          return source
-        }),
+        sources: strings(arr(n, 'sources', 'last_night'), 'last_night.sources'),
       }
     }
     return {
@@ -288,8 +285,8 @@ export function readHealthSummary(raw: unknown): HealthSummaryRead {
         timezone: strField(raw, 'timezone', 'root'),
         generated_at: strField(raw, 'generated_at', 'root'),
         range: { start_date: strField(range, 'start_date', 'range'), end_date: strField(range, 'end_date', 'range') },
-        granted_types: strings('granted_types'),
-        missing_types: strings('missing_types'),
+        granted_types: strings(arr(raw, 'granted_types', 'root'), 'granted_types'),
+        missing_types: strings(arr(raw, 'missing_types', 'root'), 'missing_types'),
         background: { supported: background.supported === true, granted: background.granted === true },
         days,
         last_night: lastNight,

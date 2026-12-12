@@ -1,0 +1,9 @@
+{
+  "data": null,
+  "errors": [
+    {
+      "message": "Variable \"$searchQuery\" got invalid value { term: 1 }.",
+      "extensions": { "code": "BAD_USER_INPUT" }
+    }
+  ]
+}

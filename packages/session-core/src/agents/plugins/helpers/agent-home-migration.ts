@@ -21,6 +21,23 @@ export class AgentHomeSpaceError extends Error {
     this.name = 'AgentHomeSpaceError'
   }
 }
+
+type ImportSize = { bytes: number; seen: Set<string> }
+
+async function addImportPathSize(path: string, total: ImportSize, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted()
+  if (total.seen.has(path)) return
+  total.seen.add(path)
+  const stat = await disk.lstat(path).catch((error: unknown) => {
+    if (missing(error)) return null
+    throw error
+  })
+  if (!stat) return
+  if (stat.isDirectory())
+    for (const name of await disk.readdir(path)) await addImportPathSize(resolve(path, name), total, signal)
+  else total.bytes += stat.size
+}
+
 export async function checkAgentHomeImportSpace(
   entries: readonly {
     home: ResolvedAgentHome
@@ -32,23 +49,10 @@ export async function checkAgentHomeImportSpace(
 ): Promise<void> {
   signal?.throwIfAborted()
   if (!entries.length) return
-  let bytes = 0
-  const seen = new Set<string>()
-  const size = async (path: string): Promise<void> => {
-    signal?.throwIfAborted()
-    if (seen.has(path)) return
-    seen.add(path)
-    const stat = await disk.lstat(path).catch((error: unknown) => {
-      if (missing(error)) return null
-      throw error
-    })
-    if (!stat) return
-    if (stat.isDirectory())
-      for (const name of await disk.readdir(path)) await size(resolve(path, name))
-    else bytes += stat.size
-  }
+  const total: ImportSize = { bytes: 0, seen: new Set<string>() }
+  const size = (path: string) => addImportPathSize(path, total, signal)
   for (const { home, groups, historyPaths = [] } of entries) {
-    seen.clear();
+    total.seen.clear();
     const root = await disk.realpath(home.userConfigRoot).catch((error: unknown) => {
       if (missing(error)) return home.userConfigRoot
       throw error
@@ -67,6 +71,7 @@ export async function checkAgentHomeImportSpace(
     try {
       const stat = await disk.statfs(parent)
       const availableBytes = stat.bavail * stat.bsize
+      const { bytes } = total
       const requiredBytes = bytes + Math.max(2 * 1024 ** 3, Math.ceil(bytes * 0.1))
       if (requiredBytes > availableBytes)
         throw new AgentHomeSpaceError({
@@ -163,7 +168,7 @@ export async function streamImportFile(
   };
   await checkParents();
   const before = await disk.lstat(source)
-  const input = await disk.open(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  const input = await disk.open(source, constants.O_RDONLY | constants.O_NOFOLLOW)
   let output: Awaited<ReturnType<typeof disk.open>> | undefined
   try {
     const opened = await input.stat()
@@ -191,15 +196,9 @@ export async function streamImportFile(
     const after = await input.stat(),
       current = await disk.lstat(source),
       digest = hash.digest('hex')
-    if (
-      total !== before.size ||
-      after.size !== before.size ||
-      after.mtimeMs !== before.mtimeMs ||
-      current.ino !== before.ino ||
-      current.dev !== before.dev ||
-      current.mtimeMs !== before.mtimeMs ||
-      (expected && digest !== expected)
-    ) {
+    if (total !== before.size || after.size !== before.size ||
+        [after, current].some(stat => stat.mtimeMs !== before.mtimeMs) ||
+        current.ino !== before.ino || current.dev !== before.dev || (expected && digest !== expected)) {
       throw Object.assign(new Error('Source changed'), { code: 'ESTALE' })
     }
     return digest

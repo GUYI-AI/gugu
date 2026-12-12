@@ -2,7 +2,7 @@ import { Suspense, useId, useRef, type PointerEvent, type ReactNode } from 'reac
 import { useRowHoverCardOpen, useRowHoverCardTrigger, type RowHoverCardController } from './ui/rowHoverCardController'
 
 /** What a preview card is drawn with: the list's card, this element's key on it, the element to sit beside, what it previews. */
-export type RowPreview<T> = { card: RowHoverCardController; rowKey: string; anchor: () => Element | null; subject: T }
+type RowPreview<T> = { card: RowHoverCardController; rowKey: string; anchor: () => Element | null; subject: T }
 
 /**
  * Pointing at something that names a thing with a preview (a topic row, a chat link, a session link) opens that thing's

@@ -3,9 +3,9 @@ import { Fragment, useCallback, type ComponentType, type ReactNode } from 'react
 import type { ViewDefinition, ViewId, WrapParams } from '@renderer/app/view-registry';
 import { registeredViews } from './registered-views';
 import { appState } from '@renderer/lib/stores/app-state';
-export { useNavigate, type NavigateFnTyped, type NavArgs } from './navigation-actions';
+export { useNavigate, type NavigateFnTyped } from './navigation-actions';
 
-export type SlotsContextValue = {
+type SlotsContextValue = {
   WrapView: ComponentType<{ children: ReactNode } & Record<string, unknown>>;
   TitlebarSlot: ComponentType;
   MainPanel: ComponentType;
@@ -13,10 +13,6 @@ export type SlotsContextValue = {
   modal: boolean;
   /** The page laid out under a modal view, or the current view (NavigationStore.pageViewId, @@@page-modal). */
   pageView: ViewId | null;
-};
-
-export type WrapParamsContextValue = {
-  wrapParams: Record<string, unknown>;
 };
 
 export function useWorkspaceSlots(): SlotsContextValue {

@@ -14,7 +14,7 @@ let cases: Record<string, { passed: boolean; error?: string }>;
 describe.skipIf(!electron)('projection video pixels with real Electron', () => {
   beforeAll(async () => {
     temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-projection-image-'));
-    const entry = path.join(process.cwd(), 'apps/desktop/electron/session/main/core/extensions/test-support/projection-image-electron.ts');
+    const entry = path.join(process.cwd(), 'apps/desktop/electron/session/main/core/apps/test-support/projection-image-electron.ts');
     const main = path.join(temporary, 'main.cjs');
     await build({ entryPoints: [entry], outfile: main, bundle: true, platform: 'node', format: 'cjs', external: ['electron'] });
     const env: NodeJS.ProcessEnv = { ...process.env, GUGU_HOME: path.join(temporary, 'home'), GUGU_USER_DATA_DIR: path.join(temporary, 'user-data') };

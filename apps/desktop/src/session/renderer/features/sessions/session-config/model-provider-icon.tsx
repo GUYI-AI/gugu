@@ -1,6 +1,6 @@
 import React from 'react';
 import { coerceRawSvgContent } from '@renderer/utils/mcp-icon-data';
-import { htmlProp } from '@/lib/innerHtml';
+import { htmlProp } from '../../../../../lib/platform/innerHtml';
 import type { ModelProvider } from './model-provider';
 
 /**

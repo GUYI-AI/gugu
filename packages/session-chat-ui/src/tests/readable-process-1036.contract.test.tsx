@@ -5,7 +5,7 @@ import { until, untilStable } from '../../../../tests/support/awaitCondition';
 import { describe, expect, it } from 'vitest';
 import { turnProcessUnitDef } from '@session-chat/components/rows/turn-process/turn-process.def';
 import { DEFAULT_THEME } from '@session-chat/core/theme';
-import { openedOutputUnitDef } from '@session-chat/components/rows/opened-output/opened-output.def';
+import { turnOutputsUnitDef } from '@session-chat/components/rows/turn-outputs/turn-outputs.def';
 import { fileChangeSummaryUnitDef } from '@session-chat/components/rows/file-change-summary/file-change-summary.def';
 import { resourceLinkUnitDef } from '@session-chat/components/rows/resource-link/resource-link.def';
 import { turnOutcomeUnitDef } from '@session-chat/components/rows/turn-outcome/turn-outcome.def';
@@ -118,9 +118,9 @@ describe('readable process rows at real split-column widths (#1036)', () => {
   });
 
   it('wraps a static output title and unavailable explanation', async () => {
-    const result = await renderAndMeasureUnit(openedOutputUnitDef, {
-      kind: 'opened-output', id: 'out', turnId: 't', index: 0, count: 1,
-      output: { kind: 'file', path: '/workspace/complete-output-filename-that-must-not-be-cut.html' },
+    const result = await renderAndMeasureUnit(turnOutputsUnitDef, {
+      kind: 'turn-outputs', active: false, id: 'out', turnId: 't',
+      outputs: [{ kind: 'opened', id: 'report', output: { kind: 'file', path: '/workspace/report.html' } }],
     }, makeContractCtx({ width: 198 }), textBounds, {
       outputUnavailable: () => 'This file can only be opened on its original computer.',
     });

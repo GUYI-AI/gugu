@@ -1,4 +1,4 @@
-import type { AssistantConnectedApp } from '@/components/assistant/assistant-app-connections';
+import type { ConnectedApp } from '@/components/connections/connected-apps';
 import { ChannelBrandIcon } from '@/components/settings/channels/ChannelBrandIcon';
 import { chatChannels } from './connection-replicas';
 import { WechatConnectDialog } from '@/components/settings/channels/WechatConnectDialog';
@@ -10,14 +10,14 @@ import { IntegrationIcon } from '@renderer/features/integrations/integration-ico
 import { keptByPlatform } from '@renderer/features/integrations/integration-setup-model';
 import { useIntegrationsContext } from '@renderer/features/integrations/integrations-provider';
 import { NEW_SESSION_DRAFT_KEY, composerDrafts } from '@renderer/features/sessions/composer-drafts';
-import { MarketConnectorAuthorization, MarketConnectorDetail, type ConnectorTarget } from '@renderer/features/extensions/panel/market-detail-connector';
+import { MarketConnectorAuthorization, MarketConnectorDetail, type ConnectorTarget } from '@renderer/features/apps/panel/market-detail-connector';
 import type { LibraryHost } from '@renderer/features/library/library-host';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useOwnerLibraryHost } from './useOwnerLibraryHost';
 
 export function OwnerConnectorMarketDetail({ app, host, route, deviceId, readOnly, onClose }: {
-  app: AssistantConnectedApp;
+  app: ConnectedApp;
   host: LibraryHost;
   route?: ConnectionRoute;
   deviceId: string | null;
@@ -28,9 +28,8 @@ export function OwnerConnectorMarketDetail({ app, host, route, deviceId, readOnl
   const { navigate } = useNavigate();
   const data = useIntegrationsContext();
   const { client, list, apply } = useChatChannels();
-  const metadata = app.integration;
-  const platform = keptByPlatform(metadata);
-  const wechatReady = !!client && !!list?.kinds.includes('wechat');
+  const metadata = app.integration, platform = keptByPlatform(metadata);
+  const { abilities, playbooks } = metadata ?? {};
   const ownerConnections = useOwnerConnectionStore(null, route, route?.mode === 'owner' && !platform);
   const readDevice = ownerConnections && metadata ? async ({ deviceId }: ConnectorTarget) => {
     const rows = await ownerConnections.collection('integrations');
@@ -61,11 +60,11 @@ export function OwnerConnectorMarketDetail({ app, host, route, deviceId, readOnl
     name={app.name}
     description={app.description}
     icon={metadata ? <IntegrationIcon provider={app.id} icon={metadata.icon} size={68} /> : <ChannelBrandIcon kind="wechat" size={68} />}
-    abilities={metadata?.abilities ?? []}
-    playbooks={metadata?.playbooks ?? []}
+    abilities={abilities ?? []}
+    playbooks={playbooks ?? []}
     connected={app.state === 'connected'}
     status={app.connectionStatus}
-    readOnly={readOnly || !metadata && !wechatReady}
+    readOnly={readOnly || !metadata && !(client && list?.kinds.includes('wechat'))}
     local={{ host, deviceId }}
     readDevice={readDevice}
     authorizationOwnDialog={!metadata}
@@ -76,7 +75,7 @@ export function OwnerConnectorMarketDetail({ app, host, route, deviceId, readOnl
       else if (client) apply(await client.disconnect('wechat'));
     } : undefined}
     disconnectDescription={platform ? translate('integrations.platformDisconnectNotice', { name: app.name, credential: metadata?.disconnectCredentialLabel ?? app.name }) : undefined}
-    onTryPlaybook={metadata?.playbooks?.length ? (prompt) => {
+    onTryPlaybook={playbooks?.length ? (prompt) => {
       composerDrafts.set(NEW_SESSION_DRAFT_KEY, prompt);
       navigate('new-session');
     } : undefined}

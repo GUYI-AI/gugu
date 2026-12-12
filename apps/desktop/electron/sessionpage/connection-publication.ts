@@ -14,7 +14,7 @@ export async function publishConnectionObservations(input: {
     const matching = input.snapshot.items.filter(item => item.scopeKey === observed.scopeKey && (observed.resourceKey
       ? item.resourceKey === observed.resourceKey : item.data.providerId === observed.data.providerId && item.data.accountId === observed.data.accountId))
     if (matching.length > 1) throw new ConnectionError('ambiguous-resource','CONNECTION_RESOURCE_AMBIGUOUS')
-    const previous = matching[0]
+    const previous = matching.at(0)
     if (previous?.deletedAt) continue
     const hash = createHash('sha256').update(observed.document,'utf8').digest('hex')
     if (previous && previous.bodySha256 === hash && sameStoredJson(previous.data,observed.data)) continue

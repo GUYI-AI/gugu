@@ -25,7 +25,7 @@ notifyManager.setScheduler((callback) => callback());
 
 let current: CreateSessionState | null = null;
 function Probe({ require = false }: { require?: boolean }) {
-  current = useCreateSessionState('project-1', 'workspace-1', undefined, null, { requireGeneratedName: require });
+  current = useCreateSessionState('project-1', 'workspace-1', undefined, { requireGeneratedName: require });
   return null;
 }
 

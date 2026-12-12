@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export type PermissionEffect = 'allow' | 'ask' | 'deny'
+type PermissionEffect = 'allow' | 'ask' | 'deny'
 export type ToolEffect = 'discovery' | 'read' | 'write' | 'send' | 'execute' | 'owner' | 'social' | 'permission' | 'credential'
 export interface ToolRisk { risk: 'low' | 'medium' | 'high'; effect: ToolEffect }
 export interface PermissionOperation extends ToolRisk {
@@ -56,7 +56,7 @@ const matches = (rule: PermissionRule, operation: PermissionOperation) =>
   (rule.tool === '*' || rule.tool === operation.tool) &&
   (!rule.namespace || rule.namespace === operation.namespace) &&
   Object.entries(rule.resource ?? {}).every(([key, value]) => Object.hasOwn(operation.resource, key) && operation.resource[key] === value)
-const strongest = (rules: PermissionRule[]) => [...rules].sort((a, b) => order[b.effect] - order[a.effect])[0]
+const strongest = (rules: PermissionRule[]) => [...rules].sort((a, b) => order[b.effect] - order[a.effect]).at(0)
 
 /** The caller/owner and pre-existing resource boundaries are supplied by the host, never by tool arguments. */
 export function decidePermission(input: {

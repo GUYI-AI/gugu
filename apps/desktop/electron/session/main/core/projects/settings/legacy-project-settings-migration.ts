@@ -9,7 +9,7 @@ import {
   type BaseProjectSettings,
   type ShareableProjectSettings,
 } from '@shared/core/project-settings/project-settings';
-import { mergeShareableProjectSettings } from '@shared/core/project-settings/project-settings-fields';
+import { mergeShareableProjectSettings } from './project-settings-fields';
 import {
   hasLegacyShareableConfigMigrated,
   markLegacyShareableConfigMigratedRaw,
@@ -18,7 +18,7 @@ import {
 import { compactUndefined, parseJsonObject, readJson } from './project-settings-json';
 import type { ProjectSettingsStorage, StoredProjectSettings } from './project-settings-storage';
 
-export type LegacyProjectSettingsMigrationArgs = {
+type LegacyProjectSettingsMigrationArgs = {
   projectId: string;
   row: StoredProjectSettings | undefined;
   configReader: Pick<IFileSystem, 'exists' | 'readText'> | undefined;

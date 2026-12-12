@@ -88,7 +88,7 @@ describe('#6206 没有状态源的终端会话不写派生活动', () => {
 
   beforeAll(async () => {
     await agentHookService.initialize();
-    agentStatusWriter.initialize();
+    agentStatusWriter.initialize(agentHookService);
   });
   afterAll(() => {
     agentStatusWriter.dispose();

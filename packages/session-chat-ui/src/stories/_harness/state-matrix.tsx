@@ -38,7 +38,7 @@ const DEFAULT_MATRIX_ROWS: MatrixRow[] = [
   { label: 'Error', status: 'error', error: 'Command failed with exit code 1' },
 ];
 
-export type ToolStateMatrixProps = {
+type ToolStateMatrixProps = {
   /**
    * Build a ChatItem for a given status. The item id must be unique — use a
    * suffix derived from status (e.g. `\`${base}-${status}\``) so each row is
@@ -52,7 +52,7 @@ export type ToolStateMatrixProps = {
   width?: number;
 };
 
-export type ToolNodeStateMatrixProps = {
+type ToolNodeStateMatrixProps = {
   /**
    * Build a ToolNode for a given status. Use the status in the id/toolCallId so
    * each row is independent in the virtualizer.
@@ -65,12 +65,12 @@ export type ToolNodeStateMatrixProps = {
   width?: number;
 };
 
-export type PlanMatrixRow = {
+type PlanMatrixRow = {
   label: string;
   item: ChatItem;
 };
 
-export type PlanStateMatrixProps = {
+type PlanStateMatrixProps = {
   rows: PlanMatrixRow[];
   rowHeight?: number;
   width?: number;

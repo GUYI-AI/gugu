@@ -3,7 +3,7 @@
  * agent 能直接用的(给会话工具、或官方命令行),和只在咕咕界面里用的(issue 关联、GitHub 的项目与 PR)。
  * `agentUse` 是主进程的判定;老 server / 只有摘要的那台机器不给 ⇒ 不知道,照旧算进「可用」,❌ 猜成仅界面。
  */
-export type SectionedIntegration = { isConfigured: boolean; isConfigurationKnown: boolean; agentUse?: boolean };
+type SectionedIntegration = { isConfigured: boolean; isConfigurationKnown: boolean; agentUse?: boolean };
 
 export function integrationSections<T extends SectionedIntegration>(items: readonly T[]) {
   return {

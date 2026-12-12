@@ -50,6 +50,7 @@ export function ownModelTierOptions(input: {
   catalog: HarnessCatalogState;
 }): Record<string, ComposerModelOption> | null {
   const catalogOptions = harnessCatalogToOptions(input.catalog);
+  if (input.catalog.subscriptionGroups?.length) return catalogOptions;
   if (input.route === 'own') {
     const live = withConnectionModelName(input.live, input.catalog);
     if (!live) return catalogOptions;

@@ -1,14 +1,15 @@
 import { promises as fs } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers';
+import { harnessSkillDirs } from './skill-dirs';
 import { parse } from 'yaml';
 
-export type NativeCreationSkill = { id: string; name: string; description: string };
+type NativeCreationSkill = { id: string; name: string; description: string };
 
 /** Real SKILL.md files only. Missing directories are empty; permission and read failures remain failures. */
-export async function readNativeCreationSkills(roots: readonly string[]): Promise<NativeCreationSkill[]> {
+export async function readNativeCreationSkills(roots: readonly string[], builtIn: readonly string[] = []): Promise<NativeCreationSkill[]> {
   const visited = new Set<string>();
+  // A harness's own built-ins (Codex `skills/.system`) are not the person's skills.
+  for (const path of builtIn) visited.add(await fs.realpath(path).catch(() => path));
   const skills = new Map<string, NativeCreationSkill>();
   async function visit(path: string): Promise<void> {
     let real: string;
@@ -36,27 +37,14 @@ export async function readNativeCreationSkills(roots: readonly string[]): Promis
   return [...skills.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Same registered harness and spawn environment as a real new task; no App catalog or process launch. */
+/** The harness's own declared skill folders (`harnessSkillDirs`), project first; no App catalog or process launch. */
 export async function createSkills(input: { harness: string; projectId?: string }) {
   try {
-    const { getPlugin } = await import('./plugin-registry');
-    const { resolveLocalAgentSpawnEnv } = await import('./agent-run-context');
     const { readProjects } = await import('../projects/operations/getProjects');
-    const bundle = getPlugin(input.harness).capabilities.sessionBundle;
     const project = input.projectId ? readProjects().find((one) => one.id === input.projectId) : null;
     if (input.projectId && !project) throw new Error('Project is unavailable on this device');
-    const env = await resolveLocalAgentSpawnEnv(input.harness);
-    const roots: string[] = [];
-    const folder = input.harness === 'claude' ? '.claude' : input.harness === 'codex' ? '.agents' : input.harness === 'pi' ? '.pi' : null;
-    if (project && folder) roots.push(join(project.path, folder, 'skills'));
-    if (bundle.nativeHome) roots.push(join(nativeHomeRoots(bundle.nativeHome, env, homedir())[0], 'skills'));
-    if (input.harness === 'codex') roots.push(join(homedir(), '.agents', 'skills'));
-    if (bundle.acpConfigRoot) {
-      const root = env[bundle.acpConfigRoot.envVar] || (process.env.GUGU_HOME ? join(process.env.GUGU_HOME, ...bundle.acpConfigRoot.guguHomePath) : null);
-      if (!root) throw new Error('Agent configuration directory is unavailable');
-      roots.push(join(root, 'skills'));
-    }
-    return { ok: true as const, value: { skills: await readNativeCreationSkills(roots) } };
+    const { dirs, builtIn } = await harnessSkillDirs(input.harness, project ? { projectDir: project.path } : {});
+    return { ok: true as const, value: { skills: await readNativeCreationSkills(dirs.map((row) => row.dir), builtIn) } };
   } catch (error) {
     return { ok: false as const, error: { code: 'skills_unavailable', message: error instanceof Error ? error.message : String(error) } };
   }

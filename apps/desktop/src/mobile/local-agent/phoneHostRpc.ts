@@ -4,7 +4,7 @@ import { getCurrentAuthUserId } from '@/lib/supabase'
 import { thisPhoneDeviceId } from '../phone-device/phoneDeviceSettings'
 import { nativeAgent, phoneAgentAvailable } from './nativeAgent'
 import { bindIOSLocalHostRoute } from '../ios-host/iosLocalHostRoute'
-import { taskFlowText } from '@/components/session-watch/task-flow-catalog'
+import { sessionFlowText } from '@/components/session-watch/session-flow-catalog'
 
 const STARTUP_READS = new Set(['sessionTimeline.sessionCreateOptions', 'sessionTimeline.sessionCreateModels'])
 
@@ -15,13 +15,11 @@ function localCall(ownerId: string, deviceId: string, id: string, channel: strin
   return new Promise((resolve, reject) => {
     let settled = false
     // The durable sender owns the display deadline; it must still see the native admission receipt.
-    const timer = channel === 'sessionTimeline.sessionSend' ? undefined : setTimeout(() => {
-      settled = true
-      signal?.removeEventListener('abort', abort)
-      reject(Object.assign(new Error(channel === 'sessionTimeline.sessionCreate'
-        ? taskFlowText('errors.createUnconfirmed')
-        : taskFlowText('errors.noResult')), { code: 'host_call_timeout', requestId: id, deviceId }))
-    }, timeoutMs)
+    const timer = channel === 'sessionTimeline.sessionSend' ? undefined : setTimeout(() => finish(
+      Object.assign(new Error(channel === 'sessionTimeline.sessionCreate'
+        ? sessionFlowText('errors.createUnconfirmed')
+        : sessionFlowText('errors.noResult')), { code: 'host_call_timeout', requestId: id, deviceId }),
+    ), timeoutMs)
     const finish = (error: unknown, result?: unknown) => {
       if (settled) return
       settled = true
@@ -64,6 +62,6 @@ export async function invokePhoneHost<T>(deviceId: string, channel: string, args
   }
   const reply = await callDeviceRpc<{ value: T }>(deviceId, 'taskhost.call', { channel, args }, { timeoutMs: timeoutMs ?? (channel === 'sessionTimeline.sessionCreate' ? 180_000 : 12_000), signal, ...(channel === 'sessionTimeline.sessionSend' ? { retainReplyOnTimeout: true } : {}) })
   if (reply.error) throw new SessionInputAdmissionError(reply.error.message, sessionInputAdmission(reply.error), reply.error.code)
-  if (!reply.result || !('value' in reply.result)) throw new Error(taskFlowText('errors.noResult'))
+  if (!reply.result || !('value' in reply.result)) throw new Error(sessionFlowText('errors.noResult'))
   return reply.result.value
 }

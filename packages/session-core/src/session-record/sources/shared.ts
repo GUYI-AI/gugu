@@ -26,11 +26,6 @@ export type SessionRecordSourceOptions = {
   tailDriver?: 'external';
   /** A bounded historical read; compressed archives are never followed as live files. */
   readMode?: 'snapshot';
-  /**
-   * A store fill's read: long pictures' base64 is left in the record, replaced by its place there (`picture-elider.ts`),
-   * and each entry carries the decoder state before its line (`RecordEntry.state`), so a later fill can start there.
-   */
-  fill?: boolean;
   /** The parent's primary-file UUID chain. A fork snapshot emits only after its proven common prefix. */
   parentLineage?: readonly RecordLineageNode[];
   /**
@@ -44,43 +39,9 @@ export type SessionRecordSourceOptions = {
   warn?: RecordSourceWarn;
 };
 
-export const DEFAULT_POLL_INTERVAL_MS = 500;
+const DEFAULT_POLL_INTERVAL_MS = 500;
 
-/** Longest a source's initial read may hold the event loop before it yields. */
-const READ_SLICE_MS = 20;
-
-/**
- * @@@read-yields - a source holds a long session's whole initial read and hands it to the timeline in one go. Reduced
- * synchronously that holds the host's event loop for as long as the history takes (the host's tunnel, realtime and
- * agent inbox all stall with it). A source awaits the returned `pause()` between deliveries; it yields once a stretch
- * has run `READ_SLICE_MS`.
- */
-export function readSlices(): () => Promise<void> {
-  let since = performance.now();
-  return async () => {
-    if (performance.now() - since < READ_SLICE_MS) return;
-    // session-core also runs in the renderer: a timer, not node's setImmediate.
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    since = performance.now();
-  };
-}
-
-/** Entries one delivery hands over: small enough that a slice of them reduces well within `READ_SLICE_MS`. */
-const SLICE_ENTRIES = 64;
-
-/**
- * Hand a source's held entries to the timeline in slices, yielding through `pause` (see `readSlices`). `entries` may grow
- * while this waits (live lines queued behind the history): its length is read on every slice. Several runs that share
- * one read pass the same `pause`.
- */
-export async function deliverInSlices(entries: readonly RecordEntry[], deliver: (slice: RecordEntry[]) => void,
-  stopped: () => boolean, pause: () => Promise<void> = readSlices()): Promise<void> {
-  for (let from = 0; from < entries.length && !stopped(); from += SLICE_ENTRIES) {
-    deliver(entries.slice(from, from + SLICE_ENTRIES));
-    await pause();
-  }
-}
-
+/** How often a source polls its record (`pollIntervalMs`); 0 when the host drives the tail. */
 export function pollInterval(options: SessionRecordSourceOptions | undefined): number {
   if (options?.tailDriver === 'external') return 0;
   const value = options?.pollIntervalMs;
@@ -97,7 +58,7 @@ export function warnOf(options: SessionRecordSourceOptions | undefined): RecordS
  * 时间线会经 Realtime 广播到手机：一个循环引用或一个 undefined
  * 不是「显示得难看一点」，是那一帧整个发不出去。宁可在这里把不认识的东西变成 null。
  */
-export function toJsonValue(value: unknown): unknown {
+function toJsonValue(value: unknown): unknown {
   if (value === null) return null;
   switch (typeof value) {
     case 'string':
@@ -144,7 +105,7 @@ export function parseJson(text: string): Record<string, unknown> | null {
  * 一批 JSONL 行逐行解析成对象交给 `visit`。解析不出对象、或 `visit` 回 false(形状不对)的算坏行，
  * 这一批读完 warn 一次 —— 坏行不进时间线，也不静默:「解析器坏了」和「agent 没说话」要分得开。
  */
-export function forEachJsonLine(
+function forEachJsonLine(
   lines: string[],
   name: string,
   warn: RecordSourceWarn,
@@ -172,14 +133,12 @@ export function emitJsonLines(
   sink: (entries: RecordEntry[]) => void,
   decode: (record: Record<string, unknown>) => RecordEntry[] | null,
   annotate?: (entries: RecordEntry[], index: number) => void,
-  offsets?: readonly number[],
 ): void {
   let batch: RecordEntry[] = [];
   forEachJsonLine(lines, name, warn, (record, index) => {
     const entries = decode(record);
     if (!entries) return false;
     annotate?.(entries, index);
-    if (offsets) for (const entry of entries) entry.position = offsets[index];
     for (const entry of entries) {
       batch.push(entry);
       if (batch.length >= EMIT_CHUNK) {
@@ -222,6 +181,17 @@ export function boundaryEntry(key: string, at: number | undefined, boundary: Rec
 }
 
 /**
+ * A turn the harness recorded as failed, with what its record kept the failing side saying (`detail`, word for word)
+ * and the HTTP status recorded beside it. The timeline reads both with the same parser as a live failure
+ * (`upstreamSaid`), so a rebuilt turn says why it failed just as the live one did.
+ */
+export function failedBoundary(said: unknown, status?: unknown): Extract<RecordBoundary, { kind: 'turn_failed' }> {
+  const detail = typeof said === 'string' && said.trim() ? said : undefined;
+  const code = typeof status === 'number' && Number.isInteger(status) ? status : undefined;
+  return { kind: 'turn_failed', ...(detail ? { detail } : {}), ...(code !== undefined ? { status: code } : {}) };
+}
+
+/**
  * 一家的工具名 → ACP ToolKind,按类列名字。表里没有的一律 `other`:❌ 按名字形状猜 —— 猜错一个
  * 就把「执行命令」画成「读文件」,而界面上看不出是猜的。
  */
@@ -240,11 +210,14 @@ export function messageEvent(role: 'user' | 'assistant', block: RecordContentBlo
     : { kind: 'ignored' };
 }
 
-/** Native tool invocation, with no intermediate protocol object. */
+/**
+ * Native tool invocation, with no intermediate protocol object. A display title (Copilot's `toolTitle`) keeps the tool's
+ * own name beside it as `toolName`, the way live ingress keeps it: the name is what says whose tool it is.
+ */
 export function toolCallStart(toolCallId: string, name: string, kind: string, input: unknown, title = name): Extract<NormalizedEvent, { kind: 'tool_call' }> {
   const rawInput = serializePayload(toJsonValue(input));
   return {
-    kind: 'tool_call', toolCallId, title, toolKind: kind, status: 'in_progress',
+    kind: 'tool_call', toolCallId, title, ...(title !== name ? { toolName: name } : {}), toolKind: kind, status: 'in_progress',
     parentToolCallId: null, locations: [],
     ...(rawInput !== undefined ? { rawInput } : {}),
   };

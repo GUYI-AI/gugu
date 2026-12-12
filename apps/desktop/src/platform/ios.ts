@@ -1,8 +1,9 @@
 import { nativeIOSAccountClosure } from './iosAccountClosure'
-import { saveToDevice } from './capacitorShare'
+import { saveToDevice, shareToApps } from './capacitorShare'
 import { schedulePhoneNotification } from './phoneNotificationOutlet'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { IOSSettings, NativeSettings } from 'capacitor-native-settings'
 import type { IOSOwnerBinding } from '../mobile/ios-runtime/iosOwnerClient'
 import { App } from '@capacitor/app'
 import { Clipboard } from '@capacitor/clipboard'
@@ -12,6 +13,8 @@ import { rendererLogger } from '../lib/log'
 import { nativeTextSelection } from './nativeTextSelection'
 import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'
 import { iosCalendarPermissionsAvailable } from '../mobile/ios-calendar/iosCalendarPermissionsAvailability'
+import { iosOwnerSnapshotEntry } from './mobileRuntimeRegistry'
+import { readIOSAppVersion } from './iosAppVersion'
 
 const push = registerPlugin<{
   requestAuthorization(input: { expectedBinding: IOSOwnerBinding }): Promise<{ visibleAlertsAllowed: boolean }>
@@ -24,7 +27,7 @@ export const iosPlatform: AppPlatform = {
   ...base,
   accountClosure: nativeIOSAccountClosure,
   textSelection: nativeTextSelection,
-  capabilities: { ...base.capabilities, appVersion: true, clipboard: true, get notifications() { return Capacitor.isPluginAvailable('GuguPushNotifications') },
+  capabilities: { ...base.capabilities, appVersion: true, clipboard: true, shareToApps: true, get notifications() { return Capacitor.isPluginAvailable('GuguPushNotifications') },
     get phoneAgentHost() { return nativePhoneAgentHostAvailable('ios') },
     get calendarSettings() { return iosCalendarPermissionsAvailable() },
   },
@@ -36,12 +39,15 @@ export const iosPlatform: AppPlatform = {
   },
   async requestSystemPermission(permission) {
     if (permission !== 'notifications') return 'unreadable'
-    const { getIOSOwnerPublicationSnapshot } = await import('../mobile/ios-runtime/startIOSOwnerPublication')
-    const owner = getIOSOwnerPublicationSnapshot()
+    const owner = iosOwnerSnapshotEntry.get()()
     if (owner.status !== 'ready' || !owner.binding) throw new Error('Current native owner is unavailable')
     const result = await push.requestAuthorization({ expectedBinding: owner.binding })
     window.dispatchEvent(new Event('gugu:ios-push-permission'))
     return result.visibleAlertsAllowed ? 'granted' : 'blocked'
+  },
+  async openSystemPermissionSettings(permission) {
+    if (permission !== 'notifications' && permission !== 'microphone') return false
+    return (await NativeSettings.openIOS({ option: IOSSettings.App })).status
   },
   async showNotification(payload) {
     if ((await LocalNotifications.checkPermissions()).display !== 'granted') {
@@ -53,13 +59,14 @@ export const iosPlatform: AppPlatform = {
   },
   subscribeNotificationClicks(listener) {
     let active = true
-    const handle = LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
+    const handle = LocalNotifications.addListener('localNotificationActionPerformed', (event: { actionId: string; notification: { extra?: { chatId?: unknown } } }) => {
       if (active && event.actionId === 'tap') listener({ chatId: typeof event.notification.extra?.chatId === 'string' ? event.notification.extra.chatId : null })
     })
     return () => { active = false; void handle.then(value => value.remove()).catch(lifecycleError) }
   },
   saveFile: saveToDevice,
-  getAppVersion: async () => (await App.getInfo()).version,
+  shareToApps,
+  getAppVersion: async () => readIOSAppVersion(),
   writeClipboardText: async (string) => { await Clipboard.write({ string }) },
   subscribeAppForeground(listener, onError) {
     let active = true

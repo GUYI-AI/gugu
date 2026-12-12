@@ -1,7 +1,8 @@
+import { refreshFailure } from '@/lib/replica';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key'
 import { Input } from '@renderer/lib/ui/input'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
-import { PRODUCT_NAME } from '@shared/app-identity'
+import { PRODUCT_NAME } from '@renderer/lib/app-identity'
 import { DeviceSettingsNotice } from './DeviceSettingsScope'
 import { SettingSwitch, SettingValue } from './SettingControls'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimitives'
@@ -27,7 +28,8 @@ export function MachineSettingsCard() {
     >
       {/* 看的是别的机器(#6264):离线 / 太旧时说一句,下面照旧画、一起灰。 */}
       <DeviceSettingsNotice
-        error={localProject.settings.state === 'error' ? localProject.settings.error : null}
+        setting="localProject"
+        error={refreshFailure(localProject.settings)}
         hasData={localProject.settings.state === 'value'}
       />
       <SettingsRow

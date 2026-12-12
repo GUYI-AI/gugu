@@ -1,4 +1,5 @@
 import { noopLogger, type Logger } from '@gugu/session-shared/logger';
+import { onErrorEvent, type ErrorEmitterLike } from '@gugu/session-shared';
 import { CONPTY_SPAWN_OPTIONS, releaseConoutWorkerOnExit } from './conpty';
 import {
   normalizeSignal,
@@ -28,6 +29,7 @@ type NodePtyModule = {
 };
 
 type NodePtyLike = {
+  _agent?: { inSocket?: ErrorEmitterLike };
   pid: number;
   write(data: string): void;
   resize(cols: number, rows: number): void;
@@ -77,16 +79,35 @@ export function spawnNodePty(
 
 export class NodePtyProcess implements PtyProcess {
   private killed = false;
+  private exited = false;
+  private inputError: Error | undefined;
 
   constructor(
     private readonly proc: NodePtyLike,
     private readonly posixTerminator: Pick<PosixPtyTerminator, 'kill' | 'markExited'>,
-    private readonly logger: Logger = noopLogger
+    private readonly logger: Logger = noopLogger,
+    private readonly platform: NodeJS.Platform = process.platform
   ) {
-    this.proc.onExit(() => this.posixTerminator.markExited());
+    this.proc.onExit(() => {
+      this.exited = true;
+      this.posixTerminator.markExited();
+    });
+    // node-pty forwards output socket errors to its public error event, but its
+    // Windows input socket is a separate emitter. write() failures arrive there
+    // asynchronously, including after the child has begun exiting.
+    if (this.platform === 'win32') onErrorEvent(proc._agent?.inSocket, (error) => {
+      if (this.inputError) return;
+      this.inputError = error;
+      this.logger.error('NodePtyProcess: input pipe failed', {
+        pid: this.proc.pid, code: (error as NodeJS.ErrnoException).code, error: error.message,
+      });
+      this.kill();
+    });
   }
 
   write(data: string): void {
+    // Screen replies can already be queued when the terminal exits.
+    if (this.killed || this.exited) return;
     this.proc.write(data);
   }
 
@@ -107,7 +128,7 @@ export class NodePtyProcess implements PtyProcess {
     this.killed = true;
 
     const pid = this.proc.pid;
-    if (process.platform === 'win32' || !Number.isInteger(pid) || pid <= 0) {
+    if (this.platform === 'win32' || !Number.isInteger(pid) || pid <= 0) {
       this.killPty();
       return;
     }
@@ -121,7 +142,9 @@ export class NodePtyProcess implements PtyProcess {
 
   /** node-pty always has a code; the signal is left out when there was none (what desktop `Pty` expects). */
   onExit(handler: (info: { exitCode: number; signal?: PtySignal }) => void): void {
-    this.proc.onExit(({ exitCode, signal }) => handler({ exitCode, signal: normalizeSignal(signal) }));
+    this.proc.onExit(({ exitCode, signal }) => handler({
+      exitCode: this.inputError ? 1 : exitCode, signal: normalizeSignal(signal),
+    }));
   }
 
   getPid(): number {

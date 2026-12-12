@@ -31,7 +31,7 @@ type DeviceFlowEvents = {
   emit(channel: unknown, payload: unknown): void;
 };
 
-export type GitHubDeviceFlowResult =
+type GitHubDeviceFlowResult =
   | { success: true; user: GitHubUser; account: GitHubAccount }
   | { success: false; error: string };
 
@@ -41,7 +41,7 @@ export class GitHubDeviceFlowService {
   constructor(
     private readonly deps: {
       accountStore: Pick<GitHubAccountStore, 'upsertAccount' | 'getAccount' | 'relocateSecret'>;
-      tokens: GitHubTokenVault;
+      tokens: GitHubTokenVault | null;
       identityClient: Pick<GitHubIdentityClient, 'getAuthenticatedUser'>;
       events: DeviceFlowEvents;
       createDeviceAuth: DeviceAuthFactory;

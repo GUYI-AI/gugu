@@ -5,16 +5,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { createPaneDimensionSink, PaneDimensionProvider } from '@renderer/features/tabs/pane-dimension-provider';
 import { PaneSizingContextProvider } from './pane-sizing-context';
+import type { TerminalContextMenuAction } from '@shared/events/appEvents';
 import type { FrontendPty } from './pty';
 import { usePty } from './use-pty';
 import { notifyPtyOutput } from '../session-output-observers';
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 const resize = vi.hoisted(() => vi.fn());
 const eventOn = vi.hoisted(() => vi.fn());
 const sendInput = vi.hoisted(() => vi.fn());
+const showTerminalContextMenu = vi.hoisted(() => vi.fn<(request: { requestId: string; selectionText: string }) => void>());
 vi.mock('./send-terminal-input', () => ({ sendTerminalInput: sendInput }));
 vi.mock('@renderer/lib/ipc', () => ({
-  rpc: { pty: { resize }, appSettings: { getWithMeta: async () => ({ value: {}, defaults: {}, overrides: {} }) } },
+  rpc: {
+    pty: { resize },
+    app: { showTerminalContextMenu },
+    appSettings: { getWithMeta: async () => ({ value: {}, defaults: {}, overrides: {} }) },
+  },
   events: { on: eventOn },
 }));
 vi.mock('@renderer/lib/commands/keyboard-dispatcher', () => ({ dispatchKey: () => false }));
@@ -28,12 +37,18 @@ let hostSize: number[];
 let dataSubscriptions: number;
 let handleInput: (data: string) => void;
 let pasteAction: (() => void) | undefined;
+type MenuReply = { requestId: string; action: TerminalContextMenuAction };
+let contextMenuAction: ((payload: MenuReply) => void) | undefined;
+let handleKey: (event: KeyboardEvent) => boolean;
 const terminalPaste = vi.fn();
+const terminalClear = vi.fn();
+const terminalSelectAll = vi.fn();
+const terminalUnmount = vi.fn();
 const sink = createPaneDimensionSink();
 
 function TerminalPane() {
   const container = useRef<HTMLDivElement>(null);
-  usePty({ ptySessionId: 'remote-task', pty }, container);
+  usePty({ ptySessionId: 'remote-task', pty, mapShiftEnterToCtrlJ: true }, container);
   return <div ref={container} />;
 }
 
@@ -60,8 +75,17 @@ describe('terminal activation reasserts the visible pane grid', () => {
     vi.useFakeTimers();
     dataSubscriptions = 0;
     sendInput.mockReset();
-    eventOn.mockImplementation((channel: { name: string }, callback: () => void) => {
+    showTerminalContextMenu.mockClear();
+    terminalClear.mockClear();
+    terminalSelectAll.mockClear();
+    terminalUnmount.mockClear();
+    contextMenuAction = undefined;
+    eventOn.mockImplementation((channel: { name: string }, callback: (...args: [] | [MenuReply]) => void) => {
       if (channel.name === 'app:paste') pasteAction = callback;
+      if (channel.name === 'terminal-context-menu:action') {
+        contextMenuAction = callback;
+        return () => { contextMenuAction = undefined; };
+      }
       if (channel.name !== 'pty:data') return () => {};
       dataSubscriptions += 1;
       return () => { dataSubscriptions -= 1; };
@@ -80,13 +104,17 @@ describe('terminal activation reasserts the visible pane grid', () => {
       terminal: {
         cols: 100, rows: 30, options: {},
         _core: { _renderService: { dimensions: { css: { cell: { width: 10, height: 20 } } } } },
-        attachCustomKeyEventHandler() {},
+        attachCustomKeyEventHandler(handler: typeof handleKey) { handleKey = handler; },
+        getSelection: () => 'selected output',
+        hasSelection: () => true,
+        selectAll: terminalSelectAll,
         paste: terminalPaste.mockImplementation((text: string) => handleInput('\x1b[200~' + text + '\x1b[201~')),
         onSelectionChange: () => ({ dispose() {} }),
         resize() {},
       },
       mount: (target: HTMLElement) => target.appendChild(ownedContainer),
-      unmount: () => ownedContainer.remove(),
+      unmount: terminalUnmount.mockImplementation(() => ownedContainer.remove()),
+      clear: terminalClear,
       attachInputHandler: (handler: (data: string) => void) => { handleInput = handler; return () => {}; },
       setTheme() {}, setShown() {},
     } as unknown as FrontendPty;
@@ -152,4 +180,56 @@ describe('terminal activation reasserts the visible pane grid', () => {
     expect(sendInput).toHaveBeenCalledWith('remote-task', '\x1b[200~first\nsecond\x1b[201~');
   });
 
+  it('accepts only the current native menu request and consumes each request once', async () => {
+    await show(true);
+    const openMenu = () => {
+      pty.ownedContainer.dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      const request = showTerminalContextMenu.mock.lastCall?.[0];
+      if (!request) throw new Error('native menu request missing');
+      expect(request.selectionText).toBe('selected output');
+      return request.requestId;
+    };
+
+    const first = openMenu();
+    const second = openMenu();
+    expect(second).not.toBe(first);
+    expect(contextMenuAction).toBeTypeOf('function');
+    contextMenuAction?.({ requestId: first, action: 'clear' });
+    expect(terminalClear).not.toHaveBeenCalled();
+    contextMenuAction?.({ requestId: second, action: 'select-all' });
+    contextMenuAction?.({ requestId: second, action: 'clear' });
+    expect(terminalSelectAll).toHaveBeenCalledTimes(1);
+    expect(terminalClear).not.toHaveBeenCalled();
+  });
+
+  it('maps Shift+Enter to a terminal line feed only while the terminal is unobstructed', async () => {
+    await show(true);
+    const shiftEnter = () => new dom.window.KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, cancelable: true });
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    document.body.appendChild(dialog);
+
+    expect(handleKey(shiftEnter())).toBe(false);
+    expect(sendInput).not.toHaveBeenCalled();
+
+    dialog.remove();
+    const unobstructed = shiftEnter();
+    expect(handleKey(unobstructed)).toBe(false);
+    expect(unobstructed.defaultPrevented).toBe(true);
+    expect(sendInput).toHaveBeenCalledExactlyOnceWith('remote-task', '\x0a');
+  });
+
+  it('keeps an already reparented terminal in its new surface when the old surface unmounts', async () => {
+    await show(true);
+    const nextSurface = document.createElement('div');
+    document.body.appendChild(nextSurface);
+    nextSurface.appendChild(pty.ownedContainer);
+
+    await act(async () => root.render(null));
+
+    expect(terminalUnmount).not.toHaveBeenCalled();
+    expect(nextSurface.firstChild).toBe(pty.ownedContainer);
+    expect(contextMenuAction).toBeUndefined();
+  });
 });

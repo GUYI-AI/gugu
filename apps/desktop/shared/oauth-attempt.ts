@@ -1,5 +1,5 @@
 export const OAUTH_ATTEMPT_PARAM = 'gugu_oauth_attempt'
-export const OAUTH_HANDOFF_URL = 'https://gugu.nextmind.space/zh/auth/callback/'
+const OAUTH_HANDOFF_URL = 'https://gugu.nextmind.space/zh/auth/callback/'
 const HANDOFF_SCHEMES = new Set(['gugu:', 'gugu-beta:', 'gugu-dev:'])
 export const isOAuthAttemptId = (value: unknown): value is string => typeof value === 'string'
   && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)

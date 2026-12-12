@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from '@/components/settings/SettingsPrimitives';
 import { Switch } from '@/components/ui/Switch';
-import { DEVICE_ACTIONS_CHANNELS, type DeviceActionsConnectResult } from '@/lib/deviceActionsIpc';
 import { desktopIpc } from '@/platform/desktopIpc';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { appState } from '@renderer/lib/stores/app-state';
@@ -26,7 +25,7 @@ export const ResourceMonitorSettingsPage = observer(function ResourceMonitorSett
     update({ enabled: next });
     const ipc = desktopIpc();
     if (!next || !ipc) return;
-    const result = (await ipc.invoke(DEVICE_ACTIONS_CHANNELS.connect, 'perf')) as DeviceActionsConnectResult;
+    const result = await ipc.rpc['device-actions:connect']('perf');
     if (!result.ok) setGrantFailure(result.message);
   };
 

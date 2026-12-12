@@ -2,7 +2,7 @@
 import { act, createElement, Fragment } from 'react'
 import { focusManager, notifyManager, onlineManager } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { persistentNotices, dismissNotice } from '../../../../apps/desktop/src/lib/notices'
+import { persistentNotices, dismissNotice, noticeText } from '../../../../apps/desktop/src/lib/notices'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { chat, createReactHarness, message, renderWithAppProviders } from '../../../support/testHarness'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
@@ -54,7 +54,7 @@ describe('group manager storage notice', () => {
     await tick()
   }
   // The storage warning is a persistent notice: it lives in the banner slot (lib/notices), not in the toast strip.
-  const shown = () => persistentNotices.read().find((banner) => banner.title?.startsWith('attachmentView.storage'))
+  const shown = () => persistentNotices.read().find((banner) => noticeText(banner.title)?.startsWith('attachmentView.storage'))
   const attachment = (id: string) => message({ chat_id: chatId, id, content_type: 'attachment' })
 
   it.each(['owner', 'admin'] as const)('reads only the existing metadata RPC as the actual %s account', async role => {
@@ -83,7 +83,7 @@ describe('group manager storage notice', () => {
     await render()
     expect(harness.container.querySelector('[role="status"]')).toBeNull()
     expect(harness.container.textContent).toBe('')
-    expect(shown()?.title).toBe(`${full ? 'attachmentView.storageFull' : 'attachmentView.storageWarning'} 900 B / 1000 B`)
+    expect(noticeText(shown()?.title)).toBe(`${full ? 'attachmentView.storageFull' : 'attachmentView.storageWarning'} 900 B / 1000 B`)
     expect(shown()).toMatchObject({ ongoing: true, tier: 'warning' })
     expect(toast.warning).not.toHaveBeenCalled()
     const listener = vi.fn()
@@ -162,15 +162,17 @@ describe('group manager storage notice', () => {
     expect(rpc).toHaveBeenCalledTimes(2)
     expect(fileStorageUsageClient.getQueryData(['file-storage-usage', 'user-1', chatId])).toEqual(healthy)
   })
-  it('honors dismissal across refreshes and remounts until verified recovery starts a new incident', async () => {
+  it('a closed warning stays in the bell across refreshes and remounts; full is a new state and shows; recovery starts over', async () => {
     rpc.mockResolvedValue({ data: warning, error: null })
     await render()
-    persistentNotices.clear(shown()!.key)
+    persistentNotices.close(shown()!.key)
     await render('member')
+    await tick(60_000)
+    expect(shown()?.deferred).toBe(true)
     rpc.mockResolvedValue({ data: { ...warning, full: true }, error: null })
     await render()
     await tick(60_000)
-    expect(shown()).toBeUndefined()
+    expect(shown()?.deferred).toBe(false)
     rpc.mockResolvedValue({ data: healthy, error: null })
     await tick(60_000)
     rpc.mockResolvedValue({ data: warning, error: null })

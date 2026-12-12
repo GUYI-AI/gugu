@@ -10,7 +10,7 @@ export function appThemeColors(): Record<string, string> | undefined {
   if (typeof document === 'undefined') return undefined;
   const root = document.documentElement;
   // 一个主题可以只有一种明暗:当下这种没有它的配色,就还是默认。
-  if (!document.getElementById(THEME_PACK_STYLE_ID)?.textContent?.includes(`[data-theme='${root.dataset.theme}']`)) return undefined;
+  if (!document.getElementById(THEME_PACK_STYLE_ID)?.textContent.includes(`[data-theme='${root.dataset.theme}']`)) return undefined;
   const probe = document.createElement('div');
   probe.style.display = 'none';
   for (const [name, token] of APP_PALETTE_COLORS) probe.style.setProperty(name, token);

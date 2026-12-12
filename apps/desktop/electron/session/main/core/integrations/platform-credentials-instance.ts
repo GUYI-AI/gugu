@@ -2,7 +2,7 @@ import { cloudComputerBaseUrl } from '@gugu/core/cloud/cloudComputer';
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config';
 import { cloudComputerEnabled } from '@gugu/core/cloud/optionalServices';
 import { createPlatformIntegrationsClient } from '@gugu/core/cloud/platformIntegrations';
-import { currentAccountAccessToken } from '@main/core/extensions/account-token';
+import { currentAccountAccessToken } from '@main/core/apps/account-token';
 import { providerAccountRegistry } from '@main/core/provider-accounts/provider-account-registry-instance';
 import { log } from '@main/lib/logger';
 import { PlatformCredentialService, platformCustodyProviders } from './platform-credentials';

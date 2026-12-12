@@ -11,7 +11,7 @@ import {
 } from '@gugu/session-core/agents/plugins/helpers';
 
 export const KIMI_CONFIG_PATH = '.kimi-code/config.toml';
-export const KIMI_LEGACY_CONFIG_PATH = '.kimi/config.toml';
+const KIMI_LEGACY_CONFIG_PATH = '.kimi/config.toml';
 
 const KIMI_HOOK_ENTRIES = [
   { event: 'SessionStart', command: makeStdinHookCommand('session') },

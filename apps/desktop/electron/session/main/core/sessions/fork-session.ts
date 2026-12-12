@@ -1,6 +1,4 @@
-import { and, eq } from 'drizzle-orm';
-import { db } from '@main/db/client';
-import { sessions } from '@main/db/schema';
+import { sessionRowInProject } from './session-row-in-project';
 import {
   MAX_SESSION_TITLE_LENGTH,
   type Session,
@@ -8,7 +6,7 @@ import {
 import { attachAgentToSession } from './attach-agent-to-session';
 import { mapSessionRowToSession, recordedSessionModelOption } from './utils';
 
-export type ForkSessionParams = {
+type ForkSessionParams = {
   projectId: string;
   /** 被分叉的那条会话。新会话的一切(引擎、模型、权限档、上下文)都抄它。 */
   sourceSessionId: string;
@@ -43,14 +41,7 @@ export function forkTitle(title: string): string {
 }
 
 export async function forkSession(params: ForkSessionParams): Promise<Session> {
-  const [row] = await db
-    .select()
-    .from(sessions)
-    .where(
-      and(eq(sessions.id, params.sourceSessionId), eq(sessions.projectId, params.projectId))
-    )
-    .limit(1);
-  if (!row) throw new Error('Session not found');
+  const row = await sessionRowInProject(params.projectId, params.sourceSessionId);
 
   const source = mapSessionRowToSession(row);
   const name = forkTitle(source.title);

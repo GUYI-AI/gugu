@@ -2,7 +2,9 @@ import { defaultBrowser, importDefaultBrowserCookies } from '@main/core/browser/
 import { inspectBrowserAnnotation } from './browser-annotation';
 import { isAnnotationConversation, type AnnotationConversation } from '@shared/browser-annotation';
 import { configureBrowserProfileSession } from '@main/core/browser/browser-profile-session';
+import { agentBrowserStateOf } from '@main/core/browser/agent-browser-state';
 import {
+  closeAgentBadgeLayers,
   destroyBrowserPage,
   ensureAgentBrowserPage,
   focusBrowserHost,
@@ -18,8 +20,8 @@ import {
 } from '@main/core/browser/browser-page-views';
 import { browserWebContentsRegistry } from '@main/core/browser/browser-webcontents-registry';
 import { listPersistedBrowserPartitions } from './browser-partition-cleanup';
-import { controlRemoteTaskPage, sendRemoteTaskPage, unwatchRemoteTaskPage, watchRemoteTaskPage } from '@main/core/browser/remote-task-page';
-import type { TaskPageControl } from '@shared/browser-task-page';
+import { controlRemoteSessionAppPage, sendRemoteSessionAppPage, unwatchRemoteSessionAppPage, watchRemoteSessionAppPage } from '@main/core/browser/remote-session-app-page';
+import type { SessionAppPageControl } from '@shared/browser-session-app-page';
 import { isBrowserPartition } from '@main/core/browser/webview-security';
 import { appSettingsService } from '@main/core/settings/settings-service';
 import {
@@ -30,8 +32,19 @@ import {
   type BrowserDataClearKind,
 } from '@shared/browser';
 import { createRPCController } from '@shared/lib/ipc/rpc';
+import type { BrowserKernelAction } from '@shared/browser-kernel';
+import { standaloneKernelService } from './standalone-kernel-service';
 
 export const browserController = createRPCController({
+  kernelStatus: () => standaloneKernelService().status(),
+  kernelAction: (action: BrowserKernelAction) => standaloneKernelService().action(action),
+  /** Whether an Agent holds this page and is operating it now; a tab asks when it comes on screen (events fire on change). */
+  agentState: (browserId: string) => ({ state: agentBrowserStateOf(browserId) }),
+  /** The tab no longer wants these Agent bar layers: close them by window.open name (the UI never window.close()s a layer). */
+  closeAgentBadgeLayers: (frameNames: string[]) => {
+    closeAgentBadgeLayers(frameNames);
+    return { success: true as const };
+  },
   /** `sessionId`:页签开在哪条会话里(#7191 会话的 agent 据此找到自己的页签);新建任务的草稿面板不带。 */
   registerSession: (args: { browserId: string; partition: string; sessionId?: string; conversation?: AnnotationConversation }) => {
     if (!args.browserId.trim() || !isBrowserPartition(args.partition) || (args.conversation !== undefined && (!isAnnotationConversation(args.conversation)
@@ -81,10 +94,10 @@ export const browserController = createRPCController({
    * #1607 node 5: a task's page on another of the person's computers, watched here as its live picture. The person's
    * input goes to that page directly, as their click into a page on this computer does; no App is involved.
    */
-  watchTaskPage: (args: { watchId: string; deviceId: string; sessionId: string }) => watchRemoteTaskPage(args),
-  sendTaskPage: (args: { watchId: string; packet: unknown }) => sendRemoteTaskPage(args),
-  controlTaskPage: (args: { watchId: string; control: TaskPageControl }) => controlRemoteTaskPage(args),
-  unwatchTaskPage: (watchId: string) => ({ success: unwatchRemoteTaskPage(watchId) }),
+  watchTaskPage: (args: { watchId: string; deviceId: string; sessionId: string }) => watchRemoteSessionAppPage(args),
+  sendTaskPage: (args: { watchId: string; packet: unknown }) => sendRemoteSessionAppPage(args),
+  controlTaskPage: (args: { watchId: string; control: SessionAppPageControl }) => controlRemoteSessionAppPage(args),
+  unwatchTaskPage: (watchId: string) => ({ success: unwatchRemoteSessionAppPage(watchId) }),
   /** 界面要把焦点拿回自己身上(网页这个独立 view 拿着窗口焦点时,界面 JS 的 focus() 挪不动)。 */
   focusHost: (windowName: string) => ({ success: focusBrowserHost(windowName) }),
 

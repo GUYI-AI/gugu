@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { harnessVersionSupported, resolveSessionRuntimeCompatible, SessionRuntimeCompatibilityError } from './session-runtime-compatibility';
 import type { IExecutionContext } from '../../exec';
 import type { SessionBundleDescriptor } from './capabilities/session-bundle';
@@ -342,14 +342,22 @@ describe('resolveSessionRuntimeCompatible — 版本号读法', () => {
     expect(thrown!.supportedFloor).toBe('0.21.5');
   });
 
-  it('第一行也不止一个版本号:不猜,unparseable', async () => {
+  it('第一行也不止一个版本号:不猜 —— 读不懂不拦,照常启动、版本记为未知、留一条 warn', async () => {
     const { context } = recordingContext('tool 1.2.3 (bundled 4.5.6)\nother 7.8.9');
-    const thrown = await resolveSessionRuntimeCompatible({
-      providerId: 'hermes', surface: 'acp', descriptor: hermesDescriptor, executable: '/x',
-      executionContext: context,
-    }).then(() => null, (error: unknown) => error as SessionRuntimeCompatibilityError);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const resolved = await resolveSessionRuntimeCompatible({
+        providerId: 'hermes', surface: 'acp', descriptor: hermesDescriptor, executable: '/x',
+        executionContext: context,
+      });
 
-    expect(thrown!.code).toBe('runtime-version-unparseable');
+      expect(resolved).toEqual({ executable: '/x', harnessVersion: null });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toContain('version not recognized, starting anyway');
+      expect(String(warn.mock.calls[0][0])).toContain('tool 1.2.3 (bundled 4.5.6) other 7.8.9');
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

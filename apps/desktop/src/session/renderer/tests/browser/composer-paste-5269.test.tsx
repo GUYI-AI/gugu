@@ -162,7 +162,7 @@ describe('composer paste (#5269)', () => {
     expect(seen.images[0]!.map((f) => f.name)).toEqual(['shot.png'])
     expect(editable.innerText.trim()).toBe('')
   })
-  it('passes the paste source and encodes a screenshot with the browser WebP codec', async () => {
+  it('passes the paste source and makes a pasted screenshot a smaller JPEG within 2048×2048 pixels', async () => {
     let source: string | undefined;
     const seen = mount({ onImageFilesDropped: (files: File[], origin?: string) => { seen.images.push(files); source = origin; } });
     await until('editor mounted', () => mounted());
@@ -179,9 +179,9 @@ describe('composer paste (#5269)', () => {
     registerPastedScreenshot(file);
     const compressed = await selectedScreenshot(file);
     const bitmap = await createImageBitmap(compressed);
-    expect([bitmap.width, bitmap.height]).toEqual([2000, 1094]); bitmap.close();
-    expect(compressed.type).toBe('image/webp'); expect(compressed.name).toBe('screenshot.webp');
-    expect(compressed.size).toBeLessThanOrEqual(300 * 1024);
+    expect([bitmap.width, bitmap.height]).toEqual([2769, 1515]); bitmap.close();
+    expect(compressed.type).toBe('image/jpeg'); expect(compressed.name).toBe('screenshot.jpg');
+    expect(compressed.size).toBeLessThan(file.size);
     const preview = await screenshotPreview(compressed);
     expect(await fetch(preview).then(r => r.arrayBuffer())).toEqual(await compressed.arrayBuffer());
   });

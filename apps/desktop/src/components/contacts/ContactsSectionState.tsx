@@ -18,7 +18,7 @@ const ctaStyle: React.CSSProperties = { minWidth: 104 }
    ❌ 别写成 padding:0：那样命中区只有文字本身那 18px，手指点不中。 */
 const linkCtaStyle: React.CSSProperties = {
   minHeight: 44, padding: '13px 8px', margin: '-13px -8px',
-  color: 'var(--text-primary)', textDecoration: 'underline', textUnderlineOffset: 3,
+  color: 'var(--fg)', textDecoration: 'underline', textUnderlineOffset: 3,
 }
 
 const captionStyle: React.CSSProperties = { fontSize: 'var(--font-body)', color: 'var(--text-secondary)', lineHeight: 'var(--lh-body)' }
@@ -44,7 +44,7 @@ function StateWrap({ align, children, row }: { align: 'start' | 'center'; childr
 }
 
 /** 空分区的空状态文案 + 复用现有入口的下一步 CTA(个人→添加联系人 / 群组→创建群聊)。 */
-export interface ContactsSectionCta {
+interface ContactsSectionCta {
   caption: string
   actionLabel: string
   onAction: () => void
@@ -55,7 +55,7 @@ export interface ContactsSectionCta {
   hint?: string
 }
 
-export function ContactsSectionEmpty({ caption, actionLabel, onAction, testId, actionTestId, art, hint, align = 'start' }: ContactsSectionCta & { align?: 'start' | 'center' }) {
+function ContactsSectionEmpty({ caption, actionLabel, onAction, testId, actionTestId, art, hint, align = 'start' }: ContactsSectionCta & { align?: 'start' | 'center' }) {
   if (art) return (
     <div data-testid={testId} className="px-4 pb-8 pt-16">
       <PaneEmptyState art={art} caption={caption} hint={hint}

@@ -20,10 +20,10 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "./ui/collapsible";
+} from "@/components/ui/Collapsible";
 import { cn } from "@/lib/utils";
 import { live } from "./elements/surfaces";
-import { Button } from "./ui/button";
+import { Button } from "@/components/ui/Button";
 import { Textarea } from "./ui/textarea";
 import { approvalOptionLabels, useAuiCopy, type AuiCopy } from "./copy";
 import { usePauseFollow } from "./thread-follow";
@@ -32,7 +32,7 @@ const ANIMATION_DURATION = 200;
 
 const pressable = "active:scale-[0.98]";
 
-export type ToolFallbackRootProps = Omit<
+type ToolFallbackRootProps = Omit<
   React.ComponentProps<typeof Collapsible>,
   "open" | "onOpenChange"
 > & {
@@ -503,6 +503,7 @@ function ToolFallbackApproval({
       {question && (
         <Button
           size="sm"
+          variant="primary"
           className={pressable}
           onClick={submitAnswer}
           disabled={submitted || !answer.trim()}
@@ -549,6 +550,7 @@ function ToolFallbackApproval({
         <div className="flex items-center gap-2">
           <Button
             size="sm"
+            variant="primary"
             className={pressable}
             onClick={() => respondWithOption(confirming)}
             disabled={submitted}
@@ -557,7 +559,7 @@ function ToolFallbackApproval({
           </Button>
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             className={pressable}
             onClick={() => setConfirmingId(null)}
             disabled={submitted}
@@ -591,7 +593,7 @@ function ToolFallbackApproval({
               <Button
                 key={option.id}
                 size="sm"
-                variant={option === allowOptions[0] ? "default" : "outline"}
+                variant={option === allowOptions[0] ? "primary" : "secondary"}
                 className={pressable}
                 onClick={() => handleOption(option)}
                 disabled={submitted}
@@ -603,7 +605,7 @@ function ToolFallbackApproval({
           {rejectOptions.length === 0 && !question && (
             <Button
               size="sm"
-              variant="outline"
+              variant="secondary"
               className={pressable}
               onClick={() => respond(false)}
               disabled={submitted}
@@ -650,6 +652,7 @@ function ToolFallbackApproval({
       <div className="flex items-center gap-2">
         <Button
           size="sm"
+          variant="primary"
           className={pressable}
           onClick={() => respond(true)}
           disabled={submitted}
@@ -658,7 +661,7 @@ function ToolFallbackApproval({
         </Button>
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           className={pressable}
           onClick={() => respond(false)}
           disabled={submitted}
@@ -683,7 +686,7 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
   interrupt,
   approval,
   respondToApproval,
-}) => {
+}: Omit<ToolCallMessagePartProps, "args" | "result"> & { args: unknown; result?: unknown }) => {
   const isCancelled =
     status?.type === "incomplete" && status.reason === "cancelled";
   const isRequiresAction = status?.type === "requires-action";
@@ -734,34 +737,13 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
   );
 };
 
-const ToolFallback = memo(
-  ToolFallbackImpl,
-) as unknown as ToolCallMessagePartComponent & {
-  Root: typeof ToolFallbackRoot;
-  Trigger: typeof ToolFallbackTrigger;
-  Content: typeof ToolFallbackContent;
-  Args: typeof ToolFallbackArgs;
-  Result: typeof ToolFallbackResult;
-  Error: typeof ToolFallbackError;
-  Approval: typeof ToolFallbackApproval;
-};
-
-ToolFallback.displayName = "ToolFallback";
-ToolFallback.Root = ToolFallbackRoot;
-ToolFallback.Trigger = ToolFallbackTrigger;
-ToolFallback.Content = ToolFallbackContent;
-ToolFallback.Args = ToolFallbackArgs;
-ToolFallback.Result = ToolFallbackResult;
-ToolFallback.Error = ToolFallbackError;
-ToolFallback.Approval = ToolFallbackApproval;
-
-export {
-  ToolFallback,
-  ToolFallbackRoot,
-  ToolFallbackTrigger,
-  ToolFallbackContent,
-  ToolFallbackArgs,
-  ToolFallbackResult,
-  ToolFallbackError,
-  ToolFallbackApproval,
-};
+export const ToolFallback = Object.assign(memo(ToolFallbackImpl), {
+  displayName: "ToolFallback",
+  Root: ToolFallbackRoot,
+  Trigger: ToolFallbackTrigger,
+  Content: ToolFallbackContent,
+  Args: ToolFallbackArgs,
+  Result: ToolFallbackResult,
+  Error: ToolFallbackError,
+  Approval: ToolFallbackApproval,
+});

@@ -4,7 +4,7 @@ import { openedJson, sealedJson, serialize } from './crypto'
 import { VaultDisk } from './disk'
 import { binding, documentSchema, hash, installationSchema, parse, payloadSchema, type Installation, type VaultDocument, type VaultPayload } from './schema'
 
-export function readJson(bytes: Buffer): unknown {
+function readJson(bytes: Buffer): unknown {
   try { return JSON.parse(bytes.toString('utf8')) as unknown }
   catch { throw new VaultError('DATA_DAMAGED') }
   finally { bytes.fill(0) }

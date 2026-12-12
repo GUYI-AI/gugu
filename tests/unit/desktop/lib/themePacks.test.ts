@@ -71,9 +71,9 @@ describe('the raised-contrast system setting', () => {
 })
 
 describe('built-in theme packs', () => {
-  it('ship seven families, each MIT or Apache-2.0, each credited in THIRD_PARTY_NOTICES.md', () => {
+  it('ship twelve families, each MIT or Apache-2.0, each credited in THIRD_PARTY_NOTICES.md', () => {
     const notices = readFileSync(join(root, 'THIRD_PARTY_NOTICES.md'), 'utf8')
-    expect(BUILTIN_THEME_PACKS.map((p) => p.id)).toEqual(['tokyo-night', 'catppuccin', 'github', 'gruvbox', 'everforest', 'rose-pine', 'dracula'])
+    expect(BUILTIN_THEME_PACKS.map((p) => p.id)).toEqual(['tokyo-night', 'catppuccin', 'github', 'gruvbox', 'everforest', 'rose-pine', 'dracula', 'ayu', 'night-owl', 'kanagawa', 'vitesse', 'horizon'])
     for (const pack of BUILTIN_THEME_PACKS) {
       expect(['MIT', 'Apache-2.0'], pack.id).toContain(pack.source.license)
       expect(notices, `${pack.id} credited`).toContain(`### ${pack.name}`)
@@ -128,6 +128,10 @@ describe('built-in theme packs', () => {
     expect(tokens).toContain(`--ground: linear-gradient(90deg, ${GUGU_DEFAULT_SWATCH.light.ground.map((c, i) => `${c} ${['0', '30%', '100%'][i]}`).join(', ')});`)
     expect(tokens).toContain(`--live-dark: ${GUGU_DEFAULT_SWATCH.dark.live};`)
     expect(tokens).toContain(`--live-light: ${GUGU_DEFAULT_SWATCH.light.live};`)
+    // 卡片上的色点:.emdark / .emlight 两段里的终端色(深色在前)。
+    for (const name of Object.keys(GUGU_DEFAULT_SWATCH.dark.ansi) as Array<keyof typeof GUGU_DEFAULT_SWATCH.dark.ansi>) {
+      expect(values(`xterm-ansi-${name}`).slice(0, 2), name).toEqual([GUGU_DEFAULT_SWATCH.dark.ansi[name], GUGU_DEFAULT_SWATCH.light.ansi[name]])
+    }
   })
 })
 

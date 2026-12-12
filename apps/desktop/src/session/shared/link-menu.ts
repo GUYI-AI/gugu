@@ -1,7 +1,7 @@
 import type { ContentMenuEntry } from './content-context-menu';
 
-export type LinkMenuAction = 'open-link' | 'open-link-system' | 'copy-link';
-export interface LinkMenuLabels { openInApp: string; openInSystem: string; copyLink: string }
+type LinkMenuAction = 'open-link' | 'open-link-system' | 'copy-link';
+interface LinkMenuLabels { openInApp: string; openInSystem: string; copyLink: string }
 
 /** A link the link menu is for: a web page (other schemes keep the surface's own handling). */
 export function isWebLink(url: string | null | undefined): url is string {

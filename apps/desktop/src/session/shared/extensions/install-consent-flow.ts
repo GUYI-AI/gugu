@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { ExtensionInstallConsentResult } from './host-actions'
+import type { AppInstallConsentResult } from './host-actions'
 
 /**
  * Who agrees to an install, and where (D-31) — one meaning on every host (main's installPrepared, the phone's installs):
@@ -26,9 +26,9 @@ export async function agreeThenInstall<T>(
   ask: { manifestDigest: string },
   asks: boolean,
   consent: InstallConsent,
-  askHere: () => Promise<ExtensionInstallConsentResult>,
+  askHere: () => Promise<AppInstallConsentResult>,
   install: () => Promise<T>,
-): Promise<{ outcome: 'ask' } | { outcome: Exclude<ExtensionInstallConsentResult['outcome'], 'confirmed'> } | { outcome: 'confirmed'; installed: T }> {
+): Promise<{ outcome: 'ask' } | { outcome: Exclude<AppInstallConsentResult['outcome'], 'confirmed'> } | { outcome: 'confirmed'; installed: T }> {
   if (consent.kind === 'return') return { outcome: 'ask' }
   if (consent.kind === 'given' && consent.digest !== ask.manifestDigest) {
     throw new Error('This App is not the one the person agreed to (it changed since): ask them again')

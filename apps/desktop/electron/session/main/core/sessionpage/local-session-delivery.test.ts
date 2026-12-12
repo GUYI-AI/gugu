@@ -130,7 +130,7 @@ describe('local-session taskpage delivery owner', () => {
         bindings.delete(agentUserId)
         offline.delete(agentUserId)
       }),
-      liveSessionIdByAgent: (agentUserId) => bindings.get(agentUserId)?.sessionId
+      boundSessionIdByAgent: (agentUserId) => bindings.get(agentUserId)?.sessionId
         ?? offline.get(agentUserId)?.sessionId
         ?? null,
       deliveryKeyForSession: (sessionId) =>
@@ -151,7 +151,7 @@ describe('local-session taskpage delivery owner', () => {
       sendMessage,
     })
     expect(bridge.registerLive).toHaveBeenCalledOnce()
-    expect(bridge.liveSessionIdByAgent('agent-boundary')).toBe('conv-boundary')
+    expect(bridge.boundSessionIdByAgent('agent-boundary')).toBe('conv-boundary')
     await expect(bridge.tryInjectSessionMessage('conv-boundary', {
       id: 'boundary-1',
       text: 'cross bundle callback',
@@ -166,7 +166,7 @@ describe('local-session taskpage delivery owner', () => {
     expect(bridge.deliveryKeyForSession('conv-boundary')).toBe('conv-boundary')
     unregisterThroughBridge('conv-boundary')
     expect(bridge.unregisterSession).toHaveBeenCalledWith('conv-boundary')
-    expect(bridge.liveSessionIdByAgent('agent-boundary')).toBeNull()
+    expect(bridge.boundSessionIdByAgent('agent-boundary')).toBeNull()
   })
 
   it('shares the owner table across the bridge boundary', () => {
@@ -223,7 +223,7 @@ describe('local-session taskpage delivery owner', () => {
       text: 'hello from Contacts',
     })).resolves.toBe(true)
     expect(sendMessage).toHaveBeenCalledWith({ id: 'm1', text: 'hello from Contacts' })
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe('conv-droid')
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe('conv-droid')
     expect(readLocalSessionInjectionAuditForTest()).toEqual([
       expect.objectContaining({
         sessionId: 'conv-droid',
@@ -258,14 +258,14 @@ describe('local-session taskpage delivery owner', () => {
     }
     const agentIndexedTarget = {
       deliveryTargetName: 'agent-indexed-target',
-      liveSessionIdByAgent: (agentUserId: string) => agentUserId === recipientUserId ? 'conv-route' : null,
+      boundSessionIdByAgent: (agentUserId: string) => agentUserId === recipientUserId ? 'conv-route' : null,
       deliveryKeyForSession: () => null,
       sessionProviderSurface: () => ({ providerId: 'claude', surface: 'tui' as const }),
       tryInjectSessionMessage: vi.fn().mockResolvedValue(true),
     }
     const sessionIndexedTarget = {
       deliveryTargetName: 'conversation-indexed-target',
-      liveSessionIdByAgent: () => null,
+      boundSessionIdByAgent: () => null,
       deliveryKeyForSession: (sessionId: string) => sessionId === 'conv-route' ? sessionId : null,
       sessionProviderSurface: () => ({ providerId: 'claude', surface: 'tui' as const }),
       tryInjectSessionMessage: vi.fn().mockResolvedValue(true),
@@ -320,23 +320,23 @@ describe('local-session taskpage delivery owner', () => {
       providerId: 'droid',
       sendMessage: vi.fn(),
     })
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-a')).toBeNull()
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-b')).toBe('conv-a')
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-a')).toBeNull()
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-b')).toBe('conv-a')
 
     registerLocalSessionDelivery('agent-b', {
       sessionId: 'conv-b',
       providerId: 'droid',
       sendMessage: vi.fn(),
     })
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-b')).toBe('conv-b')
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-b')).toBe('conv-b')
     expect(localSessionDeliveryTarget.deliveryKeyForSession?.('conv-a')).toBeNull()
 
     registerOfflineLocalSessionDelivery('agent-c', {
       sessionId: 'conv-b',
       providerId: 'droid',
     })
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-b')).toBeNull()
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-c')).toBe('conv-b')
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-b')).toBeNull()
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-c')).toBe('conv-b')
     expect(localSessionDeliveryTarget.deliveryKeyForSession?.('conv-b')).toBe('conv-b')
   })
 
@@ -353,10 +353,10 @@ describe('local-session taskpage delivery owner', () => {
       sendMessage: vi.fn(),
     })
     unregisterLocalSessionDeliveryForAgent('agent-droid', 'conv-droid')
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe('conv-a')
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe('conv-a')
 
     unregisterLocalSessionDeliveryForAgent('agent-droid', 'conv-a')
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBeNull()
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBeNull()
   })
 
   it('fails the same route when the taskpage cell is mutated to none', async () => {
@@ -401,7 +401,7 @@ describe('withSessionLiveInboxKick (S2b 触发③)', () => {
     const kicks: string[] = [];
     const bridge = withSessionLiveInboxKick(createLocalSessionDeliveryBridge(), (agentUserId, sessionId) => {
       // 注册必须已完成:踢的那一刻注入点已可用。宿主拿 conversationId 排同一会话的 outbox(#4896)。
-      expect(bridge.liveSessionIdByAgent(agentUserId)).toBe('conv-live-b');
+      expect(bridge.boundSessionIdByAgent(agentUserId)).toBe('conv-live-b');
       expect(sessionId).toBe('conv-live-b');
       kicks.push(agentUserId);
     });

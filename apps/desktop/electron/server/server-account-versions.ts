@@ -4,11 +4,11 @@ import path from 'node:path'
 import { isServerVersion } from '@gugu/core/cloud/serverDesktopVersions'
 
 /** Verified installation outcomes project this pin for legacy readers and rollback reclamation. */
-export const VERSION_PIN_FILE = 'server-version.json'
+const VERSION_PIN_FILE = 'server-version.json'
 /** `gugu-server match-version` 为已发布桌面保留的机器可读行。 */
 export const MATCH_MARK = '__GUGU_MATCH__'
 
-export type VersionPin = { version: string; previous: string | null; at: number }
+type VersionPin = { version: string; previous: string | null; at: number }
 
 export function readVersionPin(dataDir: string): VersionPin | null {
   try {
@@ -24,13 +24,25 @@ export function readVersionPin(dataDir: string): VersionPin | null {
   }
 }
 
-export const versionBinary = (versionsDir: string, version: string): string => path.join(versionsDir, version, 'bin', 'gugu-server')
+export const packageBinary = (dir: string): string => path.join(dir, 'bin', process.platform === 'win32' ? 'gugu-server.cmd' : 'gugu-server')
+export const versionBinary = (versionsDir: string, version: string): string => packageBinary(path.join(versionsDir, version))
+
+/** Boot probes need the actual Node PID, not the PID of a cmd.exe wrapper. */
+export function packageCommand(binary: string, args: string[], env: NodeJS.ProcessEnv, platform = process.platform) {
+  if (platform !== 'win32') return { executable: binary, args, env }
+  const root = path.dirname(path.dirname(binary))
+  const app = path.join(root, 'app')
+  const version = fs.readFileSync(path.join(root, 'version'), 'utf8').trim()
+  if (!isServerVersion(version)) throw new Error('Invalid Windows package version')
+  return { executable: path.join(root, 'node', 'node.exe'), args: [path.join(app, 'dist-electron', 'server.js'), ...args],
+    env: { ...env, GUGU_TASK_HOST_APP_PATH: app, GUGU_TASK_HOST_VERSION: version } }
+}
 
 /**
  * versions/ 下留哪些:正在被任一账号(以及守护进程自己)用的 + 明确传入的上一版(按目录的修改时刻,
  * 装好 / 换过去时都会刷新它)。以 `.` 开头的是下载中的临时目录,不归这里管。纯函数。
  */
-export function versionsToKeep(input: {
+function versionsToKeep(input: {
   installed: ReadonlyArray<{ name: string; mtimeMs: number }>
   inUse: Iterable<string>
 }): Set<string> {

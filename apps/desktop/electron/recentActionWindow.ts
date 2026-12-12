@@ -16,10 +16,10 @@ export interface RecentActionEntry {
 
 // Matches the renderer's freshness window (agentRecentActionModel RECENT_ACTIVITY_WINDOW_MS, #437): the
 // card labels the counts「近 5 分钟」and hides them once the newest action is older than this.
-export const RECENT_ACTION_WINDOW_MS = 5 * 60 * 1000
+const RECENT_ACTION_WINDOW_MS = 5 * 60 * 1000
 // Bound the per-agent memory: the popover shows the top 6 and a 5-min burst rarely exceeds this. A very
 // chatty agent just keeps its newest N tool calls — the counts stay representative of「近 5 分钟」.
-export const RECENT_ACTION_MAX_ENTRIES = 60
+const RECENT_ACTION_MAX_ENTRIES = 60
 
 // Append one tool invocation, dropping entries that fell out of the window, then cap the length. Returns a
 // new array (never mutates the input) so callers can store the result back without aliasing surprises.

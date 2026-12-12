@@ -7,8 +7,8 @@ import { WebSocketServer } from 'ws'
 import { Request as UndiciRequest } from 'undici'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createEgress, egressErrorText, type EgressBackend } from '@gugu/core/shared/egress'
-import { nodeEgressBackend } from '../../../../apps/desktop/electron/egress/node'
-import { cachedProxyAnswers, chromiumRoutes, envRoutes, installProxyRoutes, parseProxyAnswer } from '../../../../apps/desktop/electron/egress/proxy-route'
+import { nodeEgressBackend } from '../../../../apps/desktop/electron/foundation/egress/node'
+import { cachedProxyAnswers, chromiumRoutes, envRoutes, installProxyRoutes, parseProxyAnswer } from '../../../../apps/desktop/electron/foundation/egress/proxy-route'
 
 const cleanups: (() => Promise<unknown> | unknown)[] = []
 afterEach(async () => {
@@ -112,7 +112,7 @@ describe('egress contract on a real Node transport', () => {
   })
 
   it('gives an install the system HTTP proxy and the OS certificate store, and never overrides the user', async () => {
-    const { installerEnvironment } = await import('../../../../apps/desktop/electron/egress/installer')
+    const { installerEnvironment } = await import('../../../../apps/desktop/electron/foundation/egress/installer')
     installProxyRoutes(async () => 'http://sys.proxy:8080')
     try {
       expect(await installerEnvironment('https://registry.example/', { PATH: '/bin' })).toMatchObject({ HTTPS_PROXY: 'http://sys.proxy:8080', NO_PROXY: 'localhost,127.0.0.1,::1', NODE_USE_SYSTEM_CA: '1' })
@@ -339,7 +339,7 @@ describe('egress contract on a real Node transport', () => {
 
   it('trusts a certificate authority from the OS store, appended to the bundled ones, and still rejects an unknown one', async () => {
     const tls = (await import('node:tls')).default
-    const { installSystemCertificates } = await import('../../../../apps/desktop/electron/egress/certificates')
+    const { installSystemCertificates } = await import('../../../../apps/desktop/electron/foundation/egress/certificates')
     const bundled = tls.getCACertificates('default')
     const system = vi.spyOn(tls, 'getCACertificates').mockImplementation(type => type === 'system' ? [TEST_CERT] : bundled)
     cleanups.push(() => { system.mockRestore(); tls.setDefaultCACertificates(bundled) })

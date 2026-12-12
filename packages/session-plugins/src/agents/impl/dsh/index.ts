@@ -11,6 +11,7 @@ import { icon } from './icon';
 import { DSH_PERMISSION_MODES } from './permission-modes';
 import { dshSessionBundleDescriptor, materializeDshSessionBundle } from './session-bundle';
 import { dshMcpBehavior } from './mcp';
+import { normalizeDshPromptError } from './turn-failure';
 import { join } from 'node:path';
 
 const sessionBundle = dshSessionBundleDescriptor satisfies SessionBundleDescriptor;
@@ -22,7 +23,7 @@ const DSH_VERSION_LINE = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\s*$/;
  * DeepSeek Harness —— DeepSeek 官方的开源 agent(MIT,github.com/deepseek-ai/deepseek-harness)。
  * 咕咕只接它的标准 ACP v1 profile(`dsh --profile acp`),不接 Web UI / TUI。调研与实测在 2026-11-05(gpu)。
  */
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'dsh',
     name: 'DeepSeek Harness',
@@ -66,12 +67,13 @@ export const plugin = definePlugin(
        * ⇒ 换档 = 带新档重起进程再 `session/resume`:咕咕插进 `--patch` 的插件在续接时调同一个 `permissionPresets.set`
        *   (见 ./permission-plugin.ts),上下文由 resume 保住。忙时拒绝:换档要重起进程,❌ 打断在飞的那一轮。
        *
-       * 忙时一律 `reject`:dsh 一轮开始时钉住所选模型,改动落在下一轮(README),这一层没量过,❌ 先声明更松的。
+       * 一轮在跑时(#4846 矩阵,dsh 0.2.2-rc.5,按效果量):model 与 effort 当轮下一个请求就换了(model 还注入一句
+       *   「[model changed …]」)⇒ `apply`。README 说的「一轮开始时钉住模型」与实测不符,以实测为准。
        */
       liveSettings: {
-        model: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
-        permission: { channel: 'reload-session', ack: 'none', busy: 'reject', reloadRequired: true, recovery: 'runtime-restart' },
-        effort: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' },
+        model: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
+        permission: { channel: 'reload-session', ack: 'none', reloadRequired: true, recovery: 'runtime-restart' },
+        effort: { channel: 'acp-config-option', ack: 'ack-read-back', reloadRequired: false, recovery: 'none' },
       },
     },
     autoApprove: {
@@ -124,7 +126,7 @@ export const provider = registerPluginBehavior(plugin, {
   acp: {
     ...createNativeAcpBehavior((ctx) => ({
       args: ['--profile', 'acp', ...(ctx.capabilityArgs ?? [])],
-    })),
+    }), { normalizePromptError: normalizeDshPromptError }),
     catalogProbeOverlay: dshCatalogProbeOverlay,
   },
 });
@@ -135,7 +137,7 @@ export const provider = registerPluginBehavior(plugin, {
  * each model-catalog probe as an untitled session. The probe's `--patch` moves both stores into the probe's scratch
  * directory. Measured on 0.2.1-rc.5 and 0.2.2-rc.3 (2026-11-16): `$DSH_HOME` gets no session, `session/new` still answers.
  */
-export function dshCatalogProbeOverlay(scratchDir: string) {
+function dshCatalogProbeOverlay(scratchDir: string) {
   const path = join(scratchDir, 'gugu-probe-patch.json');
   const rows = [
     { id: 'session-persistence-jsonl', config: { root: join(scratchDir, 'sessions') } },

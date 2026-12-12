@@ -4,9 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { platform } from '../../../apps/desktop/src/platform'
 import { usePhoneImeDismiss } from '../../../apps/desktop/src/mobile/usePhoneImeDismiss'
 import { ContactSearch } from '../../../apps/desktop/src/components/contacts/ContactSearch'
-import { CreateGroupChatForm } from '../../../apps/desktop/src/components/CreateGroupChatModal'
+import { CreateGroupChatSheet } from '../../../apps/desktop/src/components/CreateGroupChatModal'
 import { InlineNameInput } from '../../../apps/desktop/src/components/ui/InlineNameInput'
-import { AssistantNameInline } from '../../../apps/desktop/src/components/assistant/AssistantNameInline'
 import { LoginPage } from '../../../apps/desktop/src/pages/LoginPage'
 import { authService } from '../../../apps/desktop/src/lib/auth'
 import { clickElement, contact, createReactHarness, renderWithAppProviders, typeInto } from '../../support/testHarness'
@@ -55,13 +54,15 @@ it('group creation still selects a searched member with Enter and creates the se
   const create = vi.fn().mockResolvedValue('new-group'), created = vi.fn()
   // The picker reads the contacts again when it opens: answered as the context holds them.
   vi.spyOn(contactsService, 'getContacts').mockResolvedValue(providers.contacts.contacts)
-  await renderWithAppProviders(h, <Owner><CreateGroupChatForm onClose={vi.fn()} onCreated={created} /></Owner>, { ...providers, chat: { chats: [], createGroupChat: create } })
-  const input = h.container.querySelector<HTMLInputElement>('input[type=search]')!
+  await renderWithAppProviders(h, <Owner><CreateGroupChatSheet open onClose={vi.fn()} onCreated={created} /></Owner>, { ...providers, chat: { chats: [], createGroupChat: create } })
+  const name = document.querySelector<HTMLInputElement>('[data-testid=create-group-name]')!
+  await typeInto(name, 'Trip'); await enter(name)
+  const input = document.querySelector<HTMLInputElement>('input[type=search]')!
   await typeInto(input, 'Alice'); await enter(input)
   expect(document.activeElement).toBe(document.body)
-  expect(h.container.querySelector('[data-contact-option=alice]')?.getAttribute('aria-selected')).toBe('true')
-  await clickElement([...h.container.querySelectorAll('button')].find(b => b.textContent?.includes('创建群聊'))!)
-  expect(create).toHaveBeenCalledExactlyOnceWith('Alice', ['alice'])
+  expect(document.querySelector('[data-contact-option=alice]')?.getAttribute('aria-selected')).toBe('true')
+  await clickElement([...document.querySelectorAll('button')].find(b => b.textContent?.includes('创建群聊'))!)
+  expect(create).toHaveBeenCalledExactlyOnceWith('Trip', ['alice'], null, expect.any(String))
   expect(created).toHaveBeenCalledExactlyOnceWith('new-group')
 })
 it('a rename commits once when Enter and the shared blur overlap', async () => {
@@ -85,25 +86,11 @@ it('a refused rename is attempted once, without the IME blur silently retrying i
   expect(commit).toHaveBeenCalledOnce()
   expect(input.getAttribute('data-rename-failed')).toBe('true')
 })
-it('the assistant name also keeps one failed save when Enter dismisses its editor', async () => {
-  const commit = vi.fn().mockRejectedValue(new Error('Rename refused'))
-  await h.render(<Owner><AssistantNameInline name="Old" onCommit={commit} /></Owner>)
-  await clickElement(h.container.querySelector('button')!)
-  const input = h.container.querySelector('input')!
-  await typeInto(input, 'New'); await enter(input)
-  expect(commit).toHaveBeenCalledOnce()
-  expect(input.getAttribute('aria-invalid')).toBe('true')
-  expect(document.activeElement).toBe(document.body)
-})
 it.each([
   ['group', { isComposing: true }], ['group', { keyCode: 229 }],
-  ['assistant', { isComposing: true }], ['assistant', { keyCode: 229 }],
 ] as const)('%s rename leaves composition Enter alone (%j)', async (editor, init) => {
   const commit = vi.fn().mockResolvedValue(undefined)
-  await h.render(<Owner>{editor === 'group'
-    ? <InlineNameInput name="Old" onCommit={commit} onClose={vi.fn()} />
-    : <AssistantNameInline name="Old" onCommit={commit} />}</Owner>)
-  if (editor === 'assistant') await clickElement(h.container.querySelector('button')!)
+  await h.render(<Owner><InlineNameInput name="Old" onCommit={commit} onClose={vi.fn()} /></Owner>)
   const input = h.container.querySelector('input')!
   await typeInto(input, 'New')
   await act(async () => {

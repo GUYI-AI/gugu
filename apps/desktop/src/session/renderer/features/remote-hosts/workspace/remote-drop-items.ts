@@ -9,7 +9,7 @@ export type DropEntry =
   | { isFile: true; isDirectory: false; name: string; file(success: (file: File) => void, failure?: (error: unknown) => void): void }
   | { isFile: false; isDirectory: true; name: string; createReader(): { readEntries(success: (entries: DropEntry[]) => void, failure?: (error: unknown) => void): void } };
 
-export function fileUploadItem(file: Blob & { name: string }, segments: string[] = [file.name]): UploadItem {
+function fileUploadItem(file: Blob & { name: string }, segments: string[] = [file.name]): UploadItem {
   return {
     segments,
     size: file.size,

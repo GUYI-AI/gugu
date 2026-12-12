@@ -16,17 +16,25 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 
-export type AskpassQuestion = {
+type AskpassQuestion = {
   prompt: string
   /** ssh 给的 SSH_ASKPASS_PROMPT:''(要回答)、'confirm'(是/否)、'none'(只是提醒)。 */
   mode: string
+  /**
+   * 是哪一次 ssh 在问:spawn 时放进环境的 ASKPASS_CONNECTION_ENV(ssh 原样传给 askpass);没带 = ''。
+   * 同一个值又问一遍 = 对方拒了上次的回答;换了一个值 = 新开的连接,上次的回答没有错。
+   */
+  connection: string
   /** askpass 进程没等到回答就走了(ssh 杀掉了它)。 */
   signal: AbortSignal
 }
 /** 回答;null = 人取消了。 */
 export type AskpassHandler = (question: AskpassQuestion) => Promise<string | null>
 
-export type AskpassSession = {
+/** 每次 spawn ssh 各给一个值(见 AskpassQuestion.connection)。 */
+export const ASKPASS_CONNECTION_ENV = 'GUGU_ASKPASS_CONNECTION'
+
+type AskpassSession = {
   /** 交给 ssh 子进程的环境变量。 */
   env: NodeJS.ProcessEnv
   close: () => Promise<void>
@@ -38,7 +46,7 @@ const net = require('net')
 const socket = net.connect(process.env.GUGU_ASKPASS_SOCKET)
 let buffered = ''
 socket.on('connect', () => {
-  socket.write(JSON.stringify({ token: process.env.GUGU_ASKPASS_TOKEN, prompt: process.argv[2] || '', mode: process.env.SSH_ASKPASS_PROMPT || '' }) + '\\n')
+  socket.write(JSON.stringify({ token: process.env.GUGU_ASKPASS_TOKEN, prompt: process.argv[2] || '', mode: process.env.SSH_ASKPASS_PROMPT || '', connection: process.env.${ASKPASS_CONNECTION_ENV} || '' }) + '\\n')
 })
 socket.on('data', (chunk) => { buffered += chunk })
 socket.on('end', () => {
@@ -101,7 +109,7 @@ export async function startAskpass(options: {
         if (buffered.length > 64 * 1024) socket.destroy()
         return
       }
-      let request: { token?: unknown; prompt?: unknown; mode?: unknown }
+      let request: { token?: unknown; prompt?: unknown; mode?: unknown; connection?: unknown }
       try {
         request = JSON.parse(buffered.slice(0, newline))
       } catch {
@@ -118,6 +126,7 @@ export async function startAskpass(options: {
         .handler({
           prompt: typeof request.prompt === 'string' ? request.prompt : '',
           mode: typeof request.mode === 'string' ? request.mode : '',
+          connection: typeof request.connection === 'string' ? request.connection : '',
           signal: gone.signal,
         })
         .then(reply, () => reply(null))

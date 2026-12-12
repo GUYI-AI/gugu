@@ -255,6 +255,7 @@ describe('a file compacted while it is open (摩擦单 F71, the page)', () => {
   });
 
   it('after a swap the new replica is the file’s: refused later (stale — the file moved on while it was away), the file reopens there', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const { service, open } = await loadPage<TextFile>('text');
     const file = await open();
     file.insert(0, 'kept');
@@ -263,11 +264,12 @@ describe('a file compacted while it is open (摩擦单 F71, the page)', () => {
     // Away a moment (rate-limited), and compacted meanwhile: its next Auth at @2 is refused as stale.
     service.closeDocument('item-1@2', 'rate-limited');
     expect(await service.compact('item-1@2', 'item-1@3')).toBe(true);
-    await until(() => file.status === 'online' && file.saved && service.keysOf('item-1@3').length === 1, 8000);
+    await untilAdvancing(() => file.status === 'online' && file.saved && service.keysOf('item-1@3').length === 1, 8000);
     expect(service.text('item-1@3')).toBe('kept');
   });
 
   it('refused as stale on a reconnect, then reopened: nothing of this page waits at the service on the refused key', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const { service, open } = await loadPage<TextFile>('text');
     const file = await open();
     file.insert(0, 'kept');
@@ -275,8 +277,8 @@ describe('a file compacted while it is open (摩擦单 F71, the page)', () => {
     // Away a moment (rate-limited), compacted meanwhile: its next Auth at @1 is refused as stale.
     service.closeDocument('item-1@1', 'rate-limited');
     expect(await service.compact('item-1@1', 'item-1@2')).toBe(true);
-    await until(() => file.status === 'online' && file.saved && service.keysOf('item-1@2').length === 1, 8000);
-    await settle(50);
+    await untilAdvancing(() => file.status === 'online' && file.saved && service.keysOf('item-1@2').length === 1, 8000);
+    await vi.advanceTimersByTimeAsync(50);
     // A Close (or anything) on a key the service refused waits there for an Auth that never comes — one per
     // compaction, until the full queue resets main's whole socket.
     expect([...service.queued.keys()]).toEqual([]);

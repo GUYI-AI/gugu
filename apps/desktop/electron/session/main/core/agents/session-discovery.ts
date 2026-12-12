@@ -6,16 +6,13 @@
 // 复制任何一条判据出来,漂的方向必然是「工具说可以、产品说不行」—— 而 agent 是拿着工具的返回值
 // 去 spawn 的,那时才发现选了一个用户根本选不到的东西。
 
-import { GUGU_CATALOG_EMPTY_REASON, guguCatalogReasonCode } from '@gugu/session-core/session-record/contract'
 import type { CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins'
 import type { PluginRegistry } from '@gugu/session-shared/plugins'
+import { chatModel, customModelHarnessCapabilities, customModelOptionId, matchCustomModel, nativeModelMenuOptions, runtimeModelId, subscriptionModelOptionId, subscriptionModelRefFromOption, type CustomModelConnection } from '@gugu/session-core/models/custom-model'
 import { resolveActiveInstallation, type DependencyState, type HostDependency } from '@gugu/session-core/deps/runtime'
-import { platformNamespaceCollisions, platformOptionId } from '@shared/platform-model-id'
+import { platformNamespaceCollisions } from '@shared/platform-model-id'
 import { listPlugins } from './plugin-registry'
-import {
-  getPlatformModelCatalogResolver,
-  type PlatformModelCatalogSnapshot,
-} from './platform-model-catalog-hook'
+import { platformGroupFrom, readPlatformCatalog, surfaceOfTransport, type PlatformCatalogAvailability } from './session-platform-model-catalog'
 import { log } from '@main/lib/logger'
 import type {
   HarnessCatalogState,
@@ -26,7 +23,7 @@ import type {
 export type SessionTransport = 'acp' | 'pty'
 
 /** The host facts exposed by session_list_harnesses. Paths and credentials are intentionally absent. */
-export type SessionHarness = {
+type SessionHarness = {
   id: string
   name: string
   description: string
@@ -51,7 +48,7 @@ export type SessionModelChoice = HarnessModelChoice & {
    * 谁的额度。与 spawn 返回快照的 `model.source` 是同一套词,所以派活的一方读到 `gugu`,
    * 就知道 child 会按积分计费。
    *
-   * - `harness` —— 这家 harness 自己的模型,用户自己的 Key(BYOK)。`id` 是 harness 原生 id。
+   * - `harness` —— 用户自己的订阅或模型配置。`id` 是原生 id 或可直接传给 spawn 的连接引用。
    * - `gugu`    —— 咕咕平台模型,按积分计费。`id` 带 `platform:` 前缀。
    */
   source: 'harness' | 'gugu'
@@ -75,7 +72,7 @@ export type SessionModelChoice = HarnessModelChoice & {
 }
 
 /** The host facts exposed by session_list_models. */
-export type SessionModelCatalog = {
+type SessionModelCatalog = {
   harness_id: string
   /** 问的是哪条腿 —— 平台那一组按 provider × transport 算(qoder 的 acp 腿没有,tui 腿有)。 */
   transport: SessionTransport
@@ -94,7 +91,7 @@ export type SessionModelCatalog = {
     auth_methods?: HarnessModelChoice[]
   }
   /** 咕咕那一组在不在场;不在场时带上产品自己那句定性原话。 */
-  gugu_catalog: { available: true } | { available: false; reason: string | null }
+  gugu_catalog: PlatformCatalogAvailability
 }
 
 /** Whether a model id is an explicitly advertised harness-owned choice. */
@@ -105,7 +102,7 @@ export function isHarnessModelChoice(
   return catalog.models.some((model) => model.source === 'harness' && model.id === modelId)
 }
 
-export type SessionDiscoveryDeps = {
+type SessionDiscoveryDeps = {
   /**
    * **产品提供给用户新建的**那一份 harness,不是整张注册表。
    * `plugin-registry.ts` 的 `listPlugins()` 是它唯一的收口(支持档 ∧ 咕咕集成档)。
@@ -132,10 +129,8 @@ export type SessionDiscoveryDeps = {
     options: { leg: 'acp' | 'tui'; harnessVersion?: string | null; force?: boolean },
   ) => Promise<HarnessCatalogState>
   /** 咕咕平台模型那一组;宿主没装钩子 = 这一组缺席。 */
-  getPlatformCatalog: (
-    pluginId: string,
-    surface: 'acp' | 'tui',
-  ) => Promise<PlatformModelCatalogSnapshot | null>
+  getPlatformCatalog: typeof readPlatformCatalog
+  getCustomModels: () => Promise<CustomModelConnection[]>
 }
 
 function surfaceNames(provider: CLIAgentPluginProvider): SessionTransport[] {
@@ -150,11 +145,6 @@ function statusOf(state: DependencyState | undefined): SessionHarness['status'] 
   // A manager that has not probed yet is resolved by ensureProbed before this function runs.
   // Keep an absent row conservative: it is not spawnable and is reported as missing.
   return state?.status ?? 'missing'
-}
-
-/** transport(产品语言)→ session surface(能力包语言)。两套词在别处已经这么对,这里只是转一次。 */
-export function surfaceOfTransport(transport: SessionTransport): 'acp' | 'tui' {
-  return transport === 'acp' ? 'acp' : 'tui'
 }
 
 /** Build the canonical harness list — the same offer the user's own engine picker shows. */
@@ -260,49 +250,6 @@ function harnessGroup(
 }
 
 /**
- * 咕咕那一组。宿主没装钩子(测试、或宿主还没 boot 完)= 这一组缺席,理由为 null ——
- * 我们**编不出**用户看得懂的原因,只有宿主答上来了才有话可说(与 composer 那侧同一口径)。
- *
- * ⚠️ **解析器抛了也只让这一组缺席**,❌ 不连累 harness 自家那一组。宿主那侧的合同原话是
- * 「harness 自家模型那一组必须照常可选,平台分组读不出来只是少一组」——两侧要说同一句话。
- * `reason` 只装原因码(`guguCatalogReasonCode`,各端翻译);抛出的原话进日志 —— 这一格会被转给
- * 别的机器、画进它的新建框,原文进去就是英文诊断直接给人看(#6264)。
- */
-export async function platformGroupFrom(
-  deps: Pick<SessionDiscoveryDeps, 'getPlatformCatalog'>,
-  harnessId: string,
-  transport: SessionTransport,
-): Promise<{ models: SessionModelChoice[]; meta: SessionModelCatalog['gugu_catalog'] }> {
-  let snapshot: PlatformModelCatalogSnapshot | null
-  try {
-    snapshot = await deps.getPlatformCatalog(harnessId, surfaceOfTransport(transport))
-  } catch (error) {
-    log.warn('[session-discovery] platform catalog resolver failed', { harnessId, transport, error: String(error) })
-    return { models: [], meta: { available: false, reason: guguCatalogReasonCode('service-unavailable') } }
-  }
-  // 两种「空」各说各的原因:一个说不出原因的空组,在界面上只能落成一个英文占位词,人和 agent 都没法据此行动。
-  if (!snapshot) return { models: [], meta: { available: false, reason: guguCatalogReasonCode('host-not-ready') } }
-  if (snapshot.models.length === 0) {
-    return {
-      models: [],
-      meta: { available: false, reason: snapshot.catalogError ?? GUGU_CATALOG_EMPTY_REASON },
-    }
-  }
-  return {
-    models: snapshot.models.map((model) => ({
-      id: platformOptionId(model.id),
-      name: model.displayName,
-      source: 'gugu' as const,
-      ...(model.creditMultiplier !== null ? { credit_multiplier: model.creditMultiplier } : {}),
-      ...(model.reasoningEfforts ? { reasoning_efforts: [...model.reasoningEfforts] } : {}),
-      ...(model.requiresMembership ? { requires_membership: true as const } : {}),
-      ...(model.hidden ? { hidden: true as const } : {}),
-    })),
-    meta: { available: true },
-  }
-}
-
-/**
  * harness 自家的 id 一旦以 `platform:` 开头,就会在合并后的命名空间里冒充咕咕条目 ——
  * 症状是**「以为选了自己的模型,实际按积分计费」**。
  *
@@ -339,27 +286,42 @@ export async function listModelsFrom(
   if (!provider) throw new Error(`Unknown harness '${harnessId}'`)
 
   const version = deps.manager.get(harnessId)?.version ?? null
-  const [catalog, platform] = await Promise.all([
+  const [catalog, platform, connections] = await Promise.all([
     deps.getModelCatalog(harnessId, {
       leg: surfaceOfTransport(options.transport),
       harnessVersion: version,
       ...(options.force ? { force: true } : {}),
     }),
     platformGroupFrom(deps, harnessId, options.transport),
+    deps.getCustomModels(),
   ])
   const harness = harnessGroup(provider, catalog)
+  const subscriptionGroups = catalog.subscriptionGroups ?? []
+  const subscriptionModels = subscriptionGroups.flatMap(group => group.models.map(model => ({
+    ...model, id: subscriptionModelOptionId(group.connectionId, model.id), description: group.plan ?? group.name,
+  })))
+  const native = nativeModelMenuOptions(harnessId, connections,
+    subscriptionGroups.some(group => group.current) ? [] : harness.models) ?? []
+  const { modelProtocols: protocols, customModel } = customModelHarnessCapabilities(harnessId, provider.capabilities.sessionBundle)
+  const custom = connections.filter(connection => connection.keySaved && !connection.pendingImport).flatMap(connection => connection.models.filter(chatModel)
+    .filter(model => !matchCustomModel({ connection, modelId: model.id, harness: harnessId, nativeProtocol: protocols[0], protocols,
+      convertFrom: customModel?.convertFrom ?? [] }).reason)
+    .map(model => ({ id: customModelOptionId({ connectionId: connection.id, modelId: model.id }), name: model.label || model.id,
+      description: connection.name, source: 'harness' as const })))
+  const models = [...withoutPlatformNamespaceCollisions([...native, ...subscriptionModels], harnessId).map(model => ({ ...model, source: 'harness' as const })), ...custom, ...platform.models]
+  const currentSubscription = subscriptionGroups.find(group => group.current)?.connectionId
+  const selected = models.filter(model => {
+    if (model.source !== 'harness' || runtimeModelId(model.id) !== harness.selected) return false
+    const subscription = subscriptionModelRefFromOption(model.id)
+    return !subscription || subscription.connectionId === currentSubscription
+  })
 
   return {
     harness_id: harnessId,
     transport: options.transport,
-    models: [
-      ...withoutPlatformNamespaceCollisions(harness.models, harnessId).map((model) => ({
-        ...model,
-        source: 'harness' as const,
-      })),
-      ...platform.models,
-    ],
-    selected: harness.selected,
+    models,
+    selected: selected.find(model => model.id === harness.selected || subscriptionModelRefFromOption(model.id))?.id
+      ?? (selected.length === 1 ? selected[0].id : null),
     efforts: harness.efforts,
     selected_effort: harness.selectedEffort,
     harness_catalog: harness.meta,
@@ -425,21 +387,6 @@ export async function listLocalModels(
 }
 
 /**
- * 只要咕咕那一组 —— 给 `session_spawn` 校验一个 `platform:` 取值用。
- *
- * ⚠️ 刻意**不**走 `listLocalModels`:那条路会先 `ensureProbed()`(全机依赖探测)、再对 harness 起一次
- * 活的 ACP `session/new` 冷启(实测光 boot `mimo` 就 3.8s)。而校验一个平台 id **一样都用不到**,
- * spawn 那一侧还背着 3s 的动作预算。要什么问什么。
- */
-export async function listLocalPlatformModels(
-  harnessId: string,
-  transport: SessionTransport,
-): Promise<{ models: SessionModelChoice[]; meta: SessionModelCatalog['gugu_catalog'] }> {
-  const deps = await loadDesktopDiscoveryDeps()
-  return platformGroupFrom(deps, harnessId, transport)
-}
-
-/**
  * 这家 harness 目录的**原始四态**(等待版探测,与 listLocalModels 同一份缓存)—— 手机新建页算推理档要它:
  * 桌面 composer 拿的也是这一份四态,再经 shared 的 resolveCreateEfforts 合成。❌ 不从 SessionModelCatalog 反推:
  * 那份已经压平,分不出 unsupported(该用插件静态表)与 ready-但-空。
@@ -453,7 +400,8 @@ export async function probeHarnessCatalogState(
   await deps.ensureProbed()
   if (model) {
     const { probeHarnessModelCatalog } = await import('./harness-model-catalog')
-    return probeHarnessModelCatalog(harnessId, surfaceOfTransport(transport), model)
+    const subscription = harnessId === 'codex' ? subscriptionModelRefFromOption(model) : null
+    return probeHarnessModelCatalog(harnessId, surfaceOfTransport(transport), subscription?.modelId ?? model, undefined, subscription?.connectionId)
   }
   const version = deps.manager.get(harnessId)?.version ?? null
   return deps.getModelCatalog(harnessId, { leg: surfaceOfTransport(transport), harnessVersion: version })
@@ -496,16 +444,12 @@ async function loadDesktopDiscoveryDeps(): Promise<SessionDiscoveryDeps> {
      */
     getModelCatalog: async (id, options) => {
       const { getHarnessModelCatalog } = await import('./harness-model-catalog')
-      return getHarnessModelCatalog(id, {
-        leg: options.leg,
-        harnessVersion: options.harnessVersion ?? null,
-        ...(options.force ? { force: true } : {}),
-      })
+      const catalog = await getHarnessModelCatalog(id, options)
+      if (id !== 'codex') return catalog
+      const { readCodexSubscriptionCatalogs } = await import('./codex-subscription-catalog')
+      return { ...catalog, subscriptionGroups: (await readCodexSubscriptionCatalogs(options, true)).groups }
     },
-    getPlatformCatalog: async (providerId, surface) => {
-      const resolver = getPlatformModelCatalogResolver()
-      if (!resolver) return null
-      return resolver({ providerId, surface })
-    },
+    getPlatformCatalog: readPlatformCatalog,
+    getCustomModels: async () => (await import('./custom-models')).listCustomModels(),
   }
 }

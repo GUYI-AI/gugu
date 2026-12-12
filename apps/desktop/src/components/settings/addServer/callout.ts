@@ -7,7 +7,7 @@ import { cn } from '../../../lib/cn'
  * 色线只说状态:danger = 失败(destructive red is a state)、warn = 要人处理的提醒、ok = 装好了、
  * ask = SSH 此刻在问你(墨色:chrome is ink,❌ 借 live 蓝 —— 同屏正在跑的那一步才是 live)。
  */
-export type CalloutTone = 'danger' | 'warn' | 'ok' | 'ask'
+type CalloutTone = 'danger' | 'warn' | 'ok' | 'ask'
 
 const RULE: Record<CalloutTone, string> = {
   danger: 'border-[var(--danger)]',

@@ -48,6 +48,11 @@ export type InstallCommandError =
   | {
       type: 'command-failed';
       message: string;
+      /**
+       * What failed, in the failing tool's own words: for mise, its error chain without the fixed Version / Run-with
+       * tail. The renderer shows it first in the details box, followed by `output`; the card's sentence is its own.
+       */
+      cause: string;
       output: string;
       exitCode?: number;
       stage?: string;
@@ -405,23 +410,28 @@ export function normalizeSelection(raw: unknown): InstallOverride | null {
       return { kind: 'auto', registry: obj['registry'] };
     }
 
-    // Legacy format: { usedId?, path?, cli? }
-    const usedId = typeof obj['usedId'] === 'string' ? obj['usedId'] : undefined;
-    const legacyPath = typeof obj['path'] === 'string' ? obj['path'] : undefined;
-    const legacyCli = typeof obj['cli'] === 'string' ? obj['cli'] : undefined;
-
-    if (usedId === 'path' && legacyPath) return { kind: 'path', path: legacyPath };
-    if (usedId === 'cli' && legacyCli) return { kind: 'cli', command: legacyCli };
-    if (usedId?.startsWith('method:')) {
-      const [method, registry] = usedId.slice('method:'.length).split('@', 2);
-      return {
-        kind: 'method',
-        method: method as InstallMethod,
-        ...(registry ? { registry } : {}),
-      };
-    }
+    return normalizeLegacySelection(obj);
   }
 
+  return null;
+}
+
+function normalizeLegacySelection(obj: Record<string, unknown>): InstallOverride | null {
+  // Legacy format: { usedId?, path?, cli? }
+  const usedId = typeof obj['usedId'] === 'string' ? obj['usedId'] : undefined;
+  const legacyPath = typeof obj['path'] === 'string' ? obj['path'] : undefined;
+  const legacyCli = typeof obj['cli'] === 'string' ? obj['cli'] : undefined;
+
+  if (usedId === 'path' && legacyPath) return { kind: 'path', path: legacyPath };
+  if (usedId === 'cli' && legacyCli) return { kind: 'cli', command: legacyCli };
+  if (usedId?.startsWith('method:')) {
+    const [method, registry] = usedId.slice('method:'.length).split('@', 2);
+    return {
+      kind: 'method',
+      method: method as InstallMethod,
+      ...(registry ? { registry } : {}),
+    };
+  }
   return null;
 }
 
@@ -624,13 +634,6 @@ export interface DependencyDescriptor {
   id: DependencyId;
   name: string;
   category: DependencyCategory;
-  /**
-   * 这一行是某个插件的**伴随程序**(`HostDependencyDescriptor.companions`,#6335)时,属主插件的 id。
-   *
-   * 凡是「拿依赖 id 去找插件」的地方都要先折到它上:探测环境、设置里的 env、agent home 都是
-   * 属主那一家的。缺席 = 这一行就是插件本身(或核心依赖)。
-   */
-  ownerId?: DependencyId;
   /** Binary names to try in order; first success wins. */
   commands: string[];
   /** Vendor install locations tried when no `commands` entry is on PATH (`HostDependencyDescriptor.knownPaths`). */

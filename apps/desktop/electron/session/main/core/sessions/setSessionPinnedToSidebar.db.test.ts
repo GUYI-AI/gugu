@@ -17,8 +17,7 @@ vi.mock('@main/db/client', () => ({
 vi.mock('@main/lib/events', () => ({ events: { emit: mocks.emit } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
-const { setSessionPinnedToSidebar } = await import('./setSessionPinnedToSidebar');
-const { setSessionPinned } = await import('./setSessionPinned');
+const { setSessionPinned, setSessionPinnedToSidebar } = await import('./session-pin-write');
 const { mapSessionRowToSession } = await import('./utils');
 const { sessions } = await import('@main/db/schema');
 const { eq } = await import('drizzle-orm');

@@ -15,6 +15,9 @@ import '@/styles/tokens.css';
 import '@/components/sessionpage/EmdashSessionFrame.css';
 import '@renderer/index.css';
 import { writeInterface } from '@/lib/viewStateTable';
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 /**
  * A conversation's header moves the window from its blank, and its controls stay clickable. Real Chromium, real CSS:

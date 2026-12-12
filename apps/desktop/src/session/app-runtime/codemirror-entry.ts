@@ -17,7 +17,8 @@ import * as Y from 'yjs';
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral';
 import { codeEditing } from '../renderer/lib/codemirror/code-editor';
 import { loadLanguage } from '../renderer/lib/codemirror/languages';
-import { getEditorLanguageId } from '../renderer/utils/diffUtils';
+import { fileLanguage } from '@gugu/session-shared/file-language';
+import { codeHighlighting } from '../renderer/lib/codemirror/theme';
 import { diffHunks, mergeThreeWay } from './apply-from';
 import { guguError } from './host';
 import { imeHold, keepCaretAboveKeyboard, sameLineHold } from './ime-hold';
@@ -75,7 +76,7 @@ export const codemirror = Object.freeze({
    * The host's code editing: `languageFor(path)` the language id, `load(id)` its package (a chunk of its own, fetched when a
    * file in that language opens), `editing({ language, dark, editable })` the look, find, completion and keys, undo apart.
    */
-  code: Object.freeze({ languageFor: getEditorLanguageId, load: loadLanguage, editing: codeEditing }),
+  code: Object.freeze({ languageFor: (path: string) => fileLanguage(path) ?? 'plaintext', load: loadLanguage, editing: codeEditing, highlighting: codeHighlighting }),
 });
 
 /** What pasting a picture needs of `gugu` (create-gugu.ts hands its own): the page's upload, and its error report. */

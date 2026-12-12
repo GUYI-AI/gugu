@@ -9,8 +9,8 @@ import { TeamUsageCredits } from '@/features/team/TeamUsageCredits'
 import { SettingsPanel } from '@/components/SettingsPanel'
 import { TeamAuthPane } from '@/features/team/TeamAuthPane'
 import { TeamAccountMembership, TeamAccountMethods } from '@/features/team/TeamAccount'
-import { TeamApiError } from '@/features/team/errors'
-import type { TeamApi, TeamRole, TeamDirectoryUsageMember } from '@/features/team/types'
+import { TeamApiError } from '@/session/shared/team/errors'
+import type { TeamApi, TeamRole, TeamDirectoryUsageMember } from '@/session/shared/team/types'
 import { mockTeamApi, teamProfile, teamSignIn, teamUser, teamApiDouble } from '../../../../../../../tests/fixtures/teamEdition'
 vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble)
 import { queryClient } from '@/lib/replica'
@@ -19,6 +19,9 @@ import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import '@/features/team/team.css'
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state'
 
 const auth = vi.hoisted(() => ({ accept: vi.fn(async () => undefined), begin: vi.fn(() => 41) }))
 vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: { beginInteractiveLogin: auth.begin, acceptInteractiveSession: auth.accept } }))

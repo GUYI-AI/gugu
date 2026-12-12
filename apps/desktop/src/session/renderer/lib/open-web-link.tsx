@@ -4,7 +4,7 @@ import { getSessionView } from '@renderer/features/sessions/stores/session-selec
 import type { PaneStore } from '@renderer/features/tabs/pane-store';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
-import { appState } from '@renderer/lib/stores/app-state';
+import { appState } from '@renderer/lib/stores/app-state-ref';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { normalizeExternalHttpUrl } from './external-url';
 import { activeRemoteLinkTarget } from './remote-link-target';
@@ -12,7 +12,7 @@ import { activeRemoteLinkTarget } from './remote-link-target';
 const HTTP_URL_PATTERN = /^https?:\/\//i;
 
 /** Where a person sends a web link: Gugu's own browser, or the system's. */
-export type WebLinkTarget = 'app' | 'system';
+type WebLinkTarget = 'app' | 'system';
 
 /** A plain click opens in Gugu's browser; Cmd/Ctrl-click opens in the system browser. */
 export function webLinkTarget(click?: { metaKey?: boolean; ctrlKey?: boolean }): WebLinkTarget {
@@ -45,6 +45,24 @@ export function openWebLink(
   else if (remote?.canOpenInBrowserTab) remote.openInBrowserTab(normalizedUrl);
   else openExternalLinkInBrowser(normalizedUrl);
   return true;
+}
+
+/**
+ * A link clicked in a conversation that its product, chat-file, local-file and web openers all passed by. A web,
+ * `mailto:` or `tel:` link goes on to the window, which hands it to the system (false). Anything else is said with a
+ * toast (true): the window would refuse it with only a console line (`Not allowed to load local resource`).
+ */
+export function refuseUnopenableLink(url: string): boolean {
+  if (/^(https?|mailto|tel):/i.test(url.trim())) return false;
+  refuseLink(url);
+  return true;
+}
+
+/** A link no opener takes (`url`), or one whose address was removed before it was drawn (`null`). */
+export function refuseLink(url: string | null): void {
+  log.warn('a clicked link has no opener', { scheme: url?.split(':', 1)[0] ?? null });
+  toast({ title: translateSessionMessage('externalLink.openFailed'),
+    description: url === null ? translateSessionMessage('externalLink.noAddress') : translateSessionMessage('externalLink.unsupported', { link: url }), tier: 'error' });
 }
 
 /** The system browser, with a toast when the system refuses. */

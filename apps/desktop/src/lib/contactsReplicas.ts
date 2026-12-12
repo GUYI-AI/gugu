@@ -34,7 +34,7 @@ export const contactGroups = replica({
   read: (owner: string): Promise<ContactGroup[]> => contactsService.getContactGroups(owner),
 })
 
-export type ContactRequests = { received: FriendRequest[]; sent: FriendRequest[]; invitations: GroupInvitation[] }
+type ContactRequests = { received: FriendRequest[]; sent: FriendRequest[]; invitations: GroupInvitation[] }
 
 /** Friend requests both ways and group invitations: the 「新的请求」 inbox but for join requests. */
 export const contactRequests = replica({
@@ -89,3 +89,10 @@ export async function refreshStrictly<A extends unknown[], V>(model: Replica<A, 
   if (reading.state === 'error') throw reading.error
   if (reading.state === 'value' && reading.error) throw reading.error
 }
+
+/** Whether an owned agent answers the people it cannot reply to (its detail page's switch). */
+export const agentFailureAutoReply = replica({
+  name: 'agentFailureAutoReply',
+  scope: 'account',
+  read: (_owner: string, agentUserId: string): Promise<boolean> => contactsService.readAgentFailureAutoReply(agentUserId),
+})

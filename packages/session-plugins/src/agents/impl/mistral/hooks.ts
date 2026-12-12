@@ -7,8 +7,8 @@ import {
   writeTomlConfig,
 } from '@gugu/session-core/agents/plugins/helpers';
 
-export const MISTRAL_HOOKS_PATH = '.vibe/hooks.toml';
-export const MISTRAL_CONFIG_PATH = '.vibe/config.toml';
+const MISTRAL_HOOKS_PATH = '.vibe/hooks.toml';
+const MISTRAL_CONFIG_PATH = '.vibe/config.toml';
 
 const MISTRAL_HOOK_ENTRIES = [
   {

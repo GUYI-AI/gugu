@@ -6,7 +6,7 @@ export interface GroupAdminRpcClient {
   }>
 }
 
-export interface GroupInfo extends Record<string, unknown> {
+interface GroupInfo extends Record<string, unknown> {
   id: string
   my_role: 'owner' | 'admin' | 'member' | null
   can_manage: boolean
@@ -15,8 +15,8 @@ export interface GroupInfo extends Record<string, unknown> {
 }
 
 export type GroupMemberRole = 'admin' | 'member'
-export type GroupJoinStatus = 'joined' | 'pending_approval' | 'already_member'
-export interface GroupJoinReceipt extends Record<string, unknown> {
+type GroupJoinStatus = 'joined' | 'pending_approval' | 'already_member'
+interface GroupJoinReceipt extends Record<string, unknown> {
   chat_id: string
   status: GroupJoinStatus
 }
@@ -63,6 +63,10 @@ export function createGroupAdmin(client: GroupAdminRpcClient, actor: string) {
     }
     return row as GroupInfo
   }
+  function confirmStatus(row: Record<string, unknown>, statuses: readonly string[], message: string) {
+    if (!statuses.includes(String(row.status))) throw new Error(message)
+    return row
+  }
 
   return {
     async info(chatId: string): Promise<GroupInfo> {
@@ -70,8 +74,7 @@ export function createGroupAdmin(client: GroupAdminRpcClient, actor: string) {
     },
     async remove(chatId: string, member: string) {
       const row = await object('remove_group_member_as', client.rpc('remove_group_member_as', { p_chat_id: chatId, p_member_user_id: member, p_as_user_id: actor }), { chat_id: chatId, user_id: member })
-      if (!['removed', 'already_absent'].includes(String(row.status))) throw new Error('remove_group_member_as: removal was not confirmed')
-      return row
+      return confirmStatus(row, ['removed', 'already_absent'], 'remove_group_member_as: removal was not confirmed')
     },
     async setRole(chatId: string, member: string, role: GroupMemberRole) {
       return object('set_group_member_role_as', client.rpc('set_group_member_role_as', { p_chat_id: chatId, p_member_user_id: member, p_role: role, p_as_user_id: actor }), { chat_id: chatId, user_id: member, role })
@@ -105,23 +108,18 @@ export function createGroupAdmin(client: GroupAdminRpcClient, actor: string) {
     /** `asTask`:任务座位 —— 不发「加入了群聊」(gugu-dev#181)。 */
     async addAgent(chatId: string, agent: string, { asTask = false }: { asTask?: boolean } = {}): Promise<GroupJoinReceipt> {
       const row = await object('add_group_agent', client.rpc('add_group_agent', { p_chat_id: chatId, p_agent_user_id: agent, p_message: null, p_as_user_id: actor, p_as_task: asTask }), { chat_id: chatId })
-      if (!['joined', 'pending_approval', 'already_member'].includes(String(row.status))) throw new Error('add_group_agent: unexpected membership result')
-      return row as GroupJoinReceipt
+      return confirmStatus(row, ['joined', 'pending_approval', 'already_member'], 'add_group_agent: unexpected membership result') as GroupJoinReceipt
     },
     async invite(chatId: string, target: string, text: string): Promise<GroupInvitationReceipt> {
       const row = await object('request_group_invitation_as', client.rpc('request_group_invitation_as', { p_chat_id: chatId, p_invitee_user_id: target, p_message: text, p_as_user_id: actor }), { chat_id: chatId })
-      if (!['joined', 'pending', 'already_member', 'pending_approval'].includes(String(row.status))) throw new Error('request_group_invitation_as: invitation was not confirmed')
-      return row as GroupInvitationReceipt
+      return confirmStatus(row, ['joined', 'pending', 'already_member', 'pending_approval'], 'request_group_invitation_as: invitation was not confirmed') as GroupInvitationReceipt
     },
     async invitations(sent: boolean, includeDecided = true) {
       return list('list_group_invitations_as', client.rpc('list_group_invitations_as', { p_sent: sent, p_include_decided: includeDecided, p_as_user_id: actor }))
     },
     async decideInvitation(invitationId: string, accept: boolean) {
       const row = await object('decide_group_invitation_as', client.rpc('decide_group_invitation_as', { p_invitation_id: invitationId, p_accept: accept, p_as_user_id: actor }), { invitation_id: invitationId })
-      if (!(accept ? ['accepted', 'pending_approval'] : ['rejected']).includes(String(row.status))) {
-        throw new Error('decide_group_invitation_as: invitation decision was not confirmed')
-      }
-      return row
+      return confirmStatus(row, accept ? ['accepted', 'pending_approval'] : ['rejected'], 'decide_group_invitation_as: invitation decision was not confirmed')
     },
     async postAnnouncement(chatId: string, text: string) {
       const row = await object('post_group_announcement_as', client.rpc('post_group_announcement_as', { p_chat_id: chatId, p_text: text, p_as_user_id: actor }), { chat_id: chatId })

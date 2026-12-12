@@ -1,5 +1,5 @@
 import { displayNameOf } from '@shared/extensions/file-openers'
-import { useInstalledApps } from '@/session/renderer/features/extensions/installed-extensions'
+import { useInstalledApps } from '@/session/renderer/features/apps/installed-apps'
 import { HERE_HOST } from '../appSlot/hereHost'
 import { chatClaimantHere } from './chatClaimant'
 

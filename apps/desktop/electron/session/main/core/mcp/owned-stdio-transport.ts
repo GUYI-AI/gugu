@@ -5,7 +5,7 @@ import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import { spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
 import { loginShellEnv } from '@main/utils/userEnv';
 import { buildUserShellBaseEnv } from '@main/utils/childProcessEnv';
-import { getWindowsEnvValue } from '@main/utils/windows-env';
+import { getWindowsEnvValue } from '../../../../foundation/windows-env';
 
 const STOP_GRACE_MS = 2_000;
 const STDERR_TAIL_BYTES = 4096;
@@ -18,7 +18,7 @@ const STDERR_TAIL_BYTES = 4096;
  */
 const hostPath = () => (process.platform === 'win32' ? getWindowsEnvValue(process.env, 'PATH') : process.env.PATH) ?? '';
 
-export interface OwnedStdioSpawn {
+interface OwnedStdioSpawn {
   command: string;
   args: string[];
   cwd: string;

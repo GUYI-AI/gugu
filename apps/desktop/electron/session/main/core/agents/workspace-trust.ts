@@ -6,7 +6,7 @@ import { getPlugin } from './plugin-registry';
 import { prepareAgentFirstRunState } from './agent-home';
 import { resolveTrustTarget, type WorkspaceTrustHost } from './workspace-trust-target';
 
-export type WorkspaceTrustArgs = {
+type WorkspaceTrustArgs = {
   providerId: AgentProviderId;
   workspacePath: string;
   host: WorkspaceTrustHost;
@@ -23,14 +23,14 @@ type WorkspaceTrustDeps = {
  * 这一次 spawn 因「工作区可信」要多带的 env 与 argv。没有可带的就是空对象/空数组,
  * ❌ 不返回 undefined。`args` 由调用方追加到本次命令行**尾部**。
  */
-export type WorkspaceTrustOutcome = {
+type WorkspaceTrustOutcome = {
   env: Readonly<Record<string, string>>;
   args: readonly string[];
 };
 
 const NO_TRUST_ENV: WorkspaceTrustOutcome = { env: {}, args: [] };
 
-export class WorkspaceTrustService {
+class WorkspaceTrustService {
   private readonly homeLocks = new Map<string, Promise<void>>();
 
   constructor(private readonly deps: WorkspaceTrustDeps) {}

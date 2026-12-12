@@ -9,7 +9,7 @@ import { getIssueSessionName } from './issue-session-name';
 import { useSessionName } from './use-session-name';
 import { useWorkspaceConfig } from './use-workspace-config';
 
-export type LinkedType = 'issue' | 'pr' | null;
+type LinkedType = 'issue' | 'pr' | null;
 
 type NameRequest = { key: string; input: { title?: string; description?: string } };
 
@@ -19,7 +19,6 @@ export function useCreateSessionState(
   projectId: string | undefined,
   repositoryWorkspaceId: string | null | undefined,
   initialPR?: PullRequest,
-  initialLinkedType: LinkedType = null,
   opts?: {
     /**
      * Callers that render no task-name input (新建任务 整页 composer) must always get a
@@ -40,7 +39,7 @@ export function useCreateSessionState(
   const { settings } = useSessionSettings();
   const autoGenerateName: boolean | null = opts?.requireGeneratedName === true ? true : settings.state === 'value' ? settings.value.autoGenerateName : null;
 
-  const [linkedType, setLinkedTypeRaw] = useState<LinkedType>(initialPR ? 'pr' : initialLinkedType);
+  const [linkedType, setLinkedTypeRaw] = useState<LinkedType>(initialPR ? 'pr' : null);
   const [linkedIssue, setLinkedIssueRaw] = useState<LinkedIssue | null>(null);
   const [linkedPR, setLinkedPRRaw] = useState<PullRequest | null>(initialPR ?? null);
   const [prevProjectId, setPrevProjectId] = useState(projectId);

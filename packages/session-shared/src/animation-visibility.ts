@@ -59,6 +59,9 @@ function holdAnimations(doc: Document, state: WindowVisibility, hold: boolean): 
  */
 function joinSharedBeat(event: AnimationEvent): void {
   const target = event.target as Element
+  // Only a loop has a beat to join. Asking for animations costs a document-wide animation update per call (~20 ms
+  // with a reply's 1,180 words fading in, so seconds when they all start at once); the computed style says loop or not.
+  if (!getComputedStyle(target, event.pseudoElement || null).animationIterationCount.includes('infinite')) return
   // A ::before / ::after loop is the element's animation with that pseudo-element (subtree lists them).
   for (const animation of target.getAnimations?.({ subtree: true }) ?? []) {
     const effect = animation.effect as KeyframeEffect | null

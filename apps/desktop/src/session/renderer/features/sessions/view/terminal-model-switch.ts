@@ -42,7 +42,7 @@ export function terminalSelectedOptionId(input: {
  */
 export type TerminalEffortChange = string | null | undefined;
 
-export type TerminalModelSwitch =
+type TerminalModelSwitch =
   | { kind: 'none' }
   | {
       kind: 'reload';

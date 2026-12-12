@@ -13,11 +13,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { RelayEndpoint } from '@gugu/core/cloud/remoteTunnel'
 
-export type FrpcProxy = { kind: 'proxy'; name: string; secretKey: string; localPort: number }
-export type FrpcVisitor = { kind: 'visitor'; name: string; serverUser: string; serverName: string; secretKey: string; bindPort: number }
+type FrpcProxy = { kind: 'proxy'; name: string; secretKey: string; localPort: number }
+type FrpcVisitor = { kind: 'visitor'; name: string; serverUser: string; serverName: string; secretKey: string; bindPort: number }
 
 /** TOML 字符串:只放我们自己生成 / 校验过的值,仍按 TOML 规则转义。纯函数。 */
-export function tomlString(value: string): string {
+function tomlString(value: string): string {
   return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 }
 
@@ -64,7 +64,7 @@ export function frpcConfig(input: { relay: RelayEndpoint; user: string; entry: F
   return `${lines.join('\n')}\n`
 }
 
-export type FrpcEvent = 'up' | 'down' | 'rejected'
+type FrpcEvent = 'up' | 'down' | 'rejected'
 
 /**
  * 一行 frpc 日志说了什么:
@@ -145,7 +145,9 @@ export type FrpcRunner = {
   /** 此刻挂着没有。 */
   isUp(): boolean
   /** 等它挂上(或等到超时 / 被拒 / 被收掉)。 */
-  waitUp(timeoutMs: number): Promise<{ ok: true } | { ok: false; reason: 'timeout' | 'rejected' | 'stopped' | 'spawn'; detail: string }>
+  waitUp(
+    timeoutMs: number,
+  ): Promise<{ ok: true } | { ok: false; reason: 'timeout' | 'rejected' | 'stopped'; detail: string } | { ok: false; reason: 'spawn'; detail: string; code: string | null }>
   stop(): void
 }
 
@@ -172,7 +174,7 @@ export function startFrpc(input: {
   let up = false
   let stopped = false
   let rejected: string | null = null
-  let spawnFailure: string | null = null
+  let spawnFailure: { detail: string; code: string | null } | null = null
   let backoff = MIN_BACKOFF_MS
   let restartTimer: ReturnType<typeof setTimeout> | null = null
   const tail: string[] = []
@@ -188,12 +190,33 @@ export function startFrpc(input: {
     wake()
   }
 
+  const removeFiles = () => {
+    try {
+      fs.rmSync(input.configFile, { force: true })
+      fs.rmSync(pidFile, { force: true })
+    } catch {
+      // 配置里有令牌与密钥;删不掉也只是一份本用户 0600 的文件
+    }
+  }
+  // @@@spawn-failed - 起不来(Windows 安全中心拦住 frpc.exe 时 spawn 同步抛 EPERM,不发 'error',GUYI-AI/gugu-dev#1342):
+  // 不再重启(每次都会被拦),配置(令牌与密钥)当场删掉;❌ 让异常从 run() 抛出去 —— 退出后重启那一次在定时器里,抛出去就是未捕获、桌面退出。
+  const spawnFailed = (error: Error) => {
+    const code = (error as NodeJS.ErrnoException).code ?? null
+    spawnFailure = { detail: error.message, code }
+    log('frpc spawn failed', { error: error.message, code })
+    removeFiles()
+    wake()
+  }
+
   const run = () => {
     if (stopped) return
-    const proc = (input.spawnFrpc ?? ((bin, args) => spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] })))(
-      input.binary,
-      ['-c', input.configFile],
-    )
+    let proc: ChildProcess
+    try {
+      proc = (input.spawnFrpc ?? ((bin, args) => spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] })))(input.binary, ['-c', input.configFile])
+    } catch (error) {
+      spawnFailed(error as Error)
+      return
+    }
     child = proc
     if (proc.pid) {
       try {
@@ -227,11 +250,7 @@ export function startFrpc(input: {
     }
     proc.stdout?.on('data', onChunk)
     proc.stderr?.on('data', onChunk)
-    proc.on('error', (error) => {
-      spawnFailure = error.message
-      log('frpc spawn failed', { error: error.message })
-      wake()
-    })
+    proc.on('error', spawnFailed)
     proc.on('exit', (code, signal) => {
       if (child === proc) child = null
       setUp(false)
@@ -252,7 +271,7 @@ export function startFrpc(input: {
           if (up) return { ok: true }
           if (stopped) return { ok: false, reason: 'stopped', detail: 'stopped' }
           if (rejected) return { ok: false, reason: 'rejected', detail: rejected }
-          if (spawnFailure) return { ok: false, reason: 'spawn', detail: spawnFailure }
+          if (spawnFailure) return { ok: false, reason: 'spawn', ...spawnFailure }
           return null
         }
         const check = (): boolean => {
@@ -280,12 +299,7 @@ export function startFrpc(input: {
       child = null
       setUp(false)
       wake()
-      try {
-        fs.rmSync(input.configFile, { force: true })
-        fs.rmSync(pidFile, { force: true })
-      } catch {
-        // 配置里有令牌与密钥;删不掉也只是一份本用户 0600 的文件
-      }
+      removeFiles()
     },
   }
 }

@@ -26,7 +26,7 @@ vi.mock('@gugu/core/cloud/supabase', () => ({
 }))
 
 const { appsGivenTo } = await import('../../../../apps/desktop/src/session/shared/extensions/app-enablements-core')
-const { appAccess, setSessionAppScope, forgetSessionAppScope } = await import('../../../../apps/desktop/electron/extension-gateway')
+const { appAccess, setSessionAppScope, forgetSessionAppScope } = await import('../../../../apps/desktop/electron/app-gateway')
 
 describe('I5 — the runtime gives what the App page can show', () => {
   it('a chat that is archived gives nothing (the picker does not list it, so it cannot be seen or taken back)', async () => {

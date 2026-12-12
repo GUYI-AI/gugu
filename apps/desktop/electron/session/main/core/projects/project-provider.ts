@@ -12,15 +12,12 @@ import type { IExecutionContext } from '@gugu/session-core/exec';
 import type { DirectoryGit } from '@main/core/git/repository/directory-git';
 import { previewServerService } from '@main/core/preview-servers/preview-server-service-instance';
 import { workspaceRegistry } from '@main/core/workspaces/workspace-registry';
-import type { WorkspaceProviderData } from '@shared/core/workspaces/workspace-provider-data';
 import type { ProjectRemoteState } from '@shared/projects';
 import type { SessionProvider } from '../sessions/types';
 import { sessionWorkspaceManager } from '../sessions/session-workspace-manager';
 import type { TerminalProvider } from '../terminals/terminal-provider';
 import type { ProjectSettingsProvider } from './settings/provider';
 import { resolveTmuxEnabled } from './settings/resolve-tmux-enabled';
-
-export type { WorkspaceProviderData };
 
 export type ProvisionResult = {
   sessionMount: SessionMount;

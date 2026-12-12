@@ -20,14 +20,14 @@ import {
 } from './sharing/project-settings-target-resolver';
 import { shareProjectSettingsToConfig as writeSharedProjectSettingsToConfig } from './sharing/share-project-settings-to-config';
 
-export type ProjectSettingsHooks = {
+type ProjectSettingsHooks = {
   'project-settings:changed': (event: {
     projectId: string;
     settings: ProjectSettings;
   }) => void | Promise<void>;
 };
 
-export class ProjectSettingsService implements Hookable<ProjectSettingsHooks>, IInitializable {
+class ProjectSettingsService implements Hookable<ProjectSettingsHooks>, IInitializable {
   private readonly _hooks = new HookCore<ProjectSettingsHooks>((name, e) =>
     log.error(`ProjectSettingsService: ${String(name)} hook error`, e)
   );

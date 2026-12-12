@@ -3,7 +3,7 @@
 // The full id is what goes on: envelopes, stored fields and sends never carry the short form.
 
 /** The shortest prefix an id is looked up by. */
-export const MIN_ID_PREFIX = 8
+const MIN_ID_PREFIX = 8
 const FULL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** A full UUID, or anything under 8 characters, is not a prefix: the exact paths judge it as written. */
@@ -27,7 +27,7 @@ export function uuidPrefixRange(prefix: string): { lo: string; hi: string } | nu
   return { lo, hi: shape(hex.padEnd(32, 'f')) }
 }
 
-export type PrefixMatch<R> = {
+type PrefixMatch<R> = {
   /** `session` / `aid` / `msg`: how the id is written back in messages. */
   kind: string
   id: string

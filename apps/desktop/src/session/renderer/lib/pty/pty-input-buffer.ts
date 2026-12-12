@@ -92,11 +92,6 @@ class AnsiDecoder {
       return [];
     }
 
-    if (finalByte === 'D') return [{ type: 'move-left', count: this.readCount(payload) }];
-    if (finalByte === 'C') return [{ type: 'move-right', count: this.readCount(payload) }];
-    if (finalByte === 'H') return [{ type: 'move-home' }];
-    if (finalByte === 'F') return [{ type: 'move-end' }];
-
     if (finalByte === '~') {
       const code = Number.parseInt(payload.split(';', 1)[0] ?? '', 10);
       if (payload === '200') { this.paste = ''; return []; }
@@ -105,12 +100,12 @@ class AnsiDecoder {
       if (code === 4 || code === 8) return [{ type: 'move-end' }];
     }
 
-    return [];
+    return this.decodeCursor(finalByte, () => this.readCount(payload));
   }
 
-  private decodeSs3(finalByte: string): InputAction[] {
-    if (finalByte === 'D') return [{ type: 'move-left', count: 1 }];
-    if (finalByte === 'C') return [{ type: 'move-right', count: 1 }];
+  private decodeCursor(finalByte: string, count: () => number): InputAction[] {
+    if (finalByte === 'D') return [{ type: 'move-left', count: count() }];
+    if (finalByte === 'C') return [{ type: 'move-right', count: count() }];
     if (finalByte === 'H') return [{ type: 'move-home' }];
     if (finalByte === 'F') return [{ type: 'move-end' }];
     return [];
@@ -181,7 +176,7 @@ class AnsiDecoder {
           this.mode = ch === '\x1b' ? 'osc-escape' : 'osc';
           continue;
         case 'ss3':
-          actions.push(...this.decodeSs3(ch));
+          actions.push(...this.decodeCursor(ch, () => 1));
           this.mode = 'normal';
           continue;
       }
@@ -280,7 +275,7 @@ export class SubmittedInputBuffer {
 }
 
 /** Returns true if the message looks like a real task description. */
-export function isRealTaskInput(message: string): boolean {
+export function isRealSessionInput(message: string): boolean {
   const trimmed = message.trim();
   if (!trimmed || trimmed.length < MIN_MESSAGE_LENGTH) return false;
   if (!HAS_ALPHA.test(trimmed)) return false;

@@ -16,6 +16,9 @@ import '@gugu/session-ui/theme/semantic.css'
 import '@gugu/session-ui/styles/base.css'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state'
 
 const fixture = vi.hoisted(() => ({ spendable: 0.999 }))
 const theme = import.meta.env.VITE_CREDIT_THEME === 'dark' ? 'dark' : 'light'
@@ -23,7 +26,7 @@ vi.mock('@/lib/billing', async original => ({ ...(await original<object>()), use
 let harness: ReturnType<typeof createReactHarness>
 afterEach(() => { harness?.cleanup(); publishSelfIdentity(null); document.documentElement.removeAttribute('data-theme') })
 
-it.each([360, 390, 800])('keeps the quiet credit line above the real conversation composer at %spx', async width => {
+it.each([360, 390, 800])('keeps the quiet credit line above the voice-enabled Agent composer at %spx', async width => {
   await page.viewport(width, 720)
   await i18n.changeLanguage('zh-CN')
   document.documentElement.setAttribute('data-theme', theme)
@@ -37,6 +40,7 @@ it.each([360, 390, 800])('keeps the quiet credit line above the real conversatio
   await until('real conversation composer and credit line mount', () => !!harness.container.querySelector('[data-slot="composer"]') && !!harness.container.querySelector('[data-testid="conversation-credit-notice"]'))
   const notice = harness.container.querySelector<HTMLElement>('[data-testid="conversation-credit-notice"]')!
   const composer = harness.container.querySelector<HTMLElement>('[data-slot="composer"]')!
+  await expect.element(page.elementLocator(composer).getByRole('button', { name: '开始语音输入' })).toBeVisible()
   expect(notice.textContent).toBe('剩 1 积分 充值')
   expect(notice.getBoundingClientRect().bottom).toBeLessThanOrEqual(composer.getBoundingClientRect().top)
   expect(notice.scrollWidth).toBeLessThanOrEqual(width - 24)

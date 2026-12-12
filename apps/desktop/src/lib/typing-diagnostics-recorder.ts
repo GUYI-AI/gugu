@@ -1,17 +1,16 @@
 import { sanitizeTypingDiagnosticRecord, TYPING_DIAGNOSTICS_TYPING_WINDOW, type TypingDiagnosticRecord } from '../../shared/beta-typing-diagnostics'
 
 export type TypingDiagnosticReply = { accepted: boolean; reason?: string }
-interface Task { sequence: number; startMs: number; durationMs: number }
+interface Session { sequence: number; startMs: number; durationMs: number }
 
 /** Incident trigger only. No Event Timing/LoAF observer, DOM polling, key text, or page profiler. */
 export function createTypingDiagnosticsRecorder(win: Window & typeof globalThis, send: (records: TypingDiagnosticRecord[]) => Promise<TypingDiagnosticReply>) {
-  const pageId = win.crypto.randomUUID(), keys: number[] = [], pending: Task[] = [], queue: TypingDiagnosticRecord[] = []
+  const pageId = win.crypto.randomUUID(), keys: number[] = [], pending: Session[] = [], queue: TypingDiagnosticRecord[] = []
   let stopped = false, inFlight = false, sequence = 0, keysObserved = 0, keyHistoryDropped = 0, dropped = 0
   let timer: ReturnType<typeof setTimeout> | null = null, observer: PerformanceObserver | null = null
   const now = () => win.performance.now()
   const freshStats = () => ({ keyCallbacks: 0, taskCallbacks: 0, taskEntries: 0, keyCallbackMs: 0, taskCallbackMs: 0, flushCallbacks: 0, flushCallbackMs: 0, accountingCallbacks: 0, accountingCallbackMs: 0 })
   let stats = freshStats(), accountingStart = now()
-  let accountingTimer: ReturnType<typeof setInterval> | null = null
   const stamp = (value: number) => value > 1e12 ? value - win.performance.timeOrigin : value
   const schedule = () => { if (!stopped && timer === null) timer = setTimeout(() => { timer = null; void flush() }, 0) }
   const emit = (record: TypingDiagnosticRecord) => {
@@ -44,11 +43,11 @@ export function createTypingDiagnosticsRecorder(win: Window & typeof globalThis,
   }
   const reconcile = () => {
     for (let i = pending.length - 1; i >= 0; i--) {
-      const task = pending[i], end = task.startMs + task.durationMs
+      const session = pending[i], end = session.startMs + session.durationMs
       if (now() - end > 2_000) { pending.splice(i, 1); continue }
-      if (!keys.some(time => time >= task.startMs - TYPING_DIAGNOSTICS_TYPING_WINDOW && time <= end)) continue
+      if (!keys.some(time => time >= session.startMs - TYPING_DIAGNOSTICS_TYPING_WINDOW && time <= end)) continue
       pending.splice(i, 1)
-      emit({ event: 'long-task', ...task, typingActive: true, typingOverlap: keys.some(time => time >= task.startMs && time <= end), keysObserved })
+      emit({ event: 'long-task', ...session, typingActive: true, typingOverlap: keys.some(time => time >= session.startMs && time <= end), keysObserved })
     }
   }
   const keydown = (event: KeyboardEvent) => {
@@ -93,7 +92,7 @@ export function createTypingDiagnosticsRecorder(win: Window & typeof globalThis,
     // This timer runs in the newly opened window; charge its work there.
     stats.accountingCallbacks++; stats.accountingCallbackMs += Math.max(0, now() - began)
   }
-  accountingTimer = setInterval(() => reportAccounting(false), 60_000)
+  const accountingTimer = setInterval(() => reportAccounting(false), 60_000)
   win.addEventListener('keydown', keydown, true)
   emit({ event: 'start', startMs: now(), longTaskSupported, typingWindowMs: TYPING_DIAGNOSTICS_TYPING_WINDOW, visible: win.document.visibilityState === 'visible' })
   function stop(finalFlush = false) {
@@ -104,8 +103,7 @@ export function createTypingDiagnosticsRecorder(win: Window & typeof globalThis,
       try { void send([summary]).catch(() => undefined) } catch { /* Teardown never waits on diagnostics. */ }
     }
     stopped = true
-    if (accountingTimer !== null) clearInterval(accountingTimer)
-    accountingTimer = null
+    clearInterval(accountingTimer)
     if (timer !== null) clearTimeout(timer)
     timer = null; observer?.disconnect(); observer = null
     win.removeEventListener('keydown', keydown, true)

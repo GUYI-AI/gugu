@@ -43,7 +43,7 @@ describe('acknowledged persistent quota errors', () => {
     fixture = await openFixture('empty'); mocks.db = fixture.db; mocks.sqlite = fixture.sqlite;
     fixture.sqlite.prepare("INSERT INTO projects (id, name, path) VALUES ('p1', 'P', '/repo')").run();
     for (const id of ['c1', 'c2']) fixture.sqlite.prepare("INSERT INTO sessions (id, project_id, provider, runtime, agent_status, agent_status_seen) VALUES (?, 'p1', 'claude', 'acp', 'idle', 1)").run(id);
-    await agentHookService.initialize(); agentStatusWriter.initialize();
+    await agentHookService.initialize(); agentStatusWriter.initialize(agentHookService);
   });
   afterEach(() => { agentStatusWriter.dispose(); agentHookService.dispose(); fixture.close(); mocks.db = undefined; });
   const row = (id = 'c1') => fixture.sqlite.prepare('SELECT agent_status AS status, agent_status_seen AS seen FROM sessions WHERE id = ?').get(id);
@@ -58,7 +58,7 @@ describe('acknowledged persistent quota errors', () => {
     await agentStatusWriter.markSeen('c1'); expect(row()).toEqual({ status: 'error', seen: 1 });
     await fail(); expect(row()).toEqual({ status: 'error', seen: 1 });
     // Process restart: the acknowledgement survives, independently of writer memory.
-    agentStatusWriter.dispose(); agentStatusWriter.initialize();
+    agentStatusWriter.dispose(); agentStatusWriter.initialize(agentHookService);
     await fail(); expect(row()).toEqual({ status: 'error', seen: 1 });
     await fail(weekly, 'c2'); expect(row('c2')).toEqual({ status: 'error', seen: 0 });
   });

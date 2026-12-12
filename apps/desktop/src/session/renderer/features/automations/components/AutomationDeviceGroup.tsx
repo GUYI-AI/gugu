@@ -5,12 +5,11 @@ import { RefreshFailed } from '@/components/ui/RefreshFailed';
 import { Unknown } from '@/components/ui/Unknown';
 import { ChevronDown, ChevronRightIcon, Cloud, Monitor, Power, Server } from '@/lib/icons';
 import { refreshFailure } from '@/lib/replica';
-import { DeviceScopeNoticeLine } from '@renderer/features/remote-hosts/device-scope-picker';
 import { deviceScopeNotice } from '@renderer/features/remote-hosts/device-scope-notice';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useNavigate, useParams } from '@renderer/lib/layout/navigation-provider';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
-import { Sheet, SheetContent } from '@renderer/lib/ui/sheet';
+import { Drawer, DrawerContent } from '@renderer/lib/ui/drawer';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { Automation } from '@shared/core/automations/automation';
 import { formatAutomationError } from '../automation-run-format';
@@ -18,6 +17,7 @@ import { useAutomationsHost } from '../automations-host';
 import { useAutomations } from '../use-automations';
 import { AutomationDetailView } from './AutomationDetailView';
 import { AutomationsList } from './AutomationsList';
+import type { MachineChoice } from '@renderer/features/remote-hosts/machine-choice';
 
 export const AutomationDeviceGroup = observer(function AutomationDeviceGroup({
   label,
@@ -27,13 +27,13 @@ export const AutomationDeviceGroup = observer(function AutomationDeviceGroup({
   emptyState,
 }: {
   label: string;
-  kind?: 'computer' | 'server' | 'cloudComputer';
+  kind?: MachineChoice['kind'];
   collapsible: boolean;
   search: string;
   emptyState?: ReactNode;
 }) {
   const host = useAutomationsHost();
-  const { automations, retry, toggleEnabled, destroy } = useAutomations();
+  const { automations, toggleEnabled, destroy } = useAutomations();
   const { translate } = useSessionMessages();
   const { navigate } = useNavigate();
   const { params, setParams } = useParams('automations');
@@ -52,8 +52,7 @@ export const AutomationDeviceGroup = observer(function AutomationDeviceGroup({
     remote: host.remote,
     error: refreshFailure(automations),
     hasData: data !== null,
-    now: Date.now(),
-    cloud: asleep ? null : cloud,
+    cloud,
   }, translate);
   const readOnly = notice?.readOnly ?? false;
   const offline = host.remote?.online === false;
@@ -61,7 +60,7 @@ export const AutomationDeviceGroup = observer(function AutomationDeviceGroup({
     asleep ? translate('machinePicker.asleep') :
     cloud?.state === 'wake-failed' ? translate('machinePicker.wakeFailed') :
     cloud?.state === 'waking' ? translate('machinePicker.waking') :
-    translate('machinePicker.offline')
+    null
   ) : null;
   const DeviceIcon = kind === 'cloudComputer' ? Cloud : kind === 'server' ? Server : Monitor;
   const query = search.trim().toLowerCase();
@@ -148,9 +147,7 @@ export const AutomationDeviceGroup = observer(function AutomationDeviceGroup({
         )}
       </h2>
       <Collapse id={groupId} open={!collapsible || expanded} onOpenChange={collapsible ? setExpanded : undefined}>
-        {notice ? (
-          (!offline || cloud?.state === 'wake-failed') && <DeviceScopeNoticeLine notice={notice} onRetry={retry} noHeading />
-        ) : <RefreshFailed reading={automations} />}
+        {!host.remote && <RefreshFailed reading={automations} />}
         {toggleEnabled.error && (
           <p role="alert" className="px-3 py-2 text-sm text-foreground-warning">
             {formatAutomationError(translate, toggleEnabled.error)}
@@ -195,12 +192,12 @@ export const AutomationDeviceGroup = observer(function AutomationDeviceGroup({
           </>
         )}
       </Collapse>
-      <Sheet
+      <Drawer
         open={liveAutomation !== null}
         onOpenChange={(open) => { if (!open) closeDetails(); }}
         onOpenChangeComplete={handleSheetOpenChangeComplete}
       >
-        <SheetContent showCloseButton={false}>
+        <DrawerContent>
           {liveAutomation && (
             <AutomationDetailView
               readOnly={readOnly}
@@ -210,8 +207,8 @@ export const AutomationDeviceGroup = observer(function AutomationDeviceGroup({
               onToggleEnabled={handleToggleEnabled}
             />
           )}
-        </SheetContent>
-      </Sheet>
+        </DrawerContent>
+      </Drawer>
     </section>
   );
 });

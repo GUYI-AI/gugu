@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import { metadataSeparator } from '@/i18n/format'
-import { Download } from '@/lib/icons'
+import { Download, Lock } from '@/lib/icons'
 import { formatAttachmentSize, type AttachmentMeta } from '@gugu/core/shared/ui/attachmentModels'
 import { attachmentTypeKey } from '@gugu/core/shared/ui/attachmentType'
 import { fileRowStyle } from '@gugu/session-shared/file-row'
@@ -17,8 +17,8 @@ interface FileAttachmentCardProps {
   file: Pick<AttachmentMeta, 'fileName' | 'sizeBytes' | 'mimeType'> & { kind?: AttachmentMeta['kind'] }
   isMine?: boolean
   details?: string
-  /** The folder file's version this message pins, already worded ("第 2 版"): shown before the size. */
-  versionLabel?: string
+  /** Its folder file refuses every change: a lock and 「只读」 before the size. */
+  readOnly?: boolean
   onOpen?: () => void
   onDownload?: () => void
   downloadLabel?: string
@@ -28,10 +28,10 @@ interface FileAttachmentCardProps {
  * A document in a message: the task page's file row (`@gugu/session-shared/file-row`), so a file is one shape everywhere.
  * Opening is the row's main button; a download sits beside it in the row's end slot, never inside it.
  */
-export function FileAttachmentCard({ file, isMine = false, details, versionLabel, onOpen, onDownload, downloadLabel, resource }: FileAttachmentCardProps) {
+export function FileAttachmentCard({ file, isMine = false, details, readOnly = false, onOpen, onDownload, downloadLabel, resource }: FileAttachmentCardProps) {
   const { t } = useTranslation('messaging')
   const type = attachmentTypeKey(file)
-  const metadata = [versionLabel, formatAttachmentSize(file.sizeBytes), type ? t(`attachmentView.types.${type}`) : null].filter(Boolean).join(metadataSeparator())
+  const metadata = [readOnly ? t('attachmentView.readOnly') : null, formatAttachmentSize(file.sizeBytes), type ? t(`attachmentView.types.${type}`) : null].filter(Boolean).join(metadataSeparator())
   const card = (
     <div className="gg-file-rows gg-hfile" data-mine={isMine || undefined} style={fileRowStyle() as CSSProperties}>
       <div className="gg-file-row" data-kind="file">
@@ -41,7 +41,7 @@ export function FileAttachmentCard({ file, isMine = false, details, versionLabel
           </span>
           <span className="gg-file-row-text">
             <span className="gg-file-row-name">{file.fileName}</span>
-            <span className="gg-file-row-detail">{details ?? metadata}</span>
+            <span className="gg-file-row-detail">{!details && readOnly ? <Lock size={12} aria-hidden="true" className="mr-0.5 inline-block align-[-1px]" /> : null}{details ?? metadata}</span>
           </span>
         </button>
         {onDownload && (

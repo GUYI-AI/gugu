@@ -1,4 +1,6 @@
 import React from 'react'
+import { Capacitor } from '@capacitor/core'
+import { ShellErrorFeedback } from './ShellErrorFeedback'
 import { useTranslation } from 'react-i18next'
 import { Button } from './ui/Button'
 import { rendererLogger } from '../lib/log'
@@ -23,27 +25,29 @@ const shellLog = rendererLogger('app/shell-boundary')
  */
 interface ShellErrorBoundaryState {
   error: Error | null
+  caught?: { stack: string; time: string }
   /** 每次「重试」+1,作为子树的 key —— 重试 = 整个主界面重新挂载,而不是在坏掉的实例上继续。 */
   attempt: number
 }
 
-function ShellErrorFallback({ error, onRetry, onReload }: { error: Error; onRetry: () => void; onReload: () => void }) {
+function ShellErrorFallback({ error, onRetry, onReload, feedback }: { error: Error; onRetry: () => void; onReload: () => void; feedback?: React.ReactNode }) {
   const { t } = useTranslation('main')
   return (
-    <div role="alert" data-testid="shell-error-fallback" className="flex min-h-0 flex-1 items-center justify-center bg-[var(--bg-primary)] p-8 text-[var(--text-primary)]">
+    <div role="alert" data-testid="shell-error-fallback" className="flex min-h-0 flex-1 items-center justify-center bg-[var(--bg)] p-8 text-[var(--fg)]">
       {/* 主界面连同无边框标题栏一起没了;留一条可拖拽区,窗口坏着也还能挪。 */}
       <div className="window-drag-region fixed inset-x-0 top-0 z-0 h-10" />
-      <div className="relative z-10 w-[min(560px,100%)] rounded-[var(--radius-xl)] border border-[var(--border-color)] bg-[var(--bg-elevated)] p-6 shadow-[var(--shadow-popover)]">
+      <div className="relative z-10 w-[min(560px,100%)] rounded-[var(--radius-xl)] border border-[var(--border-color)] bg-[var(--card)] p-6 shadow-[var(--shadow-popover)]">
         <div className="mb-2 text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold">{t('errorBoundary.shell.title')}</div>
         <div className="mb-4 text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--text-secondary)]">{t('errorBoundary.shell.description')}</div>
         <div className="flex gap-2">
           <Button variant="primary" onClick={onRetry}>{t('errorBoundary.shell.retry')}</Button>
           <Button onClick={onReload}>{t('errorBoundary.shell.reload')}</Button>
         </div>
+        {feedback}
         {import.meta.env.DEV && (
           <details className="mt-4">
             <summary className="cursor-pointer select-none text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--text-secondary)]">{t('errorBoundary.diagnostics')}</summary>
-            <pre className="mt-3 whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 font-[family-name:var(--font-family-mono)] text-[length:var(--text-code)] leading-[var(--lh-body)] text-[var(--danger-fg)]">{error.stack || error.message}</pre>
+            <pre className="mt-3 whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--bg)] p-3 font-[family-name:var(--font-family-mono)] text-[length:var(--text-code)] leading-[var(--lh-body)] text-[var(--danger-fg)]">{error.stack || error.message}</pre>
           </details>
         )}
       </div>
@@ -51,7 +55,7 @@ function ShellErrorFallback({ error, onRetry, onReload }: { error: Error; onRetr
   )
 }
 
-class ShellErrorBoundaryImpl extends React.Component<React.PropsWithChildren, ShellErrorBoundaryState> {
+class ShellErrorBoundaryImpl extends React.Component<React.PropsWithChildren<{ feedbackUserId?: string }>, ShellErrorBoundaryState> {
   state: ShellErrorBoundaryState = { error: null, attempt: 0 }
 
   static getDerivedStateFromError(error: Error): Partial<ShellErrorBoundaryState> {
@@ -59,6 +63,9 @@ class ShellErrorBoundaryImpl extends React.Component<React.PropsWithChildren, Sh
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
+    if (this.props.feedbackUserId && Capacitor.isNativePlatform()) {
+      this.setState({ caught: { stack: info.componentStack ?? '', time: new Date().toISOString() } })
+    }
     // 响亮:这条日志是「兜底接住了一次本该白屏的崩溃」的唯一痕迹。被兜住 ≠ 被修好。
     shellLog.error(
       { err: error.stack ?? String(error), componentStack: info.componentStack ?? null, attempt: this.state.attempt },
@@ -67,7 +74,7 @@ class ShellErrorBoundaryImpl extends React.Component<React.PropsWithChildren, Sh
   }
 
   private handleRetry = (): void => {
-    this.setState((state) => ({ error: null, attempt: state.attempt + 1 }))
+    this.setState((state) => ({ error: null, caught: undefined, attempt: state.attempt + 1 }))
   }
 
   private handleReload = (): void => {
@@ -75,12 +82,20 @@ class ShellErrorBoundaryImpl extends React.Component<React.PropsWithChildren, Sh
   }
 
   render() {
-    if (this.state.error) return <ShellErrorFallback error={this.state.error} onRetry={this.handleRetry} onReload={this.handleReload} />
+    const { error, caught } = this.state
+    if (error) {
+      const { feedbackUserId } = this.props
+      const os = Capacitor.getPlatform()
+      const feedback = caught && feedbackUserId && (os === 'android' || os === 'ios')
+        ? <ShellErrorFeedback key={this.state.attempt} error={error} caught={caught} userId={feedbackUserId} os={os} />
+        : undefined
+      return <ShellErrorFallback error={error} feedback={feedback} onRetry={this.handleRetry} onReload={this.handleReload} />
+    }
     return <React.Fragment key={this.state.attempt}>{this.props.children}</React.Fragment>
   }
 }
 
 // 函数外壳不跑任何 hook(根边界 AppErrorBoundary 在它之上,而且那颗雷已经拆了),只是让 react-refresh 认得这是组件。
-export function ShellErrorBoundary({ children }: React.PropsWithChildren) {
-  return <ShellErrorBoundaryImpl>{children}</ShellErrorBoundaryImpl>
+export function ShellErrorBoundary(props: React.PropsWithChildren<{ feedbackUserId?: string }>) {
+  return <ShellErrorBoundaryImpl {...props} />
 }

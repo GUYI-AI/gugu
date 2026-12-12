@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { cachedMentionRender } from '../../lib/mentionRenderModel'
+import { cachedMentionRender } from '../../lib/people/mentionRenderModel'
 import { useLocale } from '../../i18n/useLocale'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { MessageItem } from '@gugu/core/shared/types/chat'

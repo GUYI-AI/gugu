@@ -1,5 +1,3 @@
-import { cn } from '@renderer/utils/utils';
-
 /**
  * 多行列表行。行**不靠分隔线**分隔 —— 四十行四十条发丝线是个笼子
  * (design.md:「Rows breathe on rhythm and a hover fill … not on dividers」),
@@ -11,19 +9,12 @@ import { cn } from '@renderer/utils/utils';
  */
 export function MultiLineListItem({
   children,
-  className,
 }: {
   children: React.ReactNode;
-  className?: string;
 }) {
   return (
     <div className="flex flex-col gap-2 py-1">
-      <div
-        className={cn(
-          'flex relative items-start gap-3 rounded-lg p-3 py-4 hover:bg-row-hover group',
-          className
-        )}
-      >
+      <div className="flex relative items-start gap-3 rounded-lg p-3 hover:bg-row-hover group">
         {children}
       </div>
     </div>

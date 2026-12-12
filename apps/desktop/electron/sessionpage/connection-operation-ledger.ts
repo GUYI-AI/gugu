@@ -15,7 +15,7 @@ export function createConnectionOperationLedger(input: { guguHome: string; owner
   function parse(value: unknown): ConnectionEffectLedger {
     if (!object(value) || value.version !== 1 || value.ownerId !== input.ownerId || value.deviceId !== input.deviceId || !object(value.operations))
       throw new Error('CONNECTION_LEDGER_INVALID')
-    for (const [operationId, receipt] of Object.entries(value.operations)) {
+    Object.entries(value.operations).forEach(([operationId, receipt]) => {
       if (!uuid.test(operationId) || !object(receipt) || !['started', 'applied', 'refused'].includes(String(receipt.state))
         || typeof receipt.admissionId !== 'string' || !uuid.test(receipt.admissionId)
         || typeof receipt.requestHash !== 'string' || !/^[0-9a-f]{64}$/.test(receipt.requestHash)
@@ -23,7 +23,7 @@ export function createConnectionOperationLedger(input: { guguHome: string; owner
         || receipt.authorityEpoch !== undefined && (typeof receipt.authorityEpoch !== 'string' || !/^\d+$/.test(receipt.authorityEpoch))
         || receipt.state === 'refused' && (typeof receipt.errorCode !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(receipt.errorCode)))
         throw new Error('CONNECTION_LEDGER_INVALID')
-    }
+    })
     return value.operations as ConnectionEffectLedger
   }
   return {

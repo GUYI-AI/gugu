@@ -1,5 +1,5 @@
 /**
- * #6264 咕咕 MCP 与集成转发口的「活过宿主进程重启」接线(机制见 session/main/lib/stable-endpoint.ts、gugu-mcp-host.ts)。
+ * #6264 咕咕 MCP 与集成转发口的「活过宿主进程重启」接线(机制见 foundation/stable-endpoint.ts、gugu-mcp-host.ts)。
  *
  * tmux 里的 agent 拿着重启前的卡来敲门、那条会话还没被重新接上时,把卡上的 key 认回是哪条会话页会话,
  * 交给 `wake` 唤醒它 —— 起会话的路会对同一个 key 再 grant 一次,同一张卡面拿回的正是盘上那张卡。
@@ -7,7 +7,7 @@
  */
 import { join } from 'node:path'
 import type { GuguMcpHostPersistence, PersistedGuguMcpGrant } from './gugu-mcp-host'
-import { EndpointPorts, PersistedRecords, type EndpointLog } from './session/main/lib/stable-endpoint'
+import { EndpointPorts, PersistedRecords, type EndpointLog } from './foundation/stable-endpoint'
 
 /** sessionpageSurfaceKey(`taskpage:<会话>`)的反函数;集成那台的 key 是 `taskpage:<会话>:<集成>`,同样认。 */
 export function sessionpageSessionOfGrantKey(key: string): string | null {

@@ -7,7 +7,7 @@ import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provid
 import { providerAccounts, sessions } from '@main/db/schema';
 import { customModelOptionId } from '@gugu/session-core/models/custom-model';
 import { installEnvironmentFetch } from '@gugu/core/shared/egress';
-import { createEnvironmentFetch } from '../../../../egress/environment';
+import { createEnvironmentFetch } from '../../../../foundation/egress/environment';
 import { releaseCustomModelForwarders } from './custom-model-forwarder';
 
 const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null }));
@@ -16,7 +16,7 @@ vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () =>
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
 // The host injects the login-shell snapshot; the user's own shell must not decide what these tests find.
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => null }));
-const { listCustomModels, saveCustomModel, removeCustomModel, testCustomModel, resolveCustomModel, validateCustomModelSelection, dropRemovedConnectionKeys } = await import('./custom-models');
+const { listCustomModels, saveCustomModel, removeCustomModel, testCustomModel, detectCustomModelProtocols, resolveCustomModel, validateCustomModelSelection, dropRemovedConnectionKeys } = await import('./custom-models');
 
 const KEY = 'sk-live-0123456789abcdefWXYZ';
 const ROTATED = 'sk-live-ffffffffffffffffQRST';
@@ -31,7 +31,7 @@ beforeEach(async () => {
   vi.stubEnv('CLAUDE_CONFIG_DIR', home);
   for (const name of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL']) vi.stubEnv(name, '');
   for (const name of ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'ACME_API_KEY']) vi.stubEnv(name, '');
-  // Listing probes a discovered custom address; these tests stay off the network unless one answers for itself.
+  // Only an explicit connection test may leave this fixture.
   installEnvironmentFetch(async () => { throw new TypeError('offline'); });
 });
 afterEach(async () => {
@@ -54,16 +54,65 @@ async function twoFound() {
   vi.stubEnv('ACME_API_KEY', ROTATED);
 }
 
-it('automatically saves the discovered connections once and exposes no keys', async () => {
+it('only previews local model configurations until the person confirms, without storing keys or contacting addresses', async () => {
   await twoFound();
-  const [first, second] = await Promise.all([listCustomModels(), listCustomModels()]);
-  expect(first).toEqual(second);
+  const fetch = vi.fn(async () => { throw new TypeError('must not contact the relay'); });
+  installEnvironmentFetch(fetch);
+  const first = await listCustomModels();
+  expect(await listCustomModels()).toEqual(first);
+  expect(first).toHaveLength(2);
+  expect(first.every(connection => 'pendingImport' in connection && connection.pendingImport === true && !connection.keySaved)).toBe(true);
+  expect(first.every(connection => !connection.managedNativeHarnesses?.length)).toBe(true);
+  expect(rows()).toEqual([]);
+  expect(state.fixture!.secretStore.secrets.size).toBe(0);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('cannot materialize an unconfirmed candidate through session validation', async () => {
+  await twoFound();
+  const candidate = await named('Acme Gateway');
+  await expect(validateCustomModelSelection('codex', { kind: 'custom', connectionId: candidate.id, modelId: 'acme-large' })).rejects.toThrow(/confirm/i);
+  expect(rows()).toEqual([]);
+  expect(state.fixture!.secretStore.secrets.size).toBe(0);
+});
+
+it('only explicit confirmation saves a candidate under its original identity', async () => {
+  await twoFound();
+  const candidate = await named('Acme Gateway');
+  const saved = await saveCustomModel({ id: candidate.id, name: candidate.name, apiUrl: ACME,
+    preset: candidate.preset, endpoints: candidate.endpoints, models: candidate.models });
+  expect(saved).toMatchObject({ id: candidate.id, keySaved: true, confirmedAt: expect.any(Number) });
+  expect('pendingImport' in saved && saved.pendingImport).not.toBe(true);
+  expect(rows()).toHaveLength(1);
+  expect([...state.fixture!.secretStore.secrets.values()]).toEqual([ROTATED]);
+});
+
+it('ignores an unconfirmed candidate without storing its secret or probing its address', async () => {
+  await twoFound();
+  const candidate = await named('Acme Gateway');
+  const fetch = vi.fn(async () => { throw new TypeError('must not contact the relay'); });
+  installEnvironmentFetch(fetch);
+  await removeCustomModel(candidate.id);
+  expect((await listCustomModels()).some(connection => connection.id === candidate.id)).toBe(false);
+  expect(state.fixture!.secretStore.secrets.size).toBe(0);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+async function confirm(connection: Awaited<ReturnType<typeof listCustomModels>>[number]) {
+  return saveCustomModel({ id: connection.id, name: connection.name, preset: connection.preset,
+    endpoints: connection.endpoints, models: connection.models, apiUrl: connection.apiUrl });
+}
+async function twoSaved() {
+  await twoFound();
+  for (const connection of await listCustomModels()) await confirm(connection);
+}
+
+it('exposes no keys in a discovered preview or its explicitly saved connection', async () => {
+  await twoFound();
+  for (const connection of await listCustomModels()) await confirm(connection);
+  const first = await listCustomModels();
   expect(rows()).toHaveLength(2);
   expect(state.fixture!.secretStore.secrets.size).toBe(2);
-  expect(first).toEqual(expect.arrayContaining([
-    expect.objectContaining({ name: 'OpenAI', preset: 'openai', models: [] }),
-    expect.objectContaining({ name: 'Acme Gateway', managedNativeHarnesses: ['codex'], models: [{ id: 'acme-large' }] }),
-  ]));
   expect(JSON.stringify(first)).not.toContain(KEY);
   expect(JSON.stringify(first)).not.toContain(ROTATED);
 });
@@ -78,7 +127,7 @@ it('recognises its own discovered connection at the same URL and key while prese
 it('keeps a discovered connection with another key at the same URL as its own configuration', async () => {
   const mine = await saveCustomModel({ name: 'My Acme', apiKey: KEY, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: ACME }], models: [{ id: 'mine' }] });
   await twoFound();
-  const found = await named('Acme Gateway');
+  const found = await confirm(await named('Acme Gateway'));
   expect(found).toMatchObject({ models: [{ id: 'acme-large' }], keyLast4: 'QRST' });
   expect(await named('My Acme')).toMatchObject({ id: mine.id, models: [{ id: 'mine' }], keyLast4: 'WXYZ' });
   expect(JSON.stringify(await listCustomModels())).not.toContain('keyConflict');
@@ -160,7 +209,7 @@ it('still resolves a session bound to a row an earlier version merged away, with
 });
 
 it('removing a discovered connection keeps it removed on every later scan and keeps its row for bound sessions', async () => {
-  await twoFound();
+  await twoSaved();
   const acme = await named('Acme Gateway');
   await removeCustomModel(acme.id);
   for (let index = 0; index < 3; index += 1) expect((await listCustomModels()).map(connection => connection.name)).toEqual(['OpenAI']);
@@ -169,7 +218,7 @@ it('removing a discovered connection keeps it removed on every later scan and ke
 });
 
 it('removing a connection drops its key from encrypted storage, saved by hand or first used from a discovery, and bound sessions stop at unavailable', async () => {
-  await twoFound();
+  await twoSaved();
   const manual = await saveCustomModel({ name: 'By hand', preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://hand.example.test/v1' }], models: [{ id: 'm' }], apiKey: 'sk-live-handhandhandhandhand' });
   const acme = await named('Acme Gateway');
   await saveCustomModel({ id: acme.id, name: acme.name, preset: null, endpoints: acme.endpoints, models: [{ id: 'acme-large' }] });
@@ -190,7 +239,7 @@ it('a connection saved by hand and removed does not make the same key on this ma
   const mine = await saveCustomModel({ name: 'OpenAI', apiKey: KEY, preset: 'openai', endpoints: [{ protocol: 'openai-responses', baseUrl: OPENAI }], models: [{ id: 'm' }] });
   expect(await names()).toEqual(['Acme Gateway', 'OpenAI']);
   await removeCustomModel(mine.id);
-  expect([...state.fixture!.secretStore.secrets.values()]).toEqual([ROTATED]);
+  expect([...state.fixture!.secretStore.secrets.values()]).toEqual([]);
   for (let index = 0; index < 2; index += 1) expect(await names()).toEqual(['Acme Gateway']);
   expect(JSON.stringify(rows()[0]!.meta)).not.toContain(KEY);
 });
@@ -203,7 +252,7 @@ it('a connection removed by an earlier build loses its key at startup and still 
   });
   expect(await names()).toEqual(['Acme Gateway']);
   await dropRemovedConnectionKeys();
-  expect([...state.fixture!.secretStore.secrets.values()]).toEqual([ROTATED]);
+  expect([...state.fixture!.secretStore.secrets.values()]).toEqual([]);
   expect(await names()).toEqual(['Acme Gateway']);
   const before = rows()[0]!.updatedAt;
   await dropRemovedConnectionKeys();
@@ -212,7 +261,7 @@ it('a connection removed by an earlier build loses its key at startup and still 
 });
 
 it('editing a discovered connection saves it as that connection and keeps its discovery identity', async () => {
-  await twoFound();
+  await twoSaved();
   const acme = await named('Acme Gateway');
   const saved = await saveCustomModel({ id: acme.id, name: 'Acme renamed', preset: null, endpoints: acme.endpoints, models: [{ id: 'picked' }] });
   expect(saved).toMatchObject({ id: acme.id, name: 'Acme renamed', models: [{ id: 'picked' }], keySaved: true });
@@ -222,7 +271,7 @@ it('editing a discovered connection saves it as that connection and keeps its di
   expect(rows().find(row => row.accountId === acme.id)!.meta?.customModel?.discovery).toMatchObject({ source: 'codex-provider', keyLast4: 'QRST' });
 });
 
-it('a discovered custom address is listed with every protocol it answers, not only the one its config names', async () => {
+it('only explicit testing detects additional protocols of a discovered address', async () => {
   await acmeConfig();
   vi.stubEnv('ACME_API_KEY', 'sk-live-probedprobedprobedPRBD');
   installEnvironmentFetch(async (_env, url) => {
@@ -230,7 +279,9 @@ it('a discovered custom address is listed with every protocol it answers, not on
     if (path === '/v1/models') return Response.json({ data: [{ id: 'acme-large' }] });
     return new Response('{}', { status: path === '/v1/messages' || path === '/v1/responses' ? 200 : 404 });
   });
-  expect((await named('Acme Gateway')).endpoints).toEqual([
+  const candidate = await named('Acme Gateway');
+  expect(candidate.endpoints).toEqual([{ protocol: 'openai-responses', baseUrl: ACME }]);
+  expect((await detectCustomModelProtocols({ connectionId: candidate.id, baseUrl: ACME })).endpoints).toEqual([
     { protocol: 'anthropic-messages', baseUrl: 'https://acme.example.test' },
     { protocol: 'openai-responses', baseUrl: ACME },
   ]);
@@ -247,7 +298,7 @@ it('testing an imported connection uses its key only in the host request', async
 });
 
 it('an imported connection stays after its source disappears', async () => {
-  await twoFound();
+  await twoSaved();
   const acme = await named('Acme Gateway');
   await validateCustomModelSelection('codex', { kind: 'custom', connectionId: acme.id, modelId: 'acme-large' });
   session('bound', 'codex', customModelOptionId({ connectionId: acme.id, modelId: 'acme-large' }));
@@ -259,7 +310,7 @@ it('an imported connection stays after its source disappears', async () => {
 });
 
 it('does not touch any other connection list: no harness account rows, no default change', async () => {
-  await twoFound();
+  await twoSaved();
   await validateCustomModelSelection('codex', { kind: 'custom', connectionId: (await named('Acme Gateway')).id, modelId: 'acme-large' });
   expect(allRows().filter(row => row.providerId !== 'models:custom')).toEqual([]);
 });
@@ -276,7 +327,7 @@ it('imports a directly configured Claude API key and explicit model', async () =
     ANTHROPIC_BASE_URL: 'https://claude-relay.example.test', ANTHROPIC_API_KEY: KEY, ANTHROPIC_MODEL: 'claude-model',
   } }));
   expect(await listCustomModels()).toEqual([expect.objectContaining({ name: 'claude-relay.example.test',
-    managedNativeHarnesses: ['claude'], models: [{ id: 'claude-model' }], keySaved: true })]);
+    pendingImport: true, models: [{ id: 'claude-model' }], keySaved: false })]);
 });
 
 
@@ -354,4 +405,41 @@ it('still lists when the connections found on this machine cannot be saved (#404
   vi.spyOn(state.fixture!.secretStore, 'setSecret').mockRejectedValue(new Error('keychain refused'));
   const listed = await listCustomModels();
   expect(listed.map(connection => connection.name)).toEqual(expect.arrayContaining(['OpenAI', 'Acme Gateway']));
+});
+
+it('keeps legacy IDs, credentials, routes, defaults and session selections unchanged until explicit review', async () => {
+  const id = '10000000-0000-4000-8000-000000000001';
+  await legacy(id, KEY, 'a');
+  session('old', 'codex', customModelOptionId({ connectionId: id, modelId: 'a' }));
+  const row = (await state.fixture!.registry.getAccount('models:custom', id))!;
+  const config = state.fixture!.db.select().from(sessions).all();
+  const defaults = await state.fixture!.registry.getDefaultAccountId('models:custom');
+  const old = (await listCustomModels())[0]!;
+  expect(old.confirmedAt).toBeUndefined();
+  expect(old.keySaved).toBe(true);
+  await validateCustomModelSelection('codex', { kind: 'custom', connectionId: id, modelId: 'a' });
+  expect((await resolveCustomModel('codex', 'old'))?.models).toEqual(['a']);
+  expect(await state.fixture!.registry.getAccount('models:custom', id)).toEqual(row);
+  const reviewed = await confirm(old);
+  expect(reviewed).toMatchObject({ id, credentialRef: row.credentialRef, endpoints: old.endpoints, models: old.models, confirmedAt: expect.any(Number) });
+  expect(await state.fixture!.registry.getDefaultAccountId('models:custom')).toBe(defaults);
+  expect(state.fixture!.db.select().from(sessions).all()).toEqual(config);
+  expect((await resolveCustomModel('codex', 'old'))?.models).toEqual(['a']);
+  expect((await confirm(reviewed)).confirmedAt).toBe(reviewed.confirmedAt);
+});
+
+it('previews an explicitly configured provider with a missing environment key, without guessing or storing one', async () => {
+  await acmeConfig();
+  const found = await named('Acme Gateway');
+  expect(found).toMatchObject({ pendingImport: true, keySaved: false, models: [{ id: 'acme-large' }], discovered: { keyAvailable: false } });
+  expect(rows()).toEqual([]);
+  expect(state.fixture!.secretStore.secrets.size).toBe(0);
+});
+
+it('confirms a missing-key candidate with a typed key and does not rediscover it when that environment key later appears', async () => {
+  await acmeConfig();
+  const found = await named('Acme Gateway');
+  const saved = await saveCustomModel({ id: found.id, name: found.name, preset: found.preset, endpoints: found.endpoints, models: found.models, apiKey: KEY });
+  vi.stubEnv('ACME_API_KEY', KEY);
+  expect((await listCustomModels()).map(model => model.id)).toEqual([saved.id]);
 });

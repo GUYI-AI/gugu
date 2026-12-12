@@ -13,7 +13,7 @@ import {
   type LocalePreference,
   type LocaleSnapshot,
   type SupportedLocale,
-} from './locale'
+} from '../../shared/locale'
 
 type LocaleCatalog = Record<SupportedLocale, ResourceKey>
 type LocaleChangeDetail = LocaleSnapshot

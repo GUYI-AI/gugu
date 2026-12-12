@@ -7,7 +7,7 @@ import { DUR_MED_MS, EASE } from '@/styles/motion';
 type Point = { x: number; y: number };
 
 /** One movement for layout FLIP, making room during a drag, and the overlay's final landing. */
-export function animateTabMove(node: HTMLElement, from: Point, to: Point): Animation | undefined {
+function animateTabMove(node: HTMLElement, from: Point, to: Point): Animation | undefined {
   const view = node.ownerDocument.defaultView;
   if (view?.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   if (Math.abs(from.x - to.x) < 0.5 && Math.abs(from.y - to.y) < 0.5) return;

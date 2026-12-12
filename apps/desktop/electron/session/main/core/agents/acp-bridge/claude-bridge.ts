@@ -7,7 +7,7 @@
  *
  * 1. 读用户这份 Claude 的版本(按路径 + mtime + 大小记住,换了/升级了才重读);
  * 2. 手上的配对表 = 随包的 `@gugu-acp/compat` 与上次联网拿到的那份里**较新**的一份;
- * 3. 只有这份 Claude 比表里知道的都新,才联网取最新的表(同一版本 6 小时内只查一次)。
+ * 3. 只有这份 Claude 比表里知道的都新,才联网取最新的表(同一版本查到过,6 小时内不再查)。
  *    查表在**后台**:这一次按手上的表选(最新那一版没有上限,新 CLI 落在它身上),查到新桥下一次再用;
  * 4. 按表选出管这个版本的发布:就是随包那份 → 用随包的;否则用缓存里的,没有就下载(npm,随包的 npm CLI)。
  *
@@ -18,7 +18,7 @@
  * 前置读取失败保持原有随包策略;一旦选定需下载的配对桥,下载失败沿现有错误边界报告,由用户重试。
  */
 import { join } from 'node:path';
-import { createLogger } from '../../../../../lib/logger';
+import { createLogger } from '../../../../../foundation/lib/logger';
 import {
   newerCompat,
   pickRelease,
@@ -52,7 +52,7 @@ export type ClaudeBridgeDeps = {
 };
 
 /** 缓存里某个桥接版本的入口。 */
-export function cachedBridgeEntry(cacheDir: string, packageName: string, version: string): string {
+function cachedBridgeEntry(cacheDir: string, packageName: string, version: string): string {
   return join(cacheDir, `${CLAUDE_BRIDGE_KEY}@${version}`, 'node_modules', ...packageName.split('/'), 'dist', 'index.js');
 }
 
@@ -148,7 +148,7 @@ function ensureInstalled(opts: {
   const { spec, entry, destDir, env, deps, facts } = opts;
   const running = installs.get(entry);
   if (running) return running;
-  const task = deps.installBridge(spec, destDir, env).then(
+  const session = deps.installBridge(spec, destDir, env).then(
     () => {
       if (deps.exists(entry)) return;
       throw new Error(`Claude 配对桥接 ${spec} 安装后找不到入口：${entry}`);
@@ -158,12 +158,12 @@ function ensureInstalled(opts: {
       throw new Error(`无法下载 Claude 配对桥接 ${spec}：${String(error)}`, { cause: error });
     },
   );
-  installs.set(entry, task);
-  void task.then(() => installs.delete(entry), () => installs.delete(entry));
-  return task;
+  installs.set(entry, session);
+  void session.then(() => installs.delete(entry), () => installs.delete(entry));
+  return session;
 }
 
-/** 后台取最新的配对表并记下这次查过;查不到也记,免得每开一次会话就查一次。 */
+/** 后台取最新的配对表,查到了才记下这次查过;查不到不记,下一次会话照常再查。 */
 function refreshCompatInBackground(opts: {
   cliVersion: string;
   env: Record<string, string>;
@@ -174,20 +174,19 @@ function refreshCompatInBackground(opts: {
   const { cliVersion, env, cacheDir, deps, cachedCompat } = opts;
   const key = `${cacheDir}\u0000${cliVersion}`;
   if (refreshes.has(key)) return;
-  const task = deps.fetchLatestCompat(env).then(
-    (fetched) => fetched,
+  const session = deps.fetchLatestCompat(env).then(
+    (fetched) => {
+      safeWriteCache(deps, cacheDir, {
+        compat: newerCompat(cachedCompat, fetched),
+        lastCheck: { cli: cliVersion, at: deps.now() },
+      });
+    },
     (error: unknown) => {
       log.warn({ cliVersion, err: String(error) }, 'could not fetch the latest compat table');
-      return null;
     },
-  ).then((fetched) => {
-    safeWriteCache(deps, cacheDir, {
-      compat: newerCompat(cachedCompat, fetched),
-      lastCheck: { cli: cliVersion, at: deps.now() },
-    });
-  });
-  refreshes.set(key, task);
-  void task.finally(() => refreshes.delete(key));
+  );
+  refreshes.set(key, session);
+  void session.finally(() => refreshes.delete(key));
 }
 
 function safeReadCache(deps: ClaudeBridgeDeps, cacheDir: string): ReturnType<ClaudeBridgeDeps['readCache']> {

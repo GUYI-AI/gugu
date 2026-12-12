@@ -5,7 +5,7 @@ const BARE_HK_SUFFIX = /^(?:$|[\s)\]}"'”’）】」』，。！？；、]|[.,
 // Mask whole URL-like tokens, including their quotes and brackets, before finding bare addresses.
 const URL_TOKEN = /(?:[a-z][a-z0-9+.-]*:|\/\/|[?#]|[^\s()[\]{}<>"'“”‘’，。！？；、（）【】「」『』]+[/?#=])[^\s]*/gi
 
-export type LoginErrorPart = { text: string; href?: string }
+type LoginErrorPart = { text: string; href?: string }
 
 /** Login errors accept official HTTPS URLs and the one bare Hong Kong recovery address. */
 export function loginErrorParts(message: string): LoginErrorPart[] {

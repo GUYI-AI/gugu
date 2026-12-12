@@ -35,7 +35,7 @@ export function SessionLinkCard({ card, rowKey, anchor, session, side }: {
   const local = valueOf(useReplica(thisDeviceId, [])) === session.deviceId
   const home = valueOf(useReplica(homeDirectory, local ? [] : null)) ?? null
   const place = identityPlace({
-    deviceLabel: local ? translate('task.deviceLocal') : session.deviceLabel,
+    deviceLabel: local ? translate('session.deviceLocal') : session.deviceLabel,
     workspacePath: session.workspacePath,
     projectPath: session.projectPath,
     home: local ? home : null,

@@ -3,16 +3,16 @@ import type { IInitializable } from '@gugu/session-shared';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { appSettings } from '@main/db/schema';
-import { AppSettingsKeys, type AppSettings, type AppSettingsKey } from '@shared/core/app-settings';
-import { APP_SETTINGS_SCHEMA_MAP } from './schema';
+import type { AppSettings, AppSettingsKey } from '@shared/core/app-settings';
+import { APP_SETTINGS_SCHEMA_MAP, appSettingsSchema } from './schema';
 import { getDefaultForKey } from './settings-registry';
 import { computeDelta, computeTrueOverrides, isPlainObject, mergeDeep } from './utils';
 import { migratedNotificationSettings } from './notification-settings';
 
 export type { AppSettings, AppSettingsKey } from '@shared/core/app-settings';
-export { AppSettingsKeys } from '@shared/core/app-settings';
+export const AppSettingsKeys = Object.keys(appSettingsSchema.shape) as AppSettingsKey[];
 
-export type SettingsMeta<K extends AppSettingsKey> = {
+type SettingsMeta<K extends AppSettingsKey> = {
   value: AppSettings[K];
   defaults: AppSettings[K];
   overrides: Partial<AppSettings[K]>;

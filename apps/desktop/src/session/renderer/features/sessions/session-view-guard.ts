@@ -1,9 +1,8 @@
-import { sessionLeaveDestination } from '@renderer/features/sessions/leave-session-view';
 import { getSessionManagerStore } from '@renderer/features/sessions/stores/session-selectors';
 import { projectPresence } from '@renderer/features/projects/project-presence';
-import { openAssistantEntry, readAssistantEntryTarget } from '@/lib/assistantEntry';
-import { readAssistantShellBridge } from '@/lib/assistantShellBridge';
-import { isAssistantAgent } from '@renderer/features/assistant/assistant-lineage';
+import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant';
+import { openRetiredAssistantChat, retiredAssistantChatId } from '@/lib/retiredAssistantRoutes';
+import { readShellIdentityBridge } from '@/lib/shellIdentity';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import type { GuardResult } from '@renderer/app/view-registry';
 
@@ -37,16 +36,14 @@ export function sessionViewCanActivate(params: unknown): GuardResult {
     // 什么都不画的空白。和「任务不存在」同样处理 —— 退回去,而不是让人对着空白。
     const archived = Boolean(session?.data.archivedAt);
     if (archived || (!session && sessionManager.listState === 'read')) {
-      const destination = sessionLeaveDestination(projectId);
-      return { ok: false, redirect: destination.viewId, params: destination.params };
+      return { ok: false, redirect: 'new-session' };
     }
   }
-  // Old task links and saved layouts of the assistant's own session open its chat as any chat, never the blank 新建任务 page
-  // (lib/assistantEntry.ts: the one decision every route to the assistant asks).
-  if (isAssistantAgent(sessionAgentBindings.bindingFor(sessionId)?.agentUserId, readAssistantShellBridge()?.getSnapshot()?.assistant?.id)) {
-    const target = readAssistantEntryTarget();
+  // Old task links and saved layouts of the retired assistant's own session open its chat as any chat, never the blank
+  // 新建任务 page (lib/retiredAssistantRoutes.ts).
+  if (isRetiredAssistantAgent(sessionAgentBindings.bindingFor(sessionId)?.agentUserId, readShellIdentityBridge()?.getSnapshot()?.retiredAssistant?.id)) {
     // Opened once this navigation has settled: a chat opened from inside the guard would navigate inside a navigation.
-    if (target.kind === 'chat') queueMicrotask(() => openAssistantEntry());
+    if (retiredAssistantChatId()) queueMicrotask(() => openRetiredAssistantChat());
     return { ok: false, redirect: 'home' };
   }
   return { ok: true };

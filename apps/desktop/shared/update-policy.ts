@@ -4,7 +4,7 @@
 // 两边各写一份,迟早一边放行另一边拒绝,而那种分叉不报错。
 // 这里只有纯函数:❌ 不认识任何地址(feed 在 electron/updateFeeds.json)、❌ 不碰任何宿主 API。
 
-export type BuildDistribution = 'local' | 'published'
+type BuildDistribution = 'local' | 'published'
 
 export type UpdaterPolicy =
   | { enabled: true }
@@ -96,7 +96,7 @@ export function shouldRejectUpdateTarget(updateInfo: unknown, channel: UpdateCha
 }
 
 /** 版本号形状认不认得出(不管有没有预发布段)。认不出一律 false,与 isStableVersion 同一条 fail closed。 */
-export function isParsableVersion(version: unknown): boolean {
+function isParsableVersion(version: unknown): boolean {
   if (typeof version !== 'string') return false
   const trimmed = version.trim().replace(/^v/i, '')
   return /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.test(trimmed)

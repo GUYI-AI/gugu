@@ -5,7 +5,7 @@ import type { WireInstrumentation } from '../../observability';
 import type { LiveCursor, LiveJobState, LiveSnapshot, LiveUpdate } from '../protocol';
 import { LiveStateClient } from '../state';
 
-export type LiveJobClientDeps<P, R, E> = {
+type LiveJobClientDeps<P, R, E> = {
   refetchSnapshot: () => Promise<LiveSnapshot<LiveJobState<P, R, E>>>;
   onState?: (state: LiveJobState<P, R, E>) => void;
   instrumentation?: WireInstrumentation;

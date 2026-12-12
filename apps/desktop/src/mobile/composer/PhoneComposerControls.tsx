@@ -1,4 +1,4 @@
-import { useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/Button'
@@ -10,11 +10,11 @@ import { PhoneViewportContext } from '../usePhoneViewport'
 import '../../components/session-watch/create-controls-catalog'
 import './phone-composer-controls.css'
 
-export function PhoneComposerControlRow({ children, conversationKey }: { children: ReactNode; conversationKey?: string }) {
-  return <ComposerControlRow key={conversationKey}>{children}</ComposerControlRow>
+export function PhoneComposerControlRow({ children, conversationKey, keepVisibleWhileEditing = false }: { children: ReactNode; conversationKey?: string; keepVisibleWhileEditing?: boolean }) {
+  return <ComposerControlRow key={conversationKey} keepVisibleWhileEditing={keepVisibleWhileEditing}>{children}</ComposerControlRow>
 }
 
-function ComposerControlRow({ children }: { children: ReactNode }) {
+function ComposerControlRow({ children, keepVisibleWhileEditing }: { children: ReactNode; keepVisibleWhileEditing: boolean }) {
   const row = useRef<HTMLDivElement>(null)
   const [editorFocused, setEditorFocused] = useState(false)
   const [hasDraft, setHasDraft] = useState(false)
@@ -45,7 +45,7 @@ function ComposerControlRow({ children }: { children: ReactNode }) {
     const next = !row.current?.querySelector('.gg-phone-composer-controls-items > *')
     if (next !== empty) setEmpty(next)
   }, [children, empty])
-  const hidden = editing || hasDraft || empty
+  const hidden = empty || (!keepVisibleWhileEditing && (editing || hasDraft))
   // A shown, non-empty row is the top band of the composer stack: jump-to-latest stands above it (thread-scroll-to-bottom).
   return <div ref={row} className="gg-phone-composer-controls" data-phone-composer-controls="" data-editing={editing || undefined}
     hidden={hidden}>
@@ -53,20 +53,23 @@ function ComposerControlRow({ children }: { children: ReactNode }) {
   </div>
 }
 
-export function PhoneComposerControl({ label, icon, active, dot, disabled, onClick, testId, buttonRef, menuExpanded }: {
-  label: string; icon?: ReactNode; active?: boolean; disabled?: boolean
+export function PhoneComposerControl({ label, icon, active, dot, disabled, onClick, testId, buttonRef, menuExpanded, menuArrow, caption, labelContent, ref, ...trigger }: {
+  label: string; caption?: string; labelContent?: ReactNode; icon?: ReactNode; active?: boolean; disabled?: boolean
   /** Unread behind this control, chat-list rule: 'call' (calls you) is red, 'news' is grey. */
   dot?: 'call' | 'news'
-  onClick: () => void; testId: string; buttonRef?: RefObject<HTMLButtonElement | null>; menuExpanded?: boolean
-}) {
-  return <Button ref={buttonRef} variant="ghost" className="gg-phone-composer-control gap-1" disabled={disabled}
-    aria-haspopup={menuExpanded === undefined ? undefined : 'dialog'} aria-expanded={menuExpanded}
-    data-testid={testId} data-active={active || undefined} onClick={onClick}>
-    {menuExpanded === undefined && icon}<span className="gg-phone-composer-control-label">{label}</span>
-    {menuExpanded !== undefined && (menuExpanded
+  /** Absent when the control is a menu's Trigger (PhoneRoomMenu): the menu gives it its press, ref and ARIA state. */
+  onClick?: () => void; testId: string; buttonRef?: RefObject<HTMLButtonElement | null>; menuExpanded?: boolean; menuArrow?: ReactNode
+} & Omit<ComponentProps<typeof Button>, 'children' | 'onClick' | 'className' | 'variant'>) {
+  const arrowDown = caption ? !menuExpanded : menuExpanded
+  const value = <span className="gg-phone-composer-control-label" title={caption ? label : undefined}>{labelContent ?? label}</span>
+  const signal = dot && <span className="gg-phone-composer-control-dot" data-tone={dot} />
+  return <Button ref={ref ?? buttonRef} variant="ghost" className="gg-phone-composer-control gap-1" disabled={disabled}
+    aria-label={caption ? `${caption} ${label}` : undefined} aria-haspopup={menuExpanded === undefined ? undefined : 'dialog'} aria-expanded={menuExpanded}
+    data-testid={testId} data-active={active || undefined} onClick={onClick} {...trigger}>
+    {(caption || menuExpanded === undefined) && icon}{value}
+    {menuExpanded !== undefined && (menuArrow ?? (arrowDown
       ? <ChevronDown data-phone-menu-direction="down" aria-hidden />
-      : <ChevronUp data-phone-menu-direction="up" aria-hidden />)}
-    {dot && <span className="gg-phone-composer-control-dot" data-tone={dot} />}
+      : <ChevronUp data-phone-menu-direction="up" aria-hidden />))}{signal}
   </Button>
 }
 
@@ -82,9 +85,9 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
   const popup = useRef<HTMLDivElement | null>(null)
   const compact = !!anchor
   const measure = useCallback(() => {
-    const v = window.visualViewport
-    const left = v?.offsetLeft ?? 0, top = v?.offsetTop ?? 0
-    const width = v?.width ?? innerWidth, height = v?.height ?? innerHeight
+    const viewport = window.visualViewport
+    const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0
+    const width = viewport?.width ?? innerWidth, height = viewport?.height ?? innerHeight
     const anchorTop = anchor?.current?.getBoundingClientRect().top ?? 0
     const rowLeft = anchor?.current?.closest('[data-phone-composer-controls]')?.getBoundingClientRect().left
     const inset = compact && rowLeft !== undefined ? Math.max(12, rowLeft - left) : 12
@@ -106,12 +109,11 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
   useLayoutEffect(() => {
     if (!open) return
     measure()
-    window.visualViewport?.addEventListener('resize', measure)
-    window.visualViewport?.addEventListener('scroll', measure)
+    const viewport = window.visualViewport
+    for (const event of ['resize', 'scroll']) viewport?.addEventListener(event, measure)
     window.addEventListener('resize', measure)
     return () => {
-      window.visualViewport?.removeEventListener('resize', measure)
-      window.visualViewport?.removeEventListener('scroll', measure)
+      for (const event of ['resize', 'scroll']) viewport?.removeEventListener(event, measure)
       window.removeEventListener('resize', measure)
     }
   }, [open, measure])

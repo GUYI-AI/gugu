@@ -13,7 +13,7 @@ import {
   isResolvedLocale,
   type WindowChromeLabels,
 } from '../../shared/host-localization'
-import type { ShellLocation } from '../lib/shellNavigationHistory'
+import type { ShellLocation } from '../lib/session/shellNavigationHistory'
 import { useShellNavigation } from '../hooks/useShellNavigation'
 import { WindowTitleBar } from './WindowTitleBar'
 import { useChatStoreReader } from '../store/chatContext'
@@ -26,7 +26,7 @@ import { useChatStoreReader } from '../store/chatContext'
 
 export type DesktopWindowBridge = NonNullable<Window['desktopWindow']>
 
-export interface WindowChromeState {
+interface WindowChromeState {
   dw: DesktopWindowBridge | undefined
   maximized: boolean
   labels: WindowChromeLabels
@@ -123,7 +123,7 @@ function WindowControlButtons({ chrome, height }: { chrome: WindowChromeState & 
   )
 }
 
-export interface WindowControlsProps {
+interface WindowControlsProps {
   activeTab: SidebarTab
   activeChatId: string | null
   sessionHostAvailable: boolean

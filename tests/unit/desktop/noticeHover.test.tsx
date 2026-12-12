@@ -5,6 +5,7 @@
 // The last case is the undo window of a permanent delete (session history): the notice and the window are one clock —
 // hover held past the 8 s window pauses both, and the first delete call goes out only once the notice with 撤销 is gone.
 // A press on the strip ends wherever it is released: dragged off and let go elsewhere, the countdown still resumes.
+// Every toast on the strip has a close button, given by the host — whatever tier, action or dwell it was sent with.
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -125,6 +126,37 @@ function manualClock(): Clock & { advance: (ms: number) => void } {
     },
   }
 }
+
+describe('notice host: every toast can be closed on the spot (gugu-dev#1914)', () => {
+  it('the host gives each toast a close button, whatever it was sent with', async () => {
+    const sent = [
+      { title: 'untiered' },
+      { title: 'legacy red', variant: 'destructive' as const },
+      { title: 'saved', tier: 'success' as const },
+      { title: 'fyi', tier: 'info' as const },
+      { title: 'residue', tier: 'warning' as const },
+      { title: 'failed', tier: 'error' as const },
+      { title: 'meeting', duration: Infinity },
+    ]
+    for (const [index, notice] of sent.entries()) {
+      act(() => { notify({ key: `close-${index}`, duration: 60_000, ...notice }) })
+      await vi.waitFor(() => expect(toastWith(notice.title)).not.toBeNull())
+      expect(toastWith(notice.title)!.querySelector('[data-close-button]'), notice.title).not.toBeNull()
+      act(() => dismissNotice(`close-${index}`))
+    }
+  })
+
+  it('an undo notice closes from its close button: gone, reported as closed by the user, its action not run', async () => {
+    const onDismiss = vi.fn()
+    const undo = vi.fn()
+    act(() => { notify({ key: 'archived', title: '已归档', duration: 60_000, action: { label: '撤销', onClick: undo }, onDismiss }) })
+    await vi.waitFor(() => expect(toastWith('已归档')).not.toBeNull())
+    act(() => { toastWith('已归档')!.querySelector<HTMLButtonElement>('[data-close-button]')!.click() })
+    await vi.waitFor(() => expect(toastWith('已归档')).toBeNull())
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+    expect(undo).not.toHaveBeenCalled()
+  })
+})
 
 describe('permanent delete undo window and its notice: one clock (session history)', () => {
   it('hover held past 8 s keeps both waiting; after release the window runs out and the notice is gone before the first delete call', async () => {

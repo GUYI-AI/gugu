@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { applyUpgradeEvent, openSshLink, signInSshMachine, onSshMachineSignedIn, requestSshServerUpgrade, sshLinkProblems, sshReinstallCommand, verifySshVersionOnHeartbeat } from '@/lib/sshLinkChannel'
 import { device } from '../../../support/testHarness'
 import { MIN_SERVER_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
-import { SSH_LINK_CHANNELS } from '@/lib/sshLink'
+import { SSH_LINK_CHANNELS } from '../../../../apps/desktop/shared/ssh-link'
 
 afterEach(() => {
   vi.unstubAllGlobals()

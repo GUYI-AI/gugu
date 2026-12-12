@@ -21,9 +21,7 @@ import {
   sessionRunHome,
 } from '../../helpers/session-bundle';
 
-export const COPILOT_ACP_VERSION = '1.0.79';
-export const COPILOT_ACP_SOURCE =
-  '@github/copilot-darwin-arm64@1.0.79 app.js esbuild-expanded lines 103154-103157 parse session/new and call newSession; lines 104508-104516 pass e.mcpServers through hlt into awaited startSessionMcp; lines 104163-104179 map HTTP/SSE name, URL and headers; lines 104308-104340 merge config and await mcp.reloadWithConfig.';
+const COPILOT_ACP_VERSION = '1.0.79';
 
 const unverified = (unit: string): Degradation => ({
   code: 'unverified',
@@ -32,9 +30,14 @@ const unverified = (unit: string): Degradation => ({
 
 export const copilotSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   nativeHome: { envVar: 'COPILOT_HOME', userPath: '.copilot', evidence: '@github/copilot:配置根整个由 COPILOT_HOME 挪走,默认 ~/.copilot' } satisfies NativeHome,
   platform: harnessPlatform,
-  shellEnv: { passThrough: ['COPILOT_CLI_TOKEN'] },
+  shellEnv: {
+    passThrough: ['COPILOT_CLI_TOKEN'],
+    // Ambient vendor settings must not decide approvals for a Gugu session.
+    denied: ['COPILOT_ALLOW_ALL', 'COPILOT_ASSISTED_APPROVAL'],
+  },
   // `COPILOT_PROVIDER_BASE_URL` 指宿主回环中转、`_API_KEY` 是宿主口令(Bearer),两条腿都只在进程环境
   // (不落文件、不进 argv);网关令牌留在宿主,到期在中转上续 / 换,进程不重开。
   credentialLifecycle: {

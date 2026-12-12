@@ -23,8 +23,8 @@ const MODEL_SERVICE_UNREACHABLE =
 const AGENT_SIGNED_OUT =
   /not logged in|please run \/login|auth(?:entication)?[_ ]required|invalid api key|unauthorized|\b401\b/i;
 
-export const PLATFORM_MODEL_UNREACHABLE_CODE = 'platform_model_unreachable';
-export const AGENT_SIGNED_OUT_CODE = 'agent_signed_out';
+const PLATFORM_MODEL_UNREACHABLE_CODE = 'platform_model_unreachable';
+const AGENT_SIGNED_OUT_CODE = 'agent_signed_out';
 
 /** 这几个码的原文里才可能藏着上面几类(别的码本身已经说清楚了是哪一步)。 */
 const CLASSIFIABLE = new Set([

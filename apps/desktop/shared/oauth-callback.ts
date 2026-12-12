@@ -5,7 +5,7 @@ export function isOAuthCallback(raw: string): boolean {
   return readGuguUrl(raw)?.host === 'auth'
 }
 
-export type OAuthCallback =
+type OAuthCallback =
   | { kind: 'code'; code: string }
   | { kind: 'cancelled' }
   | { kind: 'error'; code: string }

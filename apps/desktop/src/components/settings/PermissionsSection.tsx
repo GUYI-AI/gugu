@@ -40,13 +40,17 @@ function labelKeyOf(permission: SystemPermission): string {
 }
 
 export function PermissionsSection() {
-  if (platform.capabilities.calendarSettings) return <IOSCalendarPermissionsSection />
+  if (platform.capabilities.calendarSettings) return <IOSPermissionsSection />
   return platform.kind === 'capacitor' ? <PhonePermissionsSection /> : <SystemPermissionsSection />
 }
 
-function IOSCalendarPermissionsSection() {
+/** iOS: 系统权限(通知)在上,日历在下 —— 「通知」的提示文案指的就是这一行。 */
+function IOSPermissionsSection() {
   const { user } = useAuth()
-  return <IOSCalendarPermissionsPage ownerId={user?.id ?? null} />
+  return <SettingsPage data-testid="settings-permissions">
+    <SystemPermissionsGroup icons={false} />
+    <IOSCalendarPermissionsPage ownerId={user?.id ?? null} />
+  </SettingsPage>
 }
 
 function PhonePermissionsSection() {
@@ -55,6 +59,15 @@ function PhonePermissionsSection() {
 }
 
 function SystemPermissionsSection() {
+  const { t } = useTranslation('main')
+  const systemPermissions = systemPermissionRows().length > 0 && <SystemPermissionsGroup icons />
+  return platform.kind === 'electron'
+    ? <div data-testid="settings-permissions"><ThisDeviceActions bare managePermissions backLabel={t('settings.nav.permissions')}>{systemPermissions}</ThisDeviceActions></div>
+    : <SettingsPage data-testid="settings-permissions">{systemPermissions}</SettingsPage>
+}
+
+/** `icons` follows the page's other rows: desktop task grants carry icons, the iOS calendar row does not. */
+function SystemPermissionsGroup({ icons }: { icons: boolean }) {
   const { t } = useTranslation('main')
   const rows = systemPermissionRows()
   const { states, refresh, failed } = useSystemPermissionStates(rows.map((row) => row.permission))
@@ -77,49 +90,45 @@ function SystemPermissionsSection() {
     }
   }
 
-  const systemPermissions = rows.length > 0 && (
-    <>
-      <SettingsGroup
-        footer={(
-          <>
-            {unreachable !== null && (
-              <SettingsNote role="status">
-                {t('settings.permissions.settingsUnreachable', { name: t(labelKeyOf(unreachable)) })}
-              </SettingsNote>
+  if (rows.length === 0) return null
+  return (
+    <SettingsGroup
+      footer={(
+        <>
+          {unreachable !== null && (
+            <SettingsNote role="status">
+              {t('settings.permissions.settingsUnreachable', { name: t(labelKeyOf(unreachable)) })}
+            </SettingsNote>
+          )}
+          {failed && <SettingsNote role="alert">{t('settings.permissions.readFailed')}</SettingsNote>}
+        </>
+      )}
+    >
+      {rows.map((row) => {
+        const state = states[row.permission]
+        return (
+          <SettingsRow
+            key={row.permission}
+            aria-disabled={state === undefined || pending !== null}
+            data-testid={`settings-permission-${row.permission}`}
+            data-permission-state={state}
+            leading={icons ? (() => { const Icon = { notifications: Bell, camera: Image, microphone: Mic, fileAccess: File, batteryOptimization: Gauge }[row.permission]; return <span className="grid size-7 shrink-0 place-items-center rounded-[var(--radius-control)] bg-foreground/[0.06]"><Icon size={16} /></span> })() : undefined}
+            title={t(row.labelKey)}
+            description={t(row.purposeKey)}
+            // 与「我的」入口列表同一种行尾:状态 + ›,整行可点。
+            control={(
+              <>
+                {state !== undefined ? <span className="gg-settings-row-value">{t(STATE_KEYS[state])}</span> : !failed && <Unknown className="w-12" />}
+                <ChevronRight size={16} aria-hidden="true" className="gg-settings-row-chevron" />
+              </>
             )}
-            {failed && <SettingsNote role="alert">{t('settings.permissions.readFailed')}</SettingsNote>}
-          </>
-        )}
-      >
-        {rows.map((row) => {
-          const state = states[row.permission]
-          return (
-            <SettingsRow
-              key={row.permission}
-              aria-disabled={state === undefined || pending !== null}
-              data-testid={`settings-permission-${row.permission}`}
-              data-permission-state={state}
-              leading={(() => { const Icon = { notifications: Bell, camera: Image, microphone: Mic, fileAccess: File, batteryOptimization: Gauge }[row.permission]; return <span className="grid size-7 shrink-0 place-items-center rounded-[var(--radius-control)] bg-foreground/[0.06]"><Icon size={16} /></span> })()}
-              title={t(row.labelKey)}
-              description={t(row.purposeKey)}
-              // 与「我的」入口列表同一种行尾:状态 + ›,整行可点。
-              control={(
-                <>
-                  {state !== undefined ? <span className="gg-settings-row-value">{t(STATE_KEYS[state])}</span> : !failed && <Unknown className="w-12" />}
-                  <ChevronRight size={16} aria-hidden="true" className="gg-settings-row-chevron" />
-                </>
-              )}
-              onClick={() => {
-                if (state === undefined || pending !== null) return
-                void act(row.permission, state)
-              }}
-            />
-          )
-        })}
-      </SettingsGroup>
-    </>
+            onClick={() => {
+              if (state === undefined || pending !== null) return
+              void act(row.permission, state)
+            }}
+          />
+        )
+      })}
+    </SettingsGroup>
   )
-  return platform.kind === 'electron'
-    ? <div data-testid="settings-permissions"><ThisDeviceActions bare managePermissions backLabel={t('settings.nav.permissions')}>{systemPermissions}</ThisDeviceActions></div>
-    : <SettingsPage data-testid="settings-permissions">{systemPermissions}</SettingsPage>
 }

@@ -88,7 +88,7 @@ const PREVIEW_SELECTION_SCRIPT = `
   });
 `;
 
-export const PREVIEW_LINK_SCRIPT = `
+const PREVIEW_LINK_SCRIPT = `
 (function(){${PREVIEW_PINCH_ZOOM}${PREVIEW_SCROLL_SCRIPT}${PREVIEW_SELECTION_SCRIPT}
   document.addEventListener('click', function(e){
     var a = e.target && e.target.closest && e.target.closest('a[href]');
@@ -119,7 +119,7 @@ export function toExternalUrl(href: string): string | null {
 }
 
 /** 群正文没有目录授权:只允许内嵌及 HTTPS 资源,不能借本地协议读取宿主文件。 */
-export const DOCUMENT_PREVIEW_CSP = [
+const DOCUMENT_PREVIEW_CSP = [
   "default-src data: blob: https: 'unsafe-inline' 'unsafe-eval'",
   "connect-src https: wss:",
   "form-action 'none'",

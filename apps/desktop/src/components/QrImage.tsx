@@ -11,7 +11,7 @@ export function QrImage({ value, size, alt }: { value: string; size: number; alt
       <div className="grid place-items-center" style={{ width: size, height: size }}>
         {qr.state === 'value' ? <img src={qr.value} alt={alt} className="block h-full w-full" />
           : qr.state === 'error' ? <p role="alert" className="!m-0 !p-4 text-center text-[length:var(--font-caption)] text-[var(--danger-fg)]">{messageForUser(qr.error)}</p>
-          : <QrCode size={42} className="text-[var(--text-tertiary)]" aria-hidden />}
+          : <QrCode size={42} className="text-[var(--faint-fg)]" aria-hidden />}
       </div>
     </div>
   )

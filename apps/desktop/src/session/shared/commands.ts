@@ -15,7 +15,7 @@ export interface CommandDef {
   description: string;
   iconKey?: string;
   category: CommandCategory;
-  defaultHotkey?: string | ((platform: ShortcutPlatform) => string);
+  defaultHotkey?: string | ((platform: ShortcutPlatform) => string | undefined);
   /** Aliases stay bound when the primary key changes. Clearing the command disables its aliases too. */
   aliases?: readonly CommandAlias[];
   hideFromSettings?: boolean;
@@ -47,12 +47,12 @@ function defineCommands<const T extends Record<string, Omit<CommandDef, 'id'>>>(
 
 export const COMMANDS = defineCommands({
   'app.focusNextPane': {
-    label: 'Focus Next Pane', description: 'Move focus forward between the sidebar, conversation and composer',
-    category: 'View', defaultHotkey: 'F6', hideFromPalette: true, ignoreInputs: false,
+    label: 'Focus Next Pane', description: 'Move forward through messages, topics, agents and open panes',
+    category: 'View', defaultHotkey: 'Mod+]', aliases: ['F6'], hideFromPalette: true, ignoreInputs: false,
   },
   'app.focusPreviousPane': {
-    label: 'Focus Previous Pane', description: 'Move focus backward between the sidebar, conversation and composer',
-    category: 'View', defaultHotkey: 'Shift+F6', hideFromPalette: true, ignoreInputs: false,
+    label: 'Focus Previous Pane', description: 'Move backward through messages, topics, agents and open panes',
+    category: 'View', defaultHotkey: 'Mod+[', aliases: ['Shift+F6'], hideFromPalette: true, ignoreInputs: false,
   },
   'app.settings': {
     whenSessionPageHidden: 'run',
@@ -63,28 +63,19 @@ export const COMMANDS = defineCommands({
     defaultHotkey: 'Mod+,',
     category: 'Navigation',
   },
-  // Preserve existing custom bindings for the shortcut to this area.
   'app.library': {
     whenSessionPageHidden: 'reveal',
     label: 'Open Marketplace',
-    labelKey: 'extensions.tabMarket',
+    labelKey: 'apps.tabMarket',
     description: 'Open the Marketplace',
     iconKey: 'library',
     category: 'Apps',
-  },
-  'app.newProject': {
-    whenSessionPageHidden: 'reveal',
-    label: 'New Project',
-    labelKey: 'sidebar.addProject',
-    description: 'Add a new local or SSH project',
-    iconKey: 'folder-plus',
-    category: 'Create',
   },
   'app.newSession': {
     whenSessionPageHidden: 'reveal',
     label: 'New Agent',
     labelKey: 'sidebar.newTask',
-    description: 'Create a new agent in this project',
+    description: 'Create a new agent in this group',
     iconKey: 'bolt',
     defaultHotkey: 'Mod+N',
     category: 'Create',
@@ -124,7 +115,6 @@ export const COMMANDS = defineCommands({
     label: 'Mark All as Read',
     description: 'Mark all conversations as read',
     category: 'Navigation',
-    defaultHotkey: 'Shift+Escape',
   },
   'session.switchModel': {
     label: 'Switch Model',
@@ -160,7 +150,7 @@ export const COMMANDS = defineCommands({
     label: 'Go Back',
     description: 'Navigate to the previous location',
     iconKey: 'arrow-left',
-    defaultHotkey: 'Mod+[',
+    defaultHotkey: (platform) => platform === 'mac' ? undefined : 'Alt+ArrowLeft',
     category: 'Navigation',
   },
   'app.navigateForward': {
@@ -168,7 +158,7 @@ export const COMMANDS = defineCommands({
     label: 'Go Forward',
     description: 'Navigate to the next location',
     iconKey: 'arrow-right',
-    defaultHotkey: 'Mod+]',
+    defaultHotkey: (platform) => platform === 'mac' ? undefined : 'Alt+ArrowRight',
     category: 'Navigation',
   },
   'app.showKeyboardShortcuts': {
@@ -190,34 +180,25 @@ export const COMMANDS = defineCommands({
     label: 'View Changes',
     description: 'Open the Review tab in the file panel',
     iconKey: 'file-diff',
-    defaultHotkey: 'Mod+Shift+1',
     category: 'Current Conversation',
   },
   'session.sidebarFiles': {
     label: 'View Files',
     description: 'Open the Files tab in the file panel',
     iconKey: 'folder-open',
-    defaultHotkey: 'Mod+Shift+2',
-    category: 'Current Conversation',
-  },
-  'session.viewTerminals': {
-    label: 'View Terminals',
-    description: 'Open the terminal drawer',
-    iconKey: 'terminal',
     category: 'Current Conversation',
   },
   'session.newTerminal': {
     label: 'New Terminal',
     description: 'Create a new terminal session',
     iconKey: 'square-terminal',
-    defaultHotkey: 'Mod+Shift+`',
+    defaultHotkey: 'Control+Shift+`',
     category: 'Create',
   },
   'session.openBrowser': {
     label: 'Open Browser',
     description: 'Open an in-app browser for this agent',
     iconKey: 'globe',
-    defaultHotkey: 'Mod+Shift+B',
     category: 'Browser',
   },
   'session.browserGoBack': {
@@ -255,7 +236,6 @@ export const COMMANDS = defineCommands({
     label: 'Copy Browser URL',
     description: 'Copy the active browser URL',
     iconKey: 'copy',
-    defaultHotkey: 'Mod+Shift+C',
     category: 'Browser',
   },
   'session.gitFetch': {
@@ -276,31 +256,11 @@ export const COMMANDS = defineCommands({
     iconKey: 'arrow-up-to-line',
     category: 'Git',
   },
-  'task.pin': {
-    label: 'Pin',
-    description: 'Pin this agent to keep it at the top',
-    iconKey: 'pin',
-    category: 'Current Conversation',
-  },
-  'task.archive': {
-    label: 'Archive agent',
-    labelKey: 'task.archiveTaskTitle',
-    description: 'Archive the current agent',
-    iconKey: 'archive',
-    defaultHotkey: 'Mod+Shift+E',
-    category: 'Current Conversation',
-    ignoreWhenCodeEditorFocused: true,
-  },
-  'session.focusSidebar': {
-    label: 'Focus Sidebar',
-    description: 'Move focus to the left sidebar',
-    iconKey: 'panel-left',
-    category: 'Navigation',
-  },
   'session.focusComposer': {
     label: 'Focus Composer',
     description: 'Focus the message composer input',
     iconKey: 'text-cursor-input',
+    defaultHotkey: 'Shift+Escape',
     category: 'Current Conversation',
     ignoreWhenCodeEditorFocused: true,
   },
@@ -308,7 +268,6 @@ export const COMMANDS = defineCommands({
     label: 'Add Context',
     description: 'Open the context picker for the active agent',
     iconKey: 'list-plus',
-    defaultHotkey: 'Mod+Shift+A',
     category: 'Current Conversation',
     ignoreWhenCodeEditorFocused: true,
   },
@@ -316,27 +275,8 @@ export const COMMANDS = defineCommands({
     label: 'Stage All Files',
     description: 'Stage all unstaged files',
     iconKey: 'git-commit',
-    defaultHotkey: 'Mod+Shift+G',
     category: 'Git',
     ignoreWhenCodeEditorFocused: true,
-  },
-  'session.timelineNext': {
-    label: 'Next Timeline Entry',
-    description: 'Jump to the next timeline entry',
-    iconKey: 'chevron-down',
-    defaultHotkey: 'Alt+]',
-    category: 'Current Conversation',
-    ignoreWhenCodeEditorFocused: true,
-    ignoreWhenBrowserFocused: true,
-  },
-  'session.timelinePrev': {
-    label: 'Previous Timeline Entry',
-    description: 'Jump to the previous timeline entry',
-    iconKey: 'chevron-up',
-    defaultHotkey: 'Alt+[',
-    category: 'Current Conversation',
-    ignoreWhenCodeEditorFocused: true,
-    ignoreWhenBrowserFocused: true,
   },
   'app.commandPalette': {
     aliases: ['Mod+P'],
@@ -355,7 +295,7 @@ export const COMMANDS = defineCommands({
     capture: true,
     defaultHotkey: 'Mod+K',
     label: 'Quick Switcher',
-    description: 'Switch between agents, groups, projects, and contacts',
+    description: 'Switch between agents, groups, and contacts',
     category: 'Navigation',
   },
   'app.globalSearch': {
@@ -366,41 +306,32 @@ export const COMMANDS = defineCommands({
     description: 'Search what was said in every chat and agent',
     category: 'Navigation',
   },
+  'app.searchPanel': {
+    whenSessionPageHidden: 'reveal',
+    hideFromSettings: true,
+    hideFromPalette: true,
+    label: 'Show Search Panel',
+    description: 'Show the search panel with the search it holds',
+    category: 'Navigation',
+  },
   'app.toggleLeftSidebar': {
     defaultHotkey: 'Mod+Shift+S',
     label: 'Toggle Left Sidebar',
     description: 'Show or hide the left sidebar',
     category: 'View',
   },
-  'app.zenMode': {
-    defaultHotkey: platform => platform === 'mac' ? 'Control+Z' : 'Control+Shift+\\',
-    label: 'Zen Mode',
-    description: 'Hide both sidebars',
-    category: 'View',
-    ignoreWhenCodeEditorFocused: true,
-    ignoreWhenBrowserFocused: true,
-    ignoreInputs: true,
-  },
-  'app.closeModal': {
-    hideFromPalette: true,
-    defaultHotkey: 'Escape',
-    label: 'Close Modal',
-    description: 'Close the current modal or dialog',
-    category: 'Navigation',
-    hideFromSettings: true,
-  },
   'session.tabNext': {
     hideFromPalette: true,
-    aliases: ['Control+Tab'],
-    defaultHotkey: 'Mod+Alt+ArrowRight',
+    aliases: ['Mod+Alt+ArrowRight'],
+    defaultHotkey: 'Control+Tab',
     label: 'Next Tab',
     description: 'Switch to the next tab',
     category: 'Tab Navigation',
   },
   'session.tabPrev': {
     hideFromPalette: true,
-    aliases: ['Control+Shift+Tab'],
-    defaultHotkey: 'Mod+Alt+ArrowLeft',
+    aliases: ['Mod+Alt+ArrowLeft'],
+    defaultHotkey: 'Control+Shift+Tab',
     label: 'Previous Tab',
     description: 'Switch to the previous tab',
     category: 'Tab Navigation',
@@ -415,12 +346,6 @@ export const COMMANDS = defineCommands({
     defaultHotkey: 'Mod+Shift+T',
     label: 'Reopen Closed Tab',
     description: 'Reopen the most recently closed tab',
-    category: 'Tab Navigation',
-  },
-  'session.tabRename': {
-    defaultHotkey: 'Mod+Shift+R',
-    label: 'Rename Tab',
-    description: 'Rename the active tab (when supported)',
     category: 'Tab Navigation',
   },
   'session.openAddMenu': {
@@ -451,8 +376,8 @@ export const COMMANDS = defineCommands({
   'session.next': {
     hideFromPalette: true,
     defaultHotkey: 'Mod+ArrowDown',
-    label: 'Next Agent',
-    description: 'Move to the next agent in the sidebar and show it',
+    label: 'Next in Sidebar',
+    description: 'Open the next row of the sidebar, in the order it shows them',
     category: 'Navigation',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,
@@ -460,48 +385,9 @@ export const COMMANDS = defineCommands({
   'session.previous': {
     hideFromPalette: true,
     defaultHotkey: 'Mod+ArrowUp',
-    label: 'Previous Agent',
-    description: 'Move to the previous agent in the sidebar and show it',
+    label: 'Previous in Sidebar',
+    description: 'Open the previous row of the sidebar, in the order it shows them',
     category: 'Navigation',
-    ignoreWhenCodeEditorFocused: true,
-    ignoreWhenBrowserFocused: true,
-  },
-  'session.focusComposerFromSidebar': {
-    hideFromPalette: true,
-    defaultHotkey: 'ArrowRight',
-    label: 'Focus Composer From Sidebar',
-    description: 'Hand the keyboard back to the composer',
-    category: 'Navigation',
-    conflictBehavior: 'allow',
-    ignoreWhenCodeEditorFocused: true,
-    ignoreWhenBrowserFocused: true,
-  },
-  'session.projectHome': {
-    defaultHotkey: 'ArrowLeft',
-    label: 'Project Home',
-    description: "Jump to the parent project's home, where a new agent is started",
-    category: 'Navigation',
-    conflictBehavior: 'allow',
-    ignoreWhenCodeEditorFocused: true,
-    ignoreWhenBrowserFocused: true,
-  },
-  'session.backToList': {
-    hideFromPalette: true,
-    defaultHotkey: 'ArrowLeft',
-    label: 'Back To Agent List',
-    description: 'Leave the composer for the sidebar when the caret is at the start',
-    category: 'Navigation',
-    conflictBehavior: 'allow',
-    ignoreWhenCodeEditorFocused: true,
-    ignoreWhenBrowserFocused: true,
-  },
-  'session.leaveTerminal': {
-    hideFromPalette: true,
-    defaultHotkey: 'Alt+ArrowLeft',
-    label: 'Leave Terminal For Agent List',
-    description: 'Hand the keyboard from a terminal agent back to the sidebar',
-    category: 'Navigation',
-    conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,
   },
@@ -509,7 +395,7 @@ export const COMMANDS = defineCommands({
     hideFromPalette: true,
     defaultHotkey: 'Escape',
     label: 'Leave Composer',
-    description: 'Return from the composer to sidebar navigation, keeping the draft',
+    description: 'Move from the composer to the newest message, keeping the draft',
     category: 'Navigation',
     conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,
@@ -518,7 +404,7 @@ export const COMMANDS = defineCommands({
   'session.rename': {
     defaultHotkey: (platform) => sessionActionDefault('R', platform),
     label: 'Rename',
-    labelKey: 'task.rename',
+    labelKey: 'session.rename',
     description: 'Rename the highlighted agent in place',
     category: 'Navigation',
     conflictBehavior: 'allow',
@@ -565,60 +451,6 @@ export const COMMANDS = defineCommands({
     description: 'View application resource usage',
     category: 'Navigation',
   },
-  'session.tab1': {
-    hideFromPalette: true,
-    label: 'Go to Tab 1',
-    description: 'Switch to tab 1',
-    category: 'Tab Navigation',
-  },
-  'session.tab2': {
-    hideFromPalette: true,
-    label: 'Go to Tab 2',
-    description: 'Switch to tab 2',
-    category: 'Tab Navigation',
-  },
-  'session.tab3': {
-    hideFromPalette: true,
-    label: 'Go to Tab 3',
-    description: 'Switch to tab 3',
-    category: 'Tab Navigation',
-  },
-  'session.tab4': {
-    hideFromPalette: true,
-    label: 'Go to Tab 4',
-    description: 'Switch to tab 4',
-    category: 'Tab Navigation',
-  },
-  'session.tab5': {
-    hideFromPalette: true,
-    label: 'Go to Tab 5',
-    description: 'Switch to tab 5',
-    category: 'Tab Navigation',
-  },
-  'session.tab6': {
-    hideFromPalette: true,
-    label: 'Go to Tab 6',
-    description: 'Switch to tab 6',
-    category: 'Tab Navigation',
-  },
-  'session.tab7': {
-    hideFromPalette: true,
-    label: 'Go to Tab 7',
-    description: 'Switch to tab 7',
-    category: 'Tab Navigation',
-  },
-  'session.tab8': {
-    hideFromPalette: true,
-    label: 'Go to Tab 8',
-    description: 'Switch to tab 8',
-    category: 'Tab Navigation',
-  },
-  'session.tab9': {
-    hideFromPalette: true,
-    label: 'Go to Tab 9',
-    description: 'Switch to tab 9',
-    category: 'Tab Navigation',
-  },
   'chat.nextUnread': {
     label: 'Next Unread Conversation',
     description: 'Open the next unread conversation in the list',
@@ -651,15 +483,7 @@ export const COMMANDS = defineCommands({
     whenSessionPageHidden: 'run',
     ignoreWhenBrowserFocused: true,
   },
-  'app.goMessages': {
-    defaultHotkey: 'Mod+Alt+1',
-    label: 'Go to Messages',
-    description: 'Show the messages tab',
-    category: 'Navigation',
-    whenSessionPageHidden: 'run',
-  },
   'app.goContacts': {
-    defaultHotkey: 'Mod+Alt+2',
     label: 'Go to Contacts',
     description: 'Show the contacts tab',
     category: 'Navigation',
@@ -737,7 +561,7 @@ export type MenuNamedCommandId = {
   [K in CommandId]: (typeof COMMANDS)[K] extends { labelKey: string } ? K : never;
 }[CommandId];
 
-export const CONFIGURABLE_SHORTCUTS = (
+const CONFIGURABLE_SHORTCUTS = (
   Object.entries(COMMANDS) as [
     CommandId,
     (typeof COMMANDS)[CommandId],

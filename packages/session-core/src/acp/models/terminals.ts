@@ -93,15 +93,27 @@ function indexAvailable(available: readonly TerminalState[]): ReadonlyMap<string
  */
 const computedFrom = new WeakMap<TranscriptTurn, ReadonlyMap<string, TerminalState>>();
 
-/** Store only referenced presentation, through the existing whole-turn writer. */
+/**
+ * A committed turn's copy of the terminals it references, through the existing whole-turn writer. The copy of a
+ * terminal is taken when the turn first has it and once more when that terminal exits, never on its output: a changed
+ * copy is a changed turn, sent again whole to everything that keeps turns. The live view reads the live terminals, and
+ * a terminal's later output (or the session's output budget trimming an old terminal) leaves the stored copy as it was.
+ */
 export function withReferencedTerminals(turn: TranscriptTurn, available: readonly TerminalState[], limit = TERMINAL_OUTPUT_BYTE_LIMIT): TranscriptTurn {
   const ids = referencedTerminalIds(turn);
   if (ids.length === 0 && !turn.terminals?.length) return turn;
-  const live = indexAvailable(available);
+  const all = indexAvailable(available);
   const sources = computedFrom.get(turn);
-  if (sources && ids.every(id => live.get(id) === sources.get(id))) return turn;
-  const next = snapshotReferenced(turn, ids, live, limit);
-  computedFrom.set(next, new Map(ids.flatMap(id => (live.has(id) ? [[id, live.get(id)!] as const] : []))));
+  if (sources && ids.every(id => all.get(id) === sources.get(id))) return turn;
+  const stored = new Map((turn.terminals ?? []).map(terminal => [terminal.terminalId, terminal] as const));
+  const live = new Map(ids.flatMap((id) => {
+    const now = all.get(id);
+    const kept = stored.get(id);
+    return now && (!kept || (!kept.exitStatus && now.exitStatus)) ? [[id, now] as const] : [];
+  }));
+  const current = live.size === 0 && [...stored.keys()].every(id => ids.includes(id));
+  const next = current ? turn : snapshotReferenced(turn, ids, live, limit);
+  computedFrom.set(next, new Map(ids.flatMap(id => (all.has(id) ? [[id, all.get(id)!] as const] : []))));
   return next;
 }
 

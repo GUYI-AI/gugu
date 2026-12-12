@@ -1,4 +1,4 @@
-export type KeyEventLike = {
+type KeyEventLike = {
   type: string;
   key: string;
   shiftKey?: boolean;

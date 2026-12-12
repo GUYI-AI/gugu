@@ -1,5 +1,5 @@
 import { sessionBootTasks } from '../boot-tasks';
-import type { IDisposable, IInitializable } from '@gugu/session-shared';
+import type { IDisposable } from '@gugu/session-shared';
 import { eq, inArray } from 'drizzle-orm';
 import {
   parseAgentStatus,
@@ -7,7 +7,7 @@ import {
   type AgentStatus,
   type AgentStatusReading,
 } from '@gugu/core/shared/agentStatus';
-import { agentHookService } from '@main/core/agent-hooks/agent-hook-service';
+import type { AgentHookService } from '@main/core/agent-hooks/agent-hook-service';
 import { maybeShowNotification } from '@main/core/agent-hooks/notification';
 import { isSessionAutoApproved } from '@main/core/agent-hooks/turn-autonomy';
 import { getPlugin } from '@main/core/agents/plugin-registry';
@@ -57,13 +57,11 @@ import { acknowledgeErrorNotice, clearErrorNotice, quotaErrorUnseen } from './er
  * 宿主按 agent 的流唯一的来源。出生、开机收残、打断、退出、provider 门、已读都是这里的一次写入。
  */
 export type AgentStatusWriterHooks = {
-  'agent:status': (change: AgentStatusChange & { reading: AgentStatusReading; sourceId?: string }) =>
-    | void
-    | Promise<void>;
+  'agent:status': (change: AgentStatusChange & { reading: AgentStatusReading; sourceId?: string }) => void | Promise<void>;
 };
 
 /** 写口的参数:写哪条会话。`projectId` 缺省时从会话行取。 */
-export type StatusWriteParams = { sessionId: string; projectId?: string };
+type StatusWriteParams = { sessionId: string; projectId?: string };
 
 /** 一条会话的日志,以及最后一次写下的那句话。 */
 interface SessionStatusLog {
@@ -74,10 +72,32 @@ interface SessionStatusLog {
 
 type PublishMeta = { event?: AgentEvent; timestamp: number };
 
-/** 一条会话出生时写下的那一行(建行的列值来自出生规则 `birthStatusColumns`)。 */
-export type SessionBirth = Pick<Session, 'id' | 'projectId' | 'agentStatus' | 'agentStatusDetail'>;
+// #6448 Compare the readings bracketing this event batch. Older stored rows lack detail,
+// so comparing against storage would publish no-ops and could clear unread completion.
+// A new completion edge still counts even if the reading is unchanged.
+function shouldPublishReading(
+  previous: SessionStatusLog['written'], before: AgentStatusReading,
+  reading: ReturnType<typeof readStatusLog>, errorChanged: boolean,
+): boolean {
+  return reading.finished || errorChanged || (previous === null ? reading.status !== 'idle'
+    : before.status !== reading.status || before.detail !== reading.detail);
+}
 
-class AgentStatusWriter implements IInitializable, IDisposable, Hookable<AgentStatusWriterHooks> {
+function presenceTargetReading(
+  status: HarnessPresenceStatus,
+  current: AgentStatusReading | null,
+): Pick<AgentStatusReading, 'status' | 'detail'> {
+  return status === 'busy'
+    ? { status: 'working', detail: 'running' }
+    : status === 'shell' ? { status: 'working', detail: 'parked' }
+      : status === 'waiting' ? { status: 'needs_user', detail: current?.status === 'needs_user' ? current.detail : 'approval' }
+        : { status: 'idle', detail: current?.status === 'idle' ? current.detail : 'done' };
+}
+
+/** 一条会话出生时写下的那一行(建行的列值来自出生规则 `birthStatusColumns`)。 */
+type SessionBirth = Pick<Session, 'id' | 'projectId' | 'agentStatus' | 'agentStatusDetail'>;
+
+class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks> {
   private readonly logs = new Map<string, SessionStatusLog>();
   private readonly providerReviewGates = new Map<string, ProviderReviewGate>();
   private readonly providerBlockers = new Map<string, ProviderBlocker>();
@@ -101,10 +121,7 @@ class AgentStatusWriter implements IInitializable, IDisposable, Hookable<AgentSt
   private inOrder(sessionId: string, write: () => Promise<void>, version = Symbol()): Promise<void> {
     this.writeVersions.set(sessionId, version);
     const next = (this.writes.get(sessionId) ?? Promise.resolve()).then(write);
-    const settled = next.then(
-      () => undefined,
-      () => undefined,
-    );
+    const settled = next.then(() => undefined, () => undefined);
     this.writes.set(sessionId, settled);
     void settled.then(() => {
       if (this.writes.get(sessionId) === settled) this.writes.delete(sessionId);
@@ -128,9 +145,7 @@ class AgentStatusWriter implements IInitializable, IDisposable, Hookable<AgentSt
    * 这条会话此刻在跑或在等(在这个进程里有日志的才算):harness 的打断边只可能这时出现,会话在场文件的读者据此决定读不读。
    */
   isWorkingOrWaiting(sessionId: string): boolean {
-    const entry = this.logs.get(sessionId);
-    if (!entry) return false;
-    const { status } = readStatusLog(entry.state);
+    const status = this.currentReading(sessionId)?.status;
     return status === 'working' || status === 'needs_user';
   }
 
@@ -206,22 +221,14 @@ class AgentStatusWriter implements IInitializable, IDisposable, Hookable<AgentSt
     }
     const reading = readStatusLog(state);
     const previous = entry.written;
-    // 不是新事实的不发布:从没有状态的行(没有状态源)被「停下」;这一批事件没让读数动(同一句话再说一遍、
-    // 对静止的会话打断)。比的是这批事件前后的读数,❌ 比库里那一句:#6448 之前写下的行没有附属态,
-    // 拿它比会把一条什么都没改的事件当成新话写下去(还顺手把「做完未读」清成已读)。做完那条边总是新事实。
-    const unchanged = previous === null
-      ? reading.status === 'idle'
-      : before.status === reading.status && before.detail === reading.detail;
+    // 比同一批事件前后的读数。#6448 前的库行没有附属态，用它比会把同一句话重发并清掉未读。
     const errorChanged = reading.status === 'error' && beforeError !== state.error && !!meta.event?.payload.message;
-    if (unchanged && !reading.finished && !errorChanged) return;
+    if (!shouldPublishReading(previous, before, reading, errorChanged)) return;
     // 做完、等人、出错写成未读;在跑、没做完的空闲(被打断)不是一句需要你看的话。
     if (reading.finished) clearErrorNotice(sessionId);
     const unseen = reading.status === 'error' ? quotaErrorUnseen(sessionId, meta.event)
       : !(reading.status === 'working' || (reading.status === 'idle' && !reading.finished));
-    await this.publish(sessionId, entry, reading, unseen, meta, {
-      persist: true,
-      active: true,
-    });
+    await this.publish(sessionId, entry, reading, unseen, meta, { persist: true, active: true });
     // 系统横幅跟着这一份读数走,与它从哪条路来(终端 hook、ACP、宿主的等待)无关;叫不叫人由 shouldNotify 定。
     void maybeShowNotification({ sessionId, projectId: entry.projectId }, previous, reading);
   }
@@ -280,8 +287,8 @@ class AgentStatusWriter implements IInitializable, IDisposable, Hookable<AgentSt
    * 没有状态源(`agentStatus` 为 null)的会话不陈述任何一态,不发布。
    */
   birth(session: SessionBirth): Promise<void> {
-    const status = session.agentStatus ?? null;
-    if (status === null) return Promise.resolve();
+    const status = session.agentStatus;
+    if (status == null) return Promise.resolve();
     return this.inOrder(session.id, async () => {
       const detail = session.agentStatusDetail ?? null;
       const entry: SessionStatusLog = {
@@ -345,8 +352,7 @@ class AgentStatusWriter implements IInitializable, IDisposable, Hookable<AgentSt
   /** Sample after prior writes, and remember this position even after the queue becomes idle. */
   async presenceWriteVersion(sessionId: string): Promise<symbol> {
     const version = this.writeVersions.get(sessionId) ?? Symbol();
-    const ready = this.inOrder(sessionId, async () => {}, version);
-    await ready;
+    await this.inOrder(sessionId, async () => {}, version);
     return version;
   }
 
@@ -361,11 +367,7 @@ class AgentStatusWriter implements IInitializable, IDisposable, Hookable<AgentSt
       // A newer queued live fact supersedes the sample, even while logFor is waiting.
       if (writingVersion !== this.writeVersions.get(sessionId)) return [];
       const current = this.currentReading(sessionId);
-      const target: Pick<AgentStatusReading, 'status' | 'detail'> = params.status === 'busy'
-        ? { status: 'working', detail: 'running' }
-        : params.status === 'shell' ? { status: 'working', detail: 'parked' }
-          : params.status === 'waiting' ? { status: 'needs_user', detail: current?.status === 'needs_user' ? current.detail : 'approval' }
-            : { status: 'idle', detail: current?.status === 'idle' ? current.detail : 'done' };
+      const target = presenceTargetReading(params.status, current);
       // A matching snapshot cannot replace existing waits, background counts or read state.
       if (current?.status === target.status && current.detail === target.detail) return [];
       const events: AgentStatusEvent[] = [{ kind: 'Started', sessionId }];
@@ -431,7 +433,7 @@ class AgentStatusWriter implements IInitializable, IDisposable, Hookable<AgentSt
       ? { kind: 'WaitStarted', sessionId: params.sessionId, id, waitKind: 'dialog', scope: 'session' }
       : { kind: 'Error', sessionId: params.sessionId, reason };
     return this.inOrder(params.sessionId, () => this.apply(params.sessionId, () => [event], this.now())).catch(
-      (error) =>
+      (error: unknown) =>
         log.error('AgentStatusWriter: failed to write provider status', {
           sessionId: params.sessionId,
           status,
@@ -450,7 +452,7 @@ class AgentStatusWriter implements IInitializable, IDisposable, Hookable<AgentSt
     const event: AgentStatusEvent = params.open
       ? { kind: 'WaitStarted', sessionId: params.sessionId, id: params.id, waitKind: params.waitKind ?? 'approval', scope: 'host' }
       : { kind: 'WaitEnded', sessionId: params.sessionId, id: params.id };
-    void this.inOrder(params.sessionId, () => this.apply(params.sessionId, () => [event], this.now())).catch((error) =>
+    void this.inOrder(params.sessionId, () => this.apply(params.sessionId, () => [event], this.now())).catch((error: unknown) =>
       log.error('AgentStatusWriter: failed to write the host wait', { sessionId: params.sessionId, error: String(error) }),
     );
   }
@@ -484,7 +486,7 @@ class AgentStatusWriter implements IInitializable, IDisposable, Hookable<AgentSt
       const entry = await this.logFor(params.sessionId);
       if (!entry?.written) return;
       await this.publish(params.sessionId, entry, readStatusLog(entry.state), entry.written.unseen, this.now(), { persist: false });
-    }, this.writeVersions.get(params.sessionId)).catch((error) =>
+    }, this.writeVersions.get(params.sessionId)).catch((error: unknown) =>
       log.error('AgentStatusWriter: failed to publish the status source fault', { sessionId: params.sessionId, error: String(error) }),
     );
   }
@@ -578,9 +580,9 @@ class AgentStatusWriter implements IInitializable, IDisposable, Hookable<AgentSt
     });
   }
 
-  initialize(): void {
+  initialize(hooks: Pick<AgentHookService, 'on'>): void {
     this.disposers.push(
-      agentHookService.on('agent:event', (event) => {
+      hooks.on('agent:event', (event) => {
         if (event.type === 'start' && event.payload.origin !== 'subagent') {
           this.providerReviewGates.delete(event.sessionId);
           this.providerBlockers.delete(event.sessionId);

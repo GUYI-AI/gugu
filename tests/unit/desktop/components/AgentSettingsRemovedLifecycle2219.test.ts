@@ -15,8 +15,12 @@ import {
 } from '../../../support/testHarness'
 // The archive choice modal and host resolution live in archiveOwnedAgent; this test pins the settings
 // container boundary, so the confirmation stands in as "owner confirmed with the default checked option".
-const { confirmOwnedAgentArchiveMock } = vi.hoisted(() => ({ confirmOwnedAgentArchiveMock: vi.fn() }))
+const { confirmOwnedAgentArchiveMock, readMobileShell } = vi.hoisted(() => ({
+  confirmOwnedAgentArchiveMock: vi.fn(),
+  readMobileShell: vi.fn(() => false),
+}))
 vi.mock('../../../../apps/desktop/src/lib/archiveOwnedAgent', () => ({ confirmOwnedAgentArchive: confirmOwnedAgentArchiveMock }))
+vi.mock('../../../../apps/desktop/src/hooks/useMobileShell', () => ({ useMobileShell: readMobileShell }))
 vi.mock(
   '../../../../apps/desktop/src/hooks/useAgentDisplayStatus',
   () => import('../../../support/agentDisplayStatusTestDouble'),
@@ -24,6 +28,7 @@ vi.mock(
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   harness = createReactHarness()
+  readMobileShell.mockReset().mockReturnValue(false)
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   confirmOwnedAgentArchiveMock.mockReset().mockImplementation(
     async (id: string, _name: string, archive: (id: string, options: { removeSocialIdentity: boolean }) => Promise<void>) => {
@@ -32,6 +37,7 @@ beforeEach(() => {
     },
   )
 })
+
 afterEach(() => {
   clearAgentDisplayStatusOverrides()
   harness.cleanup()
@@ -55,7 +61,7 @@ describe('AgentSettingsModal removed lifecycle boundary (#2219)', () => {
       },
     )
     const deleteButton = Array.from(document.body.querySelectorAll('button')).find(
-      (button) => button.textContent === '归档 Agent',
+      (button) => button.textContent === '归档智能体',
     ) as HTMLButtonElement | undefined
     expect(deleteButton, 'active owned agent exposes the real settings delete path').toBeTruthy()
     await clickElement(deleteButton!)
@@ -75,7 +81,7 @@ describe('AgentSettingsModal removed lifecycle boundary (#2219)', () => {
       { auth: { id: 'owner-1' }, contacts: { removeOwnedAgent } },
     )
     const archiveButton = Array.from(document.body.querySelectorAll('button')).find(
-      (button) => button.textContent === '归档 Agent',
+      (button) => button.textContent === '归档智能体',
     ) as HTMLButtonElement | undefined
     await clickElement(archiveButton!)
     await waitForCondition(() => confirmOwnedAgentArchiveMock.mock.calls.length === 1, 'archive choice should open')
@@ -95,5 +101,48 @@ describe('AgentSettingsModal removed lifecycle boundary (#2219)', () => {
     expect(document.body.textContent).not.toContain('定时任务')
     expect(document.body.textContent).not.toContain('聊天记录')
     expect(document.body.textContent).not.toContain('分享')
+  })
+})
+
+describe('AgentSettingsModal navigation', () => {
+  it('falls back to the profile when a non-owner opens the webhook tab', async () => {
+    await renderWithAppProviders(
+      harness,
+      createNode(AgentSettingsModal, { agent: ownedAgent, initialTab: 'webhooks' }),
+      { auth: { id: 'viewer-1' }, contacts: {} },
+    )
+    const modal = document.body.querySelector('[data-testid="agent-settings-modal"]')
+    expect(modal?.querySelector('[data-active-tab]')?.getAttribute('data-active-tab')).toBe('profile')
+    expect(modal?.querySelector('[data-testid="agent-settings-webhooks"]')).toBeNull()
+  })
+
+  it('returns from a mobile tab to its navigation before closing the settings', async () => {
+    readMobileShell.mockReturnValue(true)
+    const onClose = vi.fn()
+    await renderWithAppProviders(
+      harness,
+      createNode(AgentSettingsModal, { agent: ownedAgent, initialTab: 'tasks', onClose }),
+      { auth: { id: 'owner-1' }, contacts: {} },
+    )
+    const modal = document.body.querySelector('[data-testid="agent-settings-modal"]')
+    const nav = modal?.querySelector('nav')
+    const detail = modal?.querySelector<HTMLElement>('[data-active-tab]')
+    expect(detail?.dataset.activeTab).toBe('tasks')
+    expect(detail?.style.display).toBe('block')
+    expect(nav?.style.display).toBe('none')
+
+    await clickElement(modal!.querySelector<HTMLButtonElement>('button[aria-label="返回"]')!)
+    expect(nav?.style.display).toBe('flex')
+    expect(detail?.style.display).toBe('none')
+    expect(onClose).not.toHaveBeenCalled()
+
+    await clickElement(nav!.querySelector('button')!)
+    expect(nav?.style.display).toBe('none')
+    expect(detail?.dataset.activeTab).toBe('profile')
+    expect(detail?.style.display).toBe('flex')
+
+    await clickElement(modal!.querySelector<HTMLButtonElement>('button[aria-label="返回"]')!)
+    await clickElement(modal!.querySelector<HTMLButtonElement>('button[aria-label="关闭"]')!)
+    expect(onClose).toHaveBeenCalledOnce()
   })
 })

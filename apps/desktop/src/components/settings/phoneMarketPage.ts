@@ -1,12 +1,13 @@
+import { bytesToBase64 } from '@shared/lib/base64'
 import { replica, useReplica, type Reading } from '../../lib/replica'
 import { useEffect } from 'react'
-import { marketUpdates, PHONE_HOST, type MarketUpdates } from '@/session/renderer/features/extensions/installed-extensions'
+import { marketUpdates, PHONE_HOST, type MarketUpdates } from '@/session/renderer/features/apps/installed-apps'
 import type { CloudMarketEntry, MarketListItem } from '@/session/shared/extensions/market'
-import { definePhoneStore } from '@/session/renderer/features/extensions/extensions-api'
-import { keepShelf, keptShelfItems } from '@/session/renderer/features/extensions/panel/kept-shelf'
+import { definePhoneStore } from '@/session/renderer/features/apps/apps-api'
+import { keepShelf, keptShelfItems } from '@/session/renderer/features/apps/panel/kept-shelf'
 import { searchApps } from '@/session/shared/extensions/app-search'
 import { marketCategoryOf, marketCategoryRank } from '@/session/shared/extensions/catalog'
-import type { ProductPageApi } from '@/session/renderer/features/extensions/panel/app-product-page'
+import type { ProductPageApi } from '@/session/renderer/features/apps/panel/app-product-page'
 import type { AppPlatform } from '@shared/extensions/app-platforms'
 import { phoneApps } from '../appSlot/phoneApps'
 
@@ -49,9 +50,9 @@ function marketItem({ manifest, ...cloud }: CloudMarketEntry): MarketListItem {
 }
 
 export const phoneProductApi: ProductPageApi = {
-  marketListing: async ({ extensionId, version }) => {
+  marketListing: async ({ extensionId: appId, version }) => {
     try {
-      return { success: true as const, data: await phoneApps.market.listing(extensionId, version) }
+      return { success: true as const, data: await phoneApps.market.listing(appId, version) }
     } catch (error) {
       return { success: false as const, error: String(error) }
     }
@@ -59,17 +60,14 @@ export const phoneProductApi: ProductPageApi = {
   // 桌面主进程的 marketRead 同一个形状:页面那一套(精选卡的首帧占位图)两端一样调。
   marketRead: async ({ path }) => {
     try {
-      const bytes = await phoneApps.market.media(path)
-      let binary = ''
-      for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000))
-      return { success: true as const, data: { base64: btoa(binary) } }
+      return { success: true as const, data: { base64: bytesToBase64(await phoneApps.market.media(path)) } }
     } catch (error) {
       return { success: false as const, error: String(error) }
     }
   },
-  marketHistory: async ({ extensionId }) => {
+  marketHistory: async ({ extensionId: appId }) => {
     try {
-      return { success: true, data: await phoneApps.market.history(extensionId) }
+      return { success: true, data: await phoneApps.market.history(appId) }
     } catch (error) {
       return { success: false, error: String(error) }
     }

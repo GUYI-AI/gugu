@@ -3,7 +3,7 @@ import { Button } from '@renderer/lib/ui/button';
 import { DialogContentArea, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
-export type PermanentDeleteDialogArgs = {
+type PermanentDeleteDialogArgs = {
   count: number;
   /**
    * 标题与正文可以由调用方给(按项目 / 按时间删时说法不同,owner 2026-11-27 00:57);不给就是第 2 稿那一句

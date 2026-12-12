@@ -3,6 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
+import { unread } from '../../../support/testHarness'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -16,7 +17,7 @@ const chats: ChatItem[] = [
   { id: 'c-group', kind: 'group', name: 'Reading group' },
   { id: 'c-dm', kind: 'dm', name: '', peer_user_id: 'u-alpha', last_message_at: '2025-12-01T00:00:00.000Z' },
 ].map((overrides) => ({
-  status: 'active', created_at: '2026-01-01T00:00:00.000Z', last_message_at: null, last_message_preview: null, unread_count: 0,
+  status: 'active', created_at: '2026-01-01T00:00:00.000Z', last_message_at: null, last_message_preview: null, ...unread(0),
   pinned_message_id: null, last_read_seq: 0, next_message_seq: 1, ...overrides,
 }) as ChatItem)
 // The chat on screen and its messages: what the @ order reads (who spoke there lately).
@@ -56,7 +57,7 @@ vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => ({
 }))
 
 const { DispatchSheet } = await import('../../../../apps/desktop/src/components/chat/DispatchSheet')
-const { pickDispatchTarget } = await import('../../../../apps/desktop/src/components/chat/dispatchAsk')
+const { pickDispatchTarget } = await import('@/lib/dispatchAsk')
 const ask = (over: Record<string, unknown>) => pickDispatchTarget({ draft: true, offers: ['chat', 'my-agent'], text: 'cite', pills: [], chat: null, preselect: null, visible: false, ...over } as never)
 
 let container: HTMLDivElement
@@ -134,7 +135,7 @@ describe('DispatchSheet', () => {
     await expect(picked).resolves.toEqual({ to: { new: true, device: 'second' }, visible: false, text: 'cite' })
   })
 
-  it('a draft from a task\'s tab: 「我的 agent」 first, the page\'s own ticked and first, only those with a session here; a pick is the place', async () => {
+  it('a draft from a task\'s tab: 「我的智能体」 first, the page\'s own ticked and first, only those with a session here; a pick is the place', async () => {
     let picked: Promise<unknown> = Promise.resolve()
     await act(async () => { picked = ask({ preselect: 'user:a-here', local: ['user:a-here', 'user:a-other'] }) })
     expect([...document.body.querySelectorAll('[data-pick-section]')].map((s) => s.getAttribute('data-pick-section'))).toEqual(['agents', 'chats'])

@@ -46,7 +46,7 @@ describe('an Edited row has the output card\'s Open with', () => {
       makeContractCtx({ width }),
       (host) => {
         const row = host.querySelector<HTMLElement>('[role="button"][title]')!
-        const mode = row.querySelector<HTMLElement>('[data-slot="opened-output-mode"]')!
+        const mode = row.querySelector<HTMLElement>('[data-slot="file-change-mode"]')!
         const inside = mode.getBoundingClientRect().right <= row.getBoundingClientRect().right + 0.5 ? 1 : 0
         mode.click()
         return { inside, menu: onOutputMenu.mock.calls.length, opened: onOpenFile.mock.calls.length + onOpenFileChange.mock.calls.length }

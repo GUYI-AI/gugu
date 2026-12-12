@@ -35,4 +35,20 @@ describe('vitest fs module cache is scoped to the lockfile (#6517)', () => {
     expect(dir.startsWith(join(root, 'node_modules', '.experimental-vitest-cache'))).toBe(true)
     expect(existsSync(dirname(dir))).toBe(false)
   })
+
+  it('changes the cache key when a workspace export moves', () => {
+    const root = mkdtempSync(join(tmpdir(), 'module-cache-'))
+    const manifest = join(root, 'packages', 'x', 'package.json')
+    writeFileSync(join(root, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n')
+    mkdirSync(dirname(manifest), { recursive: true })
+    writeFileSync(manifest, '{"name":"x","exports":{".":"./src/old.ts"}}')
+
+    const before = lockfileScopedModuleCacheDir(root)
+    expect(lockfileScopedModuleCacheDir(root)).toBe(before)
+
+    writeFileSync(manifest, '{"name":"x","exports":{".":"./src/current.ts"}}')
+    const after = lockfileScopedModuleCacheDir(root)
+    expect(after).not.toBe(before)
+    expect(lockfileScopedModuleCacheDir(root)).toBe(after)
+  })
 })

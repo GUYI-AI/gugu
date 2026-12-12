@@ -13,6 +13,7 @@ import { AgentHarnessModelChips } from '../AgentHarnessModelChips'
 import { CopyValue } from '../CopyValue'
 import { Button } from '../ui/Button'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { useEffect, useState } from 'react'
 import { cn } from '@/lib/cn'
 import { MessageCircle, Pencil, Settings, Share, Trash, UserPlus } from '@/lib/icons'
@@ -22,7 +23,6 @@ import type { AgentRequestState } from './agentContactRequest'
 import { nameClampClass, profileCardStyles as styles } from './contactsPanelStyles'
 import { ProfileCardAction } from './ProfileCardAction'
 import { isImeComposing } from '@/lib/ime'
-export type { AgentRequestState } from './agentContactRequest'
 
 
 
@@ -51,6 +51,26 @@ export function RemovedAgentContactBadge() {
   )
 }
 
+function sharedAgentRequestAction(
+  t: TFunction<'contacts'>,
+  requestState: AgentRequestState | null | undefined,
+  onRequest?: () => void,
+  onOpenGroup?: () => void,
+) {
+  const label = requestState === 'joined'
+    ? onOpenGroup ? t('commonGroups.open') : t('commonGroups.joined')
+    : requestState === 'requested'
+      ? t('commonGroups.requested')
+      : requestState === 'requesting'
+        ? t('commonGroups.requesting')
+        : t('commonGroups.requestJoin')
+  return {
+    label,
+    disabled: requestState === 'joined' ? !onOpenGroup : requestState !== 'available' || !onRequest,
+    onClick: requestState === 'joined' ? onOpenGroup : requestState === 'available' ? onRequest : undefined,
+  }
+}
+
 export function AgentContactProfileCard({
   contact,
   onSwitchToChat,
@@ -75,13 +95,7 @@ export function AgentContactProfileCard({
   const { status, presence } = useAgentDisplayStatus(contact.id)
   const { allowsLiveActions } = agentContactPresentation(status)
   const { tone, label: statusLabel } = useShownAgentContactStatus(contact.id, status, presence.presentation) // #7199 收回着 ≠ 不在线
-  const requestLabel = requestState === 'joined'
-    ? onOpenGroup ? t('commonGroups.open') : t('commonGroups.joined')
-    : requestState === 'requested'
-      ? t('commonGroups.requested')
-      : requestState === 'requesting'
-        ? t('commonGroups.requesting')
-        : t('commonGroups.requestJoin')
+  const requestAction = sharedAgentRequestAction(t, requestState, onRequest, onOpenGroup)
   const hasOwnedActions = Boolean(onSwitchToChat || onShare || onSettings)
   return (
     <div className={styles.card}>
@@ -122,11 +136,11 @@ export function AgentContactProfileCard({
             size="sm"
             className="min-w-[130px]"
             data-testid="contact-shared-agent-primary-action"
-            disabled={requestState === 'joined' ? !onOpenGroup : requestState !== 'available' || !onRequest}
-            onClick={requestState === 'joined' ? onOpenGroup : requestState === 'available' ? onRequest : undefined}
+            disabled={requestAction.disabled}
+            onClick={requestAction.onClick}
           >
             {requestState === 'joined' ? <MessageCircle size={19} /> : <UserPlus size={19} />}
-            {requestLabel}
+            {requestAction.label}
           </Button>
         </div>
       ) : null}

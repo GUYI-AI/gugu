@@ -49,7 +49,7 @@ export type PreviewRoot =
   | { kind: 'workspace'; prefix: string; segments: string[] }
   | { kind: 'machine' };
 
-type AbsoluteParts = { prefix: string; segments: string[] };
+export type AbsoluteParts = { prefix: string; segments: string[] };
 
 /**
  * `/Users/me/a.html` → `{ prefix: '/', segments: ['Users','me','a.html'] }`
@@ -102,7 +102,7 @@ export function previewRootFor(
  * 圈内取相对工作区根的那一段;圈外把整条本机绝对路径放进 pathname —— Windows 的盘符也留在
  * 里面(`/C:/x/a.html`),否则跨盘引用会丢(圈外本来就允许跨盘,见 `resolveBesideDocument`)。
  */
-export function previewPathname(root: PreviewRoot, documentPath: string): string | null {
+function previewPathname(root: PreviewRoot, documentPath: string): string | null {
   const doc = splitAbsolutePath(documentPath);
   if (!doc) return null;
   if (root.kind === 'machine') {

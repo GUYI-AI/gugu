@@ -9,6 +9,9 @@ import { BACKGROUND_TASKS_TOGGLE } from '@session-chat/state/flatten'
 import '@/styles/tokens.css'
 import '@/components/session-watch/agent-watch.css'
 import '@/components/session-watch/phone-conversation.css'
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state'
 
 let h: ReturnType<typeof createReactHarness>
 beforeEach(() => { h = createReactHarness() })

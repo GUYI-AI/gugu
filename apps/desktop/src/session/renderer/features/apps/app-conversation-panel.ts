@@ -6,7 +6,7 @@ import { readInterface, takeLegacyLocalStorage, writeInterface } from '@/lib/vie
  * the frame's buttons or the App's own
  * `gugu.bindings.setPanel` (host action `conversationPanel`, main having checked the page is drawn there).
  */
-const panelKey = (extensionId: string) => `gugu.app.${extensionId}.panel`;
+const panelKey = (appId: string) => `gugu.app.${appId}.panel`;
 const collapsedNow = new Map<string, boolean>();
 const listeners = new Set<() => void>();
 
@@ -16,23 +16,23 @@ takeLegacyLocalStorage(
   (key, raw) => writeInterface(key, raw || undefined),
 );
 
-function stored(extensionId: string): boolean {
-  return readInterface<string>(panelKey(extensionId)) === 'closed';
+function stored(appId: string): boolean {
+  return readInterface<string>(panelKey(appId)) === 'closed';
 }
 
-export function appConversationPanelCollapsed(extensionId: string): boolean {
-  let collapsed = collapsedNow.get(extensionId);
+export function appConversationPanelCollapsed(appId: string): boolean {
+  let collapsed = collapsedNow.get(appId);
   if (collapsed === undefined) {
-    collapsed = stored(extensionId);
-    collapsedNow.set(extensionId, collapsed);
+    collapsed = stored(appId);
+    collapsedNow.set(appId, collapsed);
   }
   return collapsed;
 }
 
-export function setAppConversationPanelCollapsed(extensionId: string, collapsed: boolean): void {
-  if (appConversationPanelCollapsed(extensionId) === collapsed) return;
-  collapsedNow.set(extensionId, collapsed);
-  writeInterface(panelKey(extensionId), collapsed ? 'closed' : 'open');
+export function setAppConversationPanelCollapsed(appId: string, collapsed: boolean): void {
+  if (appConversationPanelCollapsed(appId) === collapsed) return;
+  collapsedNow.set(appId, collapsed);
+  writeInterface(panelKey(appId), collapsed ? 'closed' : 'open');
   for (const listener of listeners) listener();
 }
 
@@ -43,6 +43,6 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-export function useAppConversationPanelCollapsed(extensionId: string): boolean {
-  return useSyncExternalStore(subscribe, () => appConversationPanelCollapsed(extensionId));
+export function useAppConversationPanelCollapsed(appId: string): boolean {
+  return useSyncExternalStore(subscribe, () => appConversationPanelCollapsed(appId));
 }

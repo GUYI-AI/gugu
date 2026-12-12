@@ -1,6 +1,5 @@
-import type { ProviderCustomConfig } from '@shared/core/app-settings';
+import { providerConfigDefaults, providerCustomConfigEntrySchema, type ProviderCustomConfig } from '@shared/core/app-settings';
 import { OverrideSettings } from './override-settings';
-import { providerConfigDefaults, providerCustomConfigEntrySchema } from './schema';
 
 export const providerOverrideSettings = new OverrideSettings<ProviderCustomConfig>(
   'providerConfigs',

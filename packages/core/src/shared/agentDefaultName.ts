@@ -13,10 +13,9 @@
  * The server is the authority: identity.provision_taskpage_agent lifts a candidate that is below its
  * record. A correct `floor` just means the name a session starts with is the name it keeps.
  */
-import { coreLogger } from '../log'
 import { normalizeAgentType, VALID_AGENT_TYPES } from '../agentTypes'
 import { getAgentTypeLabel } from './enums/agentTypeModels'
-export type OwnedAgentLike = { display_name: string }
+type OwnedAgentLike = { display_name: string }
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -28,7 +27,7 @@ export function agentNameSerial(name: string, label: string): number | null {
   return match ? Number(match[1]) : null
 }
 
-/** The same engine-default identity name used by automatic naming and task cards. */
+/** The same engine-default identity name used by automatic naming and Agent cards. */
 export function isAgentDefaultName(name: string, agentType: string | null | undefined): boolean {
   return agentNameSerial(name, getAgentTypeLabel(normalizeAgentType(agentType))) !== null
 }
@@ -41,7 +40,11 @@ export function parseCreatedAt(value: string | undefined): number | null {
   return Number.isFinite(at) ? at : null
 }
 
-export const AGENT_NAMING_WINDOW_MS = 60_000
+/** 从开始起名(签票 + 模型)到落名的预算。过了就放弃,名字留在序号名 / harness 起的名上(apps/desktop/electron/session-title-namer.ts)。 */
+export const SESSION_TITLE_TIMEOUT_MS = 30_000
+
+/** 「正在生成名称…」最多显示 10 秒，之后先显示序号名。起名请求可继续，晚到的名字按原规则落名。 */
+export const AGENT_NAMING_WINDOW_MS = 10_000
 
 /** A display-only deadline, measured from the identity (or session) creation time. */
 export function agentNamingUntil(name: string, agentType: string | null | undefined, createdAt: string | number | undefined, now: number): number | null {
@@ -49,9 +52,10 @@ export function agentNamingUntil(name: string, agentType: string | null | undefi
   if (created === null) return null
   const until = created + AGENT_NAMING_WINDOW_MS
   if (!Number.isFinite(until) || now >= until) return null
-  const isDefault = agentType
+  // No name yet (a just-created session before its row is named) is still being named, like a default one.
+  const isDefault = name.trim() === '' || (agentType
     ? isAgentDefaultName(name, agentType)
-    : VALID_AGENT_TYPES.some(type => isAgentDefaultName(name, type))
+    : VALID_AGENT_TYPES.some(type => isAgentDefaultName(name, type)))
   return isDefault ? until : null
 }
 
@@ -93,31 +97,4 @@ export function uniqueAgentDisplayName(
   let serial = 2
   while (taken.has(`${name} ${serial}`)) serial += 1
   return `${name} ${serial}`
-}
-
-/**
- * #1586 — derive the default name from the FRESHEST owned-agents list at submit time, not a snapshot
- * captured when the modal opened (a second agent created within ~1.5s must see the first one).
- * #6396 — together with the server's record of the highest number used, fetched in the same beat.
- *
- * Both fetches are best-effort — a transient hiccup must NOT block creation (#1183 invariant): the list
- * falls back to the caller's snapshot, the floor to 0 (the names alone still give "highest + 1").
- */
-export async function resolveAgentDefaultName(
-  fetchLatestOwned: () => Promise<OwnedAgentLike[]>,
-  fallbackOwned: OwnedAgentLike[],
-  fetchFloor: (label: string) => Promise<number>,
-  label: string,
-): Promise<string> {
-  const [owned, floor] = await Promise.allSettled([fetchLatestOwned(), fetchFloor(label)])
-  const failed = [
-    ...(owned.status === 'rejected' ? [['owned-agents list → caller snapshot', owned.reason]] : []),
-    ...(floor.status === 'rejected' ? [['serial floor → 0, numbering from the names alone', floor.reason]] : []),
-  ]
-  if (failed.length > 0) coreLogger('agent-default-name').warn({ failed: failed.map(([what, reason]) => [what, String(reason)]) }, 'fetch failed; falling back')
-  return nextAgentDefaultName(
-    owned.status === 'fulfilled' ? owned.value : fallbackOwned,
-    label,
-    { floor: floor.status === 'fulfilled' ? floor.value : 0 },
-  )
 }

@@ -3,7 +3,7 @@ import { spawnNodePty, type NodePtyProcess } from '@gugu/session-core/pty/node';
 import { log } from '@main/lib/logger';
 import type { PtyDimensions } from './pty';
 
-export interface LocalSpawnOptions extends PtyDimensions {
+interface LocalSpawnOptions extends PtyDimensions {
   id: string;
   command: string;
   args: string[];

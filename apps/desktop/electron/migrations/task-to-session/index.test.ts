@@ -7,7 +7,7 @@ import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
 import { initializeDatabase } from '@main/db/initialize'
 import type { LocalAgentRecord } from '@gugu/core/local/state/agents'
-import { backupBeforeTaskToSession, DONE_FILE, ORPHAN_DIR, runTaskToSessionOnce, SUMMARY_FILE } from './index'
+import { backupBeforeTaskToSession, DONE_FILE, ORPHAN_DIR, runTaskToSessionOnce, SUMMARY_FILE } from '../../session/main/migrations/task-to-session'
 import { openAt0031 } from './test-support'
 
 /**

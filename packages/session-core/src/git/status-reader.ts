@@ -5,12 +5,7 @@ import { countFileLines } from './file-line-count'
 import type { GitChange, GitStatusModel } from './models/status'
 import { parseNumstat, type Numstat } from './parsers/numstat-parser'
 import { mapGitChangeStatus } from './parsers/diff-parser'
-import {
-  MAX_STATUS_FILES,
-  StatusParser,
-  TooManyFilesChangedError,
-  type FileStatus
-} from './parsers/status-parser'
+import { MAX_STATUS_FILES, StatusParser, TooManyFilesChangedError, type FileStatus } from './parsers/status-parser'
 
 const MAX_DIFF_CONTENT_BYTES = 512 * 1024
 export type GitStatusReader = (worktree: string, exec: BoundExec) => Promise<GitStatusModel>
@@ -78,35 +73,29 @@ async function buildStatus(
     signal?.throwIfAborted()
     const code = `${entry.x}${entry.y}`
     const filePath = entry.rename ?? entry.path
+    const absolutePath = toAbsolutePath(worktree, filePath)
     const status = mapGitChangeStatus(code)
-
     if (entry.x !== ' ' && entry.x !== '?') {
       const stat = stagedNumstat.get(filePath)
-      staged.push({
-        path: toAbsolutePath(worktree, filePath),
-        status,
-        additions: stat?.additions ?? 0,
-        deletions: stat?.deletions ?? 0,
-        indexOid: entry.indexOid
-      })
+      staged.push({ path: absolutePath, status, additions: stat?.additions ?? 0,
+        deletions: stat?.deletions ?? 0, indexOid: entry.indexOid })
     }
 
     const isUntracked = code === '??'
     const hasUnstaged = entry.y !== ' ' && entry.y !== '?'
     if (!isUntracked && !hasUnstaged) continue
 
-    let additions = unstagedNumstat.get(filePath)?.additions ?? 0
-    const deletions = unstagedNumstat.get(filePath)?.deletions ?? 0
+    const stat = unstagedNumstat.get(filePath)
+    let additions = stat?.additions ?? 0
+    const deletions = stat?.deletions ?? 0
     if (additions === 0 && deletions === 0 && isUntracked) {
       try {
-        const result = await countFileLines(toAbsolutePath(worktree, filePath), {
-          maxBytes: MAX_DIFF_CONTENT_BYTES
-        })
+        const result = await countFileLines(absolutePath, { maxBytes: MAX_DIFF_CONTENT_BYTES })
         if (!result.truncated) additions = result.lines
       } catch {}
     }
 
-    unstaged.push({ path: toAbsolutePath(worktree, filePath), status, additions, deletions })
+    unstaged.push({ path: absolutePath, status, additions, deletions })
   }
 
   const stagedAdded = staged.reduce((sum, change) => sum + change.additions, 0)

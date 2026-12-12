@@ -6,7 +6,7 @@ import type { WatchEvent } from '../../services/fs-watch/api';
 import type { SessionRecordLocator } from '../contract';
 
 type Handle = { ready(): Promise<void>; dispose(): Promise<void> };
-export type RecordDirectoryWatch = (path: string, changed: (events?: readonly WatchEvent[]) => void, failed: (error: unknown) => void) => Handle;
+type RecordDirectoryWatch = (path: string, changed: (events?: readonly WatchEvent[]) => void, failed: (error: unknown) => void) => Handle;
 const watchDirectory: RecordDirectoryWatch = (path, changed, failed) =>
   new DirectoryWatch(path, changed, () => changed(), (_context, error) => failed(error), false);
 
@@ -145,7 +145,9 @@ export class CodexRecordEvents {
           if (this.stopped) { await handle.dispose(); return; }
           this.handles.set(path, { ino: info.ino, handle });
           await old?.handle.dispose();
-          break;
+          // A missing child may have appeared before this ancestor started reporting changes.
+          if (path === target) break;
+          path = target;
         } catch (error) {
           // A missing directory is followed from its nearest existing ancestor. A permission/watch failure is real.
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || dirname(path) === path) throw error;

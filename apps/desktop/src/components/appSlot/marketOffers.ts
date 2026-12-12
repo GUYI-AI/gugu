@@ -1,5 +1,5 @@
 import { replica } from '../../lib/replica'
-import type { MarketOffer } from '../extensionBundle/installOffers'
+import type { MarketOffer } from '../appBundle/installOffers'
 import { appsHere } from './appsHere'
 
 /** The market's Apps this device can install (161 10-15), from the index in hand, pushed by `appsHere.onMarketChanged`. */

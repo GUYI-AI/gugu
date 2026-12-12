@@ -1,9 +1,9 @@
 import { observer } from 'mobx-react-lite';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { PermissionBand } from '@gugu/session-ui/react/components';
-import { useHostAskBand } from '@renderer/features/extensions/use-session-host-ask';
-import { SessionHostQuestion } from '@renderer/features/extensions/session-host-question';
-import { SessionPasswordRequest } from '@renderer/features/extensions/session-password-request';
+import { useHostAskBand } from '@renderer/features/apps/use-session-host-ask';
+import { SessionHostQuestion } from '@renderer/features/apps/session-host-question';
+import { SessionPasswordRequest } from '@renderer/features/apps/session-password-request';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { composerLayerHoldsFocus, sessionNavigationFocus } from '@renderer/features/sidebar/session-navigation-focus';
 import { usePaneContext } from '@renderer/features/tabs/pane-context';
@@ -16,7 +16,6 @@ import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark
 import {
   useSessions,
   useSessionViewContext,
-  useWorkspaceId,
   useWorkspaceViewModel,
 } from '@renderer/features/sessions/session-view-context';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -45,10 +44,11 @@ import { scheduleSlotShown, SessionScheduleSlot } from './session-schedule-chip'
 
 export const SessionsPanel = observer(function SessionsPanel() {
   const { translate } = useSessionMessages();
-  const { sessionId } = useSessionViewContext();
+  // A session just created here is drawn before its workspace exists (SessionContentGate): it waits on the loading
+  // view below, and its terminal mounts once the workspace does.
+  const { sessionId, workspaceId } = useSessionViewContext();
   const sessionView = useWorkspaceViewModel();
   const sessions = useSessions();
-  const workspaceId = useWorkspaceId();
   const { settings: interfaceSettingsReading } = useAppSettingsKey('interface');
   const { pane } = usePaneContext();
   const isActive = useIsActiveSession(sessionId);
@@ -195,6 +195,7 @@ export const SessionsPanel = observer(function SessionsPanel() {
             <PaneSizingContextProvider ptySessionIds={allPtySessionIds} bottomPadding={contextBarHeight}>
               <div className="flex min-h-0 flex-1 flex-col">
                 {activeSessionStoreId
+                  && workspaceId
                   && activePtySessionId
                   && activePtySession?.status === 'ready'
                   && activePtySession.pty

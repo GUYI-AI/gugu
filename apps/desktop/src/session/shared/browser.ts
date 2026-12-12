@@ -16,21 +16,21 @@ export const DEFAULT_BROWSER_PROFILES: BrowserProfile[] = [
 
 export type BrowserProfileSelection = string;
 
-export const BROWSER_PROFILE_PARTITION = `${BROWSER_PARTITION_PREFIX}-profile`;
+const BROWSER_PROFILE_PARTITION = `${BROWSER_PARTITION_PREFIX}-profile`;
 
-export type BrowserNavigationProtocol = 'about:' | 'file:' | 'http:' | 'https:';
+type BrowserNavigationProtocol = 'about:' | 'file:' | 'http:' | 'https:';
 
-export type BrowserUrlNormalizeResult =
+type BrowserUrlNormalizeResult =
   | { ok: true; url: string; protocol: BrowserNavigationProtocol }
   | { ok: false; reason: BrowserUrlRejectionReason };
 
-export type BrowserUrlRejectionReason =
+type BrowserUrlRejectionReason =
   | 'empty'
   | 'invalid-url'
   | 'unsupported-protocol'
   | 'unsupported-file-url';
 
-export type BrowserUrlNormalizeOptions = {
+type BrowserUrlNormalizeOptions = {
   allowFileUrls?: boolean;
   allowSearchQueries?: boolean;
 };
@@ -136,11 +136,11 @@ export type BrowserDiagnosticsEntry = {
 };
 
 export const BROWSER_DEFAULT_URL = 'about:blank';
-export const BROWSER_DEFAULT_SEARCH_URL = 'https://www.google.com/search';
+const BROWSER_DEFAULT_SEARCH_URL = 'https://www.google.com/search';
 
 const BROWSER_RESERVED_SCHEMES = new Set(['about', 'data', 'file', 'http', 'https', 'javascript']);
 
-export const BROWSER_ZOOM_FACTORS = [
+const BROWSER_ZOOM_FACTORS = [
   0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5,
 ] as const;
 
@@ -295,7 +295,7 @@ export function browserProfilePartition(profileId: string): string {
   return `${BROWSER_PARTITION_PREFIX}-profile-${profileId}`;
 }
 
-export function makeIsolatedBrowserPartition(identity: BrowserSessionIdentity): string {
+function makeIsolatedBrowserPartition(identity: BrowserSessionIdentity): string {
   return [
     BROWSER_PARTITION_PREFIX,
     'isolated',

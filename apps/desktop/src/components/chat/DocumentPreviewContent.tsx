@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -153,8 +154,8 @@ function DocxPreview({ data, onOpenExternally }: { data: ArrayBuffer; onOpenExte
         renderAltChunks: false,
         useBase64URL: true,
       }))
-      .catch((cause) => {
-        if (active) setError(cause instanceof Error ? cause.message : t('chatArea.filePreview.renderFailed'))
+      .catch((cause: unknown) => {
+        if (active) setError(messageForUser(cause, { fallback: t('chatArea.filePreview.renderFailed'), scope: 'file-preview/render' }))
       })
 
     return () => {
@@ -207,10 +208,10 @@ function PptxPreview({ data, onOpenExternally }: { data: ArrayBuffer; onOpenExte
         viewer = loaded
         setRendering(false)
       })
-      .catch((cause) => {
+      .catch((cause: unknown) => {
         if (!controller.signal.aborted) {
           setRendering(false)
-          setError(cause instanceof Error ? cause.message : t('chatArea.filePreview.renderFailed'))
+          setError(messageForUser(cause, { fallback: t('chatArea.filePreview.renderFailed'), scope: 'file-preview/render' }))
         }
       })
     return () => {
@@ -264,7 +265,7 @@ function XlsxPreview({ data, onOpenExternally }: { data: ArrayBuffer; onOpenExte
     })().catch((cause: unknown) => {
       if (!active) return
       setRendering(false)
-      setError(cause instanceof Error ? cause.message : t('chatArea.filePreview.renderFailed'))
+      setError(messageForUser(cause, { fallback: t('chatArea.filePreview.renderFailed'), scope: 'file-preview/render' }))
     })
     return () => {
       active = false

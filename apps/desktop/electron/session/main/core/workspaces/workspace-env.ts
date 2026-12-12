@@ -1,6 +1,6 @@
 import { sessionBrowserEnv } from '../pty/server-browser-env';
 
-export interface SessionEnvContext {
+interface SessionEnvContext {
   /** 变量名还叫 TASK_*:那是用户脚本里写着的名字(`.gugu.json`),值是这条会话的。 */
   session: { id: string; title: string };
   sessionPath: string;

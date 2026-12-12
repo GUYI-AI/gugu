@@ -13,7 +13,7 @@ public final class GuguAuthStoragePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise),
     ]
     private let queue = DispatchQueue(label: "app.gugu.auth-storage")
-    private let service = (Bundle.main.bundleIdentifier ?? "app.gugu.chat") + ".auth-storage"
+    private let service = (Bundle.main.bundleIdentifier ?? "unidentified-ios-app") + ".auth-storage"
     private let temporaryKeys: Set<String> = ["sb-main-code-verifier", "sb-main-oauth-pending"]
     private let ownerSession: GuguIOSOwnerSession?
     private struct PendingWrite {
@@ -105,7 +105,7 @@ public final class GuguAuthStoragePlugin: CAPPlugin, CAPBridgedPlugin {
             }
         }
         if pending.key == "sb-main", let ownerSession {
-            ownerSession.prepareMainWrite(nextOwnerId: pending.session?.ownerId, nextAccessToken: pending.session?.accessToken) { prepared($0.map { Optional.some($0) }) }
+            ownerSession.prepareLocalMainWrite(nextOwnerId: pending.session?.ownerId, nextAccessToken: pending.session?.accessToken) { prepared($0.map { Optional.some($0) }) }
         } else { prepared(.success(nil)) }
     }
 

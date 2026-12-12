@@ -34,7 +34,6 @@ export type { ChatTranslator, ChatTranslationSubscriber, ChatTranslationValues }
 
 export { connectSession, createChatState, tailMode, pinTopMode } from './state/chat-state';
 export { pendingPromptTurn, pendingPromptLanded } from './state/pending-prompt';
-export { turnDiscardedId } from './state/flatten';
 export type {
   ChatState,
   ChatStateOptions,
@@ -42,6 +41,7 @@ export type {
   HeightmapStore,
   ChatSessionState,
   ChatSessionSnapshot,
+  FileReading,
   PendingPrompt,
   ConnectSessionSource,
   ConnectSessionOptions,
@@ -74,7 +74,8 @@ export type {
   ChatResourceLink,
   ResourceTarget,
   OpenedOutput,
-  OpenedOutputItem,
+  TurnOutput,
+  TurnOutputsItem,
   ChatPlan,
   ChatPlanEntry,
   PlanEntryStatus,
@@ -89,6 +90,8 @@ export type {
   AcpPermissionRequest,
   PlanState,
   SessionPlans,
+  StartPhase,
+  StartWord,
 } from './model';
 
 // ── Transcript API ────────────────────────────────────────────────────────────
@@ -125,7 +128,6 @@ export type {
 
 // ── Command provider ──────────────────────────────────────────────────────────
 
-export type { CommandProvider, ChatCommandMeta } from './core/markdown/command-provider';
 
 // ── Commands + scroll helpers ─────────────────────────────────────────────────
 

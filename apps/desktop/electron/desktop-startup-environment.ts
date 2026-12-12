@@ -1,0 +1,101 @@
+import { app } from 'electron'
+import { existsSync, mkdirSync, renameSync } from 'fs'
+import { homedir } from 'os'
+import { dirname, join, resolve } from 'path'
+import { resolveGuguHome } from '@gugu/core'
+import { tierSuffix } from '@gugu/core/shared/ui/guguLink'
+import { isDevtoolsLocked } from './devtools-lock'
+import type { createLogger } from './lib/logger'
+import { pinDesktopPointerMedia } from './linux-pointer-media'
+import { getArgValue } from './process-args'
+import { enterUserDataDirectory } from './working-directory'
+
+export function configureDesktopUserData(
+  serverMode: boolean,
+  writeSharedUserDataPointer: (directory: string) => void,
+): string | undefined {
+  const userDataDir = getArgValue('--user-data-dir') ?? process.env.GUGU_USER_DATA_DIR
+  // Resolve a relative override before leaving the launch directory.
+  if (userDataDir) app.setPath('userData', resolve(userDataDir))
+  if (!serverMode) {
+    const directory = app.getPath('userData')
+    // @@@app-cwd Leave the launch directory before starting children. On Windows it can be the installation directory.
+    enterUserDataDirectory(directory)
+    // @@@5080 Read the directory after setPath so desktop and headless see the same sessions.
+    // Only the default desktop owns the headless pointer. An isolated profile may disappear after testing.
+    if (!userDataDir) writeSharedUserDataPointer(directory)
+  }
+  return userDataDir
+}
+
+export function configureDesktopRuntimeEnvironment(
+  userDataDir: string | undefined,
+  tier: string,
+  distribution: string,
+  log: (message: string) => void,
+): void {
+  const env = process.env
+  // @@@home-unify Desktop, CLI and runtime share the default account home. Test profiles keep a private home.
+  if (!env.GUGU_HOME) {
+    const legacy = join(app.getPath('userData'), 'gugu-home')
+    let home = legacy
+    if (!userDataDir) {
+      home = tier === 'production' ? resolveGuguHome(env) : join(homedir(), `.gugu${tierSuffix(tier)}`)
+    }
+    if (legacy !== home && existsSync(legacy) && !existsSync(home)) {
+      mkdirSync(dirname(home), { recursive: true })
+      renameSync(legacy, home)
+    }
+    env.GUGU_HOME = home
+  }
+  // @@@tmux-socket-isolation Keep Gugu sessions off the user's default tmux socket, with a separate label per tier.
+  if (!env.GUGU_TMUX_SOCKET_LABEL) env.GUGU_TMUX_SOCKET_LABEL = `gugu${tierSuffix(tier)}`
+  // @@@spawn-tmux-bin Prefer the bundled executable so an app launch works without the shell's PATH.
+  if (!env.GUGU_TMUX_BIN) {
+    const resources = app.isPackaged ? process.resourcesPath : app.getAppPath()
+    const bundledTmux = process.platform === 'win32'
+      ? join(resources, 'psmux-bundle', 'tmux.exe')
+      : join(resources, 'tmux-bundle', 'tmux')
+    if (existsSync(bundledTmux)) {
+      env.GUGU_TMUX_BIN = bundledTmux
+      log(`[tmux] using bundled tmux: ${bundledTmux}`)
+    }
+  }
+  // @@@tier-device-id #523 Core includes the build tier so live and beta register separately. Production keeps the legacy device id.
+  if (!env.GUGU_TIER) env.GUGU_TIER = tier
+  // @@@fleet-version #663 Report the actual build in heartbeat capabilities for the devices list and
+  // rollout tracking (#966). Override stale parent values; other account hosts inherit these variables.
+  env.GUGU_APP_VERSION = app.getVersion()
+  env.GUGU_BUILD_DISTRIBUTION = distribution
+}
+
+export function configureDesktopLaunchSwitches(devtoolsLockLogger: Pick<ReturnType<typeof createLogger>, 'warn'>): void {
+  // Electron 45's official unresponsive-frame stack collector requires this Blink feature.
+  const features = app.commandLine.getSwitchValue('enable-features').split(',').filter(Boolean)
+  app.commandLine.appendSwitch('enable-features', [...new Set([...features, 'DocumentPolicyIncludeJSCallStacksInCrashReports'])].join(','))
+  // @@@yatu-cdp The UI test browser can opt in via GUGU_DEBUG_PORT. CDP stays off by default.
+  // @@@devtools-lock Locked builds refuse an explicit debug port. Install launch switches before app readiness.
+  if (process.env.GUGU_DEBUG_PORT) {
+    if (isDevtoolsLocked()) {
+      // ❌ Log an explicitly rejected debug port. Silence would lead someone debugging to a port that never opened.
+      devtoolsLockLogger.warn(
+        { port: process.env.GUGU_DEBUG_PORT },
+        '装机包忽略 GUGU_DEBUG_PORT:CDP 端口在锁定态下一律不开',
+      )
+    } else {
+      app.commandLine.appendSwitch('remote-debugging-port', process.env.GUGU_DEBUG_PORT)
+    }
+  }
+  // #7199 Unpackaged voice-note tests can supply a recording without the real microphone or OS consent prompt.
+  if (process.env.GUGU_FAKE_MICROPHONE_FILE?.trim() && !app.isPackaged) {
+    app.commandLine.appendSwitch('use-fake-device-for-media-stream')
+    app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.GUGU_FAKE_MICROPHONE_FILE.trim())
+    // 音频服务的沙箱不让它读那个文件(「Failed to read … as input」,读出来全是静音)。
+    app.commandLine.appendSwitch('disable-features', 'AudioServiceSandbox')
+  }
+  // @@@5637 Keep pin/archive hover actions visible on VNC/X11 desktops that report pointer:none.
+  pinDesktopPointerMedia(app.commandLine)
+  // @@@no-renderer-ax Avoid background accessibility-tree work at the cost of screen-reader access to web content.
+  // A platform accessibility client can leave the Chromium tree enabled after one read. Even an idle animated window then recalculates and serializes the tree every frame.
+  app.commandLine.appendSwitch('disable-renderer-accessibility')
+}

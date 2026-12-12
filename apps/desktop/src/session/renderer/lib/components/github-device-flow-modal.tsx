@@ -1,6 +1,6 @@
 import { notify } from '@/lib/notices'
 import { i18n } from '@/i18n'
-import '@/components/connections/connection-copy'
+import '@/lib/connection-copy'
 import { platform } from '@/platform';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -30,7 +30,7 @@ import {
 import type { GitHubUser } from '@shared/github';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 
-export type GithubDeviceFlowModalArgs = {
+type GithubDeviceFlowModalArgs = {
   onError?: (error: string) => void;
   /**
    * 资源库看的是别的机器时(#6264):设备码在那台机器上申请、登录结果存在那台机器上;
@@ -135,7 +135,7 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
         log.error('Failed to copy:', err);
         if (!isAutomatic) {
           toast({
-            title: translateSessionMessage('task.copyFailed'),
+            title: translateSessionMessage('session.copyFailed'),
             description: messageForUser(err),
             variant: 'destructive',
           });

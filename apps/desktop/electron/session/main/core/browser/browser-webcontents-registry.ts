@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { browserAnnotationSpaceChannel } from '@shared/events/browserEvents';
 import { annotationConversationKey, type AnnotationConversation } from '@shared/browser-annotation';
-import { showContentContextMenu } from '../../../../content-context-menu';
-import { showEditableContextMenu } from '../../../../editable-context-menu';
+import { showContentContextMenu } from '@main/core/context-menu/content-context-menu';
+import { showEditableContextMenu } from '@main/core/context-menu/editable-context-menu';
 import type { ContentMenuEntry } from '@shared/content-context-menu';
 import { linkMenuEntries } from '@shared/link-menu';
 import { sessionHostCopy } from '@main/core/host-copy';
@@ -36,6 +37,8 @@ import { COMMANDS, type CommandId } from '@shared/commands';
 import { effectiveAliases, getEffectiveHotkey } from '@shared/effective-hotkey';
 import { isGoogleAuthUrl, userAgentForBrowserUrl } from './browser-user-agent';
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
+
+type BrowserPlacement = { window: () => BrowserWindow | null; origin: () => { x: number; y: number } };
 
 type RegisteredBrowserSession = {
   browserId: string;
@@ -73,6 +76,13 @@ const SITE_DATA_CLEAR_DATA_TYPES = [
 ] as unknown as NonNullable<ClearDataOptions['dataTypes']>;
 
 export class BrowserWebContentsRegistry {
+  /** Holds a page a browser tab opened until its new tab mounts it (browser-page-views.ts sets it). */
+  private keepOpenedPage: ((browserId: string, options: BrowserWindowConstructorOptions) => WebContents) | null = null;
+
+  setOpenedPageKeeper(keep: (browserId: string, options: BrowserWindowConstructorOptions) => WebContents): void {
+    this.keepOpenedPage = keep;
+  }
+
   private readonly sessionsByBrowserId = new Map<string, RegisteredBrowserSession>();
   private readonly webContentsByBrowserId = new Map<string, WebContents>();
   private readonly browserIdByWebContentsId = new Map<number, string>();
@@ -136,11 +146,7 @@ export class BrowserWebContentsRegistry {
   }
 
   get registeredPartitions(): ReadonlySet<string> {
-    const partitions = new Set<string>();
-    for (const registered of this.sessionsByBrowserId.values()) {
-      partitions.add(registered.partition);
-    }
-    return partitions;
+    return new Set(Array.from(this.sessionsByBrowserId.values(), ({ partition }) => partition));
   }
 
   /** 这个页签登记过、用的是这份配置(建网页之前核对:网页只开在登记过的页签与配置里)。 */
@@ -161,7 +167,7 @@ export class BrowserWebContentsRegistry {
   adoptPageWebContents(
     browserId: string,
     webContents: WebContents,
-    placement: { window: () => BrowserWindow | null; origin: () => { x: number; y: number } }
+    placement: BrowserPlacement
   ): void {
     if (webContents.isDestroyed()) throw new Error('the browser tab was closed');
     const webContentsId = webContents.id;
@@ -209,7 +215,6 @@ export class BrowserWebContentsRegistry {
       if (registered.sessionId !== sessionId) continue;
       const webContents = this.webContentsByBrowserId.get(browserId);
       if (!webContents || webContents.isDestroyed()) continue;
-      if (webContents.isDestroyed()) continue;
       found.push({ browserId, webContents, at: this.lastActiveAt.get(browserId) ?? 0 });
     }
     return found.sort((a, b) => b.at - a.at).map(({ browserId, webContents }) => ({ browserId, webContents }));
@@ -240,7 +245,6 @@ export class BrowserWebContentsRegistry {
   openDevTools(browserId: string): boolean {
     const webContents = this.webContentsByBrowserId.get(browserId);
     if (!webContents || webContents.isDestroyed()) return false;
-    if (webContents.isDestroyed()) return false;
     webContents.openDevTools({ mode: 'detach' });
     return true;
   }
@@ -248,7 +252,6 @@ export class BrowserWebContentsRegistry {
   async captureScreenshotToClipboard(browserId: string): Promise<boolean> {
     const webContents = this.webContentsByBrowserId.get(browserId);
     if (!webContents || webContents.isDestroyed()) throw new Error('Browser is no longer available');
-    if (webContents.isDestroyed()) throw new Error('the browser tab was closed');
     const image = await webContents.capturePage();
     if (webContents.isDestroyed()) throw new Error('the browser tab was closed');
     if (image.isEmpty()) throw new Error('Browser screenshot is empty');
@@ -301,38 +304,35 @@ export class BrowserWebContentsRegistry {
 
   private hardenBrowserWebContents(
     webContents: WebContents,
-    placement: { window: () => BrowserWindow | null; origin: () => { x: number; y: number } }
+    placement: BrowserPlacement
   ): void {
     webContents.setWindowOpenHandler((details) => {
-      if (webContents.isDestroyed()) { return { action: 'deny' }; }
-      if (!isSupportedBrowserNavigationUrl(details.url)) {
-        return { action: 'deny' };
-      }
+      if (webContents.isDestroyed() || !isSupportedBrowserNavigationUrl(details.url)) return { action: 'deny' };
       if (details.disposition === 'new-window' && isAllowedAuthPopupUrl(details.url)) {
         // window.open popups (OAuth sign-in flows) need a real child window in
         // the same partition so window.opener/postMessage keep working.
         return { action: 'allow', overrideBrowserWindowOptions: BROWSER_POPUP_WINDOW_OPTIONS };
       }
       const sourceBrowserId = this.browserIdByWebContentsId.get(webContents.id);
-      if (sourceBrowserId && isExternalHttpUrl(details.url)) {
-        events.emit(browserOpenInNewTabChannel, { sourceBrowserId, url: details.url });
-      }
-      return { action: 'deny' };
+      const keepOpened = this.keepOpenedPage;
+      if (!sourceBrowserId || !isExternalHttpUrl(details.url) || !keepOpened) return { action: 'deny' };
+      // @@@opened-page-tab - the page the site opened becomes a sibling tab, as itself: Chromium creates it in the
+      // opener's browsing context, so window.opener / postMessage keep working (a sign-in popup can report back).
+      // Loading the URL into a fresh tab instead cuts the opener and breaks every popup sign-in but the ones above.
+      return {
+        action: 'allow',
+        // The tab lives on its own: closing the tab that opened it leaves it open.
+        outlivesOpener: true,
+        createWindow: (options) => {
+          const browserId = randomUUID();
+          const opened = keepOpened(browserId, options);
+          events.emit(browserOpenInNewTabChannel, { sourceBrowserId, url: details.url, browserId });
+          return opened;
+        },
+      };
     });
 
-    this.bindAppShortcuts(webContents, (commandId) => {
-      if (webContents.isDestroyed()) return false;
-      if (commandId !== 'session.browserCopyUrl') {
-        const browserId = this.browserIdByWebContentsId.get(webContents.id);
-        if (!browserId) return false;
-        events.emit(browserAppShortcutChannel, { source: { kind: 'browser', browserId }, commandId });
-        return true;
-      }
-      const normalized = normalizeBrowserUrl(webContents.getURL(), { allowSearchQueries: false });
-      if (!normalized.ok || !isExternalHttpUrl(normalized.url)) return false;
-      copyTextThenNotify(normalized.url, () => events.emit(browserLinkCopiedChannel, { kind: 'url', url: normalized.url }));
-      return true;
-    }, (direction) => {
+    this.bindAppShortcuts(webContents, (commandId) => this.handleBrowserCommand(webContents, commandId), (direction) => {
       if (webContents.isDestroyed()) return false;
       const browserId = this.browserIdByWebContentsId.get(webContents.id);
       if (!browserId) return false;
@@ -342,51 +342,7 @@ export class BrowserWebContentsRegistry {
 
     webContents.on('context-menu', (event, params) => {
       event.preventDefault();
-      if (webContents.isDestroyed()) return;
-      const window = placement.window();
-      const origin = placement.origin();
-      const position = { window: window ?? undefined, x: origin.x + params.x, y: origin.y + params.y };
-      if (params.isEditable) {
-        const report = (error: unknown) => log.error('Browser editing menu failed', { error: String(error) });
-        void showEditableContextMenu(webContents, params, position, report).catch(report);
-        return;
-      }
-      const selectionText = (params.selectionText ?? '').trim();
-      if (!selectionText) {
-        clearWebviewSelection(webContents);
-      }
-
-      const target = getBrowserContextTarget(params);
-      const openInNewTab = (url: string) => {
-        const sourceBrowserId = this.browserIdByWebContentsId.get(webContents.id);
-        if (sourceBrowserId) events.emit(browserOpenInNewTabChannel, { sourceBrowserId, url });
-      };
-      const copyTarget = (kind: 'link' | 'image', url: string) =>
-        copyTextThenNotify(url, () => events.emit(browserLinkCopiedChannel, { kind, url }));
-      // A link offers the one link menu (@@@link-menu); an image keeps its own rows.
-      const targetItems: ContentMenuEntry[] = target?.kind === 'link'
-        ? linkMenuEntries(sessionHostCopy().linkMenu, (action) => {
-          if (action === 'copy-link') copyTarget('link', target.url);
-          else if (action === 'open-link-system') void shell.openExternal(target.url);
-          else openInNewTab(target.url);
-        })
-        : target?.kind === 'image'
-          ? [
-            { id: 'copy-link', label: 'Copy Image URL', click: () => copyTarget('image', target.url) },
-            { id: 'open-link', label: 'Open Image', click: () => { void webContents.loadURL(target.url); } },
-            { id: 'open-tab', label: 'Open Image in New Tab', click: () => openInNewTab(target.url) },
-          ]
-          : [];
-      const template: ContentMenuEntry[] = [
-        ...(selectionText ? [{ id: 'copy', label: 'Copy', click: () => copyTextThenNotify(selectionText) }] : []),
-        ...(selectionText && targetItems.length ? [{ type: 'separator' as const }] : []),
-        ...targetItems,
-        ...(selectionText || targetItems.length ? [{ type: 'separator' as const }] : []),
-        { id: 'reload', label: 'Reload', click: () => webContents.reload() },
-      ];
-
-      // 右键的坐标是网页自己的;菜单弹在网页所在的窗口上,换成窗口内容区的坐标。
-      showContentContextMenu(template, position);
+      this.showBrowserContextMenu(webContents, params, placement);
     });
 
     webContents.on('did-create-window', (window) => {
@@ -402,6 +358,68 @@ export class BrowserWebContentsRegistry {
     });
 
     installBrowserUserAgentSwitch(webContents);
+  }
+
+  private handleBrowserCommand(webContents: WebContents, commandId: CommandId): boolean {
+    if (webContents.isDestroyed()) return false;
+    if (commandId !== 'session.browserCopyUrl') {
+      const browserId = this.browserIdByWebContentsId.get(webContents.id);
+      if (!browserId) return false;
+      events.emit(browserAppShortcutChannel, { source: { kind: 'browser', browserId }, commandId });
+      return true;
+    }
+    const normalized = normalizeBrowserUrl(webContents.getURL(), { allowSearchQueries: false });
+    if (!normalized.ok || !isExternalHttpUrl(normalized.url)) return false;
+    copyTextThenNotify(normalized.url, () => events.emit(browserLinkCopiedChannel, { kind: 'url', url: normalized.url }));
+    return true;
+  }
+
+  private showBrowserContextMenu(webContents: WebContents, params: Electron.ContextMenuParams, placement: BrowserPlacement): void {
+    if (webContents.isDestroyed()) return;
+    const window = placement.window();
+    const origin = placement.origin();
+    const position = { window: window ?? undefined, x: origin.x + params.x, y: origin.y + params.y };
+    if (params.isEditable) {
+      const report = (error: unknown) => log.error('Browser editing menu failed', { error: String(error) });
+      void showEditableContextMenu(webContents, params, position, report).catch(report);
+      return;
+    }
+    const selectionText = (params.selectionText ?? '').trim();
+    if (!selectionText) {
+      clearWebviewSelection(webContents);
+    }
+
+    const target = getBrowserContextTarget(params);
+    const openInNewTab = (url: string) => {
+      const sourceBrowserId = this.browserIdByWebContentsId.get(webContents.id);
+      if (sourceBrowserId) events.emit(browserOpenInNewTabChannel, { sourceBrowserId, url });
+    };
+    const copyTarget = (kind: 'link' | 'image', url: string) =>
+      copyTextThenNotify(url, () => events.emit(browserLinkCopiedChannel, { kind, url }));
+    // A link offers the one link menu (@@@link-menu); an image keeps its own rows.
+    const targetItems: ContentMenuEntry[] = target?.kind === 'link'
+      ? linkMenuEntries(sessionHostCopy().linkMenu, (action) => {
+        if (action === 'copy-link') copyTarget('link', target.url);
+        else if (action === 'open-link-system') void shell.openExternal(target.url);
+        else openInNewTab(target.url);
+      })
+      : target?.kind === 'image'
+        ? [
+          { id: 'copy-link', label: 'Copy Image URL', click: () => copyTarget('image', target.url) },
+          { id: 'open-link', label: 'Open Image', click: () => { void webContents.loadURL(target.url); } },
+          { id: 'open-tab', label: 'Open Image in New Tab', click: () => openInNewTab(target.url) },
+        ]
+        : [];
+    const template: ContentMenuEntry[] = [
+      ...(selectionText ? [{ id: 'copy', label: 'Copy', click: () => copyTextThenNotify(selectionText) }] : []),
+      ...(selectionText && targetItems.length ? [{ type: 'separator' as const }] : []),
+      ...targetItems,
+      ...(selectionText || targetItems.length ? [{ type: 'separator' as const }] : []),
+      { id: 'reload', label: 'Reload', click: () => webContents.reload() },
+    ];
+
+    // 右键的坐标是网页自己的;菜单弹在网页所在的窗口上,换成窗口内容区的坐标。
+    showContentContextMenu(template, position);
   }
 }
 
@@ -548,7 +566,7 @@ function getBrowserShortcuts(
 ): Map<CommandId, ParsedShortcut[]> {
   const shortcuts = new Map<CommandId, ParsedShortcut[]>();
   for (const commandId of Object.keys(COMMANDS) as CommandId[]) {
-    if (commandId === 'app.closeModal' || COMMANDS[commandId].ignoreWhenBrowserFocused) {
+    if (COMMANDS[commandId].ignoreWhenBrowserFocused) {
       continue;
     }
 

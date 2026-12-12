@@ -2,14 +2,14 @@
  * delivery-routing S2b —— 聊天消息的读者(pull/收件箱模型)。
  *
  * agent 的会话是一个读者:云端聊天是唯一耐久层(消息本体 + last_read_seq 水位 + 逐条精确读行),
- * 本机不保存聊天消费水位;归档只额外持久记录拒投 ID,不伪造已读。session_spawn 的本机 outbox 是兼容投影,取走即删。
+ * 本机不保存聊天消费水位;归档只额外持久记录拒投 ID,不伪造已读。
  * 四个触发(nudge / 回合结束 / 会话唤醒完成 / 开机扫)
  * 都收敛到 pullAgentInbox:按 (chat, seq) 顺序拉出该交给这个 agent 的未读 —— 「这条消息唤醒谁」由云端
  * 唯一的谓词 chat.message_wakes_agent 回答(投递触发器与 pull_agent_inbox 共用),reader 不做资格判断 ——,逐条 admission
  * (每条消息保留自己完整的 <gugu_delivery> 段),按 transport 的交付边界进入注入口:idle-only 行逐条进入收件会话队列,
  * 由队列 drain 调用唯一 mergeDeliveryEnvelopes producer;next-tool-call 行没有 gugu 侧队列,在 steer admission
  * 处用同一 producer 合成当次可见批次。云端行受理后按 seq 序推进游标(mark_read_on_deliver);
- * 本机行受理后删除 outbox 行。两者都先注入后确认,注入失败不会静默丢失。
+ * App 行受理后按 key 确认。都先注入后确认,注入失败不会静默丢失。
  *
  * 去重 = 游标单调:floor 是水位,已消费排除靠精确读行(水位的 gap gate 只看「中间存在他人消息」,
  * whisper 也计入,可以永久停滞 —— 生产现状 #1529B,所以精确读行才是逐条消费事实;两者都在
@@ -23,6 +23,7 @@ import { getSupabaseAnonKey, getSupabaseUrl } from '../../cloud/config'
 import { resolveListenModeDefault } from '../../cloud/listenMode'
 import type { ChatKind } from '../../shared/types/chat'
 import { parseAttachmentContent } from '../../shared/ui/attachmentModels'
+import { groupFileLink, storedMessageLink } from '../../shared/ui/guguLink'
 import { attachmentLocationLines, type AttachmentWhere } from '../../shared/attachmentFolderLine'
 import {
   buildAgentDeliveryEnvelope,
@@ -35,21 +36,17 @@ import {
 } from './deliveryEnvelope'
 import { markAgentDeliveredMessageRead, type AgentDeliveredMessageRead } from './deliveredReadMarkers'
 import { buildThreadBootstrapBody, type ThreadMessageRow } from './threadBootstrap'
-import {
-  decideGroupRulesDelivery,
-  groupRulesLedgerFor,
-  type DeliveredGroupRules,
-  type GroupRulesLedger,
-} from './groupRulesDelivery'
 import { encodeTypedId } from '../../shared/typedId.mjs'
 import type { AppInboxFailure } from './appInbox'
 import { coreLogger } from '../../log'
-import { agentFailureNeedsModelChoice, agentFailureReason, type AgentFailureReason } from '../../shared/agentQuotaReason'
+import { effectiveGroupRules, groupRulesToTell, recordGroupRulesTold, resetSessionContextRulesForTests, sessionRulesKnown, type ChatFactsRow } from './groupRules'
+import { agentFailureReason, agentQuotaResetAt, type AgentFailureReason } from '../../shared/agentQuotaReason'
+import { replyFailureResetLine, turnFailureDetailLine } from '../../shared/replyFailure'
 import { turnFailureMarker } from '../../shared/ui/systemNotice'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
 import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
 import { isTransientNetworkError } from '../../shared/networkError'
-import { annotationPromptText } from '@gugu/session-core/acp/client'
+import { annotationPromptText } from '../../shared/turnAnnotations'
 import { annotationsFromRow } from '../../cloud/messageItem'
 
 const log = coreLogger('agent-inbox-reader')
@@ -81,23 +78,19 @@ export interface AgentInboxUnreadRow {
   /** 群 Webhook 送来的那一行(#3934,没有发送者):Webhook 的 id 与它此刻的名字。 */
   viaWebhook?: { id: string; name: string } | null
   /**
-   * #7290 附件消息指向群文件夹的条目与版本(新式附件);条目删了 ⇒ itemId 为 null。从 pull_agent_inbox_v2 来的行一定带着
-   * (fileRefOf 要求库回这两列);本机会话直投的行不是附件,没有。
+   * #7290 附件消息指向群文件夹的条目(新式附件);条目删了 ⇒ itemId 为 null。从 pull_agent_inbox_v2 来的行一定带着
+   * (fileRefOf 要求库回这一列);本机会话直投的行不是附件,没有。
    */
   fileItemId?: string | null
-  fileVersion?: number | null
   /** 悄悄话的附件:消息直接指字节(不进群文件夹)。 */
   fileBlobId?: string | null
   /** #2581 Files sent at once share a send: each of its rows carries it and how many files it holds. */
   sendGroupId?: string | null
   sendGroupSize?: number | null
   /** Comments sent beside the words: the agent reads each one's promptText after the message. */
-  annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[] | null
-  /**
-   * The rules in force on a group or topic line ('' when none; a topic without its own takes its source group's), read
-   * with the message by pull_agent_inbox_v2. null off rooms.
-   */
-  groupRules?: string | null
+  annotations?: import('../../shared/turnAnnotations').TurnAnnotation[] | null
+  /** The row's client_message_id: a server-written system row says what kind it is there (@@@system-notice). */
+  clientMessageId?: string | null
   /** Everyone the envelope names besides the sender (recipients, the quoted sender), read with the message. */
   namedIdentities?: ReadonlyMap<string, GuguIdentity>
   replyToMessageId: string | null
@@ -112,8 +105,6 @@ export interface AgentInboxUnreadRow {
    * "future" to the pull that its own nudge triggered — push and pull disagreed. A sequence has no clock to step.
    */
   scanFence?: number
-  /** Local session-direct rows are fed into this same reader without inventing a cloud chat. */
-  localSessionDirect?: { sessionId: string; envelope: string }
   /** App 来源的一行(appInbox.ts):信封已做好;受理后按 key 确认 seq。 */
   app?: { source: string; key: string; seq: number; envelope: string }
 }
@@ -179,10 +170,6 @@ export interface AgentInboxReaderDeps {
   deliveryTiming?: (agentUserId: string) => AgentInboxDeliveryTiming | null | Promise<AgentInboxDeliveryTiming | null>
   /** injectable:云端拉取(默认走 pull_agent_inbox RPC)。 */
   fetchUnread?: (input: AgentInboxFetchInput) => Promise<AgentInboxUnreadRow[]>
-  /** Pending local session-direct rows, projected into the same reader/merge path. */
-  fetchLocalUnread?: (agentUserId: string) => Promise<AgentInboxUnreadRow[]>
-  /** Delete a local session-direct outbox row only after provider acceptance. */
-  markLocalRead?: (input: { agentUserId: string; sessionId: string; messageId: string }) => Promise<void>
   /** injectable:游标推进(默认 mark_read_on_deliver)。 */
   markRead?: (input: AgentDeliveredMessageRead) => Promise<void>
   /**
@@ -201,20 +188,10 @@ export interface AgentInboxReaderDeps {
   ) => Promise<Map<string, GuguIdentity>>
   /** injectable:批失败披露(默认稳定 id 直插 system 行;无 lease)。 */
   postDisclosure?: (input: DisclosureRow) => Promise<void>
-  /** injectable:这个 agent 在这条线上、这个 seq 之后自己说过话没有(默认 chat.message_history_as,按 agent 的可见域)。 */
-  agentSpokeAfter?: (input: AgentSpokeAfterInput) => Promise<boolean>
-  // @@@5856 checkAgentReplied / must-reply 违约判定已随**老 active 档**一起退役。
-  // 两档之后留下的 active 是「叫得醒它,回不回它自己判断」——对这样的档位判「该回没回」,
-  // 判出来的全是假违约,而它喂的是 recordDeliverOutcome 那盏异常计数灯。
-  /**
-   * #3641 这个 agent 此刻所在的那一段 provider 上下文的标识(换了新上下文 ⇒ 值变 ⇒ 群规重达)。
-   * 缺席或回 null = 宿主报不出,按同一段处理。
-   */
-  deliveryContextKey?: (agentUserId: string) => string | null | Promise<string | null>
-  /** injectable:群规已送达记录(默认落盘在 GUGU_HOME)。 */
-  groupRulesLedger?: GroupRulesLedger
-  /** #2175 异常计数灯:喂灯点从命令结果迁到读者注入结果。 */
-  onOutcome?: (outcome: { agentUserId: string; ok: boolean }) => void
+  /** The owner's automatic failure reply switch (default: identity.users.failure_auto_reply with this reader's token). */
+  failureAutoReply?: (agentUserId: string) => Promise<boolean>
+  /** A room's facts as the agent sees them (chat.chat_facts), for its rules; default: the RPC with this reader's token. */
+  readChatFacts?: (chatId: string, agentUserId: string) => Promise<ChatFactsRow | null>
   /** Product-level audit: one callback per injectBatch, recording the rows seen together. */
   onBatch?: (batch: { agentUserId: string; rows: number; units: number }) => void
   nowIso?: () => string
@@ -239,6 +216,7 @@ const batchAudit: Array<{ agentUserId: string; rows: number; units: number }> = 
 
 export function resetAgentInboxReaderStateForTests(): void {
   resetInboxRetries()
+  resetSessionContextRulesForTests()
   inFlightByAgent.clear()
   threadBootstrapped.clear()
   for (const wait of sendWaits.values()) if (wait.timer) clearTimeout(wait.timer)
@@ -257,15 +235,15 @@ export function readAgentInboxBatchAuditForTest(): Array<{ agentUserId: string; 
 const PULL_LIMIT = 80
 
 // ── 缺省云端实现 ────────────────────────────────────────────────────────────────
-async function identityRpc(name: string, body: Record<string, unknown>, accessToken: string): Promise<unknown> {
+async function identityRpc(name: string, body: Record<string, unknown>, accessToken: string, schema = 'identity'): Promise<unknown> {
   const response = await egress.fetch(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/rpc/${name}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       apikey: getSupabaseAnonKey(),
       Authorization: `Bearer ${accessToken}`,
-      'Accept-Profile': 'identity',
-      'Content-Profile': 'identity',
+      'Accept-Profile': schema,
+      'Content-Profile': schema,
     },
     body: JSON.stringify(body),
   })
@@ -294,15 +272,14 @@ export async function agentsWithInbox(agentUserIds: readonly string[], accessTok
   return rows.map(row => row.agent_user_id)
 }
 
-/** pull_agent_inbox_v2 必须回这三列(gugu-supabase #129 的 delta):没回就是库和客户端不配套,❌ 当成「文件已删」悄悄交下去。 */
-function fileRefOf(raw: Record<string, unknown>): { fileItemId: string | null; fileVersion: number | null; fileBlobId: string | null } {
-  if (!('file_item_id' in raw) || !('file_version' in raw) || !('file_blob_id' in raw)) {
-    throw new Error('pull_agent_inbox_v2 row has no file_item_id / file_version / file_blob_id: the database is older than this client')
+/** pull_agent_inbox_v2 必须回这两列(gugu-supabase #129 的 delta):没回就是库和客户端不配套,❌ 当成「文件已删」悄悄交下去。 */
+function fileRefOf(raw: Record<string, unknown>): { fileItemId: string | null; fileBlobId: string | null } {
+  if (!('file_item_id' in raw) || !('file_blob_id' in raw)) {
+    throw new Error('pull_agent_inbox_v2 row has no file_item_id / file_blob_id: the database is older than this client')
   }
   return {
     fileBlobId: typeof raw.file_blob_id === 'string' ? raw.file_blob_id : null,
     fileItemId: typeof raw.file_item_id === 'string' ? raw.file_item_id : null,
-    fileVersion: typeof raw.file_version === 'number' ? raw.file_version : null,
   }
 }
 
@@ -337,7 +314,7 @@ export function unreadRowFromRpc(raw: Record<string, unknown>): AgentInboxUnread
     contentType: text(raw.content_type),
     widgetId: text(raw.widget_id),
     toUserIds: Array.isArray(raw.to_user_ids)
-      ? raw.to_user_ids.filter((value): value is string => typeof value === 'string')
+      ? raw.to_user_ids.filter((value: unknown): value is string => typeof value === 'string')
       : null,
     isWhisper: raw.is_whisper === true,
     viaApp: text(raw.via_app) || null,
@@ -359,14 +336,14 @@ export function unreadRowFromRpc(raw: Record<string, unknown>): AgentInboxUnread
   }
 }
 
-/** pull_agent_inbox_v2 returns the line's rules and the named identities with each row; absent = the database is older. */
-function deliveryContextOf(raw: Record<string, unknown>): { groupRules: string | null; namedIdentities: Map<string, GuguIdentity> } {
-  if (!('group_rules' in raw) || !('named_identities' in raw)) {
-    throw new Error('pull_agent_inbox_v2 row has no group_rules / named_identities: the database is older than this client')
+/** pull_agent_inbox_v2 returns the row's client_message_id and the named identities with each row; absent = the database is older. */
+function deliveryContextOf(raw: Record<string, unknown>): { clientMessageId: string | null; namedIdentities: Map<string, GuguIdentity> } {
+  if (!('client_message_id' in raw) || !('named_identities' in raw)) {
+    throw new Error('pull_agent_inbox_v2 row has no client_message_id / named_identities: the database is older than this client')
   }
   const named = raw.named_identities && typeof raw.named_identities === 'object' ? raw.named_identities as Record<string, Record<string, unknown>> : {}
   return {
-    groupRules: typeof raw.group_rules === 'string' ? raw.group_rules : null,
+    clientMessageId: typeof raw.client_message_id === 'string' ? raw.client_message_id : null,
     namedIdentities: new Map(Object.entries(named).map(([id, row]) => [id, {
       guguNumber: typeof row.gugu_number === 'number' ? row.gugu_number : null,
       displayName: typeof row.display_name === 'string' && row.display_name.trim() ? row.display_name.trim() : null,
@@ -376,7 +353,41 @@ function deliveryContextOf(raw: Record<string, unknown>): { groupRules: string |
 }
 
 
-export type DisclosureRow = { agentUserId: string; chatId: string; threadRootId: string | null; key: string; reason: AgentFailureReason }
+type DisclosureRow = {
+  agentUserId: string; chatId: string; threadRootId: string | null; key: string; reason: AgentFailureReason
+  quotaResetAt?: number
+  /** The agent's own error, carried on an unclassified (`generic`) failure. */
+  detail?: string
+  /** The people who asked the agent in this batch (`addressedSenders`): the row answers each of them once. */
+  addressed?: readonly AddressedSender[]
+}
+
+/** A person who addressed the agent, and the messages of theirs it could not answer. */
+type AddressedSender = { userId: string; messageIds: readonly string[] }
+
+/**
+ * Who a failed batch answers: each person who addressed the agent — the other side of a direct chat, or in a group or
+ * topic whoever @-ed it (or everyone) or replied to it. Agents are left out: failure rows are never shown to an agent nor
+ * wake one (gugu-supabase agent_failure_visibility), so naming one would reach no one.
+ */
+function addressedSenders(agentUserId: string, rows: readonly AgentInboxUnreadRow[]): AddressedSender[] {
+  const bySender = new Map<string, string[]>()
+  for (const row of rows) {
+    if (row.senderType !== 'human' || !row.senderUserId) continue
+    const asked = row.chatKind === 'dm' || row.toUserIds?.includes(agentUserId) || row.toUserIds?.includes('*')
+      || row.replyToSenderUserId === agentUserId
+    if (asked) bySender.set(row.senderUserId, [...(bySender.get(row.senderUserId) ?? []), row.id])
+  }
+  return [...bySender].map(([userId, messageIds]) => ({ userId, messageIds }))
+}
+
+/**
+ * The failures the agent answers its senders with, as an automatic reply (owner switch `failure_auto_reply`). notAdmitted
+ * and undelivered are not answers: the messages are still waiting, and the sender's own bubble says so (systemNotice).
+ */
+export function failureAnswersSender(reason: AgentFailureReason): boolean {
+  return reason !== 'notAdmitted' && reason !== 'undelivered' && reason !== 'appUnavailable'
+}
 
 /**
  * The failure row's content: what agents and clients that cannot read the reason see. Fixed English, so an agent reads the
@@ -384,6 +395,8 @@ export type DisclosureRow = { agentUserId: string; chatId: string; threadRootId:
  * Retained admission gaps use a Chinese pending notice rather than a terminal failure.
  */
 const FAILURE_CONTENT: Record<AgentFailureReason, string> = {
+  fiveHourQuota: '5-hour usage limit reached for this model account. Switch models or wait for the limit to reset.',
+  creditsQuota: 'Out of Gugu credits for this model. Top up or switch models, then retry.',
   weeklyQuota: 'Weekly usage limit reached for this model account. Switch models or wait for the limit to reset.',
   monthlyQuota: 'Monthly usage limit reached for this model account. Switch models or wait for the limit to reset.',
   quota: 'This model account has reached its usage limit. Switch models or top up, then retry.',
@@ -405,7 +418,7 @@ const FAILURE_CONTENT: Record<AgentFailureReason, string> = {
  * links), so the notice gets one too — derived from its dedupe key, so the same failure posted again lands on the same
  * row (409) and stays one notice. Rows written before this used the key itself as the id; readers still accept them.
  */
-export function disclosureMessageId(key: string): string {
+function disclosureMessageId(key: string): string {
   const hex = createHash('sha256').update(key).digest('hex')
   const variant = ((Number.parseInt(hex[16]!, 16) & 0x3) | 0x8).toString(16)
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
@@ -413,20 +426,26 @@ export function disclosureMessageId(key: string): string {
 
 /**
  * The failure notice's row, the one shape a failure takes in a chat (desktop and phone alike): a system row with a stable
- * id (#2935 幂等), the reason's fixed text and its marker (systemNotice.ts), in the source's thread. It addresses no one
- * (a reply target or a recipient wakes that member) and carries no raw error: that stays in the task's own state.
+ * id, fixed text and marker, in the source's thread, addressed to the people of this batch who asked (`addressed`).
+ * Answering one message, it quotes it; the backend keeps that reference out of Agent routing. Nothing is read back:
+ * each failed batch answers its own askers, so a person who asks three times gets three answers.
+ * An unclassified failure also says the agent's own error, unfiltered (owner 12-05: no redaction).
  */
 export function deliveryDisclosureMessage(input: DisclosureRow) {
   const id = disclosureMessageId(input.key)
+  const answered = input.addressed ?? []
+  const reset = input.quotaResetAt
   return {
     id,
     chat_id: input.chatId,
     sender_user_id: input.agentUserId,
-    content: FAILURE_CONTENT[input.reason],
+    content: FAILURE_CONTENT[input.reason] + (reset !== undefined ? replyFailureResetLine(reset) : '') + turnFailureDetailLine(input.detail),
     content_type: 'system' as const,
     client_message_id: turnFailureMarker(id, input.reason),
     thread_root_id: input.threadRootId,
     is_thread_root: false,
+    ...(answered.length ? { to_user_ids: answered.map(sender => sender.userId) } : {}),
+    ...(answered.length === 1 && answered[0]!.messageIds.length === 1 ? { reply_to_message_id: answered[0]!.messageIds[0] } : {}),
   }
 }
 
@@ -448,28 +467,6 @@ export async function postDeliveryDisclosureRow(input: DisclosureRow, accessToke
   })
   if (response.ok || response.status === 409) return
   throw new Error(`turn-failure disclosure insert failed: HTTP ${response.status} ${await response.text().catch(() => '')}`)
-}
-
-export type AgentSpokeAfterInput = { agentUserId: string; chatId: string; threadRootId: string | null; afterSeq: number }
-
-/** The agent's own non-system message on this line after `afterSeq`, read as the agent (`chat.message_history_as`). */
-export async function agentSpokeAfterViaRpc(input: AgentSpokeAfterInput, accessToken: string, fetchImpl: typeof globalThis.fetch = egress.fetch): Promise<boolean> {
-  const response = await fetchImpl(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/rpc/message_history_as`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      apikey: getSupabaseAnonKey(),
-      Authorization: `Bearer ${accessToken}`,
-      'Accept-Profile': 'chat',
-      'Content-Profile': 'chat',
-    },
-    body: JSON.stringify({ p_chat_id: input.chatId, p_as_user_id: input.agentUserId, p_thread_root_id: input.threadRootId, p_limit: 20 }),
-  })
-  if (!response.ok) throw new Error(`message_history_as failed: HTTP ${response.status} ${await response.text().catch(() => '')}`)
-  const rows = (await response.json()) as unknown
-  if (!Array.isArray(rows)) throw new Error('message_history_as returned no row list')
-  return rows.some((row: { seq?: unknown; sender_user_id?: unknown; content_type?: unknown }) =>
-    Number(row.seq) > input.afterSeq && row.sender_user_id === input.agentUserId && row.content_type !== 'system')
 }
 
 // ── 读者主体 ────────────────────────────────────────────────────────────────────
@@ -573,7 +570,7 @@ export function __pullOnceUnguardedForTests(
 }
 
 async function refusesArchivedRow(agentUserId: string, row: AgentInboxUnreadRow, state: SessionArchivalState | null, deps: AgentInboxReaderDeps, cloudRevision?: number): Promise<boolean> {
-  const revision = row.localSessionDirect || row.app ? undefined : cloudRevision
+  const revision = row.app ? undefined : cloudRevision
   return Boolean(await deps.sessionMessageRefused?.(agentUserId, row.id, row.createdAt, revision)) || sessionArchiveRefusesMessage(state, row.createdAt, revision)
 }
 
@@ -588,13 +585,54 @@ async function unclaimedRows(agentUserId: string, rows: AgentInboxUnreadRow[], d
   return rows.filter((row) => !claimed.has(row.id))
 }
 
+function inboxScanComplete(batch: Pick<AgentInboxPullResult, 'verdict'>, rows: readonly AgentInboxUnreadRow[]): boolean {
+  return (batch.verdict !== 'accepted' && batch.verdict !== 'enqueued') || rows.length < PULL_LIMIT
+}
+
+function advanceScanCursor(
+  fetchedRows: readonly AgentInboxUnreadRow[],
+  scanAfter: AgentInboxFetchInput['scanAfter'],
+  scanFence: number | undefined,
+): { scanAfter: { chatId: string; seq: number }; scanFence: number } {
+  const tail = fetchedRows[fetchedRows.length - 1]!
+  if (scanAfter && (tail.chatId < scanAfter.chatId || (tail.chatId === scanAfter.chatId && tail.seq <= scanAfter.seq))) {
+    throw new Error('pull_agent_inbox_v2 scan cursor did not advance')
+  }
+  const fence = scanFence ?? tail.scanFence
+  if (fence === undefined || !Number.isFinite(fence)) {
+    throw new Error('pull_agent_inbox_v2 page has no server scan fence')
+  }
+  return { scanAfter: { chatId: tail.chatId, seq: tail.seq }, scanFence: fence }
+}
+
+function canPullAppUnread(verdict: AgentInboxPullResult['verdict']): boolean {
+  return verdict === 'idle' || verdict === 'accepted' || verdict === 'enqueued'
+}
+
+function collectInboxCompletion(batch: Pick<AgentInboxPullResult, 'completion'>, completions: Promise<void>[]): void {
+  if (batch.completion) completions.push(batch.completion)
+}
+
+function inboxPullResult(
+  pulled: number,
+  injected: number,
+  verdict: AgentInboxPullResult['verdict'],
+  completions: Promise<void>[],
+): AgentInboxPullResult {
+  return {
+    pulled,
+    injected,
+    verdict,
+    ...(completions.length > 0 ? { completion: Promise.all(completions).then(() => undefined) } : {}),
+  }
+}
+
 async function pullOnce(agentUserId: string, deps: AgentInboxReaderDeps): Promise<AgentInboxPullResult> {
   if (deps.recipientIsRegistered && !(await deps.recipientIsRegistered(agentUserId))) return { pulled: 0, injected: 0, verdict: 'not-now' }
   const beforeFetch = await deps.sessionArchival?.(agentUserId)
   if (beforeFetch?.archivedAt) return { pulled: 0, injected: 0, verdict: 'not-now' }
   const fetchUnread = deps.fetchUnread ?? ((input: AgentInboxFetchInput) =>
     fetchUnreadViaRpc(input, deps.accessToken))
-  const localRows = deps.fetchLocalUnread ? await deps.fetchLocalUnread(agentUserId) : []
 
   let pulled = 0
   let injectedTotal = 0
@@ -606,35 +644,27 @@ async function pullOnce(agentUserId: string, deps: AgentInboxReaderDeps): Promis
     const readStartedAt = Date.now()
     const fetchedRows = await fetchUnread({ agentUserId, limit: PULL_LIMIT, scanAfter, scanFence })
     log.debug({ agentUserId, elapsedMs: Date.now() - readStartedAt, rows: fetchedRows.length }, 'agent inbox cloud read completed')
-    // Pagination follows cloud rows, not local outbox positions. Every cloud row is already one the
-    // RPC decided to hand this agent (chat.message_wakes_agent); the reader adds no eligibility of its own.
+    // Every cloud row is already one the RPC decided to hand this agent (chat.message_wakes_agent); the reader adds
+    // no eligibility of its own.
     // This cursor is discarded on every exit (including failure); the next trigger starts
     // from authoritative unread rows, including new messages behind this scan's cursor.
-    const rawRows = scanAfter ? fetchedRows : [...fetchedRows, ...localRows]
-    pulled += rawRows.length
-    if (rawRows.length === 0) break
+    pulled += fetchedRows.length
+    if (fetchedRows.length === 0) break
     const archival = await deps.sessionArchival?.(agentUserId) ?? null
     if (archival?.archivedAt) { verdict = 'not-now'; break }
-    const unclaimed = await unclaimedRows(agentUserId, await filterArchivedRows(agentUserId, rawRows, archival, deps, beforeFetch?.cloudRevision), deps)
+    const unclaimed = await unclaimedRows(agentUserId, await filterArchivedRows(agentUserId, fetchedRows, archival, deps, beforeFetch?.cloudRevision), deps)
     const batchResult = await injectBatch(agentUserId, unclaimed, deps, beforeFetch?.cloudRevision)
     injectedTotal += batchResult.injected
     verdict = batchResult.verdict
-    if (batchResult.completion) completions.push(batchResult.completion)
+    collectInboxCompletion(batchResult, completions)
     // not-live / not-now:游标不动,本轮结束,等下一个触发(唤醒完成/回合末)。
-    if (batchResult.verdict !== 'accepted' && batchResult.verdict !== 'enqueued') break
-    if (fetchedRows.length < PULL_LIMIT) break
-    const tail = fetchedRows[fetchedRows.length - 1]!
-    if (scanAfter && (tail.chatId < scanAfter.chatId || (tail.chatId === scanAfter.chatId && tail.seq <= scanAfter.seq))) {
-      throw new Error('pull_agent_inbox_v2 scan cursor did not advance')
-    }
-    scanFence ??= tail.scanFence
-    if (scanFence === undefined || !Number.isFinite(scanFence)) {
-      throw new Error('pull_agent_inbox_v2 page has no server scan fence')
-    }
-    scanAfter = { chatId: tail.chatId, seq: tail.seq }
+    if (inboxScanComplete(batchResult, fetchedRows)) break
+    const next = advanceScanCursor(fetchedRows, scanAfter, scanFence)
+    scanAfter = next.scanAfter
+    scanFence = next.scanFence
   }
   // App 来源:聊天这一轮受理完(或本来就没有)才拉 —— 会话不 live / 此刻不收时它也不收,等下一个触发。
-  if (deps.fetchAppUnread && (verdict === 'idle' || verdict === 'accepted' || verdict === 'enqueued')) {
+  if (deps.fetchAppUnread && canPullAppUnread(verdict)) {
     const appRows = await deps.fetchAppUnread(agentUserId)
     pulled += appRows.length
     if (appRows.length > 0) {
@@ -644,56 +674,22 @@ async function pullOnce(agentUserId: string, deps: AgentInboxReaderDeps): Promis
       const batchResult = await injectBatch(agentUserId, unclaimed, deps)
       injectedTotal += batchResult.injected
       verdict = batchResult.verdict
-      if (batchResult.completion) completions.push(batchResult.completion)
+      collectInboxCompletion(batchResult, completions)
     }
   }
-  return {
-    pulled,
-    injected: injectedTotal,
-    verdict,
-    ...(completions.length > 0 ? { completion: Promise.all(completions).then(() => undefined) } : {}),
-  }
+  return inboxPullResult(pulled, injectedTotal, verdict, completions)
 }
 
 /** One row a unit settles once its agent accepts it, with what acceptance records for it. */
-export type AgentInboxSource = Pick<PreparedMessage, 'row' | 'rulesDelivered' | 'bootstrapKey'>
+export type AgentInboxSource = Pick<PreparedMessage, 'row' | 'bootstrapKey'>
 
 type PreparedMessage = {
   row: AgentInboxUnreadRow
   envelope: string
   preparationError?: unknown
   bootstrapKey?: string
-  /** 这条投递附上了群规原文(或撤销通知):受理后记为已送达。 */
-  rulesDelivered?: { chatId: string; entry: DeliveredGroupRules }
-}
-
-type GroupRulesPlan = Map<string, { version: string; text: string | null; contextKey: string | null }>
-
-const ROOM_KINDS = new Set<ChatKind | null>(['group', 'topic'])
-
-/**
- * #3641 这一批里每条群/话题线的群规:现读 → 与已送达记录比对 → 决定要不要附原文。
- * 读失败照常抛(fail loud):批不注入、游标不动,下一个触发重来 —— ❌ 不在没见过群规的情况下照投。
- */
-async function planGroupRules(
-  agentUserId: string,
-  rows: AgentInboxUnreadRow[],
-  deps: AgentInboxReaderDeps,
-  env: NodeJS.ProcessEnv,
-): Promise<GroupRulesPlan> {
-  const plan: GroupRulesPlan = new Map()
-  const chatIds = [...new Set(rows.filter((row) => !row.localSessionDirect && ROOM_KINDS.has(row.chatKind)).map((row) => row.chatId))]
-  if (chatIds.length === 0) return plan
-  const ledger = deps.groupRulesLedger ?? groupRulesLedgerFor(env)
-  const contextKey = (await deps.deliveryContextKey?.(agentUserId)) ?? null
-  for (const chatId of chatIds) {
-    // Read with the message (pull_agent_inbox_v2), as current as the message itself.
-    const rules = rows.find((row) => row.chatId === chatId)?.groupRules
-    if (typeof rules !== 'string') throw new Error(`inbox row of room ${chatId} carries no group rules`)
-    const decision = decideGroupRulesDelivery({ rules, delivered: await ledger.read(agentUserId, chatId), contextKey })
-    plan.set(chatId, { ...decision, contextKey })
-  }
-  return plan
+  /** The room's rules this envelope tells the session (`<group_rules>`); recorded once it is admitted. */
+  groupRules?: { text: string | null }
 }
 
 type PreparedUnit = {
@@ -709,7 +705,7 @@ type PreparedUnit = {
  * recorded as failed independently; it cannot prevent later rows from reaching admission.
  */
 function undeliverableRowReason(row: AgentInboxUnreadRow): string | null {
-  if (row.localSessionDirect || row.app) return null
+  if (row.app) return null
   try {
     encodeTypedId('msg', row.id)
     encodeTypedId('chat', row.chatId)
@@ -724,76 +720,78 @@ function undeliverableRowReason(row: AgentInboxUnreadRow): string | null {
   }
 }
 
+type InboxBatch = {
+  agentUserId: string
+  deps: AgentInboxReaderDeps
+  env: NodeJS.ProcessEnv
+  toolNames: AgentDeliveryToolNames | undefined
+  cloudRevision: number | undefined
+  queueBacked: boolean
+  threadSeeds: Map<string, Promise<string | null>>
+  threadSeedCache: Map<string, Promise<string | null>>
+  /** Rooms whose rules an earlier envelope of this batch already tells: room → trimmed text. */
+  rulesTold: Map<string, string>
+}
+
+type InboxAdmission = {
+  injected: number
+  enqueued: boolean
+  completions: Promise<void>[]
+  failures: DisclosedFailure[]
+}
+
+type InboxBatchResult = { injected: number; verdict: AgentInboxInjectionVerdict; completion?: Promise<void> }
+
 async function injectBatch(
   agentUserId: string,
   pulledRows: AgentInboxUnreadRow[],
   deps: AgentInboxReaderDeps,
   cloudRevision?: number,
-): Promise<{ injected: number; verdict: AgentInboxInjectionVerdict; completion?: Promise<void> }> {
+): Promise<InboxBatchResult> {
   const env = deps.env ?? process.env
   const toolNames = deps.deliveryToolNames?.(agentUserId) ?? undefined
   const queueBacked = deps.queuesInbox?.(agentUserId) ?? false
-  const threadSeeds = new Map<string, Promise<string | null>>()
-  const threadSeedCache = new Map<string, Promise<string | null>>()
-  const failures: DisclosedFailure[] = []
-  const completions: Promise<void>[] = []
-  const observeCompletions = () => {
-    for (const completion of completions) void completion.catch(error => log.error({ agentUserId, err: errorText(error) }, 'an already admitted item failed while the inbox pull was interrupted'))
-  }
-  const reject = async (members: PreparedMessage[], text: string, error: unknown): Promise<void> => {
-    // No permanent queue receipt or chat disclosure for a temporary storage failure. The outer
-    // pull retries unread rows; a row already queued is excluded by durable source membership.
-    if (isSqliteBusy(error)) { observeCompletions(); throw error }
-    for (const member of members) if (member.bootstrapKey) threadSeeds.delete(member.bootstrapKey)
-    const sources = members.map(({ row, rulesDelivered, bootstrapKey }) => ({ row, ...(rulesDelivered ? { rulesDelivered } : {}), ...(bootstrapKey ? { bootstrapKey } : {}) }))
-    log.error({ agentUserId, messageIds: members.map(member => member.row.id), err: errorText(error) }, 'inbox item rejected; later items will still be processed')
-    let recorded = false
-    try { if (deps.recordFailure) { await deps.recordFailure({ agentUserId, text, sources }, error); recorded = true } }
-    catch (recordError) {
-      if (isSqliteBusy(recordError)) { observeCompletions(); throw recordError }
-      log.error({ agentUserId, err: errorText(recordError) }, 'could not persist rejected inbox item')
-    }
-    let disclosure: Disclosure = { said: false, reason: recorded ? 'deliveryRejected' : 'notAdmitted' }
-    deps.onOutcome?.({ agentUserId, ok: false })
-    try {
-      disclosure = await discloseBatchFailure(agentUserId, members, deps, error, disclosure.reason, true)
-      // A rejection is not an agent read. The host's durable failed source membership prevents redelivery.
-    }
-    catch (discloseError) { log.error({ agentUserId, err: errorText(discloseError) }, 'rejected inbox item disclosure or acknowledgement failed') }
-    failures.push(new DisclosedFailure(error, disclosure))
-  }
   const rows = holdIncompleteSends(agentUserId, pulledRows, deps)
-  if (rows.length === 0) {
-    return { injected: 0, verdict: 'accepted' }
+  if (rows.length === 0) return { injected: 0, verdict: 'accepted' }
+
+  const batch: InboxBatch = {
+    agentUserId, deps, env, toolNames, cloudRevision, queueBacked,
+    threadSeeds: new Map(), threadSeedCache: new Map(), rulesTold: new Map(),
   }
-  const rulesPlan = await planGroupRules(agentUserId, rows.filter(row => undeliverableRowReason(row) === null), deps, env)
-  // Preparation precedes admission: remember this batch's attempts without committing a thread as bootstrapped.
-  const prepare = async (row: AgentInboxUnreadRow): Promise<PreparedMessage> => {
-    try {
-      const reason = undeliverableRowReason(row)
-      if (reason !== null) throw new Error(reason)
-      const planned = row.localSessionDirect ? undefined : rulesPlan.get(row.chatId)
-      // 原文只随这一批里该线的第一条投递附一次;其余同线投递只带版本号。
-      const groupRules = planned && (planned.version !== 'none' || planned.text !== null)
-        ? { version: planned.version, text: planned.text }
-        : null
-      const message = await prepareMessage(agentUserId, row, deps, toolNames, env, threadSeeds, groupRules, threadSeedCache)
-      if (planned && !queueBacked) planned.text = null
-      if (groupRules && groupRules.text !== null) {
-        message.rulesDelivered = { chatId: row.chatId, entry: { version: groupRules.version, contextKey: planned!.contextKey } }
-      }
-      return message
-    } catch (error) {
-      return { row, envelope: row.content, preparationError: error }
-    }
+  const units = await prepareInboxBatchUnits(batch, rows)
+  deps.onBatch?.({ agentUserId, rows: rows.length, units: units.length })
+  if (env.GUGU_SESSION_TEST_HOOKS === '1') {
+    batchAudit.push({ agentUserId, rows: rows.length, units: units.length })
+    if (batchAudit.length > 200) batchAudit.shift()
   }
+  return injectInboxBatchUnits(batch, units)
+}
+
+// Preparation precedes admission: remember this batch's attempts without committing a thread as bootstrapped.
+async function prepareInboxBatchMessage(batch: InboxBatch, row: AgentInboxUnreadRow): Promise<PreparedMessage> {
+  const { agentUserId, deps, toolNames, env, threadSeeds, threadSeedCache, rulesTold } = batch
+  try {
+    const reason = undeliverableRowReason(row)
+    if (reason !== null) throw new Error(reason)
+    return await prepareMessage(agentUserId, row, deps, toolNames, env, threadSeeds, threadSeedCache, rulesTold)
+  } catch (error) {
+    return { row, envelope: row.content, preparationError: error }
+  }
+}
+
+async function prepareInboxBatchUnits(batch: InboxBatch, rows: AgentInboxUnreadRow[]): Promise<PreparedUnit[]> {
+  const { agentUserId, deps, queueBacked } = batch
   // A rejected queued item must not consume the group rules or thread seed its next sibling needs.
   const prepared: PreparedMessage[] = []
-  for (const row of rows) prepared.push(queueBacked ? { row, envelope: '' } : await prepare(row))
+  for (const row of rows) prepared.push(queueBacked ? { row, envelope: '' } : await prepareInboxBatchMessage(batch, row))
   // Queue-backed rows stay one per admission so a rejection is isolated and the queue can merge at drain. A
   // next-tool-call transport has no queue boundary: the admission itself is the delivery boundary,
   // so merge the rows there with the same core producer. Attachments remain one admission each.
   const timing = await deps.deliveryTiming?.(agentUserId)
+  return groupInboxBatchUnits(prepared, !queueBacked && timing === 'next-tool-call')
+}
+
+function groupInboxBatchUnits(prepared: PreparedMessage[], mergeFramed: boolean): PreparedUnit[] {
   // #2581 The files of one send are one message: one admission, one turn, all their images on it.
   const sends = new Map<string, PreparedMessage[]>()
   for (const entry of prepared) {
@@ -805,11 +803,11 @@ async function injectBatch(
     return members && members.length > 1 ? members : null
   }
   const framed = prepared.filter((entry) => !('preparationError' in entry) && !sendOf(entry))
-  const mergedText = !queueBacked && timing === 'next-tool-call' && framed.length > 0
+  const mergedText = mergeFramed && framed.length > 0
     ? mergeDeliveryEnvelopes(framed.map((entry) => entry.envelope))
     : null
   let merged = false
-  const units: PreparedUnit[] = prepared.flatMap((entry): PreparedUnit[] => {
+  return prepared.flatMap((entry): PreparedUnit[] => {
     const send = sendOf(entry)
     if (send) return send[0] === entry ? [sendUnit(send)] : []
     if ('preparationError' in entry) return [{ text: entry.envelope, members: [entry], preparationError: entry.preparationError }]
@@ -820,84 +818,127 @@ async function injectBatch(
     }
     return [{ text: entry.envelope, members: [entry] }]
   })
-  deps.onBatch?.({ agentUserId, rows: rows.length, units: units.length })
-  if (env.GUGU_SESSION_TEST_HOOKS === '1') {
-    batchAudit.push({ agentUserId, rows: rows.length, units: units.length })
-    if (batchAudit.length > 200) batchAudit.shift()
-  }
+}
 
-  let injected = 0
-  let enqueued = false
-  for (let unitIndex = 0; unitIndex < units.length; unitIndex += 1) {
-    let unit = units[unitIndex]!
-    if (queueBacked) {
-      const entries: PreparedMessage[] = []
-      for (const member of unit.members) entries.push(await prepare(member.row))
-      unit = sendUnit(entries)
-    }
-    const archival = await deps.sessionArchival?.(agentUserId) ?? null
-    if (archival?.archivedAt || (await Promise.all(unit.members.map(({ row }) => refusesArchivedRow(agentUserId, row, archival, deps, cloudRevision)))).some(Boolean)) {
-      return { injected, verdict: 'not-now', ...(completions.length ? { completion: Promise.all(completions).then(() => undefined) } : {}) }
-    }
-    if ('preparationError' in unit) { await reject(unit.members, unit.text, unit.preparationError); continue }
-    let unitVerdict: AgentInboxInjectionVerdict
-    let completion: Promise<void> | undefined
-    try {
-      const result = await deps.inject({
-        agentUserId,
-        sourceMessageId: unit.members[0]!.row.id,
-        text: unit.text,
-        sources: unit.members.map(({ row, rulesDelivered, bootstrapKey }) =>
-          ({ row, ...(rulesDelivered ? { rulesDelivered } : {}), ...(bootstrapKey ? { bootstrapKey } : {}) })),
-      })
-      if (typeof result === 'string') {
-        unitVerdict = result
-      } else {
-        unitVerdict = result.verdict
-        completion = result.completion?.catch(async (error: unknown) => {
-          if (error instanceof DisclosedFailure || isSqliteBusy(error)) throw error
-          deps.onOutcome?.({ agentUserId, ok: false })
-          // Admission already advanced the cursor. Report provider failure here, where the exact
-          // source rows are still known, including pulls started without a device command.
-          throw new DisclosedFailure(error, await discloseBatchFailure(agentUserId, unit.members, deps, error, failureReason(error)))
-        })
-      }
-    } catch (error) {
-      await reject(unit.members, unit.text, error)
-      continue
-    }
-    if (unitVerdict !== 'accepted' && unitVerdict !== 'enqueued') {
-      if (unitVerdict === 'not-live') deps.wake?.(agentUserId)
-      return {
-        injected,
-        verdict: unitVerdict,
-        ...(completions.length > 0 ? { completion: Promise.all(completions).then(() => undefined) } : {}),
-      }
-    }
-    injected += unit.members.length
-    for (const member of unit.members) {
-      if (member.rulesDelivered) rulesPlan.get(member.rulesDelivered.chatId)!.text = null
-    }
-    if (completion) completions.push(completion)
-    // Enqueued: the host's queue owns these rows now; acceptance settles them (markInboxRowsRead).
-    if (unitVerdict === 'enqueued') enqueued = true
-    else await settleAccepted(agentUserId, unit.members, deps)
+async function injectInboxBatchUnits(batch: InboxBatch, units: PreparedUnit[]): Promise<InboxBatchResult> {
+  const admission: InboxAdmission = { injected: 0, enqueued: false, completions: [], failures: [] }
+  for (const unit of units) {
+    const stopped = await injectInboxUnit(batch, admission, unit)
+    if (stopped !== null) return inboxBatchResult(admission, stopped)
   }
   // The trigger still observes the failure, after every independent later item has had its admission attempt.
-  if (failures.length) {
-    observeCompletions()
-    throw failures[0]
+  if (admission.failures.length) {
+    observeInboxCompletions(batch.agentUserId, admission.completions)
+    throw admission.failures[0]
   }
-  return {
-    injected,
-    verdict: enqueued ? 'enqueued' : 'accepted',
-    ...(completions.length > 0 ? { completion: Promise.all(completions).then(() => undefined) } : {}),
+  return inboxBatchResult(admission, admission.enqueued ? 'enqueued' : 'accepted')
+}
+
+function inboxBatchResult({ injected, completions }: InboxAdmission, verdict: AgentInboxInjectionVerdict): InboxBatchResult {
+  return { injected, verdict, ...(completions.length ? { completion: Promise.all(completions).then(() => undefined) } : {}) }
+}
+
+async function injectInboxUnit(batch: InboxBatch, admission: InboxAdmission, unit: PreparedUnit): Promise<AgentInboxInjectionVerdict | null> {
+  const { agentUserId, deps, cloudRevision, queueBacked } = batch
+  if (queueBacked) {
+    const entries: PreparedMessage[] = []
+    for (const member of unit.members) entries.push(await prepareInboxBatchMessage(batch, member.row))
+    unit = sendUnit(entries)
   }
+  const archival = await deps.sessionArchival?.(agentUserId) ?? null
+  if (archival?.archivedAt || (await Promise.all(unit.members.map(({ row }) => refusesArchivedRow(agentUserId, row, archival, deps, cloudRevision)))).some(Boolean)) {
+    return 'not-now'
+  }
+  if ('preparationError' in unit) {
+    await rejectInboxUnit(batch, admission, unit, unit.preparationError)
+    return null
+  }
+
+  let verdict: AgentInboxInjectionVerdict
+  let completion: Promise<void> | undefined
+  try {
+    const result = await deps.inject({
+      agentUserId,
+      sourceMessageId: unit.members[0]!.row.id,
+      text: unit.text,
+      sources: inboxDeliverySources(unit.members),
+    })
+    if (typeof result === 'string') {
+      verdict = result
+    } else {
+      verdict = result.verdict
+      completion = observeAdmittedInboxTurn(batch, unit, result.completion)
+    }
+  } catch (error) {
+    // Its rules were not told after all: a later sibling from the same room tells them.
+    for (const { row, groupRules } of unit.members) if (groupRules) batch.rulesTold.delete(row.chatId)
+    await rejectInboxUnit(batch, admission, unit, error)
+    return null
+  }
+  if (verdict !== 'accepted' && verdict !== 'enqueued') {
+    if (verdict === 'not-live') deps.wake?.(agentUserId)
+    return verdict
+  }
+  admission.injected += unit.members.length
+  if (completion) admission.completions.push(completion)
+  for (const { row, groupRules } of unit.members) {
+    if (!groupRules) continue
+    recordGroupRulesTold(agentUserId, row.chatId, groupRules.text)
+    log.info({ agentUserId, chatId: row.chatId, messageId: row.id, removed: groupRules.text === null }, 'group rules told with this delivery')
+  }
+  // Enqueued: the host's queue owns these rows now; acceptance settles them (markInboxRowsRead).
+  if (verdict === 'enqueued') admission.enqueued = true
+  else await settleAccepted(agentUserId, unit.members, deps)
+  return null
+}
+
+function inboxDeliverySources(members: PreparedMessage[]): AgentInboxSource[] {
+  return members.map(({ row, bootstrapKey }) => ({ row, ...(bootstrapKey ? { bootstrapKey } : {}) }))
+}
+
+function observeAdmittedInboxTurn({ agentUserId, deps }: InboxBatch, unit: PreparedUnit, completion?: Promise<void>): Promise<void> | undefined {
+  return completion?.catch(async (error: unknown) => {
+    if (error instanceof DisclosedFailure || isSqliteBusy(error)) throw error
+    // Admission already advanced the cursor. Report provider failure here, where the exact
+    // source rows are still known, including pulls started without a device command.
+    throw new DisclosedFailure(error, await discloseBatchFailure(agentUserId, unit.members, deps, error, failureReason(error)))
+  })
+}
+
+function observeInboxCompletions(agentUserId: string, completions: Promise<void>[]) {
+  for (const completion of completions) void completion.catch((error: unknown) => log.error({ agentUserId, err: errorText(error) }, 'an already admitted item failed while the inbox pull was interrupted'))
+}
+
+async function rejectInboxUnit(
+  { agentUserId, deps, threadSeeds }: InboxBatch,
+  { completions, failures }: InboxAdmission,
+  { members, text }: PreparedUnit,
+  error: unknown,
+): Promise<void> {
+  // No permanent queue receipt or chat disclosure for a temporary storage failure. The outer
+  // pull retries unread rows; a row already queued is excluded by durable source membership.
+  if (isSqliteBusy(error)) { observeInboxCompletions(agentUserId, completions); throw error }
+  for (const member of members) if (member.bootstrapKey) threadSeeds.delete(member.bootstrapKey)
+  const sources = inboxDeliverySources(members)
+  log.error({ agentUserId, messageIds: members.map(member => member.row.id), err: errorText(error) }, 'inbox item rejected; later items will still be processed')
+  let recorded = false
+  try { if (deps.recordFailure) { await deps.recordFailure({ agentUserId, text, sources }, error); recorded = true } }
+  catch (recordError) {
+    if (isSqliteBusy(recordError)) { observeInboxCompletions(agentUserId, completions); throw recordError }
+    log.error({ agentUserId, err: errorText(recordError) }, 'could not persist rejected inbox item')
+  }
+  let disclosure: Disclosure = { said: false, reason: recorded ? 'deliveryRejected' : 'notAdmitted' }
+  try {
+    disclosure = await discloseBatchFailure(agentUserId, members, deps, error, disclosure.reason, true)
+    // A rejection is not an agent read. The host's durable failed source membership prevents redelivery.
+  }
+  catch (discloseError) { log.error({ agentUserId, err: errorText(discloseError) }, 'rejected inbox item disclosure or acknowledgement failed') }
+  failures.push(new DisclosedFailure(error, disclosure))
 }
 
 /** #2581 Which send a chat row belongs to; none for a row sent on its own. */
 function sendKeyOf(row: AgentInboxUnreadRow): string | null {
-  return row.sendGroupId && row.sendGroupSize && row.sendGroupSize > 1 && !row.localSessionDirect && !row.app ? `${row.chatId}\u0000${row.sendGroupId}` : null
+  return row.sendGroupId && row.sendGroupSize && row.sendGroupSize > 1 && !row.app ? `${row.chatId}\u0000${row.sendGroupId}` : null
 }
 
 /** Prepared rows handed over as one: one row as itself, a send's rows as one delivery naming every file. */
@@ -908,7 +949,7 @@ function sendUnit(entries: PreparedMessage[]): PreparedUnit {
 }
 
 /** How long a send whose other files have not reached the conversation is held back, counted from its last arrival. */
-export const SEND_GROUP_WAIT_MS = 60_000
+const SEND_GROUP_WAIT_MS = 60_000
 const sendWaits = new Map<string, { seen: number; changedAt: number; timer?: ReturnType<typeof setTimeout> }>()
 
 /**
@@ -925,23 +966,34 @@ function holdIncompleteSends(agentUserId: string, rows: AgentInboxUnreadRow[], d
   const heldFrom = new Map<string, number>()
   const now = Date.now()
   for (const [key, members] of sends) {
-    const waitKey = `${agentUserId}\u0000${key}`
-    const wait = sendWaits.get(waitKey)
-    if (members.length >= members[0]!.sendGroupSize!) { if (wait?.timer) clearTimeout(wait.timer); sendWaits.delete(waitKey); continue }
-    const changedAt = wait && wait.seen === members.length ? wait.changedAt : now
-    if (now - changedAt >= SEND_GROUP_WAIT_MS) { sendWaits.delete(waitKey); continue }
-    if (wait?.timer) clearTimeout(wait.timer)
-    const timer = setTimeout(() => {
-      sendWaits.get(waitKey)?.timer === timer && kickAgentInboxPull(agentUserId, deps, 'send-group-wait')
-    }, changedAt + SEND_GROUP_WAIT_MS - now + 50)
-    timer.unref?.()
-    sendWaits.set(waitKey, { seen: members.length, changedAt, timer })
+    if (!waitForSendGroup(agentUserId, key, members, deps, now)) continue
     const first = Math.min(...members.map((row) => row.seq))
     heldFrom.set(members[0]!.chatId, Math.min(heldFrom.get(members[0]!.chatId) ?? Number.POSITIVE_INFINITY, first))
   }
   if (heldFrom.size === 0) return rows
   log.info({ agentUserId, chats: heldFrom.size }, 'agent inbox waits for the rest of a send')
-  return rows.filter((row) => row.localSessionDirect || row.app || !(row.seq >= (heldFrom.get(row.chatId) ?? Number.POSITIVE_INFINITY)))
+  return rows.filter((row) => row.app || !(row.seq >= (heldFrom.get(row.chatId) ?? Number.POSITIVE_INFINITY)))
+}
+
+function waitForSendGroup(
+  agentUserId: string,
+  key: string,
+  members: AgentInboxUnreadRow[],
+  deps: AgentInboxReaderDeps,
+  now: number,
+): boolean {
+  const waitKey = `${agentUserId}\u0000${key}`
+  const wait = sendWaits.get(waitKey)
+  if (members.length >= members[0]!.sendGroupSize!) { if (wait?.timer) clearTimeout(wait.timer); sendWaits.delete(waitKey); return false }
+  const changedAt = wait && wait.seen === members.length ? wait.changedAt : now
+  if (now - changedAt >= SEND_GROUP_WAIT_MS) { sendWaits.delete(waitKey); return false }
+  if (wait?.timer) clearTimeout(wait.timer)
+  const timer = setTimeout(() => {
+    sendWaits.get(waitKey)?.timer === timer && kickAgentInboxPull(agentUserId, deps, 'send-group-wait')
+  }, changedAt + SEND_GROUP_WAIT_MS - now + 50)
+  timer.unref?.()
+  sendWaits.set(waitKey, { seen: members.length, changedAt, timer })
+  return true
 }
 
 async function prepareMessage(
@@ -951,13 +1003,77 @@ async function prepareMessage(
   toolNames: AgentDeliveryToolNames | undefined,
   env: NodeJS.ProcessEnv,
   threadSeeds: Map<string, Promise<string | null>>,
-  groupRules: { version: string; text: string | null } | null = null,
   threadSeedCache: Map<string, Promise<string | null>> = threadSeeds,
+  rulesTold: Map<string, string> = new Map(),
 ): Promise<PreparedMessage> {
-  if (row.localSessionDirect) {
-    return { row, envelope: row.localSessionDirect.envelope }
-  }
   if (row.app) return { row, envelope: row.app.envelope }
+  const identities = envelopeIdentities(row)
+  // #1531:thread root 消息让 agent 的回复进它自身的 thread。
+  const effectiveThreadRoot = row.threadRootId ?? (row.isThreadRoot ? row.id : null)
+  let threadContext: string | null = null
+  let bootstrapKey: string | undefined
+  const thread = startThreadSeed(agentUserId, row, deps, effectiveThreadRoot, threadSeeds, threadSeedCache)
+  if (thread) {
+    threadContext = await thread.seed
+    if (threadContext !== null) bootstrapKey = thread.key
+  }
+  const groupRules = await groupRulesChangeFor(agentUserId, row, deps, rulesTold)
+  const content = deliveredContent(row)
+  const messageContext = buildAgentMentionContext(content, row.toUserIds, identities, agentUserId)
+  const chat = deliveryChat(row, deps)
+  const envelope = buildAgentDeliveryEnvelope(
+    {
+      guguUserId: agentUserId,
+      chatId: row.chatId,
+      messageId: row.id,
+      seq: row.seq,
+      senderUserId: row.senderUserId,
+      contentType: row.contentType,
+      widgetId: row.widgetId,
+      content,
+      replyTo: row.replyToMessageId && row.replyToSenderUserId
+        ? { messageId: row.replyToMessageId, senderUserId: row.replyToSenderUserId, content: row.replyToContent ?? '' }
+        : null,
+      threadRootId: effectiveThreadRoot,
+      whisperTo: row.isWhisper ? row.toUserIds : null,
+      viaApp: row.viaApp ?? null,
+      viaWebhook: row.viaWebhook ?? null,
+    },
+    identities,
+    chat,
+    formatDeliveryTimestamp(row.createdAt),
+    null,
+    toolNames,
+    { listenMode: resolveListenModeDefault(row.listenMode), threadContext, messageContext, groupRules },
+  )
+  return { row, envelope, ...(bootstrapKey ? { bootstrapKey } : {}), ...(groupRules ? { groupRules } : {}) }
+}
+
+/**
+ * The room's rules, when the agent's session does not know them as they are now: they changed, or the room is new to
+ * it since its session context was read (`groupRules.ts` toldRules). Read fresh each time, as `message_rules` reads
+ * them: the group's owner can change them at any moment.
+ */
+async function groupRulesChangeFor(
+  agentUserId: string,
+  row: AgentInboxUnreadRow,
+  deps: AgentInboxReaderDeps,
+  rulesTold: Map<string, string>,
+): Promise<{ text: string | null } | null> {
+  if ((row.chatKind !== 'group' && row.chatKind !== 'topic') || !sessionRulesKnown(agentUserId)) return null
+  const read = deps.readChatFacts ?? (async (chatId: string) => {
+    const rows = await identityRpc('chat_facts', { p_chat_id: chatId, p_as_user_id: agentUserId }, deps.accessToken, 'chat')
+    return ((Array.isArray(rows) ? rows[0] : rows) ?? null) as ChatFactsRow | null
+  })
+  const current = (await effectiveGroupRules(row.chatId, (chatId) => read(chatId, agentUserId))).trim()
+  if (rulesTold.get(row.chatId) === current) return null
+  const change = groupRulesToTell(agentUserId, row.chatId, current)
+  if (change) rulesTold.set(row.chatId, current)
+  return change
+}
+
+/** Who the envelope can name: the sender, then everyone else it names (recipients, the quoted author) that the row identifies. */
+function envelopeIdentities(row: AgentInboxUnreadRow): Map<string, GuguIdentity> {
   const identities = new Map<string, GuguIdentity>()
   if (row.senderUserId) {
     identities.set(row.senderUserId, {
@@ -975,11 +1091,22 @@ async function prepareMessage(
     const identity = row.namedIdentities?.get(id)
     if (identity) identities.set(id, identity)
   }
-  // #1531:thread root 消息让 agent 的回复进它自身的 thread。
-  const effectiveThreadRoot = row.threadRootId ?? (row.isThreadRoot ? row.id : null)
+  return identities
+}
+
+/**
+ * The row's thread seed when it is still to fetch: started (or reused from the cache) and recorded in both maps, before
+ * anything awaits; null when there is no thread, no fetcher, or the thread is already bootstrapped or seeded.
+ */
+function startThreadSeed(
+  agentUserId: string,
+  row: AgentInboxUnreadRow,
+  deps: AgentInboxReaderDeps,
+  effectiveThreadRoot: string | null,
+  threadSeeds: Map<string, Promise<string | null>>,
+  threadSeedCache: Map<string, Promise<string | null>>,
+): { key: string; seed: Promise<string | null> } | null {
   const fetchThreadMessages = deps.fetchThreadMessages
-  let threadContext: string | null = null
-  let bootstrapKey: string | undefined
   if (effectiveThreadRoot && fetchThreadMessages) {
     const key = `${agentUserId}:${row.chatId}:${effectiveThreadRoot}`
     if (!threadBootstrapped.has(key) && !threadSeeds.has(key)) {
@@ -1009,62 +1136,41 @@ async function prepareMessage(
       })()
       threadSeedCache.set(key, seed)
       threadSeeds.set(key, seed)
-      threadContext = await seed
-      if (threadContext !== null) bootstrapKey = key
+      return { key, seed }
     }
   }
+  return null
+}
+
+/** The words as delivered: an attachment's reference lines follow the text, then the comments sent beside it. */
+function deliveredContent(row: AgentInboxUnreadRow): string {
   // Only an attachment message is one: a text that reads like an envelope is delivered as written.
   const attachment = row.contentType === 'attachment'
-    ? parseAttachmentContent(row.content, { id: row.id, file_item_id: row.fileItemId, file_version: row.fileVersion, file_blob_id: row.fileBlobId }) : null
+    ? parseAttachmentContent(row.content, { id: row.id, file_item_id: row.fileItemId, file_blob_id: row.fileBlobId }) : null
   // An attachment reaches its agent as a reference: what it is, then how to fetch it. Bytes move only when the agent calls
-  // message_download_file, on the machine it runs on; a deleted item says there are none.
-  const where: AttachmentWhere | null = !attachment ? null
-    : attachment.source.kind === 'gone' ? 'gone' : { fetch: { source_message_id: `msg:${row.id}` } }
-  const item = attachment?.source.kind === 'item' ? { itemId: attachment.source.itemId, version: attachment.source.version } : null
+  // download_file on the machine it runs on: with the folder file's link, or, for bytes kept outside the folder (a whisper),
+  // the message's own link. A deleted item says there are none.
+  const itemId = attachment?.source.kind === 'item' ? attachment.source.itemId : null
+  const where: AttachmentWhere | null = attachment?.source.kind === 'gone' ? 'gone'
+    : itemId ? { fetch: groupFileLink(itemId) }
+    : attachment?.source.kind === 'message' && row.fileBlobId ? { fetch: storedMessageLink(row.chatId, row.id) } : null
   // The comments sent beside the words follow the message (its first line stays the message's own head), as one block.
-  const content = [`${row.content}${attachmentLocationLines(item, where)}`, annotationPromptText(row.annotations ?? undefined)].filter(Boolean).join('\n\n')
-  const messageContext = buildAgentMentionContext(content, row.toUserIds, identities, agentUserId)
-  const chat = { publicId: row.chatPublicId, name: row.chatName, kind: row.chatKind,
-    ownDm: (row.chatKind === 'dm' || row.chatKind === 'ai') && !!deps.ownerUserId && row.senderUserId === deps.ownerUserId }
-  const envelope = buildAgentDeliveryEnvelope(
-    {
-      guguUserId: agentUserId,
-      chatId: row.chatId,
-      messageId: row.id,
-      seq: row.seq,
-      senderUserId: row.senderUserId,
-      contentType: row.contentType,
-      widgetId: row.widgetId,
-      content,
-      replyTo: row.replyToMessageId && row.replyToSenderUserId
-        ? { messageId: row.replyToMessageId, senderUserId: row.replyToSenderUserId, content: row.replyToContent ?? '' }
-        : null,
-      threadRootId: effectiveThreadRoot,
-      whisperTo: row.isWhisper ? row.toUserIds : null,
-      viaApp: row.viaApp ?? null,
-      viaWebhook: row.viaWebhook ?? null,
-    },
-    identities,
-    chat,
-    formatDeliveryTimestamp(row.createdAt),
-    null,
-    toolNames,
-    { listenMode: resolveListenModeDefault(row.listenMode), threadContext, messageContext, groupRules },
-  )
-  return { row, envelope, ...(bootstrapKey ? { bootstrapKey } : {}) }
+  return [`${row.content}${attachmentLocationLines(itemId, where)}`, annotationPromptText(row.annotations ?? undefined)].filter(Boolean).join('\n\n')
+}
+
+/** The chat as the envelope describes it; ownDm marks a DM or AI chat whose sender is the agent's owner. */
+function deliveryChat(row: AgentInboxUnreadRow, deps: AgentInboxReaderDeps) {
+  return { publicId: row.chatPublicId, name: row.chatName, kind: row.chatKind,
+    ownDm: row.chatKind === 'dm' && !!deps.ownerUserId && row.senderUserId === deps.ownerUserId }
 }
 
 /**
- * What an accepted unit records, once: its rows read (in chat order), the group rules it carried delivered, its
- * threads bootstrapped, and the outcome. An injection runs it at admission; an enqueuing host at its agent's acceptance.
+ * What an accepted unit records, once: its rows read (in chat order), its threads bootstrapped, and the outcome. An injection runs it at admission; an enqueuing host at its agent's acceptance.
  */
 async function settleAccepted(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps): Promise<void> {
   await advanceCursor(agentUserId, sources.map((source) => ({ ...source, envelope: '' })), deps, Date.now())
-  deps.onOutcome?.({ agentUserId, ok: true })
-  const ledger = deps.groupRulesLedger ?? groupRulesLedgerFor(deps.env ?? process.env)
   for (const source of sources) {
     if (source.bootstrapKey) threadBootstrapped.add(source.bootstrapKey)
-    if (source.rulesDelivered) await ledger.write(agentUserId, source.rulesDelivered.chatId, source.rulesDelivered.entry)
   }
 }
 
@@ -1092,8 +1198,10 @@ export async function markInboxRowsRead(agentUserId: string, sources: readonly A
  * after admission is; otherwise (a start that failed, retried later) they stay unread for that delivery.
  */
 export async function discloseInboxRowsFailed(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps,
-  outcome: { kind: 'retained' } | { kind: 'failed'; cause: unknown } | { kind: 'unknown' }): Promise<Disclosure> {
-  deps.onOutcome?.({ agentUserId, ok: false })
+  outcome: { kind: 'retained' } | { kind: 'failed'; cause: unknown } | { kind: 'unknown' } | { kind: 'turnFailed'; cause: unknown }): Promise<Disclosure> {
+  // The agent took the rows (they are read) and the turn it ran for them failed: said as that turn's failure, as a
+  // reader-injected unit's failed completion is.
+  if (outcome.kind === 'turnFailed') return discloseBatchFailure(agentUserId, sources, deps, outcome.cause, failureReason(outcome.cause))
   // A start that failed keeps its rows queued for the retry: said as retained, left unread for that delivery.
   if (outcome.kind === 'retained') return discloseBatchFailure(agentUserId, sources, deps, undefined, 'notAdmitted')
   // A failed row never reached the agent, so it is not an agent read: it stays unread, and the host's failed source membership
@@ -1104,10 +1212,18 @@ export async function discloseInboxRowsFailed(agentUserId: string, sources: read
   // Handed over, never resent, outcome unknown: said truthfully, then settled. A read marker that cannot land (an identity
   // removed by the archive may not mark read) was logged and must not stop the unit from settling.
   const said = await discloseBatchFailure(agentUserId, sources, deps, undefined, 'outcomeUnknown')
-  await advanceCursor(agentUserId, sources.map((source) => ({ ...source, envelope: '' })), deps).catch((error: unknown) => {
+  await settleInboxRowsOnCursor(agentUserId, sources, deps).catch((error: unknown) => {
     if (isSqliteBusy(error)) throw error
   })
   return said
+}
+
+/**
+ * These rows will never be handed over (their outcome is unknown, or a person let their failed row go): settled on the
+ * cursor, so no later pull hands them over again. Their chats were already told.
+ */
+export async function settleInboxRowsOnCursor(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps): Promise<void> {
+  await advanceCursor(agentUserId, sources.map((source) => ({ ...source, envelope: '' })), deps)
 }
 
 /**
@@ -1145,13 +1261,6 @@ async function advanceCursor(
           appSeqs.delete(appKey(member.row.app))
           if (!deps.ackApp) throw new Error('an App inbox row has no ackApp handler')
           await deps.ackApp({ source: member.row.app.source, agentUserId, key: member.row.app.key, seq })
-        } else if (member.row.localSessionDirect) {
-          if (!deps.markLocalRead) throw new Error('local session-direct row has no markLocalRead handler')
-          await deps.markLocalRead({
-            agentUserId,
-            sessionId: member.row.localSessionDirect.sessionId,
-            messageId: member.row.id,
-          })
         } else {
           await markRead({ chatId, messageId: member.row.id, agentUserId })
           if (admittedAt !== undefined) {
@@ -1187,6 +1296,8 @@ async function discloseBatchFailure(
   beforeAdmission = false,
 ): Promise<Disclosure> {
   const post = deps.postDisclosure ?? ((input: DisclosureRow) => postDeliveryDisclosureRow(input, deps.accessToken))
+  const quotaResetAt = agentQuotaResetAt(reason, errorText(completionError))
+  const detail = failureDetail(reason, completionError)
   const byChat = new Map<string, Pick<PreparedMessage, 'row'>[]>()
   const byApp = new Map<string, { source: string; key: string }>()
   for (const member of members) {
@@ -1195,21 +1306,14 @@ async function discloseBatchFailure(
       byApp.set(`${source}\n${key}`, { source, key })
       continue
     }
-    if (member.row.localSessionDirect) {
-      // 本机投影行没有云端 chat 行可披露(chatId 是 `local-session:<conversationId>` 占位,POST 会被 uuid 列拒);
-      // 它的可见面是本机 outbox 的 failed 收据(由 drain 落),这里只把失败记进日志,❌ 不发一个必 400 的请求。
-      log.error(
-        { agentUserId, sessionId: member.row.localSessionDirect.sessionId, messageId: member.row.id },
-        'local session-direct row failed to inject; no cloud chat to disclose into, outbox receipt carries the failure',
-      )
-      continue
-    }
     const list = byChat.get(member.row.chatId) ?? []
     list.push(member)
     byChat.set(member.row.chatId, list)
   }
-  // Said only when every chat (and every App's) got its row: a batch of local rows alone, or an App that failed, leaves it unsaid.
+  // Said only when every chat (and every App's) got its row: an App that failed leaves it unsaid.
   let said = byChat.size + byApp.size > 0
+  // The owner's switch: off, the agent answers no one in the chat, and its owner sees the failure at the composer.
+  const autoReply = await failureAutoReplyOn(agentUserId, reason, byChat.size, deps)
   // App 来源:失败交给那个 App 记(它自己的界面上给主人看),❌ 写成一条回复。没受理(游标没动、会重投)与受理了但那一轮失败分开记。
   for (const { source, key } of byApp.values()) {
     const state: AppInboxFailure = completionError === undefined || beforeAdmission ? 'undelivered' : 'turn_failed'
@@ -1224,34 +1328,27 @@ async function discloseBatchFailure(
       )
     }
   }
-  const spokeAfter = deps.agentSpokeAfter ?? ((input: AgentSpokeAfterInput) => agentSpokeAfterViaRpc(input, deps.accessToken))
   for (const [chatId, chatMembers] of byChat) {
     const ids = chatMembers.map((member) => beforeAdmission ? member.row.id : encodeTypedId('msg', member.row.id))
-    // The turn failed after the agent already answered on this line (a provider error on the request after its message_send):
-    // the chat has the answer, and a 「未能完成」 under it would contradict it. The failure stays in the log, not in the chat.
-    if (!beforeAdmission && completionError !== undefined && await answeredBeforeFailure(agentUserId, chatId, chatMembers, spokeAfter)) {
-      log.warn({ agentUserId, chatId, messageIds: ids, err: errorText(completionError) },
-        'turn failed after the agent replied in the source chat; no failure row posted')
-      continue
-    }
-    // #7685 额度/模型类失败是这位 agent 的状态，不是这段对话的事：❌ 写进聊天(每条新消息都会再失败一次、刷一行,
-    // 群里别的成员还会把它读成上下文)。留成「没说」:设备命令记 reply_notice=context,界面在运行条那一排亮状态位。
-    if (agentFailureNeedsModelChoice(reason)) {
-      said = false
-      log.warn({ agentUserId, chatId, messageIds: ids, reason }, 'quota/model turn failure kept out of the chat; shown as the agent state')
-      continue
-    }
+    // A failed turn is said as failed, whatever the agent said before it failed: whether it answered is the delivery's
+    // fact, never the turn's outcome (owner 11-30: 「失败不就是失败, 和有没有回复有毛线关系」; turn-identity contract C6).
     // The row is public: saying it about whispers alone would tell the chat who was whispered to (the rule
     // `discloseUndeliverable` follows). Left unsaid, the command records reply_notice=context and the owner sees it at the composer.
-    if (chatMembers.every((member) => member.row.isWhisper)) {
+    // The owner's switch off: the agent answers no one in the chat either, and the owner sees it the same way.
+    const unsaid = chatMembers.every((member) => member.row.isWhisper) ? 'turn failure on whispers kept out of the public chat; shown to the owner'
+      : autoReply ? null : 'automatic failure reply is off for this agent; shown to the owner'
+    if (unsaid) {
       said = false
-      log.warn({ agentUserId, chatId, messageIds: ids, reason }, 'turn failure on whispers kept out of the public chat; shown to the owner')
+      log.warn({ agentUserId, chatId, messageIds: ids, reason }, unsaid)
       continue
     }
     const key = `${beforeAdmission ? 'delivery-rejected' : 'turn-failure'}:batch:${createHash('sha256').update([agentUserId, ...ids].join(',')).digest('hex').slice(0, 32)}`
     try {
-      await post({ agentUserId, chatId, threadRootId: chatMembers[0]!.row.threadRootId, key, reason })
-      log.warn({ agentUserId, chatId, messageIds: ids, key }, 'turn-failure disclosed to the source chat')
+      const publicRows = chatMembers.map(member => member.row).filter(row => !row.isWhisper)
+      await post({ agentUserId, chatId, threadRootId: chatMembers[0]!.row.threadRootId, key, reason, quotaResetAt, detail,
+        addressed: failureAnswersSender(reason) ? addressedSenders(agentUserId, publicRows) : [],
+      })
+      log.warn({ agentUserId, chatId, messageIds: ids, key }, 'turn-failure said in the source chat')
     } catch (error) {
       said = false
       log.error(
@@ -1263,19 +1360,26 @@ async function discloseBatchFailure(
   return { said, reason }
 }
 
-async function answeredBeforeFailure(
-  agentUserId: string,
-  chatId: string,
-  members: readonly Pick<PreparedMessage, 'row'>[],
-  spokeAfter: (input: AgentSpokeAfterInput) => Promise<boolean>,
-): Promise<boolean> {
+/**
+ * Whether the agent answers the people it cannot reply to (identity.users.failure_auto_reply, set on its detail page).
+ * A read that fails is logged and taken as the product default, on: a lost setting must not silence the agent.
+ */
+async function failureAutoReplyOn(agentUserId: string, reason: AgentFailureReason, chats: number, deps: AgentInboxReaderDeps): Promise<boolean> {
+  if (chats === 0 || !failureAnswersSender(reason)) return true
   try {
-    return await spokeAfter({ agentUserId, chatId, threadRootId: members[0]!.row.threadRootId,
-      afterSeq: Math.max(...members.map((member) => member.row.seq)) })
+    if (deps.failureAutoReply) return await deps.failureAutoReply(agentUserId)
+    const query = new URLSearchParams({ select: 'failure_auto_reply', id: `eq.${agentUserId}` })
+    const response = await egress.fetch(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/users?${query}`, {
+      headers: { apikey: getSupabaseAnonKey(), Authorization: `Bearer ${deps.accessToken}`, 'Accept-Profile': 'identity' },
+    })
+    if (!response.ok) throw new Error(`HTTP ${response.status} ${await response.text().catch(() => '')}`)
+    const rows = await response.json() as Array<{ failure_auto_reply?: unknown }>
+    const value = Array.isArray(rows) ? rows[0]?.failure_auto_reply : undefined
+    if (typeof value !== 'boolean') throw new Error('no failure_auto_reply on the agent row')
+    return value
   } catch (error) {
-    // Not knowing whether it answered is not an answer: the failure is still said.
-    log.error({ agentUserId, chatId, err: errorText(error) }, 'could not read whether the agent replied before its turn failed')
-    return false
+    log.error({ agentUserId, err: errorText(error) }, 'failure auto-reply setting unreadable; answering as the default (on)')
+    return true
   }
 }
 
@@ -1291,8 +1395,13 @@ function failureReason(completionError: unknown): AgentFailureReason {
   return agentFailureReason(errorText(completionError)) ?? 'generic'
 }
 
+/** An unclassified failure says the agent's own error; a classified one is said by its reason alone. */
+function failureDetail(reason: AgentFailureReason, completionError: unknown): string | undefined {
+  return reason === 'generic' && completionError !== undefined ? errorText(completionError) : undefined
+}
+
 /** What a batch failure's disclosure did: whether its row is in the chat, and the reason it was told with. */
-export type Disclosure = { said: boolean; reason: AgentFailureReason }
+type Disclosure = { said: boolean; reason: AgentFailureReason }
 
 /**
  * A batch's failure once the host has disclosed it (编号 17): whether its row went into the chat (#7125 同一次失败只说一次 —

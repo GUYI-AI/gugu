@@ -11,6 +11,7 @@ import { recentTokenRefreshFrom, TOKEN_CACHE_VERSION } from './token-cache-versi
 import { canonicalizeCodexForks } from './token-forks';
 import type { NativeHome } from '@gugu/session-core/agents/plugins';
 import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers';
+import { mapWithConcurrency } from '@gugu/session-plugins/integrations';
 
 export type CachedLogFileRow = { path: string; size: number; mtimeMs: number; data: string };
 
@@ -36,9 +37,9 @@ export type TokenScanStats = {
  */
 export function configRootsFor(
   nativeHome: NativeHome,
-  agentHome: { root: string; env: Record<string, string> },
-  processEnv: NodeJS.ProcessEnv = process.env
+  agentHome: { root: string; env: Record<string, string> }
 ): string[] {
+  const processEnv = process.env;
   const roots = [
     agentHome.env[nativeHome.envVar],
     ...nativeHomeRoots(nativeHome, processEnv, agentHome.root || homedir()),
@@ -46,23 +47,11 @@ export function configRootsFor(
   return [...new Set(roots)];
 }
 
-async function mapWithConcurrency<T>(items: readonly T[], limit: number, run: (item: T) => Promise<void>): Promise<void> {
-  let next = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const item = items[next];
-      next += 1;
-      await run(item);
-    }
-  });
-  await Promise.all(workers);
-}
-
 /**
  * 解析结果的内存层。库缓存(`usage_token_file_cache`,单机实测约 11 MB JSON)只在它的生命期里灌入一次
  * ({@link hydrateParsedFileMemory}),之后每次扫描只 stat 文件、命中就直接用已解析的条目。
  */
-export type ParsedFileMemory = {
+type ParsedFileMemory = {
   files: Map<string, { size: number; mtimeMs: number; parsed: ParsedLogFile }>;
 };
 

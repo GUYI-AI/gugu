@@ -1,6 +1,6 @@
 import type { ContextMentionProvider, MentionItem } from '@gugu/session-ui/react/components';
 import { AT_BARE_PATTERN } from '@gugu/session-shared/markdown';
-import type { LocalAgentCreationTool } from '@/lib/agentCreationTools';
+import type { LocalAgentCreationTool } from '../../../../lib/agents/agentCreationTools';
 import { filterMentionCandidates } from '@/lib/mentionMatch';
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
@@ -17,7 +17,7 @@ type MentionCandidate = LocalSessionMention & { number: string; sessionId?: stri
 
 type MentionTool = Pick<LocalAgentCreationTool, 'icon'>;
 
-export type LocalSessionMentionOptions = {
+type LocalSessionMentionOptions = {
   excludeSessionId?: string;
   creationToolsByEngine?: ReadonlyMap<string, MentionTool> | null;
 };
@@ -80,10 +80,8 @@ export function localSessionMentionHiddenContext(
     .map((match) => match[1]);
   const bareTokens = [...text.matchAll(new RegExp(AT_BARE_PATTERN, 'g'))]
     .map((match) => match[1])
-    .filter((token): token is string => token?.startsWith('user:') === true);
-  const tokens = [...bracketTokens, ...bareTokens].filter(
-    (token): token is string => typeof token === 'string'
-  );
+    .filter((token) => token.startsWith('user:'));
+  const tokens = [...bracketTokens, ...bareTokens];
   const seen = new Set<string>();
   const facts = tokens.flatMap((token) => {
     // 去重按**归一之后**的地址算:同一条会话可能在一段话里既以新写法出现、又以旧的

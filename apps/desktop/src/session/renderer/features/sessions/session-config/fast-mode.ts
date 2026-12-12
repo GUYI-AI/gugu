@@ -1,4 +1,5 @@
 import type { AgentCapabilities } from '@shared/core/agents/agent-payload';
+import { creationFastGroup } from '@shared/core/agents/create-fast-mode';
 import { CUSTOM_FAST_TOKEN_MULTIPLIER, FAST_PROTOCOLS, matchCustomModel, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
 import type { SessionOptionGroup } from '@gugu/session-core/session-record/contract';
 
@@ -42,12 +43,11 @@ export function draftFastMode(input: {
   modelId: string | null;
   platformModel: string | null;
   customSupported?: boolean;
-  catalog: { kind: string; selected?: string | null; fastMode?: (SessionOptionGroup & { configId: string }) | null };
+  catalog: Parameters<typeof creationFastGroup>[2];
 }): boolean | undefined {
   if (input.customSupported !== undefined) return input.customSupported ? input.enabled : undefined;
-  if (input.platformModel || !input.modelId || input.catalog.kind !== 'ready' || input.catalog.selected !== input.modelId) return undefined;
-  const supported = sessionFastMode({ capabilities: input.capabilities, route: 'own', group: input.catalog.fastMode });
-  return supported === undefined ? undefined : input.enabled;
+  if (input.platformModel) return undefined;
+  return creationFastGroup(input.capabilities, input.modelId, input.catalog) ? input.enabled : undefined;
 }
 
 /**

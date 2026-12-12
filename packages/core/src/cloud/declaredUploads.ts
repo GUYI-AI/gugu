@@ -3,7 +3,7 @@ import { AttachmentsError, declaredUploadState, finishDeclaredAttachment, pendin
 
 export type AttachmentUploadTask = { messageId: string; chatId: string; as: string; pendingKey: string; sha256: string; name: string; contentType: string; size: number }
 export type DeclaredUploadProgress = { sha256: string; chatId?: string; loaded: number; total: number; attempt: number; failed?: boolean; final?: boolean; reason?: string }
-export type DeclaredUploadHost = {
+type DeclaredUploadHost = {
   endpoint(): Promise<AttachmentsEndpoint>
   copyOf(sha256: string): Promise<Blob | null>
   progress(messageId: string, progress?: DeclaredUploadProgress): void
@@ -34,19 +34,19 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
     retryDelay = Math.min(retryDelay ? retryDelay * 2 : RETRY_FIRST_MS, RETRY_MAX_MS)
     askAgain = setTimeout(() => { askAgain = null; void resume().catch(() => undefined) }, retryDelay)
   }
-  function begin(task: AttachmentUploadTask, file: Blob, plan: AttachmentUploadPlan | null): Promise<void> {
+  function begin(session: AttachmentUploadTask, file: Blob, plan: AttachmentUploadPlan | null): Promise<void> {
     if (closed) return Promise.reject(new Error('Attachment upload host stopped'))
-    if (dropped.has(task.messageId)) { dropped.set(task.messageId, true); return Promise.resolve() }
-    const current = running.get(task.messageId)
+    if (dropped.has(session.messageId)) { dropped.set(session.messageId, true); return Promise.resolve() }
+    const current = running.get(session.messageId)
     if (current) return current
-    authWaiting.delete(task.messageId)
-    const run = upload(task, file, plan).finally(() => {
-      running.delete(task.messageId)
-      if (dropped.has(task.messageId)) dropped.set(task.messageId, true)
-      const woken = wakeAfterRun.delete(task.messageId)
-      if (woken && authWaiting.has(task.messageId) && !dropped.has(task.messageId)) void resume(task.messageId).catch(() => undefined)
+    authWaiting.delete(session.messageId)
+    const run = upload(session, file, plan).finally(() => {
+      running.delete(session.messageId)
+      if (dropped.has(session.messageId)) dropped.set(session.messageId, true)
+      const woken = wakeAfterRun.delete(session.messageId)
+      if (woken && authWaiting.has(session.messageId) && !dropped.has(session.messageId)) void resume(session.messageId).catch(() => undefined)
     })
-    running.set(task.messageId, run)
+    running.set(session.messageId, run)
     run.catch(() => undefined) // The caller and progress report the error; the server retains the pending duty.
     return run
   }
@@ -110,33 +110,33 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
       throw error
     }
   }
-  async function upload(task: AttachmentUploadTask, file: Blob, first: AttachmentUploadPlan | null) {
-    let progress: DeclaredUploadProgress = { sha256: task.sha256, chatId: task.chatId, loaded: 0, total: task.size, attempt: 1 }
-    host.progress(task.messageId, progress)
+  async function upload(session: AttachmentUploadTask, file: Blob, first: AttachmentUploadPlan | null) {
+    let progress: DeclaredUploadProgress = { sha256: session.sha256, chatId: session.chatId, loaded: 0, total: session.size, attempt: 1 }
+    host.progress(session.messageId, progress)
     const controller = new AbortController()
     controllers.add(controller)
-    const cached = permits.get(task.messageId)
-    const upload = cached?.pendingKey === task.pendingKey ? cached.upload : declaredUploadState(task.pendingKey, task.messageId, first ?? undefined)
-    permits.set(task.messageId, { pendingKey: task.pendingKey, upload })
+    const cached = permits.get(session.messageId)
+    const upload = cached?.pendingKey === session.pendingKey ? cached.upload : declaredUploadState(session.pendingKey, session.messageId, first ?? undefined)
+    permits.set(session.messageId, { pendingKey: session.pendingKey, upload })
     try {
       const endpoint = await host.endpoint()
-      const finished = await finishDeclaredAttachment(endpoint, { staging_key: task.pendingKey, sha256: task.sha256, size_bytes: task.size, ...(first ? { plan: first } : {}) },
-        { bytes: file.slice(0, file.size, task.contentType), name: task.name, contentType: task.contentType }, { id: task.messageId, chat_id: task.chatId, as: task.as }, {
+      const finished = await finishDeclaredAttachment(endpoint, { staging_key: session.pendingKey, sha256: session.sha256, size_bytes: session.size, ...(first ? { plan: first } : {}) },
+        { bytes: file.slice(0, file.size, session.contentType), name: session.name, contentType: session.contentType }, { id: session.messageId, chat_id: session.chatId, as: session.as }, {
           signal: controller.signal,
           upload,
           onProgress: (transfer, attempt) => {
-            progress = { sha256: task.sha256, chatId: task.chatId, loaded: transfer.loaded, total: transfer.total ?? task.size, attempt }
-            host.progress(task.messageId, progress)
+            progress = { sha256: session.sha256, chatId: session.chatId, loaded: transfer.loaded, total: transfer.total ?? session.size, attempt }
+            host.progress(session.messageId, progress)
           },
           declarationWaitMs: FINISH_WAIT_MS,
-          stopped: () => closed || dropped.has(task.messageId),
+          stopped: () => closed || dropped.has(session.messageId),
         })
       if (!finished || closed) return
-      permits.delete(task.messageId)
-      retrying.delete(task.messageId); terminal.delete(task.messageId); clearRetry()
-      host.progress(task.messageId)
+      permits.delete(session.messageId)
+      retrying.delete(session.messageId); terminal.delete(session.messageId); clearRetry()
+      host.progress(session.messageId)
     } catch (error) {
-      if (closed || dropped.has(task.messageId)) return
+      if (closed || dropped.has(session.messageId)) return
       // A missing pending row is not a terminal receipt: its commit may still be in flight.
       const missing = error instanceof AttachmentsError && error.code === 'upload_not_found'
       const changed = originChanged(error)
@@ -147,10 +147,10 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
       const final = changed || error instanceof AttachmentsError && !missing && !signIn && !retryableAttachmentError(error)
       const retryable = !final && !signIn
       const reason = changed ? ORIGINAL_CHANGED : error instanceof AttachmentsError && error.status === 429 && error.code.endsWith('_full') ? error.reason : undefined
-      if (signIn) authWaiting.add(task.messageId)
-      if (final) { permits.delete(task.messageId); terminal.add(task.messageId); retrying.delete(task.messageId); clearRetry() }
-      else if (retryable) { retrying.add(task.messageId); schedule() }
-      host.progress(task.messageId, { ...progress, failed: true, final, reason })
+      if (signIn) authWaiting.add(session.messageId)
+      if (final) { permits.delete(session.messageId); terminal.add(session.messageId); retrying.delete(session.messageId); clearRetry() }
+      else if (retryable) { retrying.add(session.messageId); schedule() }
+      host.progress(session.messageId, { ...progress, failed: true, final, reason })
       host.warn?.(error)
       throw error
     } finally { controllers.delete(controller) }

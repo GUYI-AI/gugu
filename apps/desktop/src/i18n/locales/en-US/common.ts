@@ -13,24 +13,13 @@ export default {
   "agentName": {
     "naming": "Generating name…"
   },
-  "needsYou": {
-    "title": "Needs you",
-    "waitingTasks": "Agents waiting for you",
-    "count": "Needs you · {{count}}",
-    "loading": "Reading the request…",
-    "sourceTask": "From agent · {{title}}"
-  },
   "actions": {
-    "copiedAgentId": "Agent ID copied",
-    "copiedGuguNumber": "Gugu ID copied",
-    "copiedLink": "Link copied",
     "copy": "Copy",
     "copyFailed": "Could not copy"
   },
   "cloudComputer": {
     "reason": {
       "plan_required": "Your Gugu requires Plus or above.",
-      "credits_exhausted": "You are out of credits.",
       "membership_expired": "Your membership has expired, so its cloud resources are paused. Renew, or migrate it to your own computer.",
       "timeout": "Could not connect within two minutes.",
       "network": "Could not reach the Gugu service. Check your network and try again.",
@@ -53,11 +42,35 @@ export default {
       "close_incomplete": "Closing did not finish. Try again."
     }
   },
+  "machineNotice": {
+    "singleOffline": "{{device}} is offline.",
+    "singleUnreachable": "Cannot reach {{device}} right now.",
+    "manyOffline": "{{count}} devices offline: {{names}}.",
+    "manyUnreachable": "{{count}} devices cannot be reached right now: {{names}}.",
+    "moreNames": "{{names}}, and others",
+    "cached": "Showing the last available content.",
+    "partlyCached": "Showing the last available content where available.",
+    "unavailable": "Their {{content}} are temporarily unavailable.",
+    "unavailableOne": "Its {{content}} are temporarily unavailable.",
+    "retry": "Retry",
+    "retryAll": "Retry all",
+    "dismiss": "Dismiss machine notice",
+    "retryFailed": "Still unable to connect. Try again later.",
+    "content": {
+      "sessions": "sessions",
+      "settings": "settings",
+      "automations": "scheduled tasks",
+      "actions": "actions",
+      "apps": "apps",
+      "folders": "folders"
+    }
+  },
   "connection": {
     "checkDeviceAfterMigration": "Open Gugu and check the network on “{{device}}”. If you just moved your account, sign in there with the same email to continue the original agents.",
     "signInOnDevice": "Sign in to Gugu with the same email on “{{device}}” to continue the original agents.",
     "online": "Online",
     "connecting": "Connecting",
+    "unreachable": "Temporarily unreachable",
     "deviceOffline": "Device offline",
     "lastSeen": "Last online {{time}}",
     "retry": "Reconnect"
@@ -78,6 +91,7 @@ export default {
     "removed": "Removed",
     "pending": "Confirming",
     "starting": "Starting",
+    "resuming": "Resuming",
     "none": "Status unavailable"
   },
   "agentShare": {
@@ -93,25 +107,14 @@ export default {
     "makingPublic": "Making public…",
     "makePublicHint": "Make it public to get a Gugu ID and invite link.",
     "makePublicFailed": "Could not make the agent public",
-    "title": "Share Agent"
-  },
-  "brand": {
-    "documentTitle": "Gugu"
+    "makePrivateFailed": "Could not turn off public sharing"
   },
   "dialog": {
     "close": "Close dialog",
     "label": "Dialog"
   },
   "errors": {
-    "offline": "Could not connect. Check your network and try again.",
-    "operationFailed": "The operation failed. Try again later.",
-    "permissionDenied": "You do not have permission to do this."
-  },
-  "locale": {
-    "enUS": "English",
-    "label": "Language",
-    "system": "System default",
-    "zhCN": "简体中文"
+    "offline": "Could not connect. Check your network and try again."
   },
   "relativeTime": {
     "daysAgo": "{{count}} days ago",
@@ -130,7 +133,7 @@ export default {
     "next": "Next notice",
     "position": "Notice {{index}} of {{total}}",
     "later": "Later",
-    "clear": "Clear this notice"
+    "close": "Close"
   },
   "toast": {
     "dismiss": "Dismiss"

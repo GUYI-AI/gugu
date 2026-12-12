@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement } from 'react'
+import { act, createElement, memo, useContext } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Markdown } from '@/components/markdown/Markdown'
@@ -8,10 +8,11 @@ import { PaneContext, type PaneContextValue } from '@renderer/features/tabs/pane
 import { ChatPaneContent } from '@/components/appSlot/ChatTabHosts'
 import { followLink } from '@/lib/guguLinks'
 
-vi.mock('@renderer/features/chats/chat-tabs/chat-layouts', () => ({
-  chatLayoutOf: () => ({ groups: [{ paneId: 'chat-pane', pane: { open, entries: new Map([['conversation', {}]]) } }], windowPanes: new Map(), activePaneId: 'chat-pane' }),
-  chatTabOf: () => 'conversation',
-}))
+// One layout per chat, as the product keeps it (chatLayoutOf caches it).
+vi.mock('@renderer/features/chats/chat-tabs/chat-layouts', () => {
+  const layout = { groups: [{ paneId: 'chat-pane', pane: { open: (...args: unknown[]) => open(...args), entries: new Map([['conversation', {}]]) } }], windowPanes: new Map(), activePaneId: 'chat-pane' }
+  return { chatLayoutOf: () => layout, chatTabOf: () => 'conversation' }
+})
 vi.mock('@/platform', () => ({ platform: { kind: 'web' } }))
 vi.mock('@/lib/guguLinks', async (actual) => ({ ...(await actual<typeof import('@/lib/guguLinks')>()), followLink: vi.fn(() => false) }))
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -67,6 +68,14 @@ describe('Markdown web links in a file tab and a chat', () => {
     expect(open).toHaveBeenCalledExactlyOnceWith('browser', { initialUrl: web }, { intent: 'beside' })
   })
 
+  it('keeps the pane value while the chat surface around it renders again', async () => {
+    const seen: unknown[] = []
+    const Reader = memo(function Reader() { seen.push(useContext(PaneContext)); return null })
+    const reader = createElement(Reader)
+    for (let i = 0; i < 3; i++) await act(async () => root.render(createElement(ChatPaneContent, { chatId: 'chat-1', inPane: true, title: String(i) }, reader)))
+    expect(seen).toHaveLength(1)
+  })
+
   it('keeps the external fallback when no desktop pane is present', async () => {
     await draw(`[prices](${web})`, true, false)
     expect(await click(web)).toBe(false)
@@ -79,10 +88,11 @@ describe('Markdown web links in a file tab and a chat', () => {
     expect(open).not.toHaveBeenCalled()
   })
 
-  it('keeps the dialect sanitizing file:// URLs', async () => {
+  // A file:// link keeps its address for the local file opener (render-verify #172: without it the link clicked to nothing).
+  it('keeps file:// URLs as links, never handed to the browser', async () => {
     await draw('[notes](file:///tmp/notes.md)')
-    expect(host.querySelector('a')?.getAttribute('href') ?? '').toBe('')
-    expect(open).not.toHaveBeenCalled()
+    expect(host.querySelector('a')?.getAttribute('href') ?? '').toBe('file:///tmp/notes.md')
+    expect(open).not.toHaveBeenCalledWith('browser', expect.anything(), expect.anything())
   })
 
   it.each(['mailto:reader@example.org', 'tel:+1234567'])('keeps the existing default application for %s', async href => {
@@ -92,7 +102,7 @@ describe('Markdown web links in a file tab and a chat', () => {
   })
 
   it('keeps a Gugu file link with its existing opener, even with Cmd held', async () => {
-    const href = 'gugu-file://bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb?v=2#section'
+    const href = 'gugu-file://bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb#section'
     vi.mocked(followLink).mockReturnValueOnce(true)
     await draw(`[notes](${href})`)
     expect(await click(href, { metaKey: true })).toBe(true)

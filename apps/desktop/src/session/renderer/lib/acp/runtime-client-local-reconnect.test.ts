@@ -6,8 +6,6 @@ import { attachInCurrentConnection } from './session-attachment';
 import type { LifeView } from '@shared/core/sessions/session-life';
 import { getAcpRuntimeClient, resetAcpRuntimeClient } from './runtime-client';
 
-vi.setConfig({ testTimeout: 5_000 });
-
 const bridge = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../electron-api', () => ({ electronApi: () => ({ requestWirePort: bridge.request }) }));
 vi.mock('../machine-routing', () => ({ machineRegistry: { machineOf: () => null } }));
@@ -83,7 +81,7 @@ function runtimePorts() {
 
 it.each(['state', 'draft'])('allows draft synchronization only after both reconnect snapshots arrive (%s last)', async last => {
   const runtime = runtimePorts();
-  const session = await AcpLiveSession.create('draft-connection');
+  const session = await AcpLiveSession.create('draft-connection', { transcript: true });
   cleanup.push(() => session.dispose());
   expect(session.canSyncDraft()).toBe(true);
   const ready = vi.fn();
@@ -101,7 +99,7 @@ it.each(['state', 'draft'])('allows draft synchronization only after both reconn
 
 it('reopens the local state port and replaces both stale streaming messages with the authoritative completed turn', async () => {
   const runtime = runtimePorts();
-  const session = await AcpLiveSession.create('local-completed');
+  const session = await AcpLiveSession.create('local-completed', { transcript: true });
   cleanup.push(() => session.dispose());
   expect(session.sessionState.current().isGenerating).toBe(true);
   expect(session.activeTurn.current()?.items).toHaveLength(2);
@@ -115,7 +113,7 @@ it('reopens the local state port and replaces both stale streaming messages with
 
 it('does not replay an engine command whose result was interrupted by the state-port disconnect', async () => {
   const runtime = runtimePorts();
-  const session = await AcpLiveSession.create('local-command');
+  const session = await AcpLiveSession.create('local-command', { transcript: true });
   cleanup.push(() => session.dispose());
   const client = await getAcpRuntimeClient();
   const result = client.cancelTurn({ sessionId: 'local-command' }).catch(error => error);
@@ -142,7 +140,7 @@ it('abandons an initial MessagePort attachment on disconnect and waits for the r
     pending: { count: 0, items: [] }, hold: null, failure: null, lastExit: null, nativeSession: null };
   const listeners = new Set<(value: LifeView) => void>();
   const readLife = vi.fn(async () => view);
-  const attach = vi.fn(() => AcpLiveSession.create('initial-ready'));
+  const attach = vi.fn(() => AcpLiveSession.create('initial-ready', { transcript: true }));
   const pending = attachInCurrentConnection({ connection: client.connection, readLife,
     onLife: listener => { listeners.add(listener); return () => listeners.delete(listener); }, attach }, new AbortController().signal);
   await vi.waitFor(() => expect(runtime.reads.length).toBeGreaterThan(0));

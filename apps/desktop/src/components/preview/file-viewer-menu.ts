@@ -7,7 +7,7 @@ import {
 import type { ResourceContext } from '@/session/shared/resource-actions';
 import { resourceMenuItems, runResourceAction } from '@/lib/resourceActions';
 
-export interface FileViewerSnapshot {
+interface FileViewerSnapshot {
   resource?: ResourceContext;
   quote: (selection: FileViewerSelection | null) => Promise<void> | void;
   selection?: FileViewerSelection;

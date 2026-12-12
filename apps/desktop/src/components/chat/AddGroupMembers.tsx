@@ -21,7 +21,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
   /** 有了才画群的邀请链接 / 二维码(groupInviteLinkFor 判定)。 */
   settings: GroupChatSettings | null
   canInviteHumans: boolean
-  /** 不能邀请人类时那一页说的话;不给 = 权限不够那一句(项目群有自己的原因)。 */
+  /** 不能邀请人类时那一页说的话;不给 = 权限不够那一句。 */
   humanDeniedHint?: string
   initialSelectedIds?: readonly string[]
   onClose: () => void

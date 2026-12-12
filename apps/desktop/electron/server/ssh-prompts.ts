@@ -4,26 +4,25 @@
  *  · openAskpassWorkspace:建一个只有本用户进得去的短目录,在里面起 askpass(见 ssh-askpass.ts),
  *    给出交给 ssh 子进程的环境变量;close 时收掉套接字、删目录。
  *  · createSshPromptBroker:askpass 递来的一句话 → 界面上的一张提问卡片(describePrompt 分类),
- *    等人回答 / 取消;同一句话这一轮里又问了一遍 = 上次的回答不对,卡片据此说「再试一次」;
- *    ssh 不等了(杀掉 askpass)卡片自己收起。
+ *    等人回答 / 取消;**同一条连接**又问了同一句 = 对方拒了上次的回答,卡片据此说「再试一次」;
+ *    这一轮里新开的连接问同一句登录密码 = 拿刚答过的那个答一次,不再弹卡片(Windows 的 ssh 不能复用连接,
+ *    装机每一步都要重新认证);ssh 不等了(杀掉 askpass)卡片自己收起。
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { SshKeyInstallOutcome, SshPrompt } from '../../src/session/shared/ssh-prompt'
-import type { DirectTerminalAskpass, SshPromptOutcome } from '../session/main/core/pty/direct-terminal/ssh-connect'
+import type { DirectTerminalAskpass, SshKeyInstallOutcome, SshPrompt, SshPromptOutcome } from '../../src/session/shared/ssh-prompt'
 import { startAskpass, type AskpassHandler } from './ssh-askpass'
 import { describePrompt } from './ssh-install/logic'
 
 /** 一个提问是怎么收场的:人答了、人取消了、ssh 不等了(askpass 被杀 / 整件事被取消)。 */
-export type { SshPromptOutcome }
 
 export type SshPromptBroker = {
   /** 交给 startAskpass 的 handler。 */
   handler: AskpassHandler
   /**
-   * 人回答了(value = null 是取消)。promptId 对不上 ⇒ false。
+   * 人回答了(value = null 是取消:这件事到此为止,这一轮里 ssh 再问的都直接当取消,直到 newRound)。promptId 对不上 ⇒ false。
    * installKey:密码提问上勾了「以后不用再输密码」—— 记下这个密码,等调用方确认登上了再来取(takeKeyRequest)。
    */
   answer(promptId: string, value: string | null, extra?: { installKey?: boolean }): boolean
@@ -32,9 +31,9 @@ export type SshPromptBroker = {
    * 勾了之后又答了一次没勾的(第一次答错、第二次改了主意)= 以最后一次为准。
    */
   takeKeyRequest(): { password: string } | null
-  /** 所有待答的一律当取消(整件事停了)。 */
+  /** 所有待答的一律当取消(整件事停了);记着的密码一并丢掉。 */
   cancelAll(): void
-  /** 新的一轮(直连终端的下一次连接):「又问了一遍」重新计。 */
+  /** 新的一轮(直连终端的下一次连接):「又问了一遍」重新计,记着的密码丢掉。 */
   newRound(): void
   /** 此刻挂着的那一个。 */
   current(): SshPrompt | null
@@ -57,18 +56,28 @@ export function createSshPromptBroker(options: {
   const newId = options.newId ?? (() => crypto.randomUUID())
   const pending = new Map<string, (value: string | null, outcome: SshPromptOutcome) => void>()
   let asked = new Set<string>()
+  // 人在这一轮点了「取消」:ssh 还会把它当答错、再问(NumberOfPasswordPrompts),这一轮剩下的提问一律当取消,❌ 再弹卡片。
+  let cancelled = false
   let current: SshPrompt | null = null
   const kinds = new Map<string, SshPrompt['kind']>()
+  const keys = new Map<string, string>()
   let keyRequest: { password: string } | null = null
+  // 这一轮里人答过的登录密码(按提问记),只在内存里;新的一轮 / 整件事停了就丢。
+  let passwords = new Map<string, string>()
 
-  const handler: AskpassHandler = ({ prompt: message, mode, signal }) =>
+  const handler: AskpassHandler = ({ prompt: message, mode, connection, signal }) =>
     new Promise<string | null>((resolve) => {
-      if (options.stopped?.()) return resolve(null)
+      if (options.stopped?.() || cancelled) return resolve(null)
       const id = newId()
       const described = describePrompt(message, mode, home)
       const key = `${described.kind}|${described.subject ?? ''}|${described.label ?? ''}`
-      const retry = described.kind !== 'hostKey' && described.kind !== 'notice' && asked.has(key)
-      asked.add(key)
+      const retry = described.kind !== 'hostKey' && described.kind !== 'notice' && asked.has(`${connection}|${key}`)
+      asked.add(`${connection}|${key}`)
+      if (described.kind === 'password') {
+        if (retry) passwords.delete(key)
+        const known = passwords.get(key)
+        if (known !== undefined) return resolve(known)
+      }
       const prompt: SshPrompt = {
         id,
         ...described,
@@ -76,10 +85,12 @@ export function createSshPromptBroker(options: {
         ...(options.offerKeyInstall && described.kind === 'password' ? { offerKeyInstall: true } : {}),
       }
       kinds.set(id, prompt.kind)
+      keys.set(id, key)
       const settle = (value: string | null, outcome: SshPromptOutcome) => {
         if (!pending.has(id)) return
         pending.delete(id)
         kinds.delete(id)
+        keys.delete(id)
         if (current?.id === id) {
           current = null
           options.onPrompt(null)
@@ -101,7 +112,9 @@ export function createSshPromptBroker(options: {
       if (!settle) return false
       if (kinds.get(promptId) === 'password' && value !== null) {
         keyRequest = options.offerKeyInstall && extra?.installKey ? { password: value } : null
+        passwords.set(keys.get(promptId)!, value)
       }
+      if (value === null) cancelled = true
       settle(value, value === null ? 'cancelled' : 'answered')
       return true
     },
@@ -112,10 +125,13 @@ export function createSshPromptBroker(options: {
     },
     cancelAll() {
       for (const settle of [...pending.values()]) settle(null, 'gone')
+      passwords = new Map()
     },
     newRound() {
       asked = new Set()
+      cancelled = false
       keyRequest = null
+      passwords = new Map()
     },
     current: () => current,
   }

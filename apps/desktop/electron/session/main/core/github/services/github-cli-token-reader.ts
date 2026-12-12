@@ -8,7 +8,7 @@ import { normalizeRepositoryHost } from '@shared/repository-ref';
 const GITHUB_CLI_AUTH_STATUS_TIMEOUT_MS = 5_000;
 
 /** One authenticated host entry as reported by `gh auth status`. */
-export type GitHubCliAccount = {
+type GitHubCliAccount = {
   host: string;
   login: string;
   token: string;
@@ -22,12 +22,12 @@ type GitHubCliAuthStatusEntry = {
 };
 
 type GitHubCliAuthStatus = {
-  hosts?: unknown;
+  hosts?: Record<string, unknown[]>;
 };
 
 function parseCliStatus(raw: string): GitHubCliAuthStatus {
   try {
-    const parsed = JSON.parse(raw);
+    const parsed: GitHubCliAuthStatus | null = JSON.parse(raw);
     return typeof parsed === 'object' && parsed !== null ? parsed : {};
   } catch {
     return {};

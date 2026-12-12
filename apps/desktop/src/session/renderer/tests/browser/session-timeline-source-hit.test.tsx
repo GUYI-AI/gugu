@@ -8,6 +8,9 @@ import { ConversationSourcePopover } from '../../lib/chat/conversation-source-po
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 let harness: ReturnType<typeof createReactHarness>;
 let previousLocale: LocalePreference;
@@ -30,12 +33,13 @@ it.each(['en-US', 'zh-CN'] as const)('keeps every source-arrow hit point outside
   const reveal = vi.fn(), jump = vi.fn(); harness = createReactHarness();
   const prompt = 'Earlier background command';
   await renderWithAppProviders(harness, <div style={{ position: 'relative', width: 220, height: 300 }}>
-    <SessionTimelineRail turns={[{ id: 'turn', anchorItemId: 'input', itemIds: ['input'], prompt, reply: 'Finished' }]} currentTurnId="turn" onJump={jump} />
+    {/* The rail is drawn from the second turn. */}
+    <SessionTimelineRail turns={[{ id: 'first', anchorItemId: 'first-input', itemIds: ['first-input'], prompt: 'First request', reply: 'Done' }, { id: 'turn', anchorItemId: 'input', itemIds: ['input'], prompt, reply: 'Finished' }]} currentTurnId="turn" onJump={jump} />
     <div data-content style={{ position: 'absolute', left: 40, top: 141 }}>
       <ConversationSourcePopover label="Show original message" text="Peer：the exact source" onOpenOriginal={reveal} />
     </div>
   </div>, { contacts: {} });
-  const navigation = page.getByRole('button', { name: translateSessionMessage('task.jumpToTurn', { prompt }), exact: true });
+  const navigation = page.getByRole('button', { name: translateSessionMessage('session.jumpToTurn', { prompt }), exact: true });
   await expect.element(navigation).toBeVisible();
   const arrow = harness.container.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!;
   const box = arrow.getBoundingClientRect();
@@ -49,7 +53,7 @@ it.each(['en-US', 'zh-CN'] as const)('keeps every source-arrow hit point outside
   expect(reveal).toHaveBeenCalledOnce(); expect(jump).not.toHaveBeenCalled();
   const rail = harness.container.querySelector<HTMLElement>('[data-region="session-timeline"]')!;
   const ticks = rail.querySelectorAll<HTMLButtonElement>('button');
-  expect(ticks).toHaveLength(1);
+  expect(ticks).toHaveLength(2);
   await expect.element(navigation).toBeVisible();
   await act(async () => navigation.click());
   expect(jump).toHaveBeenCalledExactlyOnceWith('input');

@@ -1,4 +1,4 @@
-export interface PhoneTextRange {
+interface PhoneTextRange {
   start: number
   end: number
 }

@@ -1,4 +1,4 @@
-import { customModelRefFromOption, customModelRuntimeOption, runtimeModelId, type CustomModelRef } from '@gugu/session-core/models/custom-model';
+import { subscriptionModelRefFromOption, customModelRefFromOption, customModelRuntimeOption, runtimeModelId, type CustomModelRef } from '@gugu/session-core/models/custom-model';
 import type { LiveSettingCapability } from '@gugu/session-core/agents/plugins';
 import { runtimeOptionForPlatformModelId } from '@/session/shared/platform-model-id';
 import type { ComposerModelSelection } from './use-composer-model-options';
@@ -60,7 +60,7 @@ export type ModelSwitchPlan =
   | { kind: 'unsupported'; modelId: string; displayName: string }
   | { kind: 'unavailable'; modelId: string };
 
-export interface ModelSwitchInputs {
+interface ModelSwitchInputs {
   /** 用户点中的那一条,**已经由装配分好路**(`composerModelSelection`)。 */
   selection: ComposerModelSelection;
   /** 这条活会话的 ACP 现在报出来的模型清单 —— BYOK「当场换得成」判据。 */
@@ -83,9 +83,11 @@ export function planModelSwitch(input: ModelSwitchInputs): ModelSwitchPlan {
   const { source, modelId } = input.selection;
   const custom = source === 'own' ? customModelRefFromOption(modelId) : null;
   const displayName = runtimeModelId(modelId) ?? '';
+  const subscription = source === 'own' ? subscriptionModelRefFromOption(modelId) : null;
+  const runningSubscription = subscriptionModelRefFromOption(input.currentModel);
   const sameCredentials = custom
     ? custom.connectionId === input.runningCustomModel?.connectionId && input.runningOn === 'own'
-    : !input.runningCustomModel && source === input.runningOn;
+    : !input.runningCustomModel && source === input.runningOn && subscription?.connectionId === runningSubscription?.connectionId;
   if (input.liveSetting?.recovery === 'unsupported' || input.liveSetting?.channel === 'unsupported') {
     return { kind: 'unsupported', modelId, displayName };
   }
@@ -118,7 +120,7 @@ export function planModelSwitch(input: ModelSwitchInputs): ModelSwitchPlan {
   }
 
   // BYOK 同一条计费路 + 在活清单里 = 当场换得成。跨路的一律往下走 reload。
-  const nativeId = custom?.modelId ?? modelId;
+  const nativeId = runtimeModelId(modelId) ?? modelId;
   const wireValue = custom
     ? customModelRuntimeOption(input.runningCustomModel!, nativeId, input.currentModel, input.advertised)
     : input.advertised.find((id) => id === nativeId);

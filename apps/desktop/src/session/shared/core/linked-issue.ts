@@ -49,7 +49,7 @@ export const linkedIssue = defineVersionedSchema().unversioned(v0Schema).build()
 /** The TypeScript type for a linked issue. */
 export type LinkedIssue = typeof linkedIssue.Type;
 
-export function linkedIssueDisplayIdentifier(
+function linkedIssueDisplayIdentifier(
   issue: Pick<LinkedIssue, 'identifier' | 'displayIdentifier'>
 ): string | null {
   return issue.displayIdentifier === null ? null : (issue.displayIdentifier ?? issue.identifier);

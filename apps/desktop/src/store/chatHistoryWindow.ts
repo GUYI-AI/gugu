@@ -2,7 +2,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
 import { INITIAL_PAGE, MAX_WINDOW, MESSAGE_WINDOW, OLDER_PAGE, maxMainlineSeq } from './chatMessageWindow'
 
-export const HISTORY_START_INDEX = 100000
+const HISTORY_START_INDEX = 100000
 type Direction = 'older' | 'newer' | 'latest'
 export type HistoryWindow = {
   chatId: string | null
@@ -21,7 +21,7 @@ export type HistoryWindow = {
 export type FetchHistoryPage = (chatId: string, direction: Direction, cursor: number, limit: number) => Promise<MessageItem[]>
 
 /** Keep a retained message at the same absolute virtual index in either direction. */
-export function movedWindowIndex(previous: readonly Pick<MessageItem, 'id'>[], next: readonly Pick<MessageItem, 'id'>[], index: number): number {
+function movedWindowIndex(previous: readonly Pick<MessageItem, 'id'>[], next: readonly Pick<MessageItem, 'id'>[], index: number): number {
   const oldIndices = new Map(previous.map((message, position) => [message.id, position]))
   for (let position = 0; position < next.length; position += 1) {
     const oldPosition = oldIndices.get(next[position]!.id)
@@ -32,10 +32,6 @@ export function movedWindowIndex(previous: readonly Pick<MessageItem, 'id'>[], n
 
 function oldestSeq(rows: readonly MessageItem[]): number {
   return rows.reduce((oldest, row) => row.seq > 0 ? Math.min(oldest, row.seq) : oldest, Infinity)
-}
-
-function sameRows(left: readonly MessageItem[], right: readonly MessageItem[]): boolean {
-  return left.length === right.length && left.every((row, index) => row === right[index])
 }
 
 /** Pending outbox rows must retain their retry controls when persisted history is cropped. */
@@ -56,7 +52,7 @@ function tailBound(previous: readonly MessageItem[]): number {
 
 /** One committed row set owns its bounds and virtual indices; requests own an activation token. */
 export class ChatHistoryWindow {
-  constructor(readonly accountId: string | null = null, private readonly visible: (row: MessageItem) => boolean = () => true) {}
+  constructor(readonly accountId: string | null = null) {}
   private state: HistoryWindow = {
     chatId: null, messages: [], firstItemIndex: HISTORY_START_INDEX, hasOlder: false,
     hasNewer: false, loading: null, change: 'reset', navigation: 'reset', navigationVersion: 0, viewVersion: 0, newMessageCount: 0, latestSeen: 0,
@@ -74,8 +70,6 @@ export class ChatHistoryWindow {
   }
 
   private publish(next: HistoryWindow): void {
-    const visible = next.messages.filter(this.visible)
-    if (visible.length !== next.messages.length) next = { ...next, messages: visible, hasOlder: false }
     if ((Object.keys(next) as (keyof HistoryWindow)[]).every((key) => this.state[key] === next[key])) return
     this.state = next
     if (next.chatId) this.latestSeenByChat.set(next.chatId, next.latestSeen)
@@ -98,17 +92,6 @@ export class ChatHistoryWindow {
     if (this.state.loading) this.publish({ ...this.state, loading: null })
   }
 
-  /** Personal clear retires an expired range and fences reads that began before its floor. */
-  applyHistoryClear = (): void => {
-    const rows = this.state.messages.filter(this.visible)
-    if (!rows.some(row => row.seq > 0)) {
-      this.reset(this.state.chatId, rows)
-      return
-    }
-    this.invalidate()
-    this.update(rows)
-  }
-
   setHasOlder = (hasOlder: boolean): void => {
     // Cache/page-fill hints cannot prove exhaustion: seq 1 and an empty older
     // response can. In particular a trimmed cache may carry an old false flag.
@@ -118,9 +101,7 @@ export class ChatHistoryWindow {
 
   setFollowingTail = (following: boolean): boolean => {
     this.followingTail = following && !this.state.hasNewer && this.state.loading === null
-    if (this.followingTail) {
-      this.commit(this.state.messages, { change: 'update', newMessageCount: 0 })
-    }
+    if (this.followingTail) this.commit(this.state.messages, { change: 'update', newMessageCount: 0 })
     return this.followingTail
   }
 
@@ -139,19 +120,22 @@ export class ChatHistoryWindow {
 
   private commit(messages: MessageItem[], fields: Partial<HistoryWindow>): void {
     const previous = this.state
-    const rows = sameRows(previous.messages, messages) ? previous.messages : messages
+    const rows = previous.messages.length === messages.length && previous.messages.every((row, index) => row === messages[index])
+      ? previous.messages : messages
     const firstItemIndex = movedWindowIndex(previous.messages, rows, previous.firstItemIndex)
-    const headChanged = oldestSeq(rows) !== oldestSeq(previous.messages)
-    this.publish({ ...previous, messages: rows, firstItemIndex,
-      hasOlder: oldestSeq(rows) === 1 ? false : headChanged ? rows.length > 0 : previous.hasOlder,
-      ...fields })
+    const head = oldestSeq(rows)
+    const hasOlder = head !== 1 && (head === oldestSeq(previous.messages) ? previous.hasOlder : rows.length > 0)
+    this.publish({ ...previous, messages: rows, firstItemIndex, hasOlder, ...fields })
   }
 
   /** Revisions/overlays cannot replace a reader's history window with the live tail. */
   update = (updater: MessageItem[] | ((previous: MessageItem[]) => MessageItem[])): void => {
     const previous = this.state
     const incoming = typeof updater === 'function' ? updater(previous.messages) : updater
-    const latestSeen = Math.max(previous.latestSeen, maxMainlineSeq(incoming))
+    // The newest message I saw is gone (deleted) when the window held it and drops it: nothing
+    // newer was seen, so the newest left is the newest seen, not a "newer" row to fetch.
+    const tailGone = maxMainlineSeq(previous.messages) === previous.latestSeen && !incoming.some(row => row.seq === previous.latestSeen)
+    const latestSeen = Math.max(tailGone ? 0 : previous.latestSeen, maxMainlineSeq(incoming))
     if (this.followingTail && !previous.hasNewer && previous.loading !== 'older') {
       // A late heal can contain an old page disconnected from the established
       // range. Only explicit older navigation is allowed to extend its old end.
@@ -227,8 +211,8 @@ export class ChatHistoryWindow {
     else if (this.state.loading || (direction === 'newer' && !this.state.hasNewer)) return false
     const before = this.state
     const cold = !before.messages.some((row) => row.seq > 0)
-    if (direction === 'older' && (!before.hasOlder || oldestSeq(before.messages) === 1)) return false
     const cursor = direction === 'older' ? oldestSeq(before.messages) : maxMainlineSeq(before.messages)
+    if (direction === 'older' && (!before.hasOlder || cursor === 1)) return false
     if (direction !== 'latest' && (!Number.isFinite(cursor) || cursor < 1)) return false
     const generation = this.generation
     const chatId = before.chatId!
@@ -236,43 +220,48 @@ export class ChatHistoryWindow {
     if (direction !== 'older') this.followingTail = false
     this.publish({ ...before, loading: direction })
     const current = () => generation === this.generation && chatId === this.state.chatId
+    const fetch = () => fetchPage(chatId, direction, cursor, direction === 'latest' ? INITIAL_PAGE : OLDER_PAGE)
+    // C3 — 尾巴在拉取期间又长了，再读一次，免得「回到最新」仍停在旧尾。
+    const missedTail = (page: MessageItem[]) => direction === 'latest' && !cold && this.state.latestSeen > maxMainlineSeq(page)
     try {
-      let page = await fetchPage(chatId, direction, cursor, direction === 'latest' ? INITIAL_PAGE : OLDER_PAGE)
+      let page = await fetch()
       if (!current()) return false
-      // C3 — 拉取在途时尾巴又长了(比如自己刚发的消息确认了):这一页读的是旧尾,再读一次最新页。
-      // 从前直接收下旧页并亮 hasNewer,「回到最新」之后仍不在最新、也不跟尾。
-      if (direction === 'latest' && !cold && this.state.latestSeen > maxMainlineSeq(page)) {
-        page = await fetchPage(chatId, direction, cursor, INITIAL_PAGE)
+      if (missedTail(page)) {
+        page = await fetch()
         if (!current()) return false
       }
-      const live = this.state
-      if (direction === 'latest') {
-        // 保留乐观行与比页尾更新的确认行;冷首读还保留在途到达的对端行。
-        const pageTail = maxMainlineSeq(page)
-        const pending = live.messages.filter((row) => row.seq < 1 || (pageTail > 0 && (row.is_mine || cold) && row.seq > pageTail))
-        const messages = boundRows(mergeMessagesById(page, pending, chatId), MESSAGE_WINDOW)
-        const hasNewer = live.latestSeen > maxMainlineSeq(messages)
-        this.followingTail = !hasNewer
-        this.commit(messages, { change: direction, navigation: direction, navigationVersion: live.navigationVersion + 1, viewVersion: live.viewVersion + 1, loading: null, hasOlder: page.length > 0 && oldestSeq(page) > 1,
-          hasNewer, latestSeen: Math.max(live.latestSeen, maxMainlineSeq(page)), newMessageCount: hasNewer ? live.newMessageCount : 0 })
-      } else if (page.length === 0) {
-        this.publish({ ...live, change: direction, navigation: direction, navigationVersion: live.navigationVersion + 1, loading: null,
-          ...(direction === 'older' ? { hasOlder: false } : { hasNewer: live.latestSeen > before.latestSeen }) })
-      } else {
-        const merged = mergeMessagesById(live.messages, page, chatId)
-        const messages = boundRows(merged, MAX_WINDOW, direction === 'older' ? 'head' : 'tail')
-        const hasNewer = direction === 'older'
-          ? live.hasNewer || maxMainlineSeq(merged) > maxMainlineSeq(messages)
-          : page.length >= OLDER_PAGE || live.latestSeen > maxMainlineSeq(messages)
-        this.commit(messages, { change: direction, navigation: direction, navigationVersion: live.navigationVersion + 1, loading: null, hasNewer,
-          ...(direction === 'older' ? { hasOlder: oldestSeq(page) > 1 } : {}),
-          latestSeen: Math.max(live.latestSeen, maxMainlineSeq(page)) })
-      }
+      this.commitPage(direction, page, chatId, cold, before.latestSeen)
       return true
     } catch (error) {
       if (!current()) return false
       this.publish({ ...this.state, loading: null })
       throw error
+    }
+  }
+
+  private commitPage(direction: Direction, page: MessageItem[], chatId: string, cold: boolean, beforeLatest: number): void {
+    const live = this.state
+    const navigation = { change: direction, navigation: direction, navigationVersion: live.navigationVersion + 1, loading: null }
+    const pageTail = maxMainlineSeq(page)
+    const latestSeen = Math.max(live.latestSeen, pageTail)
+    if (direction === 'latest') {
+      // 保留乐观行与比页尾更新的确认行;冷首读还保留在途到达的对端行。
+      const pending = live.messages.filter((row) => row.seq < 1 || (pageTail > 0 && (row.is_mine || cold) && row.seq > pageTail))
+      const messages = boundRows(mergeMessagesById(page, pending, chatId), MESSAGE_WINDOW)
+      const hasNewer = live.latestSeen > maxMainlineSeq(messages)
+      this.followingTail = !hasNewer
+      this.commit(messages, { ...navigation, hasNewer, latestSeen, viewVersion: live.viewVersion + 1,
+        hasOlder: page.length > 0 && oldestSeq(page) > 1, newMessageCount: hasNewer ? live.newMessageCount : 0 })
+    } else if (page.length === 0) {
+      this.publish({ ...live, ...navigation,
+        ...(direction === 'older' ? { hasOlder: false } : { hasNewer: live.latestSeen > beforeLatest }) })
+    } else {
+      const older = direction === 'older'
+      const merged = mergeMessagesById(live.messages, page, chatId)
+      const messages = boundRows(merged, MAX_WINDOW, older ? 'head' : 'tail')
+      const tail = maxMainlineSeq(messages)
+      const hasNewer = older ? live.hasNewer || maxMainlineSeq(merged) > tail : page.length >= OLDER_PAGE || live.latestSeen > tail
+      this.commit(messages, { ...navigation, hasNewer, latestSeen, ...(older ? { hasOlder: oldestSeq(page) > 1 } : {}) })
     }
   }
 }

@@ -6,7 +6,7 @@ import type { AppDb } from '@main/db/client';
 //
 // 这里守三件在真机上最容易变成「半切状态」的事:
 //  ① 顺序 —— 闸在停之前、停在改记录之前。闸放在后面,一条这家根本没有的腿会先把活着的那条停掉;
-//     改记录放在停之前,dehydrate 读到的已经是新的 runtime,它会当场提前返回,伪终端留着不死。
+//     改记录放在停之前,停的那一刻记录已经说着另一条腿,停的就不是正在跑的那个引擎。
 //  ② provider 会话 id 一个字节都不动 —— 它是「这仍是同一条会话」的唯一凭据。
 //  ③ 死掉那条腿的字段不许跟着过去(端点、起进程时带的 MCP 快照、首轮载荷)。
 
@@ -44,6 +44,9 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
   }),
 }));
 vi.mock('../projects/utils', () => ({
+  resolveSession: () => ({ sessions: { detachSession: mocks.detachSession } }),
+}));
+vi.mock('../projects/resolve-session', () => ({
   resolveSession: () => ({ sessions: { detachSession: mocks.detachSession } }),
 }));
 
@@ -85,7 +88,7 @@ describe('switchSessionRuntime', () => {
       INSERT INTO sessions (id, project_id, provider, runtime, config, provider_session_id)
         VALUES ('term', 'project-1', 'claude', 'pty',
                 '{"version":"1","type":"pty","model":"claude-sonnet-5","initialPrompt":"yo",' ||
-                '"providerSessionEndpoint":"http://127.0.0.1:1234/","firstUtterance":"yo"}',
+                '"firstUtterance":"yo"}',
                 'provider-session-2');
     `);
   });
@@ -116,17 +119,16 @@ describe('switchSessionRuntime', () => {
     );
   });
 
-  it('编程 → 通用:摘掉伪终端,并丢掉那个进程的控制端点', async () => {
+  it('编程 → 通用:由 session-life 停掉终端腿', async () => {
     await switchSessionRuntime('project-1', 'term', 'acp');
 
-    expect(mocks.detachSession).toHaveBeenCalledExactlyOnceWith('term');
+    expect(mocks.stopSession).toHaveBeenCalledExactlyOnceWith({ sessionId: 'term', reason: 'reconfigure' });
+    expect(mocks.detachSession).not.toHaveBeenCalled();
     const row = rowOf(fixture, 'term');
     expect(row?.runtime).toBe('acp');
     expect(row?.provider_session_id).toBe('provider-session-2');
     const config = configOf(fixture, 'term');
     expect(config.type).toBe('acp');
-    // 端点属于那个已经没了的 TUI 进程;留着就是一条死链。
-    expect(config.providerSessionEndpoint).toBeUndefined();
     expect(config.initialPrompt).toBeUndefined();
   });
 

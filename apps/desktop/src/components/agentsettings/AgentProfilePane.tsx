@@ -3,17 +3,17 @@ import { confirmOwnedAgentArchive } from '@/lib/archiveOwnedAgent'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { rendererLogger } from '../../lib/log'
-import { Image, Palette } from '@/lib/icons'
+import { Image } from '@/lib/icons'
 import type { AgentSettingsPaneProps } from './types'
 import { useContactsStore } from '../../store/contactsContext'
 import { useAuth } from '../../store/auth'
 import { useToast } from '../toastContext'
 import { asClass, profileInputClass } from './agentSettingsStyles'
-import { useIsAssistantAvatar } from '../../lib/avatarIdentity'
 import { Avatar } from '../Avatar'
 import { validateAgentAvatarFileCode, type AgentAvatarValidationCode } from '../../lib/agentAvatar'
 import { Button } from '../ui/Button'
 import { AgentPauseRow } from './AgentPauseRow'
+import { AgentFailureAutoReplyRow } from './AgentFailureAutoReplyRow'
 import './AgentProfilePane.css'
 
 const AVATAR_VALIDATION_KEYS = {
@@ -24,9 +24,8 @@ const AVATAR_VALIDATION_KEYS = {
 
 const profileLog = rendererLogger('agents/profile')
 
-export function AgentProfilePane({ agent, onClose, onOpenTab }: AgentSettingsPaneProps) {
+export function AgentProfilePane({ agent, onClose }: AgentSettingsPaneProps) {
   const { t } = useTranslation('agents')
-  const assistant = useIsAssistantAvatar(agent.id)
   const { updateAgentProfile, uploadAgentAvatar, removeOwnedAgent } = useContactsStore()
   const { user } = useAuth()
   const { toast } = useToast()
@@ -95,8 +94,9 @@ export function AgentProfilePane({ agent, onClose, onOpenTab }: AgentSettingsPan
     if (!isOwnedAgent) return
     setRemoving(true)
     try {
-      if (!(await confirmOwnedAgentArchive(agent.id, agent.display_name, removeOwnedAgent))) { setRemoving(false); return }
-      toast(t('toast.deletedAgent', { ns: 'contacts' }), 'success')
+      const archived = await confirmOwnedAgentArchive(agent.id, agent.display_name, removeOwnedAgent)
+      if (!archived) { setRemoving(false); return }
+      toast(t(archived, { ns: 'contacts' }), 'success')
       onClose?.()
     } catch (err) {
       profileLog.error({ err: String((err as Error)?.message ?? err) }, 'delete agent failed')
@@ -165,18 +165,6 @@ export function AgentProfilePane({ agent, onClose, onOpenTab }: AgentSettingsPan
             但其实是从小图库里发的」这一档。 */}
         <div className={asClass.profileLabel}>{t('settings.profile.avatar')}</div>
         <div className="flex flex-wrap items-center gap-2">
-          {assistant && onOpenTab ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="gg-as-profile-look"
-              onClick={() => onOpenTab('look')}
-            >
-              <Palette aria-hidden="true" className="h-4 w-4" />
-              {t('settings.profile.openStudio')}
-            </Button>
-          ) : null}
           <Button
             type="button"
             variant="secondary"
@@ -204,7 +192,7 @@ export function AgentProfilePane({ agent, onClose, onOpenTab }: AgentSettingsPan
         />
         {/* exact 718 shipped this as 0px: tokens.css's unlayered reset wins over mt-1. I18n must preserve that measured shape. */}
         <div
-          className="mt-1 text-[length:var(--font-caption)] text-[var(--faint-fg)]"
+          className="mt-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]"
         >
           {t('settings.profile.uploadHint')}
         </div>
@@ -234,6 +222,7 @@ export function AgentProfilePane({ agent, onClose, onOpenTab }: AgentSettingsPan
 
         <div className="gg-agent-profile-manage">
           <AgentPauseRow agent={agent} />
+          {isOwnedAgent ? <AgentFailureAutoReplyRow agent={agent} /> : null}
           <Button className="gg-as-profile-danger" variant="danger" onClick={handleDelete} disabled={!isOwnedAgent || saving || removing}>
             {removing ? t('settings.profile.deleting') : t('settings.profile.deleteAgent')}
           </Button>

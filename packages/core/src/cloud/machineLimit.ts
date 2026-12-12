@@ -12,7 +12,7 @@ import { REMOTE_TUNNEL_OPEN } from './remoteTunnel'
 
 export type MachineLimitKind = 'total' | 'tunnel'
 
-export type MachineLimitMachine = {
+type MachineLimitMachine = {
   machine_id: string
   label: string
   /** Every registered endpoint of this physical machine, including other versions. */
@@ -52,7 +52,7 @@ export function parseMachineLimitRefusal(value: unknown): MachineLimitRefusal | 
     }
   }
   if (!data || typeof data !== 'object') return null
-  const record = data as Record<string, unknown>
+  const record: Record<string, unknown> & { machines?: unknown[] } = data as Record<string, unknown>
   const limit = record.limit
   const used = count(record.used)
   const max = count(record.max)
@@ -67,7 +67,7 @@ export function parseMachineLimitRefusal(value: unknown): MachineLimitRefusal | 
       if (typeof machine.machine_id !== 'string' || !machine.machine_id
         || typeof machine.label !== 'string' || !Array.isArray(machine.device_ids)
         || machine.device_ids.length === 0
-        || !machine.device_ids.every((id): id is string => typeof id === 'string' && id.length > 0)) return null
+        || !machine.device_ids.every((id: unknown): id is string => typeof id === 'string' && id.length > 0)) return null
       machines.push({ machine_id: machine.machine_id, label: machine.label, device_ids: machine.device_ids })
     }
   }

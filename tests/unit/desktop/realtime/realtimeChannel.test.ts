@@ -45,7 +45,7 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', () => {
   const dataClient = {
     channel: vi.fn(() => fakeChannel),
     removeChannel: vi.fn(async () => 'ok'),
-    realtime: { sendHeartbeat: vi.fn(async () => undefined) },
+    realtime: { sendHeartbeat: vi.fn(async () => undefined), isConnected: vi.fn(() => true) },
   }
   return { dataClient }
 })
@@ -80,6 +80,8 @@ beforeEach(() => {
   vi.mocked(dataClient.channel).mockImplementation(() => fakeChannel as never)
   vi.mocked(dataClient.removeChannel).mockReset()
   vi.mocked(dataClient.removeChannel).mockResolvedValue('ok')
+  vi.mocked(dataClient.realtime.isConnected).mockReset()
+  vi.mocked(dataClient.realtime.isConnected).mockReturnValue(true)
   vi.mocked(ensureRealtimeAuth).mockClear()
   vi.mocked(ensureRealtimeAuth).mockResolvedValue(undefined)
   _resetRealtimeChannelRegistryForTesting()
@@ -225,41 +227,61 @@ describe('realtime channel registry', () => {
       { id: 'rt-1', label: 'chat:list', status: 'subscribed', lastError: null },
     ])
   })
-  it('network back (online): every channel not subscribed (in backoff, or hung in a join sent offline) retries now', async () => {
+  it('while the socket is down, a failed channel is not replaced: Phoenix rejoins it when the socket reopens', async () => {
     vi.useFakeTimers()
-    const channels = [makeFakeChannel(), makeFakeChannel(), makeFakeChannel(), makeFakeChannel()]
-    for (const c of channels) vi.mocked(dataClient.channel).mockReturnValueOnce(c as never)
-    subscribeAuthenticatedRealtimeChannel(() => dataClient.channel('device-rpc'), 'device-rpc')
+    const channel = makeFakeChannel()
+    vi.mocked(dataClient.channel).mockReturnValue(channel as never)
+    const onSubscribed = vi.fn()
+    subscribeAuthenticatedRealtimeChannel(() => dataClient.channel('chat:list'), 'chat:list', { onSubscribed })
     await flushAuthQueue()
-    // offline: two failed rounds push the next wait to 5 s (1 s, 2 s, 5 s, …)
-    for (const [i, delay] of [[0, 1000], [1, 2000]] as const) {
-      channels[i]!._subscribe('CHANNEL_ERROR')
-      vi.advanceTimersByTime(delay)
-      await flushAuthQueue()
+    channel._subscribe('SUBSCRIBED')
+    expect(onSubscribed).toHaveBeenCalledTimes(1)
+    // offline for ten minutes: every backoff round passes, and the network-back event fires before the socket is open
+    vi.mocked(dataClient.realtime.isConnected).mockReturnValue(false)
+    channel._subscribe('CHANNEL_ERROR')
+    for (let i = 0; i < 20; i++) {
+      vi.advanceTimersByTime(30_000)
       await flushAuthQueue()
     }
-    channels[2]!._subscribe('CHANNEL_ERROR')
-    vi.advanceTimersByTime(5000)
-    await flushAuthQueue()
-    await flushAuthQueue()
-    // the 5 s round's join went out while still offline and hangs in subscribing (its watchdog has not fired yet)
-    expect(listRealtimeChannelRegistry()[0]).toMatchObject({ status: 'subscribing' })
-    const stuck = channels[3]!
-    channels.push(makeFakeChannel())
-    vi.mocked(dataClient.channel).mockReturnValueOnce(channels[4] as never)
-    expect(channels[4]!.subscribe).not.toHaveBeenCalled()
     vi.mocked(dataClient.realtime.sendHeartbeat).mockClear()
     window.dispatchEvent(new Event('online'))
     await flushAuthQueue()
-    await flushAuthQueue()
-    // the socket is asked too: a heartbeat left unanswered while offline makes Phoenix tear the dead socket down at once
+    // the socket is asked: a heartbeat left unanswered while offline makes Phoenix tear the dead socket down at once
     expect(dataClient.realtime.sendHeartbeat).toHaveBeenCalledTimes(1)
-    expect(stuck.unsubscribe, 'the hung join is dropped').toHaveBeenCalledTimes(1)
-    expect(channels[4]!.subscribe, 'and a fresh join goes out right away').toHaveBeenCalledTimes(1)
-    // control: a healthy subscribed channel is not churned by online
-    channels[4]!._subscribe('SUBSCRIBED')
+    // nothing was queued for the socket to flush on its return: no leave, no second channel, no second join
+    expect(channel.unsubscribe).not.toHaveBeenCalled()
+    expect(dataClient.channel).toHaveBeenCalledTimes(1)
+    expect(channel.subscribe).toHaveBeenCalledTimes(1)
+    // the socket reopens and Phoenix's rejoin answers on the same channel
+    vi.mocked(dataClient.realtime.isConnected).mockReturnValue(true)
+    channel._subscribe('SUBSCRIBED')
+    expect(listRealtimeChannelRegistry()).toMatchObject([{ label: 'chat:list', status: 'subscribed' }])
+    expect(onSubscribed).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(60_000)
+    await flushAuthQueue()
+    expect(dataClient.channel).toHaveBeenCalledTimes(1)
+  })
+
+  it('a join that waits on a down socket is not timed out by the watchdog; over an open socket a failed channel is replaced', async () => {
+    vi.useFakeTimers()
+    const first = makeFakeChannel(), second = makeFakeChannel()
+    vi.mocked(dataClient.channel).mockReturnValueOnce(first as never).mockReturnValueOnce(second as never)
+    vi.mocked(dataClient.realtime.isConnected).mockReturnValue(false)
+    subscribeAuthenticatedRealtimeChannel(() => dataClient.channel('device-rpc'), 'device-rpc')
+    await flushAuthQueue()
+    vi.advanceTimersByTime(10_000)
+    expect(listRealtimeChannelRegistry()[0]).toMatchObject({ status: 'subscribing' })
+    // the socket is back, and the server refuses the join: now the channel is replaced
+    vi.mocked(dataClient.realtime.isConnected).mockReturnValue(true)
+    first._subscribe('CHANNEL_ERROR')
+    vi.advanceTimersByTime(1000)
+    await flushAuthQueue()
+    await flushAuthQueue()
+    expect(first.unsubscribe).toHaveBeenCalledTimes(1)
+    expect(second.subscribe).toHaveBeenCalledTimes(1)
+    second._subscribe('SUBSCRIBED')
     window.dispatchEvent(new Event('online'))
-    expect(channels[4]!.unsubscribe).not.toHaveBeenCalled()
+    expect(second.unsubscribe, 'a healthy subscribed channel is not churned by online').not.toHaveBeenCalled()
   })
 
   it('retries a reconnect attempt that gets stuck in subscribing', async () => {

@@ -78,19 +78,19 @@ async function renderConversation(target: number, width: number, portal = false)
       forgetSavedPosition: memory.forgetSavedPosition, returnToLatest, onError: rejected })
     const jump = () => {
       clicked = true
-      const request: UnreadMessageRevealRequest = { token: `jump-${target}`, chatId: 'long-chat', streamId: 'main:long-chat', streamKind: 'main',
-        threadRootId: null, messageId: `m${target}`, messageSeq: target, commit, confirm: confirmed, reject: rejected, isCurrent: () => true }
+      const request: UnreadMessageRevealRequest = { token: `jump-${target}`, chatId: 'long-chat',
+        messageId: `m${target}`, messageSeq: target, commit, confirm: confirmed, reject: rejected, isCurrent: () => true }
       globalThis.window.dispatchEvent(new CustomEvent(UI_EVENTS.openUnreadMessage, { detail: request }))
     }
     const rowProps: MessageListRowProps = { rows, messages, mobile: width < 720, memberReadSeqs: {}, deliveryWaits: new Map(), recipientFacts: { agentIds: new Set(), wakes: new Map() }, memberProfiles: {},
       isGroupChat: true, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop, selectMode: false,
-      selectedIds: new Set(), onToggleSelect: noop, onEnterSelectMode: noop, flashMessageId, threeParty: undefined,
+      selectedIds: new Set(), onToggleSelect: noop, onEnterSelectMode: noop, flashMessageId,
       readReceiptHandle: undefined, memberProfileOpener: undefined, onOpenTopic: undefined, topicAnchors: undefined, onOpenTopicAnchor: undefined,
       agentFloodNoticeMessageId: undefined, onAgentFloodUndone: undefined, onOpenFile: undefined, onMentionMember: undefined }
     return <><button onClick={pinToBottom}>Return to latest</button><div data-window-head={messages[0]?.id} style={{ height: 560, width: '100%', display: 'flex', flexDirection: 'column' }}>
       <MessageList rows={rows} rowProps={rowProps} resetKey={resetKey} listRef={listRef} scrollerRef={memory.setScrollerRef}
         initialTopMostItemIndex={memory.openLocation()} followTail={!pending && !window.hasNewer} onAtBottomChange={onAtBottomChange}
-        unreadAbove={{ messageId: `m${target}`, messageSeq: target, label: 'Jump to first unread', onJump: jump }} />
+        unreadAbove={{ messageId: `m${target}`, messageSeq: target, calls: 0, onJump: jump }} />
     </div></>
   }
   if (portal) {
@@ -113,7 +113,7 @@ async function renderConversation(target: number, width: number, portal = false)
     frame = requestAnimationFrame(sample)
   }
   frame = requestAnimationFrame(sample)
-  await page.getByRole('button', { name: 'Jump to first unread' }).click()
+  await page.getByRole('button', { name: /↑/ }).click()
   await until('twelve animation frames after navigation are recorded', () => readings.length >= 12)
   cancelAnimationFrame(frame)
   await until('unread navigation confirms the visible row or reports its failure', () => confirmed.mock.calls.length > 0 || rejected.mock.calls.length > 0)

@@ -21,8 +21,6 @@ import { Show } from 'solid-js';
 import { backgroundTasksRow } from './background-tasks.css';
 import { BackgroundTasksList, backgroundTasksLabel, measuredBackgroundListHeight } from './background-tasks-parts';
 
-export { BACKGROUND_TASK_ROW_H, backgroundTasksListHeight } from './background-tasks-parts';
-
 function headerLayout(data: BackgroundTasksItem, ctx: import('@session-chat/core/define').MeasureCtx) {
   return readableLabel(backgroundTasksLabel(rowTranslator(ctx), data.commands.length, data.subagents.length), ctx, ctx.width - 20);
 }

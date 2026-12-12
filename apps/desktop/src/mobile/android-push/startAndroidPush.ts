@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { platform } from '@/platform'
+import { androidPushSignOutEntry } from '@/platform/mobileRuntimeRegistry'
 import { readDevicePreferences, subscribeDevicePreferences } from '@/lib/devicePreferences'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
 import { authBoundedFetch } from '@/lib/authBoundedFetch'
@@ -102,6 +103,8 @@ export async function prepareAndroidPushSignOut(expectedOwner?: string): Promise
   if (!scope || expectedOwner && scope.ownerId !== expectedOwner) throw new Error('Current Android login required for push cleanup')
   await runtime.retire(scope)
 }
+// The platform's account-closure bridge reaches it without importing this module.
+androidPushSignOutEntry.register(prepareAndroidPushSignOut)
 export function startAndroidPush(): () => void {
   if (!available()) return () => {}
   let active = true

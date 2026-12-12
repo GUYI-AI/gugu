@@ -4,7 +4,7 @@ import { dismissNotice, notify } from '@/lib/notices'
 import { messageForUser } from '@/lib/userFacingError'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 
-/** Read recovery is automatic; retrying an agent bootstrap remains an explicit user action. */
+/** Read recovery is automatic; retrying an agent bootstrap remains an explicit user action. `startup.error` is already said for people. */
 export function useTimelineFailureNotice(key: string, readError: string | null, startup: {
   error: string | null; busy: boolean; retry: (() => Promise<void>) | null
 }) {
@@ -39,7 +39,8 @@ export function useTimelineFailureNotice(key: string, readError: string | null, 
     if (kind === 'startup') {
       const noticeKey = `timeline-startup:${crypto.randomUUID()}`
       notice.current = noticeKey
-      notify({ key: noticeKey, title: messageForUser(error), tier: 'error', action: {
+      // Already a line for people (useSessionRestart): a failed start shows its error as is, like the desktop panel.
+      notify({ key: noticeKey, title: error, tier: 'error', action: {
         label: translateSessionMessage('transcript.condition.restartAgent'),
         onClick: () => { if (active.current === key) void latest.current?.() },
       } })

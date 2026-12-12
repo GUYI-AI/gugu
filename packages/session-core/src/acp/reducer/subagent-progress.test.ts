@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 
 import { AcpTranscriptParser } from './index';
 import { collectSubagentRoster } from '../../../../session-chat-ui/src/lib/subagent-roster';
-import { finalizeItems } from './item-fold';
+import { createToolCallItem, finalizeItems, foldItem } from './item-fold';
 import type { ToolNode } from '../models/turns';
 
 it.each(['turn end', 'next user message', 'late parent content'] as const)(
@@ -95,4 +95,75 @@ it('child summaries are domain fields; opaque metadata cannot supply them in the
     summary: 'canonical answer', _meta: { summary: 'must stay opaque' },
   } });
   expect(p.agents[0].summary).toBe('canonical answer');
+});
+
+it('keeps subagent identity, start time and launch payload when a sparse result arrives', () => {
+  const event = { kind: 'subagent', toolCallId: 'worker', parentToolCallId: null } as const;
+  const silent = foldItem([], { ...event, status: 'completed', agentId: 'provider-only' }, 'turn', 10);
+  expect(silent).toEqual([]);
+
+  const launched = foldItem(silent, {
+    ...event, status: null, inputSummary: 'Inspect the fixtures', rawInput: '{"scope":"fixtures"}',
+    background: false, agentId: 'provider-id', canCancel: false, model: 'fixture-model',
+  }, 'turn', 20);
+  expect(launched).toMatchObject([{ kind: 'spawn-subagent-tool-call', title: '', name: '', status: 'running' }]);
+  const identified = foldItem(launched, {
+    ...event, status: 'in_progress', title: 'Audit', subagentSessionId: 'child',
+  }, 'turn', 30);
+  const finished = foldItem(identified, {
+    ...event, status: 'completed', rawOutput: '{}', outputText: 'Checked two files',
+  }, 'turn', 40);
+  expect(finished).toHaveLength(1);
+  expect(finished[0]).toMatchObject({
+    id: launched[0].id, seq: launched[0].seq, toolCallId: 'worker', startedAt: 20,
+    kind: 'spawn-subagent-tool-call', title: 'Audit', name: 'Audit', status: 'done',
+    inputSummary: 'Inspect the fixtures', rawInput: '{"scope":"fixtures"}', model: 'fixture-model',
+    background: false, canCancel: false, agentId: 'provider-id', subagentSessionId: 'child',
+    rawOutput: '{}', outputText: 'Checked two files',
+  });
+});
+
+it('folds specialized search, MCP and web rows under their parent in arrival order', () => {
+  const parent = foldItem([], {
+    kind: 'subagent', toolCallId: 'parent', title: 'Inspect', status: null, parentToolCallId: null,
+  }, 'turn', 0);
+  const searched = foldItem(parent, {
+    kind: 'search', toolCallId: 'search', query: 'fixtures', matchCount: 0,
+    parentToolCallId: 'parent', status: 'completed',
+  }, 'turn', 1);
+  const called = foldItem(searched, {
+    kind: 'mcp_tool', toolCallId: 'mcp', tool: 'lookup', server: 'catalog', inputSummary: '',
+    parentToolCallId: 'parent', status: 'failed',
+  }, 'turn', 2);
+  const fetched = foldItem(called, {
+    kind: 'web_fetch', toolCallId: 'web', url: 'https://example.test/docs',
+    parentToolCallId: 'parent', status: null,
+  }, 'turn', 3);
+  expect(fetched).toMatchObject([{ children: [
+    { kind: 'search-tool-call', toolCallId: 'search', query: 'fixtures', matchCount: 0, status: 'done' },
+    { kind: 'mcp-tool-call', toolCallId: 'mcp', tool: 'lookup', server: 'catalog', inputSummary: '', status: 'error' },
+    { kind: 'web-fetch-tool-call', toolCallId: 'web', title: 'https://example.test/docs', status: 'running' },
+  ] }]);
+  const completed = foldItem(fetched, {
+    kind: 'web_fetch', toolCallId: 'web', url: 'https://example.test/docs', title: 'Fixture docs',
+    parentToolCallId: 'parent', status: 'completed',
+  }, 'turn', 4);
+  expect(completed).toMatchObject([{ children: [
+    { toolCallId: 'search' }, { toolCallId: 'mcp' },
+    { kind: 'web-fetch-tool-call', toolCallId: 'web', title: 'Fixture docs', pageTitle: 'Fixture docs', seq: 3, status: 'done' },
+  ] }]);
+});
+
+it('classifies declared file deletions only when they identify a path', () => {
+  const fields = {
+    id: 'gone', seq: 2, toolCallId: 'delete', title: 'Delete',
+    toolKind: 'delete_file', status: null, parentToolCallId: undefined,
+  };
+  expect(createToolCallItem({ ...fields, locations: [] })).toMatchObject({
+    kind: 'unknown-tool-call', name: 'Delete', locations: [],
+  });
+  expect(createToolCallItem({ ...fields, locations: [{ path: '/fixture/obsolete.txt' }] })).toMatchObject({
+    kind: 'patch-tool-call', locations: [{ path: '/fixture/obsolete.txt' }],
+    contentBlocks: [{ type: 'diff', changes: [{ operation: 'delete', path: '/fixture/obsolete.txt' }], scope: 'unknown' }],
+  });
 });

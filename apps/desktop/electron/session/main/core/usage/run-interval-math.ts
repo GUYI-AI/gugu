@@ -40,7 +40,7 @@ export function mergeIntervalsPerSession(intervals: readonly RunInterval[]): Run
 }
 
 /** 把 [startMs, endMs) 按本地日切开,逐段回调。 */
-export function forEachLocalDaySegment(
+function forEachLocalDaySegment(
   startMs: number,
   endMs: number,
   visit: (day: string, segmentMs: number) => void
@@ -82,7 +82,7 @@ export function runMsByDayEngine(
   return totals;
 }
 
-export type DeviceDayConcurrency = { parallelMs: number; peakConcurrency: number };
+type DeviceDayConcurrency = { parallelMs: number; peakConcurrency: number };
 
 /**
  * 扫描线:每个本地日里「≥2 条会话同时在干活」的毫秒数,以及同时在干活的会话数峰值。

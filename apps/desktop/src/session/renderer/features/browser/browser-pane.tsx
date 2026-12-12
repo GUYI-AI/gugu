@@ -1,3 +1,7 @@
+import { useChatSummaries } from '@/lib/chatSummariesBridge';
+import { readableTopic } from '@/lib/readableTopic';
+import { useReplica } from '@/lib/replica';
+import { chatViewOf } from '@renderer/features/sidebar/inner-sidebar-scope';
 import { openGroupApp, useGroupApps } from '@/components/chat/GroupAppsHere';
 import { Globe } from '@/lib/icons';
 import { openApp } from '@/components/appSlot/useOpenApp';
@@ -11,6 +15,8 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { usePaneContext } from '@renderer/features/tabs/pane-context';
 import { useSessionViewContext, useWorkspaceSurface, useWorkspaceViewModel } from '@renderer/features/sessions/session-view-context';
 import { events, rpc } from '@renderer/lib/ipc';
+import { commandRegistry } from '@renderer/lib/commands/registry';
+import { useCommandDocument } from '@renderer/lib/commands/use-command-provider';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import {
@@ -18,8 +24,13 @@ import {
   normalizeBrowserUrl,
   normalizeBrowserZoomFactor,
 } from '@shared/browser';
-import { tabNavigationShortcutChannel } from '@shared/events/appEvents';
+import { browserAppShortcutChannel, tabNavigationShortcutChannel } from '@shared/events/appEvents';
 import { browserFocusedChannel } from '@shared/events/browserEvents';
+import { useShownAgentName } from '@/hooks/useShownAgentName';
+import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
+import { AgentBrowserAssistant } from './agent-browser-assistant';
+import { AgentBrowserBadge } from './agent-browser-badge';
+import { agentBrowserState, useAgentBrowserStateSync } from './agent-browser-state';
 import { browserControlsRegistry } from './browser-controls-registry';
 import {
   browserLoadErrorCode,
@@ -29,8 +40,8 @@ import {
 import { decideBrowserReload } from './browser-navigation-controls';
 import { fitBrowserPageToPane } from './browser-page-fit';
 import { browserSessionStore } from './browser-session-store';
-import { peekInstalledAppsTracked } from '../extensions/installed-extensions';
-import { ExtensionMark, TabKindMark } from '../extensions/extension-mark';
+import { peekInstalledAppsTracked } from '../apps/installed-apps';
+import { AppMark, TabKindMark } from '../apps/app-mark';
 import { openPanelItem } from '../chats/chat-tabs/chat-layouts';
 import { folderItem, WORKSPACE_APP_KIND } from '../chats/chat-tabs/chat-panel-item';
 import { openFileInSessionEditor } from '../sessions/stores/open-file-in-file-editor';
@@ -133,20 +144,31 @@ export const ChatBrowserPane = observer(function ChatBrowserPane({ chatId, tabId
   const conversation = isAnnotationConversation(pane.ctx.place) ? pane.ctx.place : undefined;
   const { translate } = useSessionMessages();
   const openFolder = () => openPanelItem(chatId, folderItem(), { from: tabId });
-  const groupApps = useGroupApps(chatId);
+  // A topic's Apps are its group's. The session page does not hold the chat list (chatSummariesBridge): the topic's group
+  // is read the way the inner sidebar reads it, from the summaries, else from the topic's own record.
+  const summaries = useChatSummaries();
+  useReplica(readableTopic, summaries.has(chatId) ? null : [chatId]);
+  const resourceChatId = chatViewOf(chatId, summaries, (id) => readableTopic.peekValue(id)?.source_chat_id ?? null).roomChatId ?? chatId;
+  const groupApps = useGroupApps(resourceChatId);
+  const openFile = (itemId: string, fileName?: string) => {
+    void openLinkTarget({ kind: 'file', itemId }, { from: { chatId, tabId }, fileName, intent: 'navigate' }).catch(reportRecentToolError);
+  };
   const startPageActions: WorkspacePanelAction[] = [
     { id: 'files', label: translate('workspace.files'), icon: <TabKindMark kind={WORKSPACE_APP_KIND} />, shortcutSettingsKey: 'session.sidebarFiles', onClick: openFolder },
     { id: 'browser', label: translate('workspace.browser'), icon: <Globe className="size-3.5" />, shortcutSettingsKey: 'session.openBrowser', onClick() {} },
     // The group's own Apps first: those in this group (owner 11-27: opened beside the group they are in).
     // Not known yet: none until it is.
     ...(groupApps ? groupApps.map((app): WorkspacePanelAction => ({
-      id: `group:${app.extensionId}`, label: app.name, icon: <ExtensionMark iconDataUrl={app.iconDataUrl} />, section: 'extensions',
-      onClick: () => { void openGroupApp(app, chatId, (extensionId) => openApp(extensionId, chatId, tabId)); },
+      id: `group:${app.extensionId}`, label: app.name, icon: <AppMark iconDataUrl={app.iconDataUrl} />, section: 'apps',
+      onClick: () => {
+        if (app.itemId) openFile(app.itemId);
+        else void openGroupApp(app, resourceChatId, (appId) => openApp(appId, chatId, tabId));
+      },
     })) : []),
     // What is installed here not read yet: only the host's own actions (the Apps appear when it is read).
     ...(peekInstalledAppsTracked()?.appsIn('page') ?? []).map((app): WorkspacePanelAction => ({
-      id: app.extensionId, label: app.name, icon: <ExtensionMark iconDataUrl={app.iconDataUrl} />,
-      section: 'extensions',
+      id: app.extensionId, label: app.name, icon: <AppMark iconDataUrl={app.iconDataUrl} />,
+      section: 'apps',
       onClick: () => openApp(app.extensionId, chatId, tabId),
     })),
   ];
@@ -158,9 +180,7 @@ export const ChatBrowserPane = observer(function ChatBrowserPane({ chatId, tabId
       ctx: pane.ctx,
       openRecent: (item) => {
         if (item.kind === 'folder') openFolder();
-        if (item.kind === 'chat-file') {
-          void openLinkTarget({ kind: 'file', itemId: item.itemId }, { from: { chatId, tabId }, fileName: item.title, intent: 'navigate' }).catch(reportRecentToolError);
-        }
+        if (item.kind === 'chat-file') openFile(item.itemId, item.title);
       },
     } : undefined}
   />;
@@ -216,6 +236,13 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
   const pendingInitialUrl = useRef<string | null>(null);
   const sessionBrowserId = session?.browserId;
   const sessionPartition = session?.partition;
+  // The Agent bar at the bottom of the page, while an Agent holds it; ask on coming on screen (an event may have been missed).
+  useAgentBrowserStateSync(sessionBrowserId ?? '', visible && isRegistered && !!sessionBrowserId, page?.element?.ownerDocument.defaultView ?? window);
+  // The bar follows the lease, not the turn: after the turn it stays, and "Continue" asks the Agent for another one.
+  const agentHolds = !!sessionBrowserId && agentBrowserState(sessionBrowserId) !== 'idle';
+  const agentStore = session ? sessionRegistry.get(session.sessionId)?.sessions.get(session.sessionId) : undefined;
+  const agentName = useShownAgentName({ name: agentStore?.data.title ?? '', agentType: agentStore?.data.providerId,
+    createdAt: agentStore?.data.createdAt }) || translate('browser.assistantNameFallback');
   // 起始页 = 这张网页是空白页。❌ 再加「没在加载」:新页签挂网页时会先载一次 about:blank,那几十毫秒里起始页一撤,
   // 底下的原生网页就露出来(深色外观下 about:blank 是黑的)。真去别的地址时 currentUrl 先变,起始页照常让开。
   const showStartPage = session?.currentUrl === 'about:blank';
@@ -294,6 +321,14 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
       if (focusedId === sessionBrowserId) onFocusedRef.current?.();
     });
   }, [sessionBrowserId]);
+
+  const commandDocument = useCommandDocument();
+  useEffect(() => {
+    if (!visible || !sessionBrowserId) return;
+    return events.on(browserAppShortcutChannel, ({ source, commandId }) => {
+      if (source.browserId === sessionBrowserId) commandRegistry.dispatch(commandId, undefined, commandDocument);
+    });
+  }, [commandDocument, sessionBrowserId, visible]);
 
   useEffect(() => {
     if (!visible || !sessionBrowserId || !onNavigateTab) return;
@@ -521,6 +556,11 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
             {translate('browser.preparingSession')}
           </div>
         )}
+        {session && sessionBrowserId ? (
+          <AgentBrowserBadge browserId={sessionBrowserId} hostElement={page?.element ?? null} shown={visible && agentHolds}>
+            <AgentBrowserAssistant owner={session} agentName={agentName} />
+          </AgentBrowserBadge>
+        ) : null}
         {loadError && loadErrorPresentation ? (
           <div className="absolute inset-0 bg-background">
             <BrowserLoadErrorView

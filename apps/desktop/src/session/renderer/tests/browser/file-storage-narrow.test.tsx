@@ -5,8 +5,10 @@ import { createReactHarness, renderWithAppProviders } from '../../../../../../..
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { FileStorageDashboard } from '@/components/settings/FileStorageDashboard';
 import { i18n } from '@/i18n';
+import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme';
 import '@/i18n/registerSettingsCatalog';
 import '@/styles/tokens.css';
+import '@renderer/index.css';
 
 const longName = 'a-file-name-long-enough-to-be-wider-than-any-phone-screen-without-a-single-space.png';
 vi.mock('@/lib/fileStorage', () => ({
@@ -17,7 +19,7 @@ vi.mock('@/lib/fileStorage', () => ({
     classes: { temporary: { bytes: 36_000_000, count: 60 }, image: { bytes: 238_000_000, count: 828 }, kept: { bytes: 1_700_000_000, count: 2480 } },
     groups: [{ chat_id: 'c1', name: 'a group with a rather long name', project: false, bytes: 1, count: 1 }],
     expiring: Array.from({ length: 6 }, (_, index) => ({ chat_id: 'c1', expires_at: '2099-01-01T00:00:00Z', bytes: 1000, class: 'temporary', item_id: `i${index}`, file_name: longName })),
-    machines: [{ device_id: 'd1', label: 'a-machine-name-long-enough-to-be-wider-than-a-phone-screen', files: 17, bytes: 799_000, temporary_copy_bytes: 208_000 }],
+    machines: [{ device_id: 'd1', label: 'a-machine-name-long-enough-to-be-wider-than-a-phone-screen', files: 17, bytes: 799_000 }],
     expiry: null,
     expiring_7d_bytes: 0,
   }),
@@ -54,4 +56,63 @@ it.each([360, 1000])('explains the group access consequence before cloud deletio
   expect(confirmation.textContent).toContain('你机器上的文件不受影响。');
   expect(confirmation.textContent).not.toContain('·');
   await page.screenshot({ path: `__screenshots__/file-storage-confirm-${width}.png` });
+});
+
+it('leaves a gap between a class\'s size and its file count in the legend', async () => {
+  await renderWithAppProviders(harness, <FileStorageDashboard />);
+  await until('the overview renders', () => harness.container.querySelector('[data-testid="file-storage-legend-kept"]') !== null);
+  const legends = [...harness.container.querySelectorAll('[data-testid^="file-storage-legend-"]')];
+  expect(legends.length).toBeGreaterThanOrEqual(2);
+  for (const legend of legends) {
+    const size = legend.querySelector('b')!.getBoundingClientRect();
+    const count = legend.lastElementChild!.getBoundingClientRect();
+    expect(count.left - size.right, legend.textContent).toBeGreaterThanOrEqual(3);
+  }
+});
+
+it.each([
+  ['light', 'en-US', 1.25], ['dark', 'en-US', 1.25],
+  ['light', 'zh-CN', 1], ['dark', 'zh-CN', 1],
+] as const)('%s %s gives the file total room beside or above its action', async (theme, locale, scale) => {
+  await page.viewport(375, 812);
+  await i18n.changeLanguage(locale);
+  const previousTheme = readThemePreference();
+  const root = document.documentElement.style;
+  const previousScale = root.getPropertyValue('--text-scale');
+  const previousFont = window.__guguFontScale;
+  const previousBackground = document.body.style.background;
+  try {
+    writeThemePreference(theme);
+    document.body.style.background = 'var(--bg)';
+    root.setProperty('--text-scale', String(scale));
+    window.__guguFontScale = scale;
+    harness.container.style.cssText = 'width:343px;margin-left:16px;padding-top:16px;';
+    await renderWithAppProviders(harness, <FileStorageDashboard />);
+    const total = () => harness.container.querySelector<HTMLElement>('[data-testid="file-storage-total"]');
+    await until('the overview is ready', () => !!total());
+    const summary = total()!.parentElement!;
+    const text = summary.lastElementChild!;
+    const button = harness.container.querySelector<HTMLElement>('[data-testid="file-storage-clean"]')!;
+    const row = summary.parentElement!;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const lineBoxes = [...range.getClientRects()];
+    const phase = import.meta.env.VITE_Q_CAPTURE;
+    if (phase) await page.screenshot({ path: `__screenshots__/Q706-${locale}-${theme}-${phase}.png`, animations: 'disabled' });
+    const rowBox = row.getBoundingClientRect();
+    const summaryBox = summary.getBoundingClientRect();
+    const actionBox = button.getBoundingClientRect();
+    expect.soft(getComputedStyle(row).flexWrap, JSON.stringify({ row: rowBox.width, summary: summaryBox.width, button: actionBox.width, text: lineBoxes.map(box => ({ x: box.x, y: box.y, width: box.width })), overflowX: getComputedStyle(row).overflowX })).toBe('wrap');
+    expect(lineBoxes.every(box => box.right <= rowBox.right + 1)).toBe(true);
+    expect(actionBox.right).toBeLessThanOrEqual(rowBox.right + 1);
+    if (locale === 'en-US') expect(actionBox.top).toBeGreaterThanOrEqual(summaryBox.bottom);
+    if (locale === 'zh-CN') {
+      expect(text.textContent).toContain('3368\u00a0个');
+    }
+  } finally {
+    writeThemePreference(previousTheme);
+    document.body.style.background = previousBackground;
+    root.setProperty('--text-scale', previousScale);
+    window.__guguFontScale = previousFont;
+  }
 });

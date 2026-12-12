@@ -7,7 +7,7 @@ import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { useSyncExternalStore } from 'react'
 import { PHONE_ACTION_GROUPS, type PhoneActionGroup, type PhoneGroupGrants } from './phoneActionCatalog'
 
-export interface PhoneDeviceSettings {
+interface PhoneDeviceSettings {
   enabled: boolean
   /** Agent hosting is an independent opt-in; it never grants phone data access. */
   hostEnabled: boolean
@@ -22,7 +22,7 @@ const INSTALL_BOUND_KEY = 'gugu.phoneDevice.installBoundTo'
 const allOff = (): PhoneGroupGrants =>
   Object.fromEntries(PHONE_ACTION_GROUPS.map((group) => [group, false])) as PhoneGroupGrants
 
-export const DEFAULT_PHONE_DEVICE_SETTINGS: PhoneDeviceSettings = { enabled: false, hostEnabled: false, groups: allOff() }
+const DEFAULT_PHONE_DEVICE_SETTINGS: PhoneDeviceSettings = { enabled: false, hostEnabled: false, groups: allOff() }
 
 const listeners = new Set<() => void>()
 const cache = new Map<string, PhoneDeviceSettings>()

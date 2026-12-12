@@ -68,7 +68,7 @@ function innerWidth(width: number, vars: HookNoticeVars): number {
 }
 
 /** 纯文本拼成**一个**块：一段，行与行之间是原样的换行，不是段落。 */
-export function hookNoticeBlocks(id: string, body: string): Block[] {
+function hookNoticeBlocks(id: string, body: string): Block[] {
   return [plainTextBlock(`${id}:hook-notice`, body)];
 }
 

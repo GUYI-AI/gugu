@@ -13,11 +13,11 @@ import { PAGE_SIZES, pageNumbers, stringToColor } from '../../lib/usage/table'
 
 export type Tone = 'info' | 'success' | 'warning' | 'chart-2' | 'chart-4'
 
-export function IconBadge({ icon, tone, size = 'sm' }: { icon: ReactNode; tone: Tone; size?: 'sm' | 'stat' }) {
+function IconBadge({ icon, tone, size = 'sm' }: { icon: ReactNode; tone: Tone; size?: 'sm' | 'stat' }) {
   return <span className="na-icon-badge" data-tone={tone} data-size={size} aria-hidden="true">{icon}</span>
 }
 
-export type StatItem = { key: string; title: string; value: string; icon: ReactNode; tone: Tone; description?: string }
+type StatItem = { key: string; title: string; value: string; icon: ReactNode; tone: Tone; description?: string }
 
 /** 统计条:一条带竖分隔的横排数字格。 */
 export function StatStrip({ items, testId }: { items: StatItem[]; testId?: string }) {

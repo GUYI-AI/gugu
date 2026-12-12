@@ -1,23 +1,10 @@
-import { isUnregisteredProject } from '@renderer/features/projects/stores/project';
-import {
-  asMounted,
-  getProjectManagerStore,
-} from '@renderer/features/projects/stores/project-selectors';
-import { replica } from '@/lib/replica';
-import { rpc } from '@renderer/lib/ipc';
-import {
-  IMPLICIT_SESSION_HOME_PROJECT_ID,
-  IMPLICIT_SESSION_HOME_PROJECT_NAME,
-} from './session-home-project-constants';
-
-let ensurePromise: Promise<string> | null = null;
-
 /**
- * 隐藏工作区准备失败是**已知产品错误**，所以这里只抛稳定语义码，不抛成品文案：
- * 文案在 render boundary（新建会话页）按当前 locale 映射。`detail` 是底层原始诊断，
- * 原样带出、不改写，也不进 catalog。
+ * Why a machine's task workspace (the hidden app-owned project a task runs in when it names no folder) could not be
+ * made ready. The local one is no longer made from the renderer: every Agent is born with a folder (owner 12-04); the
+ * other machine's is still ensured by use-machine-create-target.
  */
-export type ImplicitSessionHomeProjectFailure =
+
+type ImplicitSessionHomeProjectFailure =
   /** 解析成功但没有可用的工作区 id —— 只能请用户自己选一个项目。 */
   | 'unavailable'
   | 'pending'
@@ -33,105 +20,3 @@ export class ImplicitSessionHomeProjectError extends Error {
     this.name = 'ImplicitSessionHomeProjectError';
   }
 }
-
-/**
- * Resolve the hidden app-owned project used by the task composer when no
- * repository has been selected. This is an app-owned ordinary directory;
- * running a task must not depend on Git metadata being present.
- */
-/**
- * 只管本机;别的机器上的任务工作区见 remoteHostsStore.ensureTaskWorkspace(#609)。
- */
-export async function ensureImplicitSessionHomeProjectId(): Promise<string> {
-  if (ensurePromise) return ensurePromise;
-  const homeId = IMPLICIT_SESSION_HOME_PROJECT_ID;
-
-  const promise = (async () => {
-    const projectManager = getProjectManagerStore();
-    // Wait for the normal project hydration so an existing task-home project is
-    // reused instead of racing a second registration against the initial load.
-    await projectManager.load();
-
-    const existing = projectManager.projects.get(homeId);
-    if (existing) {
-      if (isUnregisteredProject(existing)) {
-        // A previous attempt can leave an unregistered error sentinel behind.
-        // Remove it so the next attempt can recover instead of returning an id
-        // that can never acquire a mounted ProjectSessionsStore.
-        if (!projectManager.pendingCreationIds.has(existing.id)) {
-          projectManager.removeUnregisteredProject(existing.id);
-        } else {
-          throw new ImplicitSessionHomeProjectError('pending');
-        }
-      } else {
-        await projectManager.mountProject(existing.id);
-        return requireMountedProjectId(projectManager, existing.id);
-      }
-    }
-
-    const path = await rpc.app.getSessionHomeDir();
-    let projectId: string | undefined;
-    try {
-      projectId = await projectManager.createProject(
-        { type: 'local' },
-        {
-          mode: 'pick',
-          path,
-          name: IMPLICIT_SESSION_HOME_PROJECT_NAME,
-          initGitRepository: false,
-          allowNonGit: true,
-        },
-        homeId
-      );
-    } catch (error) {
-      removeFailedImplicitProject(projectManager, homeId);
-      throw error;
-    }
-    if (!projectId) {
-      removeFailedImplicitProject(projectManager, homeId);
-      throw new ImplicitSessionHomeProjectError('create-failed');
-    }
-
-    // createProject registers the project and starts mounting it, but its
-    // completion intentionally does not await the mount. Await the same mount
-    // promise here so a resolved helper always yields a usable ProjectSessionsStore.
-    await projectManager.mountProject(projectId);
-    return requireMountedProjectId(projectManager, projectId);
-  })().finally(() => {
-    ensurePromise = null;
-  });
-  ensurePromise = promise;
-  return promise;
-}
-
-function requireMountedProjectId(
-  projectManager: ReturnType<typeof getProjectManagerStore>,
-  projectId: string
-): string {
-  const project = projectManager.projects.get(projectId);
-  if (asMounted(project)) return projectId;
-  throw new ImplicitSessionHomeProjectError('open-failed', project?.error);
-}
-
-function removeFailedImplicitProject(
-  projectManager: ReturnType<typeof getProjectManagerStore>,
-  homeId: string
-): void {
-  for (const project of projectManager.projects.values()) {
-    if (project.id !== homeId) continue;
-    if (isUnregisteredProject(project) && !projectManager.pendingCreationIds.has(project.id)) {
-      projectManager.removeUnregisteredProject(project.id);
-    }
-  }
-}
-
-/** The hidden task-home project, ready for this run (read once per account; a failure is an `ImplicitSessionHomeProjectError`). */
-export const implicitSessionHome = replica({
-  name: 'implicitSessionHome',
-  scope: 'account',
-  networkMode: 'always',
-  read: () => ensureImplicitSessionHomeProjectId(),
-  fresh: Infinity,
-});
-
-export { IMPLICIT_SESSION_HOME_PROJECT_NAME } from './session-home-project-constants';

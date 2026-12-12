@@ -25,7 +25,7 @@ vi.mock('@renderer/features/tabs/pane-content', async () => {
   };
 });
 vi.mock('@renderer/features/tabs/pane-context', () => ({ PaneProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-vi.mock('@renderer/app/aux-window-host', () => ({ auxLeadingReserve: () => 0, PutBackButton: () => null }));
+vi.mock('@renderer/app/aux-window-chrome', () => ({ auxLeadingReserve: () => 0 }));
 vi.mock('@renderer/lib/components/titlebar/shell-titlebar', () => ({ ShellTitlebarDragRegion: () => null }));
 vi.mock('../titlebar-actions', () => ({ TabBarActionRow: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('../view/session-main-column', () => ({ SessionMainColumn: () => null }));
@@ -83,7 +83,7 @@ describe('a tab opened in its own window, while its session leaves ready', () =>
       )
     ).not.toThrow();
     expect(query('tab-content')).toBeNull();
-    expect(query('loading')?.textContent).toBe('task.settingUpWorkspace');
+    expect(query('loading')?.textContent).toBe('session.settingUpWorkspace');
 
     act(() =>
       runInAction(() => {

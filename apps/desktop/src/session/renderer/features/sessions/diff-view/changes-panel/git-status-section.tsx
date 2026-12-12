@@ -20,7 +20,7 @@ export const GitStatusSection = observer(function GitStatusSection() {
   const workspace = useWorkspace();
   const git = workspace.gitWorktree;
   const headDisplay = git.headDisplay ?? null;
-  const headKind = git.headKind ?? 'branch';
+  const headKind = git.headKind;
   return (
     <TooltipProvider>
       <div className="flex flex-col gap-2 border-t border-border p-2">

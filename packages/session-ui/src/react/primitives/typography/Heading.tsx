@@ -1,6 +1,6 @@
 import { cx } from '@session-ui/styles/utilities/cx';
 import * as React from 'react';
-import { textVariants, type TextVariantProps } from './typography.variants';
+import { textVariants, type TextVariantProps } from './typography.variants.css';
 
 type HeadingLevel = 1 | 2 | 3;
 

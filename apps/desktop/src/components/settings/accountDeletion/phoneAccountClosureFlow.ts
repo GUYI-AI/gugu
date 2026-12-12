@@ -1,6 +1,6 @@
 import type { AccountClosureLocalCleanup } from './accountClosureLocalCleanup'
-export type PhoneClosurePhase = 'stop-agent' | 'remove-device' | 'close-account' | 'erase-local'
-export type PhoneClosureState =
+type PhoneClosurePhase = 'stop-agent' | 'remove-device' | 'close-account' | 'erase-local'
+type PhoneClosureState =
   | { status: 'idle' }
   | { status: 'running'; phase: PhoneClosurePhase }
   | { status: 'failed'; phase: PhoneClosurePhase; canRetry: boolean }
@@ -52,7 +52,7 @@ export function createPhoneAccountClosureFlow(actions: PhoneAccountClosureAction
 
   function execute(): Promise<void> {
     const current = epoch
-    const task = async () => {
+    const session = async () => {
       while (next < phases.length) {
         const phase = phases[next]!
         publish({ status: 'running', phase })
@@ -78,7 +78,7 @@ export function createPhoneAccountClosureFlow(actions: PhoneAccountClosureAction
         }
       }
     }
-    running = task().finally(() => { if (current === epoch) running = null })
+    running = session().finally(() => { if (current === epoch) running = null })
     return running
   }
 

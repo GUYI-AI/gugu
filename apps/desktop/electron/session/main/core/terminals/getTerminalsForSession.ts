@@ -1,10 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { terminals } from '@main/db/schema';
-import { type Terminal } from '@shared/core/terminals/terminals';
+import { folderTerminalChat, type Terminal } from '@shared/core/terminals/terminals';
 import { mapTerminalRowToTerminal } from './core';
+import { folderTerminalsOpen } from './terminal-scope';
 
-export async function getTerminalsForSession(sessionId: string): Promise<Terminal[]> {
+export async function getTerminalsForSession(sessionId: string, _projectId?: string): Promise<Terminal[]> {
+  if (folderTerminalChat(sessionId)) return folderTerminalsOpen(sessionId);
   const rows = await db.select().from(terminals).where(eq(terminals.sessionId, sessionId));
   return rows.map(mapTerminalRowToTerminal);
 }

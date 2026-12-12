@@ -1,7 +1,7 @@
 import { privateServicePermissionDirectory } from '@gugu/core/local/state/agentFileBoundary'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import type { VersionedSettingsTableClient } from '@gugu/core/cloud/userSettings'
-import { currentAccountAccessToken } from '../session/main/core/extensions/account-token'
+import { currentAccountAccessToken } from '../account-access-token'
 import { createLogger } from '../lib/logger'
 import { PrivatePermissionRecords } from './private-records'
 import { ServicePermissionPolicyStore } from './policy-store'

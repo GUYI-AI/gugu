@@ -13,24 +13,13 @@ export default {
   "agentName": {
     "naming": "正在生成名称…"
   },
-  "needsYou": {
-    "title": "需要你处理",
-    "waitingTasks": "等待你处理的 Agent",
-    "count": "需要你处理 · {{count}}",
-    "loading": "正在读取请求…",
-    "sourceTask": "来自 Agent · {{title}}"
-  },
   "actions": {
-    "copiedAgentId": "已复制 Agent ID",
-    "copiedGuguNumber": "已复制咕咕号",
-    "copiedLink": "已复制链接",
     "copy": "复制",
     "copyFailed": "复制失败"
   },
   "cloudComputer": {
     "reason": {
       "plan_required": "你的咕咕需要 Plus 及以上套餐。",
-      "credits_exhausted": "积分已用完。",
       "membership_expired": "会员已到期，云端资源已停用。请续费，或将其迁移到你自己的电脑。",
       "timeout": "两分钟内未能建立连接。",
       "network": "无法连接咕咕服务，请检查网络后重试。",
@@ -53,11 +42,35 @@ export default {
       "close_incomplete": "关闭未完成，请重试。"
     }
   },
+  "machineNotice": {
+    "singleOffline": "{{device}} 离线。",
+    "singleUnreachable": "暂时连不上 {{device}}。",
+    "manyOffline": "{{count}} 台机器离线：{{names}}。",
+    "manyUnreachable": "{{count}} 台机器暂时连不上：{{names}}。",
+    "moreNames": "{{names}} 等",
+    "cached": "显示的是上次的内容。",
+    "partlyCached": "有缓存的显示上次内容，其余暂时看不到。",
+    "unavailable": "这些机器上的{{content}}暂时看不到。",
+    "unavailableOne": "它上面的{{content}}暂时看不到。",
+    "retry": "重试",
+    "retryAll": "全部重试",
+    "dismiss": "关闭机器连接提示",
+    "retryFailed": "仍然连不上，请稍后重试。",
+    "content": {
+      "sessions": "会话",
+      "settings": "设置",
+      "automations": "定时任务",
+      "actions": "设备操作",
+      "apps": "应用",
+      "folders": "文件夹"
+    }
+  },
   "connection": {
-    "checkDeviceAfterMigration": "请在「{{device}}」打开咕咕并检查网络。如果刚迁移了账号，请在那台电脑用原邮箱重新登录，原 agent 随后可继续。",
-    "signInOnDevice": "请到「{{device}}」用原邮箱重新登录咕咕，原 agent 随后可继续。",
+    "checkDeviceAfterMigration": "请在「{{device}}」打开咕咕并检查网络。如果刚迁移了账号，请在那台电脑用原邮箱重新登录，原智能体随后可继续。",
+    "signInOnDevice": "请到「{{device}}」用原邮箱重新登录咕咕，原智能体随后可继续。",
     "online": "在线",
     "connecting": "连接中",
+    "unreachable": "暂时连不上",
     "deviceOffline": "设备离线",
     "lastSeen": "最后在线 {{time}}",
     "retry": "重新连接"
@@ -65,12 +78,12 @@ export default {
   "agentStatus": {
     "running": "运行中",
     "parked": "后台运行中",
-    "needsApproval": "等你批准",
-    "needsAnswer": "等你回答",
-    "needsPlanReview": "等你看计划",
+    "needsApproval": "待批准",
+    "needsAnswer": "待回答",
+    "needsPlanReview": "待审阅计划",
     "needsAction": "需要你处理",
     "error": "出错了",
-    "done": "做完了",
+    "done": "已完成",
     "idle": "空闲",
     "online": "在线",
     "offline": "离线",
@@ -78,6 +91,7 @@ export default {
     "removed": "已移除",
     "pending": "确认中",
     "starting": "启动中",
+    "resuming": "恢复中",
     "none": "状态不可用"
   },
   "agentShare": {
@@ -93,25 +107,14 @@ export default {
     "makingPublic": "正在开启…",
     "makePublicHint": "开启公开后才有咕咕号和邀请链接",
     "makePublicFailed": "开启公开失败",
-    "title": "分享 Agent"
-  },
-  "brand": {
-    "documentTitle": "咕咕"
+    "makePrivateFailed": "关闭公开失败"
   },
   "dialog": {
     "close": "关闭对话框",
     "label": "对话框"
   },
   "errors": {
-    "offline": "网络连接失败，请检查网络后重试",
-    "operationFailed": "操作失败，请稍后重试",
-    "permissionDenied": "你没有执行此操作的权限"
-  },
-  "locale": {
-    "enUS": "English",
-    "label": "语言",
-    "system": "跟随系统",
-    "zhCN": "简体中文"
+    "offline": "网络连接失败，请检查网络后重试"
   },
   "relativeTime": {
     "daysAgo": "{{count}} 天前",
@@ -130,7 +133,7 @@ export default {
     "next": "下一条提示",
     "position": "第 {{index}} 条，共 {{total}} 条提示",
     "later": "以后再说",
-    "clear": "清除这条通知"
+    "close": "关闭"
   },
   "toast": {
     "dismiss": "关闭提示"

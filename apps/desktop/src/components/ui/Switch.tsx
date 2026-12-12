@@ -36,7 +36,7 @@ const switchThumb = cn(
   '!transition-transform !duration-[var(--dur-med)] ease-out motion-reduce:!transition-none',
 )
 
-export interface SwitchProps
+interface SwitchProps
   extends Omit<
     SwitchPrimitive.Root.Props,
     'className' | 'style' | 'checked' | 'onCheckedChange' | 'render' | 'nativeButton'

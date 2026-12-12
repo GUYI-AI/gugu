@@ -1,10 +1,13 @@
-# Desktop Beta error summaries
+# Desktop error summaries
 
 The optional `GUGU_ERROR_REPORTING_ENDPOINT` build configuration defaults to empty.
-An empty/invalid value, a local build, a production build, mobile, or a headless
-server does not activate the reporting host. A configured published desktop Beta
-still requires explicit local consent for the current signed-in account (or the
-separate signed-out context). The consent UI is tracked in #1937.
+An empty/invalid value, a local build, mobile, or a headless server does not activate
+the reporting host. Published desktop Beta and production builds use the same
+Help improve Gugu choice: the first-run checkbox and Settings → General switch.
+It defaults to on and remembers withdrawal per installation and account (including
+a separate signed-out context); an unreadable choice keeps reporting disabled.
+The official release workflow injects the channel's receiver address. Community
+and local builds keep the optional address empty unless explicitly configured.
 
 The reporting host asks the consent owner synchronously through the internal
 `error-summary:read-local-consent` callback signal. If the consent host is absent,
@@ -64,15 +67,15 @@ pilot acceptance must measure that mix rather than extrapolate from these tests.
 The client POSTs JSON to the configured HTTPS `/v1/beta-errors` route. The exact
 request is `{ schemaVersion: 1, summary }`, where summary has only the five fields
 above. The client does not transmit a DSN, project ID, SDK authentication or an
-event identifier. The official intake validates approved versions and build-file
-manifests, generates a random transport ID and rebuilds one event for its fixed
-GlitchTip Beta project. GlitchTip configuration and credentials stay server-side.
+event identifier. The official intake validates canonical summary values, generates
+a random transport ID and rebuilds one event for its configured GlitchTip project.
+GlitchTip configuration and credentials stay server-side.
 
 The request uses Node fetch without the signed-in Chromium session/cookie jar,
 refuses redirects and has a five-second timeout. The deployment must separately
 verify GlitchTip compatibility, disable IP request logging/retention and enforce
-the server-side field contract. No real receiver has been configured or deployed
-by this client change.
+the server-side field contract. Receiver deployment and environment-specific
+credentials are managed separately from the client build.
 
 Already-sanitized events may be saved locally (maximum 20, maximum age 24 hours).
 They are rebuilt from the allowlist before transmission. Fatal JavaScript capture

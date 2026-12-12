@@ -51,14 +51,14 @@ export type SessionHostPaneSubscribe = {
 export type PackedFrameCarrier = { z: string };
 export const SESSION_HOST_PACK = 'gzip';
 /** A text frame shorter than this goes as it is: packing it saves little. */
-export const PACK_MIN_CHARS = 4_000;
+const PACK_MIN_CHARS = 4_000;
 
 /** 一条推送 / 一次请求里的一片。 */
 export type SessionHostPiece = (HostFrameCarrier | PackedFrameCarrier) & { p?: number; n?: number };
 export type SessionHostFrameBatch = { client: string; seq: number; frames: SessionHostPiece[] };
 
 /** 单片上限(字符):咕咕云一条广播放得下,SSH 一行也不嫌长。 */
-export const PIECE_CHARS = 200_000;
+const PIECE_CHARS = 200_000;
 
 /** 把一批帧切成信封里的片(大帧拆成 p/n 几片,接收端 joinPieces 拼回)。 */
 export function toPieces(frames: readonly (string | Uint8Array)[], pack?: (frame: string) => string | null): SessionHostPiece[][] {

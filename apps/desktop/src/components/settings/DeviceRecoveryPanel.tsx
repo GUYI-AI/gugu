@@ -6,7 +6,7 @@ import { Button } from '../ui/Button'
 import { ChevronRight } from '@/lib/icons'
 import { reconnectDevice } from '@/lib/sessionpageNewSessionBridge'
 import { disconnectSshDevice, requestSshServerUpgrade, resumeSshDevice, signInSshMachine, startSshService, trustVerifiedIdentity } from '@/lib/sshLinkChannel'
-import type { SshLinkOpenResult } from '@/lib/sshLink'
+import type { SshLinkOpenResult } from '../../../shared/ssh-link'
 import { CommandBlock } from './addServer/CommandBlock'
 import { formatRelativeTime } from '@/lib/relativeTime'
 import { AddServerPanel, type AddServerMethod } from './AddServerPanel'
@@ -29,11 +29,11 @@ export type DeviceRecoveryProps = {
   progress?: number | null
   lastSync?: number
   listFacts?: ReactNode
-  inTask?: boolean
+  inSession?: boolean
   onDone: () => void
 }
 
-export function DeviceRecoveryPanel({ deviceId, state, name, address, version, progress, lastSync, listFacts, inTask, onDone }: DeviceRecoveryProps) {
+export function DeviceRecoveryPanel({ deviceId, state, name, address, version, progress, lastSync, listFacts, inSession, onDone }: DeviceRecoveryProps) {
   const { t, i18n } = useTranslation('settings')
   const [setup, setSetup] = useState<AddServerMethod | null>(null)
   const promptTarget = useRef<HTMLDivElement>(null)
@@ -53,7 +53,7 @@ export function DeviceRecoveryPanel({ deviceId, state, name, address, version, p
   const endpoint = address ?? entry?.[1]
   const update = machine?.capabilities?.server_update
   const bootFailed = state === 'updateFailed' && update?.state === 'failed' && update.reason === 'boot-failed'
-  const reviewingUpdate = state === 'waitingIdle' || state === 'confirmationRequired' || bootFailed
+  const reviewingUpdate = ['waitingIdle', 'confirmationRequired'].includes(state) || bootFailed
   const reportedRestart = !!machine && !!update && canRestartServerUpdate(update, machine.capabilities) &&
     (update.state === 'ready' || bootFailed)
   const hostKey = failure?.reason === 'hostKeyChanged' ? failure.hostKey : null
@@ -61,10 +61,9 @@ export function DeviceRecoveryPanel({ deviceId, state, name, address, version, p
   const key = (suffix: string) => t(`devices.recovery.${suffix}`)
   const requestReconnect = () => { if (!reconnectDevice(deviceId)) setError('failed') }
   const showResult = (result: SshLinkOpenResult) => {
-    if (!result.ok && !result.cancelled) {
-      setFailure(result)
-      if (!result.hostKey) setError(result.reason === 'notRunning' ? 'startFailed' : 'failed')
-    }
+    if (result.ok || result.cancelled) return
+    setFailure(result)
+    if (!result.hostKey) setError(result.reason === 'notRunning' ? 'startFailed' : 'failed')
   }
 
   async function act() {
@@ -77,7 +76,7 @@ export function DeviceRecoveryPanel({ deviceId, state, name, address, version, p
           setRestart({ busy: await readServerVersionSwitchBusyAgents(deviceId) })
           return
         }
-        const requested = reportedRestart && machine && update
+        const requested = reportedRestart
           ? (await restartServerVersionNow(deviceId, update.version, serverSupportsConfirmedRestart(machine.capabilities))).requested
           : await requestSshServerUpgrade(deviceId, { force: true, now: true })
         if (!requested) setError('failed')
@@ -118,7 +117,7 @@ export function DeviceRecoveryPanel({ deviceId, state, name, address, version, p
   }
 
   function cancelVerification() { setVerified(false); setFailure(null); setError('') }
-  const primary = state === 'connected' ? (inTask ? key('backToTask') : null)
+  const primary = state === 'connected' ? (inSession ? key('backToTask') : null)
     : reviewingUpdate ? restart ? t('devices.update.confirmRestart') : key('seeUpdate')
     : state === 'updating' || state === 'checking' ? null
     : hostKey?.fingerprint ? key('trust') : t(prefix + '.action')
@@ -141,14 +140,14 @@ export function DeviceRecoveryPanel({ deviceId, state, name, address, version, p
       </>}
       {updateReport && <><dt>{key('reportedUpdate')}</dt><dd>{updateReport}{update?.version && ' · ' + update.version}</dd></>}
       {seen && <><dt>{key('lastSync')}</dt><dd>{seen}</dd></>}
-      {manual && <><dt>{key('manual')}</dt><dd><CommandBlock command={manual} inline={!inTask} /></dd></>}
-      {hostKey?.location && <><dt>{inTask ? key('fingerprint') : t('devices.facts.trustRecord')}</dt><dd><SshIdentityDetails hostKey={hostKey} /></dd></>}
+      {manual && <><dt>{key('manual')}</dt><dd><CommandBlock command={manual} inline={!inSession} /></dd></>}
+      {hostKey?.location && <><dt>{inSession ? key('fingerprint') : t('devices.facts.trustRecord')}</dt><dd><SshIdentityDetails hostKey={hostKey} /></dd></>}
     </dl>
     {error === 'manualTrust' && <Button size="sm" variant="secondary" onClick={() => { cancelVerification(); void signInSshMachine(deviceId).then(showResult) }}>{key('manualReconnect')}</Button>}
   </>
   return <section ref={panelRef} className="gg-device-recovery" aria-label={key('title')}>
-    {inTask && <h3>{t(prefix + '.title')}</h3>}
-    {(inTask || state !== 'connected') && <p className="gg-recovery-message">{restart ? typeof restart.busy === 'number'
+    {inSession && <h3>{t(prefix + '.title')}</h3>}
+    {(inSession || state !== 'connected') && <p className="gg-recovery-message">{restart ? typeof restart.busy === 'number'
       ? t('devices.update.updateNowConfirmCount', { name, count: restart.busy }) : key('restartHint') : t(prefix + '.body')}</p>}
     {state === 'updating' && typeof progress === 'number' && <p role="status">{t('devices.loginState.updatingPercent', { percent: progress })}</p>}
     {hostKey && <div className="gg-recovery-fingerprint">
@@ -156,14 +155,14 @@ export function DeviceRecoveryPanel({ deviceId, state, name, address, version, p
       {hostKey.fingerprint && <label><input type="checkbox" checked={verified} onChange={e => setVerified(e.target.checked)} />{key('verified')}</label>}
     </div>}
     <div ref={promptTarget} />
-    {error && <p role="alert">{!inTask && (error === 'manualTrust' || error === 'failed') ? t('devices.facts.' + error) : key(error)}</p>}
+    {error && <p role="alert">{!inSession && (error === 'manualTrust' || error === 'failed') ? t('devices.facts.' + error) : key(error)}</p>}
     {primary && <div className="gg-recovery-actions">
       <Button size="sm" variant={state === 'connected' ? 'secondary' : 'primary'} disabled={pending || (!!hostKey && (!hostKey.fingerprint || !verified))}
         onClick={() => void act()} data-testid="device-recovery-primary">{pending ? key('busy') : primary}</Button>
       {state === 'connected' && <Button size="sm" variant="ghost" onClick={() => void disconnectSshDevice(deviceId).catch(() => setError('failed'))}>{key('pause')}</Button>}
       {(hostKey || restart) && <Button size="sm" variant="ghost" onClick={() => { cancelVerification(); setRestart(null) }}>{t('devices.cancel')}</Button>}
     </div>}
-    {inTask ? <details className="gg-recovery-details">
+    {inSession ? <details className="gg-recovery-details">
       <summary><ChevronRight size={13} />{key('details')}</summary>
       {details}
     </details> : details}

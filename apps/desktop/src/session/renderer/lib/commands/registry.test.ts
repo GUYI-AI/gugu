@@ -35,9 +35,9 @@ describe('live command dispatch', () => {
     registry.register({ scopeId: 'app', getCommands: () => [{ id: 'session.rename', execute: rename }] });
     const unavailable = vi.fn();
     const dispose = registry.register({ scopeId: 'session-sub', getCommands: () => [{ id: 'session.rename', enabled: false, execute: unavailable }] });
-    const task = { projectId: 'project-2', sessionId: 'task-9' };
-    registry.dispatch('session.rename', task);
-    expect(rename).toHaveBeenCalledWith(task);
+    const session = { projectId: 'project-2', sessionId: 'task-9' };
+    registry.dispatch('session.rename', session);
+    expect(rename).toHaveBeenCalledWith(session);
     expect(unavailable).not.toHaveBeenCalled();
     dispose();
     registry.dispatch('session.rename');
@@ -47,6 +47,31 @@ describe('live command dispatch', () => {
     const registry = new CommandRegistry();
     registry.register({ scopeId: 'app', getCommands: () => [{ id: 'session.rename', execute: () => false }] });
     expect(registry.dispatch('session.rename')).toBe(false);
+  });
+
+  it('resolves a command with the origin document’s context and the global fallback', () => {
+    const registry = new CommandRegistry();
+    const main = {} as Document;
+    const popup = {} as Document;
+    const other = {} as Document;
+    const mainControl = Object.assign(surface(), { ownerDocument: main });
+    const popupControl = Object.assign(surface(), { ownerDocument: popup });
+    const findMain = vi.fn();
+    const findPopup = vi.fn();
+    const findGlobally = vi.fn();
+    registry.register({ scopeId: 'session-sub', isActive: target => target === mainControl,
+      getCommands: () => [{ id: 'app.find', execute: findMain }] }, main);
+    registry.register({ scopeId: 'session-sub', isActive: target => target === popupControl,
+      getCommands: () => [{ id: 'app.find', execute: findPopup }] }, popup);
+    registry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.find', execute: findGlobally }] });
+    registry.setContext(mainControl);
+    registry.setContext(popupControl);
+    registry.dispatch('app.find', undefined, main);
+    registry.dispatch('app.find', undefined, popup);
+    registry.dispatch('app.find', undefined, other);
+    expect(findMain).toHaveBeenCalledOnce();
+    expect(findPopup).toHaveBeenCalledOnce();
+    expect(findGlobally).toHaveBeenCalledOnce();
   });
 
   it('while the task page is hidden, the shell surface answers a command the hidden page also answers', () => {

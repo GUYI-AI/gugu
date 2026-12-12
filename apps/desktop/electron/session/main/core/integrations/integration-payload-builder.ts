@@ -26,7 +26,7 @@ function features(integrationId: string): string[] {
 
 /** Lowercase the leading letter unless the label starts with an acronym. */
 function sentenceCase(label: string): string {
-  if (label.length >= 2 && label[1] === label[1]?.toUpperCase()) return label;
+  if (label.length >= 2 && label[1] === label[1].toUpperCase()) return label;
   return label.charAt(0).toLowerCase() + label.slice(1);
 }
 
@@ -42,7 +42,7 @@ function pick(text: LocalizedText, locale: string | undefined): string {
 type AuthMethod = IntegrationAuthDescriptor['methods'][number];
 
 /** #921 凭据在哪保管:平台;这个安装没有这项平台服务时是这台电脑(连接页按它说)。 */
-export type CustodyOf = (integrationId: string) => 'platform' | 'local' | null;
+type CustodyOf = (integrationId: string) => 'platform' | 'local' | null;
 
 function localizedForm(
   { fields, help, custody, mcp: _localFallback, ...method }: Extract<AuthMethod, { kind: 'form' }>,
@@ -97,7 +97,7 @@ function localizedAuth(auth: IntegrationAuthDescriptor, locale: string | undefin
  */
 function disconnectCredentialLabel(auth: IntegrationAuthDescriptor, locale: string | undefined): string | undefined {
   const form = auth.methods.find((method) => method.kind === 'form');
-  if (!form || form.kind !== 'form') return undefined;
+  if (!form) return undefined;
   const requiredFields = form.fields.filter((field) => field.required);
   if (requiredFields.length === 1 && requiredFields[0]) {
     const { label } = requiredFields[0];
@@ -107,7 +107,7 @@ function disconnectCredentialLabel(auth: IntegrationAuthDescriptor, locale: stri
 }
 
 /** 连上以后 agent 能不能直接用它(见 session-integrations 的 `integrationReachesAgent`)。 */
-export type ReachesAgent = (integrationId: string) => boolean;
+type ReachesAgent = (integrationId: string) => boolean;
 
 export function buildIntegrationListPayload(locale?: string, custodyOf?: CustodyOf, reachesAgent?: ReachesAgent,
   host: CliExecutionHost | null = { platform: process.platform, arch: process.arch }) {

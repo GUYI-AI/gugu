@@ -43,8 +43,4 @@ export function heightPx(px: number): CSSProperties {
 export function swatch(color: string): CSSProperties {
   return { background: color }
 }
-export function leftPct(fraction: number): CSSProperties {
-  return { left: `${fraction * 100}%` }
-}
-
 export const HEAT_SCALE = [0, 1, 2, 3, 4].map((level) => `var(--usage-heat-${level})`)

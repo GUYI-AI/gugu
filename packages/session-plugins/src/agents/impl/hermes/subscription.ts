@@ -53,7 +53,7 @@ function hermesHome(): string {
 }
 
 /** 只取 `model:` 块下的 `provider` 与 `base_url`。 */
-export function parseHermesModelBlock(yaml: string): { provider?: string; baseUrl?: string } {
+function parseHermesModelBlock(yaml: string): { provider?: string; baseUrl?: string } {
   const lines = yaml.split(/\r?\n/);
   const start = lines.findIndex((line) => /^model:\s*(#.*)?$/.test(line));
   if (start < 0) return {};
@@ -116,7 +116,7 @@ export async function readHermesPlan(ctx: AgentAuthContext): Promise<Subscriptio
   return { payer: 'api-key', via: [name] };
 }
 
-export async function readHermesUsage(_ctx: AgentAuthContext, plan: SubscriptionPlanReading): Promise<SubscriptionUsageReading> {
+async function readHermesUsage(_ctx: AgentAuthContext, plan: SubscriptionPlanReading): Promise<SubscriptionUsageReading> {
   switch (plan.payer) {
     case 'not-signed-in':
       return usageUnavailable('not-signed-in');

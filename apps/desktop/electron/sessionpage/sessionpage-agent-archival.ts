@@ -5,7 +5,8 @@ import { archiveAgents, listAgents, restoreArchivedAgents, type LocalAgentRecord
 import { atomicWriteText, resolveGuguHome } from '@gugu/core/local/state/paths'
 import { agentSessionArchivalRevision, syncAgentSessionArchival, type AgentSessionArchivalOperation } from '@gugu/core/cloud/sessionArchival'
 import type { SessionArchivalState } from '@gugu/core/shared/sessionArchival'
-import { cacheString, OWNER_CACHE_KEY, SESSION_CACHE_KEY, PARKED_SESSION_CACHE_KEY } from './emdash-agent-provisioning'
+import { OWNER_CACHE_KEY, SESSION_CACHE_KEY, PARKED_SESSION_CACHE_KEY } from './emdash-agent-provisioning'
+import { cacheString } from './roster-cache'
 import { createLogger } from '../lib/logger'
 
 interface SyncedAgent {
@@ -139,8 +140,7 @@ export class SessionpageAgentArchivalSync {
         const previous = store.agents[binding.agentUserId]
         if (previous && previous.ownerUserId !== auth.userId) throw new Error('Session archival synchronization owner changed')
         const state = previous ?? (store.agents[binding.agentUserId] = { ownerUserId: auth.userId, intervals: {} })
-        // One open interval plus up to 255 closed intervals per operation keeps
-        // arbitrarily long offline histories within the RPC's bounded payload.
+        // Send at most one open and 255 closed intervals per RPC to bound offline history payloads.
         for (;;) {
           const click = Array.from(this.clicks).find(s => s.sessionId === local.sessionId && s.revision <= local.revision)
           const target = click ?? local

@@ -20,7 +20,7 @@ const PHASE_KEYS = {
  * ❌ 别在环那边另算一次:凑一个估算百分比正是 product spec 的禁令,
  * 而两处各写一份的那一刻,其中一处就会开始凑。
  */
-export function installProgressRatio(progress: AgentInstallProgress | null): number | null {
+function installProgressRatio(progress: AgentInstallProgress | null): number | null {
   if (!progress) return null
   const { bytesDone: done, bytesTotal: total } = progress
   return typeof done === 'number' &&
@@ -33,7 +33,7 @@ export function installProgressRatio(progress: AgentInstallProgress | null): num
     : null
 }
 
-export type InstallProgressLine = {
+type InstallProgressLine = {
   /** 一行说清「在干什么、到哪了、多快、还要多久」。 */
   text: string
   /** Phase/part title and measured detail, separated for the settings row. */
@@ -57,11 +57,6 @@ export function installProgressLine(
 ): InstallProgressLine | null {
   if (!progress) return null
   const parts: string[] = [translate(PHASE_KEYS[progress.phase])]
-  // 一次装几个程序时(#6335)先说是哪一个 —— 后面的字节与比例只属于它,换到下一个时条子从头走,
-  // 不带这一格,用户看到的是「进度倒退了」。名字是 provider 数据,只做插值。
-  if (progress.part) {
-    parts.unshift(`${progress.part.name} ${progress.part.index}/${progress.part.count}`)
-  }
 
   const heading = parts.join(metadataSeparator())
   const detailStart = parts.length

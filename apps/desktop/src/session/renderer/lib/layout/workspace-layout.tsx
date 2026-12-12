@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useState } from 'react';
+import { type ReactNode, useCallback, useId, useLayoutEffect, useState } from 'react';
 import { ShellSidebarToggle } from '@renderer/lib/components/titlebar/shell-titlebar';
 import { useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { SIDEBAR_MIN_WIDTH_PX } from '@renderer/lib/layout/layout-provider';
@@ -36,14 +36,27 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
   const { translate } = useSessionMessages();
   const {
     track,
-    leftAnimatedWidth,
     workspaceRootRef,
+    setWorkspaceWidth,
     setLeftWidth,
+    toggleLeft,
     dragLeftEdge,
     releaseLeftEdge,
   } = useWorkspaceLayoutContext();
   const [isResizing, setIsResizing] = useState(false);
+  // the handles' anchors, which their drag guards are placed by: one per layout
+  const edges = `--edge-${useId().replace(/[^\w-]/g, '')}`;
 
+  // The row's width: the track gives the page the rest and tells it where it will rest (panelRest).
+  useLayoutEffect(() => {
+    const root = workspaceRootRef.current;
+    if (!root) return;
+    const measure = () => setWorkspaceWidth(root.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [workspaceRootRef, setWorkspaceWidth]);
   const fillRef = useCallback((element: HTMLDivElement | null) => { track.attachFill(element); }, [track]);
   const maxSidebarWidth = () => {
     const rootWidth = workspaceRootRef.current?.clientWidth ?? 0;
@@ -59,7 +72,28 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
           fold each is laid out at the size it is drawn at, and the page takes the rest. The list keeps its width through the
           fold and is clipped at its drawn edge (its text fades, left-sidebar); it lands on the rail's width with the rows'
           rail layout. */}
-      <PanelSlot track={track} id="list" className="z-40">
+      {/* #2548 a sidebar that collapses to a rail keeps its edge: dragging the rail's edge opens it. The handle is the
+          slot's edge: where the list is drawn in every frame. */}
+      <PanelSlot track={track} id="list" className="z-40" edge={
+        <PanelResizeHandle
+          ariaLabel={translate('session.resizeSidebar')}
+          isSidebar
+          hitWidth={16}
+          anchor={`${edges}-list`}
+          className="z-[var(--z-sidebar-resize)]"
+          // A drag starts from where the edge is now (the rail, or mid-animation).
+          getSize={() => track.drawn('list')}
+          minSize={SIDEBAR_MIN_WIDTH_PX}
+          maxSize={maxSidebarWidth}
+          onSize={(size) => setLeftWidth(size)}
+          onSizeCommit={(size) => setLeftWidth(size, { persist: true })}
+          onToggle={toggleLeft}
+          onDraggingChange={setIsResizing}
+          // #2548 the whole sidebar follows the pointer (text fading with it) and snaps to the nearer state on release
+          // (mock v18 拖边缘), ❌ the half-the-minimum threshold that collapsed it mid-drag.
+          follow={{ onMove: (raw) => dragLeftEdge(raw, maxSidebarWidth()), onRelease: releaseLeftEdge }}
+        />
+      }>
         <div
           data-workspace-left-panel=""
           className={cn(
@@ -71,27 +105,20 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
           {leftSidebar}
         </div>
       </PanelSlot>
-      {/* #2548 a sidebar that collapses to a rail keeps its edge: dragging the rail's edge opens it. */}
-      <PanelResizeHandle
-          offset={leftAnimatedWidth}
-          ariaLabel={translate('task.resizeSidebar')}
-          // #2548 the sidebar as one list draws no line on its edge: hovering it only shows the resize cursor.
-          className="hover:bg-transparent"
-          // A drag starts from where the edge is now (the rail, or mid-animation).
-          getSize={() => track.drawn('list')}
-          minSize={SIDEBAR_MIN_WIDTH_PX}
-          maxSize={maxSidebarWidth}
-          onSize={(size) => setLeftWidth(size)}
-          onSizeCommit={(size) => setLeftWidth(size, { persist: true })}
-          onDraggingChange={setIsResizing}
-          // #2548 the whole sidebar follows the pointer (text fading with it) and snaps to the nearer state on release
-          // (mock v18 拖边缘), ❌ the half-the-minimum threshold that collapsed it mid-drag.
-          follow={{ onMove: (raw) => dragLeftEdge(raw, maxSidebarWidth()), onRelease: releaseLeftEdge }}
-        />
-      <div ref={fillRef} tabIndex={-1} className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-workspace-content-surface="">
+      <div
+        ref={fillRef}
+        tabIndex={-1}
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+        data-workspace-content-surface=""
+        data-panel-fill=""
+      >
         {mainContent}
       </div>
-      <PanelResizeDragGuard offset={leftAnimatedWidth} />
+      <PanelResizeDragGuard anchor={`${edges}-list`} />
+      {isResizing && (
+        // Keep the pointer in the renderer across native window-drag regions until release.
+        <div aria-hidden className="absolute inset-0 z-[var(--z-sidebar-resize)] cursor-col-resize [-webkit-app-region:no-drag]" />
+      )}
       {/* 左侧栏开关的控制器(快捷键、「消息」再点一下都走它);按钮本身 #2548 起在一张表侧栏的头一行。 */}
       <ShellSidebarToggle />
     </div>

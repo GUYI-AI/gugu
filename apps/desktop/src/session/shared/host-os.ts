@@ -14,7 +14,7 @@
  * 渲染层的答案优先;在 node 上也安全:Node ≥21 定义了 `navigator` 且报的是浏览器形状的值
  * (实测 darwin/v24 = 'MacIntel'、linux/v22 = 'Linux x86_64'),所以 `darwin` 永远到不了正则。
  */
-export type HostOsKind = 'mac' | 'win' | 'linux' | 'other';
+type HostOsKind = 'mac' | 'win' | 'linux' | 'other';
 
 function reportedPlatform(): string {
   if (typeof navigator === 'undefined') return '';

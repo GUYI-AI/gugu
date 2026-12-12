@@ -7,7 +7,7 @@ import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
 
 /** The group card and details expose the same face, permissions, image drop and editor. */
-export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, setAvatarUrl, onError, square, still, testId = 'group-avatar' }: {
+export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, setAvatarUrl, onError, square, testId = 'group-avatar' }: {
   chatId: string
   name: string
   settings: GroupChatSettings | null
@@ -16,7 +16,6 @@ export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, 
   setAvatarUrl: (url: string | null) => void
   onError: (error: string | null) => void
   square?: boolean
-  still?: boolean
   testId?: string
 }) {
   const { t } = useTranslation('messaging')
@@ -27,7 +26,7 @@ export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, 
   const { avatarUploading, handleAvatarFile, handleAvatarReset } = useGroupAvatarUpload({
     chatId, viewerIsManager: canEdit, setAvatarUrl, setActionError: onError,
   })
-  const face = <Avatar variant="group" seed={chatId} name={name} avatarUrl={url} size={size} still={still} />
+  const face = <Avatar variant="group" seed={chatId} name={name} avatarUrl={url} size={size} />
   if (!canEdit) return <span data-testid={testId}>{face}</span>
   return <>
     <Button variant="ghost" data-testid={testId} aria-label={t('group.settings.changeAvatar')} title={t('group.settings.changeAvatar')}
@@ -45,7 +44,7 @@ export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, 
 }
 
 /** 「修改头像」: a picture of one's own, or back to the default face. The default face itself is not editable. */
-export function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset, onClose }: {
+function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset, onClose }: {
   chatId: string
   groupName: string
   avatarUrl: string | null
@@ -59,7 +58,7 @@ export function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, 
   return (
     <Sheet onClose={() => { if (!busy) onClose() }} desktopWidth="min(360px, 100%)" mobileFitContent testId="group-avatar-editor" ariaLabel={t('group.settings.avatarEditor.title')}>
       <div className="flex flex-col items-center gap-4 !p-5">
-        <h3 className="m-0 self-start text-[length:var(--font-heading)] font-semibold text-[var(--text-primary)]">{t('group.settings.avatarEditor.title')}</h3>
+        <h3 className="m-0 self-start text-[length:var(--font-heading)] font-semibold text-[var(--fg)]">{t('group.settings.avatarEditor.title')}</h3>
         <Avatar variant="group" name={groupName} avatarUrl={avatarUrl} seed={chatId} size={96} />
         <input ref={fileInput} type="file" accept="image/*" hidden
           onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void onFile(file).then(onClose) }} />

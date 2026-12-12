@@ -1,11 +1,11 @@
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
-import { setTaskNamer } from './task-name';
+import { setSessionNamer } from './session-name';
 
-// Sessions are named at creation by the host's namer (task-name.ts); number defaults per provider.
-beforeEach(() => setTaskNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
-afterEach(() => setTaskNamer(null));
+// Sessions are named at creation by the host's namer (session-name.ts); number defaults per provider.
+beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
+afterEach(() => setSessionNamer(null));
 
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
@@ -32,7 +32,12 @@ vi.mock('../agents/fork-legs', () => ({ forkRuntimes: () => ['pty', 'acp'] }));
 vi.mock('../projects/utils', () => ({
   resolveSession: () => ({ sessions: { startSession: mocks.startSession } }),
 }));
+vi.mock('../projects/resolve-session', () => ({
+  resolveSession: () => ({ sessions: { startSession: mocks.startSession } }),
+}));
 vi.mock('./session-events', () => ({ sessionEvents: { _emit: vi.fn() } }));
+// A terminal session is Life's: its first start is Life's start (the spawn stub stands in for the engine).
+vi.mock('./session-life', () => ({ sessionLife: () => ({ startAndAwait: () => mocks.startSession() }) }));
 // 落行之后挂载这条会话:挂载本身(工作区、provider)不是这里的命题。
 vi.mock('./spawn-session', () => ({
   mountSpawnedSession: async () => ({ workspaceId: 'workspace-1', path: '/repo' }),

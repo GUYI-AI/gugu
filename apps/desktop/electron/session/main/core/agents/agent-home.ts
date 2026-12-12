@@ -108,10 +108,9 @@ async function compute(providerId: string, purpose?: 'version-probe'): Promise<R
   if (!home) return { env: {}, root: osHomeDir };
   // Version probes discover CLIs for the upgrade inventory, so they must not wait
   // for the migration that consumes that inventory.
-  if (!purpose) {
-    await prepareUpgrade?.(providerId);
-    await ensureAgentHome(home);
-  }
+  if (!purpose) await prepareUpgrade?.(providerId);
+  // Gugu always runs a managed harness in its own root; importing only decides what is copied in first.
+  if (!purpose) await ensureAgentHome(home);
   const spec = configRoot;
   return {
     env: spec?.injectEnv === false ? {} : { [home.envVar]: home.configRoot },

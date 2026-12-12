@@ -24,7 +24,7 @@ import { type ExecuteDisplayLine } from './execute.layout';
 
 // ── ExecuteBody ───────────────────────────────────────────────────────────────
 
-export type ExecuteBodyProps = {
+type ExecuteBodyProps = {
   lines: ExecuteDisplayLine[];
   bodyH: number;
   contentH: number;

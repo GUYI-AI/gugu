@@ -1,9 +1,9 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { ClosureFailure } from './receipts'
-import type { AccountClosureV2ServerState } from '../../src/platform/accountClosureV2'
+import type { AccountClosureV2ServerState } from '../../shared/account-closure-v2'
 import type { ClosureV2Operation } from './v2-http'
 
-export type ClosureOperationPhase = 'captured' | 'registered' | 'challenge' | 'local-prepared' | 'prepared'
+type ClosureOperationPhase = 'captured' | 'registered' | 'challenge' | 'local-prepared' | 'prepared'
   | 'confirming' | 'processing' | 'deleted' | 'local-complete' | 'finalized' | 'cancel-pending' | 'cancelled'
 export interface NativeClosureIdentity { ownerId: string; sessionId: string }
 export interface ClosureOperationRecord {
@@ -38,7 +38,7 @@ export interface ClosureOperationRecord {
   confirmationId: string | null
   retainedUnattributed: string[]
 }
-export type ClosureOperationMetadata = Pick<ClosureOperationRecord,
+type ClosureOperationMetadata = Pick<ClosureOperationRecord,
   'ownerId' | 'localOperationId' | 'nativeGeneration' | 'phase' | 'revision' | 'serverOperationId'
   | 'serverGeneration' | 'serverRevision' | 'challengeGeneration' | 'requestId' | 'confirmationId' | 'retainedUnattributed'>
 interface Envelope { version: 2; binding: string; activeOwner: string | null; records: Record<string, ClosureOperationRecord> }

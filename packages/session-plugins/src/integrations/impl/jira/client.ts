@@ -1,12 +1,13 @@
 import { err, ok, type Result } from '@gugu/session-shared';
 import { parseCredentials } from '../../helpers/credentials';
 import { toIntegrationError } from '../../helpers/error';
+import { fetchJson, type JsonRequest } from '../../helpers/http';
 import type { IntegrationCredentials } from '../../host';
 import type { IntegrationError } from '../../types';
 import {
-  type JiraClient,
   type JiraCredentials,
   jiraCredentialsSchema,
+  type JiraUser,
   type JiraVerifiedConnection,
 } from './types';
 
@@ -16,17 +17,16 @@ export function readJiraCredentials(
   return parseCredentials(jiraCredentialsSchema, credentials);
 }
 
-// SDK 按需加载:只有连了这个集成才需要它,❌ 静态 import(那会把整个 SDK 拉进主进程启动路径,见 plain/sdk.ts)。
-export async function createJiraClient(credentials: JiraCredentials): Promise<JiraClient> {
-  const { Version3Client } = await import('jira.js');
-  return new Version3Client({
-    host: credentials.siteUrl,
-    authentication: {
-      basic: {
-        email: credentials.email,
-        apiToken: credentials.apiToken,
-      },
-    },
+/** A request to Jira Cloud's REST API (`<siteUrl>/rest/api/3`), with basic auth from the email and API token. */
+export function jiraRequest<T>(
+  credentials: JiraCredentials,
+  path: string,
+  request: Omit<JsonRequest, 'headers'> = {}
+): Promise<T> {
+  const login = new TextEncoder().encode(`${credentials.email}:${credentials.apiToken}`);
+  return fetchJson<T>(`${credentials.siteUrl}/rest/api/3${path}`, {
+    ...request,
+    headers: { Authorization: `Basic ${btoa(String.fromCharCode(...login))}` },
   });
 }
 
@@ -36,9 +36,8 @@ export async function verifyJiraCredentials(
   const credentials = readJiraCredentials(rawCredentials);
   if (!credentials.success) return err(credentials.error);
 
-  const client = await createJiraClient(credentials.data);
   try {
-    const user = await client.myself.getCurrentUser();
+    const user = await jiraRequest<JiraUser>(credentials.data, '/myself');
     return ok({
       displayName: user.displayName,
       displayDetail: `${credentials.data.email} (${new URL(credentials.data.siteUrl).host})`,

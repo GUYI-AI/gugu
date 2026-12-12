@@ -8,14 +8,14 @@ import { openFixture } from '@tooling/utils/db';
 import type { AppDb } from '@main/db/client';
 import type { Gen, StageName, StageOut } from '@gugu/core/local/session-life/types';
 import type { NativeInputEvidence, NativeInputLookup } from '@gugu/core/local/agent/deliveryIdentity';
-import type { LegAdapter } from './session-life-adapter';
+import type { LegAdapter, PendingRow } from './session-life-adapter';
 import { SessionLife } from './session-life';
 import { readNativeInputTail } from '@gugu/session-core/session-record';
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 
 const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined, nativePath: '' }));
 vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('Missing fixture'); return mocks.db; } }));
-vi.mock('../session-timeline/service', () => ({
+vi.mock('../session-timeline/session-rows', () => ({
   readSessionRow: () => fixture.sqlite.prepare('SELECT provider, provider_session_id AS providerSessionId, runtime FROM sessions WHERE id = ?').get('s'),
   locateRow: (row: { providerSessionId: string }) => ({ supported: true, locator: { harness: 'codex', providerSessionId: row.providerSessionId, roots: [] } }),
 }));
@@ -36,22 +36,26 @@ afterEach(() => { blocker.close(); fixture.close(); mocks.db = undefined; });
 function lock() { blocker.exec("BEGIN IMMEDIATE; UPDATE projects SET name='locked' WHERE id='p'"); }
 function rig(ownedBy = async () => true, nativeInputs?: NativeInputLookup, fork = false) {
   let exit: Parameters<LegAdapter['onExit']>[1] | undefined;
+  let agent: ((busy: boolean) => void) | undefined;
   const run = vi.fn<(at: StageName) => void>();
   const dispatch = vi.fn<LegAdapter['dispatch']>(async () => ({ result: 'accepted', nativeReceiptId: 'native' }));
   const teardown = vi.fn<LegAdapter['teardown']>(async () => {});
   const failed = vi.fn();
   const store = { ...lifeStore, commit: vi.fn(lifeStore.commit) };
+  const letGo = vi.fn(async (_row: PendingRow) => {});
   const owner = new SessionLife({ logger: noopLogger, sessions: () => fork ? [] : ['s'], store: () => store,
     adapter: () => ({ leg: 'acp', timing: 'next-tool-call',
       async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }): Promise<StageOut[K]> {
         run(at);
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as StageOut[K];
       }, dispatch, teardown,
-      onExit: (_have, cb) => { exit = cb; return () => {}; } }),
+      onExit: (_have, cb) => { exit = cb; return () => {}; }, onAgent: (_have, cb) => { agent = cb; return () => {}; } }),
     forks: () => [], allForks: () => fork ? ['s'] : [], parentOf: () => fork ? 'parent' : null, ownedBy,
     ...(nativeInputs ? { nativeInputs: () => nativeInputs } : {}),
-    markRead: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed, now: Date.now });
-  return { owner, store, failed, run, dispatch, teardown, exit: () => exit!({ cause: { name: 'Exit', message: 'gone' }, code: 1, signal: null }),
+    markRead: async () => {}, letGo, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed, now: Date.now });
+  return { owner, store, failed, run, dispatch, teardown, letGo, exit: () => exit!({ cause: { name: 'Exit', message: 'gone' }, code: 1, signal: null }),
+    /** The agent finished what it was doing: a waiting message goes now. */
+    idle: () => agent!(false),
     send: (id: string) => owner.enqueue({ sessionId: 's', messageId: id, text: id, kind: 'ordinary' }) };
 }
 
@@ -68,9 +72,12 @@ it('keeps an accepted receipt through a same-process write transaction, then adm
   expect(drained).toBe(false);
   blocker.exec('COMMIT');
   await draining;
+  // The second goes into the turn the first started once the lock lets go, exactly once.
   expect([first, second].map(row => lifeStore.row('s', row.seq).state)).toEqual(['accepted', 'accepted']);
-  expect(r.dispatch.mock.calls.map(call => call[1].message.id)).toEqual(['first', 'second']);
-  r.send('third'); await r.owner.quiescent('s');
+  expect(r.dispatch.mock.calls.map(call => [call[1].message.id, call[2].steer])).toEqual([['first', false], ['second', true]]);
+  r.idle(); await r.owner.quiescent('s');
+  expect(r.dispatch).toHaveBeenCalledTimes(2);
+  r.send('third'); r.idle(); await r.owner.quiescent('s');
   expect(r.dispatch).toHaveBeenCalledTimes(3);
   await r.owner.signOut();
 });
@@ -256,7 +263,7 @@ it('sign-out during the ownership check cannot create a late recovery entry', as
 
 function refused(id = 'refused', kind: 'session-direct' | 'inbox-batch' = 'session-direct') {
   const seq = kind === 'inbox-batch'
-    ? lifeStore.enqueue({ sessionId: 's', text: 'batch', kind, sources: [] }).seq
+    ? lifeStore.enqueue({ sessionId: 's', text: 'batch', kind, sources: [{ agentUserId: 'agent', row: { id: 'cloud-source', content: 'batch' } as never }] }).seq
     : lifeStore.enqueue({ sessionId: 's', messageId: id, text: 'typed words', kind }).seq;
   lifeStore.commit('s', [{ e: 'write-receipt', seq, receipt: { state: 'failed', cause: { name: 'AdmissionDeclined', message: 'declined' } } }]);
   return seq;
@@ -274,6 +281,15 @@ it('a failed row a person resends goes out once, without a history lookup, as th
   expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM session_pending WHERE session_id='s'").get()).toEqual({ n: 1 });
 });
 
+it.each(['failed', 'unknown'])('a %s row a person resends is timed from the resend', async state => {
+  const seq = state === 'failed' ? refused('late') : interrupted().seq; const r = rig(); await r.owner.signIn('A');
+  fixture.sqlite.prepare('UPDATE session_pending SET enqueued_at=? WHERE seq=?').run('2026-01-01T00:00:00.000Z', seq);
+  const before = Date.now();
+  await r.owner.retryUnknownRow('s', state === 'failed' ? 'late' : 'interrupted', async () => ({ state: 'absent' as const, reason: 'native_input_absent' as const }));
+  await vi.waitFor(() => expect(r.dispatch).toHaveBeenCalledTimes(1));
+  expect(r.dispatch.mock.calls[0]![1].sentAt).toBeGreaterThanOrEqual(before);
+});
+
 it('discarding a failed or unknown row removes it and its message for good', async () => {
   refused(); interrupted(); const r = rig(); await r.owner.signIn('A');
   expect(r.owner.read('s').pending.items.map(row => row.state)).toEqual(['failed', 'unknown']);
@@ -286,37 +302,45 @@ it('discarding a failed or unknown row removes it and its message for good', asy
   expect(again.dispatch).not.toHaveBeenCalled();
 });
 
-it('a failed inbox batch is neither resent nor discarded by hand: its sources were told', async () => {
+it('a failed inbox batch is not resent (its sources were told) but can be let go', async () => {
   refused('batch', 'inbox-batch'); const r = rig(); await r.owner.signIn('A');
   const row = r.owner.read('s').pending.items[0]!;
-  expect(row).toMatchObject({ state: 'failed', resendable: false, discardable: false });
+  expect(row).toMatchObject({ state: 'failed', resendable: false, discardable: true });
   await r.owner.retryUnknownRow('s', row.messageId, async () => ({ state: 'absent' as const, reason: 'native_input_absent' as const }));
-  expect(() => r.owner.discardRow('s', row.messageId)).toThrow('cannot be discarded');
   expect(r.dispatch).not.toHaveBeenCalled();
+  // Letting it go settles its sources before the row (and the membership that held them back) is deleted.
+  await r.owner.discardRow('s', row.messageId);
+  expect(r.letGo).toHaveBeenCalledTimes(1);
+  expect(r.letGo.mock.calls[0]![0].sources.map(source => source.row.id)).toEqual(['cloud-source']);
+  expect(r.owner.read('s').pending.items).toEqual([]);
+  await r.owner.signOut();
+  const again = rig(); await again.owner.signIn('A');
+  expect(again.owner.read('s').pending.items).toEqual([]);
+  expect(again.dispatch).not.toHaveBeenCalled();
 });
 
 
-it('reconciles an actual timeout exit against native receipt automatically, without dispatching a duplicate', async () => {
-  const lookup = vi.fn<NativeInputLookup>(async () => ({ state: 'received', nativeReceiptId: 'native-received-before-timeout' }));
+it('reconciles a dispatch that failed after its bytes left against the native receipt automatically, without dispatching a duplicate', async () => {
+  const lookup = vi.fn<NativeInputLookup>(async () => ({ state: 'received', nativeReceiptId: 'native-received-before-failure' }));
   const r = rig(async () => true, lookup); await r.owner.signIn('A');
-  r.dispatch.mockRejectedValueOnce(Object.assign(new Error('native receipt timed out'), { code: 'prompt_admission_timeout' }));
-  const row = r.send('timeout-received');
+  r.dispatch.mockRejectedValueOnce(new Error('ACP connection closed'));
+  const row = r.send('failure-received');
   await vi.waitFor(() => expect(lifeStore.row('s', row.seq).state).toBe('accepted'));
-  expect(lookup).toHaveBeenCalledWith({ id: 'timeout-received', text: 'timeout-received' });
+  expect(lookup).toHaveBeenCalledWith({ id: 'failure-received', text: 'failure-received' });
   expect(r.dispatch).toHaveBeenCalledTimes(1);
   expect(r.teardown).toHaveBeenCalledTimes(1);
   expect(fixture.sqlite.prepare('SELECT native_receipt_id FROM session_pending WHERE seq = ?').get(row.seq))
-    .toEqual({ native_receipt_id: 'native-received-before-timeout' });
+    .toEqual({ native_receipt_id: 'native-received-before-failure' });
   await r.owner.signOut();
 });
 
 it.each(['native_input_absent', 'native_source_changed', 'native_record_incomplete', 'native_tail_does_not_cover_history'])(
-  'a timeout with %s remains durably unknown and never starts an automatic retry', async reason => {
+  'a dispatch failure with %s remains durably unknown and never starts an automatic retry', async reason => {
     const lookup: NativeInputLookup = async () => reason === 'native_input_absent'
       ? { state: 'absent', reason } : { state: 'incomplete', reason };
     const r = rig(async () => true, lookup); await r.owner.signIn('A');
-    r.dispatch.mockRejectedValueOnce(new Error('native receipt timed out'));
-    const row = r.send('timeout-unresolved');
+    r.dispatch.mockRejectedValueOnce(new Error('ACP connection closed'));
+    const row = r.send('failure-unresolved');
     await vi.waitFor(() => expect(lifeStore.row('s', row.seq)).toMatchObject({ state: 'unknown', failure: { code: reason } }));
     await r.owner.quiescent('s');
     expect(r.dispatch).toHaveBeenCalledTimes(1);
@@ -333,6 +357,77 @@ it('persists incomplete evidence and refuses even an explicit replay until histo
     .rejects.toThrow('native_source_changed');
   expect(lifeStore.row('s', seq)).toMatchObject({ state: 'unknown', failure: { code: 'native_source_changed' } });
   expect(r.dispatch).not.toHaveBeenCalled();
+});
+
+it('keeps the first observation when the same unresolved reason is checked again', async () => {
+  const { seq } = interrupted();
+  const r = rig();
+  await r.owner.signIn('A');
+  await r.owner.reconcileUnknownRows('s', async () => ({
+    state: 'incomplete', reason: 'native_source_changed', detail: 'first observation',
+  }));
+  r.store.commit.mockClear();
+  await r.owner.reconcileUnknownRows('s', async () => ({
+    state: 'incomplete', reason: 'native_source_changed', detail: 'later observation',
+  }));
+
+  expect(r.store.commit).not.toHaveBeenCalled();
+  expect(lifeStore.row('s', seq)).toMatchObject({
+    state: 'unknown', failure: { code: 'native_source_changed', message: 'first observation' },
+  });
+  expect(r.dispatch).not.toHaveBeenCalled();
+  await r.owner.signOut();
+});
+
+it('preserves the original error when checking the native binding throws', async () => {
+  const { seq } = interrupted();
+  const r = rig();
+  await r.owner.signIn('A');
+  const fault = new Error('fixture binding lookup failed');
+  const lookup: NativeInputLookup = Object.assign(
+    async () => ({ state: 'received' as const, nativeReceiptId: 'fixture-receipt' }),
+    { isCurrent: () => { throw fault; } },
+  );
+
+  await expect(r.owner.retryUnknownRow('s', 'interrupted', lookup, { allowConfirmation: true })).rejects.toBe(fault);
+  expect(lifeStore.row('s', seq)).toMatchObject({
+    state: 'unknown', failure: { code: 'native_lookup_failed', message: 'Error: fixture binding lookup failed' },
+  });
+  expect(r.dispatch).not.toHaveBeenCalled();
+  await r.owner.signOut();
+});
+
+it('holds a failed stage that awaits a person and reports the original failure', async () => {
+  const r = rig();
+  await r.owner.signIn('A');
+  r.run.mockImplementationOnce(() => {
+    throw Object.assign(new Error('fixture input required'), { awaitsPerson: true });
+  });
+  const first = r.send('first');
+  await r.owner.quiescent('s');
+  const second = r.send('second');
+  await r.owner.quiescent('s');
+
+  expect(r.owner.read('s')).toMatchObject({ kind: 'failed', hold: 'start-failed', failure: { at: 'identity', message: 'fixture input required' } });
+  expect(r.failed.mock.calls[0]?.[1]).toMatchObject({ message: "Start stage 'identity' failed: fixture input required" });
+  expect(r.run).toHaveBeenCalledTimes(1);
+  expect(r.dispatch).not.toHaveBeenCalled();
+  expect([first, second].map(row => lifeStore.row('s', row.seq).state)).toEqual(['queued', 'queued']);
+  await r.owner.signOut();
+});
+
+it('retries one channel loss and records a rejection on the next loss of the same row', async () => {
+  const r = rig();
+  await r.owner.signIn('A');
+  const cause = { name: 'FixtureLoss', message: 'fixture channel lost' };
+  r.dispatch.mockResolvedValue({ result: 'channel-lost', cause });
+  const { seq } = r.send('lost-input');
+  await r.owner.quiescent('s');
+
+  expect(r.dispatch.mock.calls.map(call => call[1].seq)).toEqual([seq, seq]);
+  expect(r.teardown).toHaveBeenCalledTimes(1);
+  expect(lifeStore.row('s', seq)).toMatchObject({ state: 'failed', failure: cause });
+  await r.owner.signOut();
 });
 
 const uncovered: NativeInputLookup = async () => ({ state: 'incomplete', reason: 'native_tail_does_not_cover_history' });
@@ -454,11 +549,11 @@ it('a concurrent discard during native lookup cannot resurrect the original inpu
   expect(r.dispatch).not.toHaveBeenCalled();
 });
 
-it.each([true, false])('reconciles a real native file after timeout with received=%s and an empty stored projection', async received => {
+it.each([true, false])('reconciles a real native file after a dispatch failure with received=%s and an empty stored projection', async received => {
   const directory = await mkdtemp(join(tmpdir(), 'gugu-native-receipt-'));
   const path = join(directory, 'rollout-fixture-native-session.jsonl');
   const text = renderDeliveryEnvelope({ route: 'session-direct', from: 'Sender', fromType: 'agent', fromId: 'session:sender',
-    messageId: 'msg:timeout-source', at: 'now', content: 'original task' });
+    messageId: 'msg:failure-source', at: 'now', content: 'original task' });
   const metadata = JSON.stringify({ type: 'session_meta', payload: { id: 'native-session' } }) + '\n';
   const recorded = JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } }) + '\n';
   await writeFile(path, metadata);
@@ -468,9 +563,9 @@ it.each([true, false])('reconciles a real native file after timeout with receive
     await r.owner.signIn('A');
     r.dispatch.mockImplementationOnce(async () => {
       if (received) await writeFile(path, metadata + recorded);
-      throw Object.assign(new Error('native receipt timed out'), { code: 'prompt_admission_timeout' });
+      throw new Error('ACP connection closed');
     });
-    const row = r.owner.enqueue({ sessionId: 's', messageId: 'host-timeout-input', text, kind: 'session-direct' });
+    const row = r.owner.enqueue({ sessionId: 's', messageId: 'host-failure-input', text, kind: 'session-direct' });
     await vi.waitFor(() => expect(lifeStore.row('s', row.seq)).toMatchObject(received
       ? { state: 'accepted' } : { state: 'unknown', failure: { code: 'native_input_absent' } }));
     expect(r.dispatch).toHaveBeenCalledTimes(1);

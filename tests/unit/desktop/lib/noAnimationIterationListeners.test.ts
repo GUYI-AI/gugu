@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { installNoAnimationIterationListeners } from '../../../../apps/desktop/src/lib/no-animation-iteration-listeners'
+import { installNoAnimationIterationListeners } from '../../../../apps/desktop/src/lib/platform/no-animation-iteration-listeners'
 
 class Target extends EventTarget {}
 installNoAnimationIterationListeners(Target.prototype)

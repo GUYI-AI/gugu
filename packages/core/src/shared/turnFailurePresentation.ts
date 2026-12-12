@@ -9,9 +9,8 @@ export function turnFailurePresentation(reason: AgentFailureReason) {
     // undelivered is titled in the words its bubble already uses: one fact, one phrase.
     titleKey: reason === 'undelivered' ? 'message.sendStatus.undelivered' as const
       : title ? `agent.turnFailure.card.${title}` as const : `agent.turnFailure.${reason}` as const,
-    bodyKey: `agent.turnFailure.${reason}` as const,
-    // A later message retries a failed turn. A message that was never delivered, or whose delivery is unknown, is not resent by anything.
-    nextMessageKey: reason === 'deliveryRejected' || reason === 'outcomeUnknown' || reason === 'undelivered' ? null : 'agent.turnFailure.card.nextMessage' as const,
+    // generic has no sentence of its own: its line is the agent's error, else only the title says it.
+    bodyKey: reason === 'generic' ? null : `agent.turnFailure.${reason}` as const,
     recoveredKey: 'agent.turnFailure.card.recovered' as const,
     // undelivered: no running instance holds the agent, so resending lands on the same nobody; only opening it helps.
     actions: modelChoice ? ['model', 'retry'] as const : reason === 'authentication' ? ['settings', 'retry'] as const

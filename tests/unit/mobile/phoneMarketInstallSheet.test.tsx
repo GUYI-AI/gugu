@@ -2,6 +2,7 @@
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { PhoneMarketInstallSheet } from '../../../apps/desktop/src/mobile/market/PhoneMarketInstallSheet'
+import { SessionHostReplyLost } from '../../../apps/desktop/src/session/shared/lib/ipc/session-host-client'
 import { runPhoneAgentInstall } from '../../../apps/desktop/src/mobile/market/phoneAgentInstall'
 import { i18n } from '../../../apps/desktop/src/i18n/runtime'
 import { clickElement, createReactHarness, deferred, waitForCondition } from '../../support/testHarness'
@@ -46,13 +47,13 @@ it('installs on only the computers selected in the sheet and retries only failed
   expect(close).toHaveBeenCalledTimes(1)
 })
 
-it('keeps the remote update cause and records the stage the host reached', async () => {
+it('logs the remote update cause and the stage the host reached, and shows a sentence instead of it', async () => {
   const stop = vi.fn()
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
     const update = vi.fn()
       .mockResolvedValueOnce({ success: false, error: {
-        type: 'command-failed', message: 'Managed installation failed.', output: 'EACCES writing the package',
+        type: 'command-failed', message: 'Managed installation failed.', cause: 'EACCES writing the package', output: 'ERROR EACCES writing the package',
         stage: 'download', lastProgress: { phase: 'installing', elapsedMs: 50 },
       } })
       .mockResolvedValueOnce({ success: true })
@@ -67,9 +68,10 @@ it('keeps the remote update cause and records the stage the host reached', async
     await clickElement(button('phone-market-install-device-test-host'))
     await clickElement(button('phone-market-install-confirm'))
     await waitForCondition(() => !!document.querySelector('[role="alert"]'), 'Host failure is visible')
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain('EACCES writing the package')
+    expect(document.querySelector('[role="alert"]')?.textContent).not.toContain('EACCES writing the package')
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('Host did not complete agent operation'), expect.objectContaining({
       agentId: 'dsh', operation: 'update', stage: 'host', hostStage: 'download', phase: 'installing',
+      diagnostic: expect.stringContaining('EACCES writing the package'),
       lastProgress: { phase: 'installing', elapsedMs: 50 },
     }))
     expect(close).not.toHaveBeenCalled()
@@ -81,4 +83,49 @@ it('keeps the remote update cause and records the stage the host reached', async
   } finally {
     warn.mockRestore()
   }
+})
+
+it('says the result is unconfirmed after losing the computer mid-install', async () => {
+  const stop = vi.fn()
+  const install = vi.fn().mockRejectedValue(new SessionHostReplyLost('connection closed'))
+  const close = vi.fn()
+  await harness.render(<PhoneMarketInstallSheet onClose={close} rows={[{
+    id: 'test-host', name: 'Test host',
+    install: () => runPhoneAgentInstall({ install, update: vi.fn(), onInstallProgress: listener => {
+      listener({ providerId: 'fixture-agent', phase: 'installing', elapsedMs: 12 })
+      return stop
+    } }, 'test-host', 'fixture-agent', { kind: 'install', method: 'mise' }),
+  }]} />)
+  await clickElement(button('phone-market-install-device-test-host'))
+  await clickElement(button('phone-market-install-confirm'))
+  const status = button('phone-market-install-device-test-host').querySelector('.phone-market-status')
+  expect(status?.textContent).toBe(i18n.t('phoneMarket.deviceState.unconfirmed', { ns: 'main' }))
+  expect(document.querySelector('[role="alert"]')).toBeNull()
+  expect(install).toHaveBeenCalledTimes(1)
+  expect(stop).toHaveBeenCalledTimes(1)
+  expect(close).not.toHaveBeenCalled()
+})
+
+it('does not report an unconfirmed installation if subscribing fails before any request', async () => {
+  const install = vi.fn()
+  const failure = new Error('progress subscription could not start')
+  await expect(runPhoneAgentInstall({ install, update: vi.fn(), onInstallProgress: () => { throw failure } },
+    'test-host', 'fixture-agent', { kind: 'install', method: 'mise' })).rejects.toBe(failure)
+  expect(install).not.toHaveBeenCalled()
+})
+
+it('keeps a confirmed result when removing the progress listener fails', async () => {
+  const stop = vi.fn(() => { throw new Error('progress cleanup failed') })
+  await expect(runPhoneAgentInstall({ install: vi.fn().mockResolvedValue({ success: true }), update: vi.fn(), onInstallProgress: () => stop },
+    'test-host', 'fixture-agent', { kind: 'install', method: 'mise' })).resolves.toBe(true)
+  expect(stop).toHaveBeenCalledOnce()
+})
+
+it('does not mark an RPC refused before dispatch as unconfirmed', async () => {
+  const failure = new Error('host refused the connection')
+  const install = vi.fn().mockRejectedValue(failure)
+  const stop = vi.fn()
+  await expect(runPhoneAgentInstall({ install, update: vi.fn(), onInstallProgress: () => stop },
+    'test-host', 'fixture-agent', { kind: 'install', method: 'mise' })).rejects.toBe(failure)
+  expect(stop).toHaveBeenCalledOnce()
 })

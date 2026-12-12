@@ -1,33 +1,16 @@
 import type { CanonicalHookEvent } from '@gugu/session-core/agents/plugins';
-import {
-  buildNestedJsonHookConfig,
-  defaultHookEventParser,
-  makeStdinHookCommand,
-} from '@gugu/session-core/agents/plugins/helpers';
+import { buildNestedJsonHookConfig, makeStdinHookCommand } from '@gugu/session-core/agents/plugins/helpers';
+import { claudeShapedManagedHookEvents, parsePermissionRequestHookEvent } from '../../helpers/claude-shaped-hook-events';
 
 /**
  * 工作区本地设置 —— CodeBuddy 的 `PROJECT_LOCAL` 那一层(`dist/codebuddy.js` 里
  * `Added "…" to excluded commands in .codebuddy/settings.local.json`),与 Claude 的
  * `.claude/settings.local.json` 同形:用户的主配置 `~/.codebuddy/settings.json` 一个字不碰。
  */
-export const CODEBUDDY_SETTINGS_PATH = '.codebuddy/settings.local.json';
+const CODEBUDDY_SETTINGS_PATH = '.codebuddy/settings.local.json';
 
 function parseCodebuddyHookEvent(eventType: string, body: Record<string, unknown>): CanonicalHookEvent {
-  if (eventType === 'notification' && body.hook_event_name === 'PermissionRequest') {
-    return {
-      kind: 'status',
-      type: 'notification',
-      notificationType: 'permission_prompt',
-      title: 'Permission Required',
-      message:
-        typeof body.message === 'string'
-          ? body.message
-          : typeof body.tool_name === 'string'
-            ? `CodeBuddy is requesting permission to use ${body.tool_name}.`
-            : undefined,
-    };
-  }
-  return defaultHookEventParser(eventType, body);
+  return parsePermissionRequestHookEvent('CodeBuddy', eventType, body);
 }
 
 /**
@@ -40,18 +23,7 @@ export function buildCodebuddyHookConfig() {
   return {
     ...buildNestedJsonHookConfig(
       CODEBUDDY_SETTINGS_PATH,
-      [
-        { hookKey: 'SessionStart', command: makeStdinHookCommand('session') },
-        { hookKey: 'UserPromptSubmit', command: makeStdinHookCommand('start') },
-        { hookKey: 'PreToolUse', command: makeStdinHookCommand('start') },
-        { hookKey: 'PostToolUse', command: makeStdinHookCommand('tool-use') },
-        { hookKey: 'PostToolUseFailure', command: makeStdinHookCommand('error') },
-        { hookKey: 'PermissionRequest', command: makeStdinHookCommand('notification') },
-        { hookKey: 'Notification', command: makeStdinHookCommand('notification') },
-        { hookKey: 'Stop', command: makeStdinHookCommand('stop') },
-        { hookKey: 'SessionEnd', command: makeStdinHookCommand('stop') },
-        { hookKey: 'StopFailure', command: makeStdinHookCommand('error') },
-      ],
+      Object.entries(claudeShapedManagedHookEvents).map(([hookKey, event]) => ({ hookKey, command: makeStdinHookCommand(event) })),
       'user'
     ),
     parseHookEvent: parseCodebuddyHookEvent,

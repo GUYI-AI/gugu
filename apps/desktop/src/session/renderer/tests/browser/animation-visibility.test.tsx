@@ -11,6 +11,9 @@ import '@/styles/tokens.css';
 import '@gugu/session-shared/animation-visibility.css';
 import '@gugu/session-shared/running-glyph.css';
 import animationVisibilityCSS from '@gugu/session-shared/animation-visibility.css?inline';
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state';
 // The loop joins the document clock when it starts (animationstart), a frame after it reports running.
 const onBeat = (animation: Animation) => Math.abs(Number(animation.currentTime) - Number(animation.timeline!.currentTime)) < 50;
 
@@ -232,4 +235,23 @@ it('puts any loop on the document clock the moment it starts, with no component 
   await started;
   const [animation] = probe.getAnimations();
   expect(Math.abs(Number(animation!.currentTime) - Number(animation!.timeline!.currentTime))).toBeLessThan(50);
+});
+
+// A reply's words fade in once each (1,180 at once when a long reply is drawn whole): joining the beat asked every one of
+// them for its animations, a document-wide update per call, and froze the window for seconds.
+it('leaves a one-off animation alone as it starts', async () => {
+  isAnimationWindowVisible();
+  const style = document.createElement('style');
+  style.textContent = '@keyframes once-probe { from { opacity: 0; } }';
+  const host = document.createElement('div');
+  host.innerHTML = '<span>word</span>'.repeat(200);
+  document.body.append(style, host);
+  cleanup.push(() => { style.remove(); host.remove(); });
+  const asked = vi.spyOn(Element.prototype, 'getAnimations');
+  cleanup.push(() => asked.mockRestore());
+  let started = 0;
+  const all = new Promise<void>((resolve) => host.addEventListener('animationstart', () => { if (++started === 200) resolve(); }));
+  for (const span of host.children) (span as HTMLElement).style.animation = 'once-probe 0.2s';
+  await all;
+  expect(asked).not.toHaveBeenCalled();
 });

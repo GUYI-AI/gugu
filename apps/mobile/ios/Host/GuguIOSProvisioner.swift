@@ -228,11 +228,11 @@ final class GuguIOSProvisioner {
             if let value = input[key], !(value is NSNull), !(value is String) { throw Self.failure("invalid_args", "Task model and chat identifiers must be strings") }
         }
         let name = (input["title"] as? String ?? input["displayName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return ["prompt": prompt.trimmingCharacters(in: .whitespacesAndNewlines), "title": (name?.isEmpty == false ? name! : "手机任务 Agent"),
+        return ["prompt": prompt.trimmingCharacters(in: .whitespacesAndNewlines), "title": (name?.isEmpty == false ? name! : "手机任务智能体"),
             "model": input["model"] ?? NSNull(), "chatId": input["chat_id"] ?? input["chatId"] ?? NSNull()]
     }
     static func summary(_ agent: [String: Any], projectId: String) -> [String: Any] {
-        ["conversationId": agent["sessionId"] ?? NSNull(), "projectId": projectId, "title": agent["displayName"] ?? "手机任务 Agent", "harness": "pi", "runtime": "acp",
+        ["conversationId": agent["sessionId"] ?? NSNull(), "projectId": projectId, "title": agent["displayName"] ?? "手机任务智能体", "harness": "pi", "runtime": "acp",
          "agentStatus": agent["status"] ?? "idle", "status": ["status": agent["status"] ?? "idle", "detail": "plain"], "lastInteractedAt": agent["lastActiveAt"] ?? NSNull(),
          "supported": true, "agent": ["userId": agent["agentUserId"] ?? NSNull()], "chatId": agent["chatId"] ?? NSNull(), "isPinned": false,
          "parentConversationId": NSNull(), "spawnedByConversationId": NSNull(), "unseen": agent["agentStatusSeen"] as? Int != 1]

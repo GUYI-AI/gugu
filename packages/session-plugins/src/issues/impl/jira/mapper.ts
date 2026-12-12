@@ -1,11 +1,5 @@
-import type { JiraIssue } from '../../../integrations/impl/jira/types';
+import type { JiraAdfNode, JiraIssue } from '../../../integrations/impl/jira/types';
 import type { IssueData } from '../../types';
-
-type AdfNode = {
-  type?: string;
-  text?: string;
-  content?: AdfNode[];
-};
 
 export function toIssueData(issue: JiraIssue, siteUrl: string): IssueData {
   const base = siteUrl.replace(/\/$/, '');
@@ -25,7 +19,7 @@ export function toIssueData(issue: JiraIssue, siteUrl: string): IssueData {
   };
 }
 
-function flattenAdf(node: AdfNode | string | null | undefined): string {
+function flattenAdf(node: JiraAdfNode | string | null | undefined): string {
   if (!node) return '';
   if (typeof node === 'string') return node;
   if (node.type === 'text') return node.text || '';

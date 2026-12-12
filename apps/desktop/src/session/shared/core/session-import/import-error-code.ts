@@ -32,6 +32,12 @@ export const IMPORT_ERROR_CODES = [
   'codex-import-copy-changed',
   'codex-import-task-failed',
   'codex-import-source-unreadable',
+  // Grok Bot and WorkBuddy skills and connectors (the name is a file or folder name).
+  'import-permission-denied',
+  'import-invalid-metadata',
+  'import-multiple-accounts',
+  'grok-export-unreadable',
+  'grok-export-credentials',
 ] as const;
 
 export type ImportErrorCode = (typeof IMPORT_ERROR_CODES)[number];

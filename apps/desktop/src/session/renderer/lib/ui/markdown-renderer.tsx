@@ -23,7 +23,7 @@ interface MarkdownRendererProps {
   workspaceImages?: WorkspaceImages;
 }
 
-export type WorkspaceImages = { projectId: string; workspaceId: string; pathOf: (src: string) => string | null };
+type WorkspaceImages = { projectId: string; workspaceId: string; pathOf: (src: string) => string | null };
 
 const ResolvedImage: React.FC<{
   src: string;

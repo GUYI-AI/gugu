@@ -8,7 +8,6 @@
  *  - 'insert'  → inserts a slashCommand atom node serialized as its command
  *                token (`/name`, or `$name` when the name carries its own sigil);
  *                with kind 'prompt', a folded prompt whose token is its text.
- *  - 'insert-text' → inserts the item's raw text directly into the editor.
  *  - 'execute' → calls onCommand(item) and removes the trigger range without
  *                inserting any node.
  */
@@ -17,9 +16,11 @@ import { Mention as TipTapMention } from '@tiptap/extension-mention';
 import { PluginKey } from '@tiptap/pm/state';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import type { SuggestionOptions } from '@tiptap/suggestion';
-import { plainTextInsertContent, SlashCommandPill } from '../slash-command-pill';
+import { SlashCommandPill } from '../slash-command-pill';
+import { mentionInsertContent } from '../serialize';
 import { fallbackToken } from '../command-token';
 import type { CommandItem } from '../types';
+import type { CommandSuggestionItem } from '../command-query-results';
 
 const slashCommandPluginKey = new PluginKey('slashCommand');
 
@@ -31,7 +32,7 @@ function nodeToken(attrs: Record<string, unknown>): string {
 }
 
 export function buildSlashCommandExtension(
-  suggestion: Partial<SuggestionOptions<CommandItem>>,
+  suggestion: Partial<SuggestionOptions<CommandSuggestionItem>>,
   onExecute: (item: CommandItem) => void
 ) {
   return TipTapMention.extend({
@@ -69,24 +70,26 @@ export function buildSlashCommandExtension(
     suggestion: {
       char: '/',
       allowSpaces: false,
-      // TipTap interpolates these prefixes into a character class. A command
-      // starts a whitespace-delimited token; slashes inside paths are text.
-      allowedPrefixes: ['\\s'],
+      // A command starts a whitespace-delimited token; slashes inside paths are text.
+      // TipTap escapes each prefix as a literal character (since 3.35), so these are the
+      // spaces themselves: a typed space, or the no-break space a trailing space becomes.
+      allowedPrefixes: [' ', '\u00a0'],
       startOfLine: false,
       pluginKey: slashCommandPluginKey,
       // Wrap the command handler so 'execute' items don't insert a node.
       command({ editor, range, props }) {
         // TipTap types `props` as MentionNodeAttrs; cast to CommandItem since we control what gets passed.
-        const item = props as unknown as CommandItem;
+        const item = props as unknown as CommandSuggestionItem;
+        if (!('id' in item)) return;
         if (item.behavior === 'execute') {
-          editor.chain().focus().deleteRange(range).run();
+          if (!item.keepQuery) editor.chain().focus().deleteRange(range).run();
           onExecute(item);
-        } else if (item.behavior === 'insert-text') {
+        } else if (item.fileReference) {
           editor
             .chain()
             .focus()
             .deleteRange(range)
-            .insertContentAt(range.from, plainTextInsertContent(item.insertText ?? ''))
+            .insertContentAt(range.from, mentionInsertContent(item.fileReference))
             .run();
         } else {
           editor

@@ -7,8 +7,8 @@ import path from 'node:path'
  * 装在那台机器上的 server 自己没有这个环境变量:install.sh 装时把指定的下载站记在
  * `<GUGU_SERVER_HOME>/download-base`,后台自动升级读它,❌ 回退到正式站(测试机上会 404)。
  */
-export const SERVER_DOWNLOAD_BASE_FILE = 'download-base'
-export const SERVER_DOWNLOAD_BASE_DEFAULT = 'https://download.gugu.nextmind.space/releases/server'
+const SERVER_DOWNLOAD_BASE_FILE = 'download-base'
+const SERVER_DOWNLOAD_BASE_DEFAULT = 'https://download.gugu.nextmind.space/releases/server'
 
 export function serverDownloadBase(env: NodeJS.ProcessEnv = process.env): string {
   return (env.GUGU_SERVER_DOWNLOAD_BASE?.trim() || recordedDownloadBase(env) || SERVER_DOWNLOAD_BASE_DEFAULT).replace(/\/$/, '')

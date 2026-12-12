@@ -35,15 +35,15 @@ const readiness = vi.hoisted(() => {
   const cleared = new Promise<void>((resolve) => (markCleared = resolve))
   const realSetInterval = globalThis.setInterval
   const realClearInterval = globalThis.clearInterval
-  globalThis.setInterval = ((handler: unknown, ...rest: unknown[]) => {
+  vi.stubGlobal('setInterval', (handler: unknown, ...rest: unknown[]) => {
     const handle = (realSetInterval as (...args: unknown[]) => unknown)(handler, ...rest)
     if (typeof handler === 'function' && handler.name === 'checkReady') checkReady = handle
     return handle
-  }) as typeof setInterval
-  globalThis.clearInterval = ((handle?: Parameters<typeof clearInterval>[0]) => {
+  })
+  vi.stubGlobal('clearInterval', (handle?: Parameters<typeof clearInterval>[0]) => {
     if (checkReady !== undefined && handle === checkReady) markCleared()
     realClearInterval(handle)
-  }) as typeof clearInterval
+  })
   return { cleared, found: () => checkReady !== undefined }
 })
 import { FullScreenLoader } from '../../../../apps/desktop/src/components/FullScreenLoader'

@@ -1,14 +1,15 @@
 import type { ComponentProps, RefObject } from 'react'
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { useTranslation } from 'react-i18next'
 import { LayoutGrid, X } from '@/lib/icons'
-import { useInstalledApps, type InstalledApps, type RailApp } from '../../session/renderer/features/extensions/installed-extensions'
+import { useInstalledApps, type InstalledApps, type RailApp } from '../../session/renderer/features/apps/installed-apps'
 import { ReadingSlot } from '../ui/ReadingSlot'
 import { RailAppIcon } from '../RailAppIcon'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { Popover } from '../ui/Popover'
 import { Sheet } from '../ui/Sheet'
-import { menuSurfaceClassName } from '../ui/Menu'
+import { menuButtonRowClassName, menuRowLabelClassName, menuSurfaceClassName } from '../ui/Menu'
 import { HERE_HOST } from '../appSlot/hereHost'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 
@@ -29,18 +30,18 @@ export function ChatAppsPicker({ chatId, onOpen, mobile, anchor, onClose }: {
   const { t } = useTranslation('messaging')
   const installed = useInstalledApps(HERE_HOST)
   const body = (
-    <div data-testid={AUTOMATION_TEST_IDS.chatAppsPicker} className="p-2">
-      <div className="flex items-center justify-between gap-2 px-2 pb-2">
+    <div data-testid={AUTOMATION_TEST_IDS.chatAppsPicker}>
+      <div className="flex items-center justify-between gap-2 px-3 pb-2">
         <h2 className="flex-1 text-[length:var(--font-body)] font-medium">{t('header.apps')}</h2>
         <IconButton size="sm" aria-label={t('common.close')} onClick={onClose}><X /></IconButton>
       </div>
-      {!HERE_HOST ? <p className="px-2 py-3 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('header.noApps')}</p>
+      {!HERE_HOST ? <p className="px-3 py-3 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('header.noApps')}</p>
         : <ReadingSlot reading={installed} placeholder="m-2 w-32">{(value) => <ChatAppRows chatId={chatId} installed={value} onOpen={onOpen} onClose={onClose} />}</ReadingSlot>}
     </div>
   )
   return mobile ? <Sheet onClose={onClose} finalFocus={anchor} mobileFitContent ariaLabel={t('header.apps')}>{body}</Sheet> : (
     <Popover.Portal><Popover.Positioner anchor={anchor} side="bottom" align="end" sideOffset={4} collisionPadding={8}>
-      <Popover.Popup aria-label={t('header.apps')} finalFocus={anchor} className={`${menuSurfaceClassName} max-h-[70vh] w-max min-w-40 max-w-[min(calc(var(--spacing)*80),calc(100vw-var(--spacing)*4))] overflow-y-auto`}>{body}</Popover.Popup>
+      <Popover.Popup aria-label={t('header.apps')} finalFocus={anchor} className={`${menuSurfaceClassName} w-max min-w-40 max-w-[min(calc(var(--spacing)*80),calc(100vw-var(--spacing)*4))]`}>{body}</Popover.Popup>
     </Popover.Positioner></Popover.Portal>
   )
 }
@@ -52,13 +53,11 @@ function ChatAppRows({ chatId, installed, onOpen, onClose }: { chatId: string | 
   return (
     <>
       {apps.map((app) => (
-          <div key={app.extensionId} data-app-id={app.extensionId} className="flex items-center gap-1">
-            <Button variant="ghost" className="min-w-0 flex-1 justify-start" data-testid="chat-apps-open" data-pane-opener="" onClick={() => { onOpen(app); onClose() }}>
-              <RailAppIcon app={app} className="gg-sidebar-launch-icon" /><span className="truncate">{app.name}</span>
-            </Button>
-          </div>
+        <ButtonPrimitive key={app.extensionId} data-app-id={app.extensionId} className={menuButtonRowClassName} data-testid="chat-apps-open" data-pane-opener="" onClick={() => { onOpen(app); onClose() }}>
+          <RailAppIcon app={app} className="gg-sidebar-launch-icon" /><span className={`${menuRowLabelClassName} truncate`}>{app.name}</span>
+        </ButtonPrimitive>
       ))}
-      {apps.length === 0 && <p className="px-2 py-3 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('header.noApps')}</p>}
+      {apps.length === 0 && <p className="px-3 py-3 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('header.noApps')}</p>}
     </>
   )
 }

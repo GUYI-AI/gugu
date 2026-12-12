@@ -11,7 +11,7 @@ export function toolNodeTurn(item: ToolNode): TranscriptTurn {
   };
 }
 
-export function setToolNode(item: ToolNode): ScriptStep {
+function setToolNode(item: ToolNode): ScriptStep {
   return {
     kind: 'call',
     fn: (api: TranscriptApi) => {

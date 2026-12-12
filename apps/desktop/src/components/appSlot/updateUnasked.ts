@@ -1,5 +1,5 @@
 import { rendererLogger } from '../../lib/log'
-import { fetchInstalledApps } from '../../session/renderer/features/extensions/installed-extensions'
+import { fetchInstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import type { AttachmentPackage } from '../../session/shared/extensions/attachment-install'
 import { appsHere } from './appsHere'
 import { HERE_HOST } from './hereHost'

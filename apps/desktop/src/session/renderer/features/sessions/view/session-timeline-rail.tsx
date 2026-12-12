@@ -1,6 +1,7 @@
 import { metadataSeparator } from '@/i18n/format'
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from '@renderer/lib/ui/preview-card';
+import { HoverCard } from '@/components/ui/RowHoverCard';
+import { useProbedRef } from '@/lib/overlayOcclusion';
 import { cn } from '@renderer/utils/utils';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import {
@@ -24,7 +25,7 @@ type Translate = ReturnType<typeof useSessionMessages>['translate'];
 
 /** `chat`: the group's name as the rail read it this render (`chatDisplayName`), null when it has none. */
 function senderLabel(sender: TimelineSender | undefined, chat: string | null, translate: Translate): string {
-  if (!sender) return translate('task.timelineYou');
+  if (!sender) return translate('session.timelineYou');
   switch (sender.kind) {
     case 'gugu':
       return translate('transcript.deliveryLegacySender');
@@ -46,7 +47,7 @@ export function SessionTimelineRail({
   railRef,
 }: {
   turns: TimelineTurn[];
-  /** The turn under the reading line; its tick is drawn solid. */
+  /** The turn being read (under the reading line; the last turn at the bottom); its tick is drawn solid. */
   currentTurnId: string | null;
   onJump: (anchorItemId: string) => void;
   /** `SessionTimeline` reads the reading line off this node's parent. */
@@ -58,14 +59,15 @@ export function SessionTimelineRail({
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   // 轨高只有量出来才知道 —— 它跟着窗口、侧栏、工作区面板一起变,而一格代表几轮全看它。
   // ⚠️ 用 layout effect 先量一次:量到之后才知道格数,放到 useEffect 里就会先按 `MAX_TICKS`
-  // 画一帧,矮的窗口那一帧是真的溢出。依赖写 `hasTurns` —— 轨是从 0 轮长出来的,`[]` 会让
+  // 画一帧,矮的窗口那一帧是真的溢出。依赖写 `drawn` —— 轨是到第 2 轮才长出来的,`[]` 会让
   // observer 永远挂不上后来才出现的那个 nav。
   const [railHeight, setRailHeight] = useState(0);
   // A tick draws again only when what it shows changed (`TimelineTick`); the jump it calls is always the latest one.
   const latestJump = useRef(onJump);
   latestJump.current = onJump;
   const jump = useCallback((anchorItemId: string) => latestJump.current(anchorItemId), []);
-  const hasTurns = turns.length > 0;
+  // One turn is no timeline: a lone tick reads as a stray dash under the reply. The rail starts at two turns.
+  const drawn = turns.length > 1;
   useLayoutEffect(() => {
     const rail = navRef.current;
     if (!rail) return;
@@ -75,20 +77,20 @@ export function SessionTimelineRail({
     });
     observer.observe(rail);
     return () => observer.disconnect();
-  }, [navRef, hasTurns]);
+  }, [navRef, drawn]);
 
-  if (turns.length === 0) return null;
+  if (!drawn) return null;
 
   const stride = turnsPerTick(turns.length, railCapacity(railHeight));
-  const ticks = ticksFromTurns(turns, stride);
   const currentIndex = currentTurnId ? turns.findIndex((turn) => turn.id === currentTurnId) : -1;
+  const ticks = ticksFromTurns(turns, stride, currentIndex);
 
   return (
     <nav
       ref={navRef}
       data-region="session-timeline"
       data-timeline-stride={stride}
-      aria-label={translate('task.timelineLabel')}
+      aria-label={translate('session.timelineLabel')}
       // inset-y-0 + justify-center:轨道**就是**这一列的高度,格数由它算出来,所以永远落在框内。
       // ❌ top-1/2 + -translate-y-1/2 —— 那是让一条「内容高度」的轨从中点往两头长,越长越出框。
       // 轨占满整列后自己不吃指针事件,否则那 36px 宽的空白车道会替 transcript 挡掉点击。
@@ -96,7 +98,7 @@ export function SessionTimelineRail({
     >
       {ticks.map((tick, index) => (
         <TimelineTick
-          key={tick.turn.id}
+          key={tick.from}
           turn={tick.turn}
           from={tick.from}
           to={tick.to}
@@ -132,9 +134,10 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
   onJump: (anchorItemId: string) => void;
 }) {
   const { translate } = useSessionMessages();
+  const previewRef = useProbedRef<HTMLDivElement>('session-preview-card');
   const spansMany = to > from;
   const label = senderLabel(turn.sender, chat, translate);
-  const range = translate('task.timelineTurnRange', { from, to });
+  const range = translate('session.timelineTurnRange', { from, to });
   // design.md:blue 只表示 live/running/connected/**currently selected**;「这一轮是不是
   // 从别处送进来的」是来源属性,不是活的状态,不该抢那个蓝 —— 2026-09-22 按它改:isCurrent
   // 一件事拿蓝(foreground-info = --live),delivered 只改墨的填充比例(深浅)分来源。
@@ -144,11 +147,12 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
       ? 'bg-foreground/70 group-hover:bg-foreground group-kbd-focus:bg-foreground'
       : 'bg-foreground-muted/40 group-hover:bg-foreground-muted group-kbd-focus:bg-foreground-muted';
   const jumpLabel = delivered
-    ? translate('task.jumpToDelivery', { sender: label, prompt: [...turn.prompt].slice(0, 50).join('') })
-    : translate('task.jumpToTurn', { prompt: [...turn.prompt].slice(0, 50).join('') });
+    ? translate('session.jumpToDelivery', { sender: label, prompt: [...turn.prompt].slice(0, 50).join('') })
+    : translate('session.jumpToTurn', { prompt: [...turn.prompt].slice(0, 50).join('') });
   return (
-    <PreviewCard>
-      <PreviewCardTrigger
+    <HoverCard.Root>
+      <HoverCard.Trigger
+        data-slot="preview-card-trigger"
         delay={100}
         closeDelay={100}
         render={
@@ -179,8 +183,8 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
           )}
           style={{ width, height: PILL_WIDTH }}
         />
-      </PreviewCardTrigger>
-      <PreviewCardContent side="right" sideOffset={8} className="w-72">
+      </HoverCard.Trigger>
+      <HoverCard.Content ref={previewRef} data-slot="preview-card-content" align="center" side="right" sideOffset={8} surfaceClassName="flex w-72 flex-col gap-1 p-3">
         <div
           data-slot="preview-sender"
           className={cn(
@@ -200,7 +204,7 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
         </div>
         <p className="line-clamp-2 text-sm font-medium">{turn.prompt}</p>
         {turn.reply && <p className="line-clamp-4 text-xs text-foreground-muted">{turn.reply}</p>}
-      </PreviewCardContent>
-    </PreviewCard>
+      </HoverCard.Content>
+    </HoverCard.Root>
   );
 });

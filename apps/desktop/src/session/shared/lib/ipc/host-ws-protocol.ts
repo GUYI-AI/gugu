@@ -43,7 +43,7 @@ export type HostWsServerMessage =
   /** 宿主心跳:与 ws ping 同拍发出,让浏览器侧也看得见"线还活着"。 */
   | { t: 'hb' }
 
-export type HostWsMessage = HostWsClientMessage | HostWsServerMessage
+type HostWsMessage = HostWsClientMessage | HostWsServerMessage
 
 // 跨境家宽的 NAT / 中间设备会把空闲 TCP 悄悄掐掉,两侧都察觉不到,直到下一次要发东西才发现连接
 // 已死 → 页面反复「断开/重连」(owner 在 d15 公网直连验收时撞到)。宿主每 HEARTBEAT 发一次

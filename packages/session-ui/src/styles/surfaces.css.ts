@@ -21,10 +21,10 @@
  * so a status room inside any elevation context reads with the correct lightness.
  */
 
-import { SURFACE_STATUSES } from '@session-ui/theme/core/contract/roles';
 import { THEME_MANIFEST } from '@session-ui/theme/themes/registry';
 import { globalStyle } from '@vanilla-extract/css';
 import { vars } from '@session-ui/theme/core/contract/contract.css';
+import { statusRebindings } from './surface-vars';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -33,50 +33,29 @@ function colorMix(a: string, pct: number, b: string): string {
   return `color-mix(in srgb, ${a} ${pct}%, ${b})`;
 }
 
-const toCamel = (s: string) => s.replace(/-([a-z0-9])/g, (_: string, c: string) => c.toUpperCase());
-const vv = vars as unknown as Record<string, string>;
-
-/**
- * Returns a vars object that rebinds each status surface's effective cascade
- * vars to the per-scope generated tokens for the given elevation scope name.
- * Spread this into the elevation scope class's `vars` block so any status room
- * nested inside (or applied on the same element) uses the canvas-matched tint.
- */
-function statusRebindings(scope: string): Record<string, string> {
-  const result: Record<string, string> = {};
-  for (const status of SURFACE_STATUSES) {
-    for (const sub of ['', '-hover', '-selected', '-border', '-foreground']) {
-      const effectiveKey = toCamel(`surface-${status}${sub}`);
-      const scopeKey = toCamel(`surface-${status}-${scope}${sub}`);
-      result[vv[effectiveKey]] = vv[scopeKey];
-    }
-  }
-  return result;
-}
-
 // ── 1. Default cascade binding (robust — works wherever .em<id> lands) ────────
 
 const themeSelectors = THEME_MANIFEST.map((t) => t.selector).join(', ');
 const defaultCascadeSelectors = `:root, ${themeSelectors}`;
 
-globalStyle(defaultCascadeSelectors, {
-  vars: {
-    // Default to base elevation
-    [vars.surface]: vars.surfaceBase,
-    [vars.surfaceHover]: vars.surfaceBaseHover,
-    [vars.surfaceSelected]: vars.surfaceBaseSelected,
-    // @@@state-ladder-mix 按下档。契约(生成物)里没有 press 这一格,所以用裸自定义属性挂在
-    // 同一套房间级联上;值由咕咕皮肤桥按同一条阶梯 mix 出来,取不到时退回本房间的 selected。
-    '--em-surface-press': `var(--em-surface-base-press, ${vars.surfaceBaseSelected})`,
-    [vars.surfaceEmphasis]: vars.surfaceBaseEmphasis,
-    [vars.surfaceEmphasisHover]: vars.surfaceBaseEmphasisHover,
-    [vars.surfaceEmphasisSelected]: vars.surfaceBaseEmphasisSelected,
-    // Computed from the current surface + foreground (adapts automatically)
-    [vars.surfaceInput]: colorMix(vars.surface, 94, vars.foreground),
-    // Status-relative vars — undefined by default (no active status room)
-    // Components that need these on a plain surface use direct level vars.
-  },
-});
+const baseSurfaceVars = {
+  // Default to base elevation
+  [vars.surface]: vars.surfaceBase,
+  [vars.surfaceHover]: vars.surfaceBaseHover,
+  [vars.surfaceSelected]: vars.surfaceBaseSelected,
+  // @@@state-ladder-mix 按下档。契约(生成物)里没有 press 这一格,所以用裸自定义属性挂在
+  // 同一套房间级联上;值由咕咕皮肤桥按同一条阶梯 mix 出来,取不到时退回本房间的 selected。
+  '--em-surface-press': `var(--em-surface-base-press, ${vars.surfaceBaseSelected})`,
+  [vars.surfaceEmphasis]: vars.surfaceBaseEmphasis,
+  [vars.surfaceEmphasisHover]: vars.surfaceBaseEmphasisHover,
+  [vars.surfaceEmphasisSelected]: vars.surfaceBaseEmphasisSelected,
+  // Computed from the current surface + foreground (adapts automatically)
+  [vars.surfaceInput]: colorMix(vars.surface, 94, vars.foreground),
+  // Status-relative vars — undefined by default (no active status room)
+  // Components that need these on a plain surface use direct level vars.
+};
+
+globalStyle(defaultCascadeSelectors, { vars: baseSurfaceVars });
 
 // ── 2. Elevation scope classes ────────────────────────────────────────────────
 
@@ -98,20 +77,7 @@ globalStyle('.surface-sunken', {
   },
 });
 
-globalStyle('.surface-base', {
-  vars: {
-    [vars.surface]: vars.surfaceBase,
-    [vars.surfaceHover]: vars.surfaceBaseHover,
-    [vars.surfaceSelected]: vars.surfaceBaseSelected,
-    // @@@state-ladder-mix 按下档。契约(生成物)里没有 press 这一格,所以用裸自定义属性挂在
-    // 同一套房间级联上;值由咕咕皮肤桥按同一条阶梯 mix 出来,取不到时退回本房间的 selected。
-    '--em-surface-press': `var(--em-surface-base-press, ${vars.surfaceBaseSelected})`,
-    [vars.surfaceEmphasis]: vars.surfaceBaseEmphasis,
-    [vars.surfaceEmphasisHover]: vars.surfaceBaseEmphasisHover,
-    [vars.surfaceEmphasisSelected]: vars.surfaceBaseEmphasisSelected,
-    [vars.surfaceInput]: colorMix(vars.surface, 94, vars.foreground),
-  },
-});
+globalStyle('.surface-base', { vars: baseSurfaceVars });
 
 globalStyle('.surface-elevated', {
   vars: {

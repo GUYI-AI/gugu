@@ -21,10 +21,10 @@ const PAGE_LIMIT = 200;
 const FIRST_ROUND_BUDGET_MS = 400;
 const BACKGROUND_ROUND_BUDGET_MS = 1200;
 const ROUND_PAUSE_MS = 300;
-/** 轮数上限:正在被写入的 transcript 每轮都 miss 缓存,pending 可以永远不归零。到顶后停,下次进页再从第 0 轮起。 */
+/** 轮数上限:正在被写入的 transcript 每轮都 miss 缓存,pending 可以永远不归零。到顶后停,下次进页再接着扫盘。 */
 const MAX_ROUNDS = 40;
 
-export type SessionHistoryState<TPage> = {
+type SessionHistoryState<TPage> = {
   page: TPage | null;
   /** 一条都还没拿到(首帧骨架用)。 */
   isLoading: boolean;
@@ -39,13 +39,19 @@ export type SessionHistoryState<TPage> = {
   cause: unknown;
 };
 
-export type SessionHistoryDirectoryQuery = Omit<SessionHistoryDirectoryParams, 'mode' | 'hydrateBudgetMs'>;
+type SessionHistoryDirectoryQuery = Omit<SessionHistoryDirectoryParams, 'mode' | 'hydrateBudgetMs'>;
 
 type Round = { page: SessionHistoryDirectoryPage; round: number };
 
 /** 还要再读一轮:第 0 轮(只读了缓存)之后总要扫一次盘;之后本机 pending 没归零就接着补。 */
 const indexing = (value: Round | undefined) =>
   !!value && value.round < MAX_ROUNDS && (value.round === 0 || (value.page.local?.pending ?? 0) > 0);
+
+/**
+ * 带关键词的那一页只留 30 秒(像全局搜索):每敲一个词就是一个新键,再进页不会再问它,永远留着就只增不收(gugu-dev#2405)。
+ * 不带关键词的(再进页先画的那一页)照旧跟账号走。
+ */
+const keepSearch = (_machine: string, query: string) => ((JSON.parse(query) as SessionHistoryDirectoryQuery).query ? 30_000 : Infinity);
 
 /** 一台机器在一套筛选下的目录页。`query` 是 serialize 过的筛选(按值成键)。 */
 const directoryPages = replica({
@@ -56,7 +62,9 @@ const directoryPages = replica({
   read: async (_owner, machine: string, query: string): Promise<Round> => {
     const shown = directoryPages.peek(machine, query);
     const previous = shown.state === 'value' ? shown.value : undefined;
-    const round = indexing(previous) ? previous!.round + 1 : 0;
+    // Round 0 (the cache alone) is for a first frame: over a page already shown, reading again goes to the disk at once, so a
+    // page with nothing left to index never says it is indexing.
+    const round = indexing(previous) ? previous!.round + 1 : previous ? 1 : 0;
     const page = await rpcOn(machine === LOCAL_IMPORT_DEVICE ? null : machine).sessionHistory.listDirectories({
       ...(JSON.parse(query) as SessionHistoryDirectoryQuery),
       ...(round === 0
@@ -66,6 +74,7 @@ const directoryPages = replica({
     return { page, round };
   },
   refreshEvery: (value) => (indexing(value) ? ROUND_PAUSE_MS : false),
+  keep: keepSearch,
 });
 
 /** 去掉 undefined、补默认 limit,再按值序列化:调用方每次渲染都新建 query 对象,按引用比会让面板每一帧都重拉。 */
@@ -100,7 +109,7 @@ function stateOf(reading: Reading<Round>): SessionHistoryState<SessionHistoryDir
   };
 }
 
-export type MachineHistory = Readonly<Record<string, SessionHistoryState<SessionHistoryDirectoryPage>>>;
+type MachineHistory = Readonly<Record<string, SessionHistoryState<SessionHistoryDirectoryPage>>>;
 
 /**
  * 目录视图,全部问得到的机器一起读(每台各自分轮、各自出错);键是机器 id(本机 = LOCAL_IMPORT_DEVICE)。
@@ -119,7 +128,13 @@ export function useSessionHistoryDirectories(query: SessionHistoryDirectoryQuery
     })
   );
   shown.current = byMachine;
-  return { byMachine, refresh: refreshSessionHistory };
+  return {
+    byMachine,
+    refresh: refreshSessionHistory,
+    async retryMachines(ids: readonly string[]) {
+      await Promise.all(ids.map(id => directoryPages.reread(id, key)));
+    },
+  };
 }
 
 /** 「选中筛选出的全部」时连节一起拿全:节数不封顶。 */
@@ -133,6 +148,7 @@ const selectableTotals = replica({
   name: 'sessionHistorySelectableTotals',
   scope: 'account',
   networkMode: 'always',
+  keep: keepSearch,
   read: async (_owner, machine: string, query: string): Promise<number> => {
     const page = await rpcOn(machine === LOCAL_IMPORT_DEVICE ? null : machine).sessionHistory.listDirectories({
       ...(JSON.parse(query) as SessionHistoryDirectoryQuery),

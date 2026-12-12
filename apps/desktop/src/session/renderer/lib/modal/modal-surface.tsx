@@ -1,6 +1,10 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
+import { lazy, useCallback } from 'react';
 import { modalStore } from './modal-store';
 import { wrapArgs, type ModalId, type UserArgs } from './modal-provider';
+import { useModalSurface } from './modal-surface-context';
+
+// The provider lives in modal-surface-context.tsx (lib/ui/dialog.tsx imports it there); still importable from here.
+export { ModalSurfaceProvider } from './modal-surface-context';
 
 /**
  * @@@modal-surface (#3857) — a registered modal asked for from inside an overlay opens **inside that overlay**: as a
@@ -17,40 +21,16 @@ import { wrapArgs, type ModalId, type UserArgs } from './modal-provider';
  * surface `useSurfaceModal` falls back to the global store, so a component used both on a page and inside a dialog
  * (ManagedVersionsRow: Settings › Agents and the market details) needs one call.
  */
-type SurfaceRequest = { id: ModalId; args: Record<string, any>; key: number };
-type Show = (id: ModalId, args: Record<string, any>) => void;
-
-const ModalSurfaceContext = createContext<Show | null>(null);
 
 // The renderer imports the modal registry (the task page's dialogs): pulled only when a surface first opens one.
 const SurfaceModal = lazy(() => import('./surface-modal-renderer').then((m) => ({ default: m.SurfaceModalRenderer })));
 
-export function ModalSurfaceProvider({ children }: { children: ReactNode }) {
-  const [request, setRequest] = useState<SurfaceRequest | null>(null);
-  const counter = useRef(0);
-  const show = useCallback<Show>((id, args) => {
-    counter.current += 1;
-    setRequest({ id, args, key: counter.current });
-  }, []);
-  const closed = useCallback((key: number) => setRequest((current) => (current?.key === key ? null : current)), []);
-  return (
-    <ModalSurfaceContext.Provider value={show}>
-      {children}
-      {request ? (
-        <Suspense fallback={null}>
-          <SurfaceModal key={request.key} id={request.id} args={request.args} onClosed={() => closed(request.key)} />
-        </Suspense>
-      ) : null}
-    </ModalSurfaceContext.Provider>
-  );
-}
-
 /** Same call as `useShowModal(id)`; opens in the overlay the caller is rendered in, else in the global store. */
 export function useSurfaceModal<MId extends ModalId>(id: MId) {
-  const surface = useContext(ModalSurfaceContext);
+  const surface = useModalSurface();
   return useCallback(
     (args: UserArgs<MId>) => {
-      if (surface) surface(id, args as Record<string, any>);
+      if (surface) surface(id, args as Record<string, any>, SurfaceModal);
       else modalStore.setModal(id, wrapArgs(args));
     },
     [surface, id]

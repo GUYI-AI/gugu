@@ -68,8 +68,8 @@ type TweenEntry = {
   disposeOwner: () => void;
   /**
    * Whoever most recently claimed this key. `unregister` refuses to delete an
-   * entry owned by someone else, so a row leaving a key cannot destroy the entry
-   * a different, still-live row has already taken over (#5332).
+   * entry owned by someone else: activity-geometry takes over an off-screen
+   * activity row's entry, and a row mounting for that unit claims it back.
    */
   claimant?: object;
 };
@@ -131,7 +131,7 @@ export type TweenRegistry = {
 
 // ── createTweenRegistry ───────────────────────────────────────────────────────
 
-export type TweenRegistryOptions = {
+type TweenRegistryOptions = {
   durationMs?: number;
   reducedMotion?: () => boolean;
   /**

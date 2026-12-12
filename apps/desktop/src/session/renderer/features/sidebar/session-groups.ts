@@ -20,7 +20,7 @@ export function sidebarStateGroup(presentation: AgentStatusPresentation | null):
 }
 
 /** One conversation as the project needs-you count reads it. */
-export type NeedsYouCountEntry = { presentation?: AgentStatusPresentation | null; unseen: boolean; hostOnline?: boolean };
+type NeedsYouCountEntry = { presentation?: AgentStatusPresentation | null; unseen: boolean; hostOnline?: boolean };
 
 /**
  * A project's needs-you count: the desktop project dot and the phone project-group avatar badge read this one rule —

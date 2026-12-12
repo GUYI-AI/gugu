@@ -13,7 +13,9 @@ export function codexFastConfigOptions(model, enabled) {
   }]
 }
 
-/** A turn-local override also clears a user's global default when Fast is off. */
-export function codexTierForTurn(model, enabled) {
-  return enabled ? (codexFastTier(model) ?? 'default') : 'default'
+/** The Fast switch decides Fast; any other tier the thread opened with (the person's configured `flex`) is kept. */
+export function codexTierForTurn(model, enabled, openedTier) {
+  const fast = codexFastTier(model)
+  if (enabled) return fast ?? 'default'
+  return openedTier && ![fast, 'priority', 'fast'].includes(openedTier) ? openedTier : 'default'
 }

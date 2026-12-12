@@ -1,3 +1,4 @@
+import { standardEffortLabels } from '../../helpers/reasoning-effort-labels';
 import { platformModel } from './platform-model';
 import {
   definePlugin,
@@ -42,9 +43,8 @@ import { buildKimiHookConfig } from './hooks';
  */
 function buildKimiCommand(ctx: CommandContext): AgentCommand {
   const cmd = buildStandardCommand(ctx, {
-    // 完全访问 = kimi 自己最松的一档 `--yolo`(ACP 同名档自报「Auto-approve everything」)。危险命令它仍会问 ——
-    // 那是 kimi 自己的决定,见 permission-modes.ts 的 KIMI_PERMISSION_MODES。❌ 换成 `--auto`:那一档危险命令静默拒,更窄。
-    autoApproveFlag: '--yolo',
+    // Never asks, dangerous commands included; `--yolo` still asks for those (see ./permission-modes.ts).
+    autoApproveFlag: '--auto',
     // ⚠️ 声明了三档就得产出三个**互不相同**的 argv，否则其中一档会静默变成另一档
     //    （不报错、不红别的用例，只在真机上表现为「选了这档却是那档的行为」）。
     //    `edit` 就是不加 flag 的默认态，所以 `plan` 必须有自己的旗标。
@@ -52,6 +52,7 @@ function buildKimiCommand(ctx: CommandContext): AgentCommand {
     //    （实测：被接受、退出码 0、行为等于基线；阳性对照 `--permission-mode yolo` 会被拒，
     //     说明这条路确实会拒未知 flag ⇒ 它们是被吃掉而不是被拒）。ACP 那边走
     //     `session/set_mode` / `session/set_config_option`，由运行时按 modes 映射表下发。
+    nativeModelFlags: ['--model', '-m'],
     planFlag: '--plan',
     // resume 与新起一样推档位旗标。0.40.1 TUI 实测(假上游,`--plan` 起的会话):`-S <id>` 不带旗标仍是 plan
     // (kimi 恢复会话自己存的档);`-S <id> --plan` 照常;`-S <id> --yolo` 被接受且生效(页脚「Ask When Needed」,
@@ -68,7 +69,7 @@ import { kimiMcpAdapter } from './mcp';
 
 const sessionBundle = kimiSessionBundleDescriptor satisfies SessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'kimi',
     name: 'Kimi',
@@ -120,10 +121,7 @@ export const plugin = definePlugin(
     effort: {
       kind: 'selectable',
       effortOptions: {
-        low: { name: '低', description: '快速回应，推理较浅' },
-        medium: { name: '中', description: '兼顾速度与推理深度，适合日常任务' },
-        high: { name: '高', description: '更深的推理，适合复杂问题' },
-        xhigh: { name: '极高', description: '超高推理深度，适合疑难问题' },
+        ...standardEffortLabels,
         max: { name: '最高', description: '最大推理深度，留给最难的问题' },
       },
     },

@@ -19,17 +19,15 @@ import {
 import { createNativeAcpBehavior } from '../../helpers/acp-stdio';
 import { mimocodeAuthStatus, mimocodeModelCredential, mimocodeVendorKeyAccount } from './auth';
 import { MIMOCODE_EFFORT_OPTIONS } from './efforts';
+import { OPENCODE_PERMISSION_MODES } from '../opencode/permission-modes';
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
-import { opencodeFamilyCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
+import { mimocodeCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
 import { icon } from './icon';
 import { mimocodeSubscription } from './subscription';
 import { MIMOCODE_PLUGIN_CONTENT } from './plugin-file';
 import { buildMimocodeTrustBehavior } from './trust';
 import { mimocodeFailureFromStderrLine } from './turn-failure';
 import { mimocodeMcpAdapter } from './mcp';
-
-export { MIMOCODE_EFFORT_OPTIONS } from './efforts';
-export { MIMOCODE_GUGU_EVENT_MODULE_PATH } from './session-bundle';
 
 // MiMoCode session ids match `^ses.*` (inherited from its OpenCode base). The
 // guard prevents resuming with the session-page conversation UUID that
@@ -38,7 +36,7 @@ const validateProviderSessionId = (id: string) => id.startsWith('ses');
 
 const sessionBundle = mimocodeSessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'mimocode',
     name: 'MiMo Code',
@@ -95,18 +93,18 @@ export const plugin = definePlugin(
       // both during startup, so omitting this declaration makes every configured session fail
       // before its first request with LiveSettingUndeclared. Effort remains a process-config
       // model variant, not an ACP setting.
+      // Mid-turn (#4846 matrix, MiMo 0.1.18, by effect): model and mode are read back at once, but the running turn
+      // keeps the old ones (a write still ran after a switch to plan); the next turn takes them; sent at once.
       liveSettings: {
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },
         permission: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,
@@ -114,7 +112,6 @@ export const plugin = definePlugin(
         effort: {
           channel: 'unsupported',
           ack: 'none',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'unsupported',
         },
@@ -153,6 +150,7 @@ export const plugin = definePlugin(
     },
     autoApprove: {
       kind: 'supported',
+      modes: OPENCODE_PERMISSION_MODES,
     },
     hooks: {
       kind: 'plugin',
@@ -244,7 +242,7 @@ export const provider = registerPluginBehavior(plugin, {
       args: ['acp', '--print-logs', '--log-level', 'ERROR'],
     })),
     sessionTitleFromList: opencodeFamilyListedTitle,
-    catalogProbeOverlay: opencodeFamilyCatalogProbeOverlay,
+    catalogProbeOverlay: mimocodeCatalogProbeOverlay,
     turnFailure: { fromStderrLine: mimocodeFailureFromStderrLine },
   },
   prompt: {

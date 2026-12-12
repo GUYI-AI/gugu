@@ -17,7 +17,7 @@ import type {
 
 const DEFAULT_CHANGE_DEBOUNCE_MS = 100;
 
-export type FileChangesOptions = {
+type FileChangesOptions = {
   rootPath: string;
   watcher: IWatchService;
 };

@@ -34,7 +34,8 @@ export class IOSHostRuntimeStore {
   private failedStop: IOSOwnerBinding | null = null
   private paused: IOSOwnerBinding | null = null
 
-  constructor(private readonly owner: IOSHostOwnerSource, private readonly client: IOSAgentClient, private readonly label?: string) {}
+  constructor(private readonly owner: IOSHostOwnerSource, private readonly client: IOSAgentClient, private readonly label?: string,
+    private readonly reportFailure: (error: { code: string; message: string }) => void = () => {}) {}
   getSnapshot = (): IOSHostRuntimeSnapshot => this.state
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
   whenIdle = (): Promise<void> => this.flight
@@ -213,5 +214,11 @@ export class IOSHostRuntimeStore {
     const remove = this.stopListener; this.stopListener = null
     if (remove) void remove().catch(() => { /* callbacks retain their withdrawn scope guard */ })
   }
-  private set(value: IOSHostRuntimeSnapshot): void { this.state = value; this.listeners.forEach(listener => listener()) }
+  private set(value: IOSHostRuntimeSnapshot): void {
+    const failure = (snapshot: IOSHostRuntimeSnapshot) => snapshot.error
+      ?? (snapshot.host?.errorCode ? { code: snapshot.host.errorCode, message: snapshot.host.error ?? '' } : null)
+    const previous = failure(this.state), next = failure(value)
+    if (next && (!sameIOSBinding(this.state.binding, value.binding) || next.code !== previous?.code || next.message !== previous?.message)) this.reportFailure({ code: next.code, message: next.message })
+    this.state = value; this.listeners.forEach(listener => listener())
+  }
 }

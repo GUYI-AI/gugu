@@ -5,6 +5,8 @@ import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { Pencil } from '@/lib/icons'
 import { IconButton } from '../ui/IconButton'
 import { InlineNameInput } from '../ui/InlineNameInput'
+import { NameEditSheet } from '../contacts/AliasSheet'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 
 // @@@2070 群名就地编辑:默认显示为文字;canEdit(manager)点名字旁的编辑钮或双击 → 变输入框(回车/失焦确认、Esc 取消)。
@@ -18,6 +20,7 @@ export function GroupNameInlineEdit({
   labels,
   wrap = false,
   hero = false,
+  card = false,
 }: {
   name: string | null
   canEdit: boolean
@@ -28,56 +31,59 @@ export function GroupNameInlineEdit({
   wrap?: boolean
   /** 详情页头部(第 16 版设计稿 .hero .nm):19px、点名字直接改、后面一支小铅笔。 */
   hero?: boolean
+  /** Folder fronts reserve one line for the name, pencil and alias. */
+  card?: boolean
 }) {
   const { t } = useTranslation('messaging')
+  const mobile = useMobileShell()
   const [editing, setEditing] = useState(false)
 
-  const renameCommand = useContext(GroupRenameContext)
+  const request = useContext(GroupRenameContext)?.request
   const handledRequest = useRef(0)
   useEffect(() => {
-    if (renameCommand?.request && renameCommand.request !== handledRequest.current && canEdit && name !== null) {
-      handledRequest.current = renameCommand.request
+    if (request && request !== handledRequest.current && canEdit && name !== null) {
+      handledRequest.current = request
       setEditing(true)
     }
-  }, [renameCommand?.request, canEdit, name])
+  }, [request, canEdit, name])
 
-  if (name === null) {
-    return (
-      <div
-        data-testid="group-name-display"
-        aria-busy="true"
-        style={{
-          fontSize: 'var(--font-heading)',
-          fontWeight: 600,
-          color: 'var(--text-secondary)',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-          cursor: 'default',
-          userSelect: 'none',
-        }}
-      >
-        {t('group.nameLoading')}
-      </div>
-    )
-  }
+  if (name === null) return (
+    <div
+      data-testid="group-name-display"
+      aria-busy="true"
+      style={{
+        fontSize: 'var(--font-heading)',
+        fontWeight: 600,
+        color: 'var(--text-secondary)',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        cursor: 'default',
+        userSelect: 'none',
+      }}
+    >
+      {t('group.nameLoading')}
+    </div>
+  )
 
-  const editor = canEdit && editing ? (
-    <InlineNameInput name={name} onCommit={onCommit} onClose={() => setEditing(false)}
+  const closeEditor = () => setEditing(false)
+  const sheet = canEdit && editing && mobile && !labels
+  const editor = canEdit && editing && !sheet ? (
+    <InlineNameInput name={name} onCommit={onCommit} onClose={closeEditor}
       placeholder={labels?.placeholder ?? t('group.namePlaceholder')}
-      className={hero ? 'col-start-1 row-start-1 min-w-0 justify-self-stretch text-center leading-[22px]' : undefined} />
+      className={hero || card ? `col-start-1 row-start-1 min-w-0 justify-self-stretch leading-[var(--lh-heading)] ${card ? 'text-left' : 'text-center'}` : undefined} />
   ) : null
   const startEditing = () => setEditing(true)
-  const canStartEditing = canEdit && !editor
-  if (hero) return (
-    <div className="flex min-w-0 items-center justify-center">
+  const canStartEditing = canEdit && !editing
+  const renderHero = () => (
+    <div className={`flex min-w-0 items-center ${card ? 'max-w-full' : 'justify-center'}`}>
       <div data-testid={editor ? undefined : 'group-name-display'} role={canStartEditing ? 'button' : undefined} tabIndex={canStartEditing ? 0 : undefined}
         onClick={canStartEditing ? startEditing : undefined}
         onKeyDown={canStartEditing ? (event) => { if (event.key === 'Enter') startEditing() } : undefined}
-        className={`flex min-w-0 items-center [overflow-wrap:anywhere] gap-[6px] rounded-[var(--radius-document)] px-1 text-center text-[length:var(--font-heading)] leading-[22px] font-semibold ${canStartEditing ? 'cursor-text hover:bg-row-hover' : ''}`}>
-        <div className="grid min-w-0">
+        className={`flex min-w-0 items-center [overflow-wrap:anywhere] gap-[6px] rounded-[var(--radius-document)] px-1 ${card ? 'text-left' : 'text-center'} text-[length:var(--font-heading)] leading-[var(--lh-heading)] font-semibold ${canStartEditing ? 'cursor-text hover:bg-row-hover' : ''}`}>
+        <div className={`grid min-w-0 ${card ? 'flex-1' : ''}`}>
           {/* Keep the wrapped name and pencil in the layout so the editor shares the same text center. */}
-          <span className={`col-start-1 row-start-1 min-w-0 ${editor ? 'invisible' : ''}`}>{resolveOrLoud(name, 'group details title')}</span>
+          <span className={`col-start-1 row-start-1 min-w-0 ${card ? 'truncate' : ''} ${editor ? 'invisible' : ''}`} title={card ? name : undefined}>{resolveOrLoud(name, 'group details title')}</span>
           {editor}
         </div>
         {canEdit ? <ButtonPrimitive data-testid="group-name-edit" aria-label={labels?.editHint ?? t('group.editName')}
@@ -85,8 +91,7 @@ export function GroupNameInlineEdit({
       </div>
     </div>
   )
-  if (editor) return editor
-  return (
+  const nameLabel = () => (
     <div className="flex min-w-0 items-center gap-1">
       <div
         data-testid="group-name-display"
@@ -94,7 +99,7 @@ export function GroupNameInlineEdit({
         style={{
           fontSize: 'var(--font-heading)',
           fontWeight: 600,
-          color: 'var(--text-primary)',
+          color: 'var(--fg)',
           ...(wrap ? { overflowWrap: 'anywhere' } : { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
           minWidth: 0,
           cursor: canEdit ? 'text' : 'default',
@@ -110,4 +115,10 @@ export function GroupNameInlineEdit({
       ) : null}
     </div>
   )
+  if (editor && !hero && !card) return editor
+  return <>
+    {hero || card ? renderHero() : nameLabel()}
+    {sheet ? <NameEditSheet title={t('group.renameTitle')} label={t('group.namePlaceholder')}
+      value={name} placeholder={t('group.namePlaceholder')} onSave={onCommit} onClose={closeEditor} /> : null}
+  </>
 }

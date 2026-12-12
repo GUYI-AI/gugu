@@ -1,21 +1,27 @@
+import type { ComputerPaneTab } from '@shared/events/appEvents';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { OpenSuperseded } from '@/lib/guguLinks';
-import { action, runInAction } from 'mobx';
+import { action, reaction, runInAction } from 'mobx';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import type { AppOpenWithDetail } from '@shared/extensions/app-runtime-protocol';
+import type { SessionClickPlace } from '@shared/extensions/host-actions';
 import { displayNameOf, fileOpenersFor } from '@shared/extensions/file-openers';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { typedFileName } from '@shared/extensions/app-runtime-protocol';
 import type { PaneLayoutStore } from '@renderer/features/tabs/pane-layout-store';
 import { browserTabProvider } from '@renderer/features/browser/browser-tab-provider';
+import { terminalTabProvider } from '@renderer/features/sessions/terminals/terminal-tab-provider';
 import { tabFullscreen } from '@renderer/features/tabs/tab-fullscreen';
 import type { TabOpenIntent } from '@shared/view-state';
 import type { PaneStore } from '@renderer/features/tabs/pane-store';
 import { createTabView } from '@renderer/features/tabs/tab-view-factory';
 import { TabViewPersistor } from '@renderer/features/tabs/tab-view-persistor';
 import { readChatSummary } from '@/lib/chatSummariesBridge';
+import { groupParticipantPanes } from '../group-participant-panes';
+import { returnToScreen } from '@renderer/app/screen-layout-actions';
+import type { StagedAppTab } from '../../apps/app-agent-stage';
 import { groupPageSlot, isWaitingItem, type PanelItem } from './chat-panel-item';
-import { keepRestore, takeRestore } from './chat-tab-restores';
+import { keepRestore, stageTabRestore } from './chat-tab-restores';
 import {
   CHAT_INFO_TAB_KIND,
   CHAT_PANEL_TAB_KIND,
@@ -30,12 +36,12 @@ import {
  * A chat's strip, on the same engine as a task's (spec session-page「并排」): the chat is its first tab, as a task's
  * conversation is; what opens beside it pairs with it, left or right, above or below; separated, either fills the block.
  */
-export const chatTabView = createTabView([chatTabProvider, chatPanelTabProvider, chatInfoTabProvider, browserTabProvider] as const, {
+const chatTabView = createTabView([chatTabProvider, chatPanelTabProvider, chatInfoTabProvider, browserTabProvider, terminalTabProvider] as const, {
   // Kept as a task's tabs are (`chat:<id>:tabs` in view-state).
   makePersistor: (ctx) => new TabViewPersistor(ctx.viewId),
 });
 
-export type ChatLayout = PaneLayoutStore<typeof chatTabView.registry>;
+type ChatLayout = PaneLayoutStore<typeof chatTabView.registry>;
 
 const layouts = new Map<string, ChatLayout>();
 
@@ -56,6 +62,13 @@ export function chatLayoutOf(chatId: string): ChatLayout {
     if (!chatTabOf(layout)) layout.open(CHAT_TAB_KIND, { chatId }, { from: null, intent: 'newTab' });
     layout.setViewActive(true);
     layout.startPersistence();
+  });
+  // A page asked for (its tab) while the block has no room to draw it beside the chat: the participant
+  // beside the group gives its width back. With room for all of them, nothing leaves.
+  reaction(() => layout.focusedPane.resolvedActiveTabId, (tabId) => {
+    const kind = tabId ? layout.focusedPane.entries.get(tabId)?.kind : undefined;
+    if (!tabId || !kind || kind === CHAT_TAB_KIND || !layout.narrow) return;
+    if (groupParticipantPanes.hide(chatId)) returnToScreen();
   });
   return layout;
 }
@@ -99,7 +112,11 @@ export function panelTabsOf(chatId: string): ChatPanelTab[] {
 export function chatPageOrigin(slot: string): { chatId: string; tabId: string; pane: PaneStore } | null {
   for (const [chatId, layout] of layouts) {
     for (const { tab, pane } of tabsOf(layout)) {
-      if (tab.kind === CHAT_PANEL_TAB_KIND && groupPageSlot(chatId, tab.tabId) === slot) return { chatId, tabId: tab.tabId, pane };
+      if (tab.kind !== CHAT_PANEL_TAB_KIND) continue;
+      // The desktop stamps the tab; the phone stamps its current history page (older frames stay mounted).
+      if (groupPageSlot(chatId, tab.tabId) === slot || groupPageSlot(chatId, tab.tabId, pane.navigationOf(tab.tabId)?.index ?? 0) === slot) {
+        return { chatId, tabId: tab.tabId, pane };
+      }
     }
   }
   return null;
@@ -147,7 +164,7 @@ export function chatPaneOf(chatId: string, tabId: string): PaneStore | null {
 export const openPanelItem = action(function openPanelItem(
   chatId: string,
   item: PanelItem,
-  opts?: { from?: string; restore?: () => void; intent?: TabOpenIntent; wait?: string },
+  opts?: { from?: string; restore?: () => void; intent?: TabOpenIntent; wait?: string; viewState?: Record<string, unknown> },
 ): string | undefined {
   const layout = chatLayoutOf(chatId);
   if (opts?.restore) keepRestore(chatId, item, opts.restore);
@@ -161,7 +178,7 @@ export const openPanelItem = action(function openPanelItem(
   }
   // Its waiting page is behind or ahead in a tab's history: the person went back from it.
   if (opts?.wait && waitingTabOf(chatId, opts.wait)) throw new OpenSuperseded();
-  return layout.open(CHAT_PANEL_TAB_KIND, item, { from: opts?.from ?? chatTabOf(layout) ?? null, intent: opts?.intent ?? 'navigate' });
+  return layout.open(CHAT_PANEL_TAB_KIND, item, { from: opts?.from ?? chatTabOf(layout) ?? null, intent: opts?.intent ?? 'navigate', ...(opts?.viewState ? { viewState: opts.viewState } : {}) });
 });
 
 /** The page on screen in a tab, taken over in place (an App installed for its file, a waiting page answered). */
@@ -179,10 +196,8 @@ export const closeChatTab = action(function closeChatTab(chatId: string, tabId: 
   const pane = paneHolding(chatLayoutOf(chatId), tabId);
   const entry = pane?.entries.get(tabId);
   if (!pane || !entry || entry.kind === CHAT_TAB_KIND) return;
-  // Now, not after a confirm round (none of these asks one); what closing hands back runs once the tab is gone, as its × does.
-  const restore = entry.kind === CHAT_PANEL_TAB_KIND ? takeRestore(chatId, entry.state as PanelItem) : undefined;
+  if (entry.kind === CHAT_PANEL_TAB_KIND) stageTabRestore(chatId, tabId, entry.state as PanelItem);
   pane.closeTab(tabId);
-  restore?.();
 });
 
 /** A tab clicked or asked for: it is the one shown (beside the chat when the two are a pair). */
@@ -297,7 +312,7 @@ export const updateFileNames = action(function updateFileNames(
 export type ChatFileOpenReceipt = { resolve(): void; reject(error: unknown): void };
 export type ChatOpenAsk =
   | { app: string; tab?: string; from?: string }
-  | { itemId: string; at?: Record<string, string>; opener: AppOpenWithDetail; message?: MessageItem; restore?: () => void; from?: string; receipt?: ChatFileOpenReceipt }
+  | { itemId: string; at?: Record<string, string>; opener: AppOpenWithDetail; message?: MessageItem; restore?: () => void; from?: string; receipt?: ChatFileOpenReceipt; asked?: SessionClickPlace }
   | { waiting: FileWait & { waitId: string } };
 type FileWait = { itemId: string; fileName?: string; message?: MessageItem; from?: string; intent?: TabOpenIntent };
 
@@ -347,9 +362,40 @@ export const endWait = action(function endWait(chatId: string, waitId: string): 
 });
 
 /** What was asked of this chat, once: taken by the chat that answers it. */
+/** What a chat was asked, left in place: its openers decide whose it is before one takes it (`useChatOpener`). */
+export function peekChatAsk(chatId: string | null | undefined): ChatOpenAsk | null {
+  return chatId ? asks.get(chatId) ?? null : null;
+}
+/** A file asked on a session page (`SessionClickPlace`): only that page's host of the chat opens it. */
+export function askedOnSessionPage(ask: ChatOpenAsk): SessionClickPlace | undefined {
+  return 'itemId' in ask ? ask.asked : undefined;
+}
 export function takeChatAsk(chatId: string | null | undefined): ChatOpenAsk | null {
   if (!chatId) return null;
   const what = asks.get(chatId) ?? null;
   asks.delete(chatId);
   return what;
+}
+
+/** Existing layouts only; browsing the internal directory never opens a conversation. */
+export function computerChatTabs(chatIds: readonly string[]): (ComputerPaneTab & { pane: Pick<PaneStore, 'requestCloseTabs'>; app?: StagedAppTab })[] {
+  return chatIds.flatMap(chatId => {
+    const layout = layouts.get(chatId);
+    if (!layout) return [];
+    // A pane whose last tab closed still holds it while it moves off the screen.
+    const leaving = layout.groups.find(({ paneId }) => paneId === layout.closingPaneId)?.pane;
+    return tabsOf(layout).flatMap(({ tab, pane }): ReturnType<typeof computerChatTabs> => {
+      const entry = pane.entries.get(tab.tabId);
+      if (!entry || pane === leaving) return [];
+      const base = { pane, scope: 'chat' as const, scopeId: chatId, tabId: tab.tabId };
+      if (tab.kind === 'browser') {
+        const state = entry.state as { browserId?: string; session?: { title?: string; currentUrl?: string } };
+        return [{ ...base, kind: 'browser', title: state.session?.title || state.session?.currentUrl || 'Browser', browserId: state.browserId }];
+      }
+      if (tab.kind !== CHAT_PANEL_TAB_KIND) return [];
+      const item = entry.state as PanelItem;
+      const slot = groupPageSlot(chatId, tab.tabId);
+      return [{ ...base, title: item.title || item.kind || '', kind: item.kind ? 'app' : 'file', slot, ...(item.kind ? { app: { tabKind: item.kind, slot, chatId, itemId: item.itemId } } : {}) }];
+    });
+  });
 }

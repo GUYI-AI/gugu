@@ -2,7 +2,6 @@ import type { Hotkey } from '@tanstack/hotkeys';
 import { menuLayout } from './menu-table';
 
 export const CONTENT_CONTEXT_MENU_OPEN = 'content-context-menu:open';
-export const CONTENT_CONTEXT_MENU_ACTION = 'content-context-menu:action';
 
 export type ContentMenuItem =
   | { type: 'separator' }
@@ -44,12 +43,6 @@ export interface ContentContextMenu {
   x: number;
   y: number;
   items: ContentMenuItem[];
-}
-
-export interface ContentMenuAction {
-  requestId: string;
-  /** Omitted when the menu is dismissed. */
-  actionId?: string;
 }
 
 type Row = Exclude<ContentMenuItem, { type: 'separator' }>;

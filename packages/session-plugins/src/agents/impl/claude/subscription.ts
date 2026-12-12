@@ -84,7 +84,7 @@ export function planFromAuthStatus(status: AuthStatus, tier: ClaudeTier | null):
   }
 }
 
-export type ClaudeTier = { organizationType?: string; rateLimitTier?: string; asOf?: number };
+type ClaudeTier = { organizationType?: string; rateLimitTier?: string; asOf?: number };
 
 /**
  * `subscriptionType` + 档位 → 厂商自己的名字。认不出的档位只写到家族(`tierUnknown`),❌ 猜。

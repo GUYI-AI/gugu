@@ -88,7 +88,7 @@ describe('#6167 做完未读只由回合结束那条边写出', () => {
 
   beforeAll(async () => {
     await agentHookService.initialize();
-    agentStatusWriter.initialize();
+    agentStatusWriter.initialize(agentHookService);
   });
   afterAll(() => {
     agentStatusWriter.dispose();

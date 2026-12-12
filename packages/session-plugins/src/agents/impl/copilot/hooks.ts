@@ -12,7 +12,7 @@ import {
   writeJsonConfig,
 } from '@gugu/session-core/agents/plugins/helpers';
 
-export const COPILOT_HOOKS_PATH = '.github/hooks/gugu.json';
+const COPILOT_HOOKS_PATH = '.github/hooks/gugu.json';
 /** 改名前的路径,见 `removeLegacyGuguFiles`。 */
 const LEGACY_COPILOT_HOOKS_PATH = '.github/hooks/emdash.json';
 

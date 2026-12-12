@@ -1,15 +1,19 @@
 import type { CapacitorConfig } from '@capacitor/cli'
 
+export function mobileAppIdentity(tier = process.env.GUGU_TIER || 'production') {
+  if (!['production', 'beta'].includes(tier)) throw new Error('Unknown mobile app tier')
+  return tier === 'beta' ? { appId: 'app.gugu.chat.beta', appName: '咕咕 Beta' } : { appId: 'app.gugu.chat', appName: '咕咕' }
+}
+
 const config: CapacitorConfig = {
-  appId: 'app.gugu.chat',
-  appName: '咕咕',
+  ...mobileAppIdentity(),
   webDir: 'dist-phone',
   // Native bridge calls include opaque login bytes; debug logging must not print their arguments.
   loggingBehavior: 'none',
   ios: {
     path: 'apps/mobile/ios',
     // iOS uses one local foreground notification outlet plus native visible APNs.
-    includePlugins: ['@capacitor/app', '@capacitor/clipboard', '@capacitor/local-notifications'],
+    includePlugins: ['@capacitor/app', '@capacitor/clipboard', '@capacitor/local-notifications', 'capacitor-native-settings'],
   },
   android: {
     path: 'apps/mobile/android',

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AccountClosureNative, AccountClosureScope } from '../../../../apps/desktop/src/platform/accountClosure'
+import type { AccountClosureNative, AccountClosureScope } from '../../../../apps/desktop/shared/account-closure'
 import type { AccountClosureJournal } from '../../../../apps/desktop/src/components/settings/accountDeletion/accountClosureLocalCleanup'
 import type { AccountClosureRequestActions } from '../../../../apps/desktop/src/components/settings/accountDeletion/accountClosureComposition'
 import type { PhoneCloseAcknowledgement } from '../../../../apps/desktop/src/components/settings/accountDeletion/phoneAccountClosureFlow'

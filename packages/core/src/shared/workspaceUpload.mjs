@@ -92,16 +92,30 @@ export function opensAsStoredText(fileName, mimeType, size) {
 }
 
 /**
+ * Whether a file entering a chat's folder becomes a document: by {@link workspaceTextKind}, with its name as the only
+ * type. A document's format is its name — the server's `workspace_document_type` refuses a document whose name has no
+ * text suffix — so a type a sender declares (a browser's `text/rtf` for an `.rtf`) never makes one: that file is stored.
+ *
+ * @param {string} fileName
+ * @param {Uint8Array} bytes
+ * @returns {{ kind: 'document', contentType: string, text: string } | { kind: 'file', why: string }}
+ */
+export function workspaceUploadKind(fileName, bytes) {
+  return workspaceTextKind(fileName, null, bytes)
+}
+
+/**
  * A text kind — a known text suffix or the type (text/*, application/json) says so — that is valid UTF-8
  * within {@link WORKSPACE_TEXT_MAX_BYTES} (and, for JSON, an object at the top, which is what an open file holds) is a
  * document; anything else is a file. A text kind that stays a file says why, so the caller can say it: never silently.
+ * A chat's folder asks {@link workspaceUploadKind}; a working copy on a disk, whose names are its own, gives a type here.
  *
  * @param {string} fileName
  * @param {string | null | undefined} mimeType
  * @param {Uint8Array} bytes
  * @returns {{ kind: 'document', contentType: string, text: string } | { kind: 'file', why: string }}
  */
-export function workspaceUploadKind(fileName, mimeType, bytes) {
+export function workspaceTextKind(fileName, mimeType, bytes) {
   const contentType = textContentTypeOf(fileName, mimeType)
   if (!contentType) return { kind: 'file', why: 'not a recognized text file type' }
   if (bytes.byteLength > WORKSPACE_TEXT_MAX_BYTES) {

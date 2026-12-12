@@ -1,6 +1,6 @@
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { CheckCircle2, Clock, MinusCircle, XCircle } from '@/lib/icons'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
+import { TooltipRoot as Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
 import type { AutomationRun, AutomationRunStatus } from '@shared/core/automations/automation-run';

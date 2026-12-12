@@ -22,6 +22,7 @@ const unverifiedExtension: Degradation = {
 // ACP 腿是咕咕自己的桥(`runtime/hermes-serve-acp.ts`),说 `hermes serve` —— Hermes Desktop 用的那个后端。
 export const hermesSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   nativeHome: { envVar: 'HERMES_HOME', userPath: '.hermes', evidence: 'hermes_cli:HERMES_HOME,默认 ~/.hermes;serve 继承用户自己的那份(runtime/hermes-serve/serve.ts)' } satisfies NativeHome,
   platform: harnessPlatform,
   // 取票命令,不是回环中转:hermes 见到回环 / 内网地址就当成本地推理服务(`agent/model_metadata.py` `is_local_endpoint`,
@@ -106,9 +107,10 @@ export function hermesPlatformEnv(model: SessionModelCapability | null | undefin
   }
   const selected = model.model?.trim();
   if (!model.platformProvider || !selected) return {};
-  // A hermes platform session is a `credential-helper` session: it reaches the gateway itself and mints its key per request.
+  // Only a custom connection has a providerName. Never substitute its key for a missing platform ticket command.
+  const connection = model.providerName !== undefined;
   const keyCommand = model.platformProvider.apiKeyCommand;
-  if (!keyCommand) throw new Error('Hermes platform session has no ticket command (credential-helper delivery)');
+  if (!connection && !keyCommand) throw new Error('Hermes platform session has no ticket command (credential-helper delivery)');
   const facts = (model.platformModels?.length ? model.platformModels : [{ id: selected, displayName: selected }])
     .map((entry) => ({
       id: entry.id,
@@ -118,7 +120,7 @@ export function hermesPlatformEnv(model: SessionModelCapability | null | undefin
     }));
   return {
     GUGU_HERMES_PLATFORM_BASE_URL: model.platformProvider.baseUrl,
-    GUGU_HERMES_PLATFORM_KEY_COMMAND: keyCommand,
+    ...(connection ? { GUGU_HERMES_PLATFORM_KEY: model.platformProvider.apiKey } : { GUGU_HERMES_PLATFORM_KEY_COMMAND: keyCommand! }),
     GUGU_HERMES_PLATFORM_MODEL: selected,
     GUGU_PLATFORM_MODELS: JSON.stringify(facts),
   };

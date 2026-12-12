@@ -3,6 +3,8 @@
 // 导入的不是一份历史副本 —— conversation 绑定 provider 自己的 session id，
 // 下次启动直接 resume 原会话，上下文是 provider 那边的原件。
 
+import type { BirthGroup } from '@shared/core/sessions/create-session';
+
 /**
  * 本机可导入的 agent 引擎。值与 gugu core 的 `TRANSCRIPT_SOURCE_IDS` 一一对应
  * （packages/core/src/shared/types/transcripts.ts）。
@@ -101,6 +103,8 @@ export type ImportLocalSessionParams = {
    * provider 会话 id(claude-agent-acp 与 codex-acp 都声明了 loadSession),历史照样接上。
    */
   sessionView?: 'code' | 'general';
+  /** The group the imported agent joins (the person's pick before importing), as a new agent born in a group. */
+  birthGroup?: BirthGroup;
 };
 
 export type ImportLocalSessionResult = {

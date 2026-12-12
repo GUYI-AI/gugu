@@ -10,6 +10,27 @@ interface VaultPullHost { presence(): 'active' | 'idle' | 'locked'; notify(title
 
 const PAUSE_MS = 8_000
 
+/** When the first request still waiting out its pause here ends it (ms from now), or undefined. */
+function vaultPauseEnd(sync: Pick<VaultSync, 'view'>, seen: ReadonlyMap<string, number>) {
+  const view = sync.view()
+  if (view.state !== 'ready') return undefined
+  const ends = view.requests.filter(request => request.stage === 'new' && seen.has(request.deviceId))
+    .map(request => seen.get(request.deviceId)! + PAUSE_MS - Date.now()).filter(left => left >= 0)
+  return ends.length ? Math.min(...ends) + 1 : undefined
+}
+async function claimVaultRequests(sync: Pick<VaultSync, 'view' | 'challenge'>, host: VaultPullHost, seen: Map<string, number>) {
+  const view = sync.view()
+  if (view.state !== 'ready') { seen.clear(); return }
+  for (const id of seen.keys()) if (!view.requests.some(request => request.deviceId === id)) seen.delete(id)
+  const presence = host.presence()
+  for (const request of view.requests) {
+    if (!seen.has(request.deviceId)) { seen.set(request.deviceId, Date.now()); host.notify(hostText(hostCopy().passwordVault.pullTitle, { device: request.label || hostCopy().passwordVault.pullNewDevice }), hostCopy().passwordVault.pullBody) }
+    const waited = Date.now() - seen.get(request.deviceId)! > PAUSE_MS
+    if (presence !== 'locked' && request.stage === 'new' && (presence === 'active' || waited) || presence === 'active' && request.stage === 'elsewhere')
+      await sync.challenge(request.deviceId).catch(() => {})
+  }
+}
+
 /** Pulls when the vault changed: at start, on each change hint and its (re)subscription, and when this device saved or the
  * settings page asked. Every step of joining is a write too (request, challenge, reveal, approve, refuse, dismiss), so the
  * other machine's step arrives as a hint as well. ❌ A poll: no round asks the backend unless something said it changed.
@@ -23,36 +44,14 @@ export function createVaultPulling(sync: Pick<VaultSync, 'view' | 'refresh' | 'c
   let timer: ReturnType<typeof setTimeout> | undefined, last = 0, stopped = false, forced = false
   let flight: Promise<void> | undefined
   const seen = new Map<string, number>()
-  /** When the first request still waiting out its pause here ends it (ms from now), or undefined. */
-  const pauseEnd = () => {
-    const view = sync.view()
-    if (view.state !== 'ready') return undefined
-    const ends = view.requests.filter(request => request.stage === 'new' && seen.has(request.deviceId))
-      .map(request => seen.get(request.deviceId)! + PAUSE_MS - Date.now()).filter(left => left >= 0)
-    return ends.length ? Math.min(...ends) + 1 : undefined
-  }
-  const claim = async () => {
-    const view = sync.view()
-    if (view.state !== 'ready') { seen.clear(); return }
-    for (const id of seen.keys()) if (!view.requests.some(request => request.deviceId === id)) seen.delete(id)
-    const presence = host.presence()
-    for (const request of view.requests) {
-      if (!seen.has(request.deviceId)) { seen.set(request.deviceId, Date.now()); host.notify(hostText(hostCopy().passwordVault.pullTitle, { device: request.label || hostCopy().passwordVault.pullNewDevice }), hostCopy().passwordVault.pullBody) }
-      const waited = Date.now() - seen.get(request.deviceId)! > PAUSE_MS
-      if (presence !== 'locked' && request.stage === 'new' && (presence === 'active' || waited) || presence === 'active' && request.stage === 'elsewhere')
-        await sync.challenge(request.deviceId).catch(() => {})
-    }
-  }
   // A round pulls when forced (start, a hint, this device); every round looks at who is at this machine for a request.
   const run = async () => {
     if (signal.aborted || stopped) return
     try {
-      const full = forced
-      forced = false
-      if (full) { last = Date.now(); await sync.refresh() }
-      await claim()
+      if (forced) { forced = false; last = Date.now(); await sync.refresh() }
+      await claimVaultRequests(sync, host, seen)
     } catch { /* offline or not signed in: the next hint retries */ }
-    finally { const left = pauseEnd(); if (left !== undefined) schedule(left) }
+    finally { const left = vaultPauseEnd(sync, seen); if (left !== undefined) schedule(left) }
   }
   const schedule = (delay: number) => {
     if (signal.aborted || stopped) return
@@ -69,8 +68,8 @@ export function createVaultPulling(sync: Pick<VaultSync, 'view' | 'refresh' | 'c
   const pull = () => { forced = true; schedule(0) }
   const hearing = host.changes(pull).catch(() => undefined)
   const away = host.atMachine(() => schedule(0))
-  const unhear = () => { away(); void hearing.then(stop => stop?.()) }
-  signal.addEventListener('abort', () => { stopped = true; clearTimeout(timer); unhear() }, { once: true })
+  const stopPulling = () => { stopped = true; clearTimeout(timer); away(); void hearing.then(stop => stop?.()) }
+  signal.addEventListener('abort', stopPulling, { once: true })
   pull()
   return {
     /** The settings page or a prompt asked: pull soon, at most every 10 seconds. */
@@ -78,6 +77,6 @@ export function createVaultPulling(sync: Pick<VaultSync, 'view' | 'refresh' | 'c
     /** A local save: the first one creates the vault, so pull now. */
     now: pull,
     /** Abort the account first, then wait for any in-flight sync file writes. */
-    stop: async () => { stopped = true; clearTimeout(timer); unhear(); await flight },
+    stop: async () => { stopPulling(); await flight },
   }
 }

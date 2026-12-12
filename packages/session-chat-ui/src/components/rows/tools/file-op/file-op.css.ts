@@ -12,7 +12,7 @@ import { createVariableThemeContract } from '@session-chat/styles/variable-theme
  * `padY` is set locally by FileOpList / FileOpPreviewBody where it is consumed
  * via `padding-block`.
  */
-export type FileOpStyleVars = {
+type FileOpStyleVars = {
   height: number;
   padY: number;
 };
@@ -54,8 +54,14 @@ export const fileRow = recipe({
     clickable: {
       true: {
         cursor: 'pointer',
+        width: '100%',
+        textAlign: 'start',
+        padding: 0,
+        border: 0,
+        background: 'transparent',
         selectors: {
           '&:hover': { color: vars.fgMuted },
+          '&:focus-visible:not([data-pointer-focus])': { outline: '2px solid var(--focus-ring)', outlineOffset: '-2px' },
         },
       },
       false: {},
@@ -138,7 +144,7 @@ export const monoRunning = style({
   color: vars.fgPassive,
 });
 
-export const fileOpStatusIcon = style({
+const fileOpStatusIcon = style({
   marginLeft: 'auto',
   display: 'inline-flex',
   flexShrink: 0,

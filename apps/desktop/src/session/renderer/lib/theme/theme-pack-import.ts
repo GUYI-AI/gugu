@@ -9,7 +9,7 @@
 import { pickVariants, readVsix } from './theme-pack-vsix';
 import { modeOfBackground, OBSIDIAN_VARIABLES, packModes, paletteFromObsidian, paletteIsReadable, type ThemeMode, type ThemePack } from './theme-packs';
 
-export type ThemeImportErrorCode = 'unsupported-url' | 'marketplace' | 'not-found' | 'no-themes' | 'unreadable' | 'network' | 'obsidian-incomplete';
+type ThemeImportErrorCode = 'unsupported-url' | 'marketplace' | 'not-found' | 'no-themes' | 'unreadable' | 'network' | 'obsidian-incomplete';
 
 export class ThemeImportError extends Error {
   constructor(readonly code: ThemeImportErrorCode, detail?: string) {
@@ -17,7 +17,7 @@ export class ThemeImportError extends Error {
   }
 }
 
-export type ThemeLink =
+type ThemeLink =
   | { kind: 'vscode'; namespace: string; name: string }
   | { kind: 'obsidian'; owner: string; repo: string };
 

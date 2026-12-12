@@ -84,7 +84,8 @@ describe('被调用方(DeviceActionHost)', () => {
   it('收到 → 结果事件;同一个 call_id 再来回存着的结果,❌ 再做一次;结果收到后停止重推', async () => {
     vi.useFakeTimers()
     const events: Array<Record<string, unknown>> = []
-    const p = provider()
+    const record = vi.fn<NonNullable<DeviceActionProvider['record']>>()
+    const p = provider({ record })
     const host = createDeviceActionHost({ provider: p, publishEvent: (e) => { events.push(e as Record<string, unknown>) } })
     const reply = await host.handleCall(call())
     expect(reply.result).toMatchObject({ state: 'accepted', call_id: 'c1' })
@@ -92,6 +93,9 @@ describe('被调用方(DeviceActionHost)', () => {
     const results = () => events.filter((e) => e.type === DEVICE_ACTION_RESULT_EVENT)
     expect(results()).toHaveLength(1)
     expect(readDeviceActionResult(results()[0].result)).toMatchObject({ ok: true, call_id: 'c1', data: { created: true } })
+    const startedAt = new Date(Date.now()).toISOString()
+    const started = { callId: 'c1', action: call().action, startedAt }
+    expect(record.mock.calls).toEqual([[started], [{ ...started, finishedAt: startedAt, ok: true }]])
     // 没收到「结果收到」:5 秒后重推。
     await vi.advanceTimersByTimeAsync(5_000)
     expect(results()).toHaveLength(2)

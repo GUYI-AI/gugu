@@ -33,7 +33,7 @@ import { getTargetRemotes, resolveCreatePrTargetRemote } from './target-remote';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 
-export type CreatePrModalArgs = {
+type CreatePrModalArgs = {
   projectId: string;
   sessionId: string;
   repositoryUrl: string;
@@ -167,7 +167,6 @@ export const CreatePrModal = observer(function CreatePrModal({
           <BranchDisplay
             label={translate('pr.headBranch')}
             branchName={branchName}
-            className="rounded-sm"
           />
           {targetRemotes.length > 1 && targetRemote ? (
             <Select value={targetRemote.remote.name} onValueChange={handleTargetRemoteChange}>

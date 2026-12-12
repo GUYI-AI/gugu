@@ -9,7 +9,7 @@ export interface WantedRead {
 
 /** Past this many named ids, a read is of every file (one read, not one per id: an agent's reads are one RPC each); the
  *  ids are kept all the same — what is not among every file is gone. */
-export const MAX_HELD_IDS = 50;
+const MAX_HELD_IDS = 50;
 
 type Wanted = { ids: Set<string>; all: boolean };
 const merge = (a: Wanted | null, b: Wanted | WantedIds | null): Wanted | null => {

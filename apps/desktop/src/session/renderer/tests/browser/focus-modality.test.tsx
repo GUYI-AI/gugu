@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import hostCss from '@/styles/tokens.css?inline';
 import sessionCss from '@renderer/index.css?inline';
-import '@/lib/focus-modality';
 import { restyledElements } from '../../../../../../../tests/support/styleRecalc';
 
 // @@@focus-modality — real Chromium input: a mouse click leaves no ring, a bare modifier key afterwards (a screenshot hotkey)

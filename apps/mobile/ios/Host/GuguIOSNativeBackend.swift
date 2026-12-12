@@ -53,6 +53,7 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
     var inboxRunning = false, inboxHealthy = false
     var inboxError: Error?
     var stopping: [(Error?) -> Void] = []
+    private var lastDiagnosticCode: String?
     // Readiness requires the installed text-delivery adapter and an actual
     // successful inbox reconciliation, independently of HTTP/Realtime probes.
     var missingDelivery: Error? {
@@ -192,7 +193,7 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
         let ready = !stopped && startupComplete && remoteConnected && heartbeatHealthy && healthy && failure == nil
         let agents = try store?.snapshot()["agents"] as? [String: [String: Any]] ?? [:]
         let sessions = agents.values.map { agent -> [String: Any] in ["agentUserId": agent["agentUserId"] ?? NSNull(), "sessionId": agent["sessionId"] ?? NSNull(),
-            "displayName": agent["displayName"] ?? "手机任务 Agent", "chatId": agent["chatId"] ?? NSNull(), "modelId": agent["modelId"] ?? NSNull(),
+            "displayName": agent["displayName"] ?? "手机任务智能体", "chatId": agent["chatId"] ?? NSNull(), "modelId": agent["modelId"] ?? NSNull(),
             "status": agent["status"] ?? "idle", "lastJobStatus": agent["lastJobStatus"] ?? NSNull()] }
         return ["ownerId": expected.ownerId, "deviceId": expected.deviceId, "status": failure != nil ? "failed" : stopped ? "stopped" : ready ? "ready" : "starting", "ready": ready,
             "taskTimeline": ready, "project": try project(expected), "sessions": sessions, "lastHeartbeatAt": heartbeatAt.map { Int64($0.timeIntervalSince1970 * 1000) } as Any? ?? NSNull(),
@@ -200,7 +201,16 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
     }
     func publish() {
         guard let binding else { return }
-        if let state = try? snapshot(binding) { emit(state) }
+        if let state = try? snapshot(binding) {
+            let code = state["errorCode"] as? String
+            if let code, code != lastDiagnosticCode {
+                // Native logging remains available with Capacitor bridge logging disabled.
+                // Deliberately omit bindings, requests, credentials and arbitrary error text.
+                NSLog("Gugu iOS Agent host failed (%@)", code)
+            }
+            lastDiagnosticCode = code
+            emit(state)
+        }
     }
     func sync<T>(_ work: () throws -> T) rethrows -> T { if DispatchQueue.getSpecific(key: queueKey) == true { return try work() }; return try queue.sync(execute: work) }
     static func safe(_ error: Error) -> GuguHostFailure { error as? GuguHostFailure ?? failure("host_failed", "Native host operation failed") }

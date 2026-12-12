@@ -59,7 +59,7 @@ export class DeviceRpcChannelError extends Error {
 }
 
 export type DeviceRpcRequester = {
-  call(deviceId: string, type: string, payload: unknown, options: { timeoutMs: number; signal?: AbortSignal; retainReplyOnTimeout?: boolean }): Promise<DeviceRpcResponse<unknown>>
+  call(deviceId: string, type: string, payload: unknown, options: { timeoutMs: number; signal?: AbortSignal; retainReplyOnTimeout?: boolean; beforeSend?(): Promise<boolean> }): Promise<DeviceRpcResponse<unknown>>
   /** 只开管道(推送订阅者要先有管道才收得到)。 */
   open(deviceId: string): Promise<void>
   /** 拆掉这台机器的管道,在途的请求以 `error` 失败。 */
@@ -87,7 +87,7 @@ type Pending = {
 }
 type Entry = { pipe: Promise<DeviceRpcPipe>; live: DeviceRpcPipe | null; pending: Map<string, Pending> }
 
-export function createDeviceRpcRequester(options: {
+type DeviceRpcRequesterOptions = {
   /** 请求信封上的发起人(账号)。 */
   userId: () => Promise<string>
   openPipe: (deviceId: string, handlers: DeviceRpcPipeHandlers) => Promise<DeviceRpcPipe>
@@ -96,7 +96,9 @@ export function createDeviceRpcRequester(options: {
   /** 一次请求超时、管道上又没有别的在途请求时,这条管道留不留(默认不留:下一次调用重开,换掉可能已经死了的那条)。 */
   keepAliveOnTimeout?: (deviceId: string) => boolean
   newRequestId?: () => string
-}): DeviceRpcRequester {
+}
+
+export function createDeviceRpcRequester(options: DeviceRpcRequesterOptions): DeviceRpcRequester {
   const entries = new Map<string, Entry>()
   const newRequestId = options.newRequestId ?? (() => globalThis.crypto.randomUUID())
 
@@ -117,17 +119,13 @@ export function createDeviceRpcRequester(options: {
     if (existing) return existing
     const entry: Entry = { pipe: undefined as unknown as Promise<DeviceRpcPipe>, live: null, pending: new Map() }
     entry.pipe = options.openPipe(deviceId, {
-      onMessage: (payload) => {
+      onMessage(payload) {
         if (entries.get(deviceId) !== entry) return
         const reply = parseDeviceRpcReply(payload)
-        if (!reply) {
-          options.onEvent?.(deviceId, payload)
-          return
-        }
+        if (!reply) return void options.onEvent?.(deviceId, payload)
+        // Shared channels also carry other callers' replies.
         const pending = entry.pending.get(reply.requestId)
-        // 同一条频道上还有别人(手机、别的桌面)的请求与应答:只认自己发出去的那一条。
-        if (!pending || pending.expectedType !== reply.type) return
-        pending.resolve({ result: reply.result, error: reply.error })
+        if (pending?.expectedType === reply.type) pending.resolve({ result: reply.result, error: reply.error })
       },
       onClosed: (error) => drop(deviceId, entry, error),
     })
@@ -137,9 +135,11 @@ export function createDeviceRpcRequester(options: {
   }
 
   return {
-    async call(deviceId, type, payload, { timeoutMs, signal, retainReplyOnTimeout }) {
+    async call(deviceId, type, payload, { timeoutMs, signal, retainReplyOnTimeout, beforeSend }) {
       signal?.throwIfAborted()
       const userId = await options.userId()
+      // Cancellation can run while the account lookup is pending.
+      signal?.throwIfAborted()
       let entry = ensure(deviceId)
       const requestId = newRequestId()
       const message = { type: 'broadcast', event: 'broadcast', payload: createDeviceRpcRequestEnvelope(type, requestId, userId, payload) }
@@ -149,6 +149,8 @@ export function createDeviceRpcRequester(options: {
         const target = entry
         void (async () => {
           const pipe = await target.pipe
+          if (!target.pending.has(requestId)) return
+          if (beforeSend && !await beforeSend()) throw new DOMException('Cancelled before sending', 'AbortError')
           if (!target.pending.has(requestId)) return
           await pipe.send(message)
         })().catch((error: unknown) => {

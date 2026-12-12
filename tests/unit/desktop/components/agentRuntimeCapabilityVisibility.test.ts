@@ -96,7 +96,7 @@ describe('agent runtime capability visibility', () => {
 
     await renderOwnedAgentContact()
 
-    expect(harness.container.textContent).not.toContain('唤醒 Agent')
+    expect(harness.container.textContent).not.toContain('唤醒智能体')
     expect(harness.container.textContent).not.toContain('运行环境')
     expect(harness.container.textContent).not.toContain('未连接运行时')
     expect(harness.container.textContent).not.toContain('能力边界')
@@ -117,7 +117,7 @@ async function renderOwnedAgentChat() {
         activeChatId: 'chat-1',
         activeChat: chat({
           id: 'chat-1',
-          kind: 'ai',
+          kind: 'dm',
           name: 'Deploy Bot',
           peer_user_id: 'agent-1',
         })

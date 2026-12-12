@@ -24,6 +24,8 @@ vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<obj
 vi.mock('@/hooks/useAgentHarnessIdentity', () => ({ useAgentHarnessIdentity: () => 'codex' }))
 
 const { FileTextContent } = await import('@/components/preview/FileTextContent')
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state')
 const { MessageList } = await import('@/components/chat/MessageList')
 const { useMentionRender } = await import('@/components/chat/useMentionRender')
 const { usePhoneBackgroundTasks } = await import('@/components/session-watch/background-tasks')
@@ -74,7 +76,7 @@ it('a chat\'s date divider (a memoized row)', async () => {
     const rows = messages.map((msg) => ({ type: 'message' as const, message: msg }))
     const rowProps = { rows, messages, mobile: false, memberReadSeqs: {}, deliveryWaits: new Map(), recipientFacts: { agentIds: new Set<string>(), wakes: new Map() }, memberProfiles: {},
       isGroupChat: true, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop, selectMode: false,
-      selectedIds: new Set<string>(), onToggleSelect: noop, onEnterSelectMode: noop, flashMessageId: null, threeParty: undefined,
+      selectedIds: new Set<string>(), onToggleSelect: noop, onEnterSelectMode: noop, flashMessageId: null,
       readReceiptHandle: undefined, memberProfileOpener: undefined, onOpenTopic: undefined, topicAnchors: undefined, onOpenTopicAnchor: undefined,
       agentFloodNoticeMessageId: undefined, onAgentFloodUndone: undefined, onOpenFile: undefined, onMentionMember: undefined }
     return <div style={{ height: 500, display: 'flex', flexDirection: 'column' }}>
@@ -108,8 +110,8 @@ it('a phone\'s background roster names an unnamed subagent (the roster is memoiz
   // Stable inputs, as the timeline hands them: only the language changes.
   const steps: never[] = []
   function Roster() {
-    const tasks = usePhoneBackgroundTasks('device', 'session', turns, 0, true, steps)
-    return <span data-roster>{tasks.subagents.map((entry) => entry.name).join('|')}</span>
+    const sessions = usePhoneBackgroundTasks('device', 'session', turns, 0, true, steps)
+    return <span data-roster>{sessions.subagents.map((entry) => entry.name).join('|')}</span>
   }
   await renderWithAppProviders(harness, <Roster />)
   await followsTheLanguage(() => harness!.container.querySelector('[data-roster]')?.textContent,

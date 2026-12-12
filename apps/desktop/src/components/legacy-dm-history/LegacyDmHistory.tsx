@@ -15,7 +15,7 @@ import { ListRow } from '../ui/ListRow';
 import { SearchField } from '../ui/SearchField';
 import { PaneEmptyState } from '../ui/PaneEmptyState';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
-import { TaskChatFilePreviewHost } from '../assistant/TaskChatFilePreviewHost';
+import { PaneFilePreviewHost } from '../chat/PaneFilePreviewHost';
 import { ReadOnlyMessageBubble } from '../chat/ReadOnlyMessageBubble';
 import { useMessageFilePreview } from '../chat/useMessageFilePreview';
 import { notify } from '@/lib/notices';
@@ -36,9 +36,9 @@ export function LegacyDmHistoryDialog({ sessionId, onClose }: { sessionId?: stri
   if (!ownerUserId) return null;
   return <Sheet onClose={onClose} desktopWidth="min(768px, 100%)" desktopHeight="680px" desktopMaxHeight="calc(100dvh - 32px)"
     fullScreenMobile ariaLabel={translate(sessionId ? 'legacyDm.history' : 'legacyDm.archive')} testId="legacy-dm-history">
-    <TaskChatFilePreviewHost mobile={mobile}>
+    <PaneFilePreviewHost mobile={mobile}>
       <LegacyDmReader key={`${ownerUserId}:${sessionId ?? ''}`} scope={{ ownerUserId }} sessionId={sessionId} mobile={mobile} onClose={onClose} />
-    </TaskChatFilePreviewHost>
+    </PaneFilePreviewHost>
   </Sheet>;
 }
 
@@ -106,7 +106,7 @@ function LegacyDmTranscript({ scope, chat, mobile }: { scope: LegacyDmScope; cha
       {messages.map(message => {
         const sender = message.is_mine ? { display_name: owner?.display_name ?? '', avatar: owner?.avatar, type: 'human' }
           : chat.agent && message.sender_user_id === chat.agent.id ? chat.agent : { display_name: translate('legacyDm.unknownSender') };
-        // What the message says is drawn by the chat's own MessageBody: a task card is a task card here too. Read-only: an old
+        // What the message says is drawn by the chat's own MessageBody: an Agent card is an Agent card here too. Read-only: an old
         // question takes no answer, a widget is its text.
         return <ReadOnlyMessageBubble key={message.id} message={message} mobile={mobile} sender={sender}
           timestamp={<time dateTime={message.created_at}>  {formatCalendarDate(Date.parse(message.created_at), locale)}</time>}>

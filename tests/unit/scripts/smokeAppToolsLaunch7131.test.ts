@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { extensionAgentPrograms, type ExtensionAgentContribution } from '../../../apps/desktop/electron/extension-session-mcp';
+import { appAgentPrograms, type AppAgentContribution } from '../../../apps/desktop/electron/app-session-mcp';
 import { launchOf } from '../../../scripts/gugu-server/smoke-app-tools.mts';
 
 /*
@@ -34,11 +34,11 @@ describe('the server package smoke starts preinstalled Apps\' programs as gugu d
     for (const { appId, root } of apps) {
       const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8')) as {
         name: string;
-        contributes?: { mcpServers?: ExtensionAgentContribution['servers'] };
+        contributes?: { mcpServers?: AppAgentContribution['servers'] };
       };
       const servers = manifest.contributes?.mcpServers ?? [];
       const dataDir = `/data/${appId}`;
-      const { programs } = extensionAgentPrograms(
+      const { programs } = appAgentPrograms(
         [{ extensionId: appId, name: manifest.name, rootDir: root, dataDir, digest: 'd', disclosure: 'progressive', servers, skillsDir: null }],
         { nodeExecutable: NODE, toolsRuntime: TOOLS_RUNTIME, linkPrefix: LINK_PREFIX, onProblem: (message) => { throw new Error(message); } },
       );

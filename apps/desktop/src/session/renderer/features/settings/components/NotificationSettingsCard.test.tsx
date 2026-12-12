@@ -6,13 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLogger } from '../../../../../../electron/lib/logger';
 import { createNode, createReactHarness, clickElement } from '../../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../../tests/support/awaitCondition';
-import { ExtensionsService } from '@main/core/extensions/extensions-service';
+import { AppsService } from '@main/core/apps/apps-service';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
-import { installedExtensions, LOCAL_HOST } from '@renderer/features/extensions/installed-extensions';
+import { installedApps, LOCAL_HOST } from '@renderer/features/apps/installed-apps';
 import { queryClient as replicas } from '@/lib/replica';
 
 const log = createLogger('test/notification-settings-card');
-const h = vi.hoisted(() => ({ service: null as unknown as ExtensionsService, setPermission: vi.fn() }));
+const h = vi.hoisted(() => ({ service: null as unknown as AppsService, setPermission: vi.fn() }));
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => {
   const { fakeAppSettings } = await import('../../../../../../../../tests/support/appSettingsDouble');
   return { useAppSettingsKey: () => fakeAppSettings({ enabled: true, sound: true }) };
@@ -27,17 +27,17 @@ vi.mock('@renderer/lib/ipc', () => ({ events: { on: () => () => {} }, rpc: { ext
   },
 } } }));
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn(), on: vi.fn() }, webContents: { fromId: () => undefined } }));
-vi.mock('@main/core/extensions/extensions-root', () => ({ extensionsService: () => h.service }));
-vi.mock('@main/core/extensions/extension-background', () => ({ extensionBackgroundWebContentsId: () => null, runningExtensionBackgrounds: () => [] }));
-vi.mock('@main/core/extensions/extension-notifications', () => ({ showExtensionNotification: async () => ({ shown: true }) }));
-vi.mock('@main/core/extensions/app-files', () => ({ resourceChatOf: async (id: string) => id }));
-vi.mock('@main/core/extensions/extension-programs', () => ({ onExtensionProgramNotification: () => () => {} }));
-vi.mock('@main/core/extensions/file-sync', () => ({ fileSync: {} }));
-vi.mock('@main/core/extensions/extension-projection-bridge', () => ({ extensionProjections: { isCleanup: () => false } }));
+vi.mock('@main/core/apps/apps-root', () => ({ appsService: () => h.service }));
+vi.mock('@main/core/apps/app-background', () => ({ appBackgroundWebContentsId: () => null, runningAppBackgrounds: () => [] }));
+vi.mock('@main/core/apps/app-notifications', () => ({ showAppNotification: async () => ({ shown: true }) }));
+vi.mock('@main/core/apps/app-files', () => ({ resourceChatOf: async (id: string) => id }));
+vi.mock('@main/core/apps/app-programs', () => ({ onAppProgramNotification: () => () => {} }));
+vi.mock('@main/core/apps/file-sync', () => ({ fileSync: {} }));
+vi.mock('@main/core/apps/app-projection-bridge', () => ({ appProjections: { isCleanup: () => false } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 import NotificationSettingsCard from './NotificationSettingsCard';
-import { answerCall, type BridgeCaller } from '@main/core/extensions/extension-bridge';
+import { answerCall, type BridgeCaller } from '@main/core/apps/app-bridge';
 
 let ui: ReturnType<typeof createReactHarness>;
 let root: string;
@@ -59,9 +59,9 @@ describe('App notification permission in the task settings', () => {
     writeFileSync(join(source, 'index.html'), '<p>Plain</p>');
     writeFileSync(join(source, 'manifest.json'), JSON.stringify({ id: 'plain', name: 'Plain', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', platforms: ['desktop'],
       entry: 'index.html', contributes: { tabs: [{ name: 'main', title: 'Plain' }] } }));
-    h.service = new ExtensionsService(join(root, 'installed'));
+    h.service = new AppsService(join(root, 'installed'));
     h.service.installFromDirectory(source, h.service.inspectDirectory(source).manifestDigest, 'folder');
-    expect((await installedExtensions.fetch(LOCAL_HOST)).extensions[0]?.permissions).toBeUndefined();
+    expect((await installedApps.fetch(LOCAL_HOST)).extensions[0]?.permissions).toBeUndefined();
     await ui.render(createNode(NotificationSettingsCard));
     expect(ui.container.querySelectorAll('[role="switch"]')).toHaveLength(2);
     expect(ui.container.textContent).not.toContain('Plain');
@@ -73,7 +73,7 @@ describe('App notification permission in the task settings', () => {
     writeFileSync(join(source, 'index.html'), '<p>Notes</p>');
     writeFileSync(join(source, 'manifest.json'), JSON.stringify({ id: 'notes', name: 'Notes', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', platforms: ['desktop'],
       entry: 'index.html', permissions: { capabilities: ['notifications'] }, contributes: { tabs: [{ name: 'main', title: 'Notes' }] } }));
-    h.service = new ExtensionsService(join(root, 'installed'));
+    h.service = new AppsService(join(root, 'installed'));
     h.service.installFromDirectory(source, h.service.inspectDirectory(source).manifestDigest, 'folder');
     const caller = { extensionId: 'notes', kind: 'background', binding: null, pageId: 7 } as BridgeCaller;
     const notify = () => answerCall(caller, 'notify', { title: 'Please review' });

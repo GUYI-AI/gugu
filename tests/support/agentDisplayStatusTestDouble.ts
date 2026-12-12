@@ -22,7 +22,6 @@ const fakePayload: AgentPresencePayload = {
   deviceId: null,
   deviceStatus: 'online',
   hostRuntimeCapability: null,
-  consecutiveDeliverFailures: 0,
   updatedAt: '2026-07-20T00:00:00.000Z',
 }
 
@@ -46,6 +45,8 @@ export function presentationOfDisplayStatus(status: AgentDisplayStatus): AgentSt
       return presentAgentStatus({ reading: null, reachability: status })
     case 'starting':
       return presentAgentStatus({ reading: null, reachability: 'online', lifecycle: 'starting' })
+    case 'resuming':
+      return presentAgentStatus({ reading: null, reachability: 'online', lifecycle: 'resuming' })
   }
 }
 
@@ -61,7 +62,6 @@ const fakePresence = {
   source: 'snapshot' as const,
   lastUpdatedAt: 0,
   lastSnapshotAt: 0,
-  lastEventAt: null,
 }
 
 const statusOverrides = new Map<string, AgentDisplayStatus>()

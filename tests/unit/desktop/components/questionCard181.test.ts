@@ -3,7 +3,7 @@
 // 待你回答 / 已回答：X(选项变灰)/ 该提问已结束;不是问我的(同事),只有问题和灰着的选项,不去读谁的会话。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
-import type { QuestionCard } from '../../../../packages/core/src/shared/ui/taskCardModels'
+import type { QuestionCard } from '../../../../packages/core/src/shared/ui/agentCardModels'
 import { createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
 const send = vi.fn(async () => 'reply-1')
@@ -91,7 +91,7 @@ describe('question card in a group (gugu-dev#181 ⑨)', () => {
   it('several parts: no choices on the card, it is answered in the task', async () => {
     settlement = { itemId: 'agent-question:q1', state: 'pending', optionId: null }
     await render({ ...CARD, options: [] })
-    expect(harness.container.textContent).toContain('到 Agent 里回答')
+    expect(harness.container.textContent).toContain('到智能体里回答')
     expect(harness.container.querySelector('[data-testid="composer-card"]')!.tagName).toBe('BUTTON')
   })
 

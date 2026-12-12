@@ -17,6 +17,7 @@ vi.mock('@gugu/session-plugins/agents', () => ({
   resolveSessionpageSessionIntegration: () => ({ identity: 'addressable', messageTransport: 'router' }),
 }));
 vi.mock('@main/core/projects/utils', () => ({ resolveSession: () => null }));
+vi.mock('@main/core/projects/resolve-session', () => ({ resolveSession: () => null }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('./session-life', () => ({ sessionLife: () => ({ enqueue: mocks.enqueue }) }));
@@ -44,20 +45,6 @@ describe('real MCP SDK to durable native/DOM receipt chain', () => {
     setSessionMessageRouter(null);
     fixture.close();
     mocks.db = undefined;
-  });
-
-  // Retargeted to a PTY target (runtime null): the router + messages-table receipt chain now applies only to non-ACP sessions.
-  it('an SDK session-direct is delivered synchronously to a live target', async () => {
-    const messageId = '11111111-1111-4111-8111-111111111111';
-    const marker = 'sdk-durable-native-dom-marker';
-    setSessionMessageRouter(async (_sessionId, message) => ({ status: 'accepted', messageId: message.id }));
-    await expect(sendMessage({
-      projectId: 'project-1', sessionId: 'parent-session',
-      clientMessageId: messageId, text: marker, kind: 'session-direct',
-    })).resolves.toMatchObject({ id: messageId, status: 'delivered' });
-    expect(fixture.sqlite.prepare('SELECT content FROM messages WHERE id = ?').get(messageId))
-      .toEqual({ content: marker });
-    expect(mocks.enqueue).not.toHaveBeenCalled();
   });
 
   it('an SDK session-direct to an ACP target goes to session-life, not the router or the messages table', async () => {

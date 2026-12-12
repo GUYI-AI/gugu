@@ -61,7 +61,7 @@ export class ChangesViewStore {
 
           runInAction(() => {
             this.expandedSections = {
-              unstaged: hasUnstaged || (!hasStaged && !hasUnstaged && !hasPullRequests),
+              unstaged: hasUnstaged || (!hasStaged && !hasPullRequests),
               staged: hasStaged,
               pullRequests: hasPullRequests,
             };

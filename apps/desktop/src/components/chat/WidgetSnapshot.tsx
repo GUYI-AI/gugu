@@ -4,8 +4,8 @@ import { AppWindow } from '../../lib/icons'
 import { useAuth } from '../../store/auth'
 import { useTheme } from '../../store/theme'
 import { useReplica } from '../../lib/replica'
-import { widgetWidthBucket } from '../../lib/widgetSnapshots'
-import { widgetSnapshot } from '../../lib/widgetSnapshot'
+import { widgetWidthBucket } from '../../lib/messages/widgetSnapshots'
+import { widgetSnapshot } from '../../lib/messages/widgetSnapshot'
 
 export function WidgetLoading({ text, loading = true }: { text: string; loading?: boolean }) {
   const { t } = useTranslation('messaging')

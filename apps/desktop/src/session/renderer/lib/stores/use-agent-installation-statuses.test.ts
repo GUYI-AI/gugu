@@ -1,5 +1,5 @@
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
-import { followRendererSession, queryClient as readModelClient } from '@/lib/replica';
+import { followRendererSession, queryClient as readModelClient, refreshFailure, useReplica } from '@/lib/replica';
 import * as agentReplicas from './agent-replicas';
 import { wireAgentReadings, agentIcons, agentInstallationStatus, agentMetadata, agentSettings, agentsMetadata, harnessModelCatalog, harnessModelCredential, installSourceVersions, managementAgent, managementAgents } from './agent-replicas';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
@@ -11,7 +11,6 @@ import { agentInstallProgressChannel, agentInstallationStatusUpdatedChannel } fr
 import { useAgentInstallationStatus, useAgentInstallationStatuses } from './use-agent-installation-statuses';
 import { LibraryHostProvider, LOCAL_LIBRARY_HOST } from '@renderer/features/library/library-host';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { useConnectionAvailability } from '@renderer/features/settings/subscriptions/use-connection-availability';
 import { connectionAvailability } from '@renderer/features/settings/subscriptions/subscription-queries';
 
 (
@@ -141,10 +140,12 @@ describe('useAgentInstallationStatuses invalidate', () => {
     });
   }
 
-  let availability: ReturnType<typeof useConnectionAvailability>;
+  // The open connection's sign-in reading (the account row's replica), as a mounted surface holds it.
+  let availability: { auth: unknown; error: Error | null };
   async function renderAvailability(machine: string | null, providerId = 'codex') {
     function Availability() {
-      availability = useConnectionAvailability(providerId, machine);
+      const reading = useReplica(connectionAvailability, [machine, providerId, 'native']);
+      availability = { auth: reading.state === 'value' ? reading.value : undefined, error: refreshFailure(reading) };
       return null;
     }
     const host = machine ? {
@@ -176,7 +177,7 @@ describe('useAgentInstallationStatuses invalidate', () => {
       return new Promise(resolve => { finish = resolve; });
     });
     await renderAvailability(null);
-    expect(availability.state).toBe('failed');
+    expect(availability.auth).toEqual({ kind: 'unknown' });
 
     let operation!: Promise<unknown>;
     await act(async () => { operation = api!.installAsync({ id: 'codex', method: 'mise' }); });
@@ -185,8 +186,7 @@ describe('useAgentInstallationStatuses invalidate', () => {
     await act(async () => { finish({ success: true, data: {} }); await operation; });
     await settle();
 
-    expect(availability.auth?.kind).toBe('unauthenticated');
-    expect(availability.state).toBe('unusable');
+    expect(availability.auth).toEqual({ kind: 'unauthenticated' });
     expect(mocks.refreshAuthStatus).toHaveBeenCalledTimes(2);
   });
 
@@ -198,7 +198,6 @@ describe('useAgentInstallationStatuses invalidate', () => {
     await settle();
 
     expect(availability.auth).toEqual({ kind: 'unknown' });
-    expect(availability.state).toBe('failed');
   });
 
   it('preserves an authentication read error after a successful install', async () => {
@@ -208,9 +207,8 @@ describe('useAgentInstallationStatuses invalidate', () => {
     await act(async () => { await api!.installAsync({ id: 'codex', method: 'mise' }); });
     await settle();
 
-    expect(availability.state).toBe('failed');
     expect(availability.error?.message).toBe('Authentication read failed');
-    expect(availability.auth?.kind).not.toBe('authenticated');
+    expect(availability.auth).not.toEqual({ kind: 'authenticated' });
   });
 
   it.each([
@@ -235,10 +233,10 @@ describe('useAgentInstallationStatuses invalidate', () => {
     await settle();
 
     expect(otherReads()).toHaveLength(1);
-    expect(queryClient.getQueryState(connectionAvailability.key('server-a', 'codex')!)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(connectionAvailability.key('server-a', 'codex', 'native')!)?.isInvalidated).toBe(true);
     expect(availability.auth).toEqual({ kind: 'unknown' });
     await renderAvailability('server-a');
-    expect(availability.auth?.kind).toBe('unauthenticated');
+    expect(availability.auth).toEqual({ kind: 'unauthenticated' });
     expect(otherReads()).toHaveLength(1);
   });
 
@@ -253,7 +251,7 @@ describe('useAgentInstallationStatuses invalidate', () => {
     await settle();
 
     expect(mocks.refreshAuthStatus.mock.calls.filter(([machine]) => machine === 'server-b')).toHaveLength(1);
-    expect(queryClient.getQueryState(connectionAvailability.key('server-a', 'codex')!)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(connectionAvailability.key('server-a', 'codex', 'native')!)?.isInvalidated).toBe(true);
   });
 
   it.each([

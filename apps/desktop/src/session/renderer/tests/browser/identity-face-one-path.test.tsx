@@ -5,16 +5,18 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Avatar } from '@/components/Avatar'
-import { lookObjectPath } from '@/components/assistantFigure/look'
-import { installAssistantShellBridge, publishAssistantShell } from '@/lib/assistantShellBridge'
+import { installShellIdentityBridge, publishShellIdentity } from '@/lib/shellIdentity'
 import { faceImageUrl, identityFace } from '@/lib/identityFace'
 import { installIdentityDirectoryBridge, publishIdentityDirectory, readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { memberFace } from '@/lib/memberFaces'
+import { AutomationAgentAvatar } from '@renderer/features/automations/components/AutomationAgentAvatar'
+import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings'
 import { senderAvatarUrl } from '@renderer/lib/chat/sender-avatar'
 import { displayIdentity } from '../../../../../../../tests/support/testHarness'
 import '@/styles/tokens.css'
 
-const LOOK = `https://example.supabase.co/storage/v1/object/public/avatars/${lookObjectPath(3)}?rest=happy`
+// A look address the retired assistant figure stored in the avatar field (agent-look/v1/<colour>.webp?rest=…).
+const LOOK = 'https://example.supabase.co/storage/v1/object/public/avatars/agent-look/v1/mint.webp?rest=happy'
 const people = [
   { id: 'agent-plain', type: 'agent' as const, avatar: null },
   { id: 'agent-with-look', type: 'agent' as const, avatar: LOOK },
@@ -32,10 +34,8 @@ let host: HTMLDivElement
 beforeEach(() => {
   installIdentityDirectoryBridge()
   publishIdentityDirectory(Object.fromEntries(people.map((p) => [p.id, displayIdentity(p.id, { type: p.type, display_name: p.id, avatar: p.avatar })])), null)
-  installAssistantShellBridge()
-  publishAssistantShell({ cloudAvailable: false, canHostHere: true, cloud: null, loadError: null,
-    assistant: { id: 'agent-assistant', display_name: 'assistant', avatar: null, created_at: null },
-    assistantState: 'found', ownerName: 'U', chatId: null, home: null, setup: null, member: false, preparing: false } as never)
+  installShellIdentityBridge()
+  publishShellIdentity({ ownerId: null, ownerName: 'U', ownerAvatar: null, retiredAssistant: { id: 'agent-assistant', display_name: 'assistant', avatar: null }, retiredAssistantState: 'found', retiredAssistantChatId: null } as never)
   host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
 })
@@ -61,7 +61,7 @@ describe('an ordinary agent', () => {
     expect(img?.getAttribute('src')).toBe(face('agent-plain'))
   })
 
-  it('a stored look address still draws the beam, never the bird', async () => {
+  it('a stored look address draws the beam', async () => {
     const img = await drawn(<Avatar name="a" seed="agent-with-look" avatarUrl={LOOK} isAgent size={32} />)
     expect(host.querySelector('canvas')).toBeNull()
     expect(img?.getAttribute('src')).toBe(face('agent-with-look'))
@@ -74,18 +74,43 @@ describe('an ordinary agent', () => {
     expect(senderAvatarUrl('session:s1', bridge, () => 'agent-plain')).toBe(face('agent-plain'))
   })
 
+  it('a schedule waits for its owner, uses the same face, and recovers from a broken picture', async () => {
+    expect(await drawn(<AutomationAgentAvatar sessionId="scheduled" />)).toBeNull()
+    await act(async () => sessionAgentBindings.note('scheduled', 'agent-plain'))
+    const img = host.querySelector('img')!
+    expect(img.getAttribute('src')).toBe(face('agent-plain'))
+    expect(img.alt).toBe('')
+    await act(async () => { img.dispatchEvent(new Event('error')) })
+    expect(host.querySelector('[data-avatar-error]')?.getBoundingClientRect().width).toBe(16)
+    await act(async () => sessionAgentBindings.note('scheduled', 'agent-assistant'))
+    expect(host.querySelector('img')?.getAttribute('src')).toBe(face('agent-assistant'))
+  })
+
   it('App page member, OS notification and phone tab (memberFace): the same string', async () => {
     expect(await memberFace('agent-plain', null)).toBe(face('agent-plain'))
   })
 })
 
 describe('the assistant', () => {
-  it('is the one identity that animates; its still poster is the image-path string', async () => {
-    await drawn(<Avatar name="a" seed="agent-assistant" isAgent size={40} />)
-    expect(host.querySelector('canvas[data-assistant-figure]')).not.toBeNull()
-    const still = await drawn(<Avatar name="a" seed="agent-assistant" isAgent size={19} still />)
-    expect(still?.getAttribute('src')).toBe(face('agent-assistant'))
+  it('draws the beam like any agent: nothing animates', async () => {
+    const img = await drawn(<Avatar name="a" seed="agent-assistant" isAgent size={40} />)
+    expect(host.querySelector('canvas')).toBeNull()
+    expect(img?.dataset.face).toBe('agent')
+    expect(img?.getAttribute('src')).toBe(face('agent-assistant'))
   })
+})
+
+it('draws the same group initials after a failed image and accepts a replacement URL', async () => {
+  const group = (avatarUrl?: string) => <Avatar name="设计工作室" seed="design" variant="group" avatarUrl={avatarUrl} size={32} />
+  await drawn(group())
+  const label = () => host.querySelector('[data-group-face] text')?.textContent
+  expect(label()).toBe('设计')
+  const image = await drawn(group('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>'))
+  await act(async () => { image!.dispatchEvent(new Event('error')) })
+  expect(label()).toBe('设计')
+  const replacement = await drawn(group('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="32"/>'))
+  expect(replacement?.dataset.face).toBe('picture')
+  expect(label()).toBeUndefined()
 })
 
 describe('a human', () => {

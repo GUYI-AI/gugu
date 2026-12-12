@@ -1,7 +1,7 @@
 import { metadataSeparator } from '@/i18n/format'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { useTranslation } from 'react-i18next'
-import { deviceVersionLabel } from '@/lib/deviceVersionLabel'
+import { deviceVersionLabel } from '../../lib/devices/deviceVersionLabel'
 import { formatRelativeTime } from '@/lib/relativeTime'
 import { SettingsGroup, SettingsRow } from '../settings/SettingsPrimitives'
 import { Check } from '@/lib/icons'

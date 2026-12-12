@@ -5,6 +5,7 @@ import type { MarkdownTrust } from '@gugu/session-shared/markdown/dialect';
 import { APP_RUNTIME_MARKDOWN_CSS } from '@shared/extensions/app-runtime-protocol';
 import { revealMarkdownAnchor } from '../../components/markdown/revealAnchor';
 import { renderMermaidDiagram } from '@gugu/session-chat-ui/mermaid';
+import { drawFigures } from '@gugu/session-chat-ui/markdown-figures';
 import { guguError } from './host';
 
 /**
@@ -22,7 +23,7 @@ import { guguError } from './host';
 
 type Density = 'compact' | 'comfortable';
 type RenderOptions = { trust: MarkdownTrust; density: Density; frontmatter: boolean; sourceLines: boolean; file: unknown };
-type FileChange = { kind: string; entries?: { id: string; version?: number | null }[]; gone?: string[] };
+type FileChange = { kind: string; entries?: { id: string; updatedAt?: string | null }[]; gone?: string[] };
 /** What a link, an image and a code block's copy button need of `gugu` (create-gugu.ts hands its own object). */
 type LinkVerbs = {
   openLink(url: string): Promise<unknown>;
@@ -34,7 +35,6 @@ type LinkVerbs = {
   files: {
     openWith?(file: unknown, options?: { at?: Record<string, string> }): Promise<unknown>;
     open(file: unknown): Promise<unknown>;
-    readVersion(file: unknown, n: number): Promise<unknown>;
     onChanged(place: unknown, handler: (change: FileChange) => void): () => void;
   };
 };
@@ -62,17 +62,15 @@ let highlighter: Promise<{ hl: ChatHighlighter; paint: (code: HTMLElement, resul
 const MAX_HIGHLIGHTED = 200;
 const highlighted = new Map<string, HighlightResult>();
 
-const MERMAID = 'pre > code.language-mermaid, pre > code.language-mmd';
-
 function colourCode(root: HTMLElement): void {
-  const blocks = [...root.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')].filter((code) => !code.matches(MERMAID));
+  const blocks = [...root.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')].filter((code) => !code.closest('.gg-md-figure'));
   if (blocks.length === 0) return;
   highlighter ??= import('@gugu/session-chat-ui/highlight').then((m) => ({ hl: m.createDefaultHighlighter(), paint: m.paintHighlight }));
   // Once loaded, this runs as a microtask, before the page paints: a re-render does not flash uncoloured code.
   void highlighter.then(({ hl, paint }) => {
     for (const code of blocks) {
       const lang = /language-(\S+)/.exec(code.className)?.[1];
-      const text = code.textContent ?? '';
+      const text = code.textContent;
       const key = `${lang}\u0000${text}`;
       const done = () => {
         let result = highlighted.get(key) ?? null;
@@ -90,36 +88,31 @@ function colourCode(root: HTMLElement): void {
   });
 }
 
-// ── mermaid: the renderer the host's documents use (securityLevel strict), one diagram at a time ──
+// ── mermaid: the renderer and the drawing the host's documents use (securityLevel strict) ──
 
 const MAX_DIAGRAMS = 50;
 const diagrams = new Map<string, string>();
+const undraw = new WeakMap<HTMLElement, () => void>();
 
+/**
+ * An App page draws diagrams only (`figures` below): a figure or a page fence stays the code it is. A chart pele cannot
+ * draw shows its source. No viewer, no page: those verbs of the host's drawing are never reached here.
+ */
 function drawDiagrams(root: HTMLElement): void {
-  for (const code of root.querySelectorAll<HTMLElement>(MERMAID)) {
-    const pre = code.parentElement!;
-    const chart = code.textContent ?? '';
-    const show = (svg: string) => {
-      const box = document.createElement('div');
-      box.className = 'gg-md-mermaid';
-      if (pre.dataset.line) box.dataset.line = pre.dataset.line;
-      box.innerHTML = svg;
-      pre.replaceWith(box);
-    };
-    const hit = diagrams.get(chart);
-    if (hit !== undefined) {
-      show(hit);
-      continue;
-    }
-    // A chart pele cannot draw stays the code block it was.
-    renderMermaidDiagram(chart)
-      .then((svg) => {
-        if (diagrams.size >= MAX_DIAGRAMS) diagrams.delete(diagrams.keys().next().value!);
-        diagrams.set(chart, svg);
-        if (pre.isConnected) show(svg);
-      })
-      .catch(() => undefined);
-  }
+  undraw.get(root)?.();
+  const zh = /^zh\b/i.test(document.documentElement.lang);
+  undraw.set(root, drawFigures(root, {
+    labels: { diagram: '', diagramFailed: zh ? '无法渲染图表' : 'Could not render diagram', viewDiagram: '', page: '', expandPage: '', closePage: '' },
+    peekMermaid: (chart) => diagrams.get(chart) ?? null,
+    renderMermaid: (chart, signal) => renderMermaidDiagram(chart, signal).then((svg) => {
+      if (diagrams.size >= MAX_DIAGRAMS) diagrams.delete(diagrams.keys().next().value!);
+      diagrams.set(chart, svg);
+      return svg;
+    }, () => null),
+    pageHeight: () => undefined,
+    setPageHeight: () => undefined,
+    openLink: () => undefined,
+  }));
 }
 
 // ── links: one policy for every App page, the host's ──
@@ -173,16 +166,16 @@ function followLink(root: HTMLElement, gugu: LinkVerbs, file: unknown, href: str
 
 // ── images: a file the document names, read through this page's `gugu.files` (its grants, the host's resolver) ──
 
-/** An image's file: a group file's link (`?v=` that kept version), or a file beside the document. Anything else is none. */
-function imageOf(file: unknown, src: string): { ref: object; version?: number } | null {
+/** An image's file: a group file's link, or a file beside the document. Anything else is none. */
+function imageOf(file: unknown, src: string): { ref: object } | null {
   const link = parseGroupFileLink(src);
-  if (link) return { ref: { id: link.itemId }, ...(link.version === undefined ? {} : { version: link.version }) };
+  if (link) return { ref: { id: link.itemId } };
   const sibling = siblingOf(file, src);
   return sibling && { ref: sibling };
 }
 
 /** `url` once read; `failed` the host's reason; neither once settled: not a picture (a text file), the chip it was. */
-type Picture = { settled: boolean; url?: string; failed?: string; chat?: string; id?: string; version?: number | null };
+type Picture = { settled: boolean; url?: string; failed?: string; chat?: string; id?: string; name?: string; updatedAt?: string | null };
 const MAX_PICTURES = 100;
 /** Per file named: read once for the page however often its documents render, so a re-render paints it at once. */
 const pictures = new Map<string, Picture>();
@@ -194,27 +187,23 @@ function forget(key: string): void {
   pictures.delete(key);
 }
 
-async function readPicture(gugu: LinkVerbs, { ref, version }: { ref: object; version?: number }): Promise<Omit<Picture, 'settled'>> {
-  if (version !== undefined) {
-    const kept = await gugu.files.readVersion(ref, version);
-    return kept instanceof Blob && kept.type.startsWith('image/') ? { url: URL.createObjectURL(kept) } : {};
-  }
-  const opened = (await gugu.files.open(ref)) as { type?: string; entry?: { id?: string; chat?: string; version?: number | null; contentType?: string }; blob?(): Promise<Blob>; close?(): void };
+async function readPicture(gugu: LinkVerbs, { ref }: { ref: object }): Promise<Omit<Picture, 'settled'>> {
+  const opened = (await gugu.files.open(ref)) as { type?: string; entry?: { id?: string; chat?: string; name?: string; updatedAt?: string | null; contentType?: string }; blob?(): Promise<Blob>; close?(): void };
   if (opened.type !== 'binary' || !opened.entry?.contentType?.startsWith('image/') || !opened.blob) {
     opened.close?.();
     return {};
   }
-  const { id, chat, version: current } = opened.entry;
-  return { url: URL.createObjectURL(await opened.blob()), id, chat, version: current };
+  const { id, chat, name, updatedAt } = opened.entry;
+  return { url: URL.createObjectURL(await opened.blob()), id, chat, name, updatedAt };
 }
 
-/** A new version of a picture's file, or the file gone: read it again where it is shown (`files.onChanged`, its chat). */
+/** A picture's file changed (its `updatedAt`), or gone: read it again where it is shown (`files.onChanged`, its chat). */
 function watchChat(gugu: LinkVerbs, chat: string): void {
   if (watched.has(chat)) return;
   watched.add(chat);
   gugu.files.onChanged({ chat }, (change) => {
-    const now = new Map((change.entries ?? []).map((entry) => [entry.id, entry.version]));
-    const stale = [...pictures].filter(([, p]) => p.chat === chat && p.id && (change.gone?.includes(p.id) || (now.has(p.id) && now.get(p.id) !== p.version)));
+    const now = new Map((change.entries ?? []).map((entry) => [entry.id, entry.updatedAt]));
+    const stale = [...pictures].filter(([, p]) => p.chat === chat && p.id && (change.gone?.includes(p.id) || (now.has(p.id) && now.get(p.id) !== p.updatedAt)));
     for (const [key] of stale) forget(key);
     if (stale.length > 0) repaint();
   });
@@ -226,7 +215,7 @@ function fill(slot: HTMLElement, picture: Picture | undefined): void {
   if (!picture?.settled) slot.dataset.ggImage = 'loading';
   else if (picture.url) {
     slot.dataset.ggImage = 'shown';
-    slot.replaceChildren(Object.assign(document.createElement('img'), { className: 'gg-md-img', src: picture.url, alt: slot.textContent ?? '' }));
+    slot.replaceChildren(Object.assign(document.createElement('img'), { className: 'gg-md-img', src: picture.url, alt: slot.textContent }));
   } else if (picture.failed) {
     slot.dataset.ggImage = 'failed';
     slot.append(` — ${picture.failed}`);
@@ -255,10 +244,7 @@ function paintImages({ root, gugu, options }: Rendered): void {
           }
           Object.assign(picture, read, { settled: true });
           if (picture.chat) watchChat(gugu, picture.chat);
-          for (const root of document.querySelectorAll(`[${ROOT_MARK}]`)) {
-            const entry = byRoot.get(root);
-            if (entry) paintImages(entry);
-          }
+          repaint(paintImages);
         });
     }
     fill(slot, pictures.get(key));
@@ -279,7 +265,7 @@ function paint(entry: Rendered): void {
   // Images stay nodes, painted as link chips (the HTML loads nothing; `paintImages` fills those naming a file); the
   // transcript's HTML, sanitized once.
   // `sourceLines`: each block says the text's lines it came from (`data-line="3-5"`): a page finds a line's block by it.
-  root.innerHTML = documentToHtml(text, { trust: options.trust, frontmatter: options.frontmatter, keepImageNodes: true, sourceLines: options.sourceLines });
+  root.innerHTML = documentToHtml(text, { trust: options.trust, frontmatter: options.frontmatter, keepImageNodes: true, sourceLines: options.sourceLines, figures: ['mermaid'] });
   const copyLabel = /^zh\b/i.test(document.documentElement.lang) ? '复制' : 'Copy';
   for (const button of root.querySelectorAll('[data-gg-copy]')) {
     if (!entry.gugu.clipboard) {
@@ -296,11 +282,11 @@ function paint(entry: Rendered): void {
   paintImages(entry);
 }
 
-/** Every document on the page, drawn again. */
-function repaint(): void {
+/** Repaint all attached markdown roots, either fully or for a settled image. */
+function repaint(draw: (entry: Rendered) => void = paint): void {
   for (const root of document.querySelectorAll(`[${ROOT_MARK}]`)) {
     const entry = byRoot.get(root);
-    if (entry) paint(entry);
+    if (entry) draw(entry);
   }
 }
 
@@ -308,8 +294,39 @@ let themeWatch: MutationObserver | null = null;
 /** A diagram is drawn for the page's theme: when the person switches it, the documents on the page are drawn again. */
 function watchTheme(): void {
   if (themeWatch) return;
-  themeWatch = new MutationObserver(repaint);
+  themeWatch = new MutationObserver(() => repaint());
   themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-gugu-theme'] });
+}
+
+function handleRenderedClick(root: HTMLElement, gugu: LinkVerbs, made: Rendered, event: MouseEvent): void {
+  const copy = (event.target as Element | null)?.closest?.('[data-gg-copy]');
+  const clipboard = gugu.clipboard;
+  if (copy && clipboard && root.contains(copy)) {
+    const code = copy.closest('.gg-md-code')?.querySelector('pre')?.textContent ?? '';
+    void clipboard.writeText(code).then(
+      () => {
+        copy.setAttribute('data-copied', '');
+        setTimeout(() => copy.removeAttribute('data-copied'), 1500);
+      },
+      (error: unknown) => gugu.reportError(error instanceof Error ? error.message : String(error))
+    );
+    return;
+  }
+  const link = (event.target as Element | null)?.closest?.('a[href]');
+  if (!link || !root.contains(link)) return;
+  event.preventDefault();
+  const href = link.getAttribute('href') ?? '';
+  // A picture drawn here opens as the image it was read as, named: the host opens it in the viewer at once. As a bare
+  // link (`gugu-file://<id>`) the host would not know it is an image until it looked it up, and would swap this page's
+  // tab for a waiting page meanwhile.
+  const image = link.getAttribute('data-gg-image') === 'shown' ? imageOf(made.options.file, href) : null;
+  const picture = image && pictures.get(JSON.stringify(image));
+  if (image && picture?.url) {
+    void gugu.files.openWith?.({ ...(picture.name ? { name: picture.name } : {}), ...image.ref })
+      ?.catch((error: unknown) => gugu.reportError(error instanceof Error ? error.message : String(error)));
+    return;
+  }
+  followLink(root, gugu, made.options.file, href, event);
 }
 
 /** `render(element, text, options)`: exported for the runtime's own tests; a page reaches it only through `gugu.markdown()`. */
@@ -323,25 +340,7 @@ export function renderer(gugu: LinkVerbs) {
       const root = document.createElement('div');
       root.setAttribute(ROOT_MARK, '');
       const made: Rendered = { target, root, text, options: given, gugu };
-      root.addEventListener('click', (event) => {
-        const copy = (event.target as Element | null)?.closest?.('[data-gg-copy]');
-        const clipboard = gugu.clipboard;
-        if (copy && clipboard && root.contains(copy)) {
-          const code = copy.closest('.gg-md-code')?.querySelector('pre')?.textContent ?? '';
-          void clipboard.writeText(code).then(
-            () => {
-              copy.setAttribute('data-copied', '');
-              setTimeout(() => copy.removeAttribute('data-copied'), 1500);
-            },
-            (error: unknown) => gugu.reportError(error instanceof Error ? error.message : String(error))
-          );
-          return;
-        }
-        const link = (event.target as Element | null)?.closest?.('a[href]');
-        if (!link || !root.contains(link)) return;
-        event.preventDefault();
-        followLink(root, gugu, made.options.file, link.getAttribute('href') ?? '', event);
-      });
+      root.addEventListener('click', (event) => handleRenderedClick(root, gugu, made, event));
       byTarget.set(target, made);
       byRoot.set(root, made);
       entry = made;

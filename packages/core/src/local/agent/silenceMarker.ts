@@ -7,7 +7,7 @@
  * group's running-bar preview card (#6357) — and both hide a reply made of nothing but this marker.
  */
 
-export const NO_REPLY_MARKER = '[NO_REPLY]';
+const NO_REPLY_MARKER = '[NO_REPLY]';
 
 /** The marker as agents actually emit it: bare, or fenced in inline code. Longest first, so a fence is taken whole. */
 const FORMS = [`\`${NO_REPLY_MARKER}\``, NO_REPLY_MARKER] as const;
@@ -19,9 +19,7 @@ const FORMS = [`\`${NO_REPLY_MARKER}\``, NO_REPLY_MARKER] as const;
  * `streaming` also accepts a trailing *prefix* of the marker. Without it the marker types itself out one chunk at a
  * time and vanishes on commit — a flash is still something the reader saw.
  *
- * Empty text is deliberately NOT silence. An assistant message exists before its first chunk arrives, and
- * `pendingTurnHeader` reads that existence to decide the turn already has a voice — call the empty state silence and
- * the turn's live header misreads the turn for the whole time the agent is thinking.
+ * Empty text is deliberately not silence; it does not contain a marker.
  */
 export function isGuguSilence(text: string, opts?: { streaming?: boolean }): boolean {
   let rest = text.trimStart();

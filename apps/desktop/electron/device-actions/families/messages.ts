@@ -67,7 +67,7 @@ async function withDb(run: () => Promise<Outcome>): Promise<Outcome> {
 }
 
 /** SQL 字面量(sqlite3 命令行没有参数绑定):单引号加倍、去掉 NUL。 */
-export const sqlText = (value: string) => `'${value.replace(/\0/g, '').replace(/'/g, "''")}'`
+const sqlText = (value: string) => `'${value.replace(/\0/g, '').replace(/'/g, "''")}'`
 /** LIKE 的「包含」模式,% _ \ 转义(配 ESCAPE '\')。 */
 const sqlContains = (value: string) => `${sqlText(`%${value.replace(/[\\%_]/g, (c) => `\\${c}`)}%`)} ESCAPE '\\'`
 const sqlHex = (value: string) => `X'${Buffer.from(value, 'utf8').toString('hex')}'`
@@ -82,7 +82,7 @@ export const appleNanos = (ms: number) => (BigInt(Math.round(ms - APPLE_EPOCH_MS
 /** message.date 统一成纳秒(秒的乘上去),用来和 appleNanos 比。 */
 const DATE_NS = '(CASE WHEN m.date > 1000000000000 OR m.date < -1000000000000 THEN m.date ELSE m.date * 1000000000 END)'
 
-export function localIso(date: Date | null): string | null {
+function localIso(date: Date | null): string | null {
   if (!date || Number.isNaN(date.getTime())) return null
   const pad = (n: number) => String(Math.trunc(Math.abs(n))).padStart(2, '0')
   const off = -date.getTimezoneOffset()
@@ -138,7 +138,7 @@ interface MessageRow {
 
 interface AttachmentRow { mid: number; filename: string | null; name: string | null; mime: string | null; size: number | null }
 
-export interface MessageOut {
+interface MessageOut {
   id: number
   time: string | null
   from_me: boolean
@@ -587,8 +587,7 @@ export function createMessagesFamily(): ActionFamily {
         const limit = clampInt(num(args, 'limit'), 50, 1, 200)
         const rows = await loadMessages(ctx, ['m.is_read = 0', 'm.is_from_me = 0'], limit + 1, true)
         const messages = rows.slice(0, limit)
-        const groups = new Map<string, MessageOut[]>()
-        for (const m of messages) groups.set(m.sender, [...(groups.get(m.sender) ?? []), m])
+        const groups = Map.groupBy(messages, (message) => message.sender)
         return ok({ total: messages.length, sender_count: groups.size, truncated: rows.length > limit, groups: [...groups].map(([sender, list]) => ({ sender, messages: list })) })
       }),
     },

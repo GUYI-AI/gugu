@@ -44,7 +44,7 @@ let harness: ReturnType<typeof createReactHarness> | undefined
 const guidance = () => page.getByRole('button', { name: 'Allow background messages', exact: true })
 async function openSettings() {
   harness = createReactHarness()
-  await harness.render(<LocalizationProvider><ThemeProvider><GeneralSection onOpenPermissions={() => {}} /></ThemeProvider></LocalizationProvider>)
+  await harness.render(<LocalizationProvider><ThemeProvider><GeneralSection /></ThemeProvider></LocalizationProvider>)
 }
 beforeEach(async () => {
   // The phone's maker is the account replica `phoneInstallation`: read for whoever is signed in.

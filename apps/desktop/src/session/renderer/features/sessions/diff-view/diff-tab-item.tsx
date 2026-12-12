@@ -12,7 +12,7 @@ import type { DiffTabResource } from './stores/diff-tab-resource';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 // diffGroup 是稳定枚举，只在展示边界映射成本地化后缀。
-export function diffGroupSuffixKey(diffGroup: DiffTabResource['diffGroup']) {
+function diffGroupSuffixKey(diffGroup: DiffTabResource['diffGroup']) {
   switch (diffGroup) {
     case 'disk':
       return 'diff.groupWorkingTree' as const;

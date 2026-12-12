@@ -98,13 +98,12 @@ export function useTailPinning({ resetKey, messages, enabled, messageWindow, scr
 
   useEffect(() => {
     if (!enabled) return
-    const feed = messages
-    const firstId = feed.length ? feed[0].id : null
-    const lastId = feed.length ? feed[feed.length - 1].id : null
+    const track = messages.length
+      ? { firstId: messages[0].id, lastId: messages[messages.length - 1].id } : { firstId: null, lastId: null }
     if (baselineRef.current) {
-      if (feed.length === 0) return
+      if (messages.length === 0) return
       baselineRef.current = false
-      lastTrackRef.current = { firstId, lastId }
+      lastTrackRef.current = track
       lastNavigationRef.current = messageWindow?.navigationVersion ?? 0
       if (messageWindow?.navigation === 'anchor') return
       if (prepareForSavedPosition()) return
@@ -113,10 +112,10 @@ export function useTailPinning({ resetKey, messages, enabled, messageWindow, scr
     }
     const navigated = lastNavigationRef.current !== (messageWindow?.navigationVersion ?? 0)
     lastNavigationRef.current = messageWindow?.navigationVersion ?? 0
-    if (navigated && (messageWindow?.navigation === 'older' || messageWindow?.navigation === 'newer' || messageWindow?.navigation === 'anchor')) { lastTrackRef.current = { firstId, lastId }; return }
-    if (navigated && messageWindow?.navigation === 'latest') { pinToBottom(); lastTrackRef.current = { firstId, lastId }; return }
-    if (classifyFeedChange(lastTrackRef.current, feed, isAtBottomRef.current).pin) pinToBottom()
-    lastTrackRef.current = { firstId, lastId }
+    if (navigated && (messageWindow?.navigation === 'older' || messageWindow?.navigation === 'newer' || messageWindow?.navigation === 'anchor')) { lastTrackRef.current = track; return }
+    if (navigated && messageWindow?.navigation === 'latest') { pinToBottom(); lastTrackRef.current = track; return }
+    if (classifyFeedChange(lastTrackRef.current, messages, isAtBottomRef.current).pin) pinToBottom()
+    lastTrackRef.current = track
   }, [messages, enabled, pinToBottom, prepareForSavedPosition, messageWindow?.navigationVersion, messageWindow?.navigation, isAtBottomRef])
 
   // Content and viewport size changes are pinned by the list itself (lib/flowList.ts), before the frame is painted.

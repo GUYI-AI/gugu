@@ -134,5 +134,5 @@ describe('vite.config.mts 的每一次 rollup 构建都挂着这个插件', () =
       electron: reading.electron.map(() => true),
       host: reading.host.map(() => true),
     })
-  }, 120_000)
+  })
 })

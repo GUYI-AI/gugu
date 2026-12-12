@@ -119,6 +119,25 @@ const rawHttpCall = {
   selector: ":matches(CallExpression[callee.type='MemberExpression'][callee.object.name=/^(http|https)$/][callee.property.name=/^(request|get)$/], CallExpression[callee.property.name='fetch'][callee.object.property.name=/^(defaultSession|session)$/], CallExpression[callee.property.name='fetch'][callee.object.callee.property.name='fromPartition'])",
   message: egressMessage
 }
+// @@@locale-hook-deps - a hook that keeps a result made with the app's words lists the translator among its inputs:
+// the session page's `translate` (use-session-messages.ts) and react-i18next's `t` change identity when the person switches
+// language, and a hook that leaves them out keeps the words of the language it first ran in (#4370: the new-agent engine
+// menu kept 「已安装」 after a switch to English). The session code runs without react-hooks/exhaustive-deps (the task-fusion
+// override below), so these two gates are the narrow, syntactic form of that one check, inside the same cached pass.
+// Elsewhere exhaustive-deps itself covers it (scope-aware: a `t` declared inside the callback is not this case, and these
+// selectors cannot tell, which is why they stay on the session code).
+const hookWithDeps = "CallExpression[callee.name=/^use(Memo|Callback|Effect|LayoutEffect)$/][arguments.1.type='ArrayExpression']"
+const localeHookGates = [
+  {
+    selector: hookWithDeps + ":has(:function Identifier[name='translate']:not(.property):not(.key)):not(:has(ArrayExpression > Identifier[name='translate']))",
+    message: 'This hook reads translate but does not list it: after a language switch it keeps the old words. Add translate to its dependencies.'
+  },
+  {
+    selector: hookWithDeps + ":has(:function CallExpression > Identifier.callee[name='t']):not(:has(ArrayExpression > Identifier[name='t']))",
+    message: 'This hook calls t but does not list it: after a language switch it keeps the old words. Add t to its dependencies.'
+  }
+]
+
 // An override replaces no-restricted-syntax whole: the host-code overrides below spread these to keep the top-level gates.
 const topLevelSyntaxGates = [noSyncSpawnInput, noBareAuthRefresher, noMintCanonicalPath, noDynamicElectronImport]
 
@@ -200,8 +219,9 @@ module.exports = {
         // 绿灯 —— 比留着 any 更坏。留待后续按模块真正收敛。
         '@typescript-eslint/no-explicit-any': 'off',
         // 改依赖数组会改运行时行为(多跑一次 effect、少订阅一次),不是能盲改的东西;
-        // 20 处命中里已有若干带 disable 注释说明过理由。
+        // 20 处命中里已有若干带 disable 注释说明过理由。漏了 translate / t 的那一种由 localeHookGates 拦(@@@locale-hook-deps)。
         'react-hooks/exhaustive-deps': 'off',
+        'no-restricted-syntax': ['error', ...topLevelSyntaxGates, ...localeHookGates],
         // 命中的 6 处是 `(string & {})`(保留字面量补全的惯用法)与 `= {}` 的默认类型参数,
         // 都是正当写法;这条规则在 typescript-eslint v8 里本身也已拆分废弃。
         '@typescript-eslint/ban-types': 'off'
@@ -353,7 +373,7 @@ module.exports = {
       // certificates, deadlines and failure wording are decided there. Node's globals and raw stacks skip all of it:
       // behind a system-only proxy every Gugu tool call failed while the rest of the app worked. Tests stub on purpose.
       files: ['apps/desktop/electron/**', 'packages/core/src/**', 'packages/session-core/src/**', 'packages/session-runtime/src/**', 'packages/session-plugins/src/**'],
-      excludedFiles: ['**/*.test.*', '**/test-support/**', '**/__tests__/**', 'apps/desktop/electron/egress/**', 'packages/core/src/shared/egress/**', 'packages/core/src/local/loopback.ts', 'apps/desktop/electron/lib/file-response.ts'],
+      excludedFiles: ['**/*.test.*', '**/test-support/**', '**/__tests__/**', 'apps/desktop/electron/egress/**', 'apps/desktop/electron/foundation/egress/**', 'packages/core/src/shared/egress/**', 'packages/core/src/local/loopback.ts', 'apps/desktop/electron/foundation/lib/file-response.ts'],
       rules: {
         'no-restricted-globals': ['error', ...['fetch', 'WebSocket'].map((name) => ({ name, message: egressMessage }))],
         // Overrides replace a rule whole: the AbortSignal.any entry is repeated from the top level.

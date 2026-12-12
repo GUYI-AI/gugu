@@ -51,7 +51,7 @@ export const acpPlatformInjectionSchema = z.object({
   })).optional(),
   /**
    * 签发响应的 `callable_routes`(#6921):网关路由原文 → 这枚令牌在那条路由上能调的模型。
-   * 适配器据此决定开不开 harness 自己的内置工具(codex 出图)。缺席 = 老服务端 = 没有。
+   * 适配器据此决定开不开 harness 自己的内置工具(codex 联网搜索)。缺席 = 老服务端 = 没有。
    * ⚠️ 与 `contextWindow` 同一条理由:zod 会静默丢掉没声明的键。
    */
   callableRoutes: z.record(z.string().min(1), z.array(z.string().min(1))).optional(),
@@ -64,13 +64,6 @@ export { agentRunContextKey, agentRunContextSchema, type AgentRunContext } from 
 export const acpRuntimeStartInputSchema = acpStartInputSchema.extend({
   /** Host-owned executable resolution (#5681); never accepted from the renderer contract. */
   runContext: agentRunContextSchema,
-  /** Host-resolved source facts for a provider-specific runtime fork. */
-  forkSourceSession: z.object({
-    id: z.string(),
-    title: z.string(),
-    providerId: z.string(),
-    providerSessionEndpoint: z.string().url().optional(),
-  }).optional(),
   platform: acpPlatformInjectionSchema.optional(),
   /**
    * 这次启动**钉的那个平台模型**(咕咕规范 id),由宿主按会话记录给出;不走平台额度时缺席。
@@ -126,6 +119,7 @@ const detachedPromptInputSchema = z.object({
   sessionId: z.string(),
   prompt: promptInputSchema,
   steerIfBusy: z.boolean().optional(),
+  noQueue: z.boolean().optional(),
 });
 const detachedPromptResponseSchema = z.object({
   requestId: z.string(),
@@ -134,6 +128,8 @@ const detachedPromptResponseSchema = z.object({
   steered: z.boolean().optional(),
   declined: z.boolean(),
   missing: z.literal(true).optional(),
+  /** The agent is busy and the caller asked not to queue (noQueue): it keeps the prompt. */
+  busy: z.literal(true).optional(),
   /** Why the runtime declined before admission (a failed live setting), shown on the refused input. */
   reason: z.string().optional(),
 });
@@ -260,7 +256,7 @@ export const acpRuntimeApiContract = defineContract({
     }).nullable(),
   }),
   /**
-   * #6396 宿主告诉一条活会话一件事:转录里画一行(`notice`,给人看,❌ 进 agent 的上下文)。
+   * 宿主告诉一条活会话一件事:转录里画一行(`notice`,给人看,❌ 进 agent 的上下文)。
    * **只在私有合同里**:这是宿主的事实,渲染进程不发起它。会话不在这个 worker 里 ⇒ `delivered: false`。
    * #6490 这里曾经还有一格「挂到 agent 下一轮开头的一段话」,用来推改名后的身份块 —— 可变事实走一次性推送,
    * 推不到终端会话、进程一重启就丢。名字现在不进 agent 的上下文(要知道就调 profile_whoami),那一格没有调用方了,删掉。
@@ -272,7 +268,6 @@ export const acpRuntimeApiContract = defineContract({
         code: sessionNoticeCodeSchema,
         detail: z.string(),
         effectiveValue: z.string().optional(),
-        previousValue: z.string().optional(),
       }).optional(),
       /** #6387 扩展的「附带」:随下一轮进去、进转录;同键替换(见 SessionCell.setTurnContext)。 */
       turnContext: z.object({ key: z.string().min(1), text: z.string().min(1) }).optional(),

@@ -1,7 +1,8 @@
-import { QueryClient, QueryObserver, focusManager, hashKey, keepPreviousData, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
+import { QueryClient, QueryObserver, focusManager, hashKey, keepPreviousData, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
 import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { observeRendererSession } from './sessionPublication'
 import { recordSnapshotRefusal } from './perfCounters'
+import { replicaNetwork } from './replicaNetwork'
 import { rendererLogger } from './log'
 import { freezeInDev } from './freeze-in-dev'
 
@@ -71,17 +72,19 @@ type Definition<A extends unknown[], V> = {
   name: string
   /** `account`: the reader gets the account id and the cache and snapshot leave with the account. `device`: this device's data. */
   scope: Scope
-  read: (owner: string, ...args: A) => Promise<V>
   /** How long a value is fresh (ms); past it, a mount or `refresh` reads again in the background. Default 0. */
   fresh?: number
-  /** How long an entry nobody shows stays in memory (ms). Default: as long as the account (Infinity). */
-  keep?: number
+  /**
+   * How long an entry nobody shows stays in memory (ms). Default: as long as the account (Infinity). A function decides per
+   * entry: an entry keyed by free text (a search typed) is never asked again, so it is kept briefly while the rest stay.
+   */
+  keep?: number | ((...args: Later<A>) => number)
   /**
    * Keep the last value across restarts (localStorage). Display values only: never tokens or credentials. A persisting
    * model declares its limits (@@@client-state-model, persistence): an entry larger than `maxBytes` is not kept (it is
    * unknown on the next start), and only the newest `maxEntries` keys of this model are kept. A refused write is said
    * (console error and a diagnostics counter), ❌ swallowed. The two snapshot blocks (account, device) stay within
-   * SNAPSHOT_BUDGET_BYTES summed over their models' limits (a test checks it).
+   * the sum of their models' limits.
    * `kept`: the part of a value the snapshot holds, when the first frame needs less than a read brings (a value whose size
    * grows with what the account has would otherwise outgrow `maxBytes` and leave the first frame empty). What it leaves
    * out must read as "not read yet" to every reader; the restored entry is read again at once, as any restored one.
@@ -119,7 +122,11 @@ type Definition<A extends unknown[], V> = {
   merge?: (shown: V, next: V) => V
   /** Groups this model belongs to: `refreshTag(tag, …args)` reads every model of the group again (❌ a hand-written fan-out). */
   tags?: readonly string[]
-}
+} & (
+  | { read: (owner: string, ...args: A) => Promise<V>; networkRead?: never }
+  /** Only for disposable network reads. IPC, local reads and work that must finish use read. */
+  | { networkRead: (net: ReturnType<typeof replicaNetwork>, owner: string, ...args: A) => Promise<V>; read?: never }
+)
 
 const definitions = new Map<string, Definition<unknown[], unknown>>()
 
@@ -136,28 +143,37 @@ const rereads = new Map<string, number>()
 /** Entries whose last read failed (its failure already logged). */
 const failing = new Set<string>()
 
-const readFromKey = async ({ queryKey }: QueryFunctionContext) => {
+const readFromKey = async (context: QueryFunctionContext) => {
+  const { queryKey } = context
   const [name, owner, ...args] = queryKey as [string, string, ...unknown[]]
   const definition = definitions.get(name)
   if (!definition) throw new Error(`No replica named ${name}`)
   const hash = hashKey(queryKey)
   const before = writes.get(hash) ?? 0
   const overtaken = () => (writes.get(hash) ?? 0) !== before && queryClient.getQueryData(queryKey) !== undefined
+  let signal: AbortSignal | undefined
   try {
-    const value = await definition.read(owner, ...args)
+    let value: unknown
+    if (definition.networkRead) {
+      signal = context.signal
+      value = await definition.networkRead(replicaNetwork(signal), owner, ...args)
+    } else {
+      value = await definition.read(owner, ...args)
+    }
     failing.delete(hash)
     if (!overtaken()) return value
   } catch (error) {
-    // A failed read is logged here with its model, once until the entry reads again (a poll failing every 750 ms says it
-    // once): ❌ a catch that logs and rethrows in each reader.
-    if (!failing.has(hash)) replicaLog.warn({ model: name, args, error: String(error) }, `${name}: read failed`)
+    // A read stopped because nobody shows its entry any more did not fail.
+    if (signal?.aborted) throw error
+    // Repeated poll failures log once until the entry reads successfully.
+    if (!failing.has(hash)) replicaLog.warn({ model: name, args, error }, `${name}: read failed`)
     failing.add(hash)
     if (!overtaken()) throw error
   }
   return queryClient.getQueryData(queryKey)
 }
 
-export const queryClient = new QueryClient({ defaultOptions: { queries: { queryFn: readFromKey } } })
+export const queryClient: QueryClient = new QueryClient({ defaultOptions: { queries: { queryFn: readFromKey } } })
 
 /**
  * The app's returns to the foreground (`refreshOnFocus`): `watch(back)` calls `back` once each time the person comes back
@@ -207,7 +223,13 @@ function followReadAgain(query: Query, action: string): void {
     .catch(() => undefined).then(marked.settle)
 }
 
-queryClient.getQueryCache().subscribe((event) => {
+type CacheActionType = Extract<QueryCacheNotifyEvent, { type: 'updated' }>['action']['type']
+type ReplicaCacheEvent = { query: Query } & (
+  | { type: 'updated'; action: { type: 'error'; error: Error } | { type: Exclude<CacheActionType, 'error'> } }
+  | { type: Exclude<QueryCacheNotifyEvent['type'], 'updated'> }
+)
+
+queryClient.getQueryCache().subscribe((event: ReplicaCacheEvent) => {
   if (event.type === 'updated' && event.action.type === 'error' && event.query.state.data === undefined) lastFailure.set(event.query.queryHash, event.action.error)
   if ((event.type === 'updated' && event.action.type === 'success') || event.type === 'removed') lastFailure.delete(event.query.queryHash)
   if (event.type === 'updated') followReadAgain(event.query, event.action.type)
@@ -257,7 +279,7 @@ function holdFeed(name: string, owner: string, args: unknown[]): string {
   // reconnect reads it again (❌ one unreachable machine breaking every surface that shows its entries).
   let stop: () => void
   try { stop = definition.watch!.start(owner, ...args) } catch (error) {
-    replicaLog.warn({ model: name, error: String(error) }, `${name}: its change feed could not start`)
+    replicaLog.warn({ model: name, error }, `${name}: its change feed could not start`)
     stop = () => undefined
   }
   watches.set(id, { users: 1, stop })
@@ -301,9 +323,14 @@ function restoreEntry(key: QueryKey, value: unknown, at: number): void {
   void queryClient.invalidateQueries({ queryKey: key, exact: true, refetchType: 'none' })
 }
 
+/** How long this entry stays in memory once nobody shows it (the model's `keep`). */
+function keepOf(key: QueryKey): number {
+  const keep = definitions.get(String(key[0]))?.keep
+  return typeof keep === 'function' ? keep(...key.slice(2)) : keep ?? Infinity
+}
+
 function putEntry(key: QueryKey, value: unknown, updatedAt?: number): void {
-  const keep = definitions.get(String(key[0]))?.keep ?? Infinity
-  queryClient.getQueryCache().build(queryClient, { queryKey: key, gcTime: keep })
+  queryClient.getQueryCache().build(queryClient, { queryKey: key, gcTime: keepOf(key) })
   queryClient.setQueryData(key, value, updatedAt === undefined ? undefined : { updatedAt })
 }
 
@@ -328,8 +355,6 @@ function seedFromLocal(key: QueryKey): void {
 
 const SNAPSHOT_PREFIX = 'gugu.readModel.v1:'
 const SNAPSHOT_MAX_AGE_MS = 30 * 24 * 3600_000
-/** What each snapshot block (an account's, the device's) may hold at most: the sum of its models' maxBytes × maxEntries. */
-export const SNAPSHOT_BUDGET_BYTES = 64 * 1024
 
 const replicaLog = rendererLogger('replica')
 
@@ -401,8 +426,9 @@ export function followRendererSession(event: string, userId: string | null, gene
   setAccount({ id: account.id, live: false })
 }
 
+const readIdentityGeneration = (user: { app_metadata?: Record<string, unknown> }) => String(user.app_metadata?.gugu_identity_generation ?? 0)
 observeRendererSession(({ event, session }) => followRendererSession(event, session?.user.id ?? null,
-  session ? String(session.user.app_metadata?.gugu_identity_generation ?? 0) : undefined))
+  session ? readIdentityGeneration(session.user) : undefined))
 
 function subscribeAccount(listener: () => void): () => void {
   accountListeners.add(listener)
@@ -413,7 +439,7 @@ const accountSnapshot = () => account
 // ── snapshot across restarts ─────────────────────────────────────────────────────────────────────────────────────
 
 type SnapshotEntry = { key: QueryKey; value: unknown; at: number }
-type Snapshot = Record<string, SnapshotEntry>
+type Snapshot = Partial<Record<string, SnapshotEntry | null>>
 type Limits = NonNullable<Definition<unknown[], unknown>['persist']>
 
 function dropKept(key: QueryKey): void {
@@ -449,10 +475,9 @@ function writeSnapshotEntry(key: QueryKey, value: unknown, at: number, limits: L
   if (owner !== DEVICE && owner !== account.id) return
   const name = String(key[0])
   const snapshot = readSnapshot(owner)
-  // Entries are dropped by age: models load with their chunks, so "not registered yet" is not "gone". A model whose
-  // value changes shape takes a new name; its old entries age out here.
+  // Entries age out even before their lazy model registers.
   for (const [hash, entry] of Object.entries(snapshot)) {
-    if (!(entry?.at > Date.now() - SNAPSHOT_MAX_AGE_MS)) delete snapshot[hash]
+    if (!entry || !(entry.at > Date.now() - SNAPSHOT_MAX_AGE_MS)) delete snapshot[hash]
   }
   let entry: SnapshotEntry
   try {
@@ -471,7 +496,8 @@ function writeSnapshotEntry(key: QueryKey, value: unknown, at: number, limits: L
     refuseSnapshotWrite(name, `entry is ${bytes} B, its limit ${limits.maxBytes} B`)
   } else {
     snapshot[hashKey(key)] = entry
-    const own = Object.entries(snapshot).filter(([, kept]) => kept.key[0] === name).sort(([, x], [, y]) => y.at - x.at)
+    const own = Object.entries(snapshot).flatMap(([hash, kept]) => kept?.key[0] === name ? [[hash, kept.at] as const] : [])
+      .sort(([, x], [, y]) => y - x)
     for (const [hash] of own.slice(limits.maxEntries)) delete snapshot[hash]
   }
   writeSnapshot(owner, snapshot, name)
@@ -636,19 +662,20 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
   const first = !definitions.has(definition.name)
   definitions.set(definition.name, definition as Definition<unknown[], unknown>)
   if (first) pruneSnapshot(definition as Definition<unknown[], unknown>)
-  // Sharing is react-query's own, as it always was: a write (setQueryData, an optimistic write, a restored snapshot) keeps
-  // equal data's existing object (`replaceEqualDeep`); a read also goes through the model's `merge`. The only addition:
-  // in development the result is frozen — readers keep values by identity (`useReplica`), so a value changed in place
-  // would never reach them.
+  // Writes reuse equal values; reads can also merge. Freeze development values so readers safely compare identities.
   const written = (shown: unknown, next: unknown) => freezeInDev(replaceEqualDeep(shown, next))
   const read = definition.merge
     ? (shown: unknown, next: unknown) => freezeInDev(shown === undefined ? next : definition.merge!(shown as V, next as V))
     : written
-  queryClient.setQueryDefaults([definition.name], { gcTime: definition.keep ?? Infinity, structuralSharing: written })
+  // A per-entry keep has no model-wide default: every entry is built with its own (react-query keeps the longest it was given).
+  queryClient.setQueryDefaults([definition.name], {
+    ...(typeof definition.keep === 'function' ? {} : { gcTime: definition.keep ?? Infinity }),
+    structuralSharing: written,
+  })
   const options = (key: QueryKey) => ({
     queryKey: key,
     staleTime: definition.fresh ?? 0,
-    gcTime: definition.keep ?? Infinity,
+    gcTime: keepOf(key),
     retry: typeof definition.retry === 'function' ? retryPolicyOf(definition.retry, key) : definition.retry ?? false,
     ...(definition.retryDelay ? { retryDelay: definition.retryDelay } : {}),
     ...(definition.refreshEvery ? { refetchInterval: refetchIntervalOf(definition.refreshEvery, key) } : {}),
@@ -700,7 +727,7 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
       const k = requireKey(args)
       return { set: (value) => { if (k[1] === ownerOf(definition.scope)) putValue(k, value) } }
     },
-    subscribe: (args, listener) => queryClient.getQueryCache().subscribe((event) => {
+    subscribe: (args, listener) => queryClient.getQueryCache().subscribe((event: ReplicaCacheEvent) => {
       if (event.type !== 'updated' && event.type !== 'removed') return
       if (!matches(event.query.queryKey, args)) return
       listener(event.type === 'removed'
@@ -717,9 +744,7 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
       const k = key(...args)
       return !!k && (queryClient.getQueryCache().find({ queryKey: k, exact: true })?.getObserversCount() ?? 0) > 0
     },
-    // A holder is an observer of the entry, as a surface is: read when missing or stale, read again on every refresh, and
-    // its feed followed (followWatch). ❌ A feed without the observer: refresh reads only observed entries, so a held entry
-    // would keep its first answer while its feed fired.
+    // Hold with an observer so both feed updates and refresh reads reach the held entry.
     hold: (...args) => {
       const k = key(...args)
       if (!k) return () => undefined
@@ -743,13 +768,11 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
       const k = requireKey(args)
       if (model.isShown(...args)) {
         await model.refresh(...args)
-        // Shown, the refresh has read it: that answer, ❌ a second read (a `fresh: 0` value is stale at once).
         const state = queryClient.getQueryState(k)
+        // Use the refresh result even at fresh:0, where it is already stale; reading again doubles the request.
         if (state?.data !== undefined && !state.isInvalidated) return state.data as V
       }
-      // Not shown (or the refresh left it unread): a read of its own, begun now, ❌ joining one already on its way (it may
-      // predate a change). Its answer is put as a write (@@@write-over-read): the earlier read cannot overwrite it, and of
-      // two rereads the later one stays.
+      // @@@write-over-read Start afresh; an earlier read cannot overwrite this result, and the latest reread wins.
       const hash = hashKey(k)
       const mine = (rereads.get(hash) ?? 0) + 1
       rereads.set(hash, mine)
@@ -760,7 +783,7 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
       } catch (error) {
         // The failure is the reading's (a surface shown later says it), ❌ the earlier answer left standing as now.
         if (latest()) {
-          const query = queryClient.getQueryCache().build(queryClient, { queryKey: k })
+          const query = queryClient.getQueryCache().build(queryClient, { queryKey: k, gcTime: keepOf(k) })
           query.setState({ ...query.state, status: 'error', error: error as Error, errorUpdatedAt: Date.now() })
         }
         throw error
@@ -807,7 +830,12 @@ export function useReplica<A extends unknown[], V>(model: Replica<A, V>, args: A
   const k = args ? model.key(...args) : null
   // `read: false`: show what is there (a snapshot, another reader's value) without asking yet.
   const canRead = !!k && options.read !== false && (definition.scope === DEVICE || current.live)
-  const query = { ...(model.options(k ?? IDLE_KEY) as { queryKey: QueryKey }), enabled: canRead, ...(options.keepPrevious ? { placeholderData: keepPreviousData } : {}) }
+  const hash = k ? hashKey(k) : null
+  // @@@stable-query-options - one options object per entry: react-query compares them shallowly on every render, and a
+  // new key array or retry closure each render notifies the whole cache once per redraw of every reader (gugu-dev#2315).
+  // Everything in them is a function of the key, the model, or the entry's own state read when called.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the key's hash names the entry
+  const query = useMemo(() => ({ ...(model.options(k ?? IDLE_KEY) as { queryKey: QueryKey }), enabled: canRead, ...(options.keepPrevious ? { placeholderData: keepPreviousData } : {}) }), [model, hash, canRead, options.keepPrevious])
   const result = useQuery(query, queryClient) as UseQueryResult<V>
   // The same reading while nothing in it changed: a render that memoizes on it (a catalog built from it) is not redone
   // on every redraw of its component.
@@ -841,9 +869,11 @@ export function useReplicas<A extends unknown[], V>(model: Replica<A, V>, argsLi
   const definition = definitions.get(model.name)!
   const canRead = definition.scope === DEVICE || current.live
   const keys = argsList.map((args) => model.key(...args))
-  const results = useQueries({
-    queries: keys.map((k) => ({ ...(model.options(k ?? IDLE_KEY) as { queryKey: QueryKey }), enabled: !!k && canRead })),
-  }, queryClient) as UseQueryResult<V>[]
+  const hashes = keys.map((k) => (k ? hashKey(k) : '')).join('\n')
+  // @@@stable-query-options, per row.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the keys' hashes name the entries
+  const queries = useMemo(() => keys.map((k) => ({ ...(model.options(k ?? IDLE_KEY) as { queryKey: QueryKey }), enabled: !!k && canRead })), [model, hashes, canRead])
+  const results = useQueries({ queries }, queryClient) as UseQueryResult<V>[]
   return results.map((result, index) => (keys[index] ? readingOf(result, keys[index]!) : UNKNOWN))
 }
 
@@ -852,12 +882,13 @@ let readsOnce = 0
  * One read that is not kept (a file's bytes for one preview, a one-off check), retried as a model's reads are: ❌ a hand
  * loop with timers. Nothing is cached: the next call reads again.
  */
-export function readOnce<V>(read: () => Promise<V>, options: Pick<Definition<[], V>, 'retry' | 'retryDelay'> = {}): Promise<V> {
+export function readOnce<V>(read: () => Promise<V>, options: Pick<Definition<[], V>, 'retry' | 'retryDelay'> & { networkMode?: 'online' | 'always' } = {}): Promise<V> {
   return queryClient.fetchQuery({
     queryKey: ['read-model:once', ++readsOnce],
     queryFn: read,
     gcTime: 0,
     retry: options.retry ?? 0,
+    ...(options.networkMode ? { networkMode: options.networkMode } : {}),
     ...(options.retryDelay ? { retryDelay: options.retryDelay } : {}),
   })
 }

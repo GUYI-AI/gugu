@@ -35,22 +35,17 @@ vi.mock('@renderer/lib/layout/navigation-provider', async (original) => ({
   useParams: () => ({ params: { appId: APP }, setParams: () => undefined }),
 }));
 // The App's page itself is the stand-in webview below; the slot only holds its place, as the real one does.
-vi.mock('@renderer/features/extensions/extension-shared-slot', () => ({
-  ExtensionSharedSlot: () => <div className="flex min-h-0 flex-1" data-extension-slot="" />,
+vi.mock('@renderer/features/apps/app-shared-slot', () => ({
+  AppSharedSlot: () => <div className="flex min-h-0 flex-1" data-extension-slot="" />,
 }));
-vi.mock('@renderer/features/apps/app-conversation-voice-bar', () => ({ default: () => null }));
 vi.mock('@renderer/features/global-search/search-session', () => ({ searchInChat: () => undefined }));
-// The panel's own host pages and their reads (app-host-layer.tsx): not this test's; their modules read the cloud on import.
-vi.mock('@renderer/features/assistant/assistant-data', () => ({ useAssistantMachine: () => ({ data: undefined }) }));
-vi.mock('@/components/assistant/AssistantProjectsLibrary', () => ({ AssistantProjectsLibrary: () => null }));
-vi.mock('@renderer/features/apps/assistant-app-counts', () => ({ AssistantAppCountsSource: () => null }));
 
 const { appView } = await import('@renderer/features/apps/apps-views');
 const { WorkspaceContentLayout } = await import('@renderer/lib/layout/workspace-layout');
 const { setAppConversationPanelCollapsed } = await import('@renderer/features/apps/app-conversation-panel');
-const { installedExtensions } = await import('@renderer/features/extensions/installed-extensions');
+const { installedApps } = await import('@renderer/features/apps/installed-apps');
 const { installAppConversationSurfaceBridge, publishAppConversationSurfaces } = await import('@/lib/appConversationSurfaceBridge');
-const { installAssistantShellBridge, publishAssistantShell } = await import('@/lib/assistantShellBridge');
+const { installShellIdentityBridge, publishShellIdentity } = await import('@/lib/shellIdentity');
 const { installShellSlots } = await import('@/lib/shellSlots');
 const { EXTENSION_API_VERSION } = await import('@shared/extensions/manifest');
 
@@ -106,19 +101,16 @@ beforeEach(async () => {
   localStorage.clear();
   installShellSlots();
   installAppConversationSurfaceBridge();
-  installAssistantShellBridge();
-  installedExtensions.set(['local'], {
+  installShellIdentityBridge();
+  installedApps.set(['local'], {
     extensions: [{
       id: APP, name: 'Gugu', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', entry: 'index.html',
-      contributes: { tabs: [{ name: 'main', title: 'Gugu' }], conversationSurface: { binding: 'conversation', header: 'assistant' } },
+      contributes: { tabs: [{ name: 'main', title: 'Gugu' }], conversationSurface: { binding: 'conversation' } },
     }],
     invalid: [], icons: {}, appIcons: {}, disabled: [], disclosure: {}, dock: [APP],
   } as never);
-  publishAssistantShell({
-    cloudAvailable: false, canHostHere: true, cloud: null, loadError: null, assistant: { id: 'a1', display_name: '小咕', avatar: null, created_at: null },
-    assistantState: 'found', ownerName: 'U', ownerId: OWNER, chatId: CHAT, home: null, setup: null, member: false, preparing: false,
-  } as never);
-  publishAppConversationSurfaces({ [APP]: CHAT }, { [APP]: { kind: 'assistant', ownerId: OWNER } });
+  publishShellIdentity({ ownerId: OWNER, ownerName: 'U', ownerAvatar: null, retiredAssistant: { id: 'a1', display_name: '小咕', avatar: null }, retiredAssistantState: 'found', retiredAssistantChatId: CHAT } as never);
+  publishAppConversationSurfaces({ [APP]: CHAT });
   host = document.createElement('div');
   host.className = 'emlight gugu-skin';
   host.style.cssText = 'position: relative; width: 1200px; height: 800px;';
@@ -131,7 +123,7 @@ afterEach(async () => {
   setAppConversationPanelCollapsed(APP, false);
   host.remove();
   publishAppConversationSurfaces({});
-  installedExtensions.set(['local'], { extensions: [], invalid: [], icons: {}, disabled: [], disclosure: {}, dock: [] } as never);
+  installedApps.set(['local'], { extensions: [], invalid: [], icons: {}, disabled: [], disclosure: {}, dock: [] } as never);
 });
 
 describe('no window drag region over an App\'s page', () => {

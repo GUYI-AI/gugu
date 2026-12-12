@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { compareCountBaseline, readCountBaseline, writeCountBaseline } from './count-baseline.mts'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
@@ -227,63 +227,13 @@ export function countTree(ref, rootArg, rootDirectory = repoRoot()) {
   return { counts, entries, scanned }
 }
 
-const entryKey = (entry) => `${entry.counter}\0${entry.file}`
-
-/** 双向对账:actual 多出来的是 NEW(必须修),baseline 里已消失/变少的是 STALE(必须登记)。 */
 export function compareToBaseline(actualEntries, baselineEntries) {
-  const actualByKey = new Map(actualEntries.map((entry) => [entryKey(entry), entry]))
-  const baselineByKey = new Map(baselineEntries.map((entry) => [entryKey(entry), entry]))
-  const added = []
-  const stale = []
-  for (const [key, entry] of actualByKey) {
-    const expected = baselineByKey.get(key)
-    if (!expected || entry.count > expected.count) {
-      added.push({ ...entry, baselineCount: expected?.count ?? 0 })
-    }
-  }
-  for (const [key, entry] of baselineByKey) {
-    const observed = actualByKey.get(key)
-    if (!observed || observed.count < entry.count) {
-      stale.push({ ...entry, actualCount: observed?.count ?? 0 })
-    }
-  }
-  return { added, stale }
-}
-
-function validateBaseline(parsed, baselineFile) {
-  if (!Array.isArray(parsed)) throw new Error(`${baselineFile}: baseline must be a JSON array`)
-  const labels = new Set(COUNTER_LABELS.map(([label]) => label))
-  const seen = new Set()
-  return parsed.map((entry, index) => {
-    const at = `${baselineFile}[${index}]`
-    if (!entry || typeof entry !== 'object') throw new Error(`${at}: entry must be an object`)
-    if (!labels.has(entry.counter)) throw new Error(`${at}: unknown counter ${JSON.stringify(entry.counter)}`)
-    if (typeof entry.file !== 'string' || entry.file.length === 0) throw new Error(`${at}: missing file`)
-    if (!Number.isInteger(entry.count) || entry.count <= 0) {
-      throw new Error(`${at}: count must be a positive integer (归零的条目应当从基线中删除)`)
-    }
-    const key = entryKey(entry)
-    if (seen.has(key)) throw new Error(`${at}: duplicate entry for ${entry.counter} ${entry.file}`)
-    seen.add(key)
-    return { counter: entry.counter, file: entry.file, count: entry.count }
-  })
+  return compareCountBaseline(actualEntries, baselineEntries, entry => `${entry.counter}\0${entry.file}`)
 }
 
 function readBaseline(baselineFile, rootDirectory) {
-  const absolute = path.resolve(rootDirectory, baselineFile)
-  let raw
-  try {
-    raw = readFileSync(absolute, 'utf8')
-  } catch {
-    throw new Error(`baseline not found: ${baselineFile}`)
-  }
-  let parsed
-  try {
-    parsed = JSON.parse(raw)
-  } catch (error) {
-    throw new Error(`${baselineFile}: invalid JSON: ${error.message}`)
-  }
-  return validateBaseline(parsed, baselineFile)
+  return readCountBaseline(baselineFile, rootDirectory, COUNTER_LABELS.map(([label]) => label), 'counter')
+    .map(({ rule: counter, file, count }) => ({ counter, file, count }))
 }
 
 const DEFAULT_BASELINE = 'scripts/checks/ui-state-debt-baseline.json'
@@ -361,7 +311,7 @@ export function run(argv, output = console) {
         )
         return 1
       }
-      writeFileSync(path.resolve(rootDirectory, options.baseline), `${JSON.stringify(entries, null, 2)}\n`)
+      writeCountBaseline(path.resolve(rootDirectory, options.baseline), entries)
       output.log(`baseline updated: ${options.baseline} (${entries.length} entries)`)
       return 0
     }

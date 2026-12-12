@@ -39,16 +39,15 @@ function KnownManagedVersionsRow({ agentId, name, disabled, data, readFailed, re
   const confirm = useConfirm();
   const clean = () => {
     const owner = replicaAccount().id;
-    const versions = [...chosen];
-    if (!owner || versions.length === 0 || readFailed) return;
+    if (!owner || !chosen.length || readFailed) return;
     confirm({
       title: translate('agentsPage.oldVersionsConfirm'),
       confirmLabel: translate('agentsPage.oldVersionsCleanAction'), variant: 'destructive',
-      description: <ul className="space-y-1">{versions.map(version => <li key={version}>{translate('agentsPage.oldVersionsDescription', { name, version: displayVersion(version) })}</li>)}</ul>,
+      description: <ul className="space-y-1">{chosen.map(version => <li key={version}>{translate('agentsPage.oldVersionsDescription', { name, version: displayVersion(version) })}</li>)}</ul>,
       onSuccess: () => {
         if (replicaAccount().id !== owner) return;
         setBusy(true);
-        void cleanManagedVersions(deviceId, agentId, versions).then(result => {
+        void cleanManagedVersions(deviceId, agentId, chosen).then(result => {
           if (replicaAccount().id !== owner) return;
           setSelected(previous => previous.filter(version => !result.removed.includes(version)));
           if (result.failed.length) {

@@ -2,7 +2,7 @@ import path from 'node:path';
 import { canonicalPath, inWorkingCopy, placeUnder, type CanonicalPath, type FileError } from '@gugu/session-core/files';
 import { err, ok, type Result } from '@gugu/session-shared';
 
-export type WorkspacePathResolution = {
+type WorkspacePathResolution = {
   path: CanonicalPath;
 };
 

@@ -99,12 +99,15 @@ beforeEach(() => {
 
 describe('host-scoped task runtime credentials (#1755 slice 1)', () => {
   it('every ACP and PTY bridge receives the same device attachment host: one builder, used by all three', () => {
-    const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-    const builder = source.match(/function sessionSocialBridge\([\s\S]*?\n}\n/)?.[0]
+    const terminalHost = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-pty-start.ts', import.meta.url), 'utf8')
+    // The session page MCP injector (chat session and side-chat fork) lives beside main.ts.
+    const injector = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-mcp-injector.ts', import.meta.url), 'utf8')
+    const files = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-file-host.ts', import.meta.url), 'utf8')
+    const builder = files.match(/^ {2}(?:function |const )sessionSocialBridge\b[\s\S]*?^ {2}\}\)?$/m)?.[0]
     expect(builder).toMatch(/attachments:\s*attachmentUploads\b/)
     // The chat session, its side-chat fork and the terminal session: each bridge is the builder's, none a copy of its own.
-    expect([...source.matchAll(/socialBridgeDeps:\s*\{\s*\.\.\.sessionSocialBridge\(/g)]).toHaveLength(2)
-    expect(source).toMatch(/socialBridge\(info, host\)\s*\{[^}]*return sessionSocialBridge\(/)
+    expect([...injector.matchAll(/socialBridgeDeps:\s*\{\s*\.\.\.sessionSocialBridge\(/g)]).toHaveLength(2)
+    expect(terminalHost).toMatch(/socialBridge\(info, host\)\s*\{[^}]*return sessionSocialBridge\(/)
   })
 
   it('rejects a bridge without its attachment host before granting tools', async () => {

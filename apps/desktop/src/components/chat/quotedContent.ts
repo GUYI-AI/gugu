@@ -1,4 +1,4 @@
-import { composerCardPreview } from '@gugu/core/shared/ui/taskCardModels'
+import { composerCardPreview } from '@gugu/core/shared/ui/agentCardModels'
 import { displayAgentReferences } from '@/lib/mentionMdast'
 
 /** A quoted message's words as a quote shows them: a composer card by its own text, agent references as `@name`. */

@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
-import type { AccountClosureScope } from '../../src/platform/accountClosure'
+import type { AccountClosureScope } from '../../shared/account-closure'
 import { createClosureAuthBarrier } from './auth-barrier'
 import { ClosureFailure, createDesktopClosureReceipts, scopeOf, type DesktopClosureReceiptPorts } from './receipts'
 
 interface Fence { version: 1; operation: string; epoch: string; active: boolean; ready: boolean; paused: boolean; erasing: boolean }
-export interface DesktopClosureServicePorts extends Omit<DesktopClosureReceiptPorts, 'underAuth' | 'installation' | 'preparation' | 'beforeErase'> {
+interface DesktopClosureServicePorts extends Omit<DesktopClosureReceiptPorts, 'underAuth' | 'installation' | 'preparation' | 'beforeErase'> {
   /** Native profile binding, never supplied by renderer IPC. */
   profileBinding: string
   /** Drain only this owner's admitted work; a concurrent B must never be stopped. */

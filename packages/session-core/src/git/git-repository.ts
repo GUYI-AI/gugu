@@ -41,7 +41,7 @@ export type GitOnError = (context: string, error: unknown) => void;
  * the single commonDir watcher (linked-worktree git dirs live inside it, and the main
  * worktree's git dir *is* it) and routes classified head/status effects to each worktree.
  */
-export type WorktreeWatchRegistration = {
+type WorktreeWatchRegistration = {
   gitDir: string;
   worktree: string;
   onEffects: (effects: WorktreeWatchEffects) => void;
@@ -418,7 +418,7 @@ export class GitRepository implements IGitRepository {
         const remoteName = slash === -1 ? upstreamRef : upstreamRef.slice(0, slash);
         branch.remote = remoteByName.get(remoteName) ?? { name: remoteName, url: '' };
       }
-      const divergence = parseDivergence(upstreamTrack ?? '');
+      const divergence = parseDivergence(upstreamTrack);
       if (divergence) {
         Object.assign(branch, { divergence });
       }

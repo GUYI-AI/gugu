@@ -3,7 +3,6 @@
 // 为什么要一个 hook 而不是每条系统消息各查一次:每个群**最多一条**台账(spec:只做一次),
 // 所以一条线查一次就够。逐条消息去查等于把 O(1) 做成 O(n) 次往返。
 import { useCallback, useEffect, useRef } from 'react'
-import { topicService, type AgentFloodAdjustment } from '@/lib/topics'
 import { agentFloodNotice } from '@/lib/agentFloodAdjustments'
 import { useReplica } from '@/lib/replica'
 
@@ -43,6 +42,3 @@ export function useAgentFloodNotice(
     reload: useCallback(() => { if (chatId) void agentFloodNotice.refresh(chatId) }, [chatId]),
   }
 }
-
-export type { AgentFloodAdjustment }
-export { topicService }

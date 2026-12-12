@@ -1,30 +1,23 @@
-import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
 import type { TurnAnnotation } from '@gugu/session-core/acp/client';
 import type { AnnotatedSend } from '../annotations/session-annotations';
 
 type ComposerSendPort = {
   started?(): void;
-  unsettled(): boolean;
-  waitForUploads(): Promise<void>;
   hasFailedAttachments(): boolean;
-  files(): TurnFileRef[];
-  status(value: 'waiting' | 'blocked' | null): void;
-  deliver(text: string, files: TurnFileRef[], annotations?: TurnAnnotation[]): void | Promise<void>;
+  /** How many files are attached (they go with the words, in the folder or on their way there). */
+  attachedFiles(): number;
+  /** Call accepted inside the same durable acceptance that publishes the pending message. */
+  deliver(text: string, annotations: TurnAnnotation[] | undefined, accepted: () => void): Promise<void>;
   committed(): void;
 };
 
-/** The editor keeps custody of its live draft until persistence succeeds; failures never rewrite it. */
+/**
+ * The editor keeps custody of its live draft until persistence succeeds; failures never rewrite it. Files still going
+ * into the folder go with the turn (`handOver`): the send never waits for them.
+ */
 export async function sendComposerInput({ text, annotations }: AnnotatedSend, port: ComposerSendPort): Promise<void> {
-  if (text || annotations?.length || port.unsettled() || port.files().length) port.started?.();
-  if (port.unsettled()) {
-    port.status('waiting');
-    await port.waitForUploads();
-  }
-  const failed = port.unsettled() || port.hasFailedAttachments();
-  port.status(failed ? 'blocked' : null);
-  if (failed) return;
-  const files = port.files();
-  if (!text && files.length === 0 && !annotations?.length) return;
-  try { await port.deliver(text, files, annotations); } catch { return; }
-  port.committed();
+  if (!text && port.attachedFiles() === 0 && !annotations?.length) return;
+  port.started?.();
+  if (port.hasFailedAttachments()) return;
+  try { await port.deliver(text, annotations, port.committed); } catch { return; }
 }

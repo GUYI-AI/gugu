@@ -42,22 +42,22 @@ describe('「文件存储与读取」: this device\'s files are one choice of it
     await act(async () => { const el = $(id)!; el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })) })
   }
 
-  it('a desktop uploads by default; keeping files on it is its own choice, with the temporary-copy retention', async () => {
+  it('a desktop uploads by default; keeping files on it is its own choice, with no cloud copy to time', async () => {
     await harness.render(createElement(FileStorageSection, { onBack: vi.fn() }))
     await vi.waitFor(() => expect($('settings-file-mode')?.value).toBe('cloud'))
-    expect($('settings-file-retention')).toBeNull()
     expect($('settings-kept-retention')).not.toBeNull()
     // No separate switch can leave files on a machine where nobody else can read them.
     expect(harness.container.querySelector('button[role="switch"]')).toBeNull()
 
     await choose('settings-file-mode', 'machine')
     expect(f.device).toHaveBeenLastCalledWith('owner', 'mac', false)
-    await vi.waitFor(() => expect($('settings-file-retention')).not.toBeNull())
-    expect(harness.container.textContent).toContain('fileStorage.filesMachineHint')
+    await vi.waitFor(() => expect(harness.container.textContent).toContain('fileStorage.filesMachineHint'))
+    // A kept file someone asks for is uploaded once and stays: there is no temporary copy and so no retention for it.
+    expect($('settings-file-retention')).toBeNull()
 
     await choose('settings-file-mode', 'cloud')
     expect(f.device).toHaveBeenLastCalledWith('owner', 'mac', true)
-    await vi.waitFor(() => expect($('settings-file-retention')).toBeNull())
+    await vi.waitFor(() => expect(harness.container.textContent).toContain('fileStorage.filesCloudHint'))
     expect(f.write).not.toHaveBeenCalled()
   })
 
@@ -75,7 +75,23 @@ describe('「文件存储与读取」: this device\'s files are one choice of it
     expect(f.write).toHaveBeenLastCalledWith({ temporary_retention: '1d' })
   })
 
-  it('the three phone sheets keep saved values and the same storage writes', async () => {
+  it('shows a refused retention save, then clears the error when a later save succeeds', async () => {
+    f.stored = { ...DEFAULT_FILE_STORAGE, temporary_retention: '30d' }
+    f.write.mockImplementationOnce(() => { throw new Error('Could not save file retention') })
+    await harness.render(createElement(FileStorageSection, { onBack: vi.fn() }))
+    await vi.waitFor(() => expect($('settings-kept-retention')?.value).toBe('30d'))
+
+    await choose('settings-kept-retention', '1d')
+    await vi.waitFor(() => expect(harness.container.textContent).toContain('Could not save file retention'))
+    expect($('settings-kept-retention')?.value).toBe('30d')
+
+    await choose('settings-kept-retention', '1d')
+    await vi.waitFor(() => expect($('settings-kept-retention')?.value).toBe('1d'))
+    expect(harness.container.textContent).not.toContain('Could not save file retention')
+    expect(f.write.mock.calls).toEqual([[{ temporary_retention: '1d' }], [{ temporary_retention: '1d' }]])
+  })
+
+  it('the two phone sheets keep saved values and the same storage writes', async () => {
     vi.stubGlobal('innerWidth', 390)
     await harness.render(createElement(FileStorageSection, { onBack: vi.fn() }))
     await vi.waitFor(() => expect($('settings-file-mode')).not.toBeNull())
@@ -91,8 +107,5 @@ describe('「文件存储与读取」: this device\'s files are one choice of it
     expect(f.write).toHaveBeenLastCalledWith({ temporary_retention: '30d' })
     await pick('settings-file-mode', 'cloud', 'machine')
     expect(f.device).toHaveBeenLastCalledWith('owner', 'mac', false)
-    await vi.waitFor(() => expect($('settings-file-retention')).not.toBeNull())
-    await pick('settings-file-retention', '7d', '1d')
-    expect(f.write).toHaveBeenLastCalledWith({ retention: '1d' })
   })
 })

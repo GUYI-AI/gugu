@@ -19,7 +19,7 @@
  * `framedBy` is who may embed the page: on the desktop the App's own origin (it is the top of its webview); on the phone
  * the gugu page and the App's gate between them (appOrigin.ts `gateOrigin`) — frame-ancestors checks every ancestor.
  */
-export function extensionContentSecurityPolicy(framedBy: string, networkHosts: readonly string[]): string {
+export function appContentSecurityPolicy(framedBy: string, networkHosts: readonly string[]): string {
   // Mirrors what the session actually permits, or the header would refuse
   // requests the enforcement layer allows and the author would chase a
   // contradiction: wss rides the same allowlist as https, and `*.host` covers

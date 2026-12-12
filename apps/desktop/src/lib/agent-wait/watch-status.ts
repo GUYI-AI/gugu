@@ -9,7 +9,7 @@
  */
 import { parseAgentStatusView, type AgentStatusView } from '@gugu/core/shared/agentStatus'
 import type { AgentStatusPresentation } from '@gugu/core/shared/agentStatusPresentation'
-import { taskPresentation } from '@/lib/taskAgentStatus'
+import { sessionStatusLook } from '@/lib/agents/sessionAgentStatus'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { rendererLogger } from '@/lib/log'
 
@@ -37,5 +37,5 @@ export function sessionPresentation(
   online: boolean,
   agentUserId = session.agent?.userId,
 ): AgentStatusPresentation | null {
-  return taskPresentation({ agentUserId, reading: sessionReading(session), unseen: session.unseen === true, hostOnline: online })
+  return sessionStatusLook({ agentUserId, reading: sessionReading(session), unseen: session.unseen === true, hostOnline: online })
 }

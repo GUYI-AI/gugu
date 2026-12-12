@@ -72,7 +72,7 @@ export const PullRequestsSection = observer(function PullRequestsSection({
           showCreatePrModal({
             projectId,
             sessionId,
-            repositoryUrl: repositoryUrl ?? '',
+            repositoryUrl,
             branchName: sessionBranch,
             draft: false,
             workspaceId,
@@ -86,7 +86,7 @@ export const PullRequestsSection = observer(function PullRequestsSection({
           showCreatePrModal({
             projectId,
             sessionId,
-            repositoryUrl: repositoryUrl ?? '',
+            repositoryUrl,
             branchName: sessionBranch,
             draft: true,
             workspaceId,

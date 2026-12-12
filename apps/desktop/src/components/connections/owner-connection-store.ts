@@ -1,13 +1,13 @@
 import { ConnectionError, type ConnectionClient, type ConnectionSnapshot } from '@gugu/core/cloud/connections'
-import type { ConnectionMetadataItem, ConnectionMetadataSnapshot } from './connection-metadata'
+import type { ConnectionMetadataItem, ConnectionMetadataSnapshot } from '@/lib/connection-metadata'
 import { createConnectionMetadataStore, type ConnectionMetadataCache } from './connection-metadata-store'
 import { assertConnectionApplicationAvailable } from './connection-action-guard'
 
-export const ownerConnectionResourceKey = (scopeKey: string, resourceKey: string) => JSON.stringify([scopeKey, resourceKey])
+const ownerConnectionResourceKey = (scopeKey: string, resourceKey: string) => JSON.stringify([scopeKey, resourceKey])
 
 /** A renderer projection only. Mutations retain the service's exact scope/key;
  * the encoded display identity keeps equal keys on two devices separate. */
-export function connectionMetadataSnapshot(ownerId: string, snapshot: ConnectionSnapshot): ConnectionMetadataSnapshot {
+function connectionMetadataSnapshot(ownerId: string, snapshot: ConnectionSnapshot): ConnectionMetadataSnapshot {
   if (snapshot.state !== 'ready') throw new ConnectionError('not-ready', 'CONNECTION_NOT_READY')
   const catalog = new Map<string, ConnectionMetadataItem>()
   const items: ConnectionMetadataItem[] = []

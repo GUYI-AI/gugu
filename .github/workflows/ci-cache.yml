@@ -26,22 +26,20 @@ jobs:
         uses: ./.github/actions/setup-community
         with:
           save-cache: 'true'
+          electron: 'false'
+          native-pnpm: 'true'
       - if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
         uses: actions/cache@v4
         with:
           path: node_modules/.cache/eslint
-          key: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/button-style-debt-baseline.json') }}-${{ steps.setup.outputs.source-tree }}
-          restore-keys: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/button-style-debt-baseline.json') }}-
+          key: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-${{ steps.setup.outputs.source-tree }}
+          restore-keys: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-
       - run: pnpm lint:source
-      # Seed each archive separately so a unit shard never downloads the FFmpeg cache.
-      - uses: ./.github/actions/setup-linux-tools
-        with:
-          profile: desktop
       - uses: ./.github/actions/setup-linux-tools
         with:
           profile: media
   unit:
-    name: Seed Vitest (${{ matrix.shard }}/6)
+    name: Seed Vitest (${{ matrix.shard }}/3)
     # At most one background hosted job: leave room for the full PR matrix.
     needs: eslint
     if: always()
@@ -53,11 +51,14 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - id: setup
         uses: ./.github/actions/setup-community
+        with:
+          # Keep the full dependency and Electron archives warm for unit and packaging jobs.
+          save-cache: ${{ matrix.shard == 1 && 'true' || 'false' }}
       - name: Set up real ripgrep for native file-boundary regressions
         uses: ./.github/actions/setup-linux-tools
         with:
@@ -66,9 +67,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: node_modules/.experimental-vitest-cache
-          key: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-6-${{ matrix.shard }}-${{ steps.setup.outputs.source-tree }}
-          restore-keys: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-6-${{ matrix.shard }}-
-      - run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard=${{ matrix.shard }}/6
+          key: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-3-${{ matrix.shard }}-${{ steps.setup.outputs.source-tree }}
+          restore-keys: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-3-${{ matrix.shard }}-
+      - run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard=${{ matrix.shard }}/3
+      # The desktop profile verifies Electron's shared libraries. This shard already installs Electron.
+      - if: matrix.shard == 1
+        uses: ./.github/actions/setup-linux-tools
+        with:
+          profile: desktop
   gradle:
     name: Seed Android Gradle dependencies
     # Remain inside the existing one-job background budget; do not delay Vitest seeding.
@@ -127,3 +133,35 @@ jobs:
         with:
           path: ${{ steps.gradle.outputs.cache-paths }}
           key: ${{ steps.gradle.outputs.cache-key }}
+  prune-vitest:
+    name: Prune old Vitest snapshots
+    needs: gradle
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci/expired-vitest-caches.mjs
+          sparse-checkout-cone-mode: false
+      - name: Keep three snapshots per compatible Vitest shard
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          expired=$(gh api --method GET --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/caches" \
+            -F ref=refs/heads/dev -F key=vitest-v1- -F per_page=100 | node scripts/ci/expired-vitest-caches.mjs)
+          while IFS= read -r id; do
+            if [[ -z "$id" ]]; then continue; fi
+            if ! response=$(gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" --silent 2>&1); then
+              if [[ "$response" != *'(HTTP 404)'* ]]; then
+                printf '%s\n' "$response" >&2
+                exit 1
+              fi
+            fi
+            echo "Expired Vitest cache $id"
+          done <<< "$expired"

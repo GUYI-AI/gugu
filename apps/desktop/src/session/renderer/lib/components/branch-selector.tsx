@@ -17,6 +17,7 @@ import {
 import { InputGroupButton } from '@renderer/lib/ui/input-group';
 import { Select, SelectTrigger } from '@renderer/lib/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
+import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip';
 import {
@@ -28,7 +29,7 @@ import {
 import { RemoteSelectContent } from './remote-select-content';
 
 type BranchSelectorTab = 'local' | 'remote';
-export { getBranchLabel, type BranchLabelRemoteMode } from './branch-selector-utils';
+export { type BranchLabelRemoteMode } from './branch-selector-utils';
 
 interface BranchSelectorProps {
   branches: GitBranchRef[];
@@ -55,6 +56,7 @@ export function BranchSelector({
   remotes,
   selectedRemoteName,
 }: BranchSelectorProps) {
+  const { translate } = useSessionMessages();
   const valueKey =
     value?.type === 'remote'
       ? `${value.type}:${value.remote.name}/${value.branch}`
@@ -143,7 +145,7 @@ export function BranchSelector({
         <ComboboxTrigger className="hover:bg-row-hover flex h-9 items-center justify-between rounded-md border border-border px-2.5 py-1 text-left text-sm outline-none">
           <div className="text-foreground-muted flex items-center gap-2">
             <GitBranch />
-            <ComboboxValue placeholder="Select a branch" />
+            <ComboboxValue placeholder={translate('git.selectBranch')} />
           </div>
         </ComboboxTrigger>
       )}
@@ -166,7 +168,7 @@ export function BranchSelector({
               className="group flex flex-1 items-center gap-1 hover:bg-row-hover active:bg-row-press data-pressed:bg-background-2"
               disabled={localCount === 0}
             >
-              Local
+              {translate('git.localBranches')}
               <Badge
                 variant="secondary"
                 className="group-data-pressed:bg-background-3 shrink-0 bg-background-2 transition-colors hover:bg-row-hover"
@@ -179,7 +181,7 @@ export function BranchSelector({
               className="group flex flex-1 items-center gap-1 hover:bg-row-hover active:bg-row-press data-pressed:bg-background-2"
               disabled={remoteCount === 0}
             >
-              Remote
+              {translate('git.remoteBranches')}
               <Badge variant="secondary" className="shrink-0 bg-background-2 transition-colors">
                 {remoteCount}
               </Badge>
@@ -188,35 +190,35 @@ export function BranchSelector({
         )}
         <ComboboxInput
           showTrigger={false}
-          placeholder="Search branches"
+          placeholder={translate('git.searchBranches')}
           inputRef={inputRef}
           rightAddon={
             onRefresh && (
               <Tooltip>
-                <TooltipTrigger>
+                <TooltipTrigger render={
                   <InputGroupButton
                     size="icon-xs"
                     className="text-foreground-muted hover:text-foreground"
                     onClick={onRefresh}
                     disabled={isRefreshing}
-                    aria-label="Refresh branches"
+                    aria-label={translate('git.refreshBranches')}
                   >
                     {isRefreshing ? <LoadingIndicator size="inline" /> : <RefreshCw className="size-3" />}
                   </InputGroupButton>
-                </TooltipTrigger>
-                <TooltipContent>Refresh branches</TooltipContent>
+                } />
+                <TooltipContent>{translate('git.refreshBranches')}</TooltipContent>
               </Tooltip>
             )
           }
         />
         <ComboboxList>
-          {(item) => (
+          {(item: (typeof options)[number]) => (
             <ComboboxItem value={item} disabled={item.disabled}>
               {item.label}
             </ComboboxItem>
           )}
         </ComboboxList>
-        <ComboboxEmpty>{branches.length === 0 ? 'no branches exist' : 'no results'}</ComboboxEmpty>
+        <ComboboxEmpty>{translate(branches.length === 0 ? 'git.noBranches' : 'git.noMatchingBranches')}</ComboboxEmpty>
         {showRemoteFooter && (
           <div className="border-t border-border">
             <Select

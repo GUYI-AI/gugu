@@ -43,19 +43,18 @@ const editor = () => page.getByTestId('prompt-editor');
 const editorText = (): string =>
   (document.querySelector('[data-testid="prompt-editor"]')?.textContent ?? '').trim();
 
-function moveCaretToDocumentStart(): void {
+// A click just left of the first character, the way a person puts the caret there: since prosemirror-view 1.43 handles
+// mouse selection itself, a caret written straight into the DOM selection is put back to the editor's own.
+async function moveCaretToDocumentStart(): Promise<void> {
   const element = document.querySelector<HTMLElement>('[data-testid="prompt-editor"]');
   if (!element) throw new Error('prompt editor is not mounted');
-
-  const selection = window.getSelection();
-  if (!selection) throw new Error('browser selection is unavailable');
-
+  const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+  if (!text) throw new Error('prompt editor has no text');
   const range = document.createRange();
-  range.selectNodeContents(element);
-  range.collapse(true);
-  selection.removeAllRanges();
-  selection.addRange(range);
-  element.focus();
+  range.setStart(text, 0);
+  range.setEnd(text, 1);
+  const glyph = range.getBoundingClientRect(), box = element.getBoundingClientRect();
+  await userEvent.click(element, { position: { x: glyph.left - box.left + 1, y: glyph.top - box.top + glyph.height / 2 } });
 }
 
 describe('composer 的 ↑↓ 历史回溯', () => {
@@ -123,7 +122,7 @@ describe('composer 的 ↑↓ 历史回溯', () => {
     // 反例对照:把光标直接送到文档最前(❌ 按固定次数的 ↑ —— 视觉行数取决于字体加载后的折行,
     // 那是一场跟排版赛跑,已实测会间歇性不够次数；Control+Home 在 macOS Chromium 里也不会
     // 移动 contenteditable 光标),这时 ↑ 就该拿回历史。
-    moveCaretToDocumentStart();
+    await moveCaretToDocumentStart();
     await userEvent.keyboard('{ArrowUp}');
     await until('editor shows the newest history entry', () => editorText() === '第二条已发出的输入');
   });

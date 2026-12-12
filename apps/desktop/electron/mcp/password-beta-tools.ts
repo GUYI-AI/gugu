@@ -4,7 +4,7 @@ import type { GuguMcpContext } from '../acp-engine-utils'
 import type { GuguMcpRequestTracker } from '../gugu-mcp-host'
 import { passwordBetaAgentPort } from '../password-vault/beta-runtime-port'
 import { passwordSaveFailure } from '../password-vault/save-error'
-import { registerGuguTool } from './register-gugu-tool.mjs'
+import { describeToolFamilies, registerGuguTool } from './register-gugu-tool.mjs'
 
 const fillEntrySchema = z.object({ field: z.string().trim().min(1).max(200), into: z.string().min(1).max(1000), code: z.boolean().optional(), value: z.string().max(4096).optional() }).strict()
 const fillArguments = z.discriminatedUnion('action', [
@@ -25,6 +25,7 @@ const saveArguments = z.discriminatedUnion('action', [
 
 export function registerPasswordBetaTools(server: McpServer, context: () => GuguMcpContext, track: GuguMcpRequestTracker, lifetime: AbortSignal) {
   const result = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }] })
+  describeToolFamilies(server, { password: 'Saved logins and API keys: find, fill into a web page, save.' })
   registerGuguTool(server, { name: 'password_credentials', description: 'Find saved credentials (logins, API keys): credentialId, name, website, the names of its values and your access (ask: the person approves each use; read: use without asking; write: also change it). Secret values (passwords, keys) are never returned; with read/write access you also get the account and values marked non-secret. Filters: site (matches subdomains), query (name, website, value names), field (has a value of this name), usable (no approval needed); rows pages ("21-40"), 20 by default. Save or change one: catalog password_save; never write a secret to a file or memory.',
     schema: z.object({ site: z.string().max(253).optional(), query: z.string().max(200).optional(), field: z.string().max(200).optional(), usable: z.boolean().optional(),
       rows: z.string().regex(/^\d+(?:-\d+)?$/).optional() }).strict() },

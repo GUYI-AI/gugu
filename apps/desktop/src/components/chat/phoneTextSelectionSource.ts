@@ -92,7 +92,7 @@ export function capturePhoneTextSelection(bubble: HTMLElement | null, x: number,
   let copyNode: Node = clone
   for (const index of path) copyNode = copyNode.childNodes[index]
   let marker = 'GUGU_SELECTION_OFFSET'
-  while (root.textContent?.includes(marker)) marker += '_'
+  while (root.textContent.includes(marker)) marker += '_'
   const value = copyNode.textContent ?? ''
   copyNode.textContent = value.slice(0, offset) + marker + value.slice(offset)
   for (const control of clone.querySelectorAll(EXCLUDED)) control.remove()
@@ -107,7 +107,7 @@ export function capturePhoneTextSelection(bubble: HTMLElement | null, x: number,
   host.append(clone)
   document.body.append(host)
   try {
-    const rendered = clone.innerText ?? clone.textContent ?? ''
+    const rendered = clone.innerText ?? clone.textContent
     const at = rendered.indexOf(marker)
     if (at < 0) return null
     const text = rendered.slice(0, at) + rendered.slice(at + marker.length)

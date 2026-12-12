@@ -13,7 +13,7 @@ export type AcpStartInput = AcpRuntimeStartInput;
 
 export type ResolveAcpProvider = (providerId: string) => ResolvedAcpProvider | null;
 
-export type { ResolvedPromptAttachment, ResolvePromptAttachment } from '../session/cell-deps';
+export type { ResolvePromptAttachment } from '../session/cell-deps';
 import type { ResolvePromptAttachment } from '../session/cell-deps';
 
 /** The runtime machine's durable snapshot; no renderer-side queue is involved. */
@@ -75,4 +75,6 @@ export interface SendPromptInput {
    * `next-tool-call` 的调用方才允许带它。
    */
   steerIfBusy?: boolean;
+  /** The caller keeps the prompt until the agent takes it: refused (`session_busy`) where it would otherwise queue. */
+  noQueue?: boolean;
 }

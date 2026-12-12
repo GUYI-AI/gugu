@@ -19,7 +19,7 @@ const SCRIPT_MAX_TIMEOUT_MS = 280_000
 const SCRIPT_DEFAULT_TIMEOUT_MS = 30_000
 const SDEF_XML_CAP = 200_000
 
-export interface SystemFamilyOptions {
+interface SystemFamilyOptions {
   /** system.apps.list 扫哪些文件夹(测试替换);缺省 /Applications、/System/Applications、~/Applications。 */
   appDirs?(home: string): string[]
 }
@@ -84,7 +84,7 @@ function decodeXml(text: string): string {
 }
 
 /** 读 Info.plist 里的几个字符串键。文本格式直接读;二进制格式请 plutil 转成文本再读(❌ 转 JSON:带日期 / 数据的 plist 转不了)。 */
-async function plistStrings(ctx: ActionRunContext, file: string, keys: readonly string[], boundary?: Awaited<ReturnType<typeof agentFileBoundary>>): Promise<Record<string, string>> {
+async function plistStrings(ctx: ActionRunContext, file: string, keys: readonly string[], boundary?: Awaited<ReturnType<typeof agentFileBoundary>>): Promise<Partial<Record<string, string>>> {
   await requireAgentFileAccess(file, boundary)
   let raw: Buffer
   try {
@@ -125,7 +125,7 @@ async function findApps(dir: string, depth: number): Promise<string[]> {
 
 // ───────────────────────── 脚本 ─────────────────────────
 
-/** 脚本里调 `screencapture` 一律不跑(会以咕咕的身份要「屏幕录制」、弹系统框);截屏走 screen.get。 */
+/** 脚本里调 `screencapture` 一律不跑(会以咕咕的身份要「屏幕录制」、弹系统框);看窗口用 js 的 cua.getApp。 */
 const COMMAND_WRAPPERS = new Set(['sudo', 'env', 'exec', 'nohup', 'time', 'command', 'builtin', 'xargs', 'nice', 'caffeinate'])
 const COMMAND_SEPARATOR = /\$\(|[\n;|&(){}`"']/
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
@@ -140,7 +140,7 @@ export function invokesScreenCapture(script: string): boolean {
   return false
 }
 
-const SCREENCAPTURE_REFUSED = 'screencapture is not allowed in scripts here (it would make macOS ask for Screen Recording on the person\'s screen). Use screen.get to look at the screen instead.'
+const SCREENCAPTURE_REFUSED = 'screencapture is not allowed in scripts here (it would make macOS ask for Screen Recording on the person\'s screen). Look at a window with the js tool instead: cua.getApp(name).'
 
 const preview = (script: string) => (script.length > 120 ? `${script.slice(0, 120)}…` : script)
 
@@ -295,7 +295,7 @@ interface SuiteOut { name: string; description?: string; commands: CommandOut[];
 const shortDesc = (d: string | undefined) => (d ? (d.length > 200 ? `${d.slice(0, 200)}…` : d) : undefined)
 
 /** 脚本字典的摘要:每个 suite 的命令(参数)、类(属性 / 元素)、枚举 —— 写 JXA / AppleScript 时要查的就这些。 */
-export function summarizeSdef(xml: string): SuiteOut[] {
+function summarizeSdef(xml: string): SuiteOut[] {
   const clean = xml
     .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '')
     .replace(/<!--[\s\S]*?-->/g, '')
@@ -327,7 +327,7 @@ export function summarizeSdef(xml: string): SuiteOut[] {
   }
   const tagRe = /<(\/?)([A-Za-z][\w.:-]*)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g
   for (const m of clean.matchAll(tagRe)) {
-    const [, close, tag, rawAttrs, selfClose] = m as unknown as [string, string, string, string, string]
+    const [, close, tag, rawAttrs, selfClose] = m
     if (close) {
       if (tag === 'suite') suite = null
       else if (tag === 'command' || tag === 'event') finishCommand()
@@ -336,8 +336,8 @@ export function summarizeSdef(xml: string): SuiteOut[] {
       else if (tag === 'property' || tag === 'parameter' || tag === 'direct-parameter' || tag === 'result') typed = null
       continue
     }
-    const a: Record<string, string> = {}
-    for (const [, k, v1, v2] of rawAttrs.matchAll(/([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) a[k!] = decodeXml(v1 ?? v2 ?? '')
+    const a: Partial<Record<string, string>> = {}
+    for (const attr of rawAttrs.matchAll(/([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) a[attr[1]] = decodeXml(attr.at(2) ?? attr.at(3) ?? '')
     const hidden = a.hidden === 'yes'
     const open = !selfClose
     switch (tag) {
@@ -386,7 +386,7 @@ export function summarizeSdef(xml: string): SuiteOut[] {
       }
       case 'property': {
         if (!klass) break
-        const item = { name: a.name ?? '', ro: a.access === 'r' } as { name: string; ro: boolean } & Typed
+        const item: { name: string; ro: boolean } & Typed = { name: a.name ?? '', ro: a.access === 'r' }
         addType(item, a.type, false)
         if (!hidden) klass._props.push(item)
         if (open) typed = item
@@ -538,16 +538,14 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
         input_schema: EMPTY_SCHEMA,
         async run(_args, ctx) {
           const shell = os.userInfo().shell || process.env.SHELL || '/bin/zsh'
-          const base = path.basename(shell)
           const [idOut, shellsText, version] = await Promise.all([
             must(ctx, '/usr/bin/id', []),
             fsp.readFile('/etc/shells', 'utf8').catch(() => ''),
-            ['zsh', 'bash', 'fish'].includes(base) ? maybe(ctx, shell, ['--version']) : Promise.resolve(null),
+            ['zsh', 'bash', 'fish'].includes(path.basename(shell)) ? maybe(ctx, shell, ['--version']) : Promise.resolve(null),
           ])
           const id = parseId(idOut)
           const shells = shellsText.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
-          const env: Record<string, string | null> = {}
-          for (const k of ['HOME', 'USER', 'LANG', 'LC_ALL', 'TERM', 'EDITOR', 'VISUAL', 'TMPDIR']) env[k] = process.env[k] ?? null
+          const env = Object.fromEntries(['HOME', 'USER', 'LANG', 'LC_ALL', 'TERM', 'EDITOR', 'VISUAL', 'TMPDIR'].map((key) => [key, process.env[key] ?? null]))
           return ok({
             default_shell: shell,
             default_shell_version: version?.split('\n')[0] ?? null,
@@ -590,7 +588,7 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
             is_admin: id.groups.includes('admin'),
             groups: id.groups,
             locale,
-            languages: languages ? [...languages.matchAll(/"([^"]+)"|^\s*([\w-]+),?\s*$/gm)].map((m) => (m[1] ?? m[2])!).filter(Boolean) : [],
+            languages: languages ? [...languages.matchAll(/"([^"]+)"|^\s*([\w-]+),?\s*$/gm)].map((m) => m.at(1) ?? m.at(2)).filter(Boolean) : [],
             timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             utc_offset: localIso(now).slice(-6),
           })
@@ -610,8 +608,8 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
           additionalProperties: false,
         },
         async run(args, ctx) {
-          const dscl = (key: string) => must(ctx, '/usr/bin/dscl', ['.', '-list', '/Users', key])
-          const [uids, names, homes, shells, admins, who] = await Promise.all([
+          const dscl = (key: string) => must(ctx, '/usr/bin/dscl', ['.', '-list', '/Users', key]).then(dsclColumn)
+          const [uids, realNames, homeDirs, userShells, admins, who] = await Promise.all([
             dscl('UniqueID'),
             dscl('RealName'),
             dscl('NFSHomeDirectory'),
@@ -619,14 +617,11 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
             maybe(ctx, '/usr/bin/dscl', ['.', '-read', '/Groups/admin', 'GroupMembership']),
             maybe(ctx, '/usr/bin/who', []),
           ])
-          const realNames = dsclColumn(names)
-          const homeDirs = dsclColumn(homes)
-          const userShells = dsclColumn(shells)
           const adminSet = new Set((admins ?? '').replace(/^GroupMembership:/, '').trim().split(/\s+/).filter(Boolean))
           const loggedIn = new Set((who ?? '').split('\n').map((l) => l.split(/\s+/)[0]).filter(Boolean))
           const current = os.userInfo().username
           const includeSystem = bool(args, 'includeSystem') === true
-          const users = [...dsclColumn(uids)]
+          const users = [...uids]
             .map(([username, uid]) => ({ username, uid: Number(uid) }))
             .filter((u) => Number.isFinite(u.uid))
             .filter((u) => includeSystem || !(u.username.startsWith('_') || u.uid < 500 || ['root', 'daemon', 'nobody'].includes(u.username)))
@@ -649,7 +644,7 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
         group: 'shell',
         title: '运行 JXA / AppleScript',
         titleEn: 'Run JXA / AppleScript',
-        description: 'Run a JXA (JavaScript for Automation, default) or AppleScript snippet with osascript on this Mac and return its stdout (the value of the last expression / `run` return), stderr and exit code (64 KB each). args are passed to `run(argv)`. Prefer the dedicated actions (calendar.*, reminders.*, notes.*, mail.*, contacts.*, messages.*) and fall back to scripts only when none covers the task; use sdef.get to look up an app\'s scripting dictionary first. The first time a script controls an app, macOS asks the person to allow it. Scripts calling `screencapture` are refused (use screen.get). Runs arbitrary code, so every run must be confirmed by the person: without confirmed: true it returns needs_confirmation. timeoutMs defaults to 30000 (max 280000); set the call\'s timeout_ms above it.',
+        description: 'Run a JXA (JavaScript for Automation, default) or AppleScript snippet with osascript on this Mac and return its stdout (the value of the last expression / `run` return), stderr and exit code (64 KB each). args are passed to `run(argv)`. Prefer the dedicated actions (calendar.*, reminders.*, notes.*, mail.*, contacts.*, messages.*) and fall back to scripts only when none covers the task; use sdef.get to look up an app\'s scripting dictionary first. The first time a script controls an app, macOS asks the person to allow it. Scripts calling `screencapture` are refused (look at a window with the js tool). Runs arbitrary code, so every run must be confirmed by the person: without confirmed: true it returns needs_confirmation. timeoutMs defaults to 30000 (max 280000); set the call\'s timeout_ms above it.',
         risk: 'high',
         confirm: 'always',
         input_schema: {
@@ -693,7 +688,7 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
         group: 'shell',
         title: '运行 shell 脚本',
         titleEn: 'Run shell script',
-        description: 'Run a shell script on this Mac (`<shell> -c script`, zsh by default; bash / sh also available) and return stdout, stderr (64 KB each) and the exit code — a non-zero exit is still a normal result. args become $1, $2 …; env adds variables; cwd must be inside a connected file location (default: home folder). It is a non-login, non-interactive shell with 咕咕\'s PATH (see system.shell.get): ~/.zshrc is not read, so source it in the script if you need Homebrew / nvm paths. `screencapture` is refused (use screen.get). Runs arbitrary code, so every run must be confirmed by the person: without confirmed: true it returns needs_confirmation. timeoutMs defaults to 30000 (max 280000); set the call\'s timeout_ms above it.',
+        description: 'Run a shell script on this Mac (`<shell> -c script`, zsh by default; bash / sh also available) and return stdout, stderr (64 KB each) and the exit code — a non-zero exit is still a normal result. args become $1, $2 …; env adds variables; cwd must be inside a connected file location (default: home folder). It is a non-login, non-interactive shell with 咕咕\'s PATH (see system.shell.get): ~/.zshrc is not read, so source it in the script if you need Homebrew / nvm paths. `screencapture` is refused (look at a window with the js tool). Runs arbitrary code, so every run must be confirmed by the person: without confirmed: true it returns needs_confirmation. timeoutMs defaults to 30000 (max 280000); set the call\'s timeout_ms above it.',
         risk: 'high',
         confirm: 'always',
         input_schema: {

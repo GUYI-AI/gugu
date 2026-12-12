@@ -11,6 +11,8 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 
 import { STATE_LAYERS } from '@renderer/lib/ui/state-layers';
 
+export const CHANGE_ROW_HEIGHT = 28;
+
 /** One row on the Review page. A status is what git adds; a folder without git has none. */
 export type ChangeRow = Pick<GitChange, 'path' | 'additions' | 'deletions'> & { status?: GitChangeStatus };
 
@@ -37,6 +39,7 @@ export const ChangesListItem = forwardRef<HTMLButtonElement, ChangesListItemProp
           className
         )}
         tabIndex={0}
+        data-region-row=""
         ref={ref}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') {

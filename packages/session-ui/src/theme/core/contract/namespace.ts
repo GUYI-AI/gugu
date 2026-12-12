@@ -16,7 +16,7 @@
  *   nsVar('neutral-11')       // 'var(--em-neutral-11)'
  */
 
-export const TOKEN_NAMESPACE = 'em';
+const TOKEN_NAMESPACE = 'em';
 
 /**
  * Returns the CSS custom property name with the namespace prefix applied.

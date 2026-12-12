@@ -9,7 +9,7 @@ export type Json = Record<string, unknown>;
 export const PLATFORM_PROVIDER = 'gugu-platform';
 /** Hermes' reasoning ladder (`hermes_constants.VALID_REASONING_EFFORTS`); `none` = thinking off. */
 export const HERMES_REASONING_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-export const PERMISSION_MODES = [
+const PERMISSION_MODES = [
   { value: 'default', name: 'Default', description: "Hermes' own approvals: dangerous commands ask first" },
   { value: 'yolo', name: 'YOLO', description: 'Auto-approve every command' },
 ];
@@ -19,7 +19,7 @@ const text = (value: string) => ({ type: 'content', content: { type: 'text', tex
 
 // ── tools ──────────────────────────────────────────────────────────────────────
 
-export function toolKind(name: string): string {
+function toolKind(name: string): string {
   if (name === 'terminal' || name === 'execute_code' || name === 'process') return 'execute';
   if (name === 'read_file') return 'read';
   if (name === 'write_file' || name === 'patch' || name === 'skill_manage') return 'edit';
@@ -218,7 +218,7 @@ export function approvalOptions(params: Json): { optionId: string; name: string;
   return choices.filter((choice) => choice in APPROVAL_OPTIONS).map((choice) => ({ optionId: choice, ...APPROVAL_OPTIONS[choice]! }));
 }
 
-export type ClarifyQuestion = { qid: string; question: string; choices: string[] };
+type ClarifyQuestion = { qid: string; question: string; choices: string[] };
 
 /** Hermes' clarify request is `questions[]`, answered with `{answers: {qid: text | null}}`. The single-question form
  *  v2026.9.24 still sends is not read: that Hermes gets no answer, which is its own "skip". */

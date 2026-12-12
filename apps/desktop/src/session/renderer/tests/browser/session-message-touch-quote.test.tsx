@@ -4,12 +4,13 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createChatContext, createChatState, createChatView, buildChatTheme, DEFAULT_CONFIG } from '@gugu/session-chat-ui';
 import type { AcpChatStore } from '../../features/sessions/acp/acp-chat-store';
 import { useSessionMessageQuotes } from '../../features/sessions/acp/use-session-message-quotes';
+import { getSessionQuote } from '../../features/sessions/acp/session-quote-draft';
 import { finishRendererContentMenu, RENDERER_CONTENT_MENU_OPEN, RENDERER_MESSAGE_MENU_OPEN } from '@/lib/contentContextMenu';
 import type { RendererContentContextMenu, RendererMessageMenu } from '@/lib/contentContextMenu';
 import { FORWARD_PIECES_OPEN } from '@/components/chat/forwardToChats';
 import { platform } from '@/platform';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
-import { until } from '../../../../../../../tests/support/awaitCondition';
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react';
 import { userEvent } from 'vitest/browser';
@@ -17,6 +18,9 @@ import { SelectionLineLayer } from '../../features/sessions/annotations/selectio
 import { sessionAnnotations } from '../../features/sessions/annotations/session-annotations';
 import { ChatStoreProvider } from '@/store/chatContext';
 import { chatStore } from '../../../../../../../tests/support/testHarness';
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 vi.mock('@/platform', () => ({ platform: { writeClipboardText: vi.fn() } }));
@@ -39,14 +43,45 @@ async function mountMessage(phone = true) {
     return <div ref={parent} style={{ width: 390, height: 500 }} />;
   }
   harness = createReactHarness();
-  await harness.render(<Harness />);
-  await until('real conversation bubble is mounted', () => !!harness.container.querySelector('[data-user-card="source"]'));
-  // A hold is cancelled by any scroll. The list settles its scroll position in the frame the bubble mounts, and the
-  // browser reports that scroll on the next frame: a finger cannot land inside that frame, so the hold starts after it.
-  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  const bubble = harness.container.querySelector<HTMLElement>('[data-user-card="source"]')!;
+  const findBubble = () => harness.container.querySelector<HTMLElement>('[data-user-card="source"]');
+  const findViewport = () => findBubble()?.closest<HTMLElement>('[data-chat-scroll]');
+  let deliveredScrolls = 0;
+  let deliveredTop = 0;
+  const onScroll = (event: Event) => {
+    deliveredScrolls++;
+    const viewport = findViewport();
+    if (viewport && event.target === viewport) deliveredTop = viewport.scrollTop;
+  };
+  document.addEventListener('scroll', onScroll, true);
+  try {
+    await harness.render(<Harness />);
+    // The browser can write the layout's scrollTop before delivering the scroll event that cancels a hold.
+    // Wait for the real viewport and that delivery, then for its geometry and scroll events to stop changing.
+    await until('the measured message viewport has delivered its scroll position', () => {
+      const viewport = findViewport();
+      return { height: viewport?.clientHeight, scrollTop: viewport?.scrollTop, deliveredTop };
+    }, ({ height, scrollTop, deliveredTop }) => !!height && scrollTop === deliveredTop);
+    await untilStable('the message bubble and native scroll delivery have settled', () => {
+      const viewport = findViewport();
+      const rect = findBubble()?.getBoundingClientRect();
+      return { rect: rect?.toJSON(), scrollTop: viewport?.scrollTop, scrollHeight: viewport?.scrollHeight, deliveredScrolls };
+    });
+  } finally { document.removeEventListener('scroll', onScroll, true); }
+  const bubble = findBubble()!;
   const text = bubble.querySelector<HTMLElement>('[data-conversation-text]')!;
   return { store, bubble, text };
+}
+
+// Solid's conditional children can emit empty Text markers before the actual message.
+function messageWords(text: HTMLElement): Text {
+  const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT, {
+    acceptNode: node => node.textContent === 'Original message words'
+      ? NodeFilter.FILTER_ACCEPT
+      : NodeFilter.FILTER_SKIP,
+  });
+  const words = walker.nextNode();
+  if (!(words instanceof Text)) throw new Error('Original message words were not rendered as text');
+  return words;
 }
 
 function touch(target: HTMLElement, type: string, x = 20, y = 20) {
@@ -70,11 +105,13 @@ it('lifts the bubble into the chat\'s message menu from phone bubble padding: co
     expect(menu.lift?.bubble).toBe(bubble);
     expect(menu.lift?.mine).toBe(true);
     expect(menu.onEditMessage).toBeUndefined();
-    expect(menu.onForkTask).toBeUndefined();
+    expect(menu.onForkSession).toBeUndefined();
     menu.onForward?.();
     expect(forwards).toEqual([[{ kind: 'text', sender: null, text: 'Original message words' }]]);
+    // Quoted as the chat quotes: a card with its source, never `> ` lines in the typed words.
     menu.onQuoteToComposer?.();
-    expect(store.setDraftText).toHaveBeenCalledWith('> Original message words\n\n');
+    expect(store.setDraftText).not.toHaveBeenCalled();
+    expect(getSessionQuote(store)).toMatchObject({ source: { kind: 'session', sessionId: 'task-a', itemId: 'source' }, text: 'Original message words' });
   } finally {
     window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
     window.removeEventListener(FORWARD_PIECES_OPEN, forward);
@@ -131,12 +168,40 @@ it('offers copying for selected text on Android and keeps its handle adjustments
     const request = (capture.mock.calls[0][0] as CustomEvent<RendererContentContextMenu>).detail;
     expect(request.items.filter(item => 'id' in item).map(item => item.id)).toEqual(['copy']);
     expect(!!request.selectionRange).toBe(true);
-    const node = document.createTreeWalker(text, NodeFilter.SHOW_TEXT).nextNode()!;
+    const node = messageWords(text);
     selection.setBaseAndExtent(node, 0, node, 8);
     finishRendererContentMenu(request.requestId, 'copy');
     await Promise.resolve();
     expect(platform.writeClipboardText).toHaveBeenLastCalledWith('Original');
   } finally { window.removeEventListener(RENDERER_CONTENT_MENU_OPEN, capture); }
+});
+
+it('leaves the Android context-menu event available if the text range disappears after the press', async () => {
+  const android = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
+  const { text } = await mountMessage();
+  // Recorded, not swallowed: the menu handler must not throw to leave the event alone.
+  const errors: unknown[] = [];
+  const onError = (event: ErrorEvent) => { errors.push(event.error); event.preventDefault(); };
+  const onContextMenu = vi.fn();
+  window.addEventListener('error', onError, true);
+  document.body.addEventListener('contextmenu', onContextMenu);
+  try {
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const selection = document.getSelection()!;
+    selection.addRange(range);
+    text.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', button: 2 }));
+    selection.removeAllRanges();
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    text.dispatchEvent(event);
+    expect(errors).toEqual([]);
+    expect(event.defaultPrevented).toBe(false);
+    expect(onContextMenu).toHaveBeenCalledExactlyOnceWith(event);
+  } finally {
+    android.mockRestore();
+    window.removeEventListener('error', onError, true);
+    document.body.removeEventListener('contextmenu', onContextMenu);
+  }
 });
 
 it('offers the selection menu for selected text on the phone web build', async () => {
@@ -175,7 +240,7 @@ it('offers 引用 and 评论 on a desktop selection: the comment at the selectio
   window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
   try {
     const range = document.createRange();
-    const words = document.createTreeWalker(text, NodeFilter.SHOW_TEXT).nextNode()!;
+    const words = messageWords(text);
     range.setStart(words, 0); range.setEnd(words, 'Original message'.length);
     document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
     const box = range.getBoundingClientRect();

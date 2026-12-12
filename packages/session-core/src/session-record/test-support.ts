@@ -21,13 +21,6 @@ export function collectItems(turns: readonly TranscriptTurn[]): TranscriptItem[]
   return out;
 }
 
-export function textOf(items: readonly TranscriptItem[]): string {
-  return items
-    .filter((item) => item.kind === 'message' || item.kind === 'thinking')
-    .map((item) => (item as { text: string }).text)
-    .join('\n');
-}
-
 /** 一条**内容**记录（带 `event`）。边界条没有 event，靠这个类型把它挡在外面。 */
 export type ContentEntry = Extract<RecordEntry, { event: object }>;
 

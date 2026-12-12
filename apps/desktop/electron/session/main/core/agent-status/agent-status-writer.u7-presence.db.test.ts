@@ -103,7 +103,7 @@ describe('U7 boot presence reconciliation through the real SQLite writer and def
     fixture = await openFixture('empty'); mocks.db = fixture.db;
     fixture.sqlite.prepare(`INSERT INTO projects (id, name, path) VALUES ('p1', 'P', '/repo')`).run();
     files = new Map(); dead = new Set(); stopDelivery = undefined;
-    vi.clearAllMocks(); agentStatusWriter.initialize();
+    vi.clearAllMocks(); agentStatusWriter.initialize(agentHookService);
   });
   afterEach(async () => {
     stopDelivery?.(); setSessionMessageRouter(null);
@@ -334,13 +334,36 @@ describe('U7 boot presence reconciliation through the real SQLite writer and def
     await boot(['survivor']);
     expect(status('survivor')).toEqual({ status: result, detail, seen });
   });
+  it('ignores a cancelled sample even when its write version is current', async () => {
+    const sessionId = 'survivor';
+    seed(sessionId, 'working', 'running');
+    const writeVersion = await agentStatusWriter.presenceWriteVersion(sessionId);
+
+    await agentStatusWriter.reconcilePresence({ sessionId, status: 'idle', signal: AbortSignal.abort(), writeVersion });
+
+    expect(status(sessionId)).toEqual({ status: 'working', detail: 'running', seen: 1 });
+    expect(agentStatusWriter.currentReading(sessionId)).toMatchObject({ status: 'working', detail: 'running' });
+  });
+  it('ignores an older sample after a more recent sample publishes', async () => {
+    const sessionId = 'survivor';
+    seed(sessionId, 'working', 'running');
+    const writeVersion = await agentStatusWriter.presenceWriteVersion(sessionId);
+
+    await agentStatusWriter.reconcilePresence({ sessionId, status: 'shell', writeVersion });
+    await agentStatusWriter.reconcilePresence({ sessionId, status: 'idle', writeVersion });
+
+    expect(status(sessionId)).toEqual({ status: 'working', detail: 'parked', seen: 1 });
+    expect(agentStatusWriter.currentReading(sessionId)).toMatchObject({
+      status: 'working', detail: 'parked', running: false, background: 'running',
+    });
+  });
   it('U5: does not flush an idle survivor at boot, but does flush on its next actual working edge', async () => {
     seed('survivor'); presence('survivor', 'idle');
     storeDeferredMessage({ sessionId: 'survivor', id: 'deferred', text: 'next real turn' });
     const route = vi.fn(async () => ({ status: 'accepted' as const, messageId: 'deferred', nativeReceiptId: 'receipt' }));
     setSessionMessageRouter(route);
     await boot(['survivor']);
-    stopDelivery = installDeferredMessageDelivery(agentStatusWriter);
+    stopDelivery = installDeferredMessageDelivery(agentStatusWriter, { enqueue: () => { throw new Error('session-life is not part of this test') } });
     await deferredMessagesSettled('survivor');
     expect(route).not.toHaveBeenCalled();
     expect(fixture.sqlite.prepare(`SELECT json_extract(metadata, '$.state') AS state FROM messages WHERE id='deferred'`).get())

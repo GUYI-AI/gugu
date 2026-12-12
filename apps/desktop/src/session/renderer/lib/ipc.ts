@@ -43,7 +43,7 @@ class MachineUnreachableError extends Error {
  * 那台机器的咕咕还没有这个方法(它比这边旧):它的路由表原样说「No handler registered for '<方法>'」。换成一个带
  * `server_outdated`(machine-clients.ts 认的同一个码)的错,界面据此说「那台咕咕需要更新」,❌ 把原话当成功能坏了。
  */
-export class MachineOutdatedError extends Error {
+class MachineOutdatedError extends Error {
   readonly code = 'server_outdated';
   constructor(readonly deviceId: string, readonly channel: string) {
     super(`[machine] ${deviceId} runs an older 咕咕 without ${channel}: update it`);

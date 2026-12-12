@@ -2,22 +2,21 @@ import './inner-sidebar-head.css';
 import { Button } from '@/components/ui/Button';
 import { PanelToggleIcon } from '@/components/PanelToggleIcon';
 import { SquarePen } from '@/lib/icons';
-import { Fragment, type CSSProperties, type ReactNode } from 'react';
-import { Chip } from '@/components/ui/Chip';
+import { Fragment, useContext, type CSSProperties, type ReactNode } from 'react';
 import { TITLEBAR_ACTION_SLOT_GAP_PX, TITLEBAR_ACTION_SLOT_WIDTH_PX } from '@/lib/window-chrome';
 import { Button as TabStripButton } from '@renderer/lib/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { INNER_FOLD_FADES, INNER_FOLD_LINE } from '@renderer/lib/layout/inner-fold-paint';
 import { cn } from '@renderer/utils/utils';
-import { setInnerSidebarFolded } from './inner-sidebar-fold';
+import { FoldThisColumn } from './inner-sidebar-fold';
 import {
   SidebarMenu,
   SidebarMenuButton,
   sidebarRowContentInsetX,
 } from './sidebar-primitives';
 
-// #2548 内层侧栏里几样零件:群 / 项目那一列(inner-sidebar.tsx)与示例项目那一列(sample-inner-sidebar.tsx)画同一个样子。
+// #2548 群 / 项目内层侧栏的共享零件。
 
 /**
  * @@@inner-modules (owner 11-26, direction A, GUYI-AI/gugu-dev#1515): the column's modules ("My topics", "My agents"; a future
@@ -25,7 +24,7 @@ import {
  * card (inner-sidebar-head.css [data-inner-module-stack]). The head row is not a module: it stays on the card as the group's
  * title. `open` = the one module opened in place (the topics' "All"): it takes the panel and the others step aside.
  */
-export type InnerModule = { id: string; node: ReactNode };
+type InnerModule = { id: string; node: ReactNode };
 export function InnerModuleStack({ modules, open = null }: { modules: readonly InnerModule[]; open?: string | null }) {
   const shown = open ? modules.filter((module) => module.id === open) : modules;
   return (
@@ -40,11 +39,11 @@ export function InnerModuleStack({ modules, open = null }: { modules: readonly I
   );
 }
 
-/** 分区里什么都没有时那一行字。 */
-export const innerSectionEmptyClass = 'ms-2 px-2 py-1 text-[length:var(--font-caption)] leading-[18px] text-foreground-muted';
+/** 分区里什么都没有时那一行字:提示，不是标题 —— 比标题小一档、淡一档，缩进到行名那一列(inner-sidebar-head.css 三种行)。 */
+export const innerSectionEmptyClass = 'pe-2 ps-[42px] py-1 text-[length:var(--font-caption)] leading-[18px] text-foreground-passive';
 
 /**
- * 头一行:这个群 / 项目自己 —— 头像 + 名字(+ 标签,示例的「示例」),点它做什么由调用方给(群 / 项目 = 回到它的主群聊)。
+ * 头一行:这个群 / 项目自己 —— 头像 + 名字,点它做什么由调用方给(群 / 项目 = 回到它的主群聊)。
  * 群 / 项目的两行头部共用一块悬停底，创建按钮和行尾按钮是独立入口。标题用 aria-current 表示当前页。
  * 标题用面板的粗体字号 --font-title。
  * 行尾的钮(收起这一列)由调用方给,摆在行的右端,是左边列表顶上那一行(«、会话历史)那一种;
@@ -59,7 +58,6 @@ const HEAD_BUTTON_GAP_PX = TITLEBAR_ACTION_SLOT_GAP_PX;
 export function InnerHeadRowLayout({
   headKey,
   name,
-  tag,
   avatar,
   active,
   onOpen,
@@ -69,7 +67,6 @@ export function InnerHeadRowLayout({
 }: {
   headKey: string;
   name: string;
-  tag?: string;
   avatar: ReactNode;
   active: boolean;
   onOpen: (beside: boolean) => void;
@@ -97,7 +94,6 @@ export function InnerHeadRowLayout({
           <span className={cn('flex min-w-0 items-center gap-2', sidebarRowContentInsetX)}>
             <span className="flex size-6 shrink-0 items-center justify-center">{avatar}</span>
             <span className="truncate text-[length:var(--font-title)] font-bold text-foreground">{name}</span>
-            {tag ? <Chip>{tag}</Chip> : null}
           </span>
         </SidebarMenuButton>
         {createAction ? <Button variant="ghost" size="sm" className="gg-inner-head-create window-no-drag-region" data-inner-head-create="" aria-pressed={createAction.active} onClick={createAction.onClick}><SquarePen size={14} /><span>{createAction.label}</span></Button> : null}
@@ -109,15 +105,18 @@ export function InnerHeadRowLayout({
   );
 }
 
-/** 头一行最右那枚，收起这一列（#2548 ⑤）；收起后那一块正文左上角同一枚，展开它(home-column)。 */
-export function InnerSidebarFoldButton({ open = true, onClick = () => setInnerSidebarFolded(true) }: { open?: boolean; onClick?: () => void }) {
+/** 头一行最右那枚，收起整屏的会话列表；收起后屏幕左上角同一枚展开它(home-column)。 */
+export function InnerSidebarFoldButton({ open = true, onClick }: { open?: boolean; onClick?: () => void }) {
   const { translate } = useSessionMessages();
+  const foldThisColumn = useContext(FoldThisColumn);
+  const press = onClick ?? foldThisColumn;
+  if (!press) throw new Error('a column fold button is drawn outside the shared screen column');
   const label = translate(open ? 'sidebar.collapseInner' : 'sidebar.expandInner');
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          <TabStripButton size="icon-sm" variant="ghost" className="window-no-drag-region" aria-label={label} data-inner-head-fold={open ? '' : undefined} onClick={onClick}>
+          <TabStripButton size="icon-sm" variant="ghost" className="window-no-drag-region" aria-label={label} data-inner-head-fold={open ? '' : undefined} onClick={press}>
             <PanelToggleIcon open={open} />
           </TabStripButton>
         }

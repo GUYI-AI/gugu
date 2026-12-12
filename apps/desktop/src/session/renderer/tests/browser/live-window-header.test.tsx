@@ -65,7 +65,7 @@ describe.each(['desktop', 'phone'] as const)('%s active header', platform => {
     await until('two sources share one window', () => host.querySelectorAll('[role=tab]').length === 2);
     expect(host.querySelectorAll(platform === 'phone' ? '[data-phone-watch-window]' : '[data-live-window]')).toHaveLength(1);
   });
-  it('stops animation when done, keeps a disconnected picture and removes a truly closed source', async () => {
+  it('stops animation when done, keeps the window open, keeps a disconnected picture and removes a truly closed source', async () => {
     const { host, model } = await mount(platform);
     await act(async () => model.observe(context, [source('browser', 1)]));
     const toggle = host.querySelector<HTMLButtonElement>('[data-live-window-toggle]')!;
@@ -73,8 +73,8 @@ describe.each(['desktop', 'phone'] as const)('%s active header', platform => {
     await act(async () => model.observe(context, [source('browser', 1, 'finished')]));
     expect(toggle.hasAttribute('data-running')).toBe(false);
     expect(toggle.title).not.toMatch(/Using|正在用/);
-    expect(model.getSnapshot().visible).toBe(platform === 'phone');
-    if (platform === 'desktop') await page.elementLocator(toggle).click();
+    // The window outlives the agent's turn on both platforms.
+    expect(model.getSnapshot().visible).toBe(true);
     await act(async () => model.activate({ ...context, connected: false }));
     expect(toggle.dataset.disconnected).toBe('true');
     expect(host.querySelector('[data-live-window-disconnected]')?.textContent).toMatch(/Computer disconnected|电脑已断开/);

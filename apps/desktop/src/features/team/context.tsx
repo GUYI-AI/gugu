@@ -8,7 +8,7 @@ import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { teamApi } from './runtime'
 import { hasTeamAccountMarker } from './accountKind'
 import { teamErrorCopy } from './copy'
-import type { CurrentTeamContext, TeamApi, TeamProfile } from './types'
+import type { CurrentTeamContext, TeamApi, TeamProfile } from '../../session/shared/team/types'
 import { refreshFailure, retryOf, useReplica } from '@/lib/replica'
 import { teamSession } from './replicas'
 import './catalog'
@@ -20,7 +20,7 @@ export function TeamApiProvider({ api, children }: { api: TeamApi; children: Rea
 }
 export const useTeamApi = () => useContext(ApiContext)
 
-export interface TeamSessionState {
+interface TeamSessionState {
   status: 'personal' | 'loading' | 'ready' | 'error'
   context?: CurrentTeamContext
   profile?: TeamProfile

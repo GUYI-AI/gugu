@@ -49,6 +49,7 @@ export function createActivityGeometry(virt: Virtualizer, registry: TweenRegistr
         const animate = gates.has(lane.id);
         for (let index = lane.index + 1; index < lane.end; index++) {
           const unit = units.at(index)!;
+          if (unit.activityPinned) continue;
           const before = virt.size(index);
           if (!open && before > 0) heights.set(unit.id, before);
           const target = open ? heights.get(unit.id) ?? estimate(unit) : 0;

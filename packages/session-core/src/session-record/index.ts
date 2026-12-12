@@ -29,6 +29,7 @@ export {
   trimBatchForTransport,
   trimCursorPageForTransport,
   trimItemsForTransport,
+  fitOlderToLocalBudget,
   trimOlderForTransport,
   trimSnapshotForTransport,
   trimTurnsForTransport,
@@ -98,3 +99,4 @@ export function createSessionRecordSource(
 }
 
 export { questionAnswerError } from './question-answer';
+export { readRecordImage } from './sources/record-images';

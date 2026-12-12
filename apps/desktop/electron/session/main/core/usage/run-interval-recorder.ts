@@ -35,24 +35,24 @@ import { sqliteTextToMs } from './local-day';
 const IN_FLIGHT_STATUSES = ['working', 'needs_user'] as const;
 
 /** 同一次状态写入带出的功能布尔(状态写入者的 'agent:status')。 */
-export type RunFacts = { running?: boolean; background?: 'running' | 'scheduled' | null };
+type RunFacts = { running?: boolean; background?: 'running' | 'scheduled' | null };
 
-export function isInFlightStatus(status: string | null | undefined, facts: RunFacts = {}): boolean {
+function isInFlightStatus(status: string | null | undefined, facts: RunFacts = {}): boolean {
   if (status !== 'working' && status !== 'needs_user') return false;
   return !(status === 'working' && facts.running === false && facts.background === 'scheduled');
 }
 
-export const RUN_INTERVAL_HEARTBEAT_MS = 60_000;
+const RUN_INTERVAL_HEARTBEAT_MS = 60_000;
 
 /**
  * 心跳断档的判据:两次确认之间隔了超过 3 个心跳周期,说明这段时间进程没在跑(合盖睡眠、进程被挂起)。
  * 那段时间不算「在干活」—— 否则合盖一夜醒来,整夜都被记成运行时长与并行。
  * 处理:区间在最后一次心跳处收口;醒来仍在干活的,从现在另开一段。
  */
-export const RUN_INTERVAL_GAP_MS = RUN_INTERVAL_HEARTBEAT_MS * 3;
+const RUN_INTERVAL_GAP_MS = RUN_INTERVAL_HEARTBEAT_MS * 3;
 
 /** 收口时刻:心跳没断档就是现在;断档了就退回最后一次确认它还在跑的时刻。 */
-export function closeAt(lastSeenAt: number, now: number): number {
+function closeAt(lastSeenAt: number, now: number): number {
   return now - lastSeenAt > RUN_INTERVAL_GAP_MS ? lastSeenAt : now;
 }
 
@@ -224,7 +224,7 @@ export class RunIntervalRecorder {
  * 旁路转入 working 的会话,这一段从什么时候算起。见文件抬头:created_at / updated_at 中较晚那个,
  * 只在它落在 (上次对账, 现在] 之内时才信,否则用现在。
  */
-export function bypassStartMs(
+function bypassStartMs(
   row: { createdAt: string | null; updatedAt: string | null },
   lastReconcileAt: number,
   now: number
@@ -287,7 +287,7 @@ export function installRunIntervalRecorder(sources: {
   );
   recorder.reconcile();
   const timer = setInterval(() => recorder.reconcile(), sources.heartbeatMs ?? RUN_INTERVAL_HEARTBEAT_MS);
-  timer.unref?.();
+  timer.unref();
   return () => {
     clearInterval(timer);
     installed = false;

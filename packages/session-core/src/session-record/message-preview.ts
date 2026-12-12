@@ -80,12 +80,6 @@ export const messagePreviewProjectionSchema = z.object({
 /** 原话只留尾部 70 字(卡片一行约 23 个汉字,约 3 行)。 */
 export const MESSAGE_PREVIEW_TEXT_LIMIT = 70;
 
-function deliveryMessageIdsOf(text: string): string[] {
-  return (readDeliveryEnvelope(text)?.segments ?? []).flatMap((segment) =>
-    segment.facts?.messageId ? [segment.facts.messageId] : []
-  );
-}
-
 function isToolNode(item: TranscriptItem): item is ToolNode {
   return item.kind.endsWith('-tool-call') || item.kind === 'tool-group';
 }
@@ -93,27 +87,48 @@ function isToolNode(item: TranscriptItem): item is ToolNode {
 const MESSAGING_TOOL = /(?:^|[._])message_(?:send|reply|send_file)\b/;
 
 function stateOfTool(node: ToolNode): MessagePreviewStateKey {
-  if (node.kind === 'tool-group') return node.children[0] ? stateOfTool(node.children[0]) : 'running';
+  if (node.kind === 'tool-group') {
+    const head = node.children.at(0);
+    return head ? stateOfTool(head) : 'running';
+  }
   if (MESSAGING_TOOL.test(node.title)) return 'messaging';
   switch (node.kind) {
-    case 'read-tool-call':
-      return 'reading';
+    case 'read-tool-call': return 'reading';
     case 'search-tool-call':
-    case 'web-fetch-tool-call':
-      return 'searching';
-    case 'patch-tool-call':
-      return 'editing';
-    case 'execute-tool-call':
-      return 'executing';
-    default:
-      return 'running';
+    case 'web-fetch-tool-call': return 'searching';
+    case 'patch-tool-call': return 'editing';
+    case 'execute-tool-call': return 'executing';
+    default: return 'running';
   }
 }
 
-function truncateText(text: string): { text: string; truncated: boolean } {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  if (flat.length <= MESSAGE_PREVIEW_TEXT_LIMIT) return { text: flat, truncated: false };
-  return { text: flat.slice(flat.length - MESSAGE_PREVIEW_TEXT_LIMIT), truncated: true };
+function pushItemEntries(
+  item: TranscriptItem,
+  turn: TranscriptTurn,
+  lastItem: TranscriptItem | undefined,
+  activity: (item: TranscriptItem) => PreviewActivity,
+  push: (entry: MessagePreviewEntry) => void,
+): void {
+  if (item.kind === 'message' && item.role === 'user') {
+    const ids = (readDeliveryEnvelope(item.text)?.segments ?? []).flatMap(({ facts }) => facts?.messageId ? [facts.messageId] : []);
+    for (const messageId of ids.length ? ids : [null]) {
+      push({ kind: 'prompt', id: messageId ? `${item.id}:${messageId}` : item.id, messageId, ...activity(item) });
+    }
+  } else if (item.kind === 'message' && item.role === 'assistant' && item.text.trim() !== '') {
+    // 一回合只说了 `[NO_REPLY]` = 它不回:卡片给群里的人看,❌ 把这一声推出去。还在写的那条按前缀判,免得标记一个字一个字地闪出来。
+    if (isGuguSilence(item.text, { streaming: turn.outcome === undefined && item === lastItem })) return;
+    const text = item.text.replace(/\s+/g, ' ').trim();
+    push({ kind: 'text', id: item.id, text: text.slice(-MESSAGE_PREVIEW_TEXT_LIMIT),
+      truncated: text.length > MESSAGE_PREVIEW_TEXT_LIMIT, at: item.at ?? null, ...activity(item) });
+  } else if (isToolNode(item)) {
+    push({ kind: 'tool', id: item.id, state: stateOfTool(item), count: 1 });
+  }
+}
+
+function previewNow(running: boolean, lastItem: TranscriptItem | undefined): MessagePreviewStateKey | null {
+  if (!running || !lastItem) return null;
+  if (lastItem.kind === 'thinking' && lastItem.status === 'thinking') return 'thinking';
+  return isToolNode(lastItem) && lastItem.status === 'running' ? stateOfTool(lastItem) : null;
 }
 
 /** 按时间顺序:每条输入一个 prompt(一批投递按信封各一个),agent 原话截尾,工具只留类别;thinking 不出。 */
@@ -123,7 +138,7 @@ export function projectMessagePreview(
 ): MessagePreviewProjection {
   const entries: MessagePreviewEntry[] = [];
   const push = (entry: MessagePreviewEntry) => {
-    const last = entries[entries.length - 1];
+    const last = entries.at(-1);
     if (entry.kind === 'tool' && last?.kind === 'tool' && last.state === entry.state) {
       last.count += entry.count;
       return;
@@ -139,33 +154,16 @@ export function projectMessagePreview(
       activityVersion: 1, activity: sources.get(messageReferenceId(turn, item.id) ?? item.id) ?? null,
     } : {};
     const items = [...turn.items].sort((a, b) => a.seq - b.seq);
-    lastItem = items[items.length - 1];
-    for (const item of items) {
-      if (item.kind === 'message' && item.role === 'user') {
-        const ids = deliveryMessageIdsOf(item.text);
-        if (ids.length === 0) push({ kind: 'prompt', id: item.id, messageId: null, ...activity(item) });
-        for (const messageId of ids) push({ kind: 'prompt', id: `${item.id}:${messageId}`, messageId, ...activity(item) });
-      } else if (item.kind === 'message' && item.role === 'assistant' && item.text.trim() !== '') {
-        // 一回合只说了 `[NO_REPLY]` = 它不回:卡片给群里的人看,❌ 把这一声推出去。还在写的那条按前缀判,免得标记一个字一个字地闪出来。
-        if (isGuguSilence(item.text, { streaming: turn.outcome === undefined && item === lastItem })) continue;
-        push({ kind: 'text', id: item.id, ...truncateText(item.text), at: item.at ?? null, ...activity(item) });
-      } else if (isToolNode(item)) {
-        push({ kind: 'tool', id: item.id, state: stateOfTool(item), count: 1 });
-      }
-    }
+    lastItem = items.at(-1);
+    for (const item of items) pushItemEntries(item, turn, lastItem, activity, push);
   }
 
-  const last = ordered[ordered.length - 1];
+  const last = ordered.at(-1);
   const running = last !== undefined && last.outcome === undefined;
-  let now: MessagePreviewStateKey | null = null;
-  if (running && lastItem?.kind === 'thinking' && lastItem.status === 'thinking') now = 'thinking';
-  else if (running && lastItem && isToolNode(lastItem) && lastItem.status === 'running') now = stateOfTool(lastItem);
-
   // 最近那条 prompt 不能被窗口挤掉:卡片先要回答「它在为谁做什么」。
-  let windowed = entries.slice(-MESSAGE_PREVIEW_MAX_ENTRIES);
-  const lastPrompt = [...entries].reverse().find((entry) => entry.kind === 'prompt');
-  if (lastPrompt && !windowed.includes(lastPrompt)) {
-    windowed = [lastPrompt, ...entries.slice(entries.indexOf(lastPrompt) + 1).slice(-(MESSAGE_PREVIEW_MAX_ENTRIES - 1))];
-  }
-  return { running, now, ended: last?.outcome ?? null, entries: windowed, ...(activitySources ? { activityVersion: 1 as const } : {}) };
+  const windowed = entries.slice(-MESSAGE_PREVIEW_MAX_ENTRIES);
+  const lastPrompt = entries.findLast((entry) => entry.kind === 'prompt');
+  if (lastPrompt && !windowed.includes(lastPrompt)) windowed[0] = lastPrompt;
+  return { running, now: previewNow(running, lastItem), ended: last?.outcome ?? null, entries: windowed,
+    ...(activitySources ? { activityVersion: 1 as const } : {}) };
 }

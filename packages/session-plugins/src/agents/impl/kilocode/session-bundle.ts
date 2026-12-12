@@ -12,6 +12,7 @@ import {
   type OpenCodeFamilyModelSpec,
 } from '../../helpers/opencode-family-model-config';
 import {
+  OPENCODE_FAMILY_FULL_ACCESS_AGENT,
   openCodeFamilyPermissionConfig,
   type OpenCodeFamilyPermissionSpec,
 } from '../../helpers/opencode-family-permission-config';
@@ -120,7 +121,7 @@ export const kilocodeSessionBundleDescriptor = {
   },
 } satisfies SessionBundleDescriptor;
 
-export function kilocodeCredentialLifecycle(surface: HarnessSessionSurface) {
+function kilocodeCredentialLifecycle(surface: HarnessSessionSurface) {
   const lifecycle = resolveSessionCredentialLifecycle(kilocodeSessionBundleDescriptor, surface);
   if (!lifecycle) throw new Error(`Kilo credential lifecycle is undeclared for surface '${surface}'`);
   return lifecycle;
@@ -191,13 +192,10 @@ function permissionConfig(
     permission: fullAccess ? 'allow' : approvalRules,
     agent: {
       ...Object.fromEntries(KILO_GUARDED_AGENTS.map((id) => [id, { permission: guguTools }])),
-      ...Object.fromEntries(KILO_APPROVAL_AGENTS.map((id) => [id, { permission: approvalRules }])),
+      // Left for one of these, a full-access chat starts no subagent: it would follow the top-level `allow` (measured 7.8.27).
+      ...Object.fromEntries(KILO_APPROVAL_AGENTS.map((id) => [id, { permission: fullAccess && surface === 'acp' ? { ...approvalRules, task: 'deny' } : approvalRules }])),
       // A real mode, so the pill shows full access and leaving it really brings approvals back.
-      [KILO_MODES['full-access'].id]: {
-        mode: 'primary',
-        description: 'Runs every tool without asking.',
-        permission: { '*': 'allow' },
-      },
+      [KILO_MODES['full-access'].id]: OPENCODE_FAMILY_FULL_ACCESS_AGENT,
       ...subagentRules,
     },
   };

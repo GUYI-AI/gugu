@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 
-export interface PhoneWatchOrientationBridge {
+interface PhoneWatchOrientationBridge {
   set(options: { id: string; orientation: 'portrait' | 'landscape' }): Promise<void>
   release(options: { id: string }): Promise<unknown>
 }

@@ -1,4 +1,4 @@
-export interface CsvParseResult {
+interface CsvParseResult {
   rows: string[][];
   truncatedRows: number;
   truncatedColumns: number;
@@ -13,7 +13,6 @@ export function parseCsv(content: string): CsvParseResult {
   let row: string[] = [];
   let cell = '';
   let inQuotes = false;
-  let quotedCell = false;
   let cellStarted = false;
   let truncatedColumns = 0;
   let truncatedRows = 0;
@@ -25,7 +24,6 @@ export function parseCsv(content: string): CsvParseResult {
       truncatedColumns += 1;
     }
     cell = '';
-    quotedCell = false;
     cellStarted = false;
   };
   const append = (char: string) => {
@@ -44,8 +42,8 @@ export function parseCsv(content: string): CsvParseResult {
 
   for (let index = 0; index < content.length; index += 1) {
     const char = content[index];
-    if (char === '"' && (inQuotes || (!quotedCell && !cellStarted))) {
-      quotedCell = true;
+    if (char === '"' && (inQuotes || !cellStarted)) {
+      cellStarted = true;
       if (inQuotes && content[index + 1] === '"') {
         append('"');
         index += 1;
@@ -62,9 +60,7 @@ export function parseCsv(content: string): CsvParseResult {
     }
   }
 
-  if (quotedCell || cellStarted || row.length > 0 || content.endsWith(',')) {
-    pushRow();
-  }
+  if (cellStarted || row.length > 0) pushRow();
 
   return { rows, truncatedRows, truncatedColumns };
 }

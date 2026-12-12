@@ -73,8 +73,6 @@
   --chat-mention-issue-fg: var(--chat-mention-chip-fg);
   --chat-mention-symbol-bg: var(--chat-mention-chip-bg);
   --chat-mention-symbol-fg: var(--chat-mention-chip-fg);
-  --chat-mention-custom-bg: var(--chat-mention-chip-bg);
-  --chat-mention-custom-fg: var(--chat-mention-chip-fg);
 
   /* ── Diff / VCS ─────────────────────────────────────────────────────────── */
   --chat-diff-added: var(--em-foreground-diff-added);

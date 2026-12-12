@@ -1,4 +1,5 @@
 import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
+import type { TFunction } from 'i18next'
 import { Fragment, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
@@ -8,16 +9,15 @@ import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { useShellTabIs } from '../../lib/shellTab'
 import { recentChatActivity, searchContacts, type ContactSearchHit } from '../../lib/contactSearch'
 import { displayName } from '../../lib/contactsListSort'
-import { graphemes, normalizeMentionKey } from '../../lib/mentionMatch'
+import { graphemes, normalizeMentionKey } from '@shared/core/search'
 import { useChatsWhile } from '../../store/chatContext'
 import { Avatar } from '../Avatar'
 import { ListRow } from '../ui/ListRow'
 import { HeaderSearch } from '../ui/HeaderSearch'
 import { SectionLabel } from '../ui/SectionLabel'
 
-// 手机联系人首页的通讯录搜索(桌面的在 ContactsSearchPane:框在左栏、结果铺在右边):有关键词时,浏览视图(children)让位给一张结果表 ——
-// 人 / Agent / 群三组,组标题在组外、组内只有行,没命中的组不出现。浏览视图只隐藏不卸载,清空后原样。
-// 键盘留在输入框:↑↓ 移动当前行,回车打开;打字本身不打开任何东西。
+// 手机查询时显示命中的人、Agent、群，浏览区只隐藏。桌面用 ContactsSearchPane。
+// 焦点留在搜索框，↑↓ 选行，回车打开；输入本身不会打开结果。
 
 export function ContactGroupAvatar({ group, size }: { group: ContactGroupChat; size: 'sm' | 'md' | 'lg' | number }) {
   return <Avatar name={groupDisplayName(group)} avatarUrl={group.avatar_url} seed={group.id} variant="group" size={size} />
@@ -42,6 +42,31 @@ type Row =
   | { kind: 'group'; hit: ContactSearchHit<ContactGroupChat> }
   | { kind: 'lookup'; number: string }
 
+function searchRows(result: ReturnType<typeof searchContacts>, query: string, t: TFunction<'contacts'>) {
+  const sections = result ? [
+    { key: 'people', label: t('panel.contactSectionTitle'), rows: result.people.map((hit): Row => ({ kind: 'contact', hit })) },
+    { key: 'agents', label: t('panel.agentSectionTitle'), rows: result.agents.map((hit): Row => ({ kind: 'contact', hit })) },
+    { key: 'groups', label: t('panel.groupSectionTitle'), rows: result.groups.map((hit): Row => ({ kind: 'group', hit })) },
+  ].filter((section) => section.rows.length > 0) : []
+  const number = normalizeMentionKey(query)
+  const lookup: Row[] = result && sections.length === 0 && /^\d+$/.test(number) ? [{ kind: 'lookup', number }] : []
+  return { sections, lookup, rows: [...sections.flatMap((section) => section.rows), ...lookup] }
+}
+
+function matchRowProps(row: Exclude<Row, { kind: 'lookup' }>, avatarSize: 'md' | 'sm', t: TFunction<'contacts'>) {
+  const { kind, hit } = row
+  const name = kind === 'group' ? groupDisplayName(hit.item) : displayName(hit.item)
+  const leading = kind === 'group'
+    ? <ContactGroupAvatar group={hit.item} size={avatarSize} />
+    : <Avatar name={hit.item.display_name} avatarUrl={hit.item.avatar} seed={hit.item.id} size={avatarSize} isAgent={hit.item.type === 'agent'} />
+  return {
+    [kind === 'group' ? 'data-group-id' : 'data-contact-id']: hit.item.id,
+    leading,
+    title: <Marked text={name} hits={hit.field === 'title' ? hit.hits : []} />,
+    subtitle: hit.field === 'title' ? undefined : <span>{hit.field === 'original' ? t('profile.originalName') : kind === 'group' ? t('groupDetail.number') : t('common.guguNumber')} <Marked text={hit.text} hits={hit.hits} /></span>,
+  }
+}
+
 /** 命中的字满墨、其余降到 muted:靠前景填充度区分,不加粗、不换色相。 */
 export function Marked({ text, hits }: { text: string; hits: number[] }) {
   if (hits.length === 0) return <>{text}</>
@@ -55,7 +80,7 @@ export function Marked({ text, hits }: { text: string; hits: number[] }) {
   return <>{runs.map((run) => <span key={run.at} className={run.hit ? 'text-[var(--fg)]' : 'text-[var(--muted-fg)]'}>{run.text}</span>)}</>
 }
 
-export function ContactSearch({ query, onQuery, mobile = false, head, people, agents, groups, onOpenContact, onOpenGroup, onSearchEveryone, children }: {
+export function ContactSearch({ query, onQuery, mobile = false, head = () => undefined, people, agents, groups, onOpenContact, onOpenGroup, onSearchEveryone, children }: {
   query: string
   onQuery: (query: string) => void
   mobile?: boolean
@@ -79,14 +104,7 @@ export function ContactSearch({ query, onQuery, mobile = false, head, people, ag
   const recentAt = useMemo(() => recentChatActivity(chats), [chats])
   const result = useMemo(() => searchContacts(query, { people, agents, groups, recentAt }), [query, people, agents, groups, recentAt])
 
-  const sections = result ? [
-    { key: 'people', label: t('panel.contactSectionTitle'), rows: result.people.map((hit): Row => ({ kind: 'contact', hit })) },
-    { key: 'agents', label: t('panel.agentSectionTitle'), rows: result.agents.map((hit): Row => ({ kind: 'contact', hit })) },
-    { key: 'groups', label: t('panel.groupSectionTitle'), rows: result.groups.map((hit): Row => ({ kind: 'group', hit })) },
-  ].filter((section) => section.rows.length > 0) : []
-  const digits = normalizeMentionKey(query)
-  const lookup: Row[] = result && sections.length === 0 && /^\d+$/.test(digits) ? [{ kind: 'lookup', number: digits }] : []
-  const rows = [...sections.flatMap((section) => section.rows), ...lookup]
+  const { sections, lookup, rows } = searchRows(result, query, t)
   const current = Math.min(active, rows.length - 1)
 
   const open = (row: Row) => {
@@ -116,37 +134,16 @@ export function ContactSearch({ query, onQuery, mobile = false, head, people, ag
       onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => { if (event.key === 'Enter') { event.preventDefault(); open(row) } },
     } as const
     const avatarSize = mobile ? 'md' : 'sm'
-    if (row.kind === 'lookup') {
-      return (
-        <ListRow key="lookup" {...common}
-          leading={<div className={cn('grid shrink-0 place-items-center text-[var(--muted-fg)]', mobile ? 'size-[var(--avatar-md)]' : 'size-[var(--avatar-sm)]')}><Search size={16} /></div>}
-          title={t('panel.lookupGuguNumber', { number: row.number })} />
-      )
-    }
-    const { hit } = row
-    const why = hit.field === 'title' ? undefined : (
-      <span>{hit.field === 'original' ? t('profile.originalName') : row.kind === 'group' ? t('groupDetail.number') : t('common.guguNumber')} <Marked text={hit.text} hits={hit.hits} /></span>
-    )
-    if (row.kind === 'group') {
-      const group = row.hit.item
-      return <ListRow key={group.id} {...common} data-group-id={group.id} leading={<ContactGroupAvatar group={group} size={avatarSize} />} title={<Marked text={groupDisplayName(group)} hits={hit.field === 'title' ? hit.hits : []} />} subtitle={why} />
-    }
-    const contact = row.hit.item
-    return (
-      <ListRow key={contact.id} {...common}
-        data-contact-id={contact.id}
-        leading={<Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={avatarSize} isAgent={contact.type === 'agent'} />}
-        title={<Marked text={displayName(contact)} hits={hit.field === 'title' ? hit.hits : []} />}
-        subtitle={why} />
-    )
+    if (row.kind === 'lookup') return <ListRow key="lookup" {...common}
+      leading={<div className={cn('grid shrink-0 place-items-center text-[var(--muted-fg)]', mobile ? 'size-[var(--avatar-md)]' : 'size-[var(--avatar-sm)]')}><Search size={16} /></div>}
+      title={t('panel.lookupGuguNumber', { number: row.number })} />
+    return <ListRow key={row.hit.item.id} {...common} {...matchRowProps(row, avatarSize, t)} />
   }
 
   let index = 0
   return (
     <>
-      <HeaderSearch mobile active={onScreen} value={query} onChange={changeQuery} onKeyDown={onKeyDown} placeholder={t('panel.searchContacts')} testId={AUTOMATION_TEST_IDS.contactsSearchInput}>
-        {(searchButton) => head?.(searchButton)}
-      </HeaderSearch>
+      <HeaderSearch mobile active={onScreen} value={query} onChange={changeQuery} onKeyDown={onKeyDown} placeholder={t('panel.searchContacts')} testId={AUTOMATION_TEST_IDS.contactsSearchInput}>{head}</HeaderSearch>
       {result ? (
         <div ref={listRef} data-testid="contacts-search-results" className="flex-1 overflow-y-auto !px-2 !pb-3">
           {sections.map((section) => (

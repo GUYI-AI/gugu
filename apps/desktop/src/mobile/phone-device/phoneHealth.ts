@@ -172,7 +172,7 @@ export function buildWorkouts(sessions: readonly NativeExerciseSession[], limit 
 
 // ── 合起来:health.summary ────────────────────────────────────────────────────
 
-export interface HealthSummaryInput {
+interface HealthSummaryInput {
   now: number
   /** 交出去的最近几天(含今天)。 */
   days: number
@@ -225,7 +225,7 @@ export function buildHealthSummary(input: HealthSummaryInput): HealthSummary {
       const value = day ? pick(day) : null
       const history = index >= 0 ? all.slice(0, index).map(pick) : []
       const { baseline, status } = cumulative
-        ? { baseline: baselineStatus(key, null, all.slice(0, -1).map(pick)).baseline, status: null }
+        ? { baseline: baselineStatus(key, null, history).baseline, status: null }
         : baselineStatus(key, value, history)
       return {
         key,
@@ -238,8 +238,7 @@ export function buildHealthSummary(input: HealthSummaryInput): HealthSummary {
       }
     })
   const today = localDate(input.now)
-  const lastNight = nights.at(-1) ?? null
-  const firstShown = shown[0]?.date ?? today
+  const lastNight = nights.at(-1), firstShown = shown[0]?.date ?? today
   return {
     v: HEALTH_SUMMARY_VERSION,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'unknown',

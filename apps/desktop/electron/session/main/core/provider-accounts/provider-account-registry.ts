@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { AppDb, DrizzleTx } from '@main/db/client';
 import { providerAccounts, type ProviderAccountRow } from '@main/db/schema';
-import type { ProviderAccountMeta } from '@shared/core/provider-accounts/provider-account-meta';
+import type { ProviderAccountMeta } from './provider-account-meta';
 import { log } from '@main/lib/logger';
 import { compareAndSwapProviderSecret, nextProviderAccountUpdate, readProviderSecretGeneration } from './provider-secret-cas';
 
@@ -19,7 +19,7 @@ export type ProviderAccount = {
   updatedAt: number;
 };
 
-export type ProviderAccountUpsert = {
+type ProviderAccountUpsert = {
   providerId: string;
   accountId: string;
   /**
@@ -40,7 +40,7 @@ export type ProviderAccountUpsert = {
   credentialRef?: string;
 };
 
-export type ProviderAccountUpsertResult = {
+type ProviderAccountUpsertResult = {
   account: ProviderAccount;
   status: 'created' | 'updated';
 };
@@ -55,7 +55,7 @@ export type ProviderAccountSecretStore = {
   atomicSecretCompareAndSwap?(db: AppDb, key: string, expectedSealed: string, replacement: string): Promise<(tx: DrizzleTx) => boolean>;
 };
 
-/** `vault:<credentialId>`: a secret kept in the person's password vault (a GitHub token); any other ref is the app's own
+/** `vault:<credentialId>`: a secret kept in the person's password vault (a GitHub token, on a host that has one); any other ref is the app's own
  * encrypted store. The ref says where its secret lives; the registry never asks which provider it belongs to. */
 export const vaultCredentialRef = (credentialId: string) => `vault:${credentialId}`;
 export const vaultCredentialOf = (ref: string) => (ref.startsWith('vault:') ? ref.slice('vault:'.length) : null);

@@ -1,10 +1,8 @@
 import { codexStartupKind, isCodexProviderStartupKind, type CodexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { AcpStartError } from '@renderer/lib/acp/acp-live-session';
-import { isAgentHomeImportCode } from '@gugu/session-core/workspace-server/agent-config';
 import { isCodexRefreshTokenRevoked } from '@gugu/session-core/acp/client';
 
 export type AcpLoadError =
-  | { kind: 'agent_home_import'; message: string }
   | { kind: 'auth_required'; message: string; signInReason?: 'revoked' }
   | { kind: 'adapter_lost'; message: string }
   | { kind: 'history_unavailable'; message: string }
@@ -25,7 +23,7 @@ export type AcpLoadError =
    * model the provider can run (the Gugu-provided group), so the panel keeps this out of the
    * generic "failed to load" copy.
    */
-  | { kind: 'model_unavailable'; message: string }
+  | { kind: 'model_unavailable'; message: string; explanation?: AcpErrorExplanation }
   /**
    * 这一家的版本低于这一版客户端要的下界(#6341 的同一件事,聊天腿)。两个数由运行时原样带过来
    * (`source.ts` 把它们放在 spawn_failed 的 `cause.data`);界面照终端腿那份提示说,给更新入口与重试。
@@ -37,7 +35,25 @@ export type AcpLoadError =
    * 线一通就自己再开一次(acp-chat-store `_watchMachineLink`)。只认别的机器上的会话:本机会话没有这条线。
    */
   | { kind: 'connection_lost'; message: string; deviceId: string }
-  | { kind: 'generic'; message: string; startupReason?: CodexStartupKind };
+  | { kind: 'generic'; message: string; startupReason?: CodexStartupKind; explanation?: AcpErrorExplanation };
+
+/**
+ * What the harness says a failure means (`IAcpBehavior.explainError`): a key of the session catalog and its
+ * parameters, carried on the failure's `data.explanation`. The panel shows it in the UI's language.
+ */
+export type AcpErrorExplanation = { key: string; params?: Record<string, string> };
+
+function explanationOf(error: unknown): AcpErrorExplanation | undefined {
+  const cause = error instanceof AcpStartError ? error.runtimeError.cause : undefined;
+  const data = cause && typeof cause === 'object' ? (cause as { data?: unknown }).data : undefined;
+  const raw = data && typeof data === 'object' ? (data as { explanation?: unknown }).explanation : undefined;
+  if (!raw || typeof raw !== 'object' || typeof (raw as { key?: unknown }).key !== 'string') return undefined;
+  const params = (raw as { params?: unknown }).params;
+  const stringParams = params && typeof params === 'object'
+    ? Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+    : undefined;
+  return { key: (raw as { key: string }).key, ...(stringParams ? { params: stringParams } : {}) };
+}
 
 // @@@fail-loud error text (#4657) — 任何到达用户的错误文案都必须携带可归因的真因。
 // 结构化错误(BaseError/RPC error)按 message → cause 链 → type → JSON 逐级取真话,
@@ -102,13 +118,11 @@ export function toLoadError(error: unknown, machine: string | null = null): AcpL
   if (isCodexProviderStartupKind(providerReason)) {
     return { kind: 'generic', message, startupReason: providerReason };
   }
+  const explanation = explanationOf(error);
   if (error instanceof AcpStartError && error.errorType === 'set_config_failed') {
-    return { kind: 'model_unavailable', message };
+    return { kind: 'model_unavailable', message, ...(explanation ? { explanation } : {}) };
   }
   const cause = error instanceof AcpStartError ? error.runtimeError.cause : undefined;
-  if (cause && typeof cause === 'object' && 'code' in cause && isAgentHomeImportCode(cause.code)) {
-    return { kind: 'agent_home_import', message };
-  }
   const upgrade = cause && typeof cause === 'object' && (cause as { code?: unknown }).code === 'runtime-version-unsupported'
     ? (cause as { data?: { installedVersion?: unknown; supportedFloor?: unknown } }).data
     : undefined;
@@ -118,33 +132,27 @@ export function toLoadError(error: unknown, machine: string | null = null): AcpL
     && typeof upgrade?.installedVersion === 'string'
     && typeof upgrade.supportedFloor === 'string'
   ) {
-    return { kind: 'runtime_upgrade', message, installedVersion: upgrade.installedVersion, supportedFloor: upgrade.supportedFloor };
+    return {
+      kind: 'runtime_upgrade', message, installedVersion: upgrade.installedVersion, supportedFloor: upgrade.supportedFloor,
+    };
   }
-  if (
-    error instanceof AcpStartError
-    && error.errorType === 'spawn_failed'
-    && cause
-    && typeof cause === 'object'
-    && (
-      (cause as { name?: unknown }).name === 'HarnessUpdatingError'
-      // `name` does not survive the runtime re-wrap on the way here, so the minted message is
-      // the arm that actually fires. It must stay in step with HarnessUpdatingError's prefix.
-      || /\bis updating:/i.test((cause as { message?: unknown }).message as string ?? '')
-    )
-  ) {
-    return { kind: 'harness_updating', message };
+  if (error instanceof AcpStartError && error.errorType === 'spawn_failed' && cause && typeof cause === 'object' && 'code' in cause) {
+    if (cause.code === 'harness-updating') return { kind: 'harness_updating', message };
+    if (cause.code === 'harness-not-installed') return { kind: 'harness_not_installed', message };
   }
-  if (
-    error instanceof AcpStartError
-    && error.errorType === 'spawn_failed'
-    && cause
-    && typeof cause === 'object'
-    && (
-      (cause as { name?: unknown }).name === 'HarnessNotInstalledError'
-      || /\bnot installed:/i.test((cause as { message?: unknown }).message as string ?? '')
-    )
-  ) {
-    return { kind: 'harness_not_installed', message };
-  }
-  return { kind: 'generic', message, ...(codexStartupKind(error) ? { startupReason: codexStartupKind(error)! } : {}) };
+  return {
+    kind: 'generic', message,
+    ...(codexStartupKind(error) ? { startupReason: codexStartupKind(error)! } : {}),
+    ...(explanation ? { explanation } : {}),
+  };
+}
+
+export function initialAuthAction(
+  error: AcpLoadError, providerId: string | null | undefined, hasSignIn: boolean,
+): 'sign-in' | 'model-settings' | null {
+  if (error.kind !== 'auth_required') return null;
+  if (hasSignIn) return 'sign-in';
+  // Qwen has no standalone sign-in; Pi needs a provider and uses a managed ACP profile.
+  if (!error.signInReason && (providerId === 'qwen' || providerId === 'pi')) return 'model-settings';
+  return null;
 }

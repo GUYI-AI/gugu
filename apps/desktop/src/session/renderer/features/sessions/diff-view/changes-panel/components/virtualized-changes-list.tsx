@@ -1,7 +1,7 @@
 import type { GitChange } from '@gugu/session-core/git';
 import { GrowingList } from '@gugu/session-ui/react/growing-list';
 import { cn } from '@renderer/utils/utils';
-import { ChangesListItem, type ChangeRow } from './changes-list-item';
+import { CHANGE_ROW_HEIGHT, ChangesListItem, type ChangeRow } from './changes-list-item';
 
 export interface VirtualizedChangesListProps<T extends ChangeRow = GitChange> {
   changes: T[];
@@ -14,8 +14,6 @@ export interface VirtualizedChangesListProps<T extends ChangeRow = GitChange> {
   activePath?: string;
   className?: string;
 }
-
-const ITEM_HEIGHT = 28;
 
 export function VirtualizedChangesList<T extends ChangeRow>({
   changes,
@@ -34,7 +32,7 @@ export function VirtualizedChangesList<T extends ChangeRow>({
       count={changes.length}
       getKey={(index) => changes[index]!.path}
       gap={2}
-      estimateSize={() => ITEM_HEIGHT}
+      estimateSize={() => CHANGE_ROW_HEIGHT}
       overscan={5}
       renderLine={(index) => {
         const change = changes[index]!;
@@ -45,7 +43,7 @@ export function VirtualizedChangesList<T extends ChangeRow>({
             isSelected={isSelected?.(change.path)}
             isActive={change.path === activePath}
             onToggleSelect={onToggleSelect}
-            style={{ height: ITEM_HEIGHT }}
+            style={{ height: CHANGE_ROW_HEIGHT }}
             onClick={() => onSelectChange?.(change)}
             onDoubleClick={() => onDoubleClickChange?.(change)}
             onMouseEnter={() => onPrefetch?.(change)}

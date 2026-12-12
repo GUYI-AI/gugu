@@ -8,7 +8,7 @@ export class GestureVelocity {
     while (this.points.length > 2 && this.points[0].at < at - 90) this.points.shift()
   }
   read() {
-    const first = this.points[0], last = this.points[this.points.length - 1]
+    const first = this.points.at(0), last = this.points.at(-1)
     if (!first || !last || last.at - first.at < 8) return { x: 0, y: 0 }
     const seconds = (last.at - first.at) / 1000
     return { x: (last.x - first.x) / seconds, y: (last.y - first.y) / seconds }

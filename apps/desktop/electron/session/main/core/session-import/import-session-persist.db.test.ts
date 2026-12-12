@@ -23,16 +23,17 @@ vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 // @@@5173 createSession 现在会先问「这台机器上这个引擎此刻起得来吗」。本文件验的是落库语义,
 // 不是引擎可用性(那条在 resolve-agent-executable.test.ts / createSession.test.ts) ——
 // 这里显式声明「引擎可用」,否则跑测试的机器上装没装 codex 会决定这几条用例的红绿。
+vi.mock('@main/core/agents/agent-run-context', () => ({ resolveLocalAgentRunContext: async () => undefined }));
 vi.mock('@main/core/sessions/impl/harness-availability', () => ({
   checkLocalHarnessAvailable: vi.fn(async () => null),
 }));
 
 import { createSession } from '@main/core/sessions/operations/createSession';
-import { setTaskNamer } from '../sessions/task-name';
+import { setSessionNamer } from '../sessions/session-name';
 
-// Sessions are named at creation by the host's namer (task-name.ts); number defaults per provider.
-beforeEach(() => setTaskNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
-afterEach(() => setTaskNamer(null));
+// Sessions are named at creation by the host's namer (session-name.ts); number defaults per provider.
+beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
+afterEach(() => setSessionNamer(null));
 
 const NATIVE_SESSION_ID = '019fa62b-9ddb-7373-a1b8-807548106894';
 

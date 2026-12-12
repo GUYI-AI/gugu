@@ -1,0 +1,12 @@
+{
+  "issues": [
+    {
+      "id": "e1c25c66-6fb6-4a4f-8ac8-2b3c3ab0a3b1",
+      "name": "Bernoulli numbers program",
+      "sequence_id": 42,
+      "project__identifier": "ENG",
+      "project_id": "4af68566-94a4-4eb3-94aa-50dc9427067b",
+      "workspace__slug": "my-team"
+    }
+  ]
+}

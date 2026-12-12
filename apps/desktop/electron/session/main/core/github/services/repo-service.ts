@@ -6,12 +6,12 @@ import { GitHubApiAuthErrorException, getOctokit } from './octokit-provider';
 // Types
 // ---------------------------------------------------------------------------
 
-export interface GitHubOwner {
+interface GitHubOwner {
   login: string;
   type: 'User' | 'Organization';
 }
 
-export interface GitHubRepositoryService {
+interface GitHubRepositoryService {
   getOwners(authContext?: GitHubApiAuthContext): Promise<GitHubOwner[]>;
   createRepository(params: {
     name: string;
@@ -26,7 +26,7 @@ export interface GitHubRepositoryService {
 // Implementation
 // ---------------------------------------------------------------------------
 
-export class GitHubRepositoryServiceImpl implements GitHubRepositoryService {
+class GitHubRepositoryServiceImpl implements GitHubRepositoryService {
   constructor(
     private readonly getOctokit: (
       host: string,

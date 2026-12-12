@@ -10,7 +10,7 @@ Create one main-actor `GuguUNPushPlatform`, `GuguPushClient` and strongly retain
 
 `GuguPushNotifications` exposes status/requestAuthorization/register/revoke with `{expectedBinding:{ownerId,deviceId,installationId}}`. Status never prompts/registers. Only a foreground owner request can ask for alert/sound/badge, and only while notDetermined. Provisional permission does not count as visible-alert permission. OS settings and confirmed server registration are returned separately; token receipt is not a server ack. Device IDs use the existing phone-install-owner format.
 
-`GuguPushRPCProvider(transport:environment:)` maps the frozen identity RPCs. When the signed APNs environment is not yet available, `GuguPushRPCProvider(retirementTransport:)` allows only closeInstallation; register and ordinary revoke reject before I/O. Use that instance only in the native cleanupEvidence closure. Keep the ordinary client provider nil until its signed environment is known, so discovery does not imply registration availability. The transport uses the existing native authenticated backend client and must recheck a purpose-bound credential capability at each I/O boundary. No access/refresh token or environment is accepted from JavaScript. Environment must come from the actual signed build, with no sandbox/production fallback; topic is app.gugu.chat. Chat/task enablement and chat/task sound are four required independent booleans. Register sends p_chat_sound_enabled and p_task_sound_enabled, never the old combined sound field; foreground presentation selects the acknowledged sound for the payload kind. No local task preference read means unavailable, not a default true or another machine's value. All native token bytes become lowercase hex; maximum 2048 bytes / 4096 hex characters. The server-returned UUID generation is separate from the native asynchronous epoch. Notification decoder is `GuguPushPayload.decode`, projecting only versioned identifiers, kind and a bounded decimal revision; optional routing/body fields are not forwarded.
+`GuguPushRPCProvider(transport:environment:)` maps the frozen identity RPCs. When the signed APNs environment is not yet available, `GuguPushRPCProvider(retirementTransport:)` allows only closeInstallation; register and ordinary revoke reject before I/O. Use that instance only in the native cleanupEvidence closure. Keep the ordinary client provider nil until its signed environment is known, so discovery does not imply registration availability. The transport uses the existing native authenticated backend client and must recheck a purpose-bound credential capability at each I/O boundary. No access/refresh token or environment is accepted from JavaScript. Environment must come from the actual signed build, with no sandbox/production fallback; topic comes only from the actual native bundle identity, exactly app.gugu.chat or app.gugu.chat.beta. The transport rejects a topic from the other app before credentials or I/O. Chat/task enablement and chat/task sound are four required independent booleans. Register sends p_chat_sound_enabled and p_task_sound_enabled, never the old combined sound field; foreground presentation selects the acknowledged sound for the payload kind. Only a saved local preference can enable task alerts or task sounds. All native token bytes become lowercase hex; maximum 2048 bytes / 4096 hex characters. The server-returned UUID generation is separate from the native asynchronous epoch. Notification decoder is `GuguPushPayload.decode`, projecting only versioned identifiers, kind and a bounded decimal revision; optional routing/body fields are not forwarded.
 
 ## Explicit credential retirement barrier
 
@@ -25,7 +25,20 @@ Neither proof means “never registered.” Missing/false/malformed/mismatched e
 
 Without a close proof, known registration/server-generation pairs can still be precisely revoked. A false/non-boolean/unknown revoke is not success; true receipts survive cancellation checks. That yields disposition `exactRegistrationsRevoked`, **serverCleanupVerified=false**, which may complete ordinary UI revoke but must not release a credential-write barrier. Empty first/cold process memory yields `serverCleanupUnverified` and local phase `retiredUnverified`; it never implies server absence. The integrator can obtain a close proof even with no memory-only receipt or token, so first/cold sign-out does not require a fabricated “never registered” flag. Only a report with `serverCleanupVerified=true` plus the matching scope-bound cleanupEvidence may release the native credential-write barrier.
 
-`resolveUncertainRegistration(expectedBinding:retirementBinding:)` is an optional explicit native recovery entry when a prior idempotent registration request remains in memory. It retries exactly that request, saves cleanup metadata and never publishes registration authority. It rechecks the same restricted original session after the response. It is not automatic and does not replace the durable close needed for credential retirement. Unknown request/token bookkeeping is memory-only; cold cleanup uses the original-session close instead of guessing from an empty map.
+A lost receipt retains the uncertain write for cleanup. The next ordinary
+registration can supersede it only for the same owner, device, installation
+and original login session. It fetches the current token and sends the
+latest preferences. A validated acknowledgment settles the older uncertainty.
+Explicit recovery during retirement also requires the original session and
+unchanged preferences. A durable close still covers unknown outcomes.
+
+The native transport atomically advances a non-secret installation counter
+before each registration and sends `X-Gugu-Push-Sequence`. There is no clock
+dependency. The server compares sequences within the original login on that
+installation and topic. A `stale_sequence` rejection advances the local floor
+and leaves earlier uncertainty intact. An older server accepts the unchanged
+RPC body but cannot prevent out-of-order writes. Deploy server support before
+relying on ordering. The counter file contains only the integer.
 
 A owns the retirement credential lease and publication/write-latch sequence. Calling the normal OwnerSession credentials getter after sealing general publication is not a solution. This module does not read Keychain or create another authentication/refresh path. A failed/unverified barrier must propagate to the credential-write caller. Keep the plugin/registration lifecycle disabled until this composition is actually validated.
 
@@ -50,10 +63,13 @@ Ordinary HTTP uses native OwnerSession credentials and validates admitted receip
 logout/account replacement still closes the original session installation through
 the restricted retirement capability. Unknown outcomes remain unverified.
 
-The renderer mirrors chat enable/sound and this installation's saved task
-notifications enable/sound independently. Missing task settings suspends local
-registration authority. It never starts a phone Agent merely to register push.
-Permission is requested only through the existing notification settings action.
+The renderer sends chat and task notification preferences independently. When the native store reports that
+this installation has no saved task preferences (`settings_unavailable`), chat
+can register with both task flags off. The store stays unset. Loading, failed
+or malformed reads and mismatched owner or installation bindings suspend
+registration. Push registration never starts a phone Agent or prompts for
+permission. Opening the first chat and the notification settings actions can
+request permission.
 Foreground/owner readiness always wakes canonical revision reconciliation even
 without APNs. Received pushes only wake that path; default taps additionally check
 canonical chat visibility before using the normal notification route. Remote

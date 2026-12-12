@@ -8,7 +8,7 @@ import {
 } from '@renderer/lib/ui/dialog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
-export type HarnessLoginRequiredModalArgs = {
+type HarnessLoginRequiredModalArgs = {
   /** 用户刚切过去的那一家。 */
   harnessName: string;
   /** 取消时要回到的那一家；没有上一家（首次选择）时为 null，此时只剩「知道了」。 */
@@ -23,7 +23,7 @@ export type HarnessLoginRequiredModalArgs = {
   signInMethod: { id: string; description?: string } | null;
 };
 
-export type HarnessLoginRequiredModalResult = { action: 'acknowledge' | 'revert' | 'sign-in' };
+type HarnessLoginRequiredModalResult = { action: 'acknowledge' | 'revert' | 'sign-in' };
 
 type Props = BaseModalProps<HarnessLoginRequiredModalResult> &
   HarnessLoginRequiredModalArgs;

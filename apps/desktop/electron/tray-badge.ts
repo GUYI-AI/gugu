@@ -15,7 +15,7 @@
  */
 
 /** 3×5 点阵字形。只有角标要用的这几个字符 —— ❌ 不要在这里长成一套字体。 */
-const GLYPHS: Readonly<Record<string, readonly number[]>> = {
+const GLYPHS: Readonly<Partial<Record<string, readonly number[]>>> = {
   '0': [0b111, 0b101, 0b101, 0b101, 0b111],
   '1': [0b010, 0b110, 0b010, 0b010, 0b111],
   '2': [0b111, 0b001, 0b111, 0b100, 0b111],
@@ -39,13 +39,13 @@ export function formatBadgeCount(count: number): string {
   return rounded > 99 ? '99+' : String(rounded)
 }
 
-export type BadgeColor = { r: number; g: number; b: number }
+type BadgeColor = { r: number; g: number; b: number }
 
 /** 微信红。写成常量而不是散在调用点,换色只改一处。 */
 export const BADGE_BACKGROUND: BadgeColor = { r: 0xfa, g: 0x37, b: 0x34 }
 export const BADGE_FOREGROUND: BadgeColor = { r: 0xff, g: 0xff, b: 0xff }
 
-export type BadgeGeometry = {
+type BadgeGeometry = {
   /** 点阵放大倍数。32px 图标用 2,16px 用 1。 */
   scale: number
   /** 字形之间的空隙(已按 scale 放大前的点数)。 */
@@ -54,13 +54,13 @@ export type BadgeGeometry = {
   padding: number
 }
 
-export function badgeGeometryFor(iconSize: number): BadgeGeometry {
+function badgeGeometryFor(iconSize: number): BadgeGeometry {
   return iconSize >= 32
     ? { scale: 2, tracking: 1, padding: 2 }
     : { scale: 1, tracking: 1, padding: 1 }
 }
 
-export function measureBadge(label: string, geometry: BadgeGeometry): { width: number; height: number } {
+function measureBadge(label: string, geometry: BadgeGeometry): { width: number; height: number } {
   const { scale, tracking, padding } = geometry
   const glyphs = label.length
   const inkWidth = glyphs * GLYPH_WIDTH * scale + Math.max(0, glyphs - 1) * tracking * scale

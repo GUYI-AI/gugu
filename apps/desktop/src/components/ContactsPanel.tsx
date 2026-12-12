@@ -5,7 +5,6 @@ import { AgentSettingsModal } from './agentsettings/AgentSettingsModal'
 import { displayName, sortContactsPinnedFirst, sortGroupChatsPinnedFirst } from '../lib/contactsListSort'
 // @@@ui-ruler 通讯录只消费原语:列/列头 → Pane/PaneHeader、行 → ListRow、图标钮 → IconButton、
 // 分区标签 → SectionLabel、小标签/计数 → Chip。几何一律来自 tokens.css 的那把尺子。
-import { Sheet } from './ui/Sheet'
 import { Pane, PaneHeader } from './ui/Pane'
 import { navigateMobile } from '@/mobile/navigateMobile'
 import { SectionLabel } from './ui/SectionLabel'
@@ -29,7 +28,7 @@ import { NewFriendsPanel } from './NewFriendsPanel'
 import { AddFriendSearch } from './AddFriendSearch'
 import { ContactsHeaderActions } from './contacts/AddContactMenu'
 import { IconButton } from './contactsDetailControls'
-import { CreateGroupChatForm, MEMBER_PICKER_SHEET } from './CreateGroupChatModal'
+import { CreateGroupChatSheet } from './CreateGroupChatModal'
 import { ContactsGroupSectionState } from './contacts/ContactsSectionState'
 import { ContactsSectionNav } from './contacts/ContactsDeviceSections'
 import { useContactsSections, type ContactsSection } from './contacts/contactsSections'
@@ -56,11 +55,10 @@ import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { messageForUser } from '../lib/userFacingError'
 import { confirmOwnedAgentArchive } from '../lib/archiveOwnedAgent'
-import { confirmConversationAction } from '../lib/confirmDanger'
+import { isOwnedAgent } from '../lib/ownedAgentConversation'
+import { confirmConversationAction, confirmDelete } from '../lib/confirmDanger'
 import { ContactDetail, GroupChatRow, PaneBackButton } from './contacts/ContactDetail'
 import { ct, profileBodyClass, groupChatListCountLabel, groupChatListTitle, groupChatSummaryLabel } from './contacts/contactsPanelStyles'
-// #855 契约：GroupJoinConfirmDialog 曾从本模块导出，实现搬走后仍从这里透出，外部 import 不受影响。
-export { GroupJoinConfirmDialog } from './contacts/GroupInvite'
 interface ContactsPanelProps {
   externalContactId?: string
   mobile?: boolean
@@ -347,8 +345,8 @@ function ContactsNav({
               </IconButton>
               <IconButton
                 title={ct('tags.delete', { name: group.name })}
-                onClick={() => {
-                  if (window.confirm(ct('tags.deleteConfirm', { name: group.name }))) onDeleteGroup(group.id)
+                onClick={async () => {
+                  if (await confirmDelete(ct('tags.deleteConfirm', { name: group.name }))) await onDeleteGroup(group.id)
                 }}
               >
                 <Trash2 size={13} />
@@ -362,15 +360,7 @@ function ContactsNav({
   )
 }
 
-function GroupChatsDetail({
-  groups,
-  mobile = false,
-  onBack,
-  onOpenGroupChat,
-  onCreateGroup, onGroupPin, onGroupToggleNotif, onGroupLeave,
-  groupPinned,
-  groupNotifMuted,
-}: {
+type GroupChatsDetailProps = {
   groups: ContactGroupChat[]
   mobile?: boolean
   onBack?: () => void
@@ -381,7 +371,9 @@ function GroupChatsDetail({
   onGroupLeave?: (group: ContactGroupChat) => void
   groupPinned?: Map<string, boolean>
   groupNotifMuted?: Map<string, boolean>
-}) {
+}
+
+function useGroupChatSelection(groups: ContactGroupChat[], mobile: boolean, groupPinned: GroupChatsDetailProps['groupPinned']) {
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null)
   // #1169 (b): the bare-数字群号 SEARCH/lookup (gugu-specific #653 enumeration surface) is removed —
   // typing a number no longer previews a foreign group. Token-gated JOINING moved to GroupInviteJoinModal,
@@ -391,18 +383,6 @@ function GroupChatsDetail({
     () => sortGroupChatsPinnedFirst(groups, (g) => groupPinned?.get(g.id) ?? false),
     [groups, groupPinned],
   )
-
-  const menuForGroup = (group: ContactGroupChat): ContactRowMenuActions | undefined => {
-    if (!onGroupPin || !onGroupToggleNotif || !onGroupLeave) return undefined
-    return {
-      removeLabel: ct('contextMenu.leaveGroup'), group: { chatId: group.id, role: group.my_role, name: group.name },
-      isPinned: groupPinned?.get(group.id) ?? false,
-      notifMuted: groupNotifMuted?.get(group.id) ?? group.is_muted,
-      onPin: () => onGroupPin(group),
-      onToggleNotif: () => onGroupToggleNotif(group),
-      onRemove: () => onGroupLeave(group),
-    }
-  }
 
   useEffect(() => {
     if (visibleGroups.length === 0) {
@@ -418,6 +398,28 @@ function GroupChatsDetail({
   const selectedGroup =
     visibleGroups.find((group) => group.id === selectedGroupId) ??
     (mobile ? null : (visibleGroups[0] ?? null))
+  return { visibleGroups, selectedGroup, selectedGroupId, setSelectedGroupId }
+}
+
+function groupChatMenu(
+  group: ContactGroupChat,
+  { onGroupPin, onGroupToggleNotif, onGroupLeave, groupPinned, groupNotifMuted }: Pick<GroupChatsDetailProps,
+    'onGroupPin' | 'onGroupToggleNotif' | 'onGroupLeave' | 'groupPinned' | 'groupNotifMuted'>,
+): ContactRowMenuActions | undefined {
+  if (!onGroupPin || !onGroupToggleNotif || !onGroupLeave) return undefined
+  return {
+    removeLabel: ct('contextMenu.leaveGroup'), group: { chatId: group.id, role: group.my_role, name: group.name },
+    isPinned: groupPinned?.get(group.id) ?? false,
+    notifMuted: groupNotifMuted?.get(group.id) ?? group.is_muted,
+    onPin: () => onGroupPin(group),
+    onToggleNotif: () => onGroupToggleNotif(group),
+    onRemove: () => onGroupLeave(group),
+  }
+}
+
+function GroupChatsDetail(props: GroupChatsDetailProps) {
+  const { groups, mobile = false, onBack, onOpenGroupChat, onCreateGroup, groupPinned } = props
+  const { visibleGroups, selectedGroup, selectedGroupId, setSelectedGroupId } = useGroupChatSelection(groups, mobile, groupPinned)
   const title = groupChatListTitle()
 
   if (mobile && selectedGroupId) {
@@ -469,7 +471,7 @@ function GroupChatsDetail({
                   setSelectedGroupId(group.id)
                 }}
                 cardId={group.id}
-                menu={menuForGroup(group)}
+                menu={groupChatMenu(group, props)}
               />
             ))
           )}
@@ -522,7 +524,7 @@ export const ContactsPanel = memo(function ContactsPanel({
   } = useContactsStore()
   const { user } = useAuth()
   const { toast } = useToast()
-  const { pinChat, markUnread, setChatNotificationLevel, leaveGroup, refreshChats } = useChatStore('pinChat', 'markUnread', 'setChatNotificationLevel', 'leaveGroup', 'refreshChats')
+  const { pinChat, setChatNotificationLevel, leaveGroup, refreshChats } = useChatStore('pinChat', 'setChatNotificationLevel', 'leaveGroup', 'refreshChats')
   const chats = useStoreValueBy((store) => store.chats, (store) => store.chats.map((c) => [c.id, c.kind, c.peer_user_id, c.is_pinned, c.notification_level]))
   const [selectedNav, setSelectedNav] = useState<LeftSel>('contacts')
   const [mobilePane, setMobilePane] = useState<MobileContactsPane>('nav')
@@ -558,7 +560,7 @@ export const ContactsPanel = memo(function ContactsPanel({
     }
   }, [requestingAgentId, sendRequest])
   const getContactRemoveLabel = (contact: ContactUser) =>
-    contact.type === 'agent' && contact.owner_user_id === user?.id
+    isOwnedAgent(contact, user?.id)
       ? ct('contextMenu.deleteAgent')
       : ct('contextMenu.deleteContact')
 
@@ -567,7 +569,7 @@ export const ContactsPanel = memo(function ContactsPanel({
   const findDm = useCallback(
     (contactId: string) =>
       chats.find(
-        (c) => (c.kind === 'dm' || c.kind === 'ai') && c.peer_user_id === contactId
+        (c) => c.kind === 'dm' && c.peer_user_id === contactId
       ),
     [chats]
   )
@@ -599,14 +601,6 @@ export const ContactsPanel = memo(function ContactsPanel({
       await pinChat(chatId, !currentlyPinned)
     },
     [resolveDmId, findDm, pinChat]
-  )
-
-  const handleContactMarkUnread = useCallback(
-    async (contact: ContactUser) => {
-      const chatId = await resolveDmId(contact)
-      await markUnread(chatId)
-    },
-    [resolveDmId, markUnread]
   )
 
   const handleContactToggleNotif = useCallback(
@@ -682,10 +676,7 @@ export const ContactsPanel = memo(function ContactsPanel({
   }, [agentContacts, contacts, humanContacts, selectedGroup, selectedNav])
 
   const selectedContact = useMemo(
-    () =>
-      scopedContacts.find((contact) => contact.id === selectedContactId) ??
-      scopedContacts[0] ??
-      null,
+    () => scopedContacts.find((contact) => contact.id === selectedContactId) ?? scopedContacts.at(0) ?? null,
     [selectedContactId, scopedContacts]
   )
 
@@ -706,7 +697,7 @@ export const ContactsPanel = memo(function ContactsPanel({
     if (!mobile || selectedNav === 'group_chats') return
     if (selectedContactId && scopedContacts.some((contact) => contact.id === selectedContactId))
       return
-    setSelectedContactId(scopedContacts[0]?.id ?? null)
+    setSelectedContactId(scopedContacts.at(0)?.id ?? null)
   }, [mobile, selectedContactId, selectedNav, scopedContacts])
 
   useEffect(() => {
@@ -718,14 +709,31 @@ export const ContactsPanel = memo(function ContactsPanel({
     })
   }, [contacts, selectedContactIds.size])
 
+  const closeDetail = useCallback(() => { setSelectedContactId(null); setSelectedSidebarGroupId(null) }, [])
+  const finishContactSelectionMode = useCallback(() => {
+    setContactSelectionMode(false)
+    setSelectedContactIds(new Set())
+  }, [])
+  const selectNav = useCallback((next: LeftSel, seed?: string) => navigateMobile(() => {
+    setSelectedNav(next)
+    setSelectedContactId(null)
+    finishContactSelectionMode()
+    // @@@add-friend-unify 从 nav 点进 add_friend = 空态搜索；清掉扫码残留 seed（同 onSelectAddFriend）。
+    if (next === 'add_friend') setAddFriendSeed(seed ? { query: seed, token: Date.now() } : null)
+    if (mobile) setMobilePane('index')
+  }, 'push'), [mobile, finishContactSelectionMode])
+  const selectNewFriends = useCallback(() => {
+    setQuery('')
+    closeDetail()
+    selectNav('new_friends')
+  }, [closeDetail, selectNav])
+
   // @@@scan-seed (#537) - a QR decoded by the chat-list "+" scan (MainLayout owns the camera + tab
   useEffect(() => {
     if (!scanSeed) return
     const { route } = scanSeed
-    setSelectedContactId(null)
-    // @@@1944 nav 高亮同源清理：new_friends 行按 selectedNav 高亮，群行按 selectedSidebarGroupId
-    // 高亮——扫码路由切到 new_friends 时必须一并清群选中，否则双高亮。
-    setSelectedSidebarGroupId(null)
+    if (route.nav === 'new_requests') return selectNewFriends()
+    closeDetail()
     if (route.nav === 'group_join') {
       // #1169 (b): a scanned/pasted group invite QR → token-gated join-confirm modal (bypasses the
       // removed 群号 search box). The route carries the unguessable join_token from the QR payload.
@@ -738,7 +746,7 @@ export const ContactsPanel = memo(function ContactsPanel({
       // @@@1944 移动端 add_friend 直达 AddFriendSearch（住在 index pane，无中间列表）
       if (mobile) setMobilePane('index')
     }
-  }, [scanSeed, mobile])
+  }, [scanSeed, mobile, selectNewFriends, closeDetail])
 
   // ── three-section sidebar derived state ────────────────────────────────────
   const selectedSidebarContact = useMemo(
@@ -768,16 +776,6 @@ export const ContactsPanel = memo(function ContactsPanel({
         ? ct('common.groups')
         : (selectedGroup?.name ?? ct('panel.allContacts'))
 
-  const selectNav = (next: LeftSel, seed?: string) => navigateMobile(() => {
-    setSelectedNav(next)
-    setSelectedContactId(null)
-    setContactSelectionMode(false)
-    setSelectedContactIds(new Set())
-    // @@@add-friend-unify 从 nav 点进 add_friend = 空态搜索；清掉扫码残留 seed（同 onSelectAddFriend）。
-    if (next === 'add_friend') setAddFriendSeed(seed ? { query: seed, token: Date.now() } : null)
-    if (mobile) setMobilePane('index')
-  }, 'push')
-
   const selectContact = (contact: ContactUser) => navigateMobile(() => {
     setSelectedContactId(contact.id)
     if (mobile) setMobilePane('detail')
@@ -800,40 +798,28 @@ export const ContactsPanel = memo(function ContactsPanel({
     setSelectedContactIds(new Set())
   }
 
-  const finishContactSelectionMode = () => {
-    setContactSelectionMode(false)
-    setSelectedContactIds(new Set())
-  }
-
   const handleRemoveContact = async (contact: ContactUser) => {
-    const name = displayName(contact)
-    const isOwnedAgent = contact.type === 'agent' && contact.owner_user_id === user?.id
-    if (!isOwnedAgent && !(await confirmConversationAction('remove-contact', 'dm', name))) return
+    const owned = isOwnedAgent(contact, user?.id)
+    if (!owned && !(await confirmConversationAction('remove-contact', 'dm', displayName(contact)))) return
     try {
-      if (isOwnedAgent) { if (!(await confirmOwnedAgentArchive(contact.id, name, removeOwnedAgent))) return }
-      else await removeContact(contact.id)
-      toast(ct(isOwnedAgent ? 'toast.deletedAgent' : 'toast.deletedContact'), 'success')
+      const archived = owned ? await confirmOwnedAgentArchive(contact.id, displayName(contact), removeOwnedAgent) : 'toast.deletedContact'
+      if (!archived) return
+      if (!owned) await removeContact(contact.id)
+      toast(ct(archived), 'success')
     } catch (error) {
       toast(
-        isOwnedAgent ? ct('toast.deleteAgentFailed') : ct('toast.deleteContactFailed'),
+        owned ? ct('toast.deleteAgentFailed') : ct('toast.deleteContactFailed'),
         'error', messageForUser(error)
       )
     }
   }
 
-  const groupModal = <Sheet open={showGroupModal} onClose={() => setShowGroupModal(false)} {...MEMBER_PICKER_SHEET} testId="create-group-modal" ariaLabel={ct('createGroup.title')}>
-    {showGroupModal ? (
-      <CreateGroupChatForm
-        initialSelectedIds={[...selectedContactIds]}
-        onClose={() => setShowGroupModal(false)}
-        onCreated={() => {
-          setShowGroupModal(false)
-          finishContactSelectionMode()
-          void refreshChats()
-        }}
-      />
-    ) : null}
-  </Sheet>
+  const groupModal = <CreateGroupChatSheet open={showGroupModal} initialSelectedIds={[...selectedContactIds]} onClose={() => setShowGroupModal(false)}
+    onCreated={() => {
+      setShowGroupModal(false)
+      finishContactSelectionMode()
+      void refreshChats()
+    }} />
   const groupInviteJoinModal = groupInviteJoin ? (
     <GroupInviteJoinModal key={groupInviteJoin.token} publicId={groupInviteJoin.publicId}
       joinToken={groupInviteJoin.joinToken} onClose={() => setGroupInviteJoin(null)} />
@@ -870,7 +856,7 @@ export const ContactsPanel = memo(function ContactsPanel({
         setSelectedContactId(null)
         setSelectedNav('group_chats')
       },
-      onStartChat: onSwitchToChat, onPin: handleContactPin, onMarkUnread: handleContactMarkUnread,
+      onStartChat: onSwitchToChat, onPin: handleContactPin,
       onToggleNotif: handleContactToggleNotif, onRemove: handleRemoveContact,
       contactPinned, contactNotifMuted, getContactRemoveLabel,
       onGroupPin: handleGroupPin, onGroupToggleNotif: handleGroupToggleNotif, onGroupLeave: handleGroupLeave,
@@ -896,9 +882,7 @@ export const ContactsPanel = memo(function ContactsPanel({
         )
       }
       if (selectedSidebarContact) {
-        const isOwnedAgent =
-          selectedSidebarContact.type === 'agent' &&
-          selectedSidebarContact.owner_user_id === user?.id
+        const owned = isOwnedAgent(selectedSidebarContact, user?.id)
         if (selectedSidebarContact.type === 'agent') {
           const commonGroup = commonGroupForAgent(selectedSidebarContact.id, groupChats)
           const requestState = requestStateForAgent({
@@ -935,10 +919,10 @@ export const ContactsPanel = memo(function ContactsPanel({
                   不在设计稿 cpane 中（移到 Agent 设置 modal）→ 不再 stack。 */}
               <AgentContactProfileCard
                 contact={selectedSidebarContact}
-                onSwitchToChat={isOwnedAgent && onSwitchToChat ? () => onSwitchToChat(selectedSidebarContact) : undefined}
-                onShare={isOwnedAgent ? () => setCpaneShareContact(selectedSidebarContact) : undefined}
-                onSettings={isOwnedAgent ? () => setCpaneSettingsContact(selectedSidebarContact) : undefined}
-                onDelete={isOwnedAgent ? () => handleRemoveContact(selectedSidebarContact) : undefined}
+                onSwitchToChat={owned && onSwitchToChat ? () => onSwitchToChat(selectedSidebarContact) : undefined}
+                onShare={owned ? () => setCpaneShareContact(selectedSidebarContact) : undefined}
+                onSettings={owned ? () => setCpaneSettingsContact(selectedSidebarContact) : undefined}
+                onDelete={owned ? () => handleRemoveContact(selectedSidebarContact) : undefined}
                 requestState={requestState}
                 onRequest={() => requestAgent(selectedSidebarContact)}
                 onOpenGroup={commonGroup && onOpenGroupChat ? () => onOpenGroupChat(commonGroup) : undefined}
@@ -959,7 +943,6 @@ export const ContactsPanel = memo(function ContactsPanel({
       return null
     })()
     const section = sections.find((s) => s.key === selectedSectionKey) ?? sections[0]!
-    const closeDetail = () => { setSelectedContactId(null); setSelectedSidebarGroupId(null) }
     const cpaneRight = search.pane ? search.pane
       : selectedNav === 'add_friend' ? <AddFriendSearch seed={addFriendSeed} autoFocus showHeader mode={addFriendMode} />
       : selectedNav === 'new_friends' ? <NewFriendsPanel onOpenGroupChat={onOpenGroupChat} />
@@ -980,13 +963,7 @@ export const ContactsPanel = memo(function ContactsPanel({
           onEnterSelectionMode={enterContactSelectionMode}
           onFinishSelectionMode={finishContactSelectionMode}
           onCreateGroupFromSelection={() => setShowGroupModal(true)}
-          onSelectNewFriends={() => {
-            setQuery('')
-            setContactSelectionMode(false)
-            setSelectedContactIds(new Set())
-            setSelectedNav('new_friends')
-            closeDetail()
-          }}
+          onSelectNewFriends={selectNewFriends}
           onSelectAddFriend={selectAddFriendDesktop}
         />
         {cpaneRight}
@@ -1087,7 +1064,6 @@ export const ContactsPanel = memo(function ContactsPanel({
               onRemoveContact={handleRemoveContact}
               onStartChat={onSwitchToChat}
               onPin={handleContactPin}
-              onMarkUnread={handleContactMarkUnread}
               onToggleNotif={handleContactToggleNotif}
               contactPinned={contactPinned}
               contactNotifMuted={contactNotifMuted}

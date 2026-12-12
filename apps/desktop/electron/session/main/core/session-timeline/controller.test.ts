@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./turn-files', () => ({ prefetchFiles: vi.fn() }));
 
 vi.mock('../sessions/session-conversation-read', () => ({
   markNativeConversationVisible: vi.fn(), nativeConversationUnread: () => [], nativeOwnerNotificationUnread: () => [],
@@ -10,9 +9,9 @@ const state = vi.hoisted(() => ({
   emits: [] as Array<{ name: string; data: unknown; topic?: string }>,
   pushes: new Map<string, (event: unknown) => void>(),
   legacyStarts: vi.fn(),
+  readToolImage: vi.fn(),
   unsubscribe: vi.fn(),
   unsubscribeSessions: vi.fn(),
-  unwatch: vi.fn(),
   /** 设了就让订阅停在「等底」那一步,直到测试放行。 */
   gate: null as null | Promise<void>,
 }));
@@ -20,16 +19,13 @@ const state = vi.hoisted(() => ({
 vi.mock('@main/lib/events', () => ({
   events: { emit: (event: { name: string }, data: unknown, topic?: string) => state.emits.push({ name: event.name, data, topic }) },
 }));
-vi.mock('./task-exchanges', () => ({
-  readTaskExchanges: () => ({ entries: [], cursor: 0, hasMore: false }),
-  watchTaskExchanges: (id: string, _request: unknown, changed: () => void) => state.pushes.set(id, changed),
-  unwatchTaskExchanges: (id: string) => state.unwatch(id),
-}));
+
 vi.mock('./create-session', () => ({
   createSession: async () => ({ ok: true, value: { conversationId: 'c-new', projectId: 'p', title: 'hi' } }),
 }));
 vi.mock('./service', () => ({
   nativeAttachment: vi.fn(),
+  readToolImage: state.readToolImage,
   snapshot: async () => ({ ok: true, value: { cursor: { epoch: 'e', seq: 1 }, turns: [turnWith(HUGE)], settlements: [], hasOlder: false } }),
   // A cursor of another epoch (the host restarted): the answer is a reset with a new snapshot.
   after: async () => ({ ok: true, value: { ok: false, reset: 'epoch_changed', snapshot: { cursor: { epoch: 'e2', seq: 1 }, turns: [turnWith(HUGE)], settlements: [], hasOlder: false } } }),
@@ -70,28 +66,27 @@ beforeEach(() => {
   state.emits = [];
   state.pushes.clear();
   state.legacyStarts.mockClear();
+  state.readToolImage.mockReset();
   state.unsubscribe = vi.fn();
   state.unsubscribeSessions = vi.fn();
-  state.unwatch = vi.fn();
   state.gate = null;
 });
 
 describe('会话时间线路由(本机、别的电脑、手机同一张)', () => {
+  it('reads a tool image using the owning conversation and call item', async () => {
+    const request = { conversationId: 'c1', itemId: 'screenshot', index: 0 };
+    const response = { ok: true, value: { mimeType: 'image/png', data: 'aGVsbG8=' } };
+    state.readToolImage.mockResolvedValue(response);
+    await expect(call(1, 'sessionToolImageRead', request)).resolves.toEqual(response);
+    expect(state.readToolImage).toHaveBeenCalledExactlyOnceWith(request);
+  });
+
   it('preserves the existing cross-connection legacy reconnect selection', async () => {
     const input = { conversationId: 'legacy', subscriptionId: 'legacy-reconnect', cursor: null };
     await expect(call(812, 'sessionSubscribe', input)).resolves.toMatchObject({ ok: true });
     await expect(call(813, 'sessionSubscribe', input)).resolves.toMatchObject({ ok: true });
     expect(state.legacyStarts).toHaveBeenCalledTimes(2);
     releaseSubscriptionsOf(812); releaseSubscriptionsOf(813);
-  });
-  it('task exchange subscriptions are scoped to the requesting connection and released with it', async () => {
-    await call(700, 'taskExchangesSubscribe', { conversationId: 'task', fromSessionId: 'assistant', subscriptionId: 'exchange-a' });
-    await call(701, 'taskExchangesUnsubscribe', { subscriptionId: 'exchange-a' });
-    expect(state.unwatch).not.toHaveBeenCalled();
-    state.pushes.get('700:exchange-a')!({});
-    expect(state.emits.at(-1)).toMatchObject({ name: 'session:task-exchanges', topic: 'exchange-a' });
-    releaseSubscriptionsOf(700);
-    expect(state.unwatch).toHaveBeenCalledWith('700:exchange-a');
   });
   it('推送按订阅号发(topic = subscriptionId),❌ 一件事推给每条线', async () => {
     await call(1_000_001, 'sessionSubscribe', { conversationId: 'c1', subscriptionId: 'sub-1', cursor: null });

@@ -1,12 +1,5 @@
-/**
- * #6264 设备连接(ssh-link.ts)接到渲染层:open / send / close,以及人点「登录」那一下(signIn)。
- * 契约见 src/lib/sshLink.ts。
- *
- * signIn:后台开的设备连接一律不弹问(BatchMode);要密码 / 口令 / 新主机指纹的机器,由人点「登录」,
- * 这里用与直连终端同一套 askpass + 提问卡片问一次,登上后共享连接一直留着(ControlPersist),再开设备连接不再问;
- * Windows 自带的 OpenSSH 没有共享连接,这一下记住的是新指纹(known_hosts)与装上的咕咕钥匙,之后 BatchMode 直接连上。
- * 密码提问上照样给「以后连这台机器不用再输密码」(下次免密,见 ssh-key-install.ts)。
- */
+// Open device links with BatchMode. Explicit sign-in may ask once for credentials or host trust;
+// Windows persists trust and the installed key, and other platforms can reuse the control connection.
 import { serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
 import { spawn } from '@gugu/core/local/childProcess'
 import type { BrowserWindow } from 'electron'
@@ -17,10 +10,9 @@ import {
   type SshLinkFailure,
   type SshLinkOpenResult,
   type SshUpgradeEvent,
-} from '../../src/lib/sshLink'
+} from '../../shared/ssh-link'
 import type { TunnelMachines } from './tunnel-machines'
-import type { SshKeyInstallOutcome } from '../../src/session/shared/ssh-prompt'
-import type { DirectTerminalAskpass } from '../session/main/core/pty/direct-terminal/ssh-connect'
+import type { DirectTerminalAskpass, SshKeyInstallOutcome } from '../../src/session/shared/ssh-prompt'
 import { createSshAutoUpgrader, sshServerUpgradeRunner, type SshAutoUpgrader } from './ssh-install/auto-upgrade'
 import { buildEnsureMasterArgs, changedHostKey, classifySshFailure, hostForKnownHosts } from './ssh-install/logic'
 import { systemSpawnSsh } from './ssh-install/system'
@@ -35,7 +27,8 @@ import { classifyLinkExit, createSshLinkManager, type SshLinkManager } from './s
 import { findSshMachine, sshTargetOf, terminalControlPath, type SshMachine, type SshMachineStore } from './ssh-machines'
 import { createTerminalAskpass } from './ssh-prompts'
 
-const ID = /^[A-Za-z0-9_-]{1,128}$/
+const DEVICE_ID = /^[A-Za-z0-9_-]{1,128}$/
+const validDeviceId = (value: unknown): value is string => typeof value === 'string' && DEVICE_ID.test(value)
 
 /** 与会话页「下次免密」提示同一条事件(src/session/shared/ssh-key-install.ts)。 */
 const KEY_INSTALL_EVENT = 'ssh-key-install:done'
@@ -189,22 +182,24 @@ export function registerSshLinkIpc(options: {
         })
       : null)
 
-  options.ipcMain.handle(SSH_LINK_CHANNELS.open, async (_event, deviceId: unknown, mode?: unknown): Promise<SshLinkOpenResult> => {
-    if (typeof deviceId !== 'string' || !ID.test(deviceId)) return { ok: false, reason: 'unmapped' }
-    if (mode === 'verify-version') {
-      const machine = await machineFor(deviceId)
-      if (!machine) return { ok: false, reason: 'unmapped' }
-      if (machine.deviceLinkPaused) return { ok: false, reason: 'disconnected' }
-      if (upgrader?.upgrading(deviceId)) return { ok: false, reason: 'updating' }
-      // Only an obsolete control-only link needs a fresh handshake. Preserve active readers and healthy links.
-      if (serverProtocolTooOld(links.protocol(deviceId))) {
-        if (holds.has(deviceId)) return { ok: false, reason: 'outdated' }
-        close(deviceId)
-      }
-      const verified = await links.open(deviceId)
-      if (verified.ok && serverProtocolTooOld(links.protocol(deviceId), { unknownIsTooOld: true })) return { ok: false, reason: 'outdated' }
-      return verified
+  async function verifyVersion(deviceId: string): Promise<SshLinkOpenResult> {
+    const machine = await machineFor(deviceId)
+    if (!machine) return { ok: false, reason: 'unmapped' }
+    if (machine.deviceLinkPaused) return { ok: false, reason: 'disconnected' }
+    if (upgrader?.upgrading(deviceId)) return { ok: false, reason: 'updating' }
+    // Only an obsolete control-only link needs a fresh handshake. Preserve active readers and healthy links.
+    if (serverProtocolTooOld(links.protocol(deviceId))) {
+      if (holds.has(deviceId)) return { ok: false, reason: 'outdated' }
+      close(deviceId)
     }
+    const verified = await links.open(deviceId)
+    if (verified.ok && serverProtocolTooOld(links.protocol(deviceId), { unknownIsTooOld: true })) return { ok: false, reason: 'outdated' }
+    return verified
+  }
+
+  options.ipcMain.handle(SSH_LINK_CHANNELS.open, async (_event, deviceId: unknown, mode?: unknown): Promise<SshLinkOpenResult> => {
+    if (!validDeviceId(deviceId)) return { ok: false, reason: 'unmapped' }
+    if (mode === 'verify-version') return verifyVersion(deviceId)
     // The window uses the link again: a close it asked for while a read held it no longer stands.
     deferred.delete(deviceId)
     // 正在替它升级:这时开出去只会撞上还没换下来的旧版本,❌ 再起一个 ssh。
@@ -222,7 +217,7 @@ export function registerSshLinkIpc(options: {
     return !result.ok && result.controlOnly && !outcome.ok ? { ...outcome, controlOnly: true } : outcome
   })
   options.ipcMain.handle(SSH_LINK_CHANNELS.upgrade, async (_event, request: { deviceId?: unknown; force?: unknown; desktopTooOld?: unknown; now?: unknown }) => {
-    if (!request || typeof request.deviceId !== 'string' || !ID.test(request.deviceId) || !upgrader) return false
+    if (!request || !validDeviceId(request.deviceId) || !upgrader) return false
     if (!(await machineFor(request.deviceId))) return false
     return upgrader.request(request.deviceId, { force: request.force === true, desktopTooOld: request.desktopTooOld === true, now: request.now === true })
   })
@@ -235,7 +230,7 @@ export function registerSshLinkIpc(options: {
   })
 
   options.ipcMain.handle(SSH_LINK_CHANNELS.setPaused, async (_event, deviceId: unknown, paused: unknown) => {
-    if (typeof deviceId !== 'string' || !ID.test(deviceId) || typeof paused !== 'boolean') return false
+    if (!validDeviceId(deviceId) || typeof paused !== 'boolean') return false
     const machine = await machineFor(deviceId)
     if (!machine) return false
     if ((machine.deviceLinkPaused === true) !== paused) {
@@ -248,7 +243,7 @@ export function registerSshLinkIpc(options: {
   // Recovery is bound to a registered account/device pair; the renderer supplies no command or filename.
   const starts = new Map<string, Promise<SshLinkOpenResult>>()
   options.ipcMain.handle(SSH_LINK_CHANNELS.startService, async (_event, deviceId: unknown): Promise<SshLinkOpenResult> => {
-    if (typeof deviceId !== 'string' || !ID.test(deviceId)) return { ok: false, reason: 'unmapped' }
+    if (!validDeviceId(deviceId)) return { ok: false, reason: 'unmapped' }
     const machine = await machineFor(deviceId)
     if (!machine) return { ok: false, reason: 'unmapped' }
     if (machine.deviceLinkPaused) return { ok: false, reason: 'disconnected' }
@@ -278,7 +273,7 @@ export function registerSshLinkIpc(options: {
   type Conflict = NonNullable<Extract<SshLinkOpenResult, { ok: false }>['hostKey']>
   const conflicts = new Map<string, { machine: SshMachine; key: Conflict }>()
   options.ipcMain.handle(SSH_LINK_CHANNELS.verifyIdentity, async (_event, deviceId: unknown, fingerprint: unknown): Promise<boolean> => {
-    if (typeof deviceId !== 'string' || !ID.test(deviceId) || typeof fingerprint !== 'string') return false
+    if (!validDeviceId(deviceId) || typeof fingerprint !== 'string') return false
     const conflict = conflicts.get(deviceId)
     if (!conflict || conflict.key.fingerprint !== fingerprint) return false
     conflicts.delete(deviceId)
@@ -290,7 +285,7 @@ export function registerSshLinkIpc(options: {
   // ── 登录(人点的那一下)──────────────────────────────────────────────────────
   const signIns = new Map<string, { askpass: DirectTerminalAskpass | null; done: Promise<SshLinkOpenResult> }>()
   options.ipcMain.handle(SSH_LINK_CHANNELS.signIn, async (_event, deviceId: unknown): Promise<SshLinkOpenResult> => {
-    if (typeof deviceId !== 'string' || !ID.test(deviceId)) return { ok: false, reason: 'unmapped' }
+    if (!validDeviceId(deviceId)) return { ok: false, reason: 'unmapped' }
     const running = signIns.get(deviceId)
     if (running) return running.done
     const entry: { askpass: DirectTerminalAskpass | null; done: Promise<SshLinkOpenResult> } = {

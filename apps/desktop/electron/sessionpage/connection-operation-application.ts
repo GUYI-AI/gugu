@@ -12,7 +12,7 @@ export type ConnectionEffect = {
   validationError?: string
 }
 export type ConnectionEffectReceipt = { state: 'started' | 'applied' | 'refused'; requestHash: string; admissionId: string; errorCode?: string; authorityMode?: 'owner'; authorityEpoch?: string }
-export type ConnectionEffectLedger = Record<string, ConnectionEffectReceipt>
+export type ConnectionEffectLedger = Partial<Record<string, ConnectionEffectReceipt>>
 
 export class ConnectionEffectRefused extends Error {
   constructor(readonly code: string) { super(code); this.name = 'ConnectionEffectRefused' }

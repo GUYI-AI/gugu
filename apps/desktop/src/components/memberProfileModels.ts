@@ -2,13 +2,13 @@ import type { AgentDisplayStatus, GroupAgentItem, GroupCollabSnapshot, GroupMemb
 import type { DisplayIdentity } from '../lib/displayIdentity'
 import type { MemberProfileCardModel } from './MemberProfileCard'
 import type { Popover } from './ui/Popover'
-import { messageReferencedUserIds } from '../lib/messageReferencedUserIds'
+import { messageReferencedUserIds } from '../lib/messages/messageReferencedUserIds'
 
 export type MemberProfileSide = 'left' | 'right'
 
 // 打开它的那个元素(头像/成员行)是这张卡的 Popover.Trigger,payload 就是这一份:卡贴着它、随列表滚动跟着它,
 // 再点它就关(owner 11-09)。❌ 拍下 getBoundingClientRect 当锚点:列表一滚卡片就留在原地(owner 2a)。
-export type ActiveMemberProfile = { member: MemberProfileCardModel; preferredSide?: MemberProfileSide }
+export type ActiveMemberProfile = { member: MemberProfileCardModel; preferredSide?: MemberProfileSide; closeForMention?: () => void }
 /** One profile card per host; every avatar / member row that opens it is a `Popover.Trigger handle={…} payload={…}`. */
 export type MemberProfileHandle = ReturnType<typeof Popover.createHandle<ActiveMemberProfile>>
 /** What a message list needs to make its avatars open the host's card. */
@@ -38,7 +38,7 @@ export function toIdentityProfile(identity: DisplayIdentity, role: GroupMemberRo
     profileScope: scope,
     agentStatus: identity.type === 'agent' ? identity.removed_at ? 'removed' : status : undefined,
     listenMode: agent?.listen_mode,
-    agentMeta: agent ? { currentTaskTitle: agent.current_task_title, lastAction: agent.last_action } : undefined,
+    agentMeta: agent ? { currentSessionTitle: agent.current_task_title, lastAction: agent.last_action } : undefined,
   }
 }
 

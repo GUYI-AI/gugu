@@ -1,3 +1,4 @@
+import { sentFilePreview } from '../../lib/sentFileCopies'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 
 /**
@@ -7,7 +8,7 @@ import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
  */
 export function originalSize(meta: ParsedAttachment): { width: number; height: number } | undefined {
   const file = meta.fileMetadata
-  return validSize(file?.status === 'ready' ? file.revision : file?.status === 'pending' ? file : undefined) ?? validSize(meta.imageDimensions)
+  return validSize(file?.status === 'ready' ? file.revision : file?.status === 'pending' ? file : undefined) ?? validSize(meta.imageDimensions) ?? validSize(sentFilePreview(meta.source)?.size)
 }
 
 export function validSize(dimensions?: { width?: number | null; height?: number | null }): { width: number; height: number } | undefined {

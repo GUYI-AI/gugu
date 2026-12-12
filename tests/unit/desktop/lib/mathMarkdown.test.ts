@@ -84,7 +84,7 @@ describe('normalizeLatexMathDelimiters', () => {
   // 内容形态(list 行与 code fence 混排)固化。尺寸与阈值是实测标定的:此内容(24 行 list marker)未修复
   // tokenizer 在 M 系 Mac 上要 ~30s(每加一个 block ×~24,事故原文 30 行 list = 天级,整个 renderer 冻死),
   // 修复后 <5ms。阈值 2s(本线程 CPU)给绿侧 ~400 倍余量;回归时同步代码不受 vitest timeout 抢占,靠本断言在有界时间内红。
-  it('tokenizes list-heavy documents with interleaved fences without exponential blowup', { timeout: 120_000 }, () => {
+  it('tokenizes list-heavy documents with interleaved fences without exponential blowup', () => {
     const block = [
       '- 调用时间:紧接上一步',
       '- 工具名:`mcp__example__call`',
@@ -109,7 +109,7 @@ describe('normalizeLatexMathDelimiters', () => {
     expect(cpuMs).toBeLessThan(2_000)
   })
   // 一个 fence 回溯它上面的每一行 = 行数 × fence 数:这份文档未修复 ~16s(ThinkPad),修复后 ~20ms。
-  it('does not walk every line above each fence of a long document', { timeout: 120_000 }, () => {
+  it('does not walk every line above each fence of a long document', () => {
     const block = [
       '## Section',
       '',

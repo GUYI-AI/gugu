@@ -6,9 +6,9 @@ import { useTranslation } from 'react-i18next'
 import type { QuestionAnswer, Settlement, SessionpageSessionRespondResult } from '@gugu/session-core/session-record/contract'
 import { useToast } from '../toastContext'
 import { Markdown } from '../markdown/Markdown'
-import { agentQuestionDraftKey, questionAnswerReady } from '../../lib/agentQuestion'
+import { agentQuestionDraftKey, questionAnswerReady } from '../../lib/agents/agentQuestion'
 import { AgentQuestionAnswers } from './AgentQuestionAnswers'
-import '../../i18n/registerAssistantCatalog'
+import '../../i18n/registerQuestionsCatalog'
 import './agent-question-card.css'
 
 type Draft = { step: number; answers: QuestionAnswer[]; custom: boolean[]; deferred: boolean; reviewing: boolean }
@@ -31,7 +31,7 @@ export function AgentQuestionCard(props: AgentQuestionCardProps) {
 }
 
 function QuestionFlow({ scope, settlement, unavailable = false, mobile = false, embedded = false, respond, onDiscuss }: AgentQuestionCardProps) {
-  const { t } = useTranslation('assistant')
+  const { t } = useTranslation('questions')
   const { toast } = useToast()
   const questions = settlement.questions ?? []
   const key = agentQuestionDraftKey(scope, settlement)
@@ -46,13 +46,13 @@ function QuestionFlow({ scope, settlement, unavailable = false, mobile = false, 
   const current = observed ?? settlement
   useEffect(() => { if (current.state !== 'pending') drafts.delete(key) }, [key, current.state])
   if (current.state === 'resolved' && current.optionId === 'discuss') return <div data-testid="agent-question-discussion">
-    {embedded && <p className="question-message-card__state">{t('question.count', { count: questions.length })}</p>}
-    <div className="agent-question-receipt">{t('question.discuss')}</div>
+    {embedded && <p className="question-message-card__state">{t('count', { count: questions.length })}</p>}
+    <div className="agent-question-receipt">{t('discuss')}</div>
   </div>
   if (current.state !== 'pending' || accepted) return null
   if (questions.length === 0) return null
   if (draft.deferred) return <div className="agent-question-receipt" data-testid="agent-question-deferred">
-    <span>{t('question.waiting')}</span><Button variant="ghost" size="sm" onClick={() => update({ ...draft, deferred: false })}>{t('question.resume')}</Button>
+    <span>{t('waiting')}</span><Button variant="ghost" size="sm" onClick={() => update({ ...draft, deferred: false })}>{t('resume')}</Button>
   </div>
   const question = questions[draft.step]!
   const answer = draft.answers[draft.step]!
@@ -73,8 +73,8 @@ function QuestionFlow({ scope, settlement, unavailable = false, mobile = false, 
     try {
       const result = await respond(draft.answers)
       if (result.accepted) { setAccepted(true); drafts.delete(key) }
-      else { setObserved(result.settlement); toast(t('question.noLongerWaiting'), 'info') }
-    } catch (error) { rendererLogger('actions/AgentQuestionCard').error({ error: error }, 'action failed'); toast(t('question.failed'), 'error', messageForUser(error)) }
+      else { setObserved(result.settlement); toast(t('noLongerWaiting'), 'info') }
+    } catch (error) { rendererLogger('actions/AgentQuestionCard').error({ error: error }, 'action failed'); toast(t('failed'), 'error', messageForUser(error)) }
     finally { submitting.current = false; setBusy(false) }
   }
   const discuss = async () => {
@@ -85,18 +85,18 @@ function QuestionFlow({ scope, settlement, unavailable = false, mobile = false, 
       const result = await onDiscuss()
       setObserved(result.settlement)
       if (result.accepted) drafts.delete(key)
-      else toast(t('question.noLongerWaiting'), 'info')
-    } catch (error) { rendererLogger('actions/AgentQuestionCard').error({ error }, 'discussion failed'); toast(t('question.failed'), 'error', messageForUser(error)) }
+      else toast(t('noLongerWaiting'), 'info')
+    } catch (error) { rendererLogger('actions/AgentQuestionCard').error({ error }, 'discussion failed'); toast(t('failed'), 'error', messageForUser(error)) }
     finally { submitting.current = false; setBusy(false) }
   }
-  return <section className="agent-question-card" aria-label={t('question.title')} data-mobile={mobile || undefined} data-embedded={embedded || undefined} data-testid="agent-question-card" aria-busy={busy}>
-    <div className="agent-question-card__head">{(!embedded || draft.reviewing) && <span>{t(draft.reviewing ? 'question.reviewTitle' : 'question.title')}</span>}<span>{t('question.count', { count: questions.length })}</span></div>
-    <p className="agent-question-card__hint">{t(draft.reviewing ? 'question.reviewHint' : 'question.flowHint')}</p>
+  return <section className="agent-question-card" aria-label={t('title')} data-mobile={mobile || undefined} data-embedded={embedded || undefined} data-testid="agent-question-card" aria-busy={busy}>
+    <div className="agent-question-card__head">{(!embedded || draft.reviewing) && <span>{t(draft.reviewing ? 'reviewTitle' : 'title')}</span>}<span>{t('count', { count: questions.length })}</span></div>
+    <p className="agent-question-card__hint">{t(draft.reviewing ? 'reviewHint' : 'flowHint')}</p>
     {!draft.reviewing && <>
-    <div className="agent-question-card__progress" role="progressbar" aria-label={t('question.progress')} aria-valuemin={0} aria-valuemax={questions.length} aria-valuenow={draft.step + 1}>
+    <div className="agent-question-card__progress" role="progressbar" aria-label={t('progress')} aria-valuemin={0} aria-valuemax={questions.length} aria-valuenow={draft.step + 1}>
       {questions.map((_, index) => <span key={index} data-complete={index <= draft.step || undefined} />)}
     </div>
-    <div className="agent-question-card__step"><span>{draft.step + 1} / {questions.length}</span><span>{question.header}</span><span>{t(question.multiSelect ? 'question.multiSelect' : 'question.singleSelect')}</span></div>
+    <div className="agent-question-card__step"><span>{draft.step + 1} / {questions.length}</span><span>{question.header}</span><span>{t(question.multiSelect ? 'multiSelect' : 'singleSelect')}</span></div>
     <div className="agent-question-card__question"><Markdown trust="chat" content={question.question} /></div>
     <div className="agent-question-card__options" role="group" aria-label={question.question}>
       {question.options.map((option) => <Button variant="ghost" size="sm" key={option.optionId} className="agent-question-card__option"
@@ -111,23 +111,23 @@ function QuestionFlow({ scope, settlement, unavailable = false, mobile = false, 
           const custom = !question.multiSelect || !draft.custom[draft.step]
           replaceAnswer({ selected: question.multiSelect ? answer.selected : [], ...(custom ? { other: answer.other ?? '' } : {}) }, custom)
         }}>
-        <span className="agent-question-card__label">{t('question.other')}</span>
+        <span className="agent-question-card__label">{t('other')}</span>
       </Button>
     </div>
-    {draft.custom[draft.step] && <textarea className="agent-question-card__custom" aria-label={t('question.other')} value={answer.other ?? ''}
+    {draft.custom[draft.step] && <textarea className="agent-question-card__custom" aria-label={t('other')} value={answer.other ?? ''}
       disabled={busy || unavailable} onChange={(event) => replaceAnswer({ ...answer, other: event.target.value }, true)} autoFocus />}
     </>}
     {draft.reviewing && <AgentQuestionAnswers questions={questions} answers={draft.answers} busy={busy}
       onEdit={index => update({ ...draft, step: index, reviewing: false })} />}
-    {unavailable && <p className="agent-question-card__unavailable" role="status">{t('question.unavailable')}</p>}
+    {unavailable && <p className="agent-question-card__unavailable" role="status">{t('unavailable')}</p>}
     <div className="agent-question-card__footer">
-      {settlement.canDiscuss === true && onDiscuss && <Button variant="ghost" size="sm" className="agent-question-card__discuss" disabled={busy || unavailable} onClick={() => void discuss()}>{t('question.discuss')}</Button>}
-      <Button variant="ghost" size="sm" className="agent-question-card__later" disabled={busy} onClick={() => update({ ...draft, deferred: true })}>{t('question.later')}</Button>
-      {(draft.reviewing || draft.step > 0) && <Button variant="ghost" size="sm" aria-label={t(draft.reviewing ? 'question.back' : 'question.previous')} disabled={busy} onClick={() => update({ ...draft, step: draft.reviewing ? draft.step : draft.step - 1, reviewing: false })}>←</Button>}
-      {!draft.reviewing && settlement.skippable === true && <Button variant="ghost" size="sm" className="agent-question-card__skip" disabled={busy || unavailable} onClick={skip}>{t('question.skip')}</Button>}
+      {settlement.canDiscuss === true && onDiscuss && <Button variant="ghost" size="sm" className="agent-question-card__discuss" disabled={busy || unavailable} onClick={() => void discuss()}>{t('discuss')}</Button>}
+      <Button variant="ghost" size="sm" className="agent-question-card__later" disabled={busy} onClick={() => update({ ...draft, deferred: true })}>{t('later')}</Button>
+      {(draft.reviewing || draft.step > 0) && <Button variant="ghost" size="sm" aria-label={t(draft.reviewing ? 'back' : 'previous')} disabled={busy} onClick={() => update({ ...draft, step: draft.reviewing ? draft.step : draft.step - 1, reviewing: false })}>←</Button>}
+      {!draft.reviewing && settlement.skippable === true && <Button variant="ghost" size="sm" className="agent-question-card__skip" disabled={busy || unavailable} onClick={skip}>{t('skip')}</Button>}
       <Button variant="primary" size="sm" className="agent-question-card__submit" disabled={(!draft.reviewing && !ready) || busy || unavailable}
         onClick={() => draft.reviewing ? void submit() : draft.step < questions.length - 1 ? update({ ...draft, step: draft.step + 1 }) : update({ ...draft, reviewing: true })}>
-        {t(busy ? 'question.submitting' : draft.reviewing ? 'question.submit' : draft.step < questions.length - 1 ? 'question.next' : 'question.review')}
+        {t(busy ? 'submitting' : draft.reviewing ? 'submit' : draft.step < questions.length - 1 ? 'next' : 'review')}
       </Button>
     </div>
   </section>

@@ -1,7 +1,7 @@
 // One Codex MCP call (the app-server `mcpToolCall` item; `McpToolCall` in a rollout) as an ACP tool call: the live bridge
 // and the record read it the same way.
 
-export interface CodexMcpCall {
+interface CodexMcpCall {
   server?: string;
   tool?: string;
   arguments?: unknown;

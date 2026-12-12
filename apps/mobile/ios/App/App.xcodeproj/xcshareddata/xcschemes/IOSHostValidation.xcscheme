@@ -17,6 +17,7 @@
       <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="504EC3031FED79650016851F" BuildableName="App.app" BlueprintName="App" ReferencedContainer="container:App.xcodeproj"/>
     </MacroExpansion>
     <EnvironmentVariables>
+      <EnvironmentVariable key="GUGU_IDENTITY_ISOLATION_UDID" value="$(GUGU_IDENTITY_ISOLATION_UDID)" isEnabled="YES"/>
       <EnvironmentVariable key="GUGU_D_EXPECTED_ASSET_SHA256" value="$(GUGU_D_EXPECTED_ASSET_SHA256)" isEnabled="YES"/>
     </EnvironmentVariables>
   </TestAction>

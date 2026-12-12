@@ -6,7 +6,8 @@ import type { IntegrationError } from '../types';
 /**
  * Record the host persists for an `mcp-oauth` connection. The dynamically
  * registered client travels with the tokens: a refresh must present the
- * client_id that obtained them. The redirect URI is kept because the SDK only
+ * client_id that obtained them, at the authorization server named by
+ * `clientInformation.issuer`. The redirect URI is kept because the SDK only
  * takes the authorization-code/refresh path when a redirect URI exists.
  */
 export const mcpOAuthCredentialsSchema = z.object({
@@ -16,6 +17,8 @@ export const mcpOAuthCredentialsSchema = z.object({
   clientInformation: z.looseObject({
     client_id: z.string().min(1),
     client_secret: z.string().optional(),
+    /** The authorization server this client is registered with; a refresh goes nowhere else. */
+    issuer: z.string().optional(),
   }),
   tokens: z.looseObject({
     access_token: z.string().min(1),

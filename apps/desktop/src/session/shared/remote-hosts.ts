@@ -6,14 +6,15 @@
 // 契约只在这一份(两个 bundle 都从 session/shared 取),❌ 两侧各写一份结构副本。
 //
 // 会话本身走那台机器的整套会话页宿主(`openSessionHost`,一套工作台),与本机同一套界面。
-import type { SshLinkState } from '../../lib/sshLink';
+import type { SshLinkState } from '../../../shared/ssh-link';
 import type { DeviceSessionSummary } from '@gugu/core/shared/types/chat';
+import { deviceMachines, orderMachineList } from '@gugu/core/shared/deviceMachines';
 import type { ServerMachineNotice } from '@gugu/core/cloud/serverMachineHealth';
+import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer';
 import type { CloudComputerPresence, DeviceServerUpdate } from '@gugu/core/shared/types/deviceHost';
-import type { DeviceProject } from '@gugu/core/shared/types/deviceProject';
 import type { SessionHostPipeOpener } from './lib/ipc/session-host-client';
 
-export const REMOTE_HOSTS_BRIDGE_KEY = '__GUGU_REMOTE_HOSTS__';
+const REMOTE_HOSTS_BRIDGE_KEY = '__GUGU_REMOTE_HOSTS__';
 
 /** 名下的一台别的机器(本机与云设备行不在其中)。 */
 export type RemoteHostDevice = {
@@ -38,10 +39,10 @@ export type RemoteHostDevice = {
   directTerminal: boolean;
   /**
    * 远程隧道此刻怎样(只在这台电脑没有它的 SSH 映射、而它在线时报):connecting = 正在连;off = 那台机器没开远程隧道
-   * (咕咕 server 太旧 / 没配中转 / 不是咕咕 server);其余 = 连不上的原因(见 src/lib/tunnelMachines.ts)。
+   * (咕咕 server 太旧 / 没配中转 / 不是咕咕 server);其余 = 连不上的原因(见 apps/desktop/shared/tunnel-machines.ts)。
    * 连通了 / 远程 SSH 的机器 / 手机上 = 缺席。
    */
-  tunnel?: 'connecting' | 'off' | 'unsupported' | 'relayDown' | 'visitorFailed' | 'sshFailed' | 'linkRefused' | 'local' | 'unreachable';
+  tunnel?: 'connecting' | 'off' | 'unsupported' | 'relayDown' | 'visitorFailed' | 'sshFailed' | 'linkRefused' | 'local' | 'frpcBlocked' | 'unreachable';
   /** directTerminal 来自远程隧道(❌ 这台电脑用远程 SSH 添加的):标连法时不当成远程 SSH。 */
   viaTunnel?: true;
   /** 那台机器是咕咕 server(不带界面)还是另一台咕咕桌面;老宿主不报 = undefined(不知道)。 */
@@ -78,18 +79,11 @@ export type RemoteHostDevice = {
    */
   cloudComputer?: CloudComputerPresence;
   /**
-   * #7199 这台是个人助理住的那台(云端宿主)。owner 10-15:用户看不到它住在哪 —— 选机器的地方(新建任务、导入会话、
-   * 资源库 / 已安排 / 设置的「哪台」)都不列它;侧栏里它上面的会话就是「它派出的任务」那一组(组名 = `label` = 它的名字,
-   * 宿主那一侧换好)。不是 = 缺席。
+   * 这台是这个账号的云电脑(云端宿主,lib/cloudComputerDevice.ts)。owner 10-15:选机器的地方(新建任务、导入会话、
+   * 资源库 / 已安排 / 设置的「哪台」)都不列它;它上面的会话是单独一组(组名 = `label` = 它显示的名字,宿主那一侧换好)。
+   * 不是 = 缺席。
    */
-  assistantHome?: true;
-  /**
-   * #113 那台机器记在账号上的项目与文件夹(product spec「项目」:项目记在账号上)。没连着它时项目清单、群绑定、文件夹
-   * 都读这一份;连着时以那台机器此刻的为准。缺席 = 这一端还没读到过账号上的那份。
-   */
-  projects?: readonly DeviceProject[];
-  /** 这一端上一次读账号上的那份没读到(原因):`projects` 是更早的那份。读到了 = 缺席。 */
-  projectsError?: string;
+  cloudComputerHost?: true;
   /** #113 那台机器的主目录(心跳报的);认它上面的「~」项目用。老宿主不报 = 缺席。 */
   homeDir?: string;
 };
@@ -179,9 +173,47 @@ export function remoteHostReachable(device: Pick<RemoteHostDevice, 'isOnline' | 
   return device.isOnline || device.directTerminal;
 }
 
+/**
+ * Whether a computer can be chosen for new work: `deviceAcceptsWork` over this row (online, or a sleeping cloud computer,
+ * which is woken first). Every picker asks this, ❌ `isOnline` alone.
+ */
+export function hostAcceptsWork(device: Pick<RemoteHostDevice, 'isOnline' | 'cloudComputer'> | null | undefined): boolean {
+  return !!device && deviceAcceptsWork({ is_online: device.isOnline, cloud_computer: device.cloudComputer });
+}
+
 export function findRemoteHostsBridge(): RemoteHostsBridge | null {
   if (typeof window === 'undefined') return null;
   return (window as RemoteHostsWindow)[REMOTE_HOSTS_BRIDGE_KEY] ?? null;
+}
+
+/** Both creation menus choose one routing endpoint per physical computer, listed by name (the one machine-list order). */
+export function pickableWorkDevices(devices: readonly RemoteHostDevice[], locale: string, localId?: string | null): RemoteHostDevice[] {
+  const picked = deviceMachines(devices.map(device => ({
+    device, device_id: device.id, machine_id: device.machineId, is_online: device.isOnline,
+    last_seen_at: device.lastSeenAt, is_current_device: device.isCurrentMachine || device.id === localId,
+  })))
+    .filter(machine => !machine.current && !machine.device.device.cloudComputerHost)
+    .map(machine => machine.device.device);
+  return orderMachineList(picked, device => ({ local: false, label: device.label, id: device.id }), locale);
+}
+
+const NO_REMOTE_DEVICES: readonly RemoteHostDevice[] = [];
+export function readRemoteHostDevices(): readonly RemoteHostDevice[] {
+  return findRemoteHostsBridge()?.listDevices() ?? NO_REMOTE_DEVICES;
+}
+
+export function subscribeRemoteHostDevices(listener: () => void): () => void {
+  let stop = findRemoteHostsBridge()?.subscribeDevices(listener);
+  const onBridgeChanged = () => {
+    stop?.();
+    stop = findRemoteHostsBridge()?.subscribeDevices(listener);
+    listener();
+  };
+  window.addEventListener(REMOTE_HOSTS_BRIDGE_KEY, onBridgeChanged);
+  return () => {
+    window.removeEventListener(REMOTE_HOSTS_BRIDGE_KEY, onBridgeChanged);
+    stop?.();
+  };
 }
 
 export function installRemoteHostsBridge(bridge: RemoteHostsBridge): () => void {

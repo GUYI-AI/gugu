@@ -3,7 +3,7 @@ import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { useChatStore } from '@/store/chatContext'
 import { useChatConversation } from '@/store/useChatConversation'
 import { useConversationSessionSummary } from '@/hooks/useConversationSessionSummary'
-import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
+import { isConversationOf } from '@/lib/ownedAgentConversation'
 import { publishNativeConversationReadState, useNativeConversationVisibility, type NativeConversationVisibility } from '@/lib/nativeConversationVisibility'
 import { AgentDmReadCursor, visibleDmMessageIds } from './agent-dm-read'
 import { isAppActive, useAppActive } from '@/lib/onScreenChat'
@@ -15,12 +15,13 @@ function ReadViewport({ chat, entry, readerKey }: { chat: ChatItem; entry: Nativ
   const { messages, markMessageVisible } = useChatConversation(chat.id, conversations)
   useNativeDmTailRead({ chat, refresh: refreshChats })
   const appActive = useAppActive()
-  const cursor = useRef(new AgentDmReadCursor(chat.unread_locator?.message_id ?? null, chat.last_read_seq, chat.unread_locator?.message_seq ?? undefined))
+  const cursor = useRef(new AgentDmReadCursor(chat.first_unread?.message_id ?? null, chat.last_read_seq, chat.first_unread?.seq ?? undefined))
   useEffect(() => {
     if (!appActive || !isAppActive()) return // Background geometry is not a seen-message fact.
     const current = cursor.current
     current.acknowledge(chat.last_read_seq)
-    if (chat.unread_locator?.message_id && ![...entry.dmIds.values()].some(ids => ids.includes(chat.unread_locator!.message_id!))) current.ignore([chat.unread_locator.message_id])
+    const firstUnread = chat.first_unread?.message_id
+    if (firstUnread && ![...entry.dmIds.values()].some(ids => ids.includes(firstUnread))) current.ignore([firstUnread])
     current.ignore(messages.filter(row => ![...entry.dmIds.values()].some(ids => ids.includes(row.id))).map(row => row.id))
     const ids = visibleDmMessageIds(entry.visible, entry.dmIds, messages)
     const pending = current.visible(ids, messages)
@@ -34,8 +35,7 @@ function ReadViewport({ chat, entry, readerKey }: { chat: ChatItem; entry: Nativ
 function ReadConversation({ entry, readerKey }: { entry: NativeConversationVisibility; readerKey: string }) {
   const agentId = useConversationSessionSummary(entry.sessionId, undefined, (summary) => summary?.agent?.userId)
   const { chats } = useChatStore('chats')
-  useOwnedAgentEntries()
-  const chat = agentId && isOwnedAgentPeer(agentId) ? chats.find(chat => chat.peer_user_id === agentId && (chat.kind === 'dm' || chat.kind === 'ai')) : null
+  const chat = agentId ? chats.find(chat => isConversationOf(chat.kind, chat.peer_user_id, agentId)) : null
   return chat ? <ReadViewport key={chat.id} chat={chat} entry={entry} readerKey={readerKey} /> : null
 }
 export function NativeConversationReadHost() {

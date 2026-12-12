@@ -30,7 +30,7 @@ function stage(key: string, value: string | null): void {
       log.error('view state flush failed; kept for the next try', { error: String(error) });
     }
   }, FLUSH_DELAY_MS);
-  flushTimer.unref?.();
+  flushTimer.unref();
 }
 
 export function flushViewState(): void {

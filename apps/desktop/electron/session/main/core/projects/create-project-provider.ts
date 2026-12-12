@@ -19,7 +19,7 @@ import { ProjectProvider, type ProjectProviderTransport } from './project-provid
 import type { ProjectSettingsProvider } from './settings/provider';
 import { LocalProjectSettingsProvider } from './settings/providers/local-project-settings-provider';
 
-export type CreateProviderError = { message: string };
+type CreateProviderError = { message: string };
 
 export async function createProvider(
   project: LocalProject

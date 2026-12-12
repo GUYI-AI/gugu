@@ -21,7 +21,7 @@ const NOTICE_ROW_STYLE: CSSProperties = { display: 'flex', justifyContent: 'cent
 const NOTICE_BODY_STYLE: CSSProperties = {
   maxWidth: '70%',
   padding: '2px 13px',
-  color: 'var(--faint-fg)',
+  color: 'var(--muted-fg)',
   fontSize: 'var(--font-caption)',
   lineHeight: 1.35,
   textAlign: 'center',
@@ -29,7 +29,7 @@ const NOTICE_BODY_STYLE: CSSProperties = {
 
 export type MentionTarget = { id: string; name: string }
 
-export type MemberJoinNoticeProps = {
+type MemberJoinNoticeProps = {
   userIds: string[]
   /** 服务端写的原文;资料不全时整行按读者语言说它(systemNoticeText) */
   content: string

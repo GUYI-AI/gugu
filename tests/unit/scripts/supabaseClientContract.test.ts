@@ -28,7 +28,7 @@ describe('supabase client contract source rule', () => {
     const dir = tree([
       'const args = { p_item_id: itemId, p_as_user_id: actorId }',
       "chatDb.rpc('workspace_get_as', args)",
-      "chatDb.rpc('workspace_versions_as', args)",
+      "chatDb.rpc('workspace_copy_as', args)",
     ].join('\n'))
     expect(() => extractClientRpcContract([dir], dir))
       .toThrow(/cannot read 2 client \.rpc\(\) call site\(s\)[\s\S]*call\.ts:2 — workspace_get_as: argument is not an object literal/)

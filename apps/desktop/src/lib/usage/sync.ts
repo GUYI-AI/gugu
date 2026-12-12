@@ -7,7 +7,7 @@ import { replaceDeviceRows } from './cloud'
 export function canSyncLocalUsage(): boolean {
   return typeof platform.getLocalUsageSnapshot === 'function'
 }
-export type SyncResult = UsageSyncResult
+type SyncResult = UsageSyncResult
 const sync = createUsageSync({
   identity: async () => {
     const userId = await getCurrentAuthUserId()

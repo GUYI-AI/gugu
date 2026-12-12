@@ -2,8 +2,7 @@ import { makeAutoObservable, toJS } from 'mobx';
 import type { GuardResult, ViewId, WrapParams } from '@renderer/app/view-registry';
 import { modalStore } from '@renderer/lib/modal/modal-store';
 import type { NavigationSnapshot } from '@shared/view-state';
-import { appState } from './app-state';
-import type { HistoryEntry } from './navigation-history-store';
+import type { HistoryEntry, NavigationHistoryStore } from './navigation-history-store';
 import type { Snapshottable } from './snapshottable';
 
 type ViewParamsStore = Partial<{ [K in ViewId]: WrapParams<K> }>;
@@ -31,8 +30,9 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
   private readonly _placeParamKeys = new Map<ViewId, readonly string[]>();
   private readonly _modalViewIds = new Set<ViewId>();
 
-  constructor() {
-    makeAutoObservable(this);
+  /** `_history`: appState.history, the back/forward stack (created before this store, handed in by appState). */
+  constructor(private readonly _history: NavigationHistoryStore) {
+    makeAutoObservable<NavigationStore, '_history'>(this, { _history: false });
   }
 
   registerView(viewId: ViewId, options?: { transientParams?: readonly string[]; placeParams?: readonly string[]; modal?: boolean }): void {
@@ -106,9 +106,9 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
   }
 
   navigate<T extends ViewId>(viewId: T, params?: WrapParams<T>): void {
-    appState.history.start(this._historyEntry(this.currentViewId, this.viewParamsStore[this.currentViewId] ?? {}));
+    this._history.start(this._historyEntry(this.currentViewId, this.viewParamsStore[this.currentViewId] ?? {}));
     if (viewId !== 'session') {
-      appState.history.push(this._historyEntry(viewId, params ?? this.viewParamsStore[viewId] ?? ({} as WrapParams<T>)));
+      this._history.push(this._historyEntry(viewId, params ?? this.viewParamsStore[viewId] ?? ({} as WrapParams<T>)));
     }
     this._applyNavigation(viewId, params);
   }
@@ -162,7 +162,7 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
     const next = typeof update === 'function' ? update(current) : { ...current, ...update };
     this.viewParamsStore = { ...this.viewParamsStore, [viewId]: next };
     if (viewId === this.currentViewId && this._placeParamKeys.has(viewId)) {
-      appState.history.replaceCurrent(this._historyEntry(viewId, next));
+      this._history.replaceCurrent(this._historyEntry(viewId, next));
     }
   }
 

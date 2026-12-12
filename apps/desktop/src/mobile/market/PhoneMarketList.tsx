@@ -47,12 +47,11 @@ export function PhoneMarketRow({ name, description, icon, onOpen, action, testId
   </div>
 }
 
-export function PhoneMarketAction({ label, name, onClick, disabled }: {
+export function PhoneMarketAction({ label, name, onClick }: {
   label: string
   name: string
   onClick(): void
-  disabled?: boolean
 }) {
   return <Button variant="secondary" size="sm" className="phone-market-action" aria-label={`${label} ${name}`}
-    onClick={onClick} disabled={disabled}>{label}</Button>
+    onClick={onClick}>{label}</Button>
 }

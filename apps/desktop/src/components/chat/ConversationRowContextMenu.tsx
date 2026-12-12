@@ -1,6 +1,6 @@
 import { Menu } from '../ui/Menu'
 import { MenuTableItems } from '../MenuTableItems'
-import { conversationMenu, type ConversationMenuEntry, type ConversationRowAction, type ConversationRowMenuState } from '../../session/shared/conversation-row-menu'
+import { conversationMenu, type ConversationMenuEntry, type ConversationRowAction, type ConversationRowMenuState } from '@renderer/lib/conversation-row-menu'
 
 /** A conversation's menu at the pointer (or the long-pressed row): the conversation table, minus what `entry` leaves out. */
 export function ConversationRowContextMenu({ x, y, entry, state, run, onClose }: {
@@ -13,7 +13,7 @@ export function ConversationRowContextMenu({ x, y, entry, state, run, onClose }:
   onClose: () => void
 }) {
   const items = conversationMenu(entry, state, new Set(Object.keys(run) as ConversationRowAction[]))
-  return <Menu x={x} y={y} minWidth={160} onClose={onClose}>
+  return <Menu x={x} y={y} onClose={onClose}>
     <MenuTableItems items={items} testIdPrefix="conversation-row" onAction={(id) => { onClose(); run[id]!() }} />
   </Menu>
 }

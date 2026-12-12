@@ -8,7 +8,32 @@ import {
 const familyAuthStatus = opencodeFamilyAuthStatus();
 
 export async function opencodeAuthStatus(ctx: AgentAuthContext): Promise<AgentAuthStatus> {
-  return familyAuthStatus(ctx);
+  if (!isOpencodeV2(ctx.cliVersion)) return familyAuthStatus(ctx);
+  // OpenCode 2.x keeps logins in its database (`credential` table), not auth.json, and `auth list` no longer prints
+  // `N credentials`. Without `--standalone` it starts the background service (`opencode serve --service`), which
+  // stays running after the command exits (2.4.3, gpu2 2026-12-02); 1.x rejects the flag, hence by version.
+  try {
+    const { stdout, stderr } = await ctx.exec(ctx.cli, ['auth', 'list', '--standalone'], { timeout: V2_AUTH_LIST_TIMEOUT_MS });
+    return statusFromV2AuthList(`${stdout}\n${stderr}`);
+  } catch {
+    return { kind: 'unknown' };
+  }
+}
+
+const V2_AUTH_LIST_TIMEOUT_MS = 15_000;
+
+function isOpencodeV2(version: string | null | undefined): boolean {
+  return version ? Number.parseInt(version, 10) >= 2 : false;
+}
+
+/**
+ * 2.x `auth list` lists authenticated integrations only, one row each (`OpenCode  OpenCode   stored`), or says
+ * `No authenticated integrations`. Anything else is not a reading.
+ */
+export function statusFromV2AuthList(output: string): AgentAuthStatus {
+  const text = output.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '');
+  if (/No authenticated integrations/i.test(text)) return { kind: 'unauthenticated' };
+  return text.split(/\r?\n/).some(line => /\S\s{2,}\S/.test(line)) ? { kind: 'authenticated' } : { kind: 'unknown' };
 }
 
 /**

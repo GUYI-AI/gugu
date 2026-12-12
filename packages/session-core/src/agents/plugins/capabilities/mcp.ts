@@ -63,7 +63,6 @@ export type McpServerRegistration = {
  * - `unmeasured`:咕咕没量过这家的形态 —— 自述块不写这一行,模型只拿到通用规则。
  *   ⚠️ 这是一句说出口的欠账,❌ 不是默认值;量到了就改成上面几种之一并写 evidence。
  * - `per-surface`:同一家两条腿的形态**不一样**时按腿分别声明(与 `units.*` 的 `per-surface` 同一个意思)。
- *   Antigravity 是例子:聊天面板腿跑 `agy_acp_server`、终端腿跑 `agy`,两个程序,MCP 工具进模型的方式不同。
  *   缺席的那条腿按 `unmeasured` 读 —— ❌ 不从另一条腿借答案。
  *
  * 「延迟装载」不是这里的第三种形态:会话包对咕咕那台 server 声明了 `alwaysLoad`,把它送到
@@ -79,6 +78,11 @@ const surfaceToolNamesSchema = z.discriminatedUnion('kind', [
     kind: z.literal('proxied'),
     prefix: z.string().min(1),
     proxyTool: z.string().min(1),
+    /** The proxy's argument naming the tool (`<prefix><tool>`), and the one carrying that tool's own arguments. */
+    toolArg: z.string().min(1),
+    argsArg: z.string().min(1).optional(),
+    /** The proxy takes a batch: an array of calls under this argument, each shaped `{ [toolArg], [argsArg] }`. */
+    callsArg: z.string().min(1).optional(),
     evidence: z.string().min(1),
   }),
   z.object({
@@ -115,12 +119,14 @@ export type McpToolNames = z.infer<typeof toolNamesSchema>;
 
 /**
  * 这条腿上咕咕工具在模型眼里的形态 —— 读 `toolNames` 的**唯一**入口,别处 ❌ 自己拆 `per-surface`。
- * 按腿声明而这条腿没写 ⇒ `unmeasured`(欠账照实说,❌ 借另一条腿的答案)。
+ * 不支持 MCP,或按腿声明而这条腿没写 ⇒ `unmeasured`(欠账照实说,❌ 借另一条腿的答案)。
  */
 export function mcpToolNamesOn(
-  toolNames: McpToolNames,
+  mcp: { kind: string; toolNames?: McpToolNames },
   surface: 'acp' | 'tui'
 ): McpSurfaceToolNames {
+  const toolNames = mcp.kind === 'supported' ? mcp.toolNames : undefined;
+  if (!toolNames) return { kind: 'unmeasured' };
   if (toolNames.kind !== 'per-surface') return toolNames;
   return toolNames.surfaces[surface] ?? { kind: 'unmeasured' };
 }

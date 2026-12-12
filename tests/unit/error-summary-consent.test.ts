@@ -140,7 +140,33 @@ describe('help improve Gugu consent', () => {
     expect(existsSync(join(root, 'pending-error-summaries.json'))).toBe(false)
   })
 
-  it('lets the reporting host send by default and stop after the person turns it off', async () => {
+  it.each([
+    { serverMode: false, tier: 'beta', distribution: 'local' },
+    { serverMode: false, tier: 'production', distribution: 'local' },
+    { serverMode: true, tier: 'beta', distribution: 'published' },
+    { serverMode: true, tier: 'production', distribution: 'published' },
+    { serverMode: false, tier: 'acceptance-test', distribution: 'published' },
+  ])('does not start a reporting host for $tier / $distribution / server=$serverMode', build => {
+    vi.stubGlobal('__GUGU_ERROR_REPORTING_ENDPOINT__', 'https://errors.example.test/v1/beta-errors')
+    start()
+    const before = process.listeners('uncaughtExceptionMonitor')
+    registerErrorSummaryReporting({ ...build, owner: () => owner })
+    expect(process.listeners('uncaughtExceptionMonitor')).toEqual(before)
+    expect(ipcMain.listenerCount('error-summary:report')).toBe(0)
+    expect(existsSync(join(root, 'pending-error-summaries.json'))).toBe(false)
+  })
+
+  it.each(['', 'http://errors.example.test/v1/beta-errors', 'https://errors.example.test/other'])('does not start a published production reporter without a valid endpoint: %s', endpoint => {
+    vi.stubGlobal('__GUGU_ERROR_REPORTING_ENDPOINT__', endpoint)
+    start()
+    const before = process.listeners('uncaughtExceptionMonitor')
+    registerErrorSummaryReporting({ serverMode: false, tier: 'production', distribution: 'published', owner: () => owner })
+    expect(process.listeners('uncaughtExceptionMonitor')).toEqual(before)
+    expect(ipcMain.listenerCount('error-summary:report')).toBe(0)
+    expect(existsSync(join(root, 'pending-error-summaries.json'))).toBe(false)
+  })
+
+  it.each(['beta', 'production'])('lets published %s use the same choice, then stop after it is turned off', async tier => {
     vi.stubGlobal('__GUGU_ERROR_REPORTING_ENDPOINT__', 'https://errors.example.test/v1/beta-errors')
     const fetch = vi.fn(async () => ({ ok: true, body: null }))
     vi.stubGlobal('fetch', fetch)
@@ -148,10 +174,13 @@ describe('help improve Gugu consent', () => {
     const rejections = process.listeners('unhandledRejection')
     try {
       start()
-      registerErrorSummaryReporting({ eligible: true, owner: () => owner })
+      registerErrorSummaryReporting({ serverMode: false, tier, distribution: 'published', owner: () => owner })
       const summary = { type: 'TypeError', locations: ['apps/desktop/src/App.tsx:12:3'], version: '0.3.2', system: 'darwin', time: new Date().toISOString() }
-      ipcMain.emit('error-summary:report', { sender: {} }, { context: hash('u1'), summary })
+      ipcMain.emit('error-summary:report', { sender: {} }, { context: hash('u1'), summary: { ...summary, message: 'private raw error', account: 'person@example.test', path: '/Users/private/document.txt' } })
       await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+      const request = (fetch.mock.calls[0] as unknown as [string, RequestInit])[1]
+      expect(JSON.parse(String(request.body))).toEqual({ schemaVersion: 1, summary: { ...summary, version: '0.3.2', system: process.platform, time: expect.any(String) } })
+      expect(request).toMatchObject({ credentials: 'omit', redirect: 'error' })
       ipc.invoke('error-summary:consent-write', 'denied', hash('u1'))
       ipcMain.emit('error-summary:report', { sender: {} }, { context: hash('u1'), summary })
       await new Promise(resolve => setTimeout(resolve, 20))

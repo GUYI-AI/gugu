@@ -9,6 +9,7 @@ import type {
 import { PLATFORM_NOT_WIRED } from '@gugu/session-core/agents/plugins';
 import { resolveDeclaredPermissionMode } from '@gugu/session-core/acp';
 import { sessionPromptText } from '../../helpers/session-bundle';
+import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session-bundle-env';
 import { sessionMcpProtocolServers } from '../../helpers/session-mcp';
 import { KIRO_PERMISSION_MODES, KIRO_POLICY_PRESETS } from './permission-modes';
 
@@ -16,7 +17,7 @@ import { KIRO_PERMISSION_MODES, KIRO_POLICY_PRESETS } from './permission-modes';
  * The version this file's readings come from, the ACP registry's `kiro` entry. V3 is the engine the registry launches
  * (`acp --agent-engine=v3`) and the one the vendor develops; V2 receives no new features (kiro.dev/docs/cli/agent-harness).
  */
-export const KIRO_CLI_VERSION = '3.0.0';
+const KIRO_CLI_VERSION = '3.0.0';
 
 /**
  * A final answer, not a gap. Measured on kiro-cli 3.0.0, V3 engine, fake key, local recording endpoint:
@@ -46,6 +47,7 @@ const noNativePackage: Degradation = {
 
 export const kiroSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   nativeHome: {
     envVar: 'KIRO_HOME',
     userPath: '.kiro',
@@ -87,9 +89,7 @@ export function materializeKiroSessionBundle(
   if (ctx.surface !== 'acp') {
     throw new Error(`Kiro session adapter does not support surface '${ctx.surface}'`);
   }
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
+  const env = definedEnv(bundle.env);
   // Same resolution as the registry's terminal path: the nearest tier that is not looser, or refuse to start.
   const wanted = bundle.autonomy?.permissionMode;
   const tier = wanted ? resolveDeclaredPermissionMode(wanted, KIRO_PERMISSION_MODES) : undefined;
@@ -98,9 +98,7 @@ export function materializeKiroSessionBundle(
 
   const prompt = sessionPromptText(bundle.promptBlocks);
   // The token travels in the ACP entry's header, not in the adapter's environment.
-  for (const server of bundle.mcpServers) {
-    if (server.transport !== 'stdio' && server.authorizationEnv) delete env[server.authorizationEnv];
-  }
+  dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
   const loaded = { status: 'loaded' as const };
   return {
     argsAppend: [],

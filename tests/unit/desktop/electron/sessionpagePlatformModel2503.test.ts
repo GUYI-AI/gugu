@@ -140,6 +140,7 @@ const {
   credentialIssueBackoffMs,
   resetPlatformIssueBackoffsForTest,
   clearPlatformIssueBackoff,
+  credentialForRuntimeRequest,
 } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model')
 const { HostLocaleStore, installHostLocaleStore } = await import('../../../../apps/desktop/electron/host-locale-store')
 // The refusal sentences are host copy; these cases read the Chinese host's.
@@ -149,7 +150,6 @@ const { RuntimeAuthError } = await import('@gugu/core')
 const { acpPlatformInjectionSchema } = await import('../../../../packages/session-core/src/acp/api/runtime-contract')
 const { codexPlatformModelFacts } = await import('../../../../packages/session-plugins/src/agents/impl/codex/platform-models')
 const SESSION = 'conv-2503'
-const { platformWebSearchForSession } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-search')
 const CLAUDE_TEST_ENV = { ...process.env, GUGU_HOME: join(tmpdir(), `gugu-platform-model-${process.pid}`) }
 const authProvider = {
   getAuth: async () => ({ accessToken: 't', refreshToken: null, userId: 'owner-1' }),
@@ -387,6 +387,43 @@ describe('#2503 session-page sessions carry the designated model', () => {
       await new Promise<void>((resolve) => upstream.close(() => resolve()))
     }
   })
+
+  it('returns the current runtime lease and rejects requests after its session is released', async () => {
+    agentOnThisSession()
+    loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
+    platformLaunch('glm-5.2-codex', 900_000)
+    try {
+      await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
+      await expect(credentialForRuntimeRequest(SESSION)).resolves.toBe('sk-session')
+      expect(issuePlatformModelAccess).not.toHaveBeenCalled()
+      expect(renewPlatformModelAccess).not.toHaveBeenCalled()
+    } finally {
+      await releasePlatformModelForSession(SESSION)
+    }
+    await expect(credentialForRuntimeRequest(SESSION)).rejects.toThrow('platform runtime credential session is not active')
+    expect(issuePlatformModelAccess).not.toHaveBeenCalled()
+  })
+
+  it('reuses a still-valid lease during issue backoff after request-time rotation fails', async () => {
+    agentOnThisSession()
+    loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
+    platformLaunch('glm-5.2-codex', 45_000)
+    issuePlatformModelAccess.mockRejectedValueOnce(new ModelAccessHttpError('temporarily unavailable', 503))
+    const observation = vi.fn()
+    try {
+      await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider,
+        onCredentialObservation: observation,
+      })
+      await expect(credentialForRuntimeRequest(SESSION)).resolves.toBe('sk-session')
+      await expect(credentialForRuntimeRequest(SESSION)).resolves.toBe('sk-session')
+      expect(issuePlatformModelAccess).toHaveBeenCalledOnce()
+      const failures = observation.mock.calls.filter(([event]) => event.operation === 'issue' && event.outcome === 'failure')
+      expect(failures).toEqual([[expect.objectContaining({ generation: 'sess-1', classification: 'serviceUnavailable' })]])
+    } finally {
+      await releasePlatformModelForSession(SESSION)
+    }
+  })
+
   it('rotates an expired config-backed credential before proxying the real request', async () => {
     let authorization: string | undefined
     let requestBody = ''
@@ -802,17 +839,6 @@ describe('#2503 session-page sessions carry the designated model', () => {
     platformLaunch('glm-5.3')
     const launch = await resolveAgentModelLaunch() as { access: { callableRoutes?: Record<string, string[]>; relayUrl: string } }
     launch.access.callableRoutes = { '/v1/alpha/search': ['glm-5.3'] }
-    const requests: unknown[] = []
-    const server = createServer((request, response) => {
-      let body = ''
-      request.on('data', chunk => { body += String(chunk) })
-      request.on('end', () => {
-        requests.push({ path: request.url, auth: request.headers.authorization, body: JSON.parse(body) })
-        response.end(JSON.stringify({ output: 'fixture search result\n' }))
-      })
-    })
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-    launch.access.relayUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`
     resolveAgentModelLaunch.mockResolvedValue(launch)
     try {
       const platform = await platformModelForSession({ surface, sessionId: SESSION, providerId: 'claude', authProvider, env: CLAUDE_TEST_ENV })
@@ -821,15 +847,8 @@ describe('#2503 session-page sessions carry the designated model', () => {
       expect(settings.permissions).toEqual({ deny: ['WebSearch'], disableAutoMode: 'disable' })
       expect(settings.permissions.deny).not.toContain('WebFetch')
       expect(claudePlatformSearchSession(SESSION)?.callableRoutes).toEqual(launch.access.callableRoutes)
-      const search = platformWebSearchForSession(SESSION)
-      expect(search.available()).toBe(true)
-      await expect(search.run('test search', new AbortController().signal)).resolves.toBe('fixture search result\n')
-      expect(requests).toEqual([{ path: '/v1/alpha/search', auth: 'Bearer sk-session', body: {
-        id: SESSION, model: 'glm-5.3', commands: { search_query: [{ q: 'test search' }] },
-      } }])
     } finally {
       await releasePlatformModelForSession(SESSION)
-      await new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()) })
     }
   })
   it.each([undefined, {}, { '/v1/alpha/search': ['another-model'] }] as Array<Record<string, string[]> | undefined>)('keeps Claude WebSearch unchanged without this model on the search route: %j', async (routes) => {
@@ -841,7 +860,6 @@ describe('#2503 session-page sessions carry the designated model', () => {
     const platform = await platformModelForSession({ surface: 'cui', sessionId: SESSION, providerId: 'claude', authProvider, env: CLAUDE_TEST_ENV })
     // Only the no-reviewer Auto mode switch is there (glm-5.3, nothing picked): no WebSearch rule.
     expect(JSON.parse(await readFile(platform.settingsDocumentPath!, 'utf8')).permissions).toEqual({ disableAutoMode: 'disable' })
-    expect(platformWebSearchForSession(SESSION).available()).toBe(false)
   })
   it('writes claude Chat UI the same settings document, but keeps it off the adapter argv', async () => {
     agentOnThisSession()
@@ -1860,12 +1878,12 @@ describe('取票命令按平台分叉(#windows-credential-helper)', () => {
 // (签发 → 平台声明 → ACP 信封 / pty 嫁接 → zod 边界 → catalog 事实)都漏过字段(见 main.ts 那段三次事故),
 // 所以整条链一次钉住:任何一格丢了它,codex 对 glm-5.3 就会报不出 max、对 claude-opus-5 报不出 xhigh。
 describe('#6447 平台模型的推理档逐模型到达 codex catalog', () => {
-  const GLM = { id: 'glm-5.3', displayName: 'GLM-5.3', contextWindow: 1_000_000, reasoningEfforts: ['low', 'high', 'max'] }
+  const GLM = { id: 'glm-5.3', displayName: 'GLM-5.3', contextWindow: 1_000_000, reasoningEfforts: ['low', 'high', 'max'], inputImage: false }
   const OPUS = {
     id: 'claude-opus-5', displayName: 'Claude Opus 5', contextWindow: 1_000_000,
-    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'], inputImage: true,
   }
-  const MINIMAX = { id: 'minimax-m3', displayName: 'MiniMax M3', contextWindow: 512_000, reasoningEfforts: [] as string[] }
+  const MINIMAX = { id: 'minimax-m3', displayName: 'MiniMax M3', contextWindow: 512_000, reasoningEfforts: [] as string[], inputImage: true }
   const expected = [
     { id: 'glm-5.3', displayName: 'GLM-5.3', contextWindow: 1_000_000, efforts: ['low', 'high', 'max'] },
     { id: 'claude-opus-5', displayName: 'Claude Opus 5', contextWindow: 1_000_000, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },

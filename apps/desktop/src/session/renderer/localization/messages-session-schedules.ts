@@ -41,7 +41,7 @@ export const enUSSessionScheduleMessages = {
   'transcript.deliveryScheduledTitled': 'scheduled “{title}”, due now',
 } as const;
 
-export type SessionScheduleMessageKey = keyof typeof enUSSessionScheduleMessages;
+type SessionScheduleMessageKey = keyof typeof enUSSessionScheduleMessages;
 
 export const zhCNSessionScheduleMessages: Record<SessionScheduleMessageKey, string> = {
   'sessionSchedule.today': '今天 {time}',
@@ -52,7 +52,7 @@ export const zhCNSessionScheduleMessages: Record<SessionScheduleMessageKey, stri
   'sessionSchedule.badgeFailed': '「{title}」未送达',
   'sessionSchedule.badgeMissed': '「{title}」已错过',
   'sessionSchedule.more': '+{count}',
-  'sessionSchedule.listTitle': '此 Agent 有 {count} 个定时',
+  'sessionSchedule.listTitle': '此智能体有 {count} 个定时',
   'sessionSchedule.lastDelivered': '上次 {when} 已送达',
   'sessionSchedule.missed.deadline_exceeded': '{when} 已错过：本机当时未开机',
   'sessionSchedule.missed.previous_running': '{when} 已错过：上一次尚未运行完成',

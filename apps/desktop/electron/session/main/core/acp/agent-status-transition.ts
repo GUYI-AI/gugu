@@ -55,8 +55,6 @@ function stopKind(previous: SessionSummary, next: SessionSummary): StopKind {
   if (agentWorking(previous)) {
     if (next.lastTurnOutcome === 'errored') return 'error';
     if (next.lastTurnOutcome === 'stopped' && next.lastStopReason === 'cancelled') return 'reset';
-    // 宿主发过取消的一轮一律是被打断:有的 harness(MiMo)对取消回 `end_turn`。
-    if (previous.lifecycle === 'cancelling' && next.lastTurnOutcome === 'stopped') return 'reset';
     if (
       next.lastTurnOutcome === 'stopped'
       && next.lastStopReason !== null
@@ -81,64 +79,49 @@ export function deriveAcpAgentStatusActions(
     if (!previous) return [];
     // An abnormal provider exit is cleaned from the live summary after its terminal error is
     // published. Keep the error projection; a disappearing errored summary is not a normal idle reset.
-    if (previous.lastTurnOutcome === 'errored') {
-      return [
-        {
-          kind: 'event',
-          event: { ...eventBase(previous), type: 'error', payload: errorPayload(previous) },
-        },
-      ];
-    }
-    return [
-      {
-        kind: 'reset',
-        sessionId: previous.sessionId,
-        projectId: previous.projectId,
-      },
-    ];
+    return [previous.lastTurnOutcome === 'errored' ? errorAction(previous) : resetAction(previous)];
   }
 
   if (next.lifecycle === 'lost') {
-    // Losing an idle adapter is a transport fact, not a failed task. Keep the recorded successful
-    // turn and its unread/done bit. Failed turns/startups and any unfinished work still require attention.
-    const quiescent = (summary: SessionSummary): boolean => !busy(summary)
-      && summary.pendingPermissionCount === 0 && summary.pendingPermissionWaits.length === 0
-      && backgroundWork(summary) === 0;
-    if (next.failure?.kind === 'adapter-exit'
-      && next.lastTurnOutcome === 'stopped'
-      && next.lastStopReason !== null && normalStopReasons.has(next.lastStopReason)
-      && quiescent(next)
-      && (!previous || (previous.lifecycle === 'ready' || previous.lifecycle === 'lost') && quiescent(previous))) {
-      return [];
-    }
-    return [
-      {
-        kind: 'event',
-        event: { ...eventBase(next), type: 'error', payload: errorPayload(next) },
-      },
-    ];
+    return isIdleAdapterExit(previous, next) ? [] : [errorAction(next)];
   }
 
   if (next.lifecycle === 'closed') {
     if (next.lastTurnOutcome === 'errored' && previous?.lastTurnOutcome !== 'errored') {
       // ProcessClosed follows TurnEnded(error) and changes lifecycle to closed. That cleanup
       // boundary must not downgrade the already-detected failure to a reset/idle projection.
-      return [
-        {
-          kind: 'event',
-          event: { ...eventBase(next), type: 'error', payload: errorPayload(next) },
-        },
-      ];
+      return [errorAction(next)];
     }
-    return [
-      {
-        kind: 'reset',
-        sessionId: next.sessionId,
-        projectId: next.projectId,
-      },
-    ];
+    return [resetAction(next)];
   }
 
+  return liveStatusActions(previous, next);
+}
+
+function resetAction(summary: SessionSummary): AcpAgentStatusAction {
+  return { kind: 'reset', sessionId: summary.sessionId, projectId: summary.projectId };
+}
+
+function errorAction(summary: SessionSummary): AcpAgentStatusAction {
+  return { kind: 'event', event: { ...eventBase(summary), type: 'error', payload: errorPayload(summary) } };
+}
+
+function quiescent(summary: SessionSummary): boolean {
+  return !busy(summary) && summary.pendingPermissionCount === 0 && summary.pendingPermissionWaits.length === 0
+    && backgroundWork(summary) === 0;
+}
+
+// Losing an idle adapter is a transport fact, not a failed task. Keep the recorded successful
+// turn and its unread/done bit. Failed turns/startups and any unfinished work still require attention.
+function isIdleAdapterExit(previous: SessionSummary | undefined, next: SessionSummary): boolean {
+  return next.failure?.kind === 'adapter-exit'
+    && next.lastTurnOutcome === 'stopped'
+    && next.lastStopReason !== null && normalStopReasons.has(next.lastStopReason)
+    && quiescent(next)
+    && (!previous || (previous.lifecycle === 'ready' || previous.lifecycle === 'lost') && quiescent(previous));
+}
+
+function liveStatusActions(previous: SessionSummary | undefined, next: SessionSummary): AcpAgentStatusAction[] {
   const actions: AcpAgentStatusAction[] = [];
   const event = (type: AgentEvent['type'], payload: AgentEvent['payload'] = {}): void => {
     actions.push({ kind: 'event', event: { ...eventBase(next), type, payload } });
@@ -158,18 +141,7 @@ export function deriveAcpAgentStatusActions(
   }
 
   const end = wasBusy && !nowBusy && previous ? stopKind(previous, next) : null;
-  if (end === 'stop') {
-    // 结束边带上此刻的后台快照:还有后台在跑就是 park。
-    event('stop', { backgroundTasks: backgroundWork(next) });
-  } else if (end === 'error') {
-    event('error', errorPayload(next));
-  } else if (end === 'reset') {
-    actions.push({
-      kind: 'reset',
-      sessionId: next.sessionId,
-      projectId: next.projectId,
-    });
-  }
+  appendTurnEnd(end, next, actions, event);
 
   // 后台数只认运行时的快照。不随 stop 一起报时单独报一次:数变了,或 reset 刚把日志里的后台清零
   // (取消只停这一轮,后台命令照跑)。
@@ -187,4 +159,20 @@ export function deriveAcpAgentStatusActions(
   }
 
   return actions;
+}
+
+function appendTurnEnd(
+  end: StopKind | null,
+  summary: SessionSummary,
+  actions: AcpAgentStatusAction[],
+  event: (type: AgentEvent['type'], payload: AgentEvent['payload']) => void,
+): void {
+  if (end === 'stop') {
+    // 结束边带上此刻的后台快照:还有后台在跑就是 park。
+    event('stop', { backgroundTasks: backgroundWork(summary) });
+  } else if (end === 'error') {
+    event('error', errorPayload(summary));
+  } else if (end === 'reset') {
+    actions.push(resetAction(summary));
+  }
 }

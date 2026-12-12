@@ -40,14 +40,18 @@ if (!hermesBin) {
 }
 const platformBaseUrl = process.env.GUGU_HERMES_PLATFORM_BASE_URL?.trim() ?? '';
 const platformKeyCommand = process.env.GUGU_HERMES_PLATFORM_KEY_COMMAND?.trim() ?? '';
+const connectionKey = process.env.GUGU_HERMES_PLATFORM_KEY?.trim() ?? '';
 const platformModel = process.env.GUGU_HERMES_PLATFORM_MODEL?.trim() ?? '';
-const platformRelay = platformBaseUrl && platformKeyCommand ? { baseUrl: platformBaseUrl, keyCommand: platformKeyCommand } : null;
+if (platformKeyCommand && connectionKey) throw new Error('Hermes requires a single model credential source');
+const platformRelay = platformBaseUrl && (platformKeyCommand || connectionKey)
+  ? { baseUrl: platformBaseUrl, ...(platformKeyCommand ? { keyCommand: platformKeyCommand } : { apiKey: connectionKey }) }
+  : null;
 const platformFacts = process.env.GUGU_PLATFORM_MODELS?.trim() ? platformModelFacts(process.env.GUGU_PLATFORM_MODELS) : null;
 
 /** The child env: everything this bridge was given, minus what is the bridge's own input. */
 function serveEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
-  for (const key of ['GUGU_HERMES_BIN', 'GUGU_HERMES_PLATFORM_BASE_URL', 'GUGU_HERMES_PLATFORM_KEY_COMMAND', 'GUGU_HERMES_PLATFORM_MODEL', 'GUGU_PLATFORM_MODELS']) {
+  for (const key of ['GUGU_HERMES_BIN', 'GUGU_HERMES_PLATFORM_BASE_URL', 'GUGU_HERMES_PLATFORM_KEY_COMMAND', 'GUGU_HERMES_PLATFORM_KEY', 'GUGU_HERMES_PLATFORM_MODEL', 'GUGU_PLATFORM_MODELS']) {
     delete env[key];
   }
   return env;
@@ -94,6 +98,8 @@ type PendingPrompt = {
   joined: unknown[];
   streamedText: boolean;
   streamedReasoning: boolean;
+  /** Hermes' row id for this prompt's user message (`persisted_turn.user_row_id`), from the first turn it ran. */
+  userRowId?: number;
 };
 /** ACP prompts not answered yet, in submit order — Hermes runs turns in that order (FIFO attribution). */
 const prompts: PendingPrompt[] = [];
@@ -124,7 +130,7 @@ async function ensureGateway(mcpServers: AcpMcpServer[] | undefined): Promise<Ga
     starting = (async () => {
       serve = await startServe({
         bin: hermesBin as string,
-        overlay: managedOverlay(mcpServers ?? [], platformRelay),
+        overlay: managedOverlay(mcpServers ?? [], platformRelay, process.env),
         env: serveEnv(),
         onExit: (code, signal) => {
           // Before READY the failure reaches the request that started serve; after it, the session is gone.
@@ -304,7 +310,9 @@ async function runSlash(gw: Gateway, prompt: PendingPrompt, command: string, sub
 function settle(prompt: PendingPrompt, result: Json | null, error?: Json) {
   const index = prompts.indexOf(prompt);
   if (index >= 0) prompts.splice(index, 1);
-  for (const acpId of [prompt.acpId, ...prompt.joined]) respond(acpId, result, error);
+  // Only the prompt that opened the turn wrote its user row; a prompt Hermes folded into it is answered without one.
+  respond(prompt.acpId, result && prompt.userRowId !== undefined ? { ...result, userMessageId: String(prompt.userRowId) } : result, error);
+  for (const acpId of prompt.joined) respond(acpId, result, error);
 }
 
 async function handlePrompt(id: unknown, params: Json) {
@@ -356,6 +364,9 @@ async function onTurnComplete(payload: Json) {
   const usage = usageUpdate(payload.usage);
   if (usage) sessionUpdate(usage);
   if (!turn) return;
+  // The record (`state.db` messages) keeps this row under the same id: the prompt's answer names it (`userMessageId`).
+  const userRowId = (payload.persisted_turn as Json | undefined)?.user_row_id;
+  if (turn.userRowId === undefined && typeof userRowId === 'number') turn.userRowId = userRowId;
   if (turn.steers.length > 0 && (await steerLeftOver(turn))) {
     // The model's last step had no tool call: Hermes hands the steer back and runs it as the next turn
     // (`turn_finalizer` pending_steer → queue). That turn still answers this ACP prompt.

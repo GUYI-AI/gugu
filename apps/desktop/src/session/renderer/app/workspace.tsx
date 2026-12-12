@@ -1,11 +1,9 @@
 import { LeftSidebar } from '@renderer/features/sidebar/left-sidebar';
-import { homeColumnBeside, useHomeColumnSwitch } from '@renderer/features/sidebar/home-column';
+import { ScreenHomeColumn, screenColumnBeside, useHomeColumnSwitch } from '@renderer/features/sidebar/home-column';
 import { PinnedSidebarAgentsPublisher } from '@renderer/features/sidebar/sidebar-pinned-agents';
 import { SessionKeyboardNavListener } from '@renderer/features/sidebar/session-keyboard-nav-listener';
-import { SESSION_NAV_FOCUS_REGION } from '@renderer/features/sidebar/session-navigation-focus';
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
 import { AppKeyboardShortcuts } from '@renderer/lib/components/app-keyboard-shortcuts';
-import { BrowserAppShortcutEvents } from '@renderer/lib/components/browser-app-shortcut-events';
 import { useTheme } from '@renderer/lib/hooks/useTheme';
 import { useWorkspaceSlots } from '@renderer/lib/layout/navigation-provider';
 import { PageModalClose } from '@renderer/lib/components/titlebar/shell-titlebar';
@@ -17,20 +15,20 @@ import { observer } from 'mobx-react-lite';
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import { appState } from '@renderer/lib/stores/app-state';
 import { registeredViews } from '@renderer/lib/layout/registered-views';
-import type { ViewDefinition, ViewId } from './view-registry';
+import type { ViewDefinition } from './view-registry';
 import { useRecentSessions, type SessionParams } from './recent-session-pages';
 import { ScreenBlockContext } from './screen-block-context';
-import { anchoredToBlock, ScreenFrame, screenDropHandlers } from './screen-frame';
+import { ScreenFrame, screenDropHandlers } from './screen-frame';
+import { screenPark, sessionPageHost, sessionPageHosts } from './screen-block-boxes';
+import { FILLS_BOX, placeIn } from '@renderer/lib/layout/place-in';
+import { createPortal } from 'react-dom';
 import { DropHighlightLayer, hideDropHighlight } from '@renderer/lib/drop-highlight';
 import { hasDraggedScreenContent } from '@renderer/lib/drag-screen-content';
 import { shieldNativeDrags } from '@renderer/lib/drag-shield';
 import { screenLayout } from './screen-layout';
-import { ensureScreenLayoutSync, focusScreenBlock, isScreenView, putBackFromWindow, setBlockDropPreview } from './screen-layout-actions';
+import { ensureScreenLayoutSync, focusScreenBlock, isScreenView, setBlockDropPreview } from './screen-layout-actions';
 import { auxWindows } from './aux-windows';
-import { followBox, PEEKED_PAGE_STYLE, sessionPeek } from './session-peek';
-import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
-import { Button } from '@renderer/lib/ui/button';
-import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { layOver, PEEKED_PAGE_STYLE, sessionPeek } from './session-peek';
 import { RETAINED_SURFACE_HIDDEN_STYLE, SurfaceShown, useRetainedHiddenStyle } from '@/lib/retainedSurface';
 import { sessionView } from '@renderer/features/sessions/view';
 import { runInAction } from 'mobx';
@@ -43,7 +41,7 @@ import { isEmbedVisible, subscribeEmbedVisibility } from '@renderer/lib/portal-c
 
 export function Workspace() {
   useTheme();
-  const { modal, currentView, pageView } = useWorkspaceSlots();
+  const { pageView } = useWorkspaceSlots();
   // @@@page-modal — a modal view is drawn over the page you were on: that page stays the workspace's under it.
   const page = pageView ?? (screenLayout.layout ? 'screen' : 'home');
   // 看哪条会话 → 这屏怎么摆:要赶在下面任何一个会话页渲染之前(同上面两件的理由)。
@@ -61,15 +59,10 @@ export function Workspace() {
     <>
       {/* Always mounted: the registry decides which commands answer while the task page is hidden (whenSessionPageHidden). */}
       <AppKeyboardShortcuts />
-      <BrowserAppShortcutEvents />
       <KeyboardDispatcher />
       {/* behavior session-page「键盘导航」: same visibility gate as the other document-level binders —
           a hidden task frame must not answer arrow keys aimed at the chat tab. */}
       {embedVisible && <SessionKeyboardNavListener />}
-      {/* The nav layer needs somewhere real to park focus: the sidebar list is virtualised, so the row the cursor sits on
-          may have no DOM node at all. Always mounted: inserted under the page root on each show, it re-matched the root's
-          :has() rules and restyled the whole page (~130 ms at 1000 chat rows). */}
-      <div data-region={SESSION_NAV_FOCUS_REGION} tabIndex={-1} aria-hidden="true" style={{ position: 'fixed', width: 0, height: 0, opacity: 0, outline: 'none' }} />
       {/* #2548 my agents pinned to the one list (固定到左侧栏), for the shell that draws that list. Draws nothing. */}
       <PinnedSidebarAgentsPublisher />
       <WorkspaceLayout
@@ -78,7 +71,6 @@ export function Workspace() {
           <PageArea page={page} />
         }
       />
-      {modal ? <PageModal viewId={currentView} onClose={() => appState.navigation.navigate(page as ViewId)} /> : null}
       {/* #6264「下次免密」做完的回执(装好了 / 没做成)。 */}
       <SshKeyInstallToasts />
       {/* 提示条:嵌在主 app 里时主 app 画,这里什么也不画;会话页单独成文档时由它画(#137)。 */}
@@ -133,13 +125,17 @@ const ScreenArea = observer(function ScreenArea({
   const areaRef = useRef<HTMLDivElement>(null);
   const hiddenStyle = useRetainedHiddenStyle(areaRef, onSessionView);
   return (
-    <div ref={areaRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col" {...handlers}>
+    <div
+      ref={(area) => { areaRef.current = screenPark.current = area; }}
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+      {...handlers}
+    >
       {/* @@@retained-screen — the screen stays mounted under Library & the other places: going back flips it visible,
           its chat blocks keep their live message windows (no remount, no refetch, no restyle of the whole list). */}
       <div style={onSessionView ? SHOWN_IN_PLACE : hiddenStyle}>
         {/* The frame itself hidden (another of gugu's tabs) hides the screen with it. */}
         <SurfaceShown shown={onSessionView && embedVisible}>
-          <ScreenFrame />
+          <ScreenHomeColumn><ScreenFrame /></ScreenHomeColumn>
         </SurfaceShown>
       </div>
       {recentSessions.map(({ projectId, sessionId }) => {
@@ -154,36 +150,13 @@ const ScreenArea = observer(function ScreenArea({
             blockId={blockId}
             peekBox={peeked && peek ? peek.box : null}
             focused={peeked || (blockId !== null && mainFocused && screenLayout.focusedBlockId === blockId)}
-            beside={homeColumnBeside(blockId)}
+            beside={screenColumnBeside(blockId)}
             multi={multi}
           />
         );
       })}
-      {onSessionView && !screenLayout.layout && currentWindow ? <InWindowNotice windowId={currentWindow.id} /> : null}
       <DropHighlightLayer />
       {children}
-    </div>
-  );
-});
-
-/** 这屏唯一那块开到了单独的窗里:这里说一句它在哪,能切过去、能放回来(照原型)。 */
-const InWindowNotice = observer(function InWindowNotice({ windowId }: { windowId: string }) {
-  const { translate } = useSessionMessages();
-  const window = auxWindows.windows.get(windowId);
-  if (!window || window.content.kind !== 'session') return null;
-  const { sessionId } = window.content;
-  const title = sessionRegistry.get(sessionId)?.sessions.get(sessionId)?.data.title ?? '';
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-foreground-muted" data-in-window-notice="">
-      <span>{translate('screen.inWindow', { title })}</span>
-      <div className="flex gap-2">
-        <Button variant="outline" size="sm" onClick={() => window.handle?.focus()}>
-          {translate('screen.goToWindow')}
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => putBackFromWindow(windowId)}>
-          {translate('screen.putBackHere')}
-        </Button>
-      </div>
     </div>
   );
 });
@@ -202,13 +175,18 @@ const RetainedSessionPage = memo(function RetainedSessionPage({
   const embedVisible = useSyncExternalStore(subscribeEmbedVisibility, isEmbedVisible);
   const shown = (blockId !== null && embedVisible) || peekBox !== null;
   const pageRef = useRef<HTMLDivElement | null>(null);
-  useLayoutEffect(() => (pageRef.current && peekBox ? followBox(pageRef.current, peekBox) : undefined), [peekBox]);
+  useLayoutEffect(() => (pageRef.current && peekBox ? layOver(pageRef.current, peekBox) : undefined), [peekBox]);
+  // Rendered once, into its host (@@@placed-surface): its block puts the host in its box; on no block it is in the
+  // screen's.
+  const host = sessionPageHost(sessionId);
+  useLayoutEffect(() => { if (!host.isConnected) placeIn(host, screenPark.current); });
+  useLayoutEffect(() => () => { host.remove(); sessionPageHosts.delete(sessionId); }, [host, sessionId]);
   const place = useMemo(() => ({ blockId, focused, multi }), [blockId, focused, multi]);
-  return (
+  return createPortal(
     <div
       className="flex min-h-0 min-w-0 flex-col"
       ref={pageRef}
-      style={blockId ? anchoredToBlock(blockId) : peekBox ? PEEKED_PAGE_STYLE : RETAINED_SURFACE_HIDDEN_STYLE}
+      style={blockId ? FILLS_BOX : peekBox ? PEEKED_PAGE_STYLE : RETAINED_SURFACE_HIDDEN_STYLE}
       data-screen-page={blockId ?? undefined}
       // Its block's column is drawn beside it: the page gives up its left corners to it (desktop-shell.css @@@inner-on-card).
       data-inner-column={beside ? '' : undefined}
@@ -222,7 +200,8 @@ const RetainedSessionPage = memo(function RetainedSessionPage({
           </sessionView.WrapView>
         </ScreenBlockContext.Provider>
       </SurfaceShown>
-    </div>
+    </div>,
+    host
   );
 });
 
@@ -254,6 +233,14 @@ const PageArea = observer(function PageArea({ page }: { page: string }) {
 const DIALOG_LAYER: CSSProperties = { position: 'fixed', top: 0, left: 0, width: 0, height: 0, zIndex: 'var(--z-modal)' };
 
 /** A modal view (@@@page-modal), in the same modal frame as Settings (@@@page-modal-frame). */
+export function WorkspacePageModal() {
+  const { modal, currentView, pageView } = useWorkspaceSlots();
+  const embedVisible = useSyncExternalStore(subscribeEmbedVisibility, isEmbedVisible);
+  return modal ? <SurfaceShown shown={embedVisible}>
+    <PageModal viewId={currentView} onClose={() => appState.navigation.navigate(pageView ?? (screenLayout.layout ? 'screen' : 'home'))} />
+  </SurfaceShown> : null;
+}
+
 const PageModal = observer(function PageModal({ viewId, onClose }: { viewId: string; onClose: () => void }) {
   useLayoutEffect(() => {
     runInAction(() => pageModalOpen.set(true));
@@ -274,13 +261,14 @@ const PageModal = observer(function PageModal({ viewId, onClose }: { viewId: str
   const Wrap = (def.WrapView ?? Fragment) as ComponentType<{ children: ReactNode } & Record<string, unknown>>;
   const Titlebar = def.TitlebarSlot ?? NoTitlebar;
   const Main = def.MainPanel;
+  const close = () => { if (!def.onModalClose?.()) onClose(); };
   return (
     // In the session page's mount (its skin, and the layer an App's live page is drawn in); the frame rises above the
     // shell while it is open (MainLayout, pageModalOpen).
-    <Sheet onClose={onClose} onEscape={def.onModalEscape} {...PAGE_MODAL_FRAME} zIndex={dialogOpen ? 'var(--z-settings-modal)' : PAGE_MODAL_FRAME.zIndex}
+    <Sheet onClose={close} {...PAGE_MODAL_FRAME} zIndex={dialogOpen ? 'var(--z-settings-modal)' : PAGE_MODAL_FRAME.zIndex}
       testId="page-modal" ariaLabel={viewId}>
       <div className="flex min-h-0 flex-1 flex-col" data-page-modal={viewId}>
-        <PageModalClose.Provider value={onClose}>
+        <PageModalClose.Provider value={close}>
           <Wrap {...paramsOf(viewId)}>
             <WorkspaceContentLayout titlebarSlot={<Titlebar />} mainPanel={<Main />} />
           </Wrap>

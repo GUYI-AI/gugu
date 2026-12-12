@@ -1,12 +1,12 @@
 import type { FileIndexTruncateReason } from './workspace-file-index-store';
 
-export type CollectWithBudgetOptions = {
+type CollectWithBudgetOptions = {
   maxFiles: number;
   timeoutMs: number;
   now?: () => number;
 };
 
-export type BudgetedFileCollection = {
+type BudgetedFileCollection = {
   paths: string[];
   truncated: boolean;
   truncateReason?: FileIndexTruncateReason;

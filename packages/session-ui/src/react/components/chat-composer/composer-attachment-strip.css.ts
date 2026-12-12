@@ -27,20 +27,6 @@ export const mobileError = style({
   },
 });
 
-export const mobileQuality = style({
-  display: 'none',
-  selectors: {
-    [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: {
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      position: 'absolute', left: '0.125rem', bottom: '0.125rem',
-      width: '1.25rem', height: '1.25rem', padding: 0,
-      backgroundColor: vars.surfaceBase, color: vars.foregroundMuted, borderRadius: tokenVars.radiusSm,
-    },
-    '&:disabled': { opacity: 0.5 },
-    '&:focus-visible:not([data-pointer-focus])': { outline: `1px solid ${vars.border1}` },
-  },
-});
-
 export const mobileName = style({
   display: 'none',
   selectors: {

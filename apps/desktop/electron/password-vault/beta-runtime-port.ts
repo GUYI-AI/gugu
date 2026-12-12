@@ -7,7 +7,7 @@ import type { FillRequest } from './fill-plan'
 export type FillInput = FillRequest & { credentialId?: string }
 
 /** The Agent's password tools: on a desktop the local vault (beta-host.ts), on a Gugu server the account's desktop (server-agent.ts). */
-export interface PasswordAgentPort {
+interface PasswordAgentPort {
   list(context: GuguMcpContext, search?: CredentialSearch): Promise<unknown>
   request(context: GuguMcpContext, signal: AbortSignal, input: FillInput): Promise<unknown>
   start(context: GuguMcpContext, requestId: string): Promise<unknown>

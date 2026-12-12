@@ -15,7 +15,7 @@ import { subagentRoot } from './subagent.css';
 
 type SpawnSubagentToolNode = Extract<ToolNode, { kind: 'spawn-subagent-tool-call' }>;
 
-export function subagentPhase(
+function subagentPhase(
   item: Pick<ChatSubagentToolCall, 'status' | 'agentId'>
 ): SubagentPhase {
   if (item.status === 'done') return 'completed';
@@ -47,7 +47,7 @@ export function subagentFromItem(
   const name = ctx.translate('transcript.subagentSpawn');
   // 派活时给的那句描述。少了它,并行的几个子任务在行上无法区分(#4981)。
   // `title` 兜底是为了不丢信息:有的供应商只填 ACP title 不填 rawInput。
-  const task = item.inputSummary || item.title || undefined;
+  const session = item.inputSummary || item.title || undefined;
   // While it runs, its text is in the registry and reaches here through the roster; the card holds it once settled.
   const live = item.agentStatus === 'running' ? ctx.liveSubagent?.(item.toolCallId) : undefined;
   // A subagent that was started again begins with no text; what the card still holds is from its previous run.
@@ -64,14 +64,14 @@ export function subagentFromItem(
     ...(reasoning ? { reasoning } : {}),
     ...(item.rawInput !== undefined ? { request: item.rawInput } : {}),
     ...(result !== undefined ? { result } : {}),
-    ...(task !== undefined ? { task } : {}),
+    ...(session !== undefined ? { session } : {}),
     background: item.background,
     awaitingPermission: ctx.pendingToolCallIds().has(item.toolCallId),
     error,
   };
 }
 
-export type SubagentVars = {
+type SubagentVars = {
   /** Extra vertical space (px) added to the body line-height for the header row. */
   headerExtraH: number;
 };

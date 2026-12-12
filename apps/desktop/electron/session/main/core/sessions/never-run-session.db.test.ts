@@ -16,7 +16,7 @@ vi.mock('@main/db/client', () => ({
   get sqlite() { return mocks.sqlite; },
 }));
 // The session index is what these read; the tests write it themselves.
-vi.mock('../session-timeline/service', async () => {
+vi.mock('../session-timeline/recorded-turn', async () => {
   const { indexedTurnCount } = await import('../session-index/session-index');
   return { sessionHasRecordedTurn: async (id: string) => indexedTurnCount(id) > 0 };
 });

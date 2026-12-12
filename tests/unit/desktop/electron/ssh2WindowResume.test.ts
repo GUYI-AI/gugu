@@ -74,5 +74,5 @@ describe('ssh2 exec channel window resume', () => {
       client.end()
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }
-  }, 30_000)
+  })
 })

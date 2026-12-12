@@ -1,6 +1,6 @@
 import { BROWSER_TAB_URL_OPTIONS, normalizeBrowserUrl } from '@shared/browser';
 
-export type BrowserReloadDecision =
+type BrowserReloadDecision =
   | { kind: 'reload-adapter' }
   | { kind: 'stop-adapter' }
   | { kind: 'retry-url'; url: string }

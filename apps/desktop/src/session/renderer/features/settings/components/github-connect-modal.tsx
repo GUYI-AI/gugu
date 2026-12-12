@@ -19,7 +19,7 @@ import {
 } from '@renderer/lib/ui/dialog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
-import { PRODUCT_NAME } from '@shared/app-identity';
+import { PRODUCT_NAME } from '@renderer/lib/app-identity';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 
 type MethodError = {

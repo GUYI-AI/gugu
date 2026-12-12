@@ -59,6 +59,7 @@ final class GuguViewController: CAPBridgeViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         guard let content = webView else { return }
+        Self.configureInspection(content, bundleIdentifier: Bundle.main.bundleIdentifier)
         // Capacitor uses the WebView as its root view. Give it a container rather than changing
         // that root's own frame on every layout pass. The phone shell then fills a safe viewport.
         let container = UIView(frame: content.frame)
@@ -72,6 +73,13 @@ final class GuguViewController: CAPBridgeViewController {
             content.leadingAnchor.constraint(equalTo: container.safeAreaLayoutGuide.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: container.safeAreaLayoutGuide.trailingAnchor),
         ])
+    }
+
+    /// Internal Beta diagnostics only; never inherit Capacitor's debug-build default in production.
+    static func configureInspection(_ content: WKWebView, bundleIdentifier: String?) {
+        if #available(iOS 16.4, *) {
+            content.isInspectable = bundleIdentifier == "app.gugu.chat.beta"
+        }
     }
 }
 

@@ -7,9 +7,9 @@ import JSZip from 'jszip';
 import { parse as parseJsonc, type ParseError } from 'jsonc-parser';
 import { modeOfBackground, modeOfUiTheme, paletteFromVSCode, type RawPalette, type ThemeMode } from './theme-packs';
 
-export type VsixTheme = { label: string; uiTheme: string; mode: ThemeMode | null; palette: RawPalette | null };
+type VsixTheme = { label: string; uiTheme: string; mode: ThemeMode | null; palette: RawPalette | null };
 
-export type VsixContents = {
+type VsixContents = {
   name: string;
   displayName: string;
   publisher: string;
@@ -33,7 +33,7 @@ async function readJsonc(zip: JSZip, path: string): Promise<Record<string, unkno
   const file = zip.file(path);
   if (!file) throw new Error(`the extension package has no ${path}`);
   const errors: ParseError[] = [];
-  const value = parseJsonc(await file.async('string'), errors, { allowTrailingComma: true });
+  const value: unknown = parseJsonc(await file.async('string'), errors, { allowTrailingComma: true });
   if (!value || typeof value !== 'object') throw new Error(`${path} is not a JSON object`);
   return value as Record<string, unknown>;
 }
@@ -92,7 +92,7 @@ export function pickVariants(
     const usable = themes.filter((t) => t.mode === mode && t.palette);
     const named = prefer[mode] ? usable.find((t) => t.label === prefer[mode]) : undefined;
     if (prefer[mode] && !named) throw new Error(`the extension has no ${mode} theme named "${prefer[mode]}"`);
-    const chosen = named ?? usable[0];
+    const chosen = named ?? usable.at(0);
     if (chosen) picked[mode] = chosen;
   }
   return picked;

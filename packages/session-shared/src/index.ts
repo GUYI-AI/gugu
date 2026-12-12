@@ -42,15 +42,10 @@ export {
 export { Secret, secret, isSecret, reveal, REDACTED } from './secret';
 export { Emitter } from './emitter';
 export { isDeepEqual } from './deep-equal';
-export { once, toPendingLease, withLease } from './lifecycle';
-export type {
-  PendingLease,
-  IDisposable,
-  IInitializable,
-  ILifecycle,
-  IReleasable,
-  Lease,
-  Unsubscribe,
+export {
+  once, toPendingLease, withLease,
+  type PendingLease, type IDisposable, type IInitializable, type ILifecycle, type IReleasable, type Lease, type Unsubscribe,
 } from './lifecycle';
 export { LifecycleMap, type LifecycleHooks, type LifecycleStatus } from './lifecycle-map';
 export { onErrorEvent, onErrorEvents, type ErrorEmitterLike } from './error-events';
+export { normalizeGitRemoteSlug } from './git-remote-slug';

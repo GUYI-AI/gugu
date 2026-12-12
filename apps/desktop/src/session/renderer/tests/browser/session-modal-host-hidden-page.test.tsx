@@ -13,9 +13,9 @@ import { modalStore } from '@renderer/lib/modal/modal-store';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
 
-const TaskPageOnly = createContext<string | null>(null);
+const SessionAppPageOnly = createContext<string | null>(null);
 function ProbeModal() {
-  const value = useContext(TaskPageOnly);
+  const value = useContext(SessionAppPageOnly);
   if (!value) throw new Error('drawn outside the task page tree');
   return <p data-probe>{value}</p>;
 }
@@ -51,9 +51,9 @@ const probe = () => document.querySelector<HTMLElement>('[data-probe]');
 
 it('a dialog asked for while the task page is hidden shows on screen, drawn in the task page tree', async () => {
   root.render(
-    <TaskPageOnly.Provider value="task page providers">
+    <SessionAppPageOnly.Provider value="task page providers">
       <div data-hidden-task-page style={{ display: 'none' }}><SessionModalHost /></div>
-    </TaskPageOnly.Provider>
+    </SessionAppPageOnly.Provider>
   );
   openProbe();
   await until('the probe dialog is drawn', () => probe() !== null);

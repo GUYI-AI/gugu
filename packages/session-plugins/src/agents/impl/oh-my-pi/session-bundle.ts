@@ -8,9 +8,7 @@ import type {
 } from '@gugu/session-core/agents/plugins';
 import { materializeAcpSessionBundle } from '../../helpers/session-bundle';
 
-export const OH_MY_PI_ACP_VERSION = '17.2.13';
-export const OH_MY_PI_ACP_SOURCE =
-  '@oh-my-pi/pi-coding-agent@17.2.13 src/modes/acp/acp-agent.ts:552-555 passes params.mcpServers to createNewSessionRecord; lines 1056-1064 and 1135-1147 carry it into awaited configureMcpServers before session registration; lines 2427-2489 map servers, await connectServers, throw on connection errors, and refresh the exact session tool set. dist/cli.js contains the same published path.';
+const OH_MY_PI_ACP_VERSION = '17.2.13';
 
 const unverified = (unit: string): Degradation => ({
   code: 'unverified',

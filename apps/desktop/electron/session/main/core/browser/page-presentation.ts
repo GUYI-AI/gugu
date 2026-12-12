@@ -1,8 +1,8 @@
 import type { BrowserWindow, WebContentsView } from 'electron';
-import type { TaskPagePresentation } from '@shared/extensions/task-page-protocol';
+import type { SessionAppPagePresentation } from '@shared/extensions/session-app-page-protocol';
 
 /** Only this native view and its actual host are measured; no window lookup or enumeration. */
-export function nativePagePresentation(view: WebContentsView, host: BrowserWindow | null): TaskPagePresentation | null {
+export function nativePagePresentation(view: WebContentsView, host: BrowserWindow | null): SessionAppPagePresentation | null {
   if (!host || host.isDestroyed() || !host.isVisible() || host.isMinimized()
     || view.webContents.isDestroyed() || !view.getVisible()) return null;
   const box = view.getBounds(), content = host.getContentBounds();

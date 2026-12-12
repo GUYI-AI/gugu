@@ -76,7 +76,7 @@ async function opencodeBinaryFingerprint(command: string, env: NodeJS.ProcessEnv
   }
 }
 
-export async function assertOpencodeExecutable(
+async function assertOpencodeExecutable(
   providerId: string,
   command: string,
   env: NodeJS.ProcessEnv,
@@ -112,7 +112,7 @@ async function runOpencodeVersion(
   })
 }
 
-export type OpencodeEvent = { type: string; properties?: Record<string, unknown> }
+type OpencodeEvent = { type: string; properties?: Record<string, unknown> }
 
 function eventProviderSessionId(ev: OpencodeEvent): string | null {
   const props = ev.properties
@@ -145,7 +145,7 @@ function eventErrorMessage(ev: OpencodeEvent): string {
 }
 
 /** Single GET returning the HTTP status code, or rejecting on transport error / timeout. */
-export function httpGetStatus(url: string, timeoutMs = 5_000): Promise<number> {
+function httpGetStatus(url: string, timeoutMs = 5_000): Promise<number> {
   return new Promise((resolve, reject) => {
     const req = loopbackRequest(url, { method: 'GET', timeout: timeoutMs }, (res) => {
       res.resume()
@@ -163,7 +163,7 @@ export function httpGetStatus(url: string, timeoutMs = 5_000): Promise<number> {
  * a bound-but-unanswering port (connection refused, or any non-200) never satisfies this and rejects at
  * the deadline. Never accepts process-alive / port-bound / a "listening" log line as readiness.
  */
-export async function awaitOpencodeServeReady(
+async function awaitOpencodeServeReady(
   url: string,
   opts: {
     timeoutMs: number
@@ -231,7 +231,7 @@ export const OPENCODE_TURN_COMPLETION_TIMEOUT_MS = 15 * 60_000
 export type OpencodeTurnLifecycle = TurnLifecycleEdge
 
 /** The edges that end a live turn: `stop` (done, or `outcome:'cancelled'` for a user abort) and `error`. */
-export type TurnTerminalEdge = Extract<TurnLifecycleEdge, { type: 'stop' | 'error' }>
+type TurnTerminalEdge = Extract<TurnLifecycleEdge, { type: 'stop' | 'error' }>
 
 function requiredStringProperty(ev: OpencodeEvent, key: string): string {
   const value = ev.properties?.[key]
@@ -279,11 +279,11 @@ export interface OpencodeServeOptions {
   sessionCreatePatch?: Readonly<{ agent?: string }>
   /** How long to wait for the HTTP API to actually answer before failing loud. */
   readyTimeoutMs?: number
-  /** How long a 204-admitted prompt has to actually start a turn before we call it a silent drop. */
+  /** How long a 2xx-admitted prompt has to actually start a turn before we call it a silent drop. */
   turnStartTimeoutMs?: number
   /**
    * Upper bound on a STARTED turn's completion. Symmetric to turnStartTimeoutMs: that one bounds
-   * "204 admitted but no turn started"; this one bounds "turn started but no terminal SSE ever
+   * "HTTP admitted but no turn started"; this one bounds "turn started but no terminal SSE ever
    * arrives" (backend silently dies, gateway 4xx/5xx with no error frame, dropped stream). Past it
    * the in-flight fact is settled as errored so authority `running` cannot be pinned forever.
    */
@@ -411,16 +411,8 @@ export class OpencodeServeSession {
     this.failAllWaiters(new Error('opencode serve detached (host exiting; serve stays in tmux)'))
   }
 
-  /**
-   * Boot serve and select its session. Forking is an HTTP operation, not an ACP operation: the
-   * official OpenCode SDK/TUI call `client.session.fork({ sessionID, messageID? })`, backed by
-   * `POST /session/{id}/fork` (Context7: https://github.com/anomalyco/opencode/blob/dev/packages/opencode/src/session/session.ts
-   * and https://github.com/anomalyco/opencode/blob/dev/packages/tui/src/routes/session/dialog-fork-from-timeline.tsx).
-   */
-  async start(resumeProviderSessionId: string | null, forkFromProviderSessionId?: string): Promise<string> {
-    if (resumeProviderSessionId && forkFromProviderSessionId) {
-      throw new Error('opencode serve: resume and fork session ids are mutually exclusive')
-    }
+  /** Boot serve and select its session. */
+  async start(resumeProviderSessionId: string | null): Promise<string> {
     // #5331 分段账本:serve 起来这一段在 owner 机器上实测 6.6 s,而同一台机裸跑 `opencode serve` 只要 1.0 s。
     // 差额在哪必须说得出 —— 三格分别是「查可执行文件」「HTTP API 真的应答」「建会话」。
     const startedAt = Date.now()
@@ -477,14 +469,8 @@ export class OpencodeServeSession {
       mark('spawned')
       await this.waitForReady()
       mark('http-answered')
-      // Know which session is ours BEFORE the stream opens whenever we already can. Fork is a
-      // request/response operation and does not need the event stream; doing it before connecting
-      // also avoids attributing a neighbouring session's `session.forked` frame to this run.
-      if (resumeProviderSessionId) {
-        this.providerSessionId = resumeProviderSessionId
-      } else if (forkFromProviderSessionId) {
-        this.providerSessionId = await this.forkSession(forkFromProviderSessionId)
-      }
+      // Know which session is ours BEFORE the stream opens whenever we already can.
+      if (resumeProviderSessionId) this.providerSessionId = resumeProviderSessionId
       this.connectEventStream()
       const providerSessionId = this.providerSessionId ?? (await this.createSession())
       mark('session-created')
@@ -508,9 +494,9 @@ export class OpencodeServeSession {
   }
 
   /**
-   * Deliver one user message and hand back a turn receipt. 204 means "admitted to the store", NOT
+   * Deliver one user message and hand back a turn receipt. A 2xx means "admitted to the store", NOT
    * "a turn started" — so we still confirm turn-start over SSE and fail loud on the silent-drop shape
-   * (204 then no busy, no idle: e.g. a mis-routed model that never runs). completion resolves on the
+   * (2xx then no busy, no idle: e.g. a mis-routed model that never runs). completion resolves on the
    * next `session.idle`, rejects on `session.error`.
    */
   async injectPrompt(text: string, beforeAdmission?: () => void): Promise<SessionpageTurnReceipt> {
@@ -545,8 +531,8 @@ export class OpencodeServeSession {
       ...(currentAgent ? { agent: currentAgent } : {}),
       parts: [{ type: 'text', text }],
     })
-    if (status !== 204) {
-      throw new Error(`opencode serve: prompt_async returned ${status}, expected 204`)
+    if (status < 200 || status >= 300) {
+      throw new Error(`opencode serve: prompt_async returned ${status}, expected 2xx`)
     }
     await turnStarted
     return { turnId, completion }
@@ -594,7 +580,7 @@ export class OpencodeServeSession {
     serve.kill('SIGTERM')
     setTimeout(() => {
       if (serve.child.exitCode == null && serve.child.signalCode == null) serve.kill('SIGKILL')
-    }, 2_000).unref?.()
+    }, 2_000).unref()
   }
 
   /** Stable zero: resolves only once the owned tree is gone; a tree that will not stop rejects this dispose. */
@@ -674,25 +660,6 @@ export class OpencodeServeSession {
       throw new Error(`opencode serve: GET /session/${providerSessionId} returned no agent`)
     }
     return agent
-  }
-
-  private async forkSession(sourceProviderSessionId: string): Promise<string> {
-    const source = sourceProviderSessionId.trim()
-    if (!source) throw new Error('opencode serve: fork source session id is empty')
-    const path = `/session/${encodeURIComponent(source)}/fork`
-    const { status, body } = await this.requestJson('POST', path)
-    if (status !== 200) {
-      throw new Error(
-        `opencode serve: POST ${path} returned ${status}; response=${formatResponseBody(body)}`,
-      )
-    }
-    const id = (body as { id?: unknown } | null)?.id
-    if (typeof id !== 'string' || !id.startsWith('ses_')) {
-      throw new Error(
-        `opencode serve: POST ${path} returned no session id; response=${formatResponseBody(body)}`,
-      )
-    }
-    return id
   }
 
   private connectEventStream(): void {
@@ -884,7 +851,7 @@ export class OpencodeServeSession {
       this.busyWatchdog = null
       if (this.busy) this.settleOverBudgetTurn()
     }, this.completionTimeoutMs)
-    this.busyWatchdog.unref?.()
+    this.busyWatchdog.unref()
   }
 
   // Single place the over-budget verdict is issued — from the watchdog timer, or lazily from
@@ -904,7 +871,7 @@ export class OpencodeServeSession {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.busyWaiters = this.busyWaiters.filter((w) => w !== onBusy)
-        reject(new Error(`opencode serve: prompt admitted (204) but no turn started within ${timeoutMs}ms`))
+        reject(new Error(`opencode serve: prompt admitted but no turn started within ${timeoutMs}ms`))
       }, timeoutMs)
       const onBusy = () => { clearTimeout(timer); resolve() }
       this.busyWaiters.push(onBusy)
@@ -955,10 +922,5 @@ export class OpencodeServeSession {
 }
 
 function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => { setTimeout(resolve, ms).unref?.() })
-}
-
-function formatResponseBody(body: unknown): string {
-  if (typeof body === 'string') return body
-  try { return JSON.stringify(body) } catch { return String(body) }
+  return new Promise((resolve) => { setTimeout(resolve, ms).unref() })
 }

@@ -138,16 +138,6 @@ export function parsePlatformCreditMultipliers(value: unknown): Partial<Record<M
   return parsed;
 }
 
-export interface PlatformModelCatalogRequest {
-  /** 会话页 provider id,如 'claude' / 'codex'。 */
-  providerId: string;
-  /**
-   * 已存在的会话。带上它,主进程才解析得出 {@link PlatformModelCatalogResponse.agentDefault}
-   * —— 新建会话时身份还没有,预选自然为空,那正是产品默认(纯 BYOK)。
-   */
-  sessionId?: string | null;
-}
-
 export interface PlatformModelCatalogResponse {
   models: PlatformModelOption[];
   /**
@@ -161,6 +151,7 @@ export interface PlatformModelCatalogResponse {
    * `null` is an explicit BYOK decision; an object is an explicit platform decision;
    * absent is a legacy/imported conversation without a composer decision.
    */
+  // Omitting a composer decision keeps the legacy/agent-level fallback. Treating absence as explicit BYOK pins automation, spawn and imports to BYOK.
   sessionSelection?: { modelId: string } | null;
   /**
    * 目录取不到的**原因码**(session-core `guguCatalogReasonCode`,如 `gugu-models:unreachable`)。
@@ -170,19 +161,3 @@ export interface PlatformModelCatalogResponse {
    */
   catalogError?: string | null;
 }
-
-/**
- * 会话创建载荷上的 per-session 选择。**三态,不是可选字段** —— 「没有这个决定」与「决定了走
- * harness」是两件事,合成一态就会把非 composer 的会话永久钉死在 BYOK 上:
- *
- * - **字段不存在**:这条创建路径上根本没有 composer 决策(自动化、spawn 出来的子会话、导入
- *   本机会话)。主进程**不落记录**,会话按 agent 级 model_access 解析 —— 与本改动之前一致,
- *   也是既有会话 respawn 时的回退口径。
- * - **null**:composer 上明确选了 harness 自家模型。主进程**记下这个 null**,这条会话此后
- *   永不注入平台环境,即使该 agent 的 model_access 配了平台模型。
- * - **{ modelId }**:选了平台模型,这条会话上平台 relay、按积分计费。
- *
- * 与会话类型无关:终端(pty)与 Chat UI(acp)会话都照这个决定跑,两条启动路径各自把凭据与
- * 模型注入进去 —— 有 composer 决策面的载荷就带上这个字段,没有的才缺席。
- */
-export type SessionPlatformModel = { modelId: string } | null;

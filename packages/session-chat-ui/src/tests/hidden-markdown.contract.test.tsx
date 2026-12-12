@@ -30,7 +30,7 @@ for(const hidden of [false,true]) it(`retained Markdown layout pauses hidden=${h
    expect(spies.reduce((sum,spy)=>sum+spy.mock.calls.length,0)).toBeGreaterThan(0);
   }else expect(measured).toBeGreaterThan(0);
  }finally{vi.restoreAllMocks();view.dispose();state.dispose();context.dispose();host.remove();}
-},20000);
+});
 
 it('defers first hidden leaf mount and resumes the latest model once shown', async () => {
  const context=createChatContext({locale:()=> 'en-US'}),state=createChatState(context);
@@ -54,4 +54,4 @@ it('defers first hidden leaf mount and resumes the latest model once shown', asy
   });
   expect(spies.reduce((sum,spy)=>sum+spy.mock.calls.length,0)).toBeGreaterThan(0);
  } finally {vi.restoreAllMocks();view.dispose();state.dispose();context.dispose();host.remove();}
-},20000);
+});

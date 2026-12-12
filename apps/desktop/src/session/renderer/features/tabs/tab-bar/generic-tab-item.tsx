@@ -6,10 +6,11 @@ import { Maximize2, Minimize2 } from '@/lib/icons';
 import type { TabHost } from '@renderer/features/tabs/core/tab-host';
 import type { ResolvedTab, TabViewContext } from '@renderer/features/tabs/core/tab-provider';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { useShortcutTitle } from '@renderer/lib/ui/shortcut';
 import { usePaneContext } from '../pane-context';
 import { DraggableTab } from './draggable-tab';
 import { PairSeparator } from './pair-separator';
-import { TabChip } from './tab-chip';
+import { TabChip, TabSlot } from './tab-chip';
 import type { TabCommand } from './tab-commands';
 import { TabContextMenu } from './tab-context-menu';
 import { ChatWorkspaceTabContext } from '../chat-workspace-context';
@@ -17,7 +18,7 @@ import { Popover } from '@/components/ui/Popover';
 import { CONVERSATION_CAPSULE_CLASS, CONVERSATION_CAPSULE_LAYER_CLASS } from './conversation-capsule';
 
 /** Props for GenericTabItem — aligns with TabBarItemProps<any> for convenience. */
-export interface GenericTabItemProps {
+interface GenericTabItemProps {
   tab: ResolvedTab;
   host: TabHost;
   ctx: TabViewContext;
@@ -48,6 +49,8 @@ export interface GenericTabItemProps {
   closeDisabled?: boolean;
   /** The conversation's card (第 16 版名片): clicking its tab once it is showing opens this beside the tab. */
   card?: (close: () => void) => ReactNode;
+  /** The conversation's own face where its tab sits in a shared strip (第 16 版 convTab: avatar + name, ❌ harness mark). */
+  conversationMark?: ReactNode;
 }
 
 /**
@@ -78,6 +81,7 @@ export const GenericTabItem = observer(function GenericTabItem({
   renameOnDoubleClick,
   closeDisabled,
   card,
+  conversationMark,
 }: GenericTabItemProps) {
   const { translate } = useSessionMessages();
   const { isFocusedPane, pane } = usePaneContext();
@@ -119,10 +123,10 @@ export const GenericTabItem = observer(function GenericTabItem({
   const withCard = (node: ReactNode) => card ? (
     <Popover.Root open={cardOpen} modal={false} onOpenChange={setCardOpen}>
       {node}
-      {cardOpen ? <Popover.Portal><Popover.Positioner side="bottom" align={workspaceRole === 'capsule' ? 'center' : 'start'} sideOffset={workspaceRole === 'capsule' ? 3 : 8} collisionPadding={8}
+      <Popover.Portal><Popover.Positioner side="bottom" align={workspaceRole === 'capsule' ? 'center' : 'start'} sideOffset={workspaceRole === 'capsule' ? 3 : 8} collisionPadding={8}
         anchor={() => document.querySelector(`[data-tabid="${CSS.escape(tab.tabId)}"]`)}>
         <Popover.Popup aria-label={label}>{card(() => setCardOpen(false))}</Popover.Popup>
-      </Popover.Positioner></Popover.Portal> : null}
+      </Popover.Positioner></Popover.Portal>
     </Popover.Root>
   ) : node;
   /** The header (capsule, title) is the card's trigger itself. */
@@ -145,13 +149,14 @@ export const GenericTabItem = observer(function GenericTabItem({
   const place = useScreenBlock();
   const fill = !workspaceRole && tab.isActive ? host.tabFill(tab.tabId, place.blockId !== null && place.multi) : null;
   const fillLabel = fill ? translate(fill.full ? 'tabs.restorePane' : 'tabs.fillPane') : '';
+  const shortcutTitle = useShortcutTitle();
   const fillButton = fill ? (
     <button
       type="button"
       data-testid="tab-fill"
       aria-pressed={fill.full}
       aria-label={fillLabel}
-      title={fillLabel}
+      title={shortcutTitle(fillLabel, 'session.fullscreenTab')}
       className="flex size-5 shrink-0 items-center justify-center rounded-full text-foreground-muted hover:bg-row-hover hover:text-foreground active:bg-row-press"
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => {
@@ -169,7 +174,7 @@ export const GenericTabItem = observer(function GenericTabItem({
           el?.focus();
           el?.select();
         }}
-        aria-label={translate('task.renameNameLabel')}
+        aria-label={translate('session.renameNameLabel')}
         defaultValue={renameValue ?? label}
         maxLength={renameMaxLength}
         className="h-6 max-w-30 min-w-0 rounded bg-background-1 px-1.5 text-sm text-foreground ring-1 ring-foreground/20 outline-none"
@@ -223,6 +228,19 @@ export const GenericTabItem = observer(function GenericTabItem({
     );
   }
 
+  if (workspace?.role === 'conversation') {
+    const select = () => { workspace.layout.showChatWorkspaceConversation(); pane.focusActiveContent(); };
+    return withCard(<TabSlot data-chat-workspace-conversation-tab="" data-tabid={tab.tabId}>
+      {/* With a card its actions are in the card and Details: a plain tab, ❌ the ⋯ of a title menu. */}
+      <TabContextMenu tab={tab} host={host} ctx={ctx} kindCommands={menuCommands} titleMenu={!card}>
+        {chipCardTrigger(<TabChip isActive={tab.isActive} isFocusedPane={isFocusedPane} label={label} title={tooltip ?? label}
+          preSlot={conversationMark ?? preSlot} labelSlot={editableTitle} statusSlot={statusSlot} onClick={selectUnlessCard(select)}
+          onDoubleClick={renameOnDoubleClick && !isEditing ? startRename : undefined}
+          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(); } }} />)}
+      </TabContextMenu>
+    </TabSlot>);
+  }
+
   const base = tooltip ?? label;
   const fullTitle = base;
 
@@ -253,7 +271,7 @@ export const GenericTabItem = observer(function GenericTabItem({
           markSlot={markSlot}
           statusSlot={statusSlot}
           actionSlot={fillButton}
-          closeLabel={translate('task.closeTab', { label })}
+          closeLabel={translate('session.closeTab', { label })}
           onClose={closeDisabled ? undefined : () => host.requestCloseTab(tab.tabId)}
           onMouseEnter={() => host.signalActivateIntent(tab.tabId)}
           onClick={selectUnlessCard(handleSelect)}

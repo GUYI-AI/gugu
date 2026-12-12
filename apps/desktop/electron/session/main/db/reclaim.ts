@@ -4,7 +4,7 @@ import { databaseSpace, type DatabaseSpace } from './space';
 
 export const RECLAIM_MIN_BYTES = 64 * 1024 * 1024;
 export const RECLAIM_PAGE_LIMIT = 128;
-export const RECLAIM_PASS_MS = 10;
+const RECLAIM_PASS_MS = 10;
 
 export type ReclaimResult = {
   before: DatabaseSpace; after: DatabaseSpace; reclaimedPages: number;

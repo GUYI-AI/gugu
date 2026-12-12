@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { log } from '@main/lib/logger';
-import { listenStable, type EndpointLog, type EndpointPorts, type PersistedRecords } from '@main/lib/stable-endpoint';
+import { listenStable, type EndpointLog, type EndpointPorts, type PersistedRecords } from '../../../../foundation/stable-endpoint';
 
 export interface RawHookRequest {
   ptyId: string;
@@ -29,13 +29,13 @@ export type HookSource = { id: string; token: string; dispose(): void; keepAcros
 /** A persisted source (`key` = its token). */
 export type PersistedHookSource = { key: string; id: string; ptyId: string; harnessVersion: string | null; ptySessionId: string };
 
-export type HookServerPersistence = {
+type HookServerPersistence = {
   ports: EndpointPorts;
   sources: PersistedRecords<PersistedHookSource>;
   log: EndpointLog;
 };
 
-export type HookHandler = (raw: RawHookRequest) => Promise<void>;
+type HookHandler = (raw: RawHookRequest) => Promise<void>;
 
 export class HookServer {
   private server: http.Server | null = null;

@@ -1,4 +1,4 @@
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Emitter, type Unsubscribe } from '@gugu/session-shared';
@@ -159,6 +159,21 @@ describe('processWatchBackend', () => {
     }
   });
 
+  it('preserves native ENOENT for a real removed directory across the worker envelope', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'gugu-watch-gone-'));
+    await rmdir(root);
+    const host = new FakeProcessHost();
+    const service = createWatchService({ backend: processWatchBackend({ entry: 'worker', host }) });
+    try {
+      const watch = service.watch(root, () => {}, { recursive: false });
+      await Promise.resolve();
+      await startChild(host.process());
+      await expect(watch.ready()).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await service.dispose();
+    }
+  });
+
   it('surfaces terminal reattach errors from the child worker', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'emdash-fs-watch-reattach-error-'));
     const host = new FakeProcessHost();
@@ -202,7 +217,7 @@ describe('processWatchBackend', () => {
   });
 });
 
-async function startChild(process: FakeManagedProcess, service: IWatchService): Promise<void> {
+async function startChild(process: FakeManagedProcess, service?: IWatchService): Promise<void> {
   await serveWorkerProcess(
     (scope) =>
       createFsWatchController({

@@ -7,7 +7,7 @@ import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { initializeDatabase } from '@main/db/initialize'
 import { listAgents, updateAgent } from '@gugu/core/local/state/agents'
-import { backupBeforeTaskToSession, DONE_FILE, ORPHAN_DIR, runTaskToSessionOnce, type TaskToSessionSummary } from './index'
+import { backupBeforeTaskToSession, DONE_FILE, ORPHAN_DIR, runTaskToSessionOnce, type TaskToSessionSummary } from '../../session/main/migrations/task-to-session'
 
 /**
  * 守恒(DESIGN §4.8-1),在**真实形状**的库上读:`__fixtures__/v0251/` 是在 mac1 上用 v0.2.51 构建(61fe8fb3a4)

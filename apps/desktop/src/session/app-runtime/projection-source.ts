@@ -55,7 +55,7 @@ export function projectionSources(host: ProjectionHost) {
             for (const request of source.requests.values()) request.abort(new Error('Projection closed'));
             void Promise.resolve().then(() => source.driver.close()).then(
               () => bridge.closed({ id: event.id }),
-              reason => bridge.closed({ id: event.id, error: errorOf(reason) }),
+              (reason: unknown) => bridge.closed({ id: event.id, error: errorOf(reason) }),
             ).catch(() => undefined).finally(() => sources.delete(event.id));
             return;
           }
@@ -67,7 +67,7 @@ export function projectionSources(host: ProjectionHost) {
           if (event.type === 'disconnect') {
             void Promise.resolve().then(() => source.driver.disconnect(event.viewer)).then(
               () => bridge.inputResult({ id: event.id, requestId: event.requestId }),
-              reason => bridge.inputResult({ id: event.id, requestId: event.requestId, error: errorOf(reason) }),
+              (reason: unknown) => bridge.inputResult({ id: event.id, requestId: event.requestId, error: errorOf(reason) }),
             ).catch(() => undefined);
             return;
           }
@@ -78,7 +78,7 @@ export function projectionSources(host: ProjectionHost) {
             return source.driver.input(event.input, { signal: controller.signal, viewer: event.viewer, frame: event.frame });
           }).then(
             outcome => bridge.inputResult({ id: event.id, requestId: event.requestId, ...(outcome ? { outcome } : {}) }),
-            reason => bridge.inputResult({ id: event.id, requestId: event.requestId, error: errorOf(reason) }),
+            (reason: unknown) => bridge.inputResult({ id: event.id, requestId: event.requestId, error: errorOf(reason) }),
           ).catch(() => undefined).finally(() => source.requests.delete(event.requestId));
         });
       }

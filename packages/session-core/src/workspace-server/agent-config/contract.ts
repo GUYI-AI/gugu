@@ -1,4 +1,4 @@
-import { agentHomeDiffSchema, agentHomeGroupIdSchema, agentHomeImportResultSchema, agentHomeIssueSchema, agentHomeScanSchema } from './homes';
+import { agentHomeDiffSchema, agentHomeGroupIdSchema, agentHomeImportResultSchema, agentHomeIssueSchema, agentHomeScanSchema, agentSignInSourceSchema } from './homes';
 import { defineContract, fallible, liveJob, liveLog, liveModel, liveState } from '@gugu/session-wire';
 import { z } from 'zod';
 import { customModelEffortResultSchema, customModelEntrySchema } from '../../models/custom-model';
@@ -26,7 +26,6 @@ import {
   agentInstallErrorSchema,
   agentInstallProgressSchema,
   agentUninstallErrorSchema,
-  authCommandSchema,
   dependencyStateSchema,
   harnessModelCredentialStatusSchema,
   hostDependencyLedgerSnapshotSchema,
@@ -88,7 +87,7 @@ const commonAgentConfigContract = defineContract({
     error: agentConfigAuthErrorSchema,
   }),
   cancelLogin: fallible({
-    input: authCommandSchema,
+    input: providerCommandSchema,
     data: z.void(),
     error: agentConfigAuthErrorSchema,
   }),
@@ -108,7 +107,7 @@ const commonAgentConfigContract = defineContract({
     error: agentConfigAuthErrorSchema,
   }),
   refreshAuthStatus: fallible({
-    input: authCommandSchema,
+    input: providerCommandSchema,
     data: agentAuthStatusSchema,
     error: agentConfigAuthErrorSchema,
   }),
@@ -120,7 +119,7 @@ const commonAgentConfigContract = defineContract({
     data: harnessModelCredentialStatusSchema,
     error: agentConfigAuthErrorSchema,
   }),
-  loginOutput: liveLog({ key: authCommandSchema }),
+  loginOutput: liveLog({ key: providerCommandSchema }),
   // 「订阅」页(product spec):这家用户自己的登录由谁付钱、什么套餐 / 这一期还剩多少。
   readSubscription: fallible({
     input: providerCommandSchema,
@@ -168,7 +167,7 @@ export type AgentConfigContract = typeof agentConfigContract;
 export const startLoginRuntimeCommandSchema = startLoginCommandSchema.extend({
   runContext: agentRunContextSchema,
 });
-export const authStatusRuntimeCommandSchema = authCommandSchema.extend({
+export const authStatusRuntimeCommandSchema = providerCommandSchema.extend({
   runContext: agentRunContextSchema,
 });
 export const modelCredentialRuntimeCommandSchema = modelCredentialCommandSchema.extend({
@@ -184,7 +183,7 @@ export const subscriptionUsageRuntimeCommandSchema = subscriptionUsageCommandSch
 export const agentConfigContract = defineContract({
   ...commonAgentConfigContract,
   scanAgentHomes: fallible({ input: z.object({ providerIds: z.array(z.string()).optional(), upgradedOnly: z.boolean().optional(), firstInstallOnly: z.boolean().optional() }), data: z.array(agentHomeScanSchema), error: agentConfigAuthErrorSchema }),
-  importAgentHome: fallible({ input: provider.extend({ groups: z.array(agentHomeGroupIdSchema), skip: z.boolean().optional() }), data: agentHomeImportResultSchema, error: agentConfigAuthErrorSchema }),
+  importAgentHome: fallible({ input: provider.extend({ groups: z.array(agentHomeGroupIdSchema), skip: z.boolean().optional(), signInSource: agentSignInSourceSchema.optional() }), data: agentHomeImportResultSchema, error: agentConfigAuthErrorSchema }),
   diffAgentHome: fallible({ input: provider, data: agentHomeDiffSchema, error: agentConfigAuthErrorSchema }),
   reimportAgentHome: fallible({ input: provider.extend({ decisions: z.array(z.object({ id: z.string(), revision: z.string() })) }), data: z.object({ imported: z.number(), issues: z.array(agentHomeIssueSchema) }), error: agentConfigAuthErrorSchema }),
 });
@@ -210,6 +209,12 @@ export const agentConfigRuntimeContract = defineContract({
   refreshAuthStatus: fallible({
     input: authStatusRuntimeCommandSchema,
     data: agentAuthStatusSchema,
+    error: agentConfigAuthErrorSchema,
+  }),
+  /** The CLI's own sign-out (`logoutArgs`) in the CLI that `runContext` names; the sign-in reading is read afresh after it. */
+  signOut: fallible({
+    input: authStatusRuntimeCommandSchema,
+    data: z.void(),
     error: agentConfigAuthErrorSchema,
   }),
   modelCredential: fallible({

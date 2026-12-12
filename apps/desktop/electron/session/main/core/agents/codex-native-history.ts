@@ -7,7 +7,7 @@ import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/core/dependencies/dependency-managers';
 import { log } from '@main/lib/logger';
-import { reportAgentHomeMigrationFailure } from '../../../../error-summary-reporting-host';
+import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
 
 import type { NativeHistoryProvider } from '@gugu/session-plugins/agents/codex-history';
 
@@ -30,10 +30,10 @@ export function startNativeCodexHistoryRelocation(home: ResolvedAgentHome | null
     const { relocateNativeCodexHistory, readNativeHistoryLedger } = await import('@gugu/session-plugins/agents/codex-history');
     if ((await readNativeHistoryLedger(home))?.complete) return;
     const [{ resolveLocalAgentCli }, { resolveLocalAgentSpawnEnv }] = await Promise.all([
-      import('@main/core/acp/transport/local-acp-process-host'), import('./agent-run-context'),
+      import('@main/core/acp/transport/local-agent-cli'), import('./agent-spawn-env'),
     ]);
     await ensureAgentDependenciesProbed(localDependencyManager);
-    const [cli, env] = await Promise.all([resolveLocalAgentCli('codex', 'primary'), resolveLocalAgentSpawnEnv('codex', 'version-probe')]);
+    const [cli, env] = await Promise.all([resolveLocalAgentCli('codex'), resolveLocalAgentSpawnEnv('codex', 'version-probe')]);
     const version = await promisify(execFile)(env.GUGU_CODEX_BIN?.trim() || cli, ['--version'], { env: { ...env, CODEX_HOME: home.configRoot }, signal, timeout: 30_000, encoding: 'utf8' });
     const ownedIds = new Set(db.select({ id: sessions.providerSessionId }).from(sessions).where(eq(sessions.provider, 'codex')).all()
       .flatMap(row => row.id ? [row.id] : []));

@@ -8,6 +8,7 @@ import { cn } from '@renderer/utils/utils';
 import { Kbd } from './kbd';
 import {
   describeShortcut,
+  formatHotkeyText,
   formatShortcutKey,
   getShortcutKeyOpticalAlignClass,
   getShortcutKeys,
@@ -112,6 +113,24 @@ export function useCommandAriaShortcut(command?: CommandId): string | undefined 
   return command ? ariaHotkey(getEffectiveHotkey(command, keyboard)) : undefined;
 }
 
+/** A command's current key as text, for a menu row's end. */
+export function useHotkeyText() {
+  const keyboard = useShortcutOverrides();
+  return (commandId: CommandId): string | undefined => {
+    const hotkey = getEffectiveHotkey(commandId, keyboard);
+    return hotkey ? formatHotkeyText(hotkey) : undefined;
+  };
+}
+
+/** A control with no room for its key: the key rides in the hover title. */
+export function useShortcutTitle() {
+  const hotkeyText = useHotkeyText();
+  return (title: string, commandId?: CommandId) => {
+    const key = commandId && hotkeyText(commandId);
+    return key ? `${title} ${key}` : title;
+  };
+}
+
 /** Display a shortcut directly from an app shortcut settings key. */
 function BoundShortcut({ commandId, className, variant }: BoundShortcutProps) {
   const keyboard = useShortcutOverrides();
@@ -120,4 +139,4 @@ function BoundShortcut({ commandId, className, variant }: BoundShortcutProps) {
   return <Shortcut hotkey={hotkey} className={className} variant={variant} />;
 }
 
-export { BoundShortcut, Shortcut, type ShortcutVariant };
+export { BoundShortcut, Shortcut };

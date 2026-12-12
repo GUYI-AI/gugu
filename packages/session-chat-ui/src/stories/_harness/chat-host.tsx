@@ -28,7 +28,6 @@ import { ChatRoot } from '@session-chat/ChatRoot';
 import type {
   ChatCommands,
   ChatItem,
-  CommandProvider,
   MentionProvider,
   TranscriptTurn,
 } from '@session-chat/index';
@@ -55,7 +54,7 @@ function StoryViewport(props: { height?: number; width?: number; children: JSX.E
 }
 
 /** Props shared by story hosts. */
-export type ChatHostProps = {
+type ChatHostProps = {
   items?: Array<ChatItem | TranscriptTurn>;
   /** Override viewport width in px (default: 880). */
   width?: number;
@@ -68,8 +67,6 @@ export type ChatHostProps = {
   commands?: ChatCommands;
   /** Optional mention provider — when supplied, @-token text renders as pills. */
   mentionProvider?: MentionProvider;
-  /** Optional command provider — when supplied, /token text renders as chips. */
-  commandProvider?: CommandProvider;
 };
 
 /**
@@ -136,7 +133,6 @@ export function ChatHost(props: ChatHostProps) {
   const ctx = createChatContext({ locale: () => 'en-US',
     theme: DEFAULT_THEME,
     mentionProvider: props.mentionProvider,
-    commandProvider: props.commandProvider,
   });
   const state = createChatState(ctx);
   onCleanup(() => {

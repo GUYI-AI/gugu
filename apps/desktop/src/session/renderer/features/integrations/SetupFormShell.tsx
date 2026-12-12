@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError'
 import { useLibraryHost } from '@renderer/features/library/library-host'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 
@@ -58,8 +59,8 @@ export function SetupFormShell({
       });
       onSuccess();
     } catch (e) {
-      // @@@raw detail — provider 返回的失败原因原样展示,缺失时才用本地化外壳。
-      setError(e instanceof Error ? e.message : translate('integrations.connectFailed'));
+      // 已知拒绝给对应提示；provider 的不透明错误走本地化提示，不原样展示。
+      setError(messageForUser(e, { fallback: translate('integrations.connectFailed'), scope: 'integrations/connect' }));
     }
   };
 

@@ -25,7 +25,7 @@ export function emitSessionProvisionProgress(data: {
   sessionProvisionEvents.emitProgress(data);
 }
 
-export type BuildSessionResult = {
+type BuildSessionResult = {
   sessionMount: SessionMount;
   sessionProvider: SessionProvider;
   terminalProvider: TerminalProvider;

@@ -22,7 +22,7 @@ function harness(overrides: Partial<SessionCoordinatorDeps> = {}) {
     publishSession: vi.fn(), writeMirror: vi.fn(async () => {}), clearMirror: vi.fn(async () => {}),
     loadPersistedSession: async () => {}, getPersistedSessionState: vi.fn(() => ({ bootCandidate: null, warning: null })),
     commitPersistedSession: vi.fn(async () => {}), clearPersistedSession: vi.fn(async () => {}),
-    subscribeAppForeground: vi.fn(() => vi.fn()), ...overrides,
+    subscribeResume: vi.fn(() => vi.fn()), ...overrides,
   }
   const coordinator = new SessionCoordinator(deps)
   return { deps, coordinator, login: (value: Session) => coordinator.acceptInteractiveSession(coordinator.beginInteractiveLogin(), value) }

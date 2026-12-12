@@ -5,8 +5,8 @@ import type { IntegrationFormInput } from './types';
 // 共用,两端只画法不同:这里不碰界面、不碰 rpc。
 
 type AuthMethods = IntegrationMetadata['auth']['methods'];
-export type FormAuthMethod = Extract<AuthMethods[number], { kind: 'form' }>;
-export type CliAuthMethod = Extract<AuthMethods[number], { kind: 'cli' }>;
+type FormAuthMethod = Extract<AuthMethods[number], { kind: 'form' }>;
+type CliAuthMethod = Extract<AuthMethods[number], { kind: 'cli' }>;
 type Authable = { auth: { methods: readonly { kind: string }[] } };
 
 export function formMethodOf(metadata: Authable | undefined): FormAuthMethod | undefined {
@@ -35,12 +35,6 @@ export function cliInstructionKey(metadata: Authable) {
 
 export function usesBrowserAuthorization(metadata: Authable): boolean {
   return metadata.auth.methods.some((method) => method.kind === 'mcp-oauth');
-}
-
-/** 浏览器授权(mcp-oauth)那一家要去的授权服务地址;不是这条路 = null。 */
-export function mcpOAuthServerUrlOf(metadata: Authable): string | null {
-  const method = (metadata.auth.methods as AuthMethods).find((candidate) => candidate.kind === 'mcp-oauth');
-  return method?.kind === 'mcp-oauth' ? method.serverUrl : null;
 }
 
 type FormField = FormAuthMethod['fields'][number];
