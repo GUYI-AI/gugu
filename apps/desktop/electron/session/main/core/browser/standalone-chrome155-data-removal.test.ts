@@ -1,4 +1,4 @@
-import { cp, lstat, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, lstat, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { PassThrough, Writable } from 'node:stream';
 import { createRequire } from 'node:module';
@@ -255,4 +255,102 @@ it('never opens the read-only captured snapshot with the mutable native reader',
   expect(await readChrome155ProfileKeys(f.profile, CHROME155_LAYOUT, f.scratch)).toContain(closed + '/');
   expect(checked).toHaveLength(2);
   expect(await readdir(f.scratch)).toEqual(['profile']);
+});
+
+
+it.each(['truncated', 'corrupt'] as const)('rejects a %s final working copy before any clear', async mode => {
+  const f = await fixture();
+  const wal = path.join(f.local, (await readdir(f.local)).find(file => /^\d+\.log$/.test(file))!);
+  const original = await readFile(wal);
+  const offset = original.indexOf('META:' + closed);
+  expect(offset).toBeGreaterThan(0);
+  let changed = false;
+  fsControl.copy = async (_from, to) => {
+    if (changed || !path.basename(path.dirname(to)).startsWith('working-') || !to.endsWith('.log')) return;
+    const bytes = await readFile(to);
+    if (!bytes.equals(original)) return;
+    changed = true;
+    bytes[offset + 8] = bytes[offset + 8]! ^ 1;
+    await chmod(to, 0o600);
+    await writeFile(to, mode === 'truncated' ? bytes.subarray(0, offset + 4) : bytes);
+  };
+  const { pool, command } = testPool(f.profile);
+  await expect(clearStandaloneChrome155Data(pool, partition, 'all', CHROME155_LAYOUT)).rejects.toThrow();
+  expect(changed).toBe(true);
+  expect(command).not.toHaveBeenCalled();
+  expect(await readFile(wal)).toEqual(original);
+});
+
+async function compactedTable() {
+  const f = await fixture();
+  const { ClassicLevel } = await import('classic-level');
+  const writer = new ClassicLevel(f.local, { compression: false });
+  await writer.open();
+  try {
+    await writer.put('META:https://only-in-table.test', 'synthetic compacted value');
+    await writer.compactRange('', 'zzzz');
+  } finally { await writer.close(); }
+  expect(await readChrome155ProfileKeys(f.profile, CHROME155_LAYOUT, f.scratch)).toContain('https://only-in-table.test/');
+  const table = await Promise.all((await readdir(f.local)).filter(name => /\.(ldb|sst)$/.test(name)).map(async name => {
+    const file = path.join(f.local, name);
+    return { file, bytes: await readFile(file) };
+  }));
+  const file = table.find(({ bytes }) => bytes.includes('only-in-table.test'))!;
+  expect(file).toBeDefined();
+  return { f, ...file };
+}
+
+it('rejects a compacted table whose damaged storage key still parses', async () => {
+  const { f, file, bytes } = await compactedTable();
+  const offset = bytes.indexOf('only-in-table.test');
+  bytes[offset + 3] = bytes[offset + 3]! ^ 1;
+  await writeFile(file, bytes);
+  const { pool, command } = testPool(f.profile);
+  await expect(clearStandaloneChrome155Data(pool, partition, 'all', CHROME155_LAYOUT)).rejects.toThrow();
+  expect(command).not.toHaveBeenCalled();
+});
+
+
+function testTableIndex(bytes: Buffer): { offset: number; size: number } {
+  let cursor = bytes.length - 48;
+  function varint() {
+    let result = 0;
+    for (let shift = 0; cursor < bytes.length - 8; shift += 7) {
+      const byte = bytes[cursor++]!;
+      result += (byte & 127) * (2 ** shift);
+      if (byte < 128) return result;
+    }
+    throw new Error('The synthetic file has no table index');
+  }
+  varint();
+  varint();
+  return { offset: varint(), size: varint() };
+}
+
+it('enumerates keys across Snappy-compressed table blocks and rejects a broken index', async () => {
+  const f = await fixture();
+  const { ClassicLevel } = await import('classic-level');
+  const writer = new ClassicLevel(f.local, { compression: true, blockSize: 256 });
+  const sites = Array.from({ length: 128 }, (_, i) => `https://multi-block-${String(i).padStart(3, '0')}.test`);
+  await writer.open();
+  try {
+    await writer.batch(sites.map(site => ({ type: 'put', key: 'META:' + site, value: 'A'.repeat(600) })));
+    await writer.compactRange('', 'zzzz');
+  } finally { await writer.close(); }
+  const tables = await Promise.all((await readdir(f.local)).filter(name => /\.(ldb|sst)$/.test(name)).map(async name => {
+    const file = path.join(f.local, name);
+    return { file, bytes: await readFile(file) };
+  }));
+  const { file, bytes } = tables.sort((a, b) => b.bytes.length - a.bytes.length)[0]!;
+  const index = testTableIndex(bytes);
+  // The fixture really exercises a compressed index rather than just enabling the option.
+  expect(bytes[index.offset + index.size]).toBe(1);
+  const keys = await readChrome155ProfileKeys(f.profile, CHROME155_LAYOUT, f.scratch);
+  for (const site of sites) expect(keys).toContain(site + '/');
+  const checksum = index.offset + index.size + 4;
+  bytes[checksum] = bytes[checksum]! ^ 1;
+  await writeFile(file, bytes);
+  const { pool, command } = testPool(f.profile);
+  await expect(clearStandaloneChrome155Data(pool, partition, 'all', CHROME155_LAYOUT)).rejects.toThrow();
+  expect(command).not.toHaveBeenCalled();
 });
