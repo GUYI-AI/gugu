@@ -1,4 +1,6 @@
-import { act } from 'react'
+import { act, useState } from 'react'
+import { userEvent } from 'vitest/browser'
+import { SearchInput } from '@renderer/lib/ui/search-input'
 import { expect, it } from 'vitest'
 import { MarketRailList, MarketRailRow, MarketShell, MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
@@ -77,5 +79,33 @@ it('keeps a tall folded filter below its button and out of the short results row
     expect(selected).toBe(11)
     expect(button.getAttribute('aria-expanded')).toBe('false')
     expect([grid.offsetHeight, container.scrollHeight]).toEqual(start)
+  } finally { harness.cleanup() }
+})
+
+it('Escape closes only the folded rail when Tab has moved into a populated search', async () => {
+  function Market() {
+    const [query, setQuery] = useState('notes')
+    return <div className="mk">
+      <MarketShell tabs={null} scope={<button>Installed</button>}
+        search={<SearchInput type="search" value={query} onChange={event => setQuery(event.target.value)} />}>
+        <div>Results</div>
+      </MarketShell>
+    </div>
+  }
+  const harness = createReactHarness()
+  try {
+    harness.container.style.width = '720px'
+    await harness.render(<Market />)
+    const button = harness.container.querySelector<HTMLButtonElement>('.mk-rail-button')!
+    const search = harness.container.querySelector<HTMLInputElement>('input[type=search]')!
+    await userEvent.click(button)
+    await userEvent.keyboard('{Tab}')
+    expect(document.activeElement).toBe(search)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    await userEvent.keyboard('{Escape}')
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(search.value).toBe('notes')
+    await userEvent.keyboard('{Escape}')
+    expect(search.value).toBe('')
   } finally { harness.cleanup() }
 })
