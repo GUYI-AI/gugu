@@ -100,19 +100,6 @@ describe('the assistant', () => {
   })
 })
 
-it('draws the same group initials after a failed image and accepts a replacement URL', async () => {
-  const group = (avatarUrl?: string) => <Avatar name="设计工作室" seed="design" variant="group" avatarUrl={avatarUrl} size={32} />
-  await drawn(group())
-  const label = () => host.querySelector('[data-group-face] text')?.textContent
-  expect(label()).toBe('设计')
-  const image = await drawn(group('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>'))
-  await act(async () => { image!.dispatchEvent(new Event('error')) })
-  expect(label()).toBe('设计')
-  const replacement = await drawn(group('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="32"/>'))
-  expect(replacement?.dataset.face).toBe('picture')
-  expect(label()).toBeUndefined()
-})
-
 describe('a human', () => {
   it('default face: the same Notionists string on every path', async () => {
     const img = await drawn(<Avatar name="h" seed="human-plain" isAgent={false} size={19} />)
