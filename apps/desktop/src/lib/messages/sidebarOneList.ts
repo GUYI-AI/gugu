@@ -3,7 +3,7 @@
 // (ChatListPanel) and the task page's left sidebar both import this file, so it holds no state.
 import { useMemo, useSyncExternalStore } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
+import { chatActivityAt, chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import { deviceSessionsOf, useDirectoryDevices, useLiveDeviceSessions, type DeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { SIDEBAR_CONVERSATION_TYPES, SIDEBAR_MESSAGE_FILTERS, type SidebarFilter, type SidebarPinnedAgent } from './sidebarChatsBridge'
 import type { OneListAgentRow } from '../innerSidebarBridge'
@@ -209,6 +209,25 @@ export function oneListAgentRows(
     agents.set(agent, { chatId: chat.id, name: chatDisplayName(chat, identity?.display_name), avatar: identity?.avatar ?? null, createdAt: identity?.created_at ?? null })
   }
   return agents
+}
+
+/**
+ * The newest activity of what lives under each conversation row, by that row's chat id: its topics (sub-rows of their
+ * source line) and my agents living in it (`roomAgents`, the task page's reading of each group's inner
+ * column, sidebarChatsBridge). A message in a topic or a turn with such an agent happens under that row, so the list
+ * sorts the row by it too.
+ */
+export function livingActivity(
+  chats: readonly Pick<ChatItem, 'kind' | 'source_chat_id' | 'last_message_at' | 'created_at'>[],
+  roomAgents: Readonly<Record<string, number>>,
+): Map<string, number> {
+  const newest = new Map(Object.entries(roomAgents))
+  for (const chat of chats) {
+    if (chat.kind !== 'topic' || !chat.source_chat_id) continue
+    const at = Date.parse(chatActivityAt(chat))
+    if (at > (newest.get(chat.source_chat_id) ?? Number.NEGATIVE_INFINITY)) newest.set(chat.source_chat_id, at)
+  }
+  return newest
 }
 
 /** Where my agents live, for every list of conversations (desktop sidebar, phone Messages and session sidebar, web). */
