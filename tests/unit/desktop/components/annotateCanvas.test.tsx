@@ -3,12 +3,12 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness } from '../../../support/testHarness'
 import { boundsOf, editShape, newDocument } from '../../../../apps/desktop/src/components/imageAnnotate/annotateModel'
-import { useAnnotateCanvas } from '../../../../apps/desktop/src/components/imageAnnotate/useAnnotateCanvas'
+import { useAnnotateCanvas, type ViewerPicture } from '../../../../apps/desktop/src/components/imageAnnotate/useAnnotateCanvas'
 
 let editor: ReturnType<typeof useAnnotateCanvas>
 let harness: ReturnType<typeof createReactHarness>
-function Probe({ imageBounds }: { imageBounds?: () => DOMRectReadOnly | undefined }) {
-  editor = useAnnotateCanvas(newDocument(800, 600), imageBounds)
+function Probe({ viewerPicture }: { viewerPicture?: () => ViewerPicture | undefined }) {
+  editor = useAnnotateCanvas(newDocument(800, 600), viewerPicture)
   const text = editor.doc.shapes.find(shape => shape.id === editor.editingText && shape.kind === 'text')
   return <div className="ia-editor" tabIndex={0}><div ref={editor.stage} onPointerDown={editor.onPointerDown} onPointerMove={editor.onPointerMove}
     onPointerUp={editor.onPointerUp} onPointerCancel={editor.onPointerCancel}><canvas ref={editor.vectors} /></div><input aria-label="Words" />
@@ -31,15 +31,25 @@ async function pointer(type: string, x: number, y: number, id = 1) {
 }
 describe('annotation canvas interaction', () => {
   it('starts from the viewed image rectangle and keeps subsequent gestures in its existing view state', async () => {
-    const imageBounds = vi.fn(() => new DOMRect(100, 80, 800, 600))
-    await harness.render(createNode(Probe, { key: 'from-viewer', imageBounds }))
+    // The person zoomed the viewer to twice its initial fit: the editor keeps that picture where the viewer drew it.
+    const viewerPicture = vi.fn(() => ({ rect: new DOMRect(100, 80, 800, 600), zoom: 2 }))
+    await harness.render(createNode(Probe, { key: 'from-viewer', viewerPicture }))
     expect(editor.scale).toBe(1)
     expect(editor.view).toEqual({ zoom: 2, x: 284, y: 214 })
-    expect(imageBounds).toHaveBeenCalledTimes(1)
+    expect(viewerPicture).toHaveBeenCalledTimes(1)
     await act(async () => editor.chooseTool('marker'))
     expect(editor.scale).toBe(1)
     expect(editor.view).toEqual({ zoom: 2, x: 284, y: 214 })
-    expect(imageBounds).toHaveBeenCalledTimes(1)
+    expect(viewerPicture).toHaveBeenCalledTimes(1)
+  })
+  it('fits an unzoomed viewer picture taller than the stage inside it (a phone editor has less height than its viewer)', async () => {
+    const viewerPicture = () => ({ rect: new DOMRect(0, -100, 800, 600), zoom: 1 })
+    await harness.render(createNode(Probe, { key: 'tall-viewer', viewerPicture }))
+    // Stage 432×332: the 800×600 picture shrinks to 432×324, then moves only as far as it needs to sit inside the stage.
+    expect(editor.scale * 800).toBeCloseTo(432, 5)
+    expect(editor.scale * 600).toBeCloseTo(324, 5)
+    expect(editor.view.x).toBeCloseTo(432 - 216 - 800 * editor.scale / 2, 5)
+    expect(editor.view.y).toBeCloseTo(332 - 166 - 600 * editor.scale / 2, 5)
   })
 
   it('creates one editable rectangle per drag, moves it, recolors it, and undoes the changes', async () => {
