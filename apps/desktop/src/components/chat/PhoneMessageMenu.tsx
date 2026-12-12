@@ -1,7 +1,7 @@
 import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronLeft, MoreHorizontal } from '@/lib/icons'
-import { Menu, MenuItem, MenuSeparator } from '../ui/Menu'
+import { MoreHorizontal } from '@/lib/icons'
+import { Menu, MenuBackRow, MenuItem, MenuSeparator } from '../ui/Menu'
 import { DeferredEmojiQuickPicker } from './messageActionModules'
 import type { MessageActionItem } from './messageActionItems'
 import { LIFT_SCALE, phoneMenuGrid, phoneMenuLayout, type PhoneMenuLayout, type Rect } from './phoneMessageMenuLayout'
@@ -102,8 +102,7 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
       <div ref={listRef} className="gg-phone-menu-list" data-testid="message-action-menu"
         style={placePhoneMenuBox(layout?.list, { '--origin': mine ? '100% 0' : '0 0' } as CSSProperties)}>
         {showMore ? <>
-          <MenuItem icon={<ChevronLeft size={18} />} closeOnClick={false} className="gg-phone-menu-back" data-testid="message-action-more-back"
-            onClick={() => setShowMore(false)}>{t('message.actions.more')}</MenuItem>
+          <MenuBackRow label={t('message.actions.more')} onBack={() => setShowMore(false)} data-testid="message-action-more-back" />
           {renderPhoneMenuRows(grid.more, onClose)}
         </> : (
           // Five cells or fewer make one row; more make rows of four (two at most: phoneMenuGrid).

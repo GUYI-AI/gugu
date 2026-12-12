@@ -74,7 +74,6 @@
 .gg-phone-menu-cell .gg-menu-item-icon > svg { width: 22px; height: 22px; flex: none; }
 /* A label wraps, never cut: a phone has no hover to show the rest. A long one (Open in system browser) makes its row taller. */
 .gg-phone-menu-cell .gg-menu-item-label { flex: none; max-width: 100%; font-size: var(--font-caption); line-height: var(--lh-caption); overflow-wrap: break-word; }
-.gg-phone-menu-back { color: var(--menu-icon); }
 .gg-phone-menu[data-ending-style] :is(.gg-phone-menu-reactions, .gg-phone-menu-list) { animation: gg-phone-menu-leave 150ms ease-in both; }
 
 @keyframes gg-phone-menu-fade { from { opacity: 0; } }

@@ -15,7 +15,7 @@ import { ContextMenu as ContextMenuPrimitive } from '@base-ui/react/context-menu
 import { Children, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
-import { Check, ChevronRight, Search } from '@/lib/icons'
+import { Check, ChevronLeft, ChevronRight, Search } from '@/lib/icons'
 import * as menu from '@gugu/session-ui/styles/recipes/menu'
 import { useBackLayer } from './sheetStack'
 import { useMobileShell } from '../../hooks/useMobileShell'
@@ -367,6 +367,14 @@ export function MenuFold({ icon, label, search, 'data-testid': testId, children 
   const mobile = useMobileShell()
   if (mobile || (!search && Children.toArray(children).length < 2)) return <>{children}</>
   return <MenuSubmenu icon={icon} label={label} search={search} data-testid={testId}>{children}</MenuSubmenu>
+}
+
+/**
+ * A phone opens a nested list in the menu's own place (no room for a second layer beside it): this row on top goes back
+ * up a level, and the menu stays open. One back row for every phone menu (ContentMenu's levels, the long-press message's 更多).
+ */
+export function MenuBackRow({ label, onBack, 'data-testid': testId }: { label: ReactNode; onBack: () => void; 'data-testid'?: string }) {
+  return <><MenuItem icon={<ChevronLeft size={16} />} closeOnClick={false} data-testid={testId} onClick={onBack}>{label}</MenuItem><MenuSeparator /></>
 }
 
 /**
