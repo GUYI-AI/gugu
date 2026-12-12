@@ -74,9 +74,9 @@ afterEach(() => { harness.cleanup(); queries.clear() })
 
 describe('owner protocol-1 form submission reaches authorization preparation and the credential request', () => {
   it.each([
-    ['42501',undefined,/cannot manage connections|不能管理连接/],
-    ['unavailable',403,/cannot manage connections|不能管理连接/],
-    ['PT409',409,/switching|正在切换/],
+    ['42501',undefined,/No permission to manage connections\. Try again later\.|暂无权限管理连接，请稍后重试。/],
+    ['unavailable',403,/No permission to manage connections\. Try again later\.|暂无权限管理连接，请稍后重试。/],
+    ['PT409',409,/under maintenance|正在维护/],
   ] as const)('reports owner snapshot %s once without asking for new credentials', async (code,status,title) => {
     const test = setup()
     test.snapshot.mockRejectedValueOnce(new ConnectionError(code,'denied',status))
