@@ -93,7 +93,7 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light']) for (cons
       expect(getComputedStyle(token).borderTopWidth).toBe('1px')
       expect(getComputedStyle(token).paddingLeft).toBe('0px')
       expect(getComputedStyle(token).paddingRight).toBe('12px')
-      expect(getComputedStyle(token).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+      expect(getComputedStyle(token).backgroundColor).toBe(theme === 'dark' ? 'rgb(25, 25, 25)' : 'rgb(255, 255, 255)')
       // The shared braille mark has an intrinsic width that varies by font.
       const glyph = token.querySelector<HTMLElement>('.gg-running-glyph')!
       const strip = glyph.querySelector<HTMLElement>('.gg-running-glyph__strip')!
@@ -195,32 +195,42 @@ it.each(['light', 'dark'])('centers +5 in the %s group running pill at 375px and
   expect(getComputedStyle(capsule).borderRadius).toBe(getComputedStyle(token).borderRadius)
 })
 
-it.each(['light', 'dark'])('keeps the transcript out of the %s topic dock while it scrolls behind the running row', async theme => {
-  await page.viewport(390, 844)
-  setLocalePreference('en-US')
-  document.documentElement.dataset.theme = theme
-  document.documentElement.setAttribute('data-phone-shell', '')
-  harness = createReactHarness()
-  Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', background: 'var(--bg)' })
-  const topic = chat({ id: 'strip-topic', kind: 'topic', name: 'Lane reports' })
-  activity.count = 7
-  const line = 'PR head 4d869159 is one commit ahead of the merge base; current dev 87d6584c has more on top. '
-  await renderWithAppProviders(harness, <LocalizationProvider><PhoneViewportShell mobile style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-    <ChatAreaPanel mobile imPage />
-  </PhoneViewportShell></LocalizationProvider>, { chat: {
-    activeChat: topic, activeChatId: topic.id,
-    messages: Array.from({ length: 6 }, (_, i) => message({ id: `strip-${i}`, seq: i + 1, chat_id: topic.id, content: line.repeat(3) })),
-  } })
-  const root = harness.container
-  await until('topic running row', () => !!root.querySelector('.rtb-bar > .rtb-more'))
-  const dock = root.querySelector<HTMLElement>('[data-chat-bottom-dock]')!
-  await until('the newest message row', () => !!root.querySelector('[data-msg-id="strip-5"]'))
-  const bubble = root.querySelector<HTMLElement>('[data-msg-id="strip-5"]')!
-  let scroller: HTMLElement | null = bubble.parentElement
-  while (scroller && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement
-  // Leave the newest message half under the dock, as when reading back from the end.
-  await act(async () => { scroller!.scrollTop = scroller!.scrollHeight - scroller!.clientHeight - 80 })
-  await until('the last message reaches under the dock', () => bubble.getBoundingClientRect().bottom > dock.getBoundingClientRect().top + 40)
-  await page.screenshot({ element: harness.container, path: `__screenshots__/strip-overlap-${theme}.png` })
-  expect(getComputedStyle(dock).backgroundColor).toBe(theme === 'dark' ? 'rgb(15, 15, 15)' : 'rgb(255, 255, 255)')
-})
+const surfaces = [
+  { name: 'topic', kind: 'topic', thread: false },
+  { name: 'group', kind: 'group', thread: false },
+  { name: 'thread', kind: 'group', thread: true },
+  { name: 'dm', kind: 'dm', thread: false },
+] as const
+for (const surface of surfaces) for (const theme of ['light', 'dark']) {
+  it(`${surface.name} ${theme}: the transcript does not show through the running pills while it scrolls behind them`, async () => {
+    await page.viewport(390, 844)
+    setLocalePreference('en-US')
+    document.documentElement.dataset.theme = theme
+    document.documentElement.setAttribute('data-phone-shell', '')
+    harness = createReactHarness()
+    Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', background: 'var(--bg)' })
+    const room = chat({ id: `strip-${surface.name}`, kind: surface.kind, name: 'Lane reports' })
+    activity.count = 7
+    const line = 'PR head 4d869159 is one commit ahead of the merge base; current dev 87d6584c has more on top. '
+    await renderWithAppProviders(harness, <LocalizationProvider><PhoneViewportShell mobile style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <ChatAreaPanel mobile imPage />
+    </PhoneViewportShell></LocalizationProvider>, { chat: {
+      activeChat: room, activeChatId: room.id, activeThreadRootId: surface.thread ? 'strip-0' : null,
+      messages: Array.from({ length: 6 }, (_, i) => message({ id: `strip-${i}`, seq: i + 1, chat_id: room.id, content: line.repeat(3) })),
+    } })
+    const root = harness.container
+    const room_ = surface.kind !== 'dm'
+    await until('the composer and, in a room, its running row', () => !!root.querySelector('[contenteditable]') && (!room_ || !!root.querySelector('.rtb-bar > .rtb-more')))
+    await until('the newest message row', () => !!root.querySelector('[data-msg-id="strip-5"]'))
+    const dock = root.querySelector<HTMLElement>('[data-chat-bottom-dock]')!
+    const bubble = root.querySelector<HTMLElement>('[data-msg-id="strip-5"]')!
+    let scroller: HTMLElement | null = bubble.parentElement
+    while (scroller && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement
+    // Leave the newest message half under the dock, as when reading back from the end.
+    await act(async () => { scroller!.scrollTop = scroller!.scrollHeight - scroller!.clientHeight - 80 })
+    await until('the last message reaches under the dock', () => bubble.getBoundingClientRect().bottom > dock.getBoundingClientRect().top + 40)
+    await page.screenshot({ element: harness.container, path: `__screenshots__/strip-overlap-${surface.name}-${theme}.png` })
+    const card = theme === 'dark' ? 'rgb(25, 25, 25)' : 'rgb(255, 255, 255)'
+    for (const pill of root.querySelectorAll<HTMLElement>('.rtb-bar .rtb-pill')) expect(getComputedStyle(pill).backgroundColor).toBe(card)
+  })
+}
