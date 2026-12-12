@@ -19,16 +19,19 @@ export type LinkFilePlace = {
 }
 
 /**
- * The file a path names, and whether this computer's Finder and default app can take it (`here`): it is on this computer,
- * absolute once read (`~/` as this computer's home, a relative path in the working copy), and inside home — the main
- * process refuses anything outside home (`showItemInFolder`), so a row there could only fail. A path that cannot be read
- * keeps the words it was written with. Attachment card and link menu alike.
+ * The file a path names, and which of this computer's programs can take it. It must be on this computer and absolute once
+ * read (`~/` as this computer's home, a relative path in the working copy); then each action has the main process's own
+ * bound: Finder (`showItemInFolder`) only inside home, the default app (`openPath`) inside home or inside the task's
+ * working copy. A row past its bound could only fail, so it is not offered. A path that cannot be read keeps the words it
+ * was written with. Attachment card and link menu alike.
  */
-export function placedFile(place: LinkFilePlace | null, named: string): { path: string; here: boolean } {
+export function placedFile(place: LinkFilePlace | null, named: string): { path: string; reveal: boolean; openWithApp: boolean } {
   const home = place?.local ? homeDirectory.peekValue() : undefined
   if (place?.local && home === undefined) void homeDirectory.prefetch()
   const path = named.startsWith('~/') ? (home ? expandHomeTilde(named, home) : named) : place ? resolveWorkspacePath(place.root, named) : named
-  return { path, here: !!home && isAbsolutePath(path) && isPathInsideWorkspace(home, path) }
+  const reveal = !!home && isAbsolutePath(path) && isPathInsideWorkspace(home, path)
+  const inWorkingCopy = !!place?.local && !!place.workspace && !!place.root && isAbsolutePath(path) && isPathInsideWorkspace(place.root, path)
+  return { path, reveal, openWithApp: reveal || inWorkingCopy }
 }
 
 /**
@@ -63,10 +66,11 @@ export function messageLinkActions(link: HTMLAnchorElement | null, placeOf: () =
   const file = classifyFileLink(href)
   if (file.kind !== 'workspace-file') return { linkKind: 'other', onOpenLink: open, onCopyLink: act(() => copy(href)) }
   const place = placeOf()
-  const { path, here } = placedFile(place, file.path)
+  const { path, reveal, openWithApp } = placedFile(place, file.path)
   return {
     linkKind: 'path', onOpenLink: open,
-    ...(here ? { onOpenLinkWithApp: act(() => void openPathWithFailureToast(path, place?.workspace)), onRevealLink: act(() => void revealPathWithFailureToast(path)) } : {}),
+    ...(openWithApp ? { onOpenLinkWithApp: act(() => void openPathWithFailureToast(path, place?.workspace)) } : {}),
+    ...(reveal ? { onRevealLink: act(() => void revealPathWithFailureToast(path)) } : {}),
     onCopyLink: act(() => copy(path)),
   }
 }

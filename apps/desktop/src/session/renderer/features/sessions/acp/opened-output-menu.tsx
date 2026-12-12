@@ -78,11 +78,11 @@ export function useOpenedOutputMenu({ projectId, sessionId }: { projectId: strin
         <DropdownMenuSeparator />
         {filePath ? (
           <>
-            {file?.here ? (
-              <>
-                <DropdownMenuItem onClick={() => void openPathWithFailureToast(filePath, place.workspace)}>{translate('transcript.outputMenu.app')}</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void revealPathWithFailureToast(filePath)}>{translate(REVEAL_LABEL_KEY)}</DropdownMenuItem>
-              </>
+            {file?.openWithApp ? (
+              <DropdownMenuItem onClick={() => void openPathWithFailureToast(filePath, place.workspace)}>{translate('transcript.outputMenu.app')}</DropdownMenuItem>
+            ) : null}
+            {file?.reveal ? (
+              <DropdownMenuItem onClick={() => void revealPathWithFailureToast(filePath)}>{translate(REVEAL_LABEL_KEY)}</DropdownMenuItem>
             ) : null}
             <DropdownMenuItem onClick={() => void copy(filePath, translate('fileTree.pathCopied'))}>{translate('session.copyPath')}</DropdownMenuItem>
           </>

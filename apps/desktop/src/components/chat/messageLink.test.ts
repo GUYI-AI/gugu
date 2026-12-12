@@ -17,8 +17,9 @@ vi.mock('@/platform', async original => {
 const { openPath, notify } = vi.hoisted(() => ({ openPath: vi.fn(), notify: vi.fn() }))
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { app: { openPath, showItemInFolder: vi.fn() } } }))
 vi.mock('@/lib/notices', () => ({ notify }))
+vi.mock('@renderer/lib/machine-paths', () => ({ homeDirectory: { peekValue: () => '/Users/me', prefetch: vi.fn(async () => {}) } }))
 
-const { senderFilePlace } = await import('./messageLink')
+const { placedFile, senderFilePlace } = await import('./messageLink')
 const { openPathWithFailureToast } = await import('@renderer/lib/local-file-actions')
 
 afterEach(() => { directory.devices = []; directory.live = {}; directory.rows = []; vi.clearAllMocks() })
@@ -44,4 +45,13 @@ it('says so when the default app cannot be asked at all (a rejected call)', asyn
   await openPathWithFailureToast('/Users/me/clip.mp4')
   expect(notify).toHaveBeenCalledTimes(1)
   expect(notify.mock.calls[0]![0]).toMatchObject({ tier: 'error' })
+})
+
+// Each action has the main process's own bound: Finder only inside home; the default app inside home or the task's working copy.
+it('offers the default app, not Finder, for a file in a working copy outside home', () => {
+  const place = { local: true, root: '/Volumes/Work/project', workspace: { projectId: 'project-here', workspaceId: 'workspace-here' } }
+  expect(placedFile(place, 'src/a.txt')).toEqual({ path: '/Volumes/Work/project/src/a.txt', reveal: false, openWithApp: true })
+  expect(placedFile(place, '/Users/me/clip.mp4')).toEqual({ path: '/Users/me/clip.mp4', reveal: true, openWithApp: true })
+  expect(placedFile(place, '/tmp/elsewhere.txt')).toMatchObject({ reveal: false, openWithApp: false })
+  expect(placedFile({ ...place, local: false }, 'src/a.txt')).toMatchObject({ reveal: false, openWithApp: false })
 })
