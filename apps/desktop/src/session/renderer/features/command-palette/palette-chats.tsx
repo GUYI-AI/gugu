@@ -5,6 +5,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { hasOneToOneOfMine, openMessageSender } from '@/lib/openMessageSender';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
 import { UI_EVENTS } from '@/lib/uiEvents';
+import { activityMs } from '@gugu/core/shared/ui/chatModels';
 import { conversationLink } from '@gugu/core/shared/ui/guguLink';
 import { rankPaletteMatches } from './palette-rank';
 
@@ -30,13 +31,17 @@ function nameMatches(summaries: ReturnType<typeof useChatSummaries>, contacts: R
   const chats = rankPaletteMatches([...summaries].filter(([, chat]) => !!chat.name
     && (chat.kind === 'topic' || chat.kind === 'group')), query, ([, chat]) => [chat.name, chat.alias]).slice(0, limit);
   const named = new Map<string, { id: string; name: string }>(contacts.map(contact => [contact.id, contact]));
+  const recent = new Map<string, number>();
   for (const chat of summaries.values()) {
+    const peer = chat.peerUserId;
+    if (chat.kind !== 'dm' || !peer) continue;
     const name = chat.alias || chat.name;
-    if (chat.kind === 'dm' && chat.peerUserId && name && !named.has(chat.peerUserId)) {
-      named.set(chat.peerUserId, { id: chat.peerUserId, name });
-    }
+    if (name && !named.has(peer)) named.set(peer, { id: peer, name });
+    if (chat.hasMessages) recent.set(peer, Math.max(recent.get(peer) ?? 0, activityMs(chat.activityAt, null)));
   }
-  const people = rankPaletteMatches([...named.values()], query, (contact) => [contact.name]).slice(0, limit)
+  const people = rankPaletteMatches([...named.values()], query, (contact) => [contact.name], {
+    recentAt: contact => recent.get(contact.id) ?? 0,
+  }).slice(0, limit)
     .map(person => ({ ...person, agent: identities?.[person.id]?.type === 'agent' }));
   return { chats, people };
 }
