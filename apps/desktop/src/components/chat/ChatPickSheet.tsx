@@ -72,6 +72,14 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       data-pick-row={item.id}
       role="option"
       aria-selected={checked}
+      tabIndex={0}
+      className="focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget || event.nativeEvent.isComposing ||
+            (event.key !== 'Enter' && event.key !== ' ')) return
+        event.preventDefault()
+        if (!event.repeat) props.onToggle(item.id)
+      }}
       selected={item.id === keys.active}
       mobile={mobile}
       style={topic ? TOPIC_ROW_STYLE : undefined}
