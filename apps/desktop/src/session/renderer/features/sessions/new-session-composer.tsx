@@ -1,14 +1,22 @@
-import type { ProductTourTask } from '@/lib/productTourTask';
-import { useReplica } from '@/lib/replica';
+import { deepActiveElement } from '@renderer/features/sidebar/session-navigation-focus';
+import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
+import { getRegisteredSessionData } from './stores/session-selectors';
+import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
+import { readProductTourTask, setProductTourCreation, type ProductTourTask } from '@/lib/productTourTask';
+import { useInstallingAgents } from '@renderer/lib/stores/use-agent-installation-statuses';
+import { useAgents } from '@renderer/lib/stores/use-agents';
+import { composerOwnTierAgentName } from './session-config/use-composer-model-options';
+import { useReplica, valueOf } from '@/lib/replica';
 import { agentInstallationStatus } from '@renderer/lib/stores/agent-replicas';
 import { isAgentSelectable } from '@renderer/lib/components/agent-availability-groups';
 import type { AgentInstallationStatus } from '@shared/core/agents/agent-payload';
+import { PREFERRED_SESSION_PROVIDERS } from '@shared/core/sessions/new-session-defaults';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { observe } from 'mobx';
 import { observer } from 'mobx-react-lite';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
-import { useCreateSessionCallback, type ExpertCreation } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
+import { useCreateSessionCallback, type CreatedSession, type ExpertCreation } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
 import { useCreateSessionState } from '@renderer/features/sessions/create-session-modal/use-create-session-state';
 import { useSessionSettings, type NewSessionSettings } from '@renderer/features/sessions/hooks/useSessionSettings';
 import { Unknown } from '@/components/ui/Unknown';
@@ -20,8 +28,8 @@ import { useInitialSessionState } from '@renderer/features/sessions/session-conf
 import { SessionStateProvider } from '@renderer/features/sessions/session-config/session-state-context';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { useWakeCloudOnInput } from '@renderer/features/remote-hosts/use-wake-cloud-once';
-import { useRemoteInstallBeforeCreate } from './remote-install-before-create';
 import { sessionComposerFrameClassName } from './session-composer-styles';
+import { creationFailureCopy } from './session-input-failure-copy';
 import { CreateDeliveryError } from './create-session-modal/create-delivery-error';
 import { composerDrafts, type ComposerDraft } from './composer-drafts';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -49,12 +57,14 @@ function seedTourPrefill(draft: ComposerDraft, task: ProductTourTask): void {
 export const NewSessionComposer = observer(function NewSessionComposer(props: Omit<NewSessionComposerProps, 'sessionSettings'>) {
   const { settings, reload } = useSessionSettings();
   // Replaying into an already-open box must not unmount it while the local installation reading arrives.
-  const openedForTour = useRef(Boolean(props.tourTask));
+  const openedForTour = useRef(props.tourTask);
   const localAgents = useReplica(agentInstallationStatus, props.tourTask ? [null] : null);
   // The composer seeds its state once: its place is held until these are read (❌ factory defaults a late value cannot change).
   if (settings.state === 'error') return <div className={sessionComposerFrameClassName}><ReadFailedLine message={messageForUser(settings.error)} onRetry={reload} /></div>;
-  if (settings.state === 'unknown' || (openedForTour.current && localAgents.state === 'unknown')) return <div className={sessionComposerFrameClassName}><Unknown className="h-[7.5rem] w-full" /></div>;
-  return <NewSessionComposerReady {...props} preferredProvider={props.preferredProvider ?? (props.tourTask && localAgents.state === 'value' ? tourPreferredProvider(localAgents.value) : undefined)} sessionSettings={settings.value} />;
+  const awaitingInstall = props.tourTask && openedForTour.current === props.tourTask && localAgents.state === 'unknown';
+  if (settings.state === 'unknown' || awaitingInstall) return <div className={sessionComposerFrameClassName}><Unknown className="h-[7.5rem] w-full" /></div>;
+  return <NewSessionComposerReady {...props} preferredProvider={props.preferredProvider ?? (props.tourTask && localAgents.state === 'value' ? tourPreferredProvider(localAgents.value) : undefined)}
+    tourHasNoUsableProvider={localAgents.state === 'value' && !localAgents.value.some(({ reading }) => isAgentSelectable(reading))} sessionSettings={settings.value} />;
 });
 
 type NewSessionComposerProps = Parameters<typeof NewSessionComposerReady>[0];
@@ -76,6 +86,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   workspaceId,
   preferredProvider,
   tourTask,
+  tourHasNoUsableProvider,
   sendWithoutProject,
   expert,
   askFolder,
@@ -100,7 +111,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   agentCardChatId?: string;
   /** Explicitly selected folder to mount after admission. */
   birthFolder?: import('@shared/core/sessions/create-session').BirthGroup['folder'];
-  onSessionCreated?: (result: { projectId: string; sessionId: string }) => void;
+  onSessionCreated?: (result: CreatedSession) => void;
   /**
    * #6264 所选机器是另一台(一套工作台:项目就是那台机器上的项目,建会话走同一条路);
    * 那台机器上还没装所选的家时,发送先在那台机器上装好(behavior gugu-server 第 6 条)。null = 本机。
@@ -123,6 +134,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   preferredProvider?: AgentProviderId;
   /** One real group-tour composer, never a saved preference. */
   tourTask?: ProductTourTask;
+  tourHasNoUsableProvider?: boolean;
   /**
    * #2569 这一框发的时候还没有项目(专家团队交接):按发送交给它 —— 它先把项目建出来,再把这一句交给那个项目的新任务框,
    * 任务在那边按同一条路建。能按 = 有内容、选中了智能体;`blocked` / `blockReason` 照旧挡。
@@ -153,12 +165,19 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   );
   const { autoApproveByDefault, includeIssueContextByDefault } = sessionSettings;
   const draft = useMemo(() => draftKey ? composerDrafts.forKey(draftKey) : undefined, [draftKey]);
+  // Only the group whose create button still has focus should receive the first composition.
+  useLayoutEffect(() => {
+    if (!agentCardChatId || !composerRef?.current || readProductTourTask(agentCardChatId)) return;
+    if (deepActiveElement()?.matches(`[data-inner-head="${CSS.escape(agentCardChatId)}"] [data-inner-head-create]`)) {
+      focusSessionComposer(composerRef.current);
+    }
+  }, [agentCardChatId, composerRef]);
   const seededTourTask = useRef<ProductTourTask | undefined>(undefined);
   // Seed before paint; repeated renders, edits, and an intentionally cleared field never refill it.
   useLayoutEffect(() => {
-    if (!tourTask || seededTourTask.current) return;
+    if (seededTourTask.current === tourTask) return;
     seededTourTask.current = tourTask;
-    if (draft && !draft.prompt.trim() && !draft.creating && !draft.pendingMessage) seedTourPrefill(draft, tourTask);
+    if (tourTask && draft && !draft.prompt.trim() && !draft.creating && !draft.pendingMessage) seedTourPrefill(draft, tourTask);
   }, [tourTask, draft]);
   const initialSession = useInitialSessionState(
     projectId,
@@ -172,12 +191,23 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
       // 专家团队交接的第一句也是要派进群的任务:照派进群的规矩判。
       dispatchesToChat: Boolean(agentCardChatId || sendWithoutProject),
       draft,
+      remoteInstall: { machine, showNote: !blocked && !blockReason && !sendWithoutProject },
     }
   );
   // #7199 目标是一台睡着的云电脑:开始输入才叫醒它(光打开新建框 ❌ 叫醒)。
   useWakeCloudOnInput(machine?.deviceId ?? null, `${initialSession.attachments.length}:${initialSession.prompt}`);
 
-  const remoteInstall = useRemoteInstallBeforeCreate(machine, initialSession.provider);
+  const { remoteInstall } = initialSession;
+  const retryCreation = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(() => () => { retryCreation.current = undefined; }, [tourTask]);
+  const waiting = tourTask?.waitingForHost;
+  const attempt = waiting?.attempt;
+  const confirmed = attempt && getRegisteredSessionData(attempt.projectId, attempt.sessionId);
+  const publishRetry = useCallback((retry: () => void) => {
+    if (!tourTask || readProductTourTask(tourTask.chatId) !== tourTask) return;
+    retryCreation.current = retry;
+    if (tourTask.waitingForHost) tourTask.waitingForHost.retry = retry;
+  }, [tourTask]);
   const { handleCreateSession, canCreate, deliveryError } = useCreateSessionCallback({
     selectedProjectId: projectId,
     state,
@@ -191,13 +221,23 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     birthFolder,
     agentCardChatId,
     beforeCreate: remoteInstall.beforeCreate,
+    onConfirmedCreationFailure: tourTask ? publishRetry : undefined,
+    onHostLost: tourTask && machine ? (attempt, confirm) => {
+      if (readProductTourTask(tourTask.chatId) === tourTask) tourTask.waitingForHost = { id: machine.deviceId, label: machine.label, attempt, confirm };
+    } : undefined,
     expert,
   });
+  useEffect(() => {
+    if (!confirmed || !attempt || !tourTask || readProductTourTask(tourTask.chatId) !== tourTask || tourTask.waitingForHost !== waiting) return;
+    delete tourTask.waitingForHost;
+    waiting.confirm?.();
+    onSessionCreated?.(attempt);
+  }, [confirmed, attempt, tourTask, waiting, onSessionCreated]);
   // 「这一轮带了内容」把附件一并算上:只有附件、没有文字也是一条真首轮(#4325)。
   const hasTurnContent =
     initialSession.prompt.trim().length > 0 || initialSession.attachments.length > 0;
   const unblocked =
-    !blocked &&
+    !waiting && !blocked &&
     !blockReason &&
     !isContextPending &&
     !initialSession.providerError &&
@@ -263,12 +303,39 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
         </p>
       ) : null}
       {blocked || blockReason ? null : remoteInstall.note}
+      {tourTask && <TourCreationStatus task={tourTask} hasNoUsableProvider={tourHasNoUsableProvider === true}
+        sending={draft?.creating === true} failed={!!deliveryError} noticeTitle={deliveryError && !blocked ? creationFailureCopy(deliveryError, translate) : undefined}
+        provider={initialSession.provider} device={machine?.label} retry={retryCreation}
+        waiting={waiting} reconnected={!!waiting && remoteHostsStore.connectionState(waiting.id) === 'connected'} />}
       <CreateDeliveryError failure={deliveryError} noticeKey={`session-create:${draftKey ?? projectId ?? 'new'}`} />
     </div>
   );
 });
 
+function TourCreationStatus({ task, hasNoUsableProvider, sending, failed, noticeTitle, provider, device, retry, waiting, reconnected }: {
+  waiting?: ProductTourTask['waitingForHost']; reconnected: boolean;
+  task: ProductTourTask; hasNoUsableProvider: boolean; sending: boolean; failed: boolean; noticeTitle?: string; provider?: string | null; device?: string; retry: RefObject<(() => void) | undefined>;
+}) {
+  const installs = useInstallingAgents();
+  const agents = useAgents();
+  const pending = sending && device ? provider && installs.has(provider) ? provider : undefined
+    : hasNoUsableProvider ? PREFERRED_SESSION_PROVIDERS.find((id) => installs.has(id)) ?? installs.values().next().value : undefined;
+  const installing = pending ? composerOwnTierAgentName(valueOf(agents) ?? null, pending) : undefined;
+  useLayoutEffect(() => {
+    if (!failed) retry.current = undefined;
+    const action = waiting ? reconnected && !sending && waiting.attempt === false ? waiting.retry : undefined : failed ? retry.current : undefined;
+    const again = action ? () => {
+      if (readProductTourTask(task.chatId) !== task || (waiting ? task.waitingForHost !== waiting : retry.current !== action)) return;
+      if (waiting) delete task.waitingForHost;
+      retry.current = undefined;
+      action();
+    } : undefined;
+    setProductTourCreation(task, waiting ? { device: waiting.label, waiting: waiting.attempt ? 'confirm' : 'retry', retry: again } : sending ? { sending: true, installing, device } : failed ? { failed: true, noticeTitle, retry: again } : installing ? { installing } : undefined);
+  }, [task, installing, sending, failed, noticeTitle, device, retry, waiting, reconnected]);
+  return null;
+}
+
 /** Only this computer's usable engines can seed the guide, Codex before Claude. */
 export function tourPreferredProvider(statuses: readonly Pick<AgentInstallationStatus, 'id' | 'reading'>[]): AgentProviderId | undefined {
-  return (['codex', 'claude'] as const).find((id) => statuses.some((agent) => agent.id === id && isAgentSelectable(agent.reading)));
+  return PREFERRED_SESSION_PROVIDERS.find((id) => statuses.some((agent) => agent.id === id && isAgentSelectable(agent.reading)));
 }

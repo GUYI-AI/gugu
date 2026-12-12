@@ -95,7 +95,7 @@ it.each(['android', 'ios'])('%s shows no auxiliary group when the service offers
   expect(page.getByText('辅助任务模型').query()).toBeNull();
 });
 
-it('keeps groups flat and the add action available in the phone layout for hosts with model settings', async () => {
+function setupDesktopModels() {
   state.os = 'desktop';
   expect(platform.capabilities.modelSettings).toBe(true);
   state.config.mockResolvedValue({ listCustomModels: async () => ({ success: true, data: [] }) });
@@ -103,6 +103,10 @@ it('keeps groups flat and the add action available in the phone layout for hosts
     const value = key === 'autoReviewModel' ? null : { titleModel: 'gugu-fast' };
     return { value, defaults: value, overrides: {} };
   });
+}
+
+it('keeps groups flat and the add action available in the phone layout for hosts with model settings', async () => {
+  setupDesktopModels();
   await renderWithAppProviders(harness, <Pane paneRole="detail" mobile className="gg-settings-detail">
     <div className="gg-settings-body"><ModelSection /></div>
   </Pane>, { auth: { id: 'desktop-models', nickname: '测试账号', avatarUrl: '' }, contacts: {} });
@@ -135,4 +139,21 @@ it.each(['zh-CN', 'en-US'] as const)('%s model errors use the shared localized e
   expect(errorText(cause)).toBe(expected);
   expect(messageForUser(wrappedCause)).toBe(expected);
   expect(errorText({ message: cause.message })).not.toContain('preload');
+});
+
+it('returns focus to the model manager button after a keyboard dismissal', async () => {
+  setupDesktopModels();
+  await page.viewport(1280, 800);
+  await renderWithAppProviders(harness, <ModelSection />, { auth: { id: 'desktop-focus', nickname: '测试账号', avatarUrl: '' }, contacts: {} });
+  const manage = page.getByTestId('settings-model-provided-manage');
+  await expect.element(manage).toBeVisible();
+  const opener = manage.element() as HTMLButtonElement;
+  opener.focus();
+  expect(document.activeElement).toBe(opener);
+  await act(async () => { await userEvent.keyboard('{Enter}'); });
+  const dialog = page.getByTestId('settings-model-provided-dialog');
+  await until('focus moved inside the provided models dialog', () => dialog.query()?.contains(document.activeElement) === true);
+  await act(async () => { await userEvent.keyboard('{Escape}'); });
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(manage).toHaveFocus();
 });

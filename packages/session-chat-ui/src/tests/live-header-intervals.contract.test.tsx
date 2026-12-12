@@ -65,7 +65,7 @@ const msg = (id: string, seq: number, role: ChatMessage['role'], text: string): 
 
 const STARTED_AT = Date.now() - 16_000;
 
-/** Two assistant messages before the tail so the process folds (see turn-process-fold contract). */
+/** Keep a thinking step in the live conversation process above the reply. */
 function liveTurn(chunks: number): TranscriptTurn {
   const thinking: ChatThinking = {
     kind: 'thinking',
@@ -92,21 +92,20 @@ function liveTurn(chunks: number): TranscriptTurn {
 
 describe('live-turn header clocks', () => {
   it('owns one process clock while streaming; thinking does not start a duplicate clock', async () => {
-    const ctx = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', userGutter: 72 } });
+    const ctx = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', userGutter: 72, agentConversation: true } });
     const state = createChatState(ctx);
     const host = document.createElement('div');
     host.style.cssText = 'position:fixed;top:0;left:0;width:800px;height:600px;';
     document.body.appendChild(host);
     const view = createChatView({ context: ctx, state, parent: host });
-    const header = () => host.querySelector<HTMLElement>('[data-slot="turn-process"]');
+    const header = () => host.querySelector<HTMLElement>('[data-conversation-process="live-1:process"]');
     try {
       state.transcript.activeTurn.set(liveTurn(0));
       await until('live turn header mounts', () => header()?.dataset.live, (v) => v === 'true');
-      await until('thinking header mounts', () => host.querySelector('[data-chat-canvas]')?.textContent ?? '',
-        (text) => text.includes('Thinking'));
+      await until('thinking summary mounts', () => host.querySelector('[data-process-step][data-item-id="live-1:run:th-1"]') != null);
 
       const processSeconds = () =>
-        Number(/Worked for (\d+)s/.exec(header()?.textContent ?? '')?.[1] ?? NaN);
+        Number(/\b(\d+)s\b/.exec(header()?.textContent ?? '')?.[1] ?? NaN);
       const secondsBefore = processSeconds();
 
       // Stream: every update re-renders the live turn (new item objects each time), 300 ms apart.

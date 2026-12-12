@@ -5,9 +5,8 @@
 //   · 话题读数:壳 → 会话页。分区头上的总数,以及收起时显示的提醒数。
 //   · 我的智能体读数:会话页 → 壳。每个群里住着的我的智能体有几个、几个在跑 —— 群行头像角上那个数(#2599)。
 //   · 这一列在不在:会话页 → 壳。在的话群页头上与它重复的话题钮收起来 —— 按到哪一块,这一列就挂到哪一块,不聚焦那块的钮按下去只会换焦点。
-//   · 一个列表画成自己一行的我的智能体(#2574):壳 → 会话页。有子智能体的独立智能体那一列只开在这几行上 —— 「有自己一行」只有列表这一份判法。
 // 两边都只 import 这一个文件,❌ 各写一份键名。
-import { useEffect, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 
 /** 内层侧栏「话题」那一格在 lib/shellSlots 里的键前缀:会话页登记,壳的 components/ChatListSlotHost.tsx 往里画。 */
 export const INNER_SIDEBAR_TOPICS_SLOT_PREFIX = 'inner-topics:'
@@ -38,8 +37,6 @@ const TOPICS_VIEW_KEY = '__GUGU_INNER_SIDEBAR_TOPICS_VIEW__'
 const TOPICS_VIEW_EVENT = 'gugu:inner-sidebar-topics-view'
 const COLUMN_KEY = '__GUGU_INNER_SIDEBAR_PRESENT__'
 const COLUMN_EVENT = 'gugu:inner-sidebar-present'
-const AGENT_ROWS_KEY = '__GUGU_ONE_LIST_AGENT_ROWS__'
-const AGENT_ROWS_EVENT = 'gugu:one-list-agent-rows'
 
 function read<T>(key: string): T | null {
   return ((window as unknown as Record<string, unknown>)[key] as T | undefined) ?? null
@@ -97,7 +94,7 @@ export function useInnerSidebarPresent(): boolean {
   return useSyncExternalStore(subscribeColumn, () => read<boolean>(COLUMN_KEY) === true, () => false)
 }
 
-/** #2574 一个列表里我的一个智能体自己那一行(和它的私聊),画成什么样:内层栏的头一行照着它画。 */
+/** #2574 一个列表里我的一个智能体自己那一行(和它的私聊),画成什么样:手机会话选择器里独立智能体那一列照着它开。 */
 export type OneListAgentRow = {
   readonly chatId: string
   /** 那一行的名字(未经「起名中」那一层,同行组件拿到的那一个)。 */
@@ -106,31 +103,5 @@ export type OneListAgentRow = {
   readonly createdAt: string | null
 }
 
-/** agent → 它自己那一行;null = 一个列表不在(还没读到、开关关着、手机)。 */
+/** agent → 它自己那一行;null = 还没读到。 */
 export type OneListAgentRows = ReadonlyMap<string, OneListAgentRow>
-
-function sameRows(a: OneListAgentRows | null, b: OneListAgentRows | null): boolean {
-  if (a === null || b === null) return a === b
-  return a.size === b.size && [...b].every(([agentUserId, row]) => {
-    const was = a.get(agentUserId)
-    return was?.chatId === row.chatId && was.name === row.name && was.avatar === row.avatar && was.createdAt === row.createdAt
-  })
-}
-
-/** 壳:整份替换;没变不通知。 */
-export function publishOneListAgentRows(next: OneListAgentRows | null): void {
-  if (sameRows(read<OneListAgentRows>(AGENT_ROWS_KEY), next)) return
-  write(AGENT_ROWS_KEY, AGENT_ROWS_EVENT, next)
-}
-
-/** 壳(一个列表那一份聊天列表):每次画完发一份,卸下时收回。`rows` null = 这一份不是一个列表,什么都不发。 */
-export function usePublishOneListAgentRows(rows: OneListAgentRows | null): void {
-  const key = rows ? JSON.stringify([...rows]) : null
-  useEffect(() => {
-    if (rows) publishOneListAgentRows(rows)
-    // 依赖是序列化后的那一份:每次渲染新建的 Map 不算变化。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key])
-  const on = rows !== null
-  useEffect(() => (on ? () => publishOneListAgentRows(null) : undefined), [on])
-}

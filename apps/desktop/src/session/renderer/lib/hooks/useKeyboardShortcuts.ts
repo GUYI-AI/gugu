@@ -1,5 +1,5 @@
 import { COMMANDS, type CommandId } from '@shared/commands';
-import { getEffectiveHotkey } from '@shared/effective-hotkey';
+import { getEffectiveHotkey, type ShortcutOverrides } from '@shared/effective-hotkey';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { platform } from '@/platform';
 
@@ -7,8 +7,6 @@ export { getEffectiveHotkey };
 export type { CommandId } from '@shared/commands';
 export { COMMANDS } from '@shared/commands';
 export { resolveDefaultHotkey, sharesChordIntentionally } from '@shared/shortcuts';
-
-type ShortcutOverrides = Partial<Record<CommandId, string | null>>;
 
 const noOverrides: ShortcutOverrides = {};
 

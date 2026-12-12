@@ -15,16 +15,20 @@ import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import { rpc } from '@renderer/lib/ipc';
 
-const native = vi.hoisted(() => ({ guest: null as HTMLElement | null, focusHost: vi.fn() }));
+const native = vi.hoisted(() => ({
+  guest: null as HTMLElement | null,
+  focusHost: vi.fn(),
+  activate: vi.fn<() => Promise<{ success: true; data: { partition: string; entryUrl: string } } | { success: false; error?: string }>>(),
+}));
 vi.mock('@renderer/lib/ipc', () => ({ rpc: {
   browser: { focusHost: native.focusHost },
   extensions: {
-    activate: async () => ({ success: true, data: { partition: 'test', entryUrl: 'about:blank' } }),
+    activate: native.activate,
     bindSurface: vi.fn(async () => ({ success: true })), retargetSurface: vi.fn(async () => ({ success: true })),
     reportLayout: async () => ({ success: true }),
   },
 } }));
-vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({}) } });
+vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({ 'app.navigateBack': 'Mod+[', 'app.navigateForward': 'Mod+]' }) } });
 vi.mock('@tanstack/react-hotkeys', async (original) => ({ ...await original<typeof import('@tanstack/react-hotkeys')>(), detectPlatform: () => 'mac' }));
 vi.mock('../apps/app-surface-store', () => ({ appSurfaceStore: { setWebContentsId() {}, forgetShared() {} } }));
 vi.mock('../apps/app-settings-page', () => ({ AppSettingsPage: () => null }));
@@ -59,6 +63,7 @@ beforeEach(() => {
   document.elementFromPoint = () => null;
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+  native.activate.mockReset().mockResolvedValue({ success: true, data: { partition: 'test', entryUrl: 'about:blank' } });
   frames = []; nextGuestId = 40; native.guest = null;
   native.focusHost.mockReset().mockImplementation(async () => { native.guest = null; return { success: true }; });
   globalBack.mockReset(); globalForward.mockReset();
@@ -124,7 +129,7 @@ async function press(key: '[' | ']', tabId: string, page: string) {
     expect(globalBack).not.toHaveBeenCalled(); expect(globalForward).not.toHaveBeenCalled();
   } finally { document.removeEventListener('keydown', received, true); }
 }
-it('keeps host key routing, tab identity and forward history through four keys and a close/reopen cycle', async () => {
+it('keeps custom history key routing, tab identity and forward history through four keys and a close/reopen cycle', async () => {
   let tabId = layout.open(kind, { id: 'folder' }, { from: null, intent: 'newTab' })!;
   await render();
   let guest = await readyGuest();
@@ -225,4 +230,15 @@ it.each(['forward', 'close'] as const)('returns host activeElement to the owning
     expect(layout.focusedPane.entries.has(id)).toBe(false);
     expect(appViewStore.claims.size).toBe(0);
   }
+});
+
+it('says a resident App tab could not start, without the host error', async () => {
+  native.activate.mockResolvedValueOnce({ success: false, error: 'ENOENT: main.html' });
+  layout.open(kind, { id: 'folder' }, { from: null, intent: 'newTab' });
+  await render();
+  const page = mount.querySelector<HTMLElement>('[data-extension-view]');
+  expect(page?.style.visibility).toBe('visible');
+  expect(page?.querySelector('webview')).toBeNull();
+  expect(page?.textContent).toBe('This App could not be started');
+  expect(page?.querySelector('[data-testid="page-loading"]')).toBeNull();
 });

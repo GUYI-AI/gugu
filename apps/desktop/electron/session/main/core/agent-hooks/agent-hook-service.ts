@@ -7,6 +7,7 @@ import { sessionEvents } from '@main/core/sessions/session-events';
 import { setProviderSessionId } from '@main/core/sessions/set-session-id';
 import { captureExternalForks } from '@main/core/sessions/fork-capture';
 import { loadHarnessConfigRoots } from './harness-config-roots';
+import { observeSessionRecordLocation } from '@main/core/sessions/session-record-location';
 import { HookCore, type Hookable } from '@main/lib/hookable';
 import { log } from '@main/lib/logger';
 import type { AgentEvent } from '@shared/core/agents/agentEvents';
@@ -85,7 +86,8 @@ function sessionTuiTurnStartPublishedByHostAdapter(providerId: string): boolean 
 
 export async function handleSessionEvent(
   ctx: { sessionId: string; projectId: string; providerId: string },
-  providerSessionId: string
+  providerSessionId: string,
+  transcriptPath?: string
 ): Promise<string | undefined> {
   // Provider-specific session-id validation lives in the plugin (e.g. Droid UUIDs,
   // Amp 'T-' threads). Absent a validator the id is accepted as-is.
@@ -124,6 +126,8 @@ export async function handleSessionEvent(
     return undefined;
   }
 
+  // Only for an id the session took: the record of the conversation it is on (the chat panel's is `recordLocation`).
+  if (transcriptPath) observeSessionRecordLocation(ctx.sessionId, ctx.providerId, providerSessionId.trim(), transcriptPath);
   return providerSessionId.trim();
 }
 
@@ -212,7 +216,7 @@ export class AgentHookService implements IInitializable, IDisposable, Hookable<A
       if (parsed.kind === 'ignore') return;
 
       if (parsed.kind === 'session') {
-        await handleSessionEvent(parsed.ctx, parsed.providerSessionId)
+        await handleSessionEvent(parsed.ctx, parsed.providerSessionId, parsed.transcriptPath)
           .then((providerSessionId) => {
             if (!providerSessionId) return;
             this._hooks.callHookBackground('agent:session', {

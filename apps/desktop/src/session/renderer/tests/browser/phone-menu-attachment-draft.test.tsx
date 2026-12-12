@@ -153,6 +153,15 @@ it('opens the draft photo in the shared image viewer out of its chip, with the p
   }
 })
 
+async function cameraFixture() {
+  const canvas = Object.assign(document.createElement('canvas'), { width: 2400, height: 1800 })
+  const context = canvas.getContext('2d')!
+  const noise = context.createImageData(2400, 1800)
+  for (let i = 0; i < noise.data.length; i += 4) noise.data.set([(i * 7919) % 251, (i * 104729) % 241, 200, 255], i)
+  context.putImageData(noise, 0, 0)
+  return new File([await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), 'image/png'))], 'camera.png', { type: 'image/png' })
+}
+
 // A photo goes compressed by default. One "Original" beside the draft's photos switches all of them; the attach panel has
 // none, and a tile carries only its remove ×.
 it('Original stands beside the draft\'s photos, takes no extra row, and switches every photo', async () => {
@@ -160,12 +169,7 @@ it('Original stands beside the draft\'s photos, takes no extra row, and switches
   const unregister = registerImageViewerHost(view)
   try {
     await mount(<ChatMessageComposer chatId="attachment-quality-image" isGroupChat onSend={vi.fn(async () => {})} />)
-    const canvas = Object.assign(document.createElement('canvas'), { width: 2400, height: 1800 })
-    const context = canvas.getContext('2d')!
-    const noise = context.createImageData(2400, 1800)
-    for (let i = 0; i < noise.data.length; i += 4) noise.data.set([(i * 7919) % 251, (i * 104729) % 241, 200, 255], i)
-    context.putImageData(noise, 0, 0)
-    const photo = new File([await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), 'image/png'))], 'camera.png', { type: 'image/png' })
+    const photo = await cameraFixture()
     const picker = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
     const choose = async (file: File) => act(async () => {
       const transfer = new DataTransfer()
@@ -215,6 +219,34 @@ it('Original stands beside the draft\'s photos, takes no extra row, and switches
   } finally {
     unregister()
   }
+})
+
+it('keeps Original in the signed group footer and switches both the current and later photos', async () => {
+  await mount(<ChatMessageComposer chatId="signed-photo-quality" signedPhoneGroup isGroupChat onSend={vi.fn(async () => {})} />)
+  await page.getByTestId('chat-composer-attach-menu').click()
+  const original = page.getByTestId('chat-composer-attach-original')
+  await expect.element(original).toHaveAttribute('aria-pressed', 'false')
+  await original.click()
+  await expect.element(original).toHaveAttribute('aria-pressed', 'true')
+  const photo = await cameraFixture()
+  const input = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
+  await act(async () => {
+    const transfer = new DataTransfer()
+    transfer.items.add(photo)
+    transfer.items.add(new File([photo], 'next-camera.png', { type: photo.type }))
+    input.files = transfer.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  const titles = () => [...tiles()].map(tile => tile.getAttribute('title'))
+  await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('camera.png'), expect.stringContaining('next-camera.png')]))
+  await expect.element(page.getByTestId('chat-composer-original')).not.toBeInTheDocument()
+  await original.click()
+  await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('camera.jpg'), expect.stringContaining('next-camera.jpg')]), { timeout: 10000 })
+  await original.click()
+  await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('camera.png'), expect.stringContaining('next-camera.png')]))
+  await removeFirst()
+  await removeFirst()
+  await expect.element(original).toHaveAttribute('aria-pressed', 'false')
 })
 
 // Sent to people, a pasted screenshot keeps its pixels: only photos go compressed (sendsCompressed).

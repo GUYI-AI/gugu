@@ -6,7 +6,7 @@ import Testing
     var function = "", parameters: [String: Any] = [:], calls = 0
     var binding: GuguPushBinding?
     var result: Any = ["registration_id": "55555555-5555-4555-8555-555555555555", "generation": "66666666-6666-4666-8666-666666666666"]
-    func call(_ function: String, parameters: [String: Any], binding: GuguPushBinding) async throws -> Any {
+    func call(_ function: String, parameters: [String: Any], binding: GuguPushBinding, registrationSession: String?) async throws -> Any {
         calls += 1; self.function = function; self.parameters = parameters; self.binding = binding; return result
     }
 }
@@ -16,7 +16,7 @@ import Testing
         deviceId: "phone-33333333-3333-4333-8333-333333333333-11111111-1111-4111-8111-111111111111",
         installationId: "33333333-3333-4333-8333-333333333333")
     private func request(_ data: Data = Data([0, 1, 255])) -> GuguPushRegistrationRequest {
-        .init(ticket: .init(binding: binding, generation: UUID()),
+        .init(ticket: .init(binding: binding, generation: UUID(), originalSessionId: scope.originalSessionId),
               preferences: .init(chatEnabled: true, taskEnabled: false, chatSoundEnabled: false, taskSoundEnabled: false), deviceToken: data)
     }
     @Test func betaUsesItsOwnTopicAndUnknownAppsCannotRegister() async throws {
@@ -45,7 +45,7 @@ import Testing
     }
     @Test(arguments: [false, true]) func independentSoundsAreSentWithoutMerging(chatSound: Bool) async throws {
         let t = Transport(), provider = GuguPushRPCProvider(transport: t, environment: .production, topic: "app.gugu.chat")
-        let request = GuguPushRegistrationRequest(ticket: .init(binding: binding, generation: UUID()),
+        let request = GuguPushRegistrationRequest(ticket: .init(binding: binding, generation: UUID(), originalSessionId: scope.originalSessionId),
             preferences: .init(chatEnabled: true, taskEnabled: true, chatSoundEnabled: chatSound, taskSoundEnabled: !chatSound),
             deviceToken: Data([0, 1]))
         let receipt = try await provider.register(request)

@@ -78,8 +78,17 @@ it('ignores a previous contribution when its activation finishes after the curre
 
   await act(async () => { old.resolve({ success: false, error: 'old activation failed' }); });
   expect(host.querySelector('webview')).toBe(current);
-  expect(host.textContent).not.toContain('old activation failed');
+  expect(host.textContent).not.toContain('apps.activationFailed');
   expect(h.activate).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  ['refused', async () => ({ success: false, error: 'ENOENT: main.html' })],
+  ['thrown', async () => { throw new Error('ENOENT: main.html'); }],
+] as const)('says a file App tab could not start, without the host error: %s', async (_, answer) => {
+  h.activate.mockImplementationOnce(answer);
+  await act(async () => root.render(pane('tab', '/w/a.md')));
+  expect(host.textContent).toBe('apps.activationFailed');
 });
 
 it('reports changed visibility for the same already-bound guest without rebinding it', async () => {

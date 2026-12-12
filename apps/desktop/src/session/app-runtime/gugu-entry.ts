@@ -98,7 +98,7 @@ function writeLook(): void {
 
 /**
  * 摩擦单 F96: `alert` / `confirm` / `prompt` throw, saying what to do instead (`noPageDialog`, the sentence
- * `app_check` says too). Before, on the desktop `alert` / `confirm` put up a dialog that stops the page and
+ * `app_install`'s diagnostics say too). Before, on the desktop `alert` / `confirm` put up a dialog that stops the page and
  * `prompt` threw Electron's own words; in the phone's frame they did nothing. Thrown, an App's call is its error like any other
  * (below): recorded, and its slot shows it. Set before any script of the App's own runs; an App that defines its own
  * `alert` (a toast of its own) is free to — what is gone is only the dialog that stops the page.
@@ -126,8 +126,8 @@ interface UncaughtErrorEvent extends ErrorEvent { readonly error: unknown }
 interface UncaughtRejectionEvent extends PromiseRejectionEvent { readonly reason: unknown }
 const fileName = (url: string) => url.slice(url.lastIndexOf('/') + 1);
 
-/** F63: Record each distinct uncaught App error once, where app_check and the slot can read it. */
-// When error and unhandled rejection events stayed silent, the App's broken 「提交」 looked healthy to both the author and app_check.
+/** F63: Record each distinct uncaught App error once, where the slot and an agent working the page can read it. */
+// When error and unhandled rejection events stayed silent, the App's broken 「提交」 looked healthy to its author.
 function reportUncaught(report: (message: string) => Promise<unknown>): void {
   const said = new Set<string>();
   const say = (message: string) => {
@@ -149,8 +149,8 @@ function reportUncaught(report: (message: string) => Promise<unknown>): void {
   window.addEventListener('unhandledrejection', (event: UncaughtRejectionEvent) => {
     say(`Unhandled rejection: ${described(event.reason, String(event.reason))}`);
   });
-  // A script or style sheet that cannot load — app.js importing a ./glue.js the bundle lacks: a blank page, and app_check
-  // said ok (App作用域 10-05) — fires a plain `error` on its element that does not bubble: heard on its way down, or not at all.
+  // A script or style sheet that cannot load — app.js importing a ./glue.js the bundle lacks: a blank page that
+  // said nothing (App作用域 10-05) — fires a plain `error` on its element that does not bubble: heard on its way down, or not at all.
   window.addEventListener(
     'error',
     ({ target }) => {

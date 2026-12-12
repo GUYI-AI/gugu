@@ -78,12 +78,12 @@ export default {
   "agentStatus": {
     "running": "运行中",
     "parked": "后台运行中",
-    "needsApproval": "等你批准",
-    "needsAnswer": "等你回答",
-    "needsPlanReview": "等你看计划",
+    "needsApproval": "待批准",
+    "needsAnswer": "待回答",
+    "needsPlanReview": "待审阅计划",
     "needsAction": "需要你处理",
     "error": "出错了",
-    "done": "做完了",
+    "done": "已完成",
     "idle": "空闲",
     "online": "在线",
     "offline": "离线",
@@ -106,7 +106,8 @@ export default {
     "makePublic": "开启公开",
     "makingPublic": "正在开启…",
     "makePublicHint": "开启公开后才有咕咕号和邀请链接",
-    "makePublicFailed": "开启公开失败"
+    "makePublicFailed": "开启公开失败",
+    "makePrivateFailed": "关闭公开失败"
   },
   "dialog": {
     "close": "关闭对话框",

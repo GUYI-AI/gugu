@@ -63,21 +63,19 @@ it('adds a fresh native model to a running session menu but sends a not-yet-adve
   })).toMatchObject({ kind: 'reload', modelId: 'new-model', source: 'harness' });
 });
 
-it('lists both subscription accounts and restarts only when switching credentials', () => {
+it('lists only the current subscription and keeps the native model choice unqualified', () => {
   const model = { id: 'same', name: 'Same model' };
-  const first = 'subscription:a:same';
-  const second = 'subscription:b:same';
   const accounts = [
     { connectionId: 'a', name: 'Personal', current: true, models: [model] },
     { connectionId: 'b', name: 'Work', current: false, models: [model] },
   ];
   expect(ownModelTierOptions({ route: 'own', live: { same: { name: model.name } },
     catalog: catalog({ models: [model], subscriptionGroups: accounts }) })).toEqual({
-    [first]: { name: model.name, groupLabel: 'Personal', subscriptionAccountId: 'a' },
-    [second]: { name: model.name, groupLabel: 'Work', subscriptionAccountId: 'b' },
+    same: { name: model.name, groupLabel: 'Personal', subscription: true },
   });
   expect(planModelSwitch({
-    selection: { source: 'own', modelId: second }, currentModel: first,
+    selection: { source: 'own', modelId: 'same' }, currentModel: 'same',
     advertised: ['same'], runningOn: 'own', catalog: [],
-  })).toMatchObject({ kind: 'reload', modelId: second, source: 'harness' });
+    liveSetting: { channel: 'acp-config-option', ack: 'ack', recovery: 'none', reloadRequired: false },
+  })).toMatchObject({ kind: 'hot', modelId: 'same', wireValue: 'same' });
 });

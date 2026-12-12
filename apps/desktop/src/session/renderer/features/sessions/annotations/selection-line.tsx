@@ -11,7 +11,7 @@ import { sessionAnnotations, type FileAnnotationSelection, type MessageAnnotatio
  * is open the words it is about stay marked (`marked`): its input takes the page's own selection away, and the person would
  * no longer see what they are writing about.
  */
-type Line = { id: string; at: DOMRect; within: HTMLElement; container: HTMLElement | null; marked?: Range; number: number; save: (text: string) => void };
+type Line = { id: string; at: DOMRect; box: DOMRect; within: HTMLElement; container: HTMLElement | null; marked?: Range; number: number; save: (text: string) => void };
 let lines: readonly Line[] = [];
 const listeners = new Set<() => void>();
 const changed = (next: readonly Line[]) => { lines = next; for (const listener of listeners) listener(); };
@@ -25,7 +25,7 @@ export function openCommentLine(conversation: AnnotationConversation, at: Range 
   const draft = sessionAnnotations.forConversation(conversation);
   const marked = 'startContainer' in at ? at : undefined;
   changed([...lines.filter((current) => current.within !== within), { id: crypto.randomUUID(),
-    at: marked ? marked.getBoundingClientRect() : at as DOMRect, marked, within, container, number: draft.nextAnnotationNumber,
+    at: marked ? marked.getBoundingClientRect() : at as DOMRect, box: within.getBoundingClientRect(), marked, within, container, number: draft.nextAnnotationNumber,
     save: (text) => { if (text) draft.add({ ...selection, annotation: text }); } }]);
 }
 
@@ -59,7 +59,7 @@ function SelectionLine({ line }: { line: Line }) {
     doc.addEventListener('wheel', outside, true);
     return () => { doc.removeEventListener('pointerdown', outside, true); doc.removeEventListener('wheel', outside, true); };
   }, [line]);
-  const box = line.within.getBoundingClientRect(), width = Math.min(320, Math.max(0, box.width - 16));
+  const { box } = line, width = Math.min(320, Math.max(0, box.width - 16));
   return <div data-occludes-browser-page data-selection-line className="gugu-skin fixed" style={{
     zIndex: 'var(--z-popover)', width,
     left: Math.max(box.left + 8, Math.min(line.at.left, box.right - width - 8)),

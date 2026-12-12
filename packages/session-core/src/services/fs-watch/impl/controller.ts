@@ -72,7 +72,8 @@ export function createFsWatchController(options: CreateFsWatchControllerOptions)
     } catch (error) {
       if (!watch || activeWatches.get(id) === watch) {
         if (watch) activeWatches.delete(id);
-        events.emit(key, { kind: 'error', message: errorMessage(error, key) });
+        const code = (error as NodeJS.ErrnoException | undefined)?.code;
+        events.emit(key, { kind: 'error', message: errorMessage(error, key), ...(typeof code === 'string' ? { code } : {}) });
       }
       try {
         await watch?.handle.release();

@@ -96,54 +96,20 @@ it('opens the original photo picker only from the empty-draft attachment action'
   expect(attach()).toBeNull()
   expect(host!.querySelector('[contenteditable]')?.textContent).toBe('一行文字')
 })
-it('defers the third-line expand control until compositionend without replacing the input or losing the caret', async () => {
+it('shows the third-line expand control while composing without replacing the input, losing the caret or ending the composition', async () => {
   const { editor, composer, blur, end } = await mount()
   await page.getByTestId('chat-composer').fill('第一行\n第二行')
   await until('two committed lines with Send', () => composer.hasAttribute('data-phone-multiline') && !!composer.querySelector('[data-phone-send]'))
   editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
   const engine = (editor as HTMLElement & { editor: { commands: { setContent: (text: string) => void } } }).editor
   engine.commands.setContent('<p>第一行</p><p>第二行</p><p>正在输入中文</p>')
-  await frames()
-  expect(composer.hasAttribute('data-phone-attachment-row')).toBe(false)
-  expect(composer.querySelector('[data-phone-send]')).not.toBeNull()
-  expect(composer.querySelector('[data-phone-editor-toggle]')).toBeNull()
-  expect(end).not.toHaveBeenCalled()
   const selection = getSelection()!, node = editor.lastElementChild!.firstChild!, range = document.createRange()
   range.setStart(node, 2); range.collapse(true); selection.removeAllRanges(); selection.addRange(range)
-  editor.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '中文' }))
-  await until('third-line expand committed', () => composer.hasAttribute('data-phone-attachment-row') && !!composer.querySelector('[data-phone-editor-toggle]'))
+  await until('third-line expand while composing', () => composer.hasAttribute('data-phone-attachment-row') && !!composer.querySelector('[data-phone-editor-toggle]'))
   expect(host!.querySelector('[contenteditable]')).toBe(editor)
   expect(selection.anchorNode).toBe(node); expect(selection.anchorOffset).toBe(2)
-  expect(document.activeElement).toBe(editor); expect(blur).not.toHaveBeenCalled(); expect(end).toHaveBeenCalledTimes(1)
+  expect(document.activeElement).toBe(editor); expect(blur).not.toHaveBeenCalled(); expect(end).not.toHaveBeenCalled()
 })
-it('freezes the empty-to-one-line layout throughout composition and applies it only after compositionend', async () => {
-  const { editor, composer, attach, blur, end } = await mount(); editor.focus()
-  const left = editor.getBoundingClientRect().left
-  editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
-  const engine = (editor as HTMLElement & { editor: { commands: { setContent: (text: string) => void } } }).editor
-  engine.commands.setContent('中'); editor.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, data: '中' }))
-  await frames()
-  expect(composer.hasAttribute('data-phone-has-text')).toBe(false); expect(composer.hasAttribute('data-phone-multiline')).toBe(false)
-  expect(editor.getBoundingClientRect().left).toBe(left); expect(attach()!.getBoundingClientRect().width).toBe(44); expect(end).not.toHaveBeenCalled()
-  editor.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '中' }))
-  await until('committed one-line layout', () => composer.hasAttribute('data-phone-has-text') && !attach())
-  expect(host!.querySelector('[contenteditable]')).toBe(editor); expect(document.activeElement).toBe(editor); expect(blur).not.toHaveBeenCalled(); expect(end).toHaveBeenCalledTimes(1)
-})
-it('keeps a composing line-break in the original editor and preserves its caret when the committed layout changes', async () => {
-  const { editor, composer, blur, end } = await mount()
-  await page.getByTestId('chat-composer').fill('一行')
-  await until('single text line', () => composer.hasAttribute('data-phone-has-text'))
-  editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
-  const engine = (editor as HTMLElement & { editor: { commands: { setContent: (text: string) => void } } }).editor
-  engine.commands.setContent('<p>第一行</p><p>正在输入中文</p>'); await frames()
-  expect(composer.hasAttribute('data-phone-multiline')).toBe(false); expect(end).not.toHaveBeenCalled()
-  const selection = getSelection()!, node = editor.lastElementChild!.firstChild!, range = document.createRange(); range.setStart(node, 2); range.collapse(true); selection.removeAllRanges(); selection.addRange(range)
-  editor.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '中文' }))
-  await until('committed multi-line layout', () => composer.hasAttribute('data-phone-multiline'))
-  expect(host!.querySelector('[contenteditable]')).toBe(editor); expect(selection.anchorNode).toBe(node); expect(selection.anchorOffset).toBe(2)
-  expect(document.activeElement).toBe(editor); expect(blur).not.toHaveBeenCalled(); expect(end).toHaveBeenCalledTimes(1)
-})
-
 it('keeps attachments reachable on clear even if DOM selectionchange has not reached the editor', async () => {
   const { editor, composer, attach, blur } = await mount()
   await page.getByTestId('chat-composer').fill('删回一行')

@@ -279,11 +279,11 @@ export interface OpencodeServeOptions {
   sessionCreatePatch?: Readonly<{ agent?: string }>
   /** How long to wait for the HTTP API to actually answer before failing loud. */
   readyTimeoutMs?: number
-  /** How long a 204-admitted prompt has to actually start a turn before we call it a silent drop. */
+  /** How long a 2xx-admitted prompt has to actually start a turn before we call it a silent drop. */
   turnStartTimeoutMs?: number
   /**
    * Upper bound on a STARTED turn's completion. Symmetric to turnStartTimeoutMs: that one bounds
-   * "204 admitted but no turn started"; this one bounds "turn started but no terminal SSE ever
+   * "HTTP admitted but no turn started"; this one bounds "turn started but no terminal SSE ever
    * arrives" (backend silently dies, gateway 4xx/5xx with no error frame, dropped stream). Past it
    * the in-flight fact is settled as errored so authority `running` cannot be pinned forever.
    */
@@ -494,9 +494,9 @@ export class OpencodeServeSession {
   }
 
   /**
-   * Deliver one user message and hand back a turn receipt. 204 means "admitted to the store", NOT
+   * Deliver one user message and hand back a turn receipt. A 2xx means "admitted to the store", NOT
    * "a turn started" — so we still confirm turn-start over SSE and fail loud on the silent-drop shape
-   * (204 then no busy, no idle: e.g. a mis-routed model that never runs). completion resolves on the
+   * (2xx then no busy, no idle: e.g. a mis-routed model that never runs). completion resolves on the
    * next `session.idle`, rejects on `session.error`.
    */
   async injectPrompt(text: string, beforeAdmission?: () => void): Promise<SessionpageTurnReceipt> {
@@ -531,8 +531,8 @@ export class OpencodeServeSession {
       ...(currentAgent ? { agent: currentAgent } : {}),
       parts: [{ type: 'text', text }],
     })
-    if (status !== 204) {
-      throw new Error(`opencode serve: prompt_async returned ${status}, expected 204`)
+    if (status < 200 || status >= 300) {
+      throw new Error(`opencode serve: prompt_async returned ${status}, expected 2xx`)
     }
     await turnStarted
     return { turnId, completion }
@@ -871,7 +871,7 @@ export class OpencodeServeSession {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.busyWaiters = this.busyWaiters.filter((w) => w !== onBusy)
-        reject(new Error(`opencode serve: prompt admitted (204) but no turn started within ${timeoutMs}ms`))
+        reject(new Error(`opencode serve: prompt admitted but no turn started within ${timeoutMs}ms`))
       }, timeoutMs)
       const onBusy = () => { clearTimeout(timer); resolve() }
       this.busyWaiters.push(onBusy)
