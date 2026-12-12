@@ -7,8 +7,9 @@ import { publishInstallation, readInstallation } from './standalone-kernel-files
 
 const settings = vi.hoisted(() => ({ kernel: 'standalone', update: vi.fn(async (_key: string, value: { kernel: string }) => { settings.kernel = value.kernel; }) }));
 const provider = vi.hoisted(() => ({ digest: 'one', info: vi.fn() }));
+const warn = vi.hoisted(() => vi.fn());
 vi.mock('electron', () => ({ app: {} }));
-vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
+vi.mock('@main/lib/logger', () => ({ log: { warn } }));
 vi.mock('../settings/settings-service', () => ({
   appSettingsService: { get: async () => ({ kernel: settings.kernel }), update: settings.update },
 }));
@@ -28,7 +29,9 @@ async function install() {
   const item = { ...asset, installedBytes: 123, directory, executablePath };
   await mkdir(directory);
   await writeFile(executablePath, 'chrome', { mode: 0o755 });
-  await writeFile(path.join(directory, 'INSTALLATION_COMPLETE'), '');
+  await writeFile(path.join(directory, 'INSTALLATION_COMPLETE'), JSON.stringify({
+    browserVersion: item.version, sha256: item.sha256, revision: item.revision,
+  }));
   await publishInstallation(root, item);
   return item;
 }
@@ -36,6 +39,7 @@ beforeEach(async () => {
   root = await mkdtemp(path.join(tmpdir(), 'kernel-service-'));
   settings.kernel = 'standalone';
   settings.update.mockClear();
+  warn.mockClear();
   provider.digest = 'one';
   provider.info.mockReset().mockResolvedValue(asset);
   service = new StandaloneKernelService(root);
@@ -62,6 +66,37 @@ describe('device browser installation', () => {
     expect((await readInstallation(root))?.version).toBe('155');
     await rm(item.executablePath);
     expect(await service.status()).toMatchObject({ installation: null, needsRepair: true });
+  });
+
+  it('refuses an empty marker on both publication and reuse, as Browser Use does', async () => {
+    const item = await install();
+    await writeFile(path.join(item.directory, 'INSTALLATION_COMPLETE'), '');
+    await expect(publishInstallation(root, item)).rejects.toThrow();
+    expect(await service.status()).toMatchObject({ installation: null, needsRepair: true });
+    await expect(service.action({ type: 'use-installed', version: item.version })).rejects.toThrow();
+    expect(settings.update).not.toHaveBeenCalled();
+    expect(await service.action('remove')).toMatchObject({ installation: null, needsRepair: false });
+  });
+
+  it('logs a read failure once across polls and again after recovery', async () => {
+    const item = await install();
+    const good = await readFile(record(), 'utf8');
+    await writeFile(record(), '{"version":');
+    await Promise.all([service.status(), service.status()]);
+    expect((await service.status()).needsRepair).toBe(true);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith('Standalone browser installation needs repair', {
+      error: expect.stringContaining('SyntaxError'),
+    });
+    await writeFile(record(), good);
+    expect((await service.status()).needsRepair).toBe(false);
+    expect(warn).toHaveBeenCalledOnce();
+    await rm(item.executablePath);
+    expect((await service.status()).needsRepair).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenLastCalledWith('Standalone browser installation needs repair', {
+      error: expect.stringContaining('ENOENT'),
+    });
   });
 
   it('makes a truncated record removable instead of losing the settings row', async () => {

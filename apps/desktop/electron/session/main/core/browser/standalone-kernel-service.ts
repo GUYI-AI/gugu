@@ -28,6 +28,7 @@ export class StandaloneKernelService {
       await appSettingsService.update('browser', { ...browser, kernel });
     },
     installation: () => this.installation(),
+    reportRepair: error => log.warn('Standalone browser installation needs repair', { error: String(error) }),
     install: async ({ asset, signal, progress }) => {
       const { program, digest } = browserUseInstaller();
       if (!program) throw new Error('Install and turn on the Browser Use App to download the standalone browser');

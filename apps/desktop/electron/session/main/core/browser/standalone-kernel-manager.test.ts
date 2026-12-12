@@ -27,6 +27,7 @@ function fixture(source: { provider: BrowserKernelProvider; asset: StandaloneKer
     source: probe,
     selection: async () => selection,
     select, installation: async () => installed, install, remove,
+    reportRepair: vi.fn(),
     failure: (error: unknown) => (String(error).includes('checksum') ? 'verify' as const : 'failed' as const),
   });
   return { manager, probe, install, select, completion, remove, selected: () => selection };

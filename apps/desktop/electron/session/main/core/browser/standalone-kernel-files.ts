@@ -24,13 +24,9 @@ async function validate(root: string, record: unknown): Promise<StandaloneKernel
     throw new Error('Unexpected browser installation path');
   }
   await access(item.executablePath, constants.X_OK);
-  // 0.4.5 wrote an empty marker. Newer installers include the archive receipt.
-  const receipt = await readFile(marker, 'utf8');
-  if (receipt) {
-    const pin = JSON.parse(receipt);
-    if (pin?.revision !== item.revision || pin?.sha256 !== item.sha256 || pin?.browserVersion !== item.version) {
-      throw new Error('Browser installation receipt mismatch');
-    }
+  const pin = JSON.parse(await readFile(marker, 'utf8'));
+  if (pin?.revision !== item.revision || pin?.sha256 !== item.sha256 || pin?.browserVersion !== item.version) {
+    throw new Error('Browser installation receipt mismatch');
   }
   return item;
 }
@@ -53,6 +49,7 @@ export async function publishInstallation(root: string, installation: Standalone
 }
 
 /** Browser Use's .lock protocol, including when the App has since been removed.
+ * Keep in sync with lockFolder in GUYI-AI/gugu-apps sources/browser-use/program-src/install-browser.mjs.
  * Publish a complete decimal PID and serialize dead-owner takeover with its installer. */
 async function lockRemoval(root: string): Promise<() => Promise<void>> {
   const lock = path.join(root, '.lock');

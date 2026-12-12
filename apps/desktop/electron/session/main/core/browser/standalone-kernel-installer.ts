@@ -10,7 +10,7 @@ import { appsService } from '../apps/apps-root';
 
 /**
  * The standalone engine is Chrome for Testing, downloaded by the Browser Use App's installer
- * (`program/lib/install-browser.mjs`, Browser Use 0.4.5): it pins each platform's archive by sha256 and checks it
+ * (`program/lib/install-browser.mjs`, Browser Use 0.4.6): it pins each platform's archive by sha256 and checks it
  * before the folder is used. Gugu runs it on its own Node with the egress proxy, reads one JSON object per stdout line,
  * and never downloads Chrome itself.
  */

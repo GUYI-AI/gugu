@@ -7,6 +7,7 @@ type Dependencies = {
   selection(): Promise<BrowserKernelKind>;
   select(value: BrowserKernelKind): Promise<void>;
   installation(): Promise<StandaloneKernelInstallation | null>;
+  reportRepair(error: unknown): void;
   install(input: { asset: StandaloneKernelAsset; signal: AbortSignal; progress(value: StandaloneKernelProgress): void }): Promise<StandaloneKernelInstallation>;
   remove(selectBuiltin: () => Promise<void>): Promise<void>;
   /** Which failure the person is told about; the full error is the caller's to log. */
@@ -20,14 +21,26 @@ export class StandaloneKernelManager {
   private active: Operation | null = null;
   private writes: Promise<unknown> = Promise.resolve();
   private error: BrowserKernelError | null = null;
+  private repairReported = false;
 
   constructor(private readonly dependencies: Dependencies) {}
 
+  private async installationStatus() {
+    try {
+      const installation = await this.dependencies.installation();
+      this.repairReported = false;
+      return { installation, needsRepair: false };
+    } catch (error) {
+      if (!this.repairReported) this.dependencies.reportRepair(error);
+      this.repairReported = true;
+      return { installation: null, needsRepair: true };
+    }
+  }
+
   async status(): Promise<BrowserKernelStatus> {
-    let needsRepair = false;
-    const [selected, installation, { provider, asset }] = await Promise.all([
+    const [selected, { installation, needsRepair }, { provider, asset }] = await Promise.all([
       this.dependencies.selection(),
-      this.dependencies.installation().catch(() => { needsRepair = true; return null; }),
+      this.installationStatus(),
       this.dependencies.source().catch(() => ({ provider: 'unavailable' as const, asset: null })),
     ]);
     const active = this.active;
