@@ -30,9 +30,9 @@ const menuPopup = cn('gg-menu', menu.menuSurface)
 // Ordinary popup widths do not depend on the current rows. Both retain Base UI's collision allowance.
 const viewportMenuWidth = 'max-w-[calc(100vw-16px)]'
 // A phone has no hover to show a cut label's tooltip (MenuTextLabel): there a menu takes its rows' width, 240 at least.
-// The long-press message list (PhoneMessageMenu) is a phone's only and is sized the same: phoneMenuListWidth.
 const mainMenuWidth = 'w-[240px] [:root[data-phone-root]_&]:w-max [:root[data-phone-root]_&]:min-w-[240px]'
-export const phoneMenuListWidth = cn('w-max min-w-[240px]', viewportMenuWidth)
+// The long-press message list (PhoneMessageMenu) is shown only on a phone, so these same classes give it the phone width.
+export const phoneMenuListWidth = cn(mainMenuWidth, viewportMenuWidth)
 const submenuWidth = 'w-[200px]'
 const mainMenuPopup = cn(menuPopup, mainMenuWidth, viewportMenuWidth)
 const submenuPopup = cn(menuPopup, submenuWidth, viewportMenuWidth)
