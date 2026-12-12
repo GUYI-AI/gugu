@@ -3451,7 +3451,7 @@ function showSourceState(current) {
   }
   if (state.current !== current) return
   document.body.classList.toggle('json-dirty', source.dirty)
-  if (touchPane?.matches && state.picks.length) requestAnimationFrame(placeSelection)
+  if (state.picks.length) requestAnimationFrame(placeSelection)
   showSyncWord()
   const note = source.deleted ? state.t.deletedHere : source.tooLarge !== null ? fmt(state.t.grewTooLarge, { size: sizeOf(source.tooLarge) }) : null
   // A failed save's words stay until a save goes through.
@@ -3614,12 +3614,12 @@ function showToHost(shown) {
   const picked = shown && current ? state.picks.filter((pick) => pick.lines && pick.text) : []
   const header = $('doc-selection')
   header.toggleAttribute('data-file-selection-header', !!touchPane?.matches)
-  header.toggleAttribute('data-copy-only', !!current?.source?.dirty || !!current?.view?.composing)
-  gugu.files.showSelection(picked.length && (!touchPane?.matches || (picked.length <= 8 && picked.length === state.picks.length)) ? {
+  const located = !document.body.classList.contains('json-dirty') && !current?.view?.composing && picked.length === state.picks.length
+  gugu.files.showSelection(shown && current && state.picks.length ? {
     file: current.entry,
-    text: picked.map((pick) => pick.text).join('\n'),
+    text: state.picks.map((pick) => pick.text).join('\n'),
     // Each range its place, as a pill's link writes lines; the host names them (「第 3–4 行」).
-    places: picked.slice(0, 8).map(({ lines: [first, last] }) => ({ at: { lines: first === last ? `${first}` : `${first}-${last}` } })),
+    places: (located ? picked : []).map(({ lines: [first, last] }) => ({ at: { lines: first === last ? `${first}` : `${first}-${last}` } })),
     ...(current.file.type === 'text' ? {} : { code: true }),
     rect: { x: shown.from.left, y: shown.from.top, width: Math.max(0, (shown.at.right ?? shown.at.left) - shown.from.left), height: Math.max(0, shown.at.bottom - shown.from.top) },
   } : null)
@@ -3654,6 +3654,9 @@ document.addEventListener('selectionchange', () => {
   }
 })
 document.addEventListener('scroll', placeSelection, true)
+for (const type of ['compositionstart', 'compositionend']) document.addEventListener(type, () => {
+  if (state.picks.length) requestAnimationFrame(placeSelection)
+})
 
 // A place as the pill a cite makes (#7238): its lines (`at`: `{ lines, h }` — h finds them again once the file changes),
 // named by them; the file's name before them is gugu's. A preview block without lines names none: it points at the file.

@@ -21,7 +21,7 @@ afterEach(async () => {
   document.getSelection()?.removeAllRanges()
 })
 
-it.each([390, 1000])('keeps native source selection and the one menu (a phone\'s: Copy) usable at %spx', async width => {
+it.each([390, 1000])('keeps native source selection and the one menu (Copy and Cite) usable at %spx', async width => {
   await page.viewport(width, 700)
   const cite = vi.fn()
   host = document.createElement('div')
@@ -41,7 +41,7 @@ it.each([390, 1000])('keeps native source selection and the one menu (a phone\'s
   document.getSelection()?.addRange(range)
   document.dispatchEvent(new Event('selectionchange'))
   await until('the selected range offers the menu', () => !!document.querySelector('.gugu-selection-menu button'))
-  expect([...document.querySelectorAll<HTMLElement>('.gugu-selection-menu button')].map(button => button.dataset.fileSelectionAction)).toEqual(['copy'])
+  expect([...document.querySelectorAll<HTMLElement>('.gugu-selection-menu button')].map(button => button.dataset.fileSelectionAction)).toEqual(['copy', 'cite'])
   const box = document.querySelector('.gugu-selection-menu')!.getBoundingClientRect()
   expect(box.left).toBeGreaterThanOrEqual(0)
   expect(box.right).toBeLessThanOrEqual(width)
@@ -67,8 +67,8 @@ it('comments on a source selection into the conversation\'s draft: the file wher
   range.setEnd(selected, 8)
   document.getSelection()?.addRange(range)
   document.dispatchEvent(new Event('selectionchange'))
-  await until('the file offers Copy · Comment', () => document.querySelectorAll('.gugu-selection-menu button').length === 2)
-  expect([...document.querySelectorAll<HTMLElement>('.gugu-selection-menu button')].map(button => button.dataset.fileSelectionAction)).toEqual(['copy', 'send'])
+  await until('the file offers Copy · Cite · Comment', () => document.querySelectorAll('.gugu-selection-menu button').length === 3)
+  expect([...document.querySelectorAll<HTMLElement>('.gugu-selection-menu button')].map(button => button.dataset.fileSelectionAction)).toEqual(['copy', 'cite', 'send'])
   await act(async () => { await userEvent.click(document.querySelector('.gugu-selection-menu [data-file-selection-action="send"]')!) })
   const editor = () => document.querySelector<HTMLFormElement>('[data-annotation-editor]')
   await until('the line is open at the selection', () => !!editor())

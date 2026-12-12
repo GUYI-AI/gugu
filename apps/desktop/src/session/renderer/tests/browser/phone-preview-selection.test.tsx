@@ -16,8 +16,10 @@ import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 
-it.each(['cite', 'send', 'agent', 'cancel', 'archived', 'switch', 'scroll', 'switch-confirm'])('a phone file selection stays native until %s in the title bar', async (action) => {
-  await page.viewport(375, 700)
+const actions = ['cite', 'send', 'agent', 'cancel', 'archived', 'switch', 'switch-confirm']
+it.each([...actions, 'scroll', ...actions.map(action => 'desktop-' + action)])('a file selection stays native until %s', async (scenario) => {
+  const mobile = !scenario.startsWith('desktop-'), action = scenario.replace('desktop-', '')
+  await page.viewport(mobile ? 375 : 1440, 700)
   const host = document.body.appendChild(document.createElement('div'))
   host.className = 'gugu-skin'
   host.style.cssText = 'position:fixed;inset:0'
@@ -33,13 +35,14 @@ it.each(['cite', 'send', 'agent', 'cancel', 'archived', 'switch', 'scroll', 'swi
       <ChatStoreProvider value={chatStore({ sendMessageToChat,
         identitiesById: { agent: archive ? { ...agent, session_archived_at: '2026-04-01' } : agent, friend: displayIdentity('friend') },
         chats: [chat({ id: 'private', peer_user_id: 'agent' }), chat({ id: 'other', peer_user_id: 'friend' }), chat({ kind: 'group', id: 'group' })] })}>
-        <MessageFilePreviewPanel mobile fill kind="markdown" content={'# Meeting notes\n\nDiscuss next Friday at 10.'}
+        <MessageFilePreviewPanel mobile={mobile} fill kind="markdown" content={'# Meeting notes\n\nDiscuss next Friday at 10.'}
           file={{ fileName: file.name, mimeType: 'text/markdown', sizeBytes: 44 }} loading={false} onClose={close}
           selectable={{ conversation, file: selectedFile, sends: true, cite }} />
         <SelectionLineLayer />
       </ChatStoreProvider>
     </AuthContext.Provider>))
-  const button = (id: string) => host.querySelector<HTMLButtonElement>('[data-slot="pane-header"] [data-file-selection-action="'+id+'"]')
+  const menu = mobile ? '[data-slot="pane-header"]' : '.gugu-selection-menu'
+  const button = (id: string) => document.querySelector<HTMLButtonElement>(menu + ' [data-file-selection-action="'+id+'"]')
   const select = async (end: number) => {
     const text = document.createTreeWalker(host.querySelector('[data-file-cite] p')!, NodeFilter.SHOW_TEXT).nextNode()!
     await act(async () => {
@@ -53,11 +56,20 @@ it.each(['cite', 'send', 'agent', 'cancel', 'archived', 'switch', 'scroll', 'swi
     const top = body.getBoundingClientRect().top
     expect(button('cite')).toBeNull()
     await select(12)
-    expect(button('cite')).not.toBeNull()
-    expect(button('copy')).toBeNull()
-    expect(document.querySelector('.gugu-selection-menu')).toBeNull()
+    if (!mobile) await until('floating actions', () => !!button('copy'))
+    const items = [...document.querySelectorAll<HTMLElement>(menu + ' [data-file-selection-action]')]
+    expect(items.map(item => item.dataset.fileSelectionAction)).toEqual([...(mobile ? [] : ['copy']), 'cite', 'send', 'agent'])
+    expect(items.every(item => item.querySelector('svg') && item.innerText.trim())).toBe(true)
+    if (mobile) expect(document.querySelector('.gugu-selection-menu')).toBeNull()
     expect(body.getBoundingClientRect().top).toBe(top)
     await select(19)
+    if (!mobile) await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
+    if (action === 'cite') {
+      await userEvent.keyboard('{Alt>}{F10}{/Alt}{End}')
+      expect(document.activeElement).toBe(button('agent'))
+      await userEvent.keyboard('{Home}' + (mobile ? '' : '{ArrowRight}'))
+      expect(document.activeElement).toBe(button('cite'))
+    }
     const other = { name: 'other.md', target: 'gugu-file://' + crypto.randomUUID() }
     if (action === 'switch') {
       await render(false, other)
@@ -79,10 +91,10 @@ it.each(['cite', 'send', 'agent', 'cancel', 'archived', 'switch', 'scroll', 'swi
       expect(button('agent')).not.toBeNull()
       return
     }
-    await act(async () => userEvent.click(button(action === 'cite' || action === 'send' ? action : 'agent')!))
+    await act(async () => action === 'cite' ? userEvent.keyboard('{Enter}') : userEvent.click(button(action === 'send' ? action : 'agent')!))
     if (action === 'cite') {
       expect(cite).toHaveBeenCalledWith(expect.objectContaining({ quote: '', refs: [expect.objectContaining({ label: expect.stringContaining('notes.md') })] }))
-      expect(close).toHaveBeenCalledOnce()
+      expect(close).toHaveBeenCalledTimes(mobile ? 1 : 0)
     } else if (action === 'send') {
       await until('comment editor', () => !!document.querySelector('[data-annotation-editor]'))
       expect(draft.items).toHaveLength(0)

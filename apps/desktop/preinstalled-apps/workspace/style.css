@@ -479,7 +479,7 @@ body[data-state='doc'] .doc-message, body.gone .modes { display: none; }
 #doc-selection:not([hidden]) ~ :is(.doc-path, .doc-title),
 #doc-selection:not([hidden]) ~ .doc-actions > :not(#more) { display: none; }
 #doc-selection { flex: 1; min-width: 0; }
-#doc-selection .gugu-selection-menu { position: static; justify-content: center; padding: 0; box-shadow: none; }
+#doc-selection .gugu-selection-menu { position: static; width: auto; flex-wrap: nowrap; overflow-x: auto; justify-content: safe center; padding: 0; box-shadow: none; }
 #doc-selection .gugu-selection-menu > button { padding-inline: var(--em-spacing-sm); }
 .doc-head { container: doc-head / inline-size; height: 41px; box-sizing: border-box; flex-wrap: nowrap; padding: 2px 8px; gap: 6px; }
 .doc-actions { flex: 0 1 auto; min-width: auto; flex-wrap: nowrap; gap: 4px; }

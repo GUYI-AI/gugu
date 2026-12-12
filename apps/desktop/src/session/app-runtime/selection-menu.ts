@@ -1,6 +1,6 @@
 import { fileRefOf, type AppFileRef } from '@shared/extensions/app-runtime-protocol';
 import { selectionFileKey, type SelectionMenuItem } from '@shared/extensions/file-selection';
-import { drawSelectionMenu, placeSelectionMenu } from '@shared/extensions/selection-menu-dom';
+import { drawSelectionMenu, placeSelectionMenu, selectionKey } from '@shared/extensions/selection-menu-dom';
 import { guguError, type GuguHost } from './host';
 
 /**
@@ -28,7 +28,8 @@ export function selectionMenuApi(host: GuguHost) {
     if (!items?.length) return;
     const current = shown;
     const title = document.querySelector<HTMLElement>('[data-file-selection-header]');
-    const available = title?.hasAttribute('data-copy-only') ? items.filter(item => item.id === 'copy') : items;
+    const located = Array.isArray(current.places) && current.places.length > 0 && current.places.length <= 8 && (current.text?.length ?? 0) <= 16 * 1024;
+    const available = located ? items : items.filter(item => item.id === 'copy');
     menu = drawSelectionMenu(document, available, Boolean(current.text), (action) => {
       const viewport = { width: window.innerWidth, height: window.innerHeight };
       if (action === 'copy') void host.clipboard?.writeText(current.text ?? '');
@@ -46,6 +47,7 @@ export function selectionMenuApi(host: GuguHost) {
   const listen = () => {
     if (listening) return;
     listening = true;
+    document.addEventListener('keydown', event => selectionKey(menu, event));
     document.addEventListener('pointerdown', (event) => {
       if (event.button !== 0 || (menu && event.composedPath().includes(menu))) return;
       pressing = true;

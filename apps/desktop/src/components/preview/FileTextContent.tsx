@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
+import { useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { Markdown } from '../markdown/Markdown'
@@ -9,7 +9,7 @@ import { selectionMenu, type FileReference } from '@/session/shared/extensions/f
 import { useLocale } from '@/i18n'
 import { fileTextRange, sourceLineRange, type FileTextRange } from './file-text-range'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
-import { FileSelectionMenu } from './FileSelectionMenu'
+import { FileSelectionMenu, type AgentSelection } from './FileSelectionMenu'
 import { linesPlace, selectionCite, type SelectionCite } from './quote-preview-file'
 import { useOpenWebLink } from '@/hooks/useOpenWebLink'
 import { isDom } from '@shared/dom-realm'
@@ -100,14 +100,16 @@ function useFileSelection(content: string, kind: FileTextKind, selectable?: File
 }
 
 function renderFileSelectionMenu({ selection, root, close }: ReturnType<typeof useFileSelection>, selectable: FileTextSelection,
-  items: ReturnType<typeof selectionMenu>, container: ReturnType<typeof useUiPortalContainer>, kind: FileTextKind) {
+  items: ReturnType<typeof selectionMenu>, container: ReturnType<typeof useUiPortalContainer>, kind: FileTextKind, agent?: AgentSelection) {
   if (!selection) return null
   const { range, quote: { startLine, endLine, text } } = selection
   const { conversation, file } = selectable
   const places = [linesPlace(startLine, endLine)]
   const clearNative = () => root.current?.ownerDocument.getSelection()?.removeAllRanges()
   const cite = () => selectable.cite(selectionCite(conversation!, file!, { text, places, ...(kind === 'text' ? { code: true } : {}) }))
-  return <FileSelectionMenu items={items} text={text} container={container} onClose={close}
+  const words = range.toString()
+  return <FileSelectionMenu items={items} text={words === text + '\n' ? text : words} container={container} onClose={close}
+    agent={agent && words.trim() ? { label: agent.label, press: () => { agent.press(words); clearNative() } } : undefined}
     anchor={() => range.collapsed ? root.current!.querySelector(`[data-file-line="${startLine}"]`)!.parentElement!.getBoundingClientRect() : range.getBoundingClientRect()}
     onCite={() => { void cite(); clearNative() }}
     onSend={() => {
@@ -116,16 +118,18 @@ function renderFileSelectionMenu({ selection, root, close }: ReturnType<typeof u
     }} />
 }
 
-export function FileTextContent({ content, kind, style, selectable, titleSelection }: {
+export function FileTextContent({ content, kind, style, selectable, titleSelection, onSelection, agent }: {
   content: string; kind: FileTextKind
-  style?: CSSProperties; selectable?: FileTextSelection; titleSelection?: boolean
+  style?: CSSProperties; selectable?: FileTextSelection; titleSelection?: boolean; onSelection?: (active: boolean) => void; agent?: AgentSelection
 }) {
   const { t } = useTranslation('messaging')
   const { resolvedLocale } = useLocale()
   const openWebLink = useOpenWebLink('newTab')
   const container = useUiPortalContainer()
   const gesture = useFileSelection(content, kind, titleSelection ? undefined : selectable)
-  const items = useMemo(() => selectable ? selectionMenu(selectable.conversation, Boolean(selectable.file), selectable.sends, resolvedLocale) : [],
+  const active = !!gesture.selection
+  useLayoutEffect(() => { onSelection?.(active) }, [active, onSelection])
+  const items = useMemo(() => selectable ? selectionMenu(selectable.conversation, Boolean(selectable.file), selectable.sends, resolvedLocale, true) : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by value: callers hand a new object each render
     [JSON.stringify(selectable?.conversation ?? null), Boolean(selectable?.file), selectable?.sends, resolvedLocale])
   return <>
@@ -140,6 +144,6 @@ export function FileTextContent({ content, kind, style, selectable, titleSelecti
           </div>)}
         </div> : <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'inherit', fontSize: 'var(--font-body)', lineHeight: 1.65 }}>{content}</pre>}
     </div>
-    {selectable && !titleSelection && renderFileSelectionMenu(gesture, selectable, items, container, kind)}
+    {selectable && !titleSelection && renderFileSelectionMenu(gesture, selectable, items, container, kind, agent)}
   </>
 }

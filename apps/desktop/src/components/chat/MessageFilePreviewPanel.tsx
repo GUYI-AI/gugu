@@ -14,6 +14,7 @@ import { htmlSelectionRect } from '../preview/html-preview-selection'
 import { fileTextRange } from '../preview/file-text-range'
 import { linesPlace, selectionCite } from '../preview/quote-preview-file'
 import { useLocale } from '@/i18n'
+import { selectionKey } from '@shared/extensions/selection-menu-dom'
 import { selectionMenu } from '@shared/extensions/file-selection'
 import { ForwardMessageDialog } from './ForwardMessageDialog'
 import { useAuth } from '@/store/auth'
@@ -166,7 +167,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     // A picture an agent opened in a tab (open_in_tab): drawn whole, the viewer one click away for zoom.
     if (kind === 'image') return <div className="flex h-full w-full items-center justify-center p-4"><img data-testid="message-file-preview-image" src={content} alt={file.fileName} onError={() => setUndrawable(content)} onClick={onOpenImage} className={`max-h-full max-w-full object-contain${onOpenImage ? ' cursor-zoom-in' : ''}`} /></div>
     if (!isTextKind(kind)) return null
-    return kind === 'text' && /\.csv$/i.test(file.fileName) ? <CsvTable content={content} /> : <FileTextContent titleSelection={mobile} key={content} content={content} kind={kind} selectable={selectable} style={{ padding: fileToolbar ? '4px 18px 16px' : '16px 18px', zoom }} />
+    return kind === 'text' && /\.csv$/i.test(file.fileName) ? <CsvTable content={content} /> : <FileTextContent titleSelection={mobile} onSelection={selection.onSelection} agent={selection.agent} key={content} content={content} kind={kind} selectable={selectable} style={{ padding: fileToolbar ? '4px 18px 16px' : '16px 18px', zoom }} />
   }
   return <FileZoomViewContext.Provider value={zoomView}>
     <aside ref={viewerRef} data-testid="message-file-preview-panel" data-preview-kind={kind} style={{ width: fullWidth ? '100%' : 'clamp(380px, 38vw, 520px)', height: '100%', flexShrink: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderLeft: fullWidth ? undefined : '1px solid var(--border-subtle)', background: 'var(--bg)' }}>
@@ -210,6 +211,8 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
       if (!latest || !allowed(latest)) throw new Error(t('forward.failed'))
       await read().sendMessageToChat(latest.id, [words, note.text].filter(Boolean).join('\n'))
     }} />
+  const key = JSON.stringify([conversation, file?.target, owner])
+  useLayoutEffect(() => () => { setWords(''); setVisible(false) }, [key, kind, content, mobile])
   const active = mobile && !!conversation && !!file
   useLayoutEffect(() => {
     const body = selectionRoot.current
@@ -217,9 +220,10 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
     const listeners = new AbortController()
     const update = () => setVisible(!!commentTarget(kind, body, content))
     body.ownerDocument.addEventListener('selectionchange', update, listeners)
+    body.ownerDocument.addEventListener('keydown', event => selectionKey(body.closest('aside')?.querySelector<HTMLElement>('.gg-preview-selection') ?? null, event), listeners)
     body.addEventListener('scroll', update, { signal: listeners.signal, capture: true })
-    return () => { listeners.abort(); setWords(''); setVisible(false) }
-  }, [active, selectionRoot, file?.target, owner, kind, content])
+    return () => listeners.abort()
+  }, [active, selectionRoot, key, kind, content])
   useEffect(() => {
     const body = selectionRoot.current, viewer = body?.closest('aside')
     if (!body || !viewer || !conversation || !file || !sends) return
@@ -240,7 +244,8 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
     viewer.addEventListener(FILE_VIEWER_MENU_EVENT, receive)
     return () => viewer.removeEventListener(FILE_VIEWER_MENU_EVENT, receive)
   }, [commentContainer, file, content, conversation, kind, selectionRoot, sends])
-  if (!visible || !conversation || !file || !selectable) return { dialog, key: mobile ? file?.target : undefined }
+  if (!mobile) return { dialog, key, onSelection: setVisible, agent: agents.length && conversation && file ? { label, press: setWords } : undefined }
+  if (!visible || !conversation || !file || !selectable) return { dialog, key }
   const press = async (id: string) => {
     const body = selectionRoot.current!
     const pick = commentTarget(kind, body, content)
@@ -254,9 +259,11 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
   }
   const items = selectionMenu(conversation, true, selectable.sends, resolvedLocale, true).filter(item => item.id !== 'copy')
   const actions = agents.length ? [...items, { id: 'agent', label }] : items
-  return { dialog, key: file.target, buttons: <div className="flex min-w-0 flex-1 items-center justify-center gap-3">
-    {actions.map(({ id, label }) => <IconButton key={id} size="lg" aria-label={label} data-file-selection-action={id}
-      onPointerDown={event => event.preventDefault()} onClick={() => void press(id)}>{id === 'cite' ? <Reply /> : id === 'send' ? <MessageSquare /> : <SquareArrowRight />}</IconButton>)}
+  return { dialog, key, buttons: <div className="gg-preview-selection" role="toolbar">
+    {actions.map(({ id, label }, i) => <Button key={id} tabIndex={i ? -1 : 0} variant="ghost" aria-label={label} data-file-selection-action={id}
+      onPointerDown={event => event.preventDefault()} onClick={() => void press(id)}>
+      {id === 'cite' ? <Reply /> : id === 'send' ? <MessageSquare /> : <SquareArrowRight />}<span>{label}</span>
+    </Button>)}
   </div> }
 }
 

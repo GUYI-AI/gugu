@@ -29,6 +29,26 @@ describe('the selection menu while the file menu is open', () => {
     }
   })
 
+  it('does not send stale or partial locations from Files, even for an unchanged desktop range', () => {
+    const api = opened()
+    const valid = { file, places: [{ at: { lines: '3' } }], text: 'First', rect }
+    const ids = () => [...document.querySelectorAll<HTMLElement>('[data-file-selection-action]')].map(item => item.dataset.fileSelectionAction)
+    try {
+      api.show(valid)
+      expect(ids()).toEqual(['copy', 'cite'])
+      api.show({ ...valid, places: [] })
+      expect(ids()).toEqual(['copy'])
+      api.show({ ...valid, places: Array(9).fill(valid.places[0]) })
+      expect(ids()).toEqual(['copy'])
+      api.show({ ...valid, text: 'a'.repeat(16385) })
+      expect(ids()).toEqual(['copy'])
+      api.show(valid)
+      expect(ids()).toEqual(['copy', 'cite'])
+    } finally {
+      api.show(null)
+    }
+  })
+
   it('goes while it is open, is not drawn for a selection told meanwhile, and comes back when the page tells one after', () => {
     const api = opened()
     const words = { file, places: [{ at: { lines: '3' } }], text: 'First', rect }
