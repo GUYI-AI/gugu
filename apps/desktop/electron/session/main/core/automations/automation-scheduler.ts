@@ -340,6 +340,14 @@ export class AutomationScheduler {
             code: 'deadline_exceeded',
           });
           this.callbacks.onRunStep(skipped);
+          // The run may have covered this schedule at startup but expired before a slot opened.
+          if (entry.run.triggerKind === 'cron') {
+            const now = Date.now();
+            const [missing] = await enabledAutomationsWithoutQueuedRun(now, entry.automation.id);
+            if (missing && !this.deletingAutomationIds.has(missing.id)) {
+              await this.scheduleNextCronRun(missing, now, 'AutomationScheduler failed to schedule after queue expiry');
+            }
+          }
           madeProgress = true;
           continue;
         }

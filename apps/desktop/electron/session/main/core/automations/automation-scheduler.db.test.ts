@@ -351,6 +351,47 @@ describe('AutomationScheduler bootstrap self-healing', () => {
       .toEqual([{ scheduled_at: Date.UTC(2026, 4, 16, 9) }]);
   });
 
+  it.each([0, -1000])('preserves a daily schedule across a full pool (start offset %i ms)', async (offset) => {
+    const cutoff = Date.UTC(2026, 4, 15, 9);
+    vi.setSystemTime(cutoff + offset);
+    seedProject(fixture);
+    const id = seedAutomation(fixture);
+    const target = await insertTestRun(id, {
+      scheduledAt: Date.UTC(2026, 4, 14, 9),
+      deadlineAt: cutoff,
+    });
+
+    // Older weekly runs hold every slot until two seconds after the daily deadline.
+    const weekly = { expr: '0 8 * * 4', tz: 'UTC' };
+    for (let i = 0; i < 4; ++i) {
+      const blocker = seedAutomation(fixture, { id: 'weekly-' + i, triggerConfig: JSON.stringify(weekly) });
+      await insertTestRun(blocker, {
+        scheduledAt: Date.UTC(2026, 4, 14, 8),
+        deadlineAt: Date.UTC(2026, 4, 21, 8),
+        triggerConfigSnapshot: weekly,
+      });
+    }
+    const record = recordingCallbacks();
+    const { executor, release } = makeHeldExecutor();
+    const execute = vi.fn(executor);
+    const scheduler = new AutomationScheduler(record.callbacks, execute);
+    scheduler.start();
+    await record.when(() => record.steps.filter(r => r.status === 'creating_session').length === 4);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(execute).toHaveBeenCalledTimes(4);
+    expect(getRunRow(fixture, target.id)?.status).toBe('queued');
+
+    await vi.advanceTimersByTimeAsync(2000 - offset);
+    release();
+    await record.reached(target.id, 'skipped');
+    await vi.advanceTimersByTimeAsync(120000);
+    scheduler.stop();
+    expect(getRunRow(fixture, target.id)?.error).toContain('deadline_exceeded');
+    expect(execute.mock.calls.some(([, run]) => run.id === target.id)).toBe(false);
+    expect(fixture.sqlite.prepare("SELECT scheduled_at FROM automation_runs WHERE automation_id = ? AND status = 'scheduled'").all(id))
+      .toEqual([{ scheduled_at: Date.UTC(2026, 4, 16, 9) }]);
+  });
+
   it('is idempotent — calling reload() twice creates no duplicates', async () => {
     const now = Date.UTC(2026, 4, 15, 12, 0, 0);
     vi.setSystemTime(now);

@@ -703,7 +703,7 @@ export async function markDueCronRunsQueued(
   });
 }
 
-export async function enabledAutomationsWithoutQueuedRun(now: number): Promise<Automation[]> {
+export async function enabledAutomationsWithoutQueuedRun(now: number, automationId?: string): Promise<Automation[]> {
   const rows = await db
     .select({ automation: automations })
     .from(automations)
@@ -719,6 +719,7 @@ export async function enabledAutomationsWithoutQueuedRun(now: number): Promise<A
     )
     .where(
       and(
+        automationId === undefined ? undefined : eq(automations.id, automationId),
         eq(automations.enabled, 1),
         hasProjectOrAgent,
         isNull(automations.deletedAt),
