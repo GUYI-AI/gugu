@@ -19,11 +19,14 @@ export async function clearStandaloneChrome155Data(
   if (installedVersion !== CHROME155_LAYOUT) throw new Error('The installed Chrome storage layout is not verified');
   const profile = pool.directoryFor(partition);
   await pool.resetProfile(partition, async withHost => {
-    const keys = kind === 'siteData' || kind === 'all' ? await readStoppedProfile(profile, installedVersion) : [];
+    const inventory = await readStoppedProfile(profile, installedVersion);
+    const keys = kind === 'siteData' || kind === 'all' ? inventory : [];
     await withHost(async command => {
-      for (const storageKey of keys) await command('Storage.clearDataForStorageKey', { storageKey, storageTypes: SITE_TYPES });
-      if (kind === 'all' || kind === 'cookies') await command('Network.clearBrowserCookies');
-      if (kind === 'all' || kind === 'cache') await command('Network.clearBrowserCache');
+      const clock = new AbortController();
+      const timeout = setTimeout(() => clock.abort(new Error('The browser did not confirm the clear; data may have been partially cleared')), 15_000);
+      timeout.unref();
+      try { await sendClearCommands(command, keys, kind, clock.signal); }
+      finally { clearTimeout(timeout); }
     });
   });
 }
@@ -32,4 +35,18 @@ async function readStoppedProfile(profile: string, version: string): Promise<str
   const scratch = await mkdtemp(path.join(tmpdir(), 'gugu-chrome155-'));
   try { return await readChrome155ProfileKeys(profile, version, scratch); }
   finally { await rm(scratch, { recursive: true, force: true }); }
+}
+
+
+async function sendClearCommands(
+  command: StandaloneHostCommand, keys: string[], kind: BrowsingDataKind, signal: AbortSignal,
+): Promise<void> {
+  async function send(method: string, params?: Record<string, unknown>) {
+    signal.throwIfAborted();
+    await command(method, params, signal);
+    signal.throwIfAborted();
+  }
+  for (const storageKey of keys) await send('Storage.clearDataForStorageKey', { storageKey, storageTypes: SITE_TYPES });
+  if (kind === 'all' || kind === 'cookies') await send('Network.clearBrowserCookies');
+  if (kind === 'all' || kind === 'cache') await send('Network.clearBrowserCache');
 }

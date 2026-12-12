@@ -181,7 +181,8 @@ export async function readChrome155ProfileKeys(profile: string, version: string,
 
   // Partitioned/nondefault IndexedDB and Cache Storage live under the numeric bucket directory.
   // Resolve the exact key via QuotaManager; never infer it from a hashed cache directory.
-  for (const entry of await readdir(store, { withFileTypes: true })) {
+  const entries = await existing(store, 'directory') ? await readdir(store, { withFileTypes: true }) : [];
+  for (const entry of entries) {
     if (entry.isFile()) continue;
     const key = quota.get(entry.name);
     if (!entry.isDirectory() || !key) throw invalidLayout();

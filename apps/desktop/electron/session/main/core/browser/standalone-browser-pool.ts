@@ -2,9 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { isBrowserPartition } from './webview-security';
 
-export type StandaloneHostCommand = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
+export type StandaloneHostCommand = (method: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>;
 export type StandaloneProfilePage = { state(): { url: string } };
-export type StandalonePoolPage = { hostCommand?(method: string, params: Record<string, unknown>): Promise<unknown> };
+export type StandalonePoolPage = { hostCommand?(method: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> };
 export type StandaloneBrowserDriver<Page, Screen extends StandaloneProfilePage> = {
   pageFor(id: string, url: string | undefined, signal: AbortSignal, popup?: string): Promise<Page>;
   existingPage(id: string): Promise<Screen | null>;
@@ -155,9 +155,16 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
       const page = await this.open({ browserId: id, partition, signal: AbortSignal.timeout(30_000) });
       if (!page.hostCommand) throw new Error('The standalone browser host connection is unavailable');
       const hostCommand = page.hostCommand.bind(page);
-      await operation((method, params = {}) => hostCommand(method, params));
+      await operation((method, params = {}, signal) => hostCommand(method, params, signal));
     } finally {
-      await this.closePage(partition, id);
+      const entry = this.profiles.get(partition);
+      // The temporary page owns the reset's entire driver. Retire the process rather
+      // than waiting on another command reply from the transport that may have stalled.
+      if (entry?.tabs.has(id)) {
+        entry.closing = entry.browser.dispose();
+        await entry.closing;
+        this.profiles.delete(partition);
+      }
     }
   }
 
