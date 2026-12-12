@@ -71,4 +71,34 @@ describe('group alias row', () => {
     await expect.element(input()).toHaveValue('Ops')
     expect(patchChat).not.toHaveBeenCalled()
   })
+
+  it('follows a newer value while unedited, and keeps and saves an unsaved edit', async () => {
+    root.render(<GroupAliasRow chat={chat('Saved')} />)
+    await expect.element(input()).toHaveValue('Saved')
+    root.render(<GroupAliasRow chat={chat('Remote')} />)
+    await expect.element(input()).toHaveValue('Remote')
+
+    await input().fill('Local draft')
+    root.render(<GroupAliasRow chat={chat('Remote 2')} />)
+    await expect.element(input()).toHaveValue('Local draft')
+    await userEvent.keyboard('{Enter}')
+    await vi.waitFor(() => expect(updateDisplayAlias).toHaveBeenCalledExactlyOnceWith('viewer', { kind: 'group', id: 'g1' }, 'Local draft'))
+
+    await input().fill('Other')
+    await userEvent.keyboard('{Escape}')
+    await expect.element(input()).toHaveValue('Remote 2')
+  })
+
+  it('clears the failure mark once the failed value is edited, without saving again', async () => {
+    vi.mocked(updateDisplayAlias).mockRejectedValue(new Error('offline'))
+    root.render(<GroupAliasRow chat={chat(null)} />)
+    await input().fill('Pending')
+    await userEvent.keyboard('{Enter}')
+    await expect.element(input()).toHaveAttribute('aria-invalid', 'true')
+    await input().fill('')
+    await userEvent.keyboard('{Enter}')
+    await expect.element(input()).not.toHaveAttribute('aria-invalid')
+    expect(input().element().getAttribute('title')).toBeNull()
+    expect(updateDisplayAlias).toHaveBeenCalledTimes(1)
+  })
 })
