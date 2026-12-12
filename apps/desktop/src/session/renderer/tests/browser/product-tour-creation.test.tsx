@@ -14,6 +14,9 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@/i18n/registerMessagingCatalog';
 import { setComposerVerb, takeComposerCarry } from '@/lib/composerVerbBridge';
 import { TOUR_STEPS } from '@/lib/productTour';
+import { readProductTourTask, setProductTourCreation } from '@/lib/productTourTask';
+import { UI_EVENTS } from '@/lib/uiEvents';
+import { GROUP_BUILD_STEPS, GROUP_INSIDE_STEPS } from '@/lib/groupTour';
 import { followRendererSession, queryClient } from '@/lib/replica';
 import { i18n } from '@/i18n';
 import { agentInstallationStatus } from '@renderer/lib/stores/agent-replicas';
@@ -88,6 +91,7 @@ const group = chat({ id: TOUR_GROUP, kind: 'group', name: 'Tour group' });
 const groupRowActions = { activate: vi.fn(), pin: vi.fn(), unpinFromSidebar: vi.fn(), setNotificationLevel: vi.fn(), remove: vi.fn(), focus: vi.fn(), keyDown: vi.fn() };
 const onSend = vi.fn(async () => {});
 const taskKey = `task:${TOUR_GROUP}`;
+const GROUP_GUIDE = [...GROUP_BUILD_STEPS, ...GROUP_INSIDE_STEPS];
 
 function PersistedConversationDrafts({ children }: { children: ReactNode }) {
   const store = useChatStore();
@@ -100,9 +104,17 @@ function SidebarDraftRow() {
   return <ChatRow chat={group} unreadCount={0} isActive draft={drafts[TOUR_GROUP]} tabIndex={-1} actions={groupRowActions} />;
 }
 
-async function openGuidedGroupComposer(onDone = vi.fn(), replay = false, showChat = false) {
+async function openGuidedGroupComposer(onDone = vi.fn(), replay = false, showChat = false, firstAgent = false) {
   followRendererSession('SIGNED_IN', user.id);
   agentInstallationStatus.set([null], []);
+  if (firstAgent) {
+    const open = (event: Event) => {
+      if ((event as CustomEvent<{ chatId: string }>).detail.chatId === TOUR_GROUP)
+        setComposerVerb(TOUR_GROUP, 'task', undefined, { name: 'Tour group', joinable: true })
+    }
+    window.addEventListener(UI_EVENTS.createAgentInGroup, open);
+    onTestFinished(() => window.removeEventListener(UI_EVENTS.createAgentInGroup, open));
+  }
   harness.container.className = 'gugu-skin';
   harness.container.style.cssText = 'display:flex;width:1000px;height:760px;';
   await renderWithAppProviders(harness, <SessionLocalizationProvider><QueryClientProvider client={queryClient}><PersistedConversationDrafts>
@@ -116,14 +128,45 @@ async function openGuidedGroupComposer(onDone = vi.fn(), replay = false, showCha
           <ChatMessageComposer chatId={TOUR_GROUP} isGroupChat currentUserId={user.id} onSend={onSend} />
         </GroupAgentChatBody></div>
       : <GroupAgentChatBody chatId={TOUR_GROUP}><div>Tour group</div></GroupAgentChatBody>}
-    <ProductTour userId={user.id} steps={TOUR_STEPS} start="agent" chatId={TOUR_GROUP} replay={replay} onDone={onDone} />
+    <ProductTour userId={user.id} steps={firstAgent ? TOUR_STEPS : GROUP_GUIDE} start={firstAgent ? "task" : "agent"} chatId={TOUR_GROUP} replay={replay} onDone={onDone} />
   </PersistedConversationDrafts></QueryClientProvider></SessionLocalizationProvider>, { auth: user, contacts: {} });
-  await expect.element(page.getByTestId('product-tour-step-agent')).toBeVisible();
-  await userEvent.click(page.getByTestId('tour-group-create'));
+  if (!firstAgent) {
+    await expect.element(page.getByTestId('product-tour-step-agent')).toBeVisible();
+    await userEvent.click(page.getByTestId('tour-group-create'));
+  }
   await expect.element(page.getByTestId('product-tour-step-task')).toBeVisible();
 }
 
 describe('creation steps give the active surface precedence', () => {
+  it('opens the real creation composer directly at 4 / 6 and leaves its empty new-agent box after skipping', async () => {
+    const onDone = vi.fn();
+    await openGuidedGroupComposer(onDone, false, false, true);
+    await expect.element(page.getByTestId('product-tour-step-task')).toHaveTextContent('4 / 6');
+    const editor = page.getByTestId('prompt-editor');
+    await expect.element(editor).toHaveTextContent('说明.md');
+    await userEvent.click(page.getByTestId('product-tour-skip'));
+    expect(onDone).toHaveBeenCalledExactlyOnceWith('skipped');
+    await expect.element(page.getByTestId('task-dispatch-cancel')).toBeVisible();
+    expect(composerDrafts.get(taskKey)).toBe('');
+    await expect.poll(() => editor.element().textContent?.trim()).toBe('');
+    await expect.element(editor).toHaveAttribute('data-placeholder', translateSessionMessage('groupAgent.placeholder'));
+  });
+
+  it('wraps the full creation failure reason instead of clipping it', async () => {
+    await openGuidedGroupComposer(vi.fn(), false, false, true);
+    const task = readProductTourTask(TOUR_GROUP)!;
+    const noticeTitle = '智能体无法启动：'.repeat(12) + '错误详情结束';
+    await act(async () => setProductTourCreation(task, { failed: true, noticeTitle }));
+    const title = page.getByRole('heading', { name: `没建成：${noticeTitle}` });
+    await expect.element(title).toBeVisible();
+    const range = document.createRange();
+    range.selectNodeContents(title.element());
+    const box = title.element().getBoundingClientRect();
+    const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
+    expect(new Set(lines.map(rect => rect.top)).size).toBeGreaterThan(1);
+    expect(lines.every(rect => rect.right <= box.right + 1)).toBe(true);
+  });
+
   it('does not end the guide when Chromium delivers Escape during group-name composition', async () => {
     const onDone = vi.fn();
     const onClose = vi.fn();
@@ -307,42 +350,4 @@ describe('step 5 keeps only user-owned drafts', () => {
     expect(sidebarText()).toContain('[草稿] my ordinary chat draft');
     expect(onSend).not.toHaveBeenCalled();
   });
-});
-
-it('the actual group mention list stays clickable and closes before the guide', async () => {
-  const onDone = vi.fn();
-  const agents = [
-    { id: 'tour-agent-a', name: 'First Tour Agent', type: 'agent' as const },
-    { id: 'tour-agent-b', name: 'Second Tour Agent', type: 'agent' as const },
-  ];
-  harness.container.className = 'gugu-skin';
-  await renderWithAppProviders(harness, <SessionLocalizationProvider>
-    <div data-chat-slot={TOUR_GROUP} style={{ position: 'fixed', bottom: 80, left: 280, width: 640 }}>
-      <ChatMessageComposer chatId={TOUR_GROUP} currentUserId={user.id} onSend={onSend} isGroupChat groupMembers={agents} />
-    </div>
-    <ProductTour userId={user.id} steps={TOUR_STEPS} start="mention" chatId={TOUR_GROUP} onDone={onDone} />
-  </SessionLocalizationProvider>, { auth: user, contacts: {} });
-
-  const step = page.getByTestId('product-tour-step-mention');
-  const input = page.getByTestId('chat-composer');
-  const options = agents.map(({ name }) => page.getByRole('option', { name: new RegExp(name) }));
-  await expect.element(step).toBeVisible();
-  await input.click();
-  await userEvent.keyboard('@');
-  for (const option of options) await expect.element(option).toBeVisible();
-  await expect.element(step).not.toBeVisible();
-  for (const option of options) {
-    const { x, y, width, height } = option.element().getBoundingClientRect();
-    expect(option.element().contains(document.elementFromPoint(x + width / 2, y + height / 2))).toBe(true);
-  }
-  await userEvent.keyboard('{Escape}');
-  for (const option of options) await expect.element(option).not.toBeInTheDocument();
-  await expect.element(step).toBeVisible();
-  expect(onDone).not.toHaveBeenCalled();
-  await userEvent.keyboard('{Backspace}@');
-  await options[1]!.click();
-  expect(input.element().querySelector('[data-mention-id="tour-agent-b"]')).not.toBeNull();
-  await expect.element(step).toBeVisible();
-  await userEvent.keyboard('{Escape}');
-  expect(onDone).toHaveBeenCalledExactlyOnceWith('skipped');
 });

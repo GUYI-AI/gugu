@@ -694,7 +694,7 @@ function renderComposerPromptEditor(props: ChatComposerProps, state: ComposerInt
     queryCommands, onCommand, getPromptHistory,
   } = props;
   const {
-    canSubmit, disabled, isWorking, inlineImages, phoneCapsule, phoneEditor, receiveEditor, receiveInput,
+    canSubmit, disabled, isWorking, inlineImages, receiveEditor, receiveInput,
     handlePastedText, handleSubmit,
   } = state;
   const { queueEdit } = state.queue;
@@ -709,7 +709,6 @@ function renderComposerPromptEditor(props: ChatComposerProps, state: ComposerInt
       placeholder={resolvedPlaceholder}
       disabled={disabled || !!queueEdit?.pending}
       onChange={(text) => applyComposerInputChange(text, state, onInputChange)}
-      onDocumentClear={phoneCapsule ? phoneEditor.onDocumentClear : undefined}
       onPasteText={queueEdit ? undefined : handlePastedText}
       clearOnSubmit={queueEdit ? false : (editorOptions?.clearOnSubmit ?? true)}
       hostDropTypes={onDataDropped ? dataDropTypes : undefined}

@@ -6,9 +6,9 @@ import { identityDb } from '../supabase'
 import { safeStickerName, type PreparedSticker } from './customStickerImage'
 import {
   STICKER_RPC_BATCH, StickerLibraryError, stickerLibraryFault, type StickerLibraryCursor, type StickerLibraryFilter,
-  type StickerLibraryItem, type StickerMeta, type StickerMutationResult,
+  type StickerLibraryItem, type StickerDescription, type StickerMeta, type StickerMutationResult,
 } from './stickerLibraryModels'
-import { parseStickerFile, parseStickerOverview, parseStickerPage, parseStickerReceipts, parseStickerUpload, stickerBase64 } from './stickerLibraryWire'
+import { parseStickerUndoCopy, parseStickerFile, parseStickerOverview, parseStickerPage, parseStickerReceipts, parseStickerUpload, stickerBase64 } from './stickerLibraryWire'
 import { stickerWriteDb } from './stickerWriteTransport'
 
 let account = getRendererSession()?.user.id
@@ -72,15 +72,19 @@ export async function stageStickerFile(owner: string, id: string, local?: AbortS
     { type: picture.type, lastModified: Date.parse(addedAt) })
 }
 
+export async function readStickerUndoCopy(owner: string, id: string, local?: AbortSignal) {
+  return parseStickerUndoCopy(await rpc(identityDb.rpc('read_my_sticker', { p_id: id }), stickerOwnerSignal(owner, local)), id)
+}
+
 export async function markStickerPicked(owner: string, id: string, signal?: AbortSignal) {
   await writeRpc(stickerWriteDb.rpc('mark_my_sticker_picked', { p_id: id }), owner, signal)
 }
 
-export type StickerUpload = Pick<StickerMeta, 'name' | 'tags' | 'collectionId'> & PreparedSticker & { id: string }
+export type StickerUpload = Pick<StickerMeta, 'name' | 'tags' | 'collectionId'> & PreparedSticker & { id: string; metadata?: StickerDescription }
 async function uploadItem(item: StickerUpload) {
   const [picture, thumbnail] = await Promise.all([stickerBase64(item.picture), stickerBase64(item.thumbnail)])
   return { id: item.id, name: item.name, tags: item.tags, collection_id: item.collectionId,
-    picture_b64: picture, picture_type: item.picture.type, thumbnail_b64: thumbnail, thumbnail_type: item.thumbnail.type }
+    picture_b64: picture, picture_type: item.picture.type, thumbnail_b64: thumbnail, thumbnail_type: item.thumbnail.type, ...item.metadata }
 }
 
 export async function uploadStickerBatch(owner: string, items: StickerUpload[], local?: AbortSignal) {

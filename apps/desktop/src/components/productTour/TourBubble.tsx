@@ -21,7 +21,7 @@ type PopupProps = ComponentProps<typeof Popover.Popup>
 export function TourBubble({
   anchor, anchorRect, side, align, sideOffset, alignOffset, collisionPadding, positionerClassName,
   popupRef, initialFocus, finalFocus, onOpenChange, testId, buttonTestIdPrefix,
-  current, total, title, body, error, onSkip, onPrevious, onNext, extra,
+  current, total, title, body, error, onSkip, onPrevious, onNext, extra, chapter, continueAfterLast, note, primaryLabel,
 }: {
   anchor: PositionerProps['anchor']
   /** Use the whole highlighted area when the step points at several controls. */
@@ -42,6 +42,10 @@ export function TourBubble({
   /** 1-based. */
   current: number
   total: number
+  note?: ReactNode
+  primaryLabel?: ReactNode
+  chapter?: string
+  continueAfterLast?: boolean
   title: ReactNode
   body: ReactNode
   error?: string | null
@@ -52,7 +56,7 @@ export function TourBubble({
 }) {
   const { t } = useTranslation('productTour')
   const id = useId()
-  const last = current === total
+  const last = current === total && !continueAfterLast
   const reference = anchorRect
     ? { contextElement: anchor instanceof Element ? anchor : undefined, getBoundingClientRect: () => anchorRect }
     : anchor
@@ -64,18 +68,19 @@ export function TourBubble({
           arrowPadding={16} collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'start' }} className={positionerClassName}>
           <Popover.Popup ref={popupRef} className="product-tour-bubble" role="dialog" aria-labelledby={`${id}title`} aria-describedby={total > 1 ? `${id}progress` : undefined} initialFocus={initialFocus} finalFocus={finalFocus} data-testid={testId}>
             <Popover.Arrow className="product-tour-arrow" />
-            {total > 1 && <div className="product-tour-kicker" id={`${id}progress`} aria-label={t('stepAria', { current, total })}>
-              {t('stepProgress', { current, total })}
+            {total > 1 && <div className="product-tour-kicker" id={`${id}progress`} aria-label={chapter ? `${chapter} ${t('stepAria', { current, total })}` : t('stepAria', { current, total })}>
+              {chapter && `${chapter} `}{t('stepProgress', { current, total })}
             </div>}
             <h2 id={`${id}title`}>{title}</h2>
-            <p>{body}</p>
+            {body && <p>{body}</p>}
+            {note && <p role="status" className="product-tour-note">{note}</p>}
             {error && <p role="alert" className="product-tour-error">{error}</p>}
             <footer className="product-tour-actions">
               {last && onNext ? <span /> : <Button variant="ghost" size="sm" onClick={onSkip} data-testid={`${buttonTestIdPrefix}-skip`}>{t('group.endGuide')}</Button>}
               <div>
                 {onPrevious && <Button variant="ghost" size="sm" onClick={onPrevious} data-testid={`${buttonTestIdPrefix}-previous`}>{t('previous')}</Button>}
                 {extra}
-                {onNext && <Button variant="primary" size="sm" data-primary onClick={onNext} data-testid={`${buttonTestIdPrefix}-next`}>{last ? t('done') : t('next')}</Button>}
+                {onNext && <Button variant="primary" size="sm" data-primary onClick={onNext} data-testid={`${buttonTestIdPrefix}-next`}>{primaryLabel ?? (last ? t('done') : t('next'))}</Button>}
               </div>
             </footer>
           </Popover.Popup>

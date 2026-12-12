@@ -82,7 +82,10 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
         birthChatId: chatId,
         tourTask,
       }}
-      onCreated={() => { setComposerVerb(chatId, null); if (tourTask) productTourTaskCreated(chatId); }}
+      onCreated={({ cardId, sessionId }) => {
+        setComposerVerb(chatId, null);
+        if (tourTask) productTourTaskCreated(chatId, cardId ? { cardId, sessionId } : undefined);
+      }}
     />
   );
 });

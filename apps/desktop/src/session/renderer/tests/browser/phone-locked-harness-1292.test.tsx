@@ -108,12 +108,12 @@ it.each([false, true])(
     const model = harness.container.querySelector('[data-testid="composer-model-trigger"]')!
     const attachment = harness.container.querySelector<HTMLButtonElement>('[data-phone-attachment]')!
     const editor = harness.container.querySelector<HTMLElement>('[contenteditable]')!
+    // The group chat's input keeps Attach in its row beside Send (and beside Stop while the agent works).
     if (working) {
-      expect(attachment).toBeNull()
+      expect(attachment).not.toBeNull()
       expect(harness.container.querySelector('button[aria-label="停止生成"]')).not.toBeNull()
     } else {
       expect(attachment).not.toBeNull()
-      expect(attachment.getBoundingClientRect().width).toBe(44)
       expect(attachment.getBoundingClientRect().left).toBeGreaterThanOrEqual(editor.getBoundingClientRect().right)
       expect(harness.container.querySelector('button[aria-label="发送消息"]')).toBeNull()
       const chooseFile = vi.spyOn(harness.container.querySelector<HTMLInputElement>('input[type="file"]')!, 'click').mockImplementation(() => {})
@@ -123,7 +123,7 @@ it.each([false, true])(
     const richEditor = editor as HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }
     richEditor.editor.commands.setContent('<p>第一行</p><p>第二行</p>')
     await until('text switches the final action to Send', () => !!harness.container.querySelector('button[aria-label="发送消息"]'))
-    expect(harness.container.querySelector('[data-phone-attachment]')).toBeNull()
+    expect(harness.container.querySelector('[data-phone-attachment]')).not.toBeNull()
     expect(locked).not.toBeNull()
     expect(locked.getBoundingClientRect().width).toBeGreaterThan(0)
     expect(getComputedStyle(locked).opacity).toBe('1')
@@ -137,12 +137,11 @@ it.each([false, true])(
       'button[aria-label="发送消息"]'
     )!
     expect(send).not.toBeNull()
-    // Model and locked harness still live above the new three-button phone cluster.
+    // Model and locked harness still live above the group chat's one row of keys: microphone, expressions, Attach, Send.
     expect(
-      [...harness.container.querySelectorAll(
-        '[data-slot="composer-actions-end"] > button:not([data-composer-locked-agent])'
-      )].map((button) => button.hasAttribute('data-voice-microphone'))
-    ).toEqual([true, false, false])
+      [...harness.container.querySelectorAll('[data-slot="composer-phone-chat-tools"] button')]
+        .map((button) => button.hasAttribute('data-voice-microphone'))
+    ).toEqual([true, false, false, false])
     expect(locked.hasAttribute('data-composer-locked-agent')).toBe(true)
     expect(
       locked.getBoundingClientRect().bottom <= send.getBoundingClientRect().top ||

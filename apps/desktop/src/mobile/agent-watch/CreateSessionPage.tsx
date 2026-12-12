@@ -475,7 +475,7 @@ function CreateOnMachine({
 
   const editorApi = useRef<PromptEditorRef | null>(null)
   // The same one row of phone actions as a group chat (owner 12-06: one input in and outside groups).
-  const expressions = useSessionComposerExpressions(editorApi, !creating, JSON.stringify([device.device_id, draftKey]), true)
+  const expressions = useSessionComposerExpressions(editorApi, !creating, JSON.stringify([device.device_id, draftKey]))
   const replaceAttachment = draftKey && attachmentAdapter && !createdAwaitingFiles.has(draftKey) && !creating
     ? async (id: string, file: File, caption: string) => {
         const composer = runtime.thread.composer

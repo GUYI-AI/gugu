@@ -3,19 +3,18 @@ import { cp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/p
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { copyMobileRuntimeNotices } from './mobile-runtime-notices.mjs'
+import { mobileRuntimeResolver } from './mobile-runtime-resolver.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
-const piRoot = await realpath(join(root, 'apps/mobile/node_modules/@earendil-works/pi-coding-agent'))
+const { source, piRoot, alias } = await mobileRuntimeResolver(root)
 const out = join(root, 'apps/mobile/android/app/src/main/assets/agent-runtime')
-// Pi modules the phone reuses but Pi does not export (runtime/image-preview.mjs); vitest.config.ts maps the same names.
-const piInternals = { '@earendil-works/pi-coding-agent/exif-orientation': join(piRoot, 'dist/utils/exif-orientation.js') }
 await mkdir(out, { recursive: true })
 const built = await build({
-  entryPoints: [join(root, 'apps/mobile/runtime/agent.mjs')], outfile: join(out, 'agent.mjs'), bundle: true,
+  entryPoints: [join(source, 'agent.mjs')], outfile: join(out, 'agent.mjs'), bundle: true,
   platform: 'node', target: 'node24', format: 'esm', minify: true,
   banner: { js: "import { createRequire as __guguCreateRequire } from 'node:module'; const require = __guguCreateRequire(import.meta.url);" },
   external: ['@earendil-works/clipboard', 'quickjs-wasi', '@silvia-odwyer/photon-node'],
-  alias: { '@capacitor/core': join(root, 'apps/mobile/runtime/phone-capacitor.mjs'), ...piInternals }, metafile: true,
+  alias, metafile: true,
 })
 // Keep the license and notice files of every npm package actually included in the embedded bundle.
 const packages = new Map()

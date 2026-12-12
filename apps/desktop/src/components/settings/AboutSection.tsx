@@ -97,7 +97,7 @@ export function AboutSection() {
         <div className="gg-about-brand">{t('about.brand')}</div>
         <div className="gg-about-text">{t('about.tagline')}</div>
         <div className="gg-about-version">
-          {live.state !== 'error' && <span className="gg-about-text">{t('about.currentVersion')} {version ?? <Unknown className="w-12" />}</span>}
+          {live.state !== 'error' && <span className="gg-about-text">{t('about.currentVersion')} <span className="whitespace-nowrap">{version ?? <Unknown className="w-12" />}</span></span>}
           {/* @@@5813 更新说明在官网上那一页:装完新版第一次打开时会自己带他去一次,这里是随时回头再看的入口(product spec)。
               常驻 —— ❌ 不因为「这次没取到」把入口藏掉,那样用户会以为咕咕没这功能。 */}
           <Button variant="ghost" size="sm" data-testid="about-release-notes" className="gg-about-link"
