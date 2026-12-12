@@ -21,29 +21,29 @@ export function AliasInput({ alias, onSave, ...input }: {
   const saved = alias?.trim() ?? ''
   const [draft, setDraft] = useState(saved)
   const [saving, setSaving] = useState(false)
-  const [failed, setFailed] = useState('')
+  // A failed save is kept with the text it tried to save, and shown only while that text is still the unsaved draft:
+  // a newer value from elsewhere may have replaced it before the failure arrived.
+  const [failure, setFailure] = useState<{ text: string; message: string } | null>(null)
+  const failed = failure && failure.text === draft.trim() && failure.text !== saved ? failure.message : ''
   // Whether the text is an unsaved edit is decided when a newer value arrives: the text follows it when it still
   // equals the value it was saved as (no edit) or already equals the newer one.
-  const draftNow = useRef(draft)
   const savedBefore = useRef(saved)
-  useEffect(() => { draftNow.current = draft }, [draft])
   useEffect(() => {
-    const text = draftNow.current.trim()
-    if (text === savedBefore.current || text === saved) { setDraft(saved); setFailed('') }
+    const before = savedBefore.current
     savedBefore.current = saved
+    setDraft((text) => (text.trim() === before || text.trim() === saved ? saved : text))
   }, [saved])
 
   const save = async () => {
     const next = draft.trim()
     if (next === saved || saving) return
     setSaving(true)
-    setFailed('')
+    setFailure(null)
     try {
       await onSave(next)
     } catch (error) {
       rendererLogger('actions/AliasInput').error({ error }, 'alias save failed')
-      // A newer value may have replaced the text while the save was pending: the failure belongs to the attempted text.
-      if (draftNow.current.trim() === next) setFailed(messageForUser(error))
+      setFailure({ text: next, message: messageForUser(error) })
     } finally {
       setSaving(false)
     }
@@ -58,12 +58,12 @@ export function AliasInput({ alias, onSave, ...input }: {
       placeholder={t('profile.notSet')}
       aria-invalid={!!failed || undefined}
       title={failed || input.title}
-      onChange={(event) => { setDraft(event.target.value); setFailed('') }}
+      onChange={(event) => { setDraft(event.target.value); setFailure(null) }}
       onBlur={() => void save()}
       onKeyDown={(event) => {
         if (isImeComposing(event)) return
         if (event.key === 'Enter') event.currentTarget.blur()
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setDraft(saved); setFailed('') }
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setDraft(saved); setFailure(null) }
       }}
     />
   )

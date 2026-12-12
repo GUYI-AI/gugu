@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
@@ -37,6 +38,14 @@ describe('group alias row', () => {
     container.remove()
   })
   const input = () => page.getByTestId('group-alias-input')
+  // A save from elsewhere arrives as its own committed update (flushSync), the way two remote saves do.
+  const publish = (alias: string) => flushSync(() => root.render(<GroupAliasRow chat={chat(alias)} />))
+  // The next save stays pending until the returned function rejects it.
+  const pendingSave = () => {
+    let reject!: (error: Error) => void
+    vi.mocked(updateDisplayAlias).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+    return () => reject(new Error('offline'))
+  }
 
   it('saves on Enter, clears with an empty value, and restores on Esc', async () => {
     root.render(<GroupAliasRow chat={chat(null)} />)
@@ -103,42 +112,42 @@ describe('group alias row', () => {
   it('follows newer values once one of them equals the unsaved text, and saves nothing on blur', async () => {
     root.render(<GroupAliasRow chat={chat('Saved')} />)
     await input().fill('Local')
-    root.render(<GroupAliasRow chat={chat('Local')} />)
-    await new Promise((resolve) => setTimeout(resolve, 50)) // two separate updates, as two saves from elsewhere arrive
-    root.render(<GroupAliasRow chat={chat('Remote 2')} />)
+    publish('Local')
+    publish('Remote 2')
     await expect.element(input()).toHaveValue('Remote 2')
     await userEvent.keyboard('{Enter}')
     await expect.element(input()).toHaveValue('Remote 2')
     expect(updateDisplayAlias).not.toHaveBeenCalled()
   })
 
-  it('does not put a late failure on a newer value that replaced the attempted text', async () => {
-    let reject!: (error: Error) => void
-    vi.mocked(updateDisplayAlias).mockImplementation(() => new Promise((_, fail) => { reject = fail }))
+  it.each([
+    ['after the field shows the newer value', true],
+    ['in the same task as the newer value', false],
+  ])('does not put a late failure on a newer value that replaced the attempted text (%s)', async (_label, waitForEcho) => {
+    const rejectSave = pendingSave()
     root.render(<GroupAliasRow chat={chat('Saved')} />)
     await input().fill('Local')
     await userEvent.keyboard('{Enter}')
-    await vi.waitFor(() => expect(updateDisplayAlias).toHaveBeenCalledOnce())
-    root.render(<GroupAliasRow chat={chat('Local')} />)
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    root.render(<GroupAliasRow chat={chat('Remote 2')} />)
+    await expect.element(input()).toBeDisabled()
+    publish('Local')
+    publish('Remote 2')
+    if (waitForEcho) await expect.element(input()).toHaveValue('Remote 2')
+    rejectSave()
+    await expect.element(input()).toBeEnabled()
     await expect.element(input()).toHaveValue('Remote 2')
-    reject(new Error('offline'))
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    await expect.element(input()).not.toHaveAttribute('aria-invalid')
+    expect(input().element().getAttribute('aria-invalid')).toBeNull()
     expect(input().element().getAttribute('title')).toBeNull()
   })
 
   it('keeps a failure on the attempted text when an unrelated newer value leaves it in place', async () => {
-    let reject!: (error: Error) => void
-    vi.mocked(updateDisplayAlias).mockImplementation(() => new Promise((_, fail) => { reject = fail }))
+    const rejectSave = pendingSave()
     root.render(<GroupAliasRow chat={chat('Saved')} />)
     await input().fill('Local')
     await userEvent.keyboard('{Enter}')
-    await vi.waitFor(() => expect(updateDisplayAlias).toHaveBeenCalledOnce())
-    root.render(<GroupAliasRow chat={chat('Remote')} />)
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    reject(new Error('offline'))
+    await expect.element(input()).toBeDisabled()
+    publish('Remote')
+    rejectSave()
+    await expect.element(input()).toBeEnabled()
     await expect.element(input()).toHaveAttribute('aria-invalid', 'true')
     await expect.element(input()).toHaveValue('Local')
   })
