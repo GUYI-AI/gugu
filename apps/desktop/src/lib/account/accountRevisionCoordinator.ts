@@ -304,7 +304,13 @@ export function createAccountRevisionCoordinator(
     },
     retryPending: scheduleDispatch,
     wake: runtime.wake,
-    resume: runtime.resume,
+    // Coming back restarts every backoff from the first step, the drain's and each consumer's: a consumer that failed
+    // while offline would otherwise sit out its 1–30 s delay after the network is back.
+    resume() {
+      for (const registration of registrations) { registration.failures = 0; registration.retryAt = null }
+      runtime.resume()
+      scheduleDispatch()
+    },
     async whenIdle() {
       await runtime.whenIdle()
       await dispatchPromise
