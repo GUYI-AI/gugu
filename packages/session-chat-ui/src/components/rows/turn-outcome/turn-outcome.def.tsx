@@ -178,9 +178,10 @@ function rewindItemId(data: TurnOutcomeItem, commands: ChatCommands | undefined)
   return isStuckOutcome(data.outcome) && itemId && commands?.onEditMessage && commands.canRevertMessage?.(itemId) ? itemId : null;
 }
 
-/** The host still owns an unsent input: restoring it would create a second send. Shared by DOM and measurement. */
-function hasRestorablePrompt(data: TurnOutcomeItem): boolean {
-  return Boolean(data.prompt) && data.outcome.kind !== 'cancelled'
+/** Do not duplicate an unsent input. A missing key can be fixed while its prompt is restored. */
+function hasRestorablePrompt(data: TurnOutcomeItem, hasRefusalAction: boolean): boolean {
+  return (!hasRefusalAction || (data.outcome.kind === 'error' && data.outcome.guguReason === 'key-missing'))
+    && Boolean(data.prompt) && data.outcome.kind !== 'cancelled'
     && !(data.outcome.kind === 'error' && data.outcome.phoneInterruption)
     && !(data.outcome.kind === 'error' && data.outcome.reason === 'send_failed');
 }
@@ -198,7 +199,7 @@ function measureOutcomeActions(data: TurnOutcomeItem, ctx: MeasureCtx, t: ChatTr
   if (refusalLabel !== undefined) actions.push(actionWidth(refusalLabel));
   if (phoneRetry(outcome, commands)) actions.push(actionWidth(t('transcript.retryPhoneTask')));
   if (rewindItemId(data, commands)) actions.push(actionWidth(t('transcript.rewindTurn')));
-  else if (hasRestorablePrompt(data) && refusalLabel === undefined && commands?.onRestorePrompt) actions.push(actionWidth(t('transcript.restorePrompt'), true));
+  else if (hasRestorablePrompt(data, refusalLabel !== undefined) && commands?.onRestorePrompt) actions.push(actionWidth(t('transcript.restorePrompt'), true));
   if (outcome.kind === 'error' && commands?.onReportTurn) actions.push(actionWidth(t('transcript.reportTurn')));
   return actions;
 }
@@ -280,7 +281,7 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
       // ⚠️ 被停止那一支**不出这颗**。上游 stopped-run 的 lane 上只有 Continue 与 Discard，
       // 而「取回指令」是本仓给 error-state 那一族做的东西 —— 把它塞进 stopped-run 的位置，
       // 就是拿自家控件顶掉上游的设计。owner 连下四次「严格遵循人家的设计」，指的正是这里。
-      if (!hasRestorablePrompt(props.data) || refusal()?.action) return null;
+      if (!hasRestorablePrompt(props.data, Boolean(refusal()?.action))) return null;
       const text = props.data.prompt;
       if (!text) return null;
       const restore = commands().onRestorePrompt;

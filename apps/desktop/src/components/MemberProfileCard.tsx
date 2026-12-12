@@ -42,7 +42,7 @@ const profileHeaderClass = 'gg-pop-ph flex items-center gap-3.5 px-4 pb-1 pt-4'
 const profileHeaderTextClass = 'gg-pop-ph-text flex min-w-0 flex-col'
 // 名字最多两行:窄卡里一行放不下的名字(agent 名常是一句话)折行,❌ 截成省略号。
 const profileNameClass = 'gg-pop-pn min-w-0 line-clamp-2 [overflow-wrap:anywhere] text-base font-semibold leading-snug text-[var(--fg)]'
-// 人的「发消息」保持原样，智能体复用运行预览的动作行；悄悄话 / 查找 / 分享仍共用 ProfileCardAction。
+// 人的「发消息」保持原样，智能体是 @ 和「打开会话」两个等宽按钮；悄悄话 / 查找 / 分享仍共用 ProfileCardAction。
 const profileActionsClass = 'gg-pop-pacts flex flex-col gap-2 px-4 pb-3 pt-3'
 const profilePrimaryActionClass = 'w-full gap-2'
 // 固定三格:某一项不出现(非主人看 agent 没有「分享」)时其余项留在原位,❌ 撑宽占掉它的位置。
@@ -200,7 +200,7 @@ type MemberProfileCardProps = {
   member: MemberProfileCardModel
   onOpenChat?: (target: MemberProfileChatTarget) => void
   onMentionAgent?: () => void
-  // @@@whisper (#820) — 群聊模式下悄悄话入口；仅 isGroupProfile && onWhisper 时渲染。
+  // @@@whisper (#820) — 群聊模式下悄悄话入口；不显示在自己的资料卡上。
   onWhisper?: (target: MemberProfileChatTarget) => void
   /** 「查找 TA 的消息」:这个会话的全局搜索,带 in: 和 from: 两枚可删的标签。 */
   onFindMessages?: () => void
@@ -308,7 +308,7 @@ function profilePermissions(
   // @@@1208 (#857 收尾) 仅当父级(agent 的主人)接了 onChangeListenMode 才让分段控件可交互;否则只读镜像。
   const canEditListenMode = showListenMode && !!editControls?.onChangeListenMode
 
-  return { isAgent, isSingle, isGroupProfile, canOpenChat, editBusy, rosterUnknown, showEdits, roleLabel, showListenMode, listenMode, canEditListenMode }
+  return { isAgent, isSingle, isGroupProfile, canWhisper: isGroupProfile && member.id !== userId, canOpenChat, editBusy, rosterUnknown, showEdits, roleLabel, showListenMode, listenMode, canEditListenMode }
 }
 
 function profileRoleLabel(rosterUnknown: boolean, role: MemberProfileCardModel['role'], t: ProfileTranslate) {
@@ -377,7 +377,7 @@ function profileHeader(
 
 function profileActions(
   { member, onWhisper, onFindMessages, onMentionAgent }: MemberProfileCardProps,
-  { isAgent, canOpenChat, isGroupProfile }: ProfilePermissions,
+  { isAgent, canOpenChat, canWhisper }: ProfilePermissions,
   { showShareAction, canShare, setShowShare }: ReturnType<typeof useProfileShare>,
   handleOpenChat: () => void,
   t: ProfileTranslate,
@@ -398,8 +398,8 @@ function profileActions(
       ) : null}
 
       <div className={profileSecondaryRowClass}>
-        {/* 悄悄话 — 群聊模式且父组件提供 onWhisper 时显示（对标设计稿 .pbtn.hide-single）。 */}
-        {isGroupProfile && onWhisper ? (
+        {/* 悄悄话 — 群聊里查看他人且父组件提供 onWhisper 时显示（对标设计稿 .pbtn.hide-single）。 */}
+        {canWhisper && onWhisper ? (
           <ProfileCardAction
             stacked
             icon={FacemaskCircle}
@@ -543,7 +543,7 @@ function profileManage(
           onClick={() => editControls.onRemove?.()}
           disabled={editBusy}
         >
-          {editControls.removeLabel ?? (isAgent && member.ownerUserId === userId ? t('profile.agentLeaveGroup') : t('profile.removeFromGroup'))}
+          {editControls.removeLabel ?? (isAgent && member.ownerUserId === userId ? t('group.memberList.agentLeave', { ns: 'messaging' }) : t('profile.removeFromGroup'))}
         </button>
       ) : null}
       {editControls?.canRemove && editControls.removeHint ? (

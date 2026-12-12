@@ -4,21 +4,23 @@
 // come from the account project list, which reads the dissolve on its own a moment later (or never, if that read fails).
 //
 // Only read facts are written: the chat projection's read of the group's row (status archived, or no longer), and the
-// group admin's answer to this account archiving it (projectRecovery). One per account: the projection clears it
+// group admin's answer to this account archiving it. One per account: the projection clears it
 // when it is reset for another account.
 
-let read: ReadonlySet<string> = new Set()
-const listeners = new Set<() => void>()
+// Shell and session UI are separate bundles in one document. Share the account's existing read, not a second cache.
+type GroupReads = { read: ReadonlySet<string>; listeners: Set<() => void> }
+const state = (globalThis as { __GUGU_ARCHIVED_GROUPS__?: GroupReads }).__GUGU_ARCHIVED_GROUPS__ ??=
+  { read: new Set<string>(), listeners: new Set<() => void>() }
 
 function replace(next: ReadonlySet<string>): void {
-  read = next
-  for (const listener of listeners) listener()
+  state.read = next
+  for (const listener of state.listeners) listener()
 }
 
 /** The chat list read this group's status: archived or not. Notifies only on a change. */
 export function noteGroupArchived(chatId: string, archived: boolean): void {
-  if (read.has(chatId) === archived) return
-  const next = new Set(read)
+  if (state.read.has(chatId) === archived) return
+  const next = new Set(state.read)
   if (archived) next.add(chatId)
   else next.delete(chatId)
   replace(next)
@@ -26,16 +28,16 @@ export function noteGroupArchived(chatId: string, archived: boolean): void {
 
 /** Another account, or none: nothing read for the previous one applies. */
 export function forgetArchivedGroups(): void {
-  if (read.size > 0) replace(new Set())
+  if (state.read.size > 0) replace(new Set())
 }
 
 export function readArchivedGroups(): ReadonlySet<string> {
-  return read
+  return state.read
 }
 
 export function subscribeArchivedGroups(listener: () => void): () => void {
-  listeners.add(listener)
+  state.listeners.add(listener)
   return () => {
-    listeners.delete(listener)
+    state.listeners.delete(listener)
   }
 }

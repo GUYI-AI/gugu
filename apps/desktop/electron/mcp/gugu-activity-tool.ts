@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { GuguMcpRequestTracker } from '../gugu-mcp-host';
 import { registerSessionpageTools, type SessionDispatcher, type SessionpageToolDef } from './sessionpage-tool-registrar';
+import { describeToolFamilies } from './register-gugu-tool.mjs'
 
 const device_id = z.string().min(1).describe('device:<id> from session_devices.').optional();
 export const ACTIVITY_TOOL_DEFS: readonly SessionpageToolDef[] = [
@@ -16,5 +17,6 @@ export const ACTIVITY_TOOL_DEFS: readonly SessionpageToolDef[] = [
     schema: z.object({ device_id: device_id.describe('Event device from activity_list; omit for this machine.'), event_id: z.string().min(1).max(512), before_seq: z.number().int().nonnegative().optional() }).strict() },
 ];
 export function registerGuguActivityTools(server: McpServer, run: SessionDispatcher | undefined, track: GuguMcpRequestTracker): void {
+  describeToolFamilies(server, { activity: 'What your agents did and when; messages in your chats by time.' })
   registerSessionpageTools(server, ACTIVITY_TOOL_DEFS, run, tool => `${tool} is unavailable for this grant`, track);
 }

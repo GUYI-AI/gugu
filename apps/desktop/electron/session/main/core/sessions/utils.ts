@@ -1,4 +1,4 @@
-import { runtimeModelId, customModelRefFromOption, subscriptionModelRefFromOption, customModelOptionId } from '@gugu/session-core/models/custom-model';
+import { runtimeModelId, customModelRefFromOption, customModelOptionId } from '@gugu/session-core/models/custom-model';
 import { knownSessionName, sessionName } from './session-name';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { type SessionRow } from '@main/db/schema';
@@ -105,7 +105,7 @@ export function mapSessionRowToSession(
     providerSessionId: row.providerSessionId ?? undefined,
     providerSessionState: config?.providerSessionState,
     pendingRestart: config?.pendingRestart,
-    model: subscriptionModelRefFromOption(config?.model) ? config?.model : runtimeModelId(config?.model),
+    model: runtimeModelId(config?.model),
     customModel: customModelRefFromOption(config?.model) ?? undefined,
     effort: config?.effort,
     fastMode: config?.fastMode,
@@ -139,7 +139,6 @@ export function mapSessionRowToSession(
     forkedFrom: config?.forkedFrom,
     forkFromProviderSessionId: acp?.forkFromProviderSessionId,
     forkOnStartProviderSessionId: config?.forkOnStartProviderSessionId,
-    providerSessionEndpoint: config?.providerSessionEndpoint,
     // Its one name: a bound task's pending-bind record is empty (session-name.ts).
     agentDisplayName: knownSessionName({ id: row.id, config }),
     // 重来靠的那句话:载荷里还留着的优先(它本来就是要投递的那句),否则用创建时记下的事实。

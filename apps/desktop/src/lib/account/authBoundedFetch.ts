@@ -123,6 +123,8 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
   }
   const boundary = currentAuthSessionSignal()
   const callerSignal = init?.signal && init.signal !== boundary ? init.signal : null
+  // PostgREST wakes an aborted backoff and calls fetch once more. Stop before dispatch, not just inside egress.
+  callerSignal?.throwIfAborted()
   // @@@rest-deadline — PostgREST 请求都是有界读写,连接悄悄断了(手机切后台/换网)就永远等不到回包:
   // 修订派发等这一批的 listener 全部结算,一个挂住就冻住整条实时投递;历史窗口的 loading 也一直不清,
   // 点「N 条新消息」、往下翻、退出再进全都不动(岳 10-08)。超时让它变成响亮的失败,交给调用方已有的重试

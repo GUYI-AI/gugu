@@ -57,7 +57,7 @@ export interface SessionpageMcpInjectorDeps {
   appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runAppAction']>
   runLocalSessionAction: (
     auth: RuntimeAuth,
-    context: Omit<EmdashSessionStartInfo, 'lifecycle'>,
+    context: Omit<EmdashSessionStartInfo, 'lifecycle'> & { executionSelf?: false },
     action: unknown,
     signal: AbortSignal,
   ) => Promise<unknown>
@@ -91,7 +91,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
       const runAction = (action: unknown, auth: RuntimeAuth, signal: AbortSignal) =>
         runLocalSessionAction(
           auth,
-          { ...info, sessionId: persistedSessionId },
+          { ...info, sessionId: persistedSessionId, executionSelf: false },
           action,
           signal,
         )

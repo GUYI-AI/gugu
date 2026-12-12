@@ -13,6 +13,7 @@
  * diff.module.css consume these exact var names via `.emdark:` variant classes.
  */
 
+import { fileLanguage } from '@gugu/session-shared/file-language';
 import type { HighlighterCore, LanguageRegistration, ThemeRegistrationRaw } from 'shiki/core';
 import { BUNDLED_DARK_THEME, BUNDLED_LIGHT_THEME } from './bundled-themes';
 import type { LazyLangId } from './lazy-langs';
@@ -101,35 +102,22 @@ const LAZY_LANG_LOADERS: Record<string, LangLoader> = {
 
 const SUPPORTED_LANGS = new Set(Object.keys(LAZY_LANG_LOADERS));
 
-const LANG_ALIASES: Record<string, string> = {
-  ts: 'typescript',
-  js: 'javascript',
-  mjs: 'javascript',
-  cjs: 'javascript',
-  py: 'python',
-  sh: 'bash',
+const shikiAliases: Readonly<Record<string, string>> = {
   shell: 'bash',
-  zsh: 'bash',
   jsonc: 'json',
   json5: 'json',
+  mdx: 'markdown',
   'c++': 'cpp',
-  cs: 'csharp',
   dockerfile: 'docker',
   golang: 'go',
-  htm: 'html',
-  kt: 'kotlin',
-  kts: 'kotlin',
-  md: 'markdown',
-  patch: 'diff',
-  rb: 'ruby',
-  rs: 'rust',
-  yml: 'yaml',
 };
 
 export function resolveAlias(lang: string | undefined): string | undefined {
   if (!lang) return undefined;
-  const lower = lang.toLowerCase();
-  return LANG_ALIASES[lower] ?? (SUPPORTED_LANGS.has(lower) ? lower : undefined);
+  const label = lang.toLowerCase();
+  const id = fileLanguage(label) ?? label;
+  const grammar = shikiAliases[id] ?? id;
+  return SUPPORTED_LANGS.has(grammar) ? grammar : undefined;
 }
 
 // ── Default highlighter implementation ────────────────────────────────────────

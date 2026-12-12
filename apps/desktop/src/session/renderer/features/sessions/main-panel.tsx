@@ -1,3 +1,5 @@
+import { cloudComputerFailureKindOf } from '@gugu/core/cloud/cloudComputer';
+import { creditExhaustionPrompt } from '@/lib/billing/creditExhaustion';
 import { DeviceOfflineHelp } from '@/components/connection/DeviceOfflineHelp';
 import { ColdSessionStrip } from './view/session-machine-status';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
@@ -88,24 +90,37 @@ function useLoadingSpanStopwatch(kind: string, drawn: boolean, projectId: string
  */
 function SessionErrorScreen({
   title,
+  titleColor = 'text-foreground-destructive',
   detail,
   action,
 }: {
   title: string;
+  titleColor?: 'text-foreground' | 'text-foreground-destructive';
   detail: string | undefined;
-  action: { label: string; run: () => void };
+  action?: { label: string; run: () => void };
 }) {
   return (
     <div className="flex h-full w-full flex-col items-center justify-center p-8">
       <div className="flex max-w-xs flex-col items-center gap-2 text-center">
-        <p className="font-sans text-sm font-medium text-foreground-destructive">{title}</p>
+        <p className={`font-sans text-sm font-medium ${titleColor}`}>{title}</p>
         <p className="font-sans text-xs text-foreground-muted">{detail}</p>
-        <Button variant="outline" size="sm" className="mt-1" onClick={action.run}>
-          {action.label}
-        </Button>
+        {action && <Button variant="outline" size="sm" className="mt-1" onClick={action.run}>{action.label}</Button>}
       </div>
     </div>
   );
+}
+
+function CloudWakeErrorScreen({ deviceId, label, failure }: {
+  deviceId: string; label: string; failure: Parameters<typeof cloudWakeFailureText>[0];
+}) {
+  const { translate } = useSessionMessages();
+  if (cloudComputerFailureKindOf(failure) === 'credits_exhausted') {
+    const { text, action } = creditExhaustionPrompt(translate);
+    return <SessionErrorScreen title={text} titleColor="text-foreground" detail={undefined} action={action && { label: action.label, run: action.onClick }} />;
+  }
+  return <SessionErrorScreen title={translate('remoteHost.status.wakeFailed', { device: label })}
+    detail={cloudWakeFailureText(failure, label, translate)}
+    action={{ label: translate('common.retry'), run: () => void remoteHostsStore.wakeCloudComputer(deviceId) }} />;
 }
 
 export const SessionMainPanel = observer(function SessionMainPanel() {
@@ -186,15 +201,7 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
 
   // #7199 这条会话在一台没醒着的云电脑上:先说「正在唤醒」等它醒(打开会话那一下已叫醒它),❌ 先去准备文件、连不上就报失败。
   if (cloud && needsWorkspace) {
-    if (cloud.failure) {
-      return (
-        <SessionErrorScreen
-          title={translate('remoteHost.status.wakeFailed', { device: cloud.label })}
-          detail={cloudWakeFailureText(cloud.failure, cloud.label, translate)}
-          action={{ label: translate('common.retry'), run: () => void remoteHostsStore.wakeCloudComputer(cloud.deviceId) }}
-        />
-      );
-    }
+    if (cloud.failure) return <CloudWakeErrorScreen {...cloud} failure={cloud.failure} />;
     return (
       <div className="flex h-full w-full flex-col items-center justify-center text-foreground-muted">
         <LoadingIndicator ariaLabel={translate('remoteHost.status.waking', { device: cloud.label })} label={translate('remoteHost.status.waking', { device: cloud.label })} />

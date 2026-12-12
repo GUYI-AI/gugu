@@ -169,6 +169,21 @@ test('an insert is admitted and stops the running turn, so it goes next: the pho
   assert.deepEqual(interrupted, [agent])
 })
 
+for (const text of ['/compact', '/clear', ' /compact keep the plan']) {
+  test(`refuses ${text.trim()} before custody and leaves the running turn alone`, async () => {
+    const agent = { sessionId: randomUUID(), agentUserId: randomUUID() }
+    const store = { state: { jobs: { running: { id: 'running', agentUserId: agent.agentUserId, status: 'running', createdAt: new Date(0).toISOString() } } }, save: async () => {} }
+    const calls = []
+    const api = createPhoneTaskApi({ ownerId: randomUUID(), store, findSession: () => agent, verifyAgent: async () => {},
+      admit: async input => { calls.push('admit'); store.state.jobs[input.id] = { ...input, status: 'queued', createdAt: new Date(1).toISOString() } },
+      interrupt: async () => { calls.push('interrupt') }, publish: () => {} })
+    await assert.rejects(api('sessionTimeline.sessionSend', [{ conversationId: agent.sessionId, text, steerIfBusy: true, clientRequestId: randomUUID() }], randomUUID()),
+      { admission: 'rejected', code: 'unsupported' })
+    assert.deepEqual(calls, [])
+    assert.deepEqual(Object.keys(store.state.jobs), ['running'])
+  })
+}
+
 test('changes the model while a job is queued and returns the persisted selection', async () => {
   const agent = { sessionId: randomUUID(), agentUserId: randomUUID(), modelId: 'old', status: 'idle' }
   const calls = []

@@ -3,12 +3,10 @@
 // (ChatListPanel) and the task page's left sidebar both import this file, so it holds no state.
 import { useMemo, useSyncExternalStore } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
+import { chatActivityAt, chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import { deviceSessionsOf, useDirectoryDevices, useLiveDeviceSessions, type DeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { SIDEBAR_CONVERSATION_TYPES, SIDEBAR_MESSAGE_FILTERS, type SidebarFilter, type SidebarPinnedAgent } from './sidebarChatsBridge'
 import type { OneListAgentRow } from '../innerSidebarBridge'
-import type { SampleProjectContent } from '@/session/renderer/features/sample-project/content/types'
-import { markdownPlainText } from '../markdownPlainText'
 import { readArchivedGroups, subscribeArchivedGroups } from '../archivedGroupsRead'
 import type { DisplayIdentity } from '../displayIdentity'
 import { useAuth } from '@/store/auth'
@@ -54,12 +52,12 @@ type AgentHomes = {
    * reachable only from the agent's own row, so that agent keeps it.
    */
   readonly inGroups: ReadonlySet<string>
-  /** Agents with a top-level task (no parent session). */
-  readonly withTopLevelSession: ReadonlySet<string>
+  /** Agents with a task that can give their DM a row, including legacy children outside groups. */
+  readonly withRowSession: ReadonlySet<string>
   /** Agents pinned to the sidebar (固定到左侧栏): a pinned session of theirs lives in a group. */
   readonly pinned: ReadonlySet<string>
-  /** Agents whose every known session is a fork (has a parent session): a fork lives under its parent, never in the list. */
-  readonly onlyForks: ReadonlySet<string>
+  /** Agents reachable only through nested sessions in the directory. */
+  readonly onlyNested: ReadonlySet<string>
 }
 
 /**
@@ -82,52 +80,76 @@ function agentsInGroups(
   return agents
 }
 
-/** A fork with a listed parent is nested. A fork whose parent is archived or unread keeps a row until its parent is listed. */
-type AgentSessionHomes = Pick<AgentHomes, 'withTopLevelSession' | 'onlyForks'> & {
+/** A missing parent (archived or not read yet) leaves its child eligible for a row. */
+type AgentSessionHomes = Pick<AgentHomes, 'withRowSession' | 'onlyNested'> & {
   /**
-   * #2599 For each agent with a top-level task: the conversations those tasks were created from (null = one was created
+   * #2599 For each agent with a row-eligible task: the conversations those tasks were created from (null = one was created
    * from no conversation, or by a host that does not say).
    */
   readonly bornIn: ReadonlyMap<string, ReadonlySet<string | null>>
 }
 
-export function agentTaskHomes(machines: readonly Pick<DeviceSessions, 'sessions'>[]): AgentSessionHomes {
-  const withTopLevelSession = new Set<string>()
-  const listed = new Set(machines.flatMap(({ sessions }) => sessions.map((session) => session.conversationId)))
-  const topLevel = new Set<string>()
-  const forked = new Set<string>()
-  const bornIn = new Map<string, Set<string | null>>()
-  for (const { sessions } of machines) {
-    for (const session of sessions) {
-      const agentId = session.agent?.userId
-      if (!agentId) continue
-      if (session.parentConversationId && listed.has(session.parentConversationId)) {
-        forked.add(agentId)
-        continue
-      }
-      topLevel.add(agentId)
-      withTopLevelSession.add(agentId)
-      const chats = bornIn.get(agentId) ?? new Set<string | null>()
-      chats.add(session.bornInChatId ?? null)
-      bornIn.set(agentId, chats)
+type AgentTask = Pick<DeviceSessions['sessions'][number], 'conversationId' | 'parentConversationId' | 'bornInChatId' | 'agent'>
+
+/**
+ * Before #5252 a whole tree could be created outside groups. A desktop private chat has no child
+ * column, so its children's existing DMs must remain reachable when the parent loads. A task
+ * dispatched from a DM carries that DM's ID. An unknown origin or unresolved ID proves nothing.
+ */
+function ungroupedTasks(tasks: ReadonlyMap<string, AgentTask>, directChats: ReadonlySet<string>): Set<string> {
+  const outside = new Set<string>()
+  const children = new Map<string, string[]>()
+  for (const { conversationId, parentConversationId, bornInChatId } of tasks.values()) {
+    if (bornInChatId !== null && (!bornInChatId || !directChats.has(bornInChatId))) continue
+    if (!parentConversationId || !tasks.has(parentConversationId)) {
+      outside.add(conversationId)
+      continue
     }
+    const siblings = children.get(parentConversationId) ?? []
+    siblings.push(conversationId)
+    children.set(parentConversationId, siblings)
   }
-  return { withTopLevelSession, onlyForks: new Set([...forked].filter((agentId) => !topLevel.has(agentId))), bornIn }
+  for (const id of outside) {
+    for (const child of children.get(id) ?? []) outside.add(child)
+  }
+  return outside
+}
+
+export function agentTaskHomes(
+  machines: readonly { sessions: readonly AgentTask[] }[],
+  chats: readonly Pick<ChatItem, 'id' | 'kind'>[] = [],
+): AgentSessionHomes {
+  const tasks = new Map(machines.flatMap(({ sessions }) => sessions.map(session => [session.conversationId, session] as const)))
+  const outside = ungroupedTasks(tasks, new Set(chats.filter(chat => chat.kind === 'dm').map(chat => chat.id)))
+  const nested = new Set<string>()
+  const bornIn = new Map<string, Set<string | null>>()
+  for (const session of tasks.values()) {
+    const agentId = session.agent?.userId
+    if (!agentId) continue
+    if (session.parentConversationId && tasks.has(session.parentConversationId) && !outside.has(session.conversationId)) {
+      nested.add(agentId)
+      continue
+    }
+    const chats = bornIn.get(agentId) ?? new Set<string | null>()
+    chats.add(session.bornInChatId ?? null)
+    bornIn.set(agentId, chats)
+  }
+  return { withRowSession: new Set(bornIn.keys()), onlyNested: new Set([...nested].filter(id => !bornIn.has(id))), bornIn }
 }
 
 /**
- * The one place an owned agent earns a row of its own: it lives in no group and it is not only a fork,
+ * The one place an owned agent earns a row of its own: it lives in no group and is not exclusively nested,
  * or the user pinned it to the sidebar (固定到左侧栏), which keeps its row although it lives elsewhere.
  */
 function agentHasOwnRow(agentId: string, homes: AgentHomes): boolean {
-  return homes.pinned.has(agentId) || (!homes.inGroups.has(agentId) && !homes.onlyForks.has(agentId))
+  return homes.pinned.has(agentId) || (!homes.inGroups.has(agentId) && !homes.onlyNested.has(agentId))
 }
 
 /**
  * Does the one list show this conversation. It holds three kinds, in the list's own order (pinned first, then recent
  * activity): my standalone agents, groups, direct messages with people. Topics are never rows here.
- * `listed` = the list's existing rule for this conversation (isChatListed: an empty DM is not a conversation yet).
- * A standalone agent with a top-level task is shown before its DM has a message: that task is the conversation. So is
+ * `listed` = the list's shared isChatListed rule for this conversation.
+ * A standalone agent with a row-eligible task is shown before its DM has a message: that task is the conversation. So is
  * a pinned agent's pinned session (a top-level task too).
  */
 export function oneListShows(
@@ -138,7 +160,7 @@ export function oneListShows(
   if (chat.kind === 'topic') return false
   const agent = agentConversationOf(chat.kind, chat.peer_user_id)
   if (!agent) return listed
-  return agentHasOwnRow(agent, homes) && (listed || homes.withTopLevelSession.has(agent) || homes.pinned.has(agent))
+  return agentHasOwnRow(agent, homes) && (listed || homes.withRowSession.has(agent) || homes.pinned.has(agent))
 }
 
 /**
@@ -171,8 +193,8 @@ export function sidebarPinnedRows<C extends Pick<ChatItem, 'kind' | 'peer_user_i
 /**
  * #2574 My agents the one list draws as a row of their own, with what that row shows (its name before the 起名中 layer,
  * its face). `rows` = the rows the list draws (after oneListShows); a pinned agent's row (固定到左侧栏, `pinnedRows`) is
- * not one: it opens the group the agent lives in. The task page opens a standalone agent's inner column only
- * on these, so "has a row of its own" is decided here alone.
+ * not one: it opens the group the agent lives in. The phone session picker opens a standalone agent's column only on
+ * these, so "has a row of its own" is decided here alone.
  */
 export function oneListAgentRows(
   rows: readonly Pick<ChatItem, 'id' | 'kind' | 'peer_user_id' | 'name' | 'peer_alias' | 'alias'>[],
@@ -189,9 +211,28 @@ export function oneListAgentRows(
   return agents
 }
 
+/**
+ * The newest activity of what lives under each conversation row, by that row's chat id: its topics (sub-rows of their
+ * source line) and my agents living in it (`roomAgents`, the task page's reading of each group's inner
+ * column, sidebarChatsBridge). A message in a topic or a turn with such an agent happens under that row, so the list
+ * sorts the row by it too.
+ */
+export function livingActivity(
+  chats: readonly Pick<ChatItem, 'kind' | 'source_chat_id' | 'last_message_at' | 'created_at'>[],
+  roomAgents: Readonly<Record<string, number>>,
+): Map<string, number> {
+  const newest = new Map(Object.entries(roomAgents))
+  for (const chat of chats) {
+    if (chat.kind !== 'topic' || !chat.source_chat_id) continue
+    const at = Date.parse(chatActivityAt(chat))
+    if (at > (newest.get(chat.source_chat_id) ?? Number.NEGATIVE_INFINITY)) newest.set(chat.source_chat_id, at)
+  }
+  return newest
+}
+
 /** Where my agents live, for every list of conversations (desktop sidebar, phone Messages and session sidebar, web). */
 export function useAgentHomes(
-  chats: readonly ChatItem[],
+  chats: readonly Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'>[],
   pins: readonly Pick<SidebarPinnedAgent, 'agentUserId'>[],
 ): AgentHomes {
   const devices = useDirectoryDevices()
@@ -199,13 +240,13 @@ export function useAgentHomes(
   // A group read as dissolved is gone before the chat list drops it (archivedGroupsRead): its agents get their own row.
   const archivedGroups = useSyncExternalStore(subscribeArchivedGroups, readArchivedGroups)
   const sessions = useMemo(
-    () => agentTaskHomes(devices.map((device) => deviceSessionsOf(device, directory))),
-    [devices, directory],
+    () => agentTaskHomes(devices.map((device) => deviceSessionsOf(device, directory)), chats),
+    [devices, directory, chats],
   )
   return useMemo(
     () => ({
-      withTopLevelSession: sessions.withTopLevelSession,
-      onlyForks: sessions.onlyForks,
+      withRowSession: sessions.withRowSession,
+      onlyNested: sessions.onlyNested,
       inGroups: agentsInGroups(chats, sessions.bornIn, archivedGroups),
       pinned: new Set(pins.map((pin) => pin.agentUserId)),
     }),
@@ -220,13 +261,11 @@ export function groupHasRow(chatId: string, listedGroups: ReadonlySet<string> | 
 
 /**
  * Rows of the one list that are not a conversation and never stand among the conversations: a top-level task whose
- * session has no 咕咕 identity (so no agent conversation stands for it), then the sample project.
+ * session has no 咕咕 identity (so no agent conversation stands for it).
  * They are drawn as conversation rows but come after every conversation row, in this order, whatever their times say:
- * the sample's times are written into it, so sorting by them would pin it to the top for everyone.
  */
 type OneListTailRow =
   | { readonly kind: 'task'; readonly projectId: string; readonly sessionId: string }
-  | { readonly kind: 'sample' }
 
 /**
  * A standalone task whose conversation has not reached the chat list yet, newer than every row in it (a just-created
@@ -269,24 +308,8 @@ export function sidebarFreshLines<F extends { readonly time: number }, C>(
 
 export function oneListTail(
   sessionsWithoutChat: readonly { readonly projectId: string; readonly sessionId: string }[],
-  sampleShown: boolean,
 ): OneListTailRow[] {
   return [
     ...sessionsWithoutChat.map(({ projectId, sessionId }) => ({ kind: 'task' as const, projectId, sessionId })),
-    ...(sampleShown ? [{ kind: 'sample' as const }] : []),
   ]
-}
-
-/**
- * The sample project's row: its transcript's last message as a group row shows one, `<sender>: <text>`. The sender is
- * the sample's agent or the person looking at it (`ownerName`, the sample's other member); an Agent card is always theirs.
- */
-export function sampleProjectLastLine(content: SampleProjectContent, ownerName: string): string {
-  const last = content.messages.at(-1)
-  if (!last) throw new Error('the sample project has no messages')
-  const sender = last.kind !== 'task' && last.from === 'agent' ? content.agent.name : ownerName
-  if (last.kind !== 'file') return `${sender}: ${markdownPlainText(last.text)}`
-  const file = content.files.find((entry) => entry.id === last.file)
-  if (!file) throw new Error(`the sample project's last message names a file it does not carry: ${last.file}`)
-  return `${sender}: ${file.name}`
 }

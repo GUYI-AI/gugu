@@ -26,7 +26,6 @@ import '@renderer/index.css';
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 vi.mock('@renderer/lib/components/titlebar/shell-titlebar', async (original) => ({ ...(await original<object>()), ShellSidebarToggle: () => null }));
-vi.mock('@renderer/features/sample-project/use-sample-project', () => ({ useSampleProject: () => ({ shown: false, settled: true, owner: null }) }));
 // The column as InnerSidebarFrame draws it (its rows have their own tests): a head, then the modules.
 const modules = vi.hoisted(() => ({ open: null as string | null }));
 vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
@@ -82,7 +81,7 @@ async function renderDesktop(theme: 'light' | 'dark', inner: boolean, folded = f
               mainContent={
                 <div data-screen-block="b" className="relative flex h-full w-full min-h-0 min-w-0 flex-1">
                   <ScreenHomeColumn>
-                    <WorkspaceContentLayout titlebarSlot={null} mainPanel={<div data-surface-chat="tools">reading surface</div>} />
+                    <WorkspaceContentLayout titlebarSlot={null} mainPanel={<div data-surface-chat="tools" data-testid="session-chat-panel">reading surface</div>} />
                   </ScreenHomeColumn>
                 </div>
               }
@@ -181,6 +180,10 @@ for (const theme of ['light', 'dark'] as const) {
     const fades = column!.querySelector<HTMLElement>('[data-region="inner-sidebar-scroll"]')!;
     const line = column!.querySelector<HTMLElement>('[data-inner-line]')!;
     await expect.poll(() => place.getBoundingClientRect().width).toBeGreaterThan(150);
+    const panel = content.querySelector<HTMLElement>('[data-testid="session-chat-panel"]')!;
+    const inset = () => getComputedStyle(panel).paddingInlineStart;
+    const gap = getComputedStyle(panel).getPropertyValue('--spacing-lg').trim();
+    await expect.poll(inset).toBe(gap);
     const open = place.getBoundingClientRect().width;
     const headLeft = head.getBoundingClientRect().left;
     type Frame = { drawn: number; headLeft: number; lineRight: number; placeRight: number; marked: boolean; opacity: number };
@@ -212,6 +215,7 @@ for (const theme of ['light', 'dark'] as const) {
       expect(frame.opacity, 'faded out over the first half').toBeCloseTo(Math.max(0, Math.min(1, (2 * frame.drawn) / open - 1)), 1);
     }
     expect(frames.at(-1)!.marked, 'landed: the card has its corners back').toBe(false);
+    expect(inset(), 'no second resize of the messages once the column has landed').toBe('0px');
 
     frames.length = 0;
     await act(async () => runInAction(() => setScreenColumnFolded(false)));

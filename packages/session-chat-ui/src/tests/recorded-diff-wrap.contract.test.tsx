@@ -3,7 +3,7 @@ import type { SessionPatch } from '@gugu/session-core/acp';
 import { expect, it } from 'vitest';
 import { createChatContext } from '../chat-context';
 import { mountRecordedFileDiff, type RecordedDiffAnnotationSlot } from '../components/rows/tools/diff/recorded-file-diff';
-import { langFromPath } from '../components/rows/tools/diff/lang';
+import { fileLanguage } from '@gugu/session-shared/file-language';
 import { diffUnitDef } from '../components/rows/tools/diff/diff.def';
 import { makeContractCtx, renderAndMeasureUnit } from './contract';
 
@@ -34,7 +34,7 @@ it.each([
   }, slot => slots.push(slot));
   const selection = window.getSelection()!;
   try {
-    await Promise.all([oldText, text, 'unchanged'].map(line => context.sharedCaches.highlightWhenReady(line, langFromPath(path))));
+    await Promise.all([oldText, text, 'unchanged'].map(line => context.sharedCaches.highlightWhenReady(line, fileLanguage(path))));
     await paint();
     const lineHeight = context.theme.fonts.code.lineHeight;
     const expected = [0, 1].flatMap(patchIndex => [

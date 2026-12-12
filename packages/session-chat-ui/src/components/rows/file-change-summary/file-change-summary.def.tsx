@@ -11,7 +11,7 @@ import { fileChangePatches } from '@session-chat/state/file-change-summary'
 import { openedOutputLook } from '@session-chat/state/opened-outputs'
 import { FILE_CHANGE_ROW_HEIGHT, outputControlWidth, OutputRowEnd } from './file-change-controls'
 import { chevron, detail, nameRow, text, tile } from './file-change-summary.css'
-import { readableLabel, rowTranslator } from '../readable-label'
+import { conversationLabel, rowTranslator } from '../readable-label'
 import { conversationColumnWidth } from '../message/metrics'
 import * as css from './file-change-summary.css'
 
@@ -27,6 +27,7 @@ import * as css from './file-change-summary.css'
 const cardContext = (ctx: MeasureCtx): MeasureCtx => ctx.theme.layout.agentConversation
   ? { ...ctx, width: conversationColumnWidth(ctx.width) } : ctx
 
+const textStyle = (label: { size: number; lineHeight: number }) => ({ 'font-size': `${label.size}px`, 'line-height': `${label.lineHeight}px` });
 const HEAD = 52
 const BORDER = 2
 const isSingle = (item: FileChangeSummaryItem) => item.files.length === 1
@@ -42,17 +43,17 @@ const hasStats = (counts: Counts) => counts.adds !== null && counts.dels !== nul
 const statsText = (counts: Counts) => (hasStats(counts) ? `+${counts.adds} −${counts.dels}` : '')
 /** The head: 「已编辑 3 个文件」, its totals and its ⌄ (16) inside the row's padding 12 + 12 and gaps 12 + 12. */
 function headLayout(item: FileChangeSummaryItem, ctx: MeasureCtx) {
-  const stats = statsText(item) ? readableLabel(statsText(item), ctx).width + 12 : 0
-  const label = readableLabel(rowTranslator(ctx)('transcript.editedFiles', { count: item.files.length }), ctx, ctx.width - BORDER - 24 - 12 - 16 - stats, 14, 20, 500)
+  const stats = statsText(item) ? conversationLabel(statsText(item), ctx).width + 12 : 0
+  const label = conversationLabel(rowTranslator(ctx)('transcript.editedFiles', { count: item.files.length }), ctx, ctx.width - BORDER - 24 - 12 - 16 - stats, 14, 20, 500)
   return { label, rowHeight: Math.max(HEAD, label.height + 32) }
 }
 /** Tile 40, the gaps around the text 12 + 12, the row's end, the row's padding 12 + 12. */
 const textWidth = (file: File, ctx: MeasureCtx) => ctx.width - BORDER - 24 - 40 - 24 - outputControlWidth({ kind: 'file', path: file.path }, ctx, !!(ctx.commands?.onOpenFileChange || ctx.commands?.onOpenFile))
 /** Name, then 「已编辑 · +3 −0 · …/a/b」: both wrap where they must (never hidden), the row grows with them. */
 function fileLayout(file: File, ctx: MeasureCtx) {
-  const name = readableLabel(basename(file.path), ctx, textWidth(file, ctx), 14, 20, 500)
+  const name = conversationLabel(basename(file.path), ctx, textWidth(file, ctx), 14, 20, 500)
   const detailText = [rowTranslator(ctx)('transcript.edited'), statsText(file), lastTwoFolders(file.path)].filter(Boolean).join(rowTranslator(ctx)('metadata.separator'))
-  const description = readableLabel(detailText, ctx, textWidth(file, ctx), 12, 18)
+  const description = conversationLabel(detailText, ctx, textWidth(file, ctx), 12, 18)
   return { name, description, rowHeight: Math.max(FILE_CHANGE_ROW_HEIGHT, name.height + description.height + 24) }
 }
 function height(item: FileChangeSummaryItem, ctx: MeasureCtx): number {
@@ -97,8 +98,8 @@ export const fileChangeSummaryUnitDef = defineUnit<FileChangeSummaryItem, Record
             aria-expanded={open()}
             aria-label={t(open() ? 'transcript.collapseFiles' : 'transcript.expandFiles')}
           >
-            <span class={css.headLabel}>{headLayout(props.data, ctx()).label.text}</span>
-            <span class={css.stats}><Detail text={statsText(props.data)} counts={props.data} /></span>
+            <span class={css.headLabel} style={textStyle(headLayout(props.data, ctx()).label)}>{headLayout(props.data, ctx()).label.text}</span>
+            <span class={css.stats} style={textStyle(conversationLabel('', ctx()))}><Detail text={statsText(props.data)} counts={props.data} /></span>
             <span class={`${chevron} ${css.turn}`} data-open={open() ? '' : undefined}><IconChevronDown /></span>
           </button>
         </Show>
@@ -134,8 +135,8 @@ export const fileChangeSummaryUnitDef = defineUnit<FileChangeSummaryItem, Record
                 >
                   <span class={tile}><FileTile name={look().name} /></span>
                   <span class={text}>
-                    <span class={nameRow}>{fileLayout(file, ctx()).name.text}</span>
-                    <span class={detail}><Detail text={fileLayout(file, ctx()).description.text} counts={file} /></span>
+                    <span class={nameRow} style={textStyle(fileLayout(file, ctx()).name)}>{fileLayout(file, ctx()).name.text}</span>
+                    <span class={detail} style={textStyle(fileLayout(file, ctx()).description)}><Detail text={fileLayout(file, ctx()).description.text} counts={file} /></span>
                   </span>
                   <OutputRowEnd output={{ kind: 'file', path: file.path }} itemId={file.diffs[0].id} name={look().name} canOpen={canOpen()} fromFileChange={!!commands().onOpenFileChange} />
                 </div>

@@ -1,5 +1,6 @@
 import { createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { confirmArchive } from '@renderer/features/sessions/archive-session-flow';
+import { offerArchiveUndo } from '@renderer/features/sessions/archive-undo-toast';
 import { tellChildrenNotReached } from '@renderer/features/sessions/children-not-reached';
 import { leaveSessionView } from '@renderer/features/sessions/leave-session-view';
 import {
@@ -20,7 +21,7 @@ import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import type { SessionMessageValues } from '@renderer/localization/locale-store';
 import { log } from '@renderer/utils/logger';
 import type { ArchiveOutcome } from '@shared/core/sessions/sessions';
-import { HISTORY_BATCH_SIZE, HistoryBatchJob, type BatchFailure } from './history-batch-job';
+import { HISTORY_BATCH_SIZE, HistoryBatchJob, type BatchJobResult } from './history-batch-job';
 import {
   EMPTY_SELECTION,
   addRows,
@@ -355,7 +356,7 @@ export function useHistoryBulk(deps: {
     kind: 'archive' | 'restore',
     rows: readonly SelectedSession[],
     runOne: (row: SelectedSession) => Promise<R>,
-    finish: (result: { done: SelectedSession[]; doneResults: R[]; failed: Array<BatchFailure<SelectedSession>>; notAttempted: SelectedSession[] }) => void
+    finish: (result: BatchJobResult<SelectedSession, R>) => void
   ) => {
     const keys = rows.map((row) => row.key);
     setSelection((current) => removeRows(current, keys));
@@ -378,12 +379,7 @@ export function useHistoryBulk(deps: {
       markBusy(keys, false);
       if (jobId !== null) endJob(jobId);
       await depsRef.current.refresh();
-      finish({
-        done: result.done.map(({ item }) => item),
-        doneResults: result.done.map(({ result: value }) => value),
-        failed: result.failed,
-        notAttempted: result.notAttempted,
-      });
+      finish(result);
     });
   };
 
@@ -401,9 +397,10 @@ export function useHistoryBulk(deps: {
         return outcome;
       },
       ({ done, failed, notAttempted }) => {
-        const archived = done.map((row) => ({ ...row, status: 'archived' as const }));
+        const archived = done.flatMap(({ item, result }) =>
+          result.archived.map((ref) => ({ ...item, ...ref, status: 'archived' as const })));
         if (failed.length > 0) {
-          const text = failureText('archive', failed.map((failure) => ({ row: failure.item, code: 'action_failed' as const })), done.length);
+          const text = failureText('archive', failed.map((failure) => ({ row: failure.item, code: 'action_failed' as const })), archived.length);
           toast({
             title: t('sessionHistory.failedArchived', { count: failed.length }),
             description: text,
@@ -413,18 +410,12 @@ export function useHistoryBulk(deps: {
           });
         } else if (notAttempted.length > 0) {
           toast({
-            title: t('sessionHistory.stoppedArchived', { count: done.length }),
+            title: t('sessionHistory.stoppedArchived', { count: archived.length }),
             description: t('sessionHistory.untouchedActive', { count: notAttempted.length }),
           });
         } else if (undoable) {
-          toast({
-            title: done.length === 1 ? t('session.archivedToast') : t('sessionHistory.archivedMany', { count: done.length }),
-            duration: UNDO_DWELL_MS,
-            action: {
-              label: t('sessionHistory.undo'),
-              onClick: () => restoreRows(archived, false, () => toast({ title: t('sessionHistory.archiveUndone') })),
-            },
-          });
+          offerArchiveUndo(archived.length, () =>
+            restoreRows(archived, false, () => toast({ title: t('sessionHistory.archiveUndone') })));
         } else {
           toast({ title: t('sessionHistory.backInArchived') });
         }
@@ -452,7 +443,7 @@ export function useHistoryBulk(deps: {
         return restoreArchivedSession({ projectId: row.projectId, sessionId: row.sessionId });
       },
       ({ done, failed, notAttempted }) => {
-        const restored = done.map((row) => ({ ...row, status: 'active' as const }));
+        const restored = done.map(({ item }) => ({ ...item, status: 'active' as const }));
         if (failed.length > 0) {
           const text = failureText('restore', failed.map((failure) => ({ row: failure.item, code: 'action_failed' as const })), done.length);
           toast({

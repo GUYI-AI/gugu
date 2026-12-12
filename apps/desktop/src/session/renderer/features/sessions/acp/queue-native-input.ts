@@ -2,6 +2,7 @@ import { enqueueSessionInput, sessionInputOutboxAvailable } from '@/lib/outbox/k
 import { machineRegistry } from '@renderer/lib/machine-routing'
 import { machineLinkState } from '@renderer/lib/machine-clients'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
+import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands'
 import type { AcpChatStore, AcpPromptAttachment } from './acp-chat-store'
 import { sessionInputBaseline } from '@/lib/pendingSessionInput'
 
@@ -24,7 +25,7 @@ export async function sendThroughCustody(store: AcpChatStore, text: string, atta
   // Where its copy is drawn until the host holds it: in the queue if it waits for the agent, else in the conversation.
   const working = store.affordances.isWorking
   await enqueueSessionInput({ deviceId: machineRegistry.machineOf(store.runtimeSessionId), sessionId: store.runtimeSessionId, text,
-    queued: working && !insert, ...(working && insert ? { steerIfBusy: true as const } : {}), ...sessionInputBaseline(turns),
+    queued: working && (!insert || CONTEXT_COMMAND.test(text)), ...(working && insert ? { steerIfBusy: true as const } : {}), ...sessionInputBaseline(turns),
     ...(attachments.length ? { attachments: attachments.map(attachment => attachment.ref) } : {}),
     ...(annotations.length ? { annotations: [...annotations] } : {}) }, onAccepted)
 }

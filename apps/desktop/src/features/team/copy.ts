@@ -1,7 +1,7 @@
 import { TeamCheckoutError, teamCnyCents } from '../../../shared/team-topup'
 import type { TFunction } from 'i18next'
-import { TeamApiError, TeamResponseError } from './errors'
-import type { TeamRole, TeamStopReason } from './types'
+import { TeamApiError, TeamResponseError } from '../../session/shared/team/errors'
+import type { TeamRole, TeamStopReason } from '../../session/shared/team/types'
 import './catalog'
 
 export function teamRoleLabel(role: TeamRole, t: TFunction<'team'>): string {

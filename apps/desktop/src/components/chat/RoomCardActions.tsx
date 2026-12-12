@@ -7,6 +7,7 @@ import { withSourceLineCandidates } from '@/lib/mention'
 import { messageForUser } from '@/lib/userFacingError'
 import { ChatPickSheet } from './ChatPickSheet'
 import { personPickRow } from './forwardMessageUtils'
+import { pickSections } from '@/lib/pick/pickSections'
 import { AddTrigger } from './GroupAddMenu'
 
 type CardSheetProps = { chat: ChatItem; onClose: () => void }
@@ -43,7 +44,7 @@ export function TopicInviteSheet({ chat, onClose }: CardSheetProps) {
   }
   const loaded = !!source?.member_user_ids && !!chat.member_user_ids
   return <ChatPickSheet title={t('topic.inviteTitle')} testId="topic-invite-picker" onClose={() => { if (!sending) onClose() }}
-    rows={rows} selected={selected} onToggle={(id) => setPicked((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id])}
+    sections={pickSections([{ id: 'people', items: rows }])} selected={selected} onToggle={(id) => setPicked((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id])}
     query={query} onQuery={setQuery} placeholder={t('group.memberList.search')}
     empty={!loaded ? t('common.loading') : query ? t('group.memberList.noMatches', { query }) : t('topic.noInviteCandidates')}
     actionLabel={t('topic.sendInvitation')} actionDisabled={!loaded || sending || !selected.size} onAction={() => void invite()} error={error} />

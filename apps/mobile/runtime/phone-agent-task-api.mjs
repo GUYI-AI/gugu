@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { stableId, uuid } from './phone-agent-store.mjs'
 import { SessionInputAdmissionError } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
 import { retryInterruptedPhoneJob } from './phone-agent-retry.mjs'
+import { CONTEXT_COMMAND } from '../../../packages/session-core/src/acp/commands.ts'
 import { turnAnnotationSchema } from '../../../packages/session-core/src/acp/models/turn-annotations.ts'
 
 const failure = (code, message) => new SessionInputAdmissionError(message, 'rejected', code)
@@ -60,6 +61,8 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
         existing.clientMessageId ||= clientId
         await store.save()
       } else {
+        // Refused before custody, so the running turn is not stopped for it.
+        if (CONTEXT_COMMAND.test(text)) throw failure('unsupported', '手机智能体还不支持这个命令')
         const agent = findSession(sessionId)
         await verifyAgent(agent.agentUserId)
         // The person's words; the files sent with them are linked in them (`fileLinkLines`).

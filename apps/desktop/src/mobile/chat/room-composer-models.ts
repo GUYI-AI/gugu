@@ -1,32 +1,31 @@
 import type { ChatItem, TopicSummary } from '@gugu/core/shared/types/chat'
-import { chatAttention, compareAskingYouFirst, compareByRecentActivity, comparePinnedFirst } from '@gugu/core/shared/ui/chatModels'
+import { chatAttention, compareAskingYouFirst, compareByRecentActivity, compareChatsByActivityDesc } from '@gugu/core/shared/ui/chatModels'
 import { chatLineNews } from '@/lib/chatLineUnread'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
+import type { TopicMenuRowModel } from '@/components/chat/GroupTopicsRows'
 
-export function phoneTopicsWithPins(topics: readonly TopicSummary[], chatsById: ReadonlyMap<string, ChatItem>) {
-  return topics.map(topic => {
-    const chat = chatsById.get(topic.chat_id)
-    return { ...topic, is_pinned: topic.is_participant && chat ? Boolean(chat.is_pinned) : undefined }
-  }).sort(comparePinnedFirst)
+/**
+ * The phone's topic rows: every topic the group lists, also one the reader can see and has not joined (no chat-list row,
+ * so no marks and no menu of its own). The desktop menu's order: calling you first, then by activity; the ones without a
+ * row after them, as the group lists them.
+ */
+export function phoneTopicRows(topics: readonly TopicSummary[], chats: readonly ChatItem[]): TopicMenuRowModel[] {
+  const byId = new Map(chats.map(chat => [chat.id, chat]))
+  const rows = topics.map(topic => ({ id: topic.chat_id, name: topic.name, chat: byId.get(topic.chat_id) ?? null }))
+  const own = rows.filter(row => row.chat).sort((a, b) => compareAskingYouFirst(a.chat!, b.chat!) || compareChatsByActivityDesc(a.chat!, b.chat!))
+  return [...own, ...rows.filter(row => !row.chat)]
 }
 
-/** Each row's mark follows the chat-list rule: calls you (red @N, chatAttention.callsYou), else news (grey dot). */
-export function roomTopicChoices(chatId: string, topics: readonly TopicSummary[], chats: readonly ChatItem[]) {
-  const byId = new Map(chats.map(chat => [chat.id, chat]))
-  const mark = (id: string) => {
-    const chat = byId.get(id)
-    const calls = chat ? chatAttention(chat).callsYou : 0
-    return { calls, news: !!chat && chatLineNews(chat, calls) }
-  }
-  const main = mark(chatId)
-  const rows = phoneTopicsWithPins(topics, byId).sort((a, b) => compareAskingYouFirst(byId.get(a.chat_id), byId.get(b.chat_id)))
-    .map(topic => ({ ...topic, ...mark(topic.chat_id) }))
-  const all = [main, ...rows]
-  return {
-    main,
-    topics: rows,
-    dot: all.some(row => row.calls > 0) ? 'call' as const : all.some(row => row.news) ? 'news' as const : undefined,
-  }
+/** A line's mark, the chat-list rule: calls you (red @N, chatAttention.callsYou), else news (grey dot). */
+export function roomLineMark(chat: ChatItem | null | undefined) {
+  const calls = chat ? chatAttention(chat).callsYou : 0
+  return { calls, news: !!chat && chatLineNews(chat, calls) }
+}
+
+/** The dot on the Topics button: something calls you in the group or one of its topics (red), else news there (grey). */
+export function roomTopicsDot(chatId: string, rows: readonly TopicMenuRowModel[], chats: readonly ChatItem[]) {
+  const marks = [chats.find(chat => chat.id === chatId), ...rows.map(row => row.chat)].map(roomLineMark)
+  return marks.some(mark => mark.calls > 0) ? 'call' as const : marks.some(mark => mark.news) ? 'news' as const : undefined
 }
 
 /** This entry never creates an Agent DM when its task session cannot be opened. */
@@ -35,7 +34,7 @@ export function roomAgentEntry(profile: Pick<MemberProfileCardModel, 'type' | 'o
 }
 
 /**
- * The Agents sheet's order, the same as the desktop Agents column, chats and topics (compareByRecentActivity): the last
+ * The Agents menu's order, the same as the desktop Agents column, chats and topics (compareByRecentActivity): the last
  * session activity first, else when the agent was made, then id (`activityMs`, useAgentActivityMs). No status tiers:
  * status is the avatar badge and the row text, never the position.
  */

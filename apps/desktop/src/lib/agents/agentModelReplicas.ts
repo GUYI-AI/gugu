@@ -57,7 +57,7 @@ export const agentModelSelection = replica({
 
 /** The models a harness offers on a machine (per machine × harness × view × model asked about). No push; the last two kept (the pane's first frame). */
 export const sessionCreateModels = replica({
-  name: 'sessionCreateModels',
+  name: 'sessionCreateModels.native-ids', // Do not restore the former account-qualified catalog snapshot.
   scope: 'account',
   networkMode: (_deviceId: string, _harness: string, _view: unknown, _model: unknown, via: SessionCreateVia) => (via === 'local' ? 'always' : 'online'),
   read: (_owner, deviceId: string, harness: string, sessionView: SessionpageSessionView | null, model: string | null, via: SessionCreateVia) =>

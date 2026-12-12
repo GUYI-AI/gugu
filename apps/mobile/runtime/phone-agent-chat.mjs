@@ -99,7 +99,7 @@ export function createPhoneChatAccess({ agent, cloud, store }) {
     const missing = (recipients ?? []).filter((uid) => !membersHere.some((member) => member.user_id === uid))
     if (missing.length) throw new Error(`Recipients not in this chat: ${missing.map((uid) => `user:${uid}`).join(', ')}. Call message_members for valid members.`)
   }
-  return { chats, chatId, userId, messageId, replyTarget, members, facts, rules, beforeWrite }
+  return { chats, chatId, userId, message, messageId, replyTarget, members, facts, rules, beforeWrite }
 }
 
 /** Reads always use the agent-as RPCs; the owner JWT never broadens the agent's history. */

@@ -128,7 +128,13 @@ export function useSessionHistoryDirectories(query: SessionHistoryDirectoryQuery
     })
   );
   shown.current = byMachine;
-  return { byMachine, refresh: refreshSessionHistory };
+  return {
+    byMachine,
+    refresh: refreshSessionHistory,
+    async retryMachines(ids: readonly string[]) {
+      await Promise.all(ids.map(id => directoryPages.reread(id, key)));
+    },
+  };
 }
 
 /** 「选中筛选出的全部」时连节一起拿全:节数不封顶。 */
