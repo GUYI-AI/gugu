@@ -1428,6 +1428,8 @@ body.barcode-scanner-active #root {
     gg-edge-settle var(--dur-slow) var(--ease) calc(2 * var(--dur-slow) - var(--gg-arrival-elapsed, 0ms)) forwards;
 }
 .gg-region-edge { position: absolute; inset: 0; z-index: var(--z-overlay-local); pointer-events: none; --edge-settled: 0.15; }
+/* Leave the last topic or agent a gap inside the outline without moving the rows. */
+[data-inner-sidebar-section] > .gg-region-edge { bottom: -4px; }
 /* The row the keyboard stands on: the app's one focus ring (@@@focus-visible-7333), inside the row so no list clips it. Its
    own attribute, ❌ :focus-visible: the key that brought the focus here is a chord, which that modality leaves out. */
 [data-keyboard-row] { outline: 2px solid var(--focus-ring) !important; outline-offset: -2px !important; }

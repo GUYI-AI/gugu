@@ -106,6 +106,7 @@ const KeyboardSettingsForm: React.FC<{ keyboard: AppSettings['keyboard']; api: A
     <div className="gg-settings-surface p-4">
       <div className="space-y-6">
         <SettingsRow
+          className="!px-0"
           title={translate('keyboard.vimNavigation')}
           description={translate('keyboard.vimDescription')}
           control={<Switch aria-label={translate('keyboard.vimNavigation')} checked={keyboard.vimNavigation === true}
