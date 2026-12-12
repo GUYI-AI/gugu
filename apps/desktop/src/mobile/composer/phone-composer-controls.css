@@ -31,6 +31,11 @@
 .gg-phone-composer-choice-body { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
 .gg-phone-composer-choice-name { flex: 0 0 auto; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-phone-composer-choice-description { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--font-caption); }
+.gg-phone-composer-choice[data-dimension="model"] .gg-phone-composer-choice-name { max-width: 100%; }
+.gg-phone-composer-choice:has(> .gg-phone-composer-choice-tag) { display: grid; grid-template-columns: minmax(0, max-content) minmax(calc(4ch + 2 * var(--spacing-xs) + 2px), 1fr) auto; }
+.gg-phone-composer-choice-tag { justify-self: end; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.gg-phone-composer-choice-rate { color: var(--text-secondary); font-size: var(--font-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gg-phone-composer-choice:not([data-selected]) .gg-phone-composer-choice-check { visibility: hidden; }
 .gg-phone-composer-summary-value { margin-left: auto; }
 .gg-phone-composer-sheet-status { padding: 12px 8px; font-size: var(--font-body); color: var(--text-secondary); }
 .gg-phone-composer-search { display: flex; align-items: center; min-height: 44px; gap: 10px; padding-inline: 4px; }

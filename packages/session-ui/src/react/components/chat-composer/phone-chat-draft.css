@@ -9,13 +9,6 @@
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline] [data-slot='composer-bar'],
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-bar'][data-draft-attachments] { border-radius: 20px; }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-bar']::after {
-  content: '';
-  position: absolute;
-  visibility: hidden;
-  width: calc(100% - 16px - var(--gg-phone-draft-inline-end));
-  pointer-events: none;
-}
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-chat-actions] [data-slot='composer-input'],
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-voice-recording] [data-slot='composer-input'] {
   /* One line of the system's text size; the 48px capsule gives up its inset before it grows. */

@@ -84,6 +84,10 @@ export function createLocalSessionActionDispatcher(deps: LocalSessionActionDispa
       return emdash.runSessionAction(context, action as SessionAction, signal)
     }
     let record = action as Record<string, unknown>
+    if (record.action === 'current-owner-panel-input') {
+      // The native context stamps sessionId independently of any tool argument.
+      return emdash.readCurrentOwnerPanelInput(context.sessionId, auth.userId)
+    }
     if (record.action === 'owner-notify') {
       const input = record as unknown as Parameters<typeof emdash.commitOwnerNotification>[1]
       const verify = async () => {

@@ -271,7 +271,6 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     enterBehavior = 'submit',
     disabled = false,
     onChange,
-    onDocumentClear,
     onPasteText,
     hostDropTypes,
     onSubmit,
@@ -298,8 +297,6 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   onSubmitRef.current = onSubmit;
   const clearOnSubmitRef = useRef(clearOnSubmit);
   clearOnSubmitRef.current = clearOnSubmit;
-  const onDocumentClearRef = useRef(onDocumentClear);
-  onDocumentClearRef.current = onDocumentClear;
   const onPasteTextRef = useRef(onPasteText);
   onPasteTextRef.current = onPasteText;
   const hostDropTypesRef = useRef(hostDropTypes);
@@ -377,13 +374,9 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
 
   // We capture the editor in a stable ref so the submit handler can read the doc.
   const editorRef = useRef<ReturnType<typeof useEditor> | null>(null);
-  const notifyDocumentClear = useCallback((ed: Editor) => {
-    if (isEmptyPromptDocument(ed.state.doc)) onDocumentClearRef.current?.();
-  }, []);
   const clearDocument = useCallback((ed: Editor) => {
     ed.chain().setMeta(HOST_EDIT, true).clearContent(true).run();
-    notifyDocumentClear(ed);
-  }, [notifyDocumentClear]);
+  }, []);
 
   // Stable submit callback that reads the doc from the current editor.
   const handleSubmitFromKeymap = useCallback((chord: SubmitChord = 'enter') => {
@@ -617,7 +610,6 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
           return true;
         }).run();
       }
-      if (text === '') notifyDocumentClear(editor);
     },
     insertText(text, position) {
       if (!editor) return;
@@ -692,7 +684,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       });
       if (changed) editor.view.dispatch(tr);
     },
-  }), [editor, clearDocument, notifyDocumentClear]);
+  }), [editor, clearDocument]);
 
   // Convert suggestion items to ComboboxPopupItem shape.
   const mentionPopupItems = mentionSuggestion.items.map((item) => mentionToPopupItem(item, renderMentionIcon));

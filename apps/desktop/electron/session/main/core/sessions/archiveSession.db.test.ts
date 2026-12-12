@@ -62,6 +62,7 @@ vi.mock('@main/core/acp/controller', () => ({
 vi.mock('@main/core/projects/project-manager', () => ({ projectManager: { getProject: mocks.getProject } }));
 // The folder guard below exercises real session preparation/commit; engines and
 // account group bindings are external to directory membership and stay isolated.
+vi.mock('@main/core/agents/agent-run-context', () => ({ resolveLocalAgentRunContext: async () => undefined }));
 vi.mock('@main/core/sessions/impl/harness-availability', () => ({ checkLocalHarnessAvailable: async () => null }));
 vi.mock('@main/core/mcp-library/service', () => ({ mcpLibraryService: { list: async () => [] } }));
 vi.mock('@main/core/pty/tmux-session-name', () => ({

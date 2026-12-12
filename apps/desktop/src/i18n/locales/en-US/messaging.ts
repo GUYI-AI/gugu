@@ -336,7 +336,7 @@ export default {
     "moreTopics_other": "More topics ({{count}})",
     "empty": "No chats yet",
     "emptyHint": "Use “Create agent” above to start your first conversation",
-    "emptyHintMobile": "Use “Create agent” in Agents to start your first conversation",
+    "emptyHintMobile": "Tap the pencil in the top right to create an agent and start chatting",
     "enableNotifications": "Enable notifications",
     "markRead": "Mark as read",
     "markAllRead": "Mark all as read",

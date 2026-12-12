@@ -48,7 +48,11 @@ export function adoptOptimisticChatRow(input: {
   const peerUserId = input.chat.peer_user_id
   if (!peerUserId) return false
   const repository = input.repository
-  if (repository && imSelectors.identitiesById(repository.snapshot())[peerUserId]) return false
+  if (repository && imSelectors.identitiesById(repository.snapshot())[peerUserId]) {
+    // The contact is already known, but the new DM may not be in the next projected list.
+    input.ledger.rememberOptimistic(input.chat)
+    return false
+  }
   input.refresh()
   if (!repository) return true
   void publishPeerIdentityForOptimisticChat(repository, peerUserId)

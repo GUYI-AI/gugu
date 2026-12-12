@@ -10,7 +10,7 @@ import { writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher'
 import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -149,7 +149,7 @@ function directExpressions(root: HTMLElement) {
 const expressions = () => page.getByTestId('chat-composer-expression-panel')
 const sharedPanel = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
 /** The signed tray rises over 250ms; its measured place is where that ends. */
-const traySettled = (root: HTMLElement) => Promise.all(sharedPanel(root)!.getAnimations().map(motion => motion.finished))
+const traySettled = (root: HTMLElement) => waitForEntranceSettled(sharedPanel(root)!)
 const attachmentButton = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('[data-testid="chat-composer-attach-menu"]')!
 
 async function tapBlankMessageArea(viewport: HTMLElement) {
@@ -346,10 +346,20 @@ function expectEdgeToEdgePanel(root: HTMLElement, panel: HTMLElement, signed: bo
     expect.soft(bounds.height).toBe(attachment ? 41 : 296)
     expect.soft(panel.firstElementChild?.getBoundingClientRect().width).toBe(390)
   } else {
-    // Embedded panels keep the original content height cap and inset.
-    expect.soft(bounds.height).toBeCloseTo(panel.firstElementChild!.firstElementChild!.getBoundingClientRect().height + 1, 1)
-    expect.soft(bounds.height).toBeLessThanOrEqual(viewport.height * 0.44)
-    expect.soft(panel.firstElementChild?.getBoundingClientRect().width).toBe(366)
+    // Embedded panels are content-sized up to their original keyboard cap. The larger emoji catalog scrolls there.
+    const scrollport = panel.firstElementChild as HTMLElement
+    const natural = scrollport.firstElementChild!.getBoundingClientRect().height + 1
+    const cap = Math.min(viewport.height * 0.44, 21 * parseFloat(getComputedStyle(document.documentElement).fontSize))
+    expect.soft(bounds.height).toBeCloseTo(Math.min(natural, cap), 1)
+    expect.soft(scrollport.getBoundingClientRect().width).toBe(366)
+    if (!attachment) {
+      expect.soft(scrollport.scrollHeight).toBeGreaterThan(scrollport.clientHeight)
+      const last = [...scrollport.querySelectorAll<HTMLElement>('[role="toolbar"] button')].at(-1)!
+      scrollport.scrollTop = scrollport.scrollHeight
+      expect.soft(scrollport.scrollTop).toBeGreaterThan(0)
+      expect.soft(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(scrollport.getBoundingClientRect().bottom + 1)
+      expect.soft(last.getBoundingClientRect().top).toBeGreaterThanOrEqual(scrollport.getBoundingClientRect().top - 1)
+    }
   }
 }
 

@@ -103,7 +103,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
         <SearchField maxLength={80} aria-label={tr('findStickers')} placeholder={tr('findStickers')} value={query}
           onChange={event => setQuery(event.currentTarget.value)} />
       </div>
-      <CustomStickerShelf userId={shelfUserId} query={query} onPickSticker={onSticker} onSent={finish} />
+      <CustomStickerShelf userId={shelfUserId} query={query} pasteActive={tab === 'stickers'} onPickSticker={onSticker} onSent={finish} />
     </Tabs.Panel>}
     {pack && <Tabs.Panel value="pigeon" className="px-3 pb-2">
       <PigeonStickerShelf label={tr('pigeonPack')} onPick={pack.send} onSent={finish} />
@@ -128,7 +128,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
       {searchEmoji}
       <div role="group" aria-label={tr('emoji')}>{emoji}</div>
     </div>
-  if (!mobile) return <PopoverContent side="top" sideOffset={8} align="start" role="dialog"
+  if (!mobile) return <PopoverContent side="top" sideOffset={8} align="start" role="dialog" onPaste={event => event.stopPropagation()}
     initialFocus={interaction => !favorites ? emojiSearch.current : interaction === 'keyboard' ? defaultTab.current : false}
     finalFocus={() => !picked.current} aria-label={tr('title')} className="w-[min(26rem,calc(100vw-1rem))] p-0 pt-2">
     <PopoverTitle className="sr-only">{tr('title')}</PopoverTitle>{body}

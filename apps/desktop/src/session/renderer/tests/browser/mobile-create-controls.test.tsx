@@ -199,7 +199,20 @@ it.each(['model', 'path'] as const)('wraps a phone creation %s at its separator 
     expect(value.textContent).toBe(original)
     expect(value.title).toBe(original)
     await expect.element(page.getByRole('button', { name: `${kind === 'model' ? 'Agent' : 'Work location'} ${original}`, exact: true })).toBeVisible()
-    expect(renderedLines(value)).toEqual(kind === 'model' ? ['Phone Agent ·', modelName] : ['MacBook Pro ·', '/work/mobile/', 'release/assets'])
+    if (kind === 'model') {
+      const model = value.querySelector<HTMLElement>('.gg-phone-create-model-name')!
+      // At 375px some system fonts fit both names. Force the wrap without pinning their pixel widths.
+      const engine = document.createRange()
+      engine.selectNodeContents(value.firstChild!)
+      value.style.maxInlineSize = `${Math.ceil(Math.max(engine.getBoundingClientRect().width, model.offsetWidth)) + 1}px`
+      expect(renderedLines(value)).toEqual(['Phone Agent ·', modelName])
+    } else {
+      const lines = renderedLines(value)
+      expect(lines.length).toBeGreaterThan(1)
+      expect(lines).not.toContain('/')
+      expect(lines.slice(0, -1).every(line => /[·/]$/.test(line))).toBe(true)
+      expect(lines.join('').replace(/\s/g, '')).toBe(original.replace(/\s/g, ''))
+    }
   } finally {
     window.__guguFontScale = previous
     if (style === null) document.documentElement.removeAttribute('style')

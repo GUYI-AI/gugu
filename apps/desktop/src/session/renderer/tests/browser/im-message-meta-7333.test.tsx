@@ -94,7 +94,12 @@ describe('the IM bubble\'s meta and quote bars in the master\'s tiers (#7333)', 
     expect(excerpt.getBoundingClientRect().height, 'the excerpt stays within two compact lines').toBeLessThanOrEqual(40);
     expect(getComputedStyle(title).whiteSpace).toBe('nowrap');
     expect(title.getBoundingClientRect().height, 'the source title stays within one compact line').toBeLessThanOrEqual(20);
-    expect(Math.round(excerpt.parentElement!.getBoundingClientRect().width), 'the quote bar outgrew its cap').toBeLessThanOrEqual(180);
+    const quote = excerpt.parentElement!.getBoundingClientRect();
+    const popup = excerpt.closest('[data-chat-reply-preview-popup]')!.getBoundingClientRect();
+    expect(quote.width, 'a long quote can use space formerly lost to the 180px cap').toBeGreaterThan(180);
+    expect(quote.left).toBeGreaterThanOrEqual(popup.left);
+    expect(quote.right).toBeLessThanOrEqual(popup.right);
+    expect(Math.round(popup.width)).toBeLessThanOrEqual(Math.min(320, window.innerWidth - 16));
     // The reply itself stays the message tier.
     expect(tier(byText(root, '好的,就按这个办。')?.closest('[style*="--font-prose"]'))).toEqual(PROSE);
   });
@@ -111,6 +116,7 @@ describe('the IM bubble\'s meta and quote bars in the master\'s tiers (#7333)', 
 
   it('on a phone the body is 15/20, the name 14/20 and the time 12/16; a file name moves to the next line whole; an unstarred message keeps no room for the star', async () => {
     document.documentElement.toggleAttribute('data-phone-shell', true);
+    document.documentElement.toggleAttribute('data-phone-root', true);
     try {
       const root = await renderBubble({ seq: 7, content: '把里面的 config.toml（可能只显示 config）改成 config-old.toml，再看 [a-b](https://example.com/a-b) 和 `c-d`' }, { compactMobile: true });
       root.style.width = '347px';
@@ -126,6 +132,7 @@ describe('the IM bubble\'s meta and quote bars in the master\'s tiers (#7333)', 
       expect(root.querySelector<HTMLElement>('.msg-star-slot')!.getBoundingClientRect().width).toBe(0);
     } finally {
       document.documentElement.removeAttribute('data-phone-shell');
+      document.documentElement.removeAttribute('data-phone-root');
     }
   });
 

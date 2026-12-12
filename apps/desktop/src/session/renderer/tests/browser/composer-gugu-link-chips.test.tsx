@@ -31,12 +31,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function mount(resolve: PromptLinkResolver, mentionProvider?: ContextMentionProvider) {
+async function mount(resolve: PromptLinkResolver, mentionProvider?: ContextMentionProvider, chatHost = false) {
   const api: { current: PromptEditorRef | null } = { current: null }
   const submitted: string[] = []
   host = document.createElement('div')
   host.className = 'gugu-skin'
   host.style.width = 'min(680px, 100vw)'
+  // A chat's composer (ChatMessageComposer) sits in this host; an agent session's composer does not.
+  if (chatHost) host.setAttribute('data-chat-composer-host', '')
   document.body.append(host)
   root = createRoot(host)
   root.render(
@@ -107,7 +109,7 @@ describe('Gugu links in the real composer editor', () => {
   })
 
   it('uses the same surface and glyphs as a sent link for the chat variants', async () => {
-    const { editable } = await mount(resolved)
+    const { editable } = await mount(resolved, undefined, true)
     paste(editable, [topic, person, agent].join(' '))
     await until('typed chat marks', () => pills(editable).length === 3)
     expect(pills(editable).map(pill => pill.getAttribute('data-link-mark'))).toEqual(['topic', 'person', 'agent'])

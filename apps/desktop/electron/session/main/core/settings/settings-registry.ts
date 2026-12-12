@@ -74,6 +74,7 @@ const SETTINGS_DEFAULTS = {
   browser: {
     defaultProfileId: DEFAULT_BROWSER_PROFILE_ID,
     relaxCorsForLocalhost: false,
+    kernel: 'builtin',
     profiles: DEFAULT_BROWSER_PROFILES
   },
   resourceMonitor: {

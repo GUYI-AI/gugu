@@ -23,6 +23,7 @@ import { MenuItem } from '@/components/ui/Menu';
 import { TrackCut } from '@renderer/features/tabs/pane-track-cut';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { followLink } from '@/lib/guguLinks';
+import { TOUR_AGENT_SPLIT } from '@/lib/productTourTask';
 import {
   closeScreenBlock,
   dropOnScreen,
@@ -325,7 +326,11 @@ export function screenDropHandlers(enabled: boolean) {
       if (!hit) return;
       event.preventDefault();
       event.stopPropagation();
-      dropOnScreen(hit.drop, hit.content);
+      const origin = screenLayout.blocks.get(hit.drop.blockId);
+      if (dropOnScreen(hit.drop, hit.content) && 'edge' in hit.drop && hit.drop.edge === 'right' &&
+          origin?.kind === 'chat' && hit.content.kind === 'session') {
+        window.dispatchEvent(new CustomEvent(TOUR_AGENT_SPLIT, { detail: { chatId: origin.chatId, sessionId: hit.content.sessionId } }));
+      }
     },
     onDragLeave: (event: DragEvent<HTMLElement>) => {
       if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setBlockDropPreview(null);

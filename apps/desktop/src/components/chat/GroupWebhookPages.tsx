@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode, type Ref } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Copy, Plus } from '@/lib/icons'
 import { useMobileShell } from '@/hooks/useMobileShell'
@@ -257,6 +257,22 @@ function WebhookCreateDialog({ webhooks, destination, onClose, onCreated }: {
   )
 }
 
+/** Whether a scrolling box holds more of itself below what it shows. */
+function useMoreBelow(box: HTMLElement | null) {
+  const [more, setMore] = useState(false)
+  useEffect(() => {
+    if (!box) return
+    const read = () => setMore(box.scrollHeight - box.clientHeight - box.scrollTop > 1)
+    const observer = new ResizeObserver(read)
+    observer.observe(box)
+    for (const child of box.children) observer.observe(child)
+    box.addEventListener('scroll', read, { passive: true })
+    read()
+    return () => { observer.disconnect(); box.removeEventListener('scroll', read) }
+  }, [box])
+  return more
+}
+
 function WebhookDialog({ testId, title, description, body, actions, onClose }: {
   testId: string
   title: string
@@ -266,16 +282,20 @@ function WebhookDialog({ testId, title, description, body, actions, onClose }: {
   onClose: () => void
 }) {
   useBackLayer(onClose, true)
-  // The shared dialog keeps its header and actions in view and scrolls the middle when the keyboard shrinks the screen.
+  const [middle, setMiddle] = useState<HTMLDivElement | null>(null)
+  const moreBelow = useMoreBelow(middle)
+  // The shared dialog keeps its header and actions in view and scrolls the middle when the keyboard shrinks the screen;
+  // a hairline over the actions says there is more of it below (designer 12-12), and goes once it is all read.
   return (
     <SessionDialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent data-testid={testId} className="sm:max-w-[440px]">
         <DialogHeader className="items-start"><DialogTitle>{title}</DialogTitle></DialogHeader>
-        <DialogContentArea className="gap-3">
+        <DialogContentArea ref={setMiddle} className="gap-3 pb-3">
           <DialogDescription>{description}</DialogDescription>
           {body}
         </DialogContentArea>
-        <div data-slot="dialog-footer" className="flex shrink-0 justify-end gap-2 px-6 pb-6">{actions}</div>
+        <div data-slot="dialog-footer" data-more-below={moreBelow || undefined}
+          className={`flex shrink-0 justify-end gap-2 border-t px-6 pt-3 pb-6 ${moreBelow ? 'border-border' : 'border-transparent'}`}>{actions}</div>
       </DialogContent>
     </SessionDialog>
   )

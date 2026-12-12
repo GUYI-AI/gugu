@@ -617,6 +617,25 @@ it('a converted third-party model is selectable and tagged with its vendor; an I
   expect(document.querySelector('[data-testid=composer-model-trigger]')?.textContent?.replace('deepseek-v4-flash', '')).not.toContain('deepseek');
   expect(document.querySelector('[data-testid=composer-model-trigger]')?.textContent).not.toContain('·');
 });
+it('Q684: the desktop relay tag uses its saved name, with the former blank-name fallback', async () => {
+  const relay = { ...record(), name: 'Team Relay', keySaved: true,
+    endpoints: [{ protocol: 'openai-responses' as const, baseUrl: 'https://gateway-raw.test/v1' }], models: [{ id: 'relay-model' }] };
+  const blank = { ...relay, id: '481825a8-60b9-4c83-8d1b-f104e3db0270', name: ' ',
+    endpoints: [{ protocol: 'openai-responses' as const, baseUrl: 'https://fallback-raw.test/v1' }] };
+  const models = customComposerOptions([relay, blank],
+    { id: 'codex', name: 'Codex', capabilities: { modelProtocols: ['openai-responses'] } }, translateSessionMessage);
+  render(<ChatComposer modelOptions={models} selectedModel={Object.keys(models)[0]} onModelChange={() => {}} onSubmit={() => {}} onStop={() => {}} />);
+  await userEvent.click(page.getByTestId('composer-model-trigger'));
+  await until('both relay tags render', () => document.querySelectorAll('[data-slot=composer-model-tag]').length === 2);
+  expect([...document.querySelectorAll('[data-slot=composer-model-tag]')].map(tag => tag.textContent)).toEqual(['Team Relay', 'fallback-raw']);
+  const search = page.getByTestId('composer-model-search');
+  await userEvent.fill(search, 'team relay');
+  await until('only the saved relay matches', () =>
+    [...document.querySelectorAll('[data-slot=composer-model-tag]')].map(tag => tag.textContent).join() === 'Team Relay');
+  await userEvent.fill(search, 'gateway-raw');
+  await until('the saved relay does not match its former hostname', () =>
+    document.querySelectorAll('[data-slot=composer-model-name]').length === 0);
+});
 it('#1552: configurations sharing an address, key and provider are numbered alike in the menu and Settings; a lone one is not', async () => {
   const at = (id: string, baseUrl: string, model: string): CustomModelConnection => ({ ...record(), id, name: 'OpenAI', preset: 'openai', keySaved: true,
     endpoints: [{ protocol: 'openai-responses', baseUrl }], models: [{ id: model }] });

@@ -6,7 +6,7 @@ import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
 import { PhoneComposerControl, PhoneComposerControlRow } from '@/mobile/composer/PhoneComposerControls'
 import { RunningBarSlot, RunningTokenBar } from '@/components/RunningTokenBar'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -161,12 +161,12 @@ it('without photos the tray is only its action row, and takes the keyboard\'s he
   </ChatBottomDock></LocalizationProvider>)
   await page.getByTestId('chat-composer-attach-menu').click()
   const tray = () => harness!.container.querySelector('.gg-phone-composer-panel')!
-  await Promise.all(tray().getAnimations().map(rise => rise.finished))
+  await waitForEntranceSettled(tray())
   expect(media.ask).toHaveBeenCalledOnce()
   expect(tray().getBoundingClientRect().height).toBe(41)
   allow()
   await until('the photos are shown', () => !!tray().querySelector('.gg-phone-recent-photo'))
-  await Promise.all(tray().getAnimations().map(rise => rise.finished))
+  await waitForEntranceSettled(tray())
   expect(tray().getBoundingClientRect().height).toBe(296)
 })
 
@@ -194,7 +194,7 @@ it.each([
   await until('photo grid', () => harness!.container.querySelectorAll('.gg-phone-recent-photo').length === 20)
   const tray = harness.container.querySelector('.gg-phone-composer-panel')!
   expect(tray.getAnimations().map(rise => rise.effect!.getTiming().duration), 'with no keyboard up the tray rises over the signed 250ms').toEqual([250])
-  await Promise.all(tray.getAnimations().map(rise => rise.finished))
+  await waitForEntranceSettled(tray)
   const inPanel = (selector: string) => harness!.container.querySelector<HTMLElement>(selector)!
   const box = (selector: string) => inPanel(selector).getBoundingClientRect()
   const grid = inPanel('.gg-phone-recent-grid')
@@ -277,7 +277,7 @@ it('the signed tray falls over 250ms with the editor, and a reopen on the way do
   const at = (time: number) => { for (const motion of tray()!.getAnimations()) { motion.pause(); motion.currentTime = time } }
   await paperclip.click()
   await until('the first photo', () => !!harness!.container.querySelector('[aria-label="tray-before.png"]'))
-  await Promise.all(tray()!.getAnimations().map(motion => motion.finished))
+  await waitForEntranceSettled(tray()!)
   const open = height()
 
   dismiss.current!()

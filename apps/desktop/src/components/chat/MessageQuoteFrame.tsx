@@ -13,7 +13,7 @@ export function MessageQuoteFrame({ mine, head, text, onClick, preview }: {
 }) {
   const { t } = useTranslation('messaging')
   return (
-    <div className={citationFrame} data-citation-frame="" data-mine={String(mine)} role={onClick ? 'button' : undefined}
+    <div className={citationFrame} data-citation-frame="" data-citation-tier="body" data-mine={String(mine)} role={onClick ? 'button' : undefined}
       title={t('message.showQuoted')} aria-label={onClick ? t('message.showQuoted') : undefined} tabIndex={onClick ? 0 : undefined}
       onKeyDown={event => { if (onClick && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.currentTarget.click() } }}
       onClick={onClick}>

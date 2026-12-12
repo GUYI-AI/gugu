@@ -478,6 +478,22 @@ describe('real session host boot entry', () => {
     expect(sessionReportedModels).toHaveBeenLastCalledWith(['pinned', 'archived'])
   })
 
+  it('distinguishes a known birth chat, no birth chat and an unknown origin in the heartbeat', async () => {
+    const sessions = [
+      { conversationId: 'private', bornInChatId: 'dm-source' },
+      { conversationId: 'standalone', bornInChatId: null },
+      { conversationId: 'unknown' },
+    ]
+    const result = await boot('', false, undefined, false, undefined, {
+      getSessions: async () => [], getProjects: async () => [], agentIdsBySession: async () => new Map(),
+      listSessionStates: () => ({ projects: [], sessions }),
+    })
+    const [privateTask, standalone, unknown] = result.digest(3)
+    expect(standalone).toHaveProperty('bornInChatId', null)
+    expect(privateTask).toHaveProperty('bornInChatId', 'dm-source')
+    expect(unknown).not.toHaveProperty('bornInChatId')
+  })
+
   it('reads a bounded digest and uses the last completed roster read without waiting for it', async () => {
     const roster = Promise.withResolvers<Map<string, string>>()
     const agentIdsBySession = vi.fn(() => roster.promise)
