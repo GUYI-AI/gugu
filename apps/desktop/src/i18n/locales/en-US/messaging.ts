@@ -17,7 +17,7 @@ export default {
     "close": "Close",
     "loading": "Loading…"
   },
-  "humanDm": { "notFriends": "This person is not your friend yet.", "addFriend": "Add friend" },
+  "humanDm": { "notFriends": "This person isn’t in your contacts.", "addFriend": "Add contact" },
   "fileCite": { "selectLine": "Select line {{line}}", "line": "Line {{first}}", "lines": "Lines {{first}}–{{last}}" },
   "agent": {
     "identity": {

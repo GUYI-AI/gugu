@@ -66,7 +66,7 @@ it('chat group creation: selecting the new chat happens after the sheet exits', 
   await typeInto(q('create-group-name') as HTMLInputElement, 'Trip')
   await clickElement(q('create-group-next')); await frame()
   await clickElement(await vi.waitFor(() => popup.querySelector<HTMLElement>('[data-contact-option="alice"]')!))
-  const create = [...popup.querySelectorAll('button')].find((b) => /创建群聊|Create group/.test(b.textContent ?? ''))!
+  const create = [...popup.querySelectorAll('button')].find((b) => /新建群聊|Create group/.test(b.textContent ?? ''))!
   await clickElement(create)
   expect(selected).not.toHaveBeenCalled()
   expect(setChat).not.toHaveBeenCalled()
