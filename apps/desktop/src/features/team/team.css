@@ -225,14 +225,17 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-filter-inner [data-slot=search-field]:focus-within { border-color: var(--border-strong); }
 .gg-team-filter-inner .gg-team-filter-options button { color: var(--fg); }
 .gg-team-filter-options { display: flex; flex-direction: column; max-height: 280px; overflow: auto; overscroll-behavior: contain; }
-.gg-team-dept-option { display: flex; align-items: center; min-width: 0; }
-.gg-team-dept-option[data-depth="1"] { padding-inline-start: 12px; }
-.gg-team-dept-option[data-depth="2"] { padding-inline-start: 24px; }
-.gg-team-dept-option[data-depth="3"] { padding-inline-start: 36px; }
-.gg-team-dept-option[data-depth="4"] { padding-inline-start: 48px; }
-.gg-team-dept-option[data-depth="5"] { padding-inline-start: 60px; }
-.gg-team-dept-option[data-depth="6"] { padding-inline-start: 72px; }
-.gg-team-dept-option[data-depth="7"] { padding-inline-start: 84px; }
+.gg-team-dept-option { display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: center; min-width: 0; }
+.gg-team-dept-option > :last-child { grid-column: 2; }
+.gg-team-dept-option .gg-team-filter-choice { min-height: 32px; }
+[data-slot=popover-content]:has(> .gg-team-bulk-departments) { background: var(--popover); backdrop-filter: none; }
+.gg-team-dept-option[data-depth="1"] { padding-inline-start: 16px; }
+.gg-team-dept-option[data-depth="2"] { padding-inline-start: 32px; }
+.gg-team-dept-option[data-depth="3"] { padding-inline-start: 48px; }
+.gg-team-dept-option[data-depth="4"] { padding-inline-start: 64px; }
+.gg-team-dept-option[data-depth="5"] { padding-inline-start: 80px; }
+.gg-team-dept-option[data-depth="6"] { padding-inline-start: 96px; }
+.gg-team-dept-option[data-depth="7"] { padding-inline-start: 112px; }
 .gg-team-dept-option .gg-team-dept-toggle { flex: 0 0 26px; padding: 0; min-height: 28px; }
 .gg-team-filter-check, .gg-team-filter-actions { display: flex; align-items: center; min-width: 0; }
 .gg-team-filter-check { flex: 1; }
@@ -400,7 +403,7 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-card[data-selected] { border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg); }
 .gg-team-card[data-drop] { border-color: var(--fg); box-shadow: 0 0 0 2px var(--fg); }
 .gg-team-card[data-dragging] { opacity: .35; }
-.gg-team-card-ghost { z-index: 2; opacity: .92; pointer-events: none; transition: none; box-shadow: var(--shadow-lift); }
+.gg-team-card-ghost { z-index: 2; pointer-events: none; transition: none; box-shadow: var(--shadow-lift); }
 .gg-team-card:is([data-kind=root], [data-kind=department], [data-kind=unassigned], [data-kind=draft]) { flex-direction: column; }
 .gg-team-card:is([data-kind=person], [data-kind=more], [data-kind=pending]) { align-items: center; gap: 8px; }
 .gg-team-card:is([data-kind=person], [data-kind=more]) > div:last-child { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; }

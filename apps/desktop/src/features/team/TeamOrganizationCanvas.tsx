@@ -17,28 +17,41 @@ import { TeamMemberCommandDialog, TeamMemberMenu, type TeamMemberCommand } from 
 import { BranchName, BranchSize, OrganizationLegend, PersonAgents, PersonName, useBranchName, useBranchSize, type OrganizationViewProps } from './TeamOrganizationCards'
 import { AgentStatusBar } from './TeamRosterParts'
 
-type StageHandle = { /** Once that card is placed. */ center: (key: string) => void; at: (point: { clientX: number; clientY: number }) => { x: number; y: number } }
+type StageHandle = { /** Once that card is placed. */ center: (key: string) => void; revealColumn: (key: string) => void; at: (point: { clientX: number; clientY: number }) => { x: number; y: number } }
 const placed = (x: number, y: number, then = '') => ({ transform: `translate(${x}px, ${y}px) ${then}` })
 const ZOOM = { min: .35, max: 1.6, readable: .85 }, DRAWER = 436
+const INSET = { left: 38, right: 24, top: 68, bottom: 70 }
+
+// Reserve the search and legend bands. A wide remainder label can extend past a normal card.
+function revealColumn(box: HTMLDivElement, width: number, placement: Placement, column: OrganizationCard[], old: { x: number; y: number; z: number }) {
+  const first = placement.get(column[0].key)!, last = placement.get(column[column.length - 1].key)!
+  const more = column.find(card => card.kind === 'more')
+  const w = more ? box.querySelector<HTMLElement>(`[data-card="${CSS.escape(more.key)}"]`)!.offsetWidth : CARD.width
+  const h = last.y + CARD.height - first.y
+  const z = Math.max(ZOOM.min, Math.min(old.z, (box.clientHeight - INSET.top - INSET.bottom) / h, (width - INSET.right * 2) / w))
+  const x = Math.max(INSET.right - first.x * z, Math.min(old.x, width - INSET.right - (first.x + w) * z))
+  const y = Math.max(INSET.top - first.y * z, Math.min(old.y, box.clientHeight - INSET.bottom - (last.y + CARD.height) * z))
+  return { x, y, z }
+}
 
 /** Pans by dragging the background, zooms by wheel around the pointer. Its own state, so moving the view redraws no card. */
-function CanvasStage({ placement, drawerOpen, ref, overlay, children }: {
-  placement: Placement; drawerOpen: boolean; ref: Ref<StageHandle>; overlay: ReactNode; children: ReactNode
+function CanvasStage({ placement, cards, drawerOpen, ref, overlay, children }: {
+  placement: Placement; cards: OrganizationCard[]; drawerOpen: boolean; ref: Ref<StageHandle>; overlay: ReactNode; children: ReactNode
 }) {
   const { t } = useTranslation('team'), stage = useRef<HTMLDivElement>(null), waiting = useRef<string | null>(null)
+  const expanding = useRef<string | null>(null)
   const [view, setView] = useState({ x: 0, y: 0, z: 1 }), [moving, setMoving] = useState(false)
   const zoom = (factor: number, x: number, y: number) => setView(old => {
     const z = Math.min(ZOOM.max, Math.max(ZOOM.min, old.z * factor))
     return { z, x: x - (x - old.x) * z / old.z, y: y - (y - old.y) * z / old.z }
   })
-  // Words stay readable: what does not fit starts at its left edge and is dragged into view.
   function fit() {
-    const box = stage.current!, places = [...placement.values()], width = box.clientWidth - (drawerOpen ? DRAWER : 0), height = box.clientHeight
-    const left = Math.min(...places.map(p => p.x)), top = Math.min(...places.map(p => p.y))
-    const w = Math.max(...places.map(p => p.x)) + CARD.width - left, h = Math.max(...places.map(p => p.y)) + CARD.height - top
-    const whole = Math.min(1, (width - 128) / w, (height - 144) / h), z = Math.max(ZOOM.readable, whole)
-    setView(z === whole ? { z, x: (width - w * z) / 2 - left * z, y: (height - h * z) / 2 - top * z + 16 }
-      : { z, x: 38 - left * z, y: Math.min(120 - top * z, Math.max(height - h * z - 48 - top * z, height / 2 - (placement.get('root')!.y + CARD.height / 2) * z)) })
+    const box = stage.current!, places = [...placement.values()], width = box.clientWidth - (drawerOpen ? DRAWER : 0)
+    const height = box.clientHeight - INSET.top - INSET.bottom
+    const w = Math.max(...places.map(p => p.x)) + CARD.width, h = Math.max(...places.map(p => p.y)) + CARD.height
+    const z = Math.max(ZOOM.readable, Math.min(1, (width - INSET.left - INSET.right) / w, height / h))
+    const rootCenter = placement.get('root')!.y + CARD.height / 2
+    setView({ z, x: INSET.left, y: INSET.top + height / 2 - (h * z <= height ? h / 2 : rootCenter) * z })
   }
   function center() {
     const place = waiting.current === null ? undefined : placement.get(waiting.current), box = stage.current
@@ -48,13 +61,23 @@ function CanvasStage({ placement, drawerOpen, ref, overlay, children }: {
     setView(old => ({ ...old, x: width / 2 - (place.x + CARD.width / 2) * old.z, y: box.clientHeight / 2 - (place.y + CARD.height / 2) * old.z }))
   }
   useImperativeHandle(ref, () => ({
-    center: key => { waiting.current = key; center() },
+    center: key => { expanding.current = null; waiting.current = key; center() },
+    revealColumn: key => { expanding.current = key },
     at: point => { const box = stage.current!.getBoundingClientRect(); return { x: (point.clientX - box.left - view.x) / view.z, y: (point.clientY - box.top - view.y) / view.z } },
   }))
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the first layout alone decides the first view; later ones keep the reader's
   useLayoutEffect(fit, [])
   // A card asked for before it was placed is centered by the layout that places it.
   useLayoutEffect(center, [placement, drawerOpen])
+  useLayoutEffect(() => {
+    if (!expanding.current) return
+    const column = cards.filter(card => card.parent === expanding.current)
+    if (column.some(card => card.kind === 'pending')) return
+    expanding.current = null
+    if (!column.length) return
+    const box = stage.current!, width = box.clientWidth - (drawerOpen ? DRAWER : 0)
+    setView(old => revealColumn(box, width, placement, column, old))
+  }, [cards, placement, drawerOpen])
   useEffect(() => {
     const box = stage.current!
     const wheel = (event: WheelEvent) => {
@@ -210,7 +233,11 @@ export function TeamOrganizationCanvas(props: OrganizationViewProps & { search: 
     return true
   }
   function choose(card: OrganizationCard) {
-    if (isBranch(card)) { organization.setSelected(card.key === selected ? selected : null); organization.toggle(card.key) }
+    if (isBranch(card)) {
+      if (!card.open) stage.current?.revealColumn(card.key)
+      organization.setSelected(card.key === selected ? selected : null)
+      organization.toggle(card.key)
+    }
     if (card.kind === 'person') { organization.setSelected(card.key); openPerson(seatTarget(card.seat)) }
     if (card.kind === 'more') openMore(card.unitId)
   }
@@ -250,7 +277,7 @@ export function TeamOrganizationCanvas(props: OrganizationViewProps & { search: 
         : <div key={item.key} role="presentation">{body}</div>
   }
   const ghost = drag && cards.find(item => item.key === drag.key)
-  return <CanvasStage ref={stage} placement={placement} drawerOpen={drawerOpen} overlay={<>{search}{error && <p role="alert" className="gg-team-error">{error}</p>}
+  return <CanvasStage ref={stage} cards={cards} placement={placement} drawerOpen={drawerOpen} overlay={<>{search}{error && <p role="alert" className="gg-team-error">{error}</p>}
     {target && unit && command?.action === 'leader' && <DepartmentLeaderPicker target={target} unit={unit} onClose={closeCommand}
       anchor={world.current?.querySelector(`[data-card="${CSS.escape(unit.id)}"]`) ?? undefined} />}
     {target && unit && command?.action === 'delete' && <DepartmentDeleteDialog target={target} unit={unit} onClose={closeCommand} />}

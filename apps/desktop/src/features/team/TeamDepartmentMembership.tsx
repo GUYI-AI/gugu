@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Tooltip, TooltipContent } from '@/components/ui/Tooltip'
 import { useReplica, valueOf } from '@/lib/replica'
 import { departmentMembershipPick, readDepartmentDisplay } from '../../session/shared/team/departmentMemberships'
-import type { ActiveSeat, Department, DepartmentSettings, RosterFilter } from '../../session/shared/team/organization'
+import type { ActiveSeat, Department, DepartmentSettings, DepartmentTree, RosterFilter } from '../../session/shared/team/organization'
 import type { CurrentTeamContext } from '../../session/shared/team/types'
 import { useDepartmentAssignment } from './organizationCommand'
 import { teamRosterPage } from './replicas'
@@ -72,20 +72,20 @@ function MemberDepartmentPicker({ member, nodes, editing, value }: MembershipDis
 type BulkTarget = { member_ids: string[] } | { filter: RosterFilter; expected_count: number }
 /** Moves the chosen people, or everyone the filters match, to one department as soon as it is picked. A move leaves every department someone
  * is in, so the notice says how many left more than one; `several`: how many of the chosen are in more than one. */
-export function BulkDepartmentPicker({ nodes, target, count, several, editing, onMoved }: {
-  nodes: Department[]; target: BulkTarget; count: number; several: number; editing: DepartmentEditing; onMoved: () => void
+export function BulkDepartmentPicker({ tree, target, count, several, editing, onMoved }: {
+  tree: DepartmentTree; target: BulkTarget; count: number; several: number; editing: DepartmentEditing; onMoved: () => void
 }) {
   const { t } = useTranslation('team'), { context } = editing, [open, setOpen] = useState(false), { busy, error, setError, assign } = useDepartmentAssignment(editing)
   const reading = useReplica(teamRosterPage, open && 'filter' in target ? [context.team_id, context.membership_revision,
     { tab: 'active', filter: target.filter, page: 1, pageSize: 1, viewer: context.role, multipleDepartments: true }] : null)
   const leaving = 'filter' in target ? valueOf(reading)?.total_count : several
   async function move(key: string) {
-    const department = nodes.find(node => node.id === key)?.name ?? t('unassignedDepartment')
+    const department = tree.nodes.find(node => node.id === key)?.name ?? t('unassignedDepartment')
     if (await assign({ action: 'move', unit_id: key || null, ...target }, t(leaving ? 'departmentBulkMovedLeaving' : 'departmentBulkMoved', { count, department, leaving }))) onMoved()
   }
   return <RosterPicker phone={editing.phone} open={open} setOpen={next => { if (!busy) { setOpen(next); setError('') } }} label={t('departmentMoveTo')} trigger={t('assignDepartment')} variant="ghost">
-    <div className="gg-team-filter-inner">
-      <DepartmentChoices nodes={nodes} selection={[]} mode="single" disabled={busy || leaving === undefined} onPick={key => { void move(key) }} />
+    <div className="gg-team-filter-inner gg-team-bulk-departments">
+      <DepartmentChoices nodes={tree.nodes} unassigned={tree.unassigned.member_count} selection={[]} mode="single" disabled={busy || leaving === undefined} onPick={key => { void move(key) }} />
       {leaving === undefined && <TeamReadingState reading={reading} />}
       {error && <small role="alert">{error}</small>}
     </div>

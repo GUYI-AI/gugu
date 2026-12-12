@@ -235,7 +235,7 @@ describe('team organization RPC adapters', () => {
     const page = { page: 1, page_size: 6, total_count: 1, total_is_estimate: false, has_next: false }
     const rpc = vi.fn(async (name: string, _args: Record<string, unknown>) => name === 'team_member_agent_groups_page'
       ? { ...envelope, ...page, rows: [{ id: 'room', name: '测试群', counts }], private: { counts }, restricted: { group_count: 3, counts }, owner_counts: { agent_count: 6, working: 3, waiting: 0, idle: 3 } }
-      : { ...envelope, ...page, page_size: 5, rows: [{ id: 'agent', name: '助手', avatar: null, status: { bucket: 'idle' } }] })
+      : { ...envelope, ...page, page_size: 5, status_counts: { working: 0, waiting: 0, idle: 1 }, rows: [{ id: 'agent', name: '助手', avatar: null, status: { bucket: 'idle' } }] })
     const api = createTeamApi(async () => undefined, rpc), groups = await api.memberBirthGroups('seat', 1, false)
     expect(groups).toMatchObject({ agent_count: 6, total_count: 1, rows: [{ kind: 'group', id: 'room' }], others: [{ kind: 'private' }, { kind: 'restricted', group_count: 3 }] })
     await api.memberAgents('seat', groups.rows[0], 1, 5); await api.memberAgents('seat', groups.others[0], 1, 5); await api.memberAgents('seat', null, 1, 5)

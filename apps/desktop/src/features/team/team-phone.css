@@ -41,17 +41,17 @@
 .gg-team-organization-row > button[aria-expanded=true] > svg { transform: rotate(90deg); }
 .gg-team-organization-row > button[aria-expanded] > span { display: grid; flex: 1; min-width: 0; }
 .gg-team-organization-row .gg-team-branch-name strong { font-size: var(--font-title); line-height: 22px; }
-.gg-team-organization-row .gg-team-branch-name { gap: 8px; }
+.gg-team-organization-row .gg-team-branch-name { gap: 6px; color: var(--fg); }
+.gg-team-organization-row .gg-team-branch-name small[data-leader] { color: var(--fg); }
 .gg-team-organization-row .gg-team-branch-size { overflow: hidden; text-overflow: ellipsis; line-height: 18px; }
 .gg-team-organization-row .gg-team-agent-meter { width: 72px; flex: none; }
 .gg-team-organization-row .gg-team-agent-segments { height: 6px; }
 .gg-team-organization-row > [data-slot=icon-button] { flex: none; margin-inline: 4px -8px; color: var(--team-secondary); }
-.gg-team-organization-row[data-kind=person] > button { flex-wrap: wrap; row-gap: 2px; padding: 4px 0 4px 24px; }
-.gg-team-organization-row[data-kind=person] .gg-team-branch-name { flex: 1 1 5em; }
-.gg-team-organization-row[data-kind=person] .gg-team-branch-name:has(.gg-team-role) { flex-basis: 9em; }
+.gg-team-organization-row[data-kind=person] > button { flex-wrap: nowrap; padding: 4px 0 4px 24px; gap: 6px; }
+.gg-team-organization-row[data-kind=person] .gg-team-branch-name { flex: 1; }
 .gg-team-organization-row[data-kind=person] .gg-team-branch-name strong { font-size: var(--phone-text); font-weight: var(--font-weight-regular); }
-.gg-team-organization-row .gg-team-person-agents { flex: none; gap: 5px; margin-inline-start: auto; font-size: var(--phone-text); line-height: 22px; }
-.gg-team-organization-row .gg-team-person-agents > span { margin-inline-start: 6px; }
+.gg-team-organization-row .gg-team-person-agents { flex: none; gap: 5px; margin-inline-start: auto; color: var(--fg); font-size: var(--phone-secondary); line-height: 22px; white-space: nowrap; }
+.gg-team-organization-row .gg-team-person-agents > span:last-child { margin-inline-start: 3px; }
 .gg-team-organization-row .gg-team-person-agents i { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .gg-team-organization-row .gg-team-person-agents span > i { margin-inline-end: 4px; vertical-align: 1px; }
 .gg-team-organization-row .gg-team-person-agents [data-state=working] { background: var(--team-working); }
@@ -102,8 +102,6 @@
 .gg-team-phone-who > div:last-child > div { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .gg-team-phone-who strong, .gg-team-phone-who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-team-phone-who strong { font-size: var(--phone-text); font-weight: var(--font-weight-medium); line-height: 22px; }
-.gg-team-phone-person .gg-team-phone-who small { display: flex; }
-.gg-team-phone-person .gg-team-phone-who small > span { overflow: hidden; text-overflow: ellipsis; }
 .gg-team-phone-who small { color: var(--team-secondary); font-size: var(--font-caption); line-height: 18px; }
 .gg-team-mobile .gg-team-role { flex: none; padding: 0 6px; border-radius: 5px; font-size: calc(11px * var(--text-scale, 1)); font-weight: var(--font-weight-medium); line-height: 20px; }
 .gg-team-mobile .gg-team-role:not([data-role=superadmin]) { color: var(--fg); }
@@ -147,6 +145,7 @@
 .gg-team-phone-sheet:is([data-kind=actions], [data-kind=move]) > div:not([data-slot]) { flex: none; margin-top: 8px; border-radius: 14px; background: var(--card); overflow: hidden; }
 .gg-team-phone-sheet > div:not([data-slot]) > button { display: flex; width: 100%; height: auto; min-height: 52px; justify-content: center; border-radius: 0; font-size: var(--font-title); font-weight: var(--font-weight-regular); }
 .gg-team-phone-sheet > div:not([data-slot]) > button:not(:first-child) { border-top: 1px solid var(--border-color); }
+.gg-team-phone-sheet > div:not([data-slot]) > button:not([data-danger]) { color: var(--fg); }
 .gg-team-phone-sheet > div > button[data-danger] { color: var(--danger-fg); }
 .gg-team-phone-sheet [data-slot=search-field] { flex: none; height: auto; min-height: 36px; border-color: transparent; border-radius: 14px; background: var(--selected); }
 .gg-team-phone-sheet[data-kind=move] > div:not([data-slot]) { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }

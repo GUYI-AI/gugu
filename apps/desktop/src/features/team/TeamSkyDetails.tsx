@@ -58,12 +58,14 @@ function useList() {
     onChange={event => { setQuery(event.target.value); setPage(1) }} /> }
 }
 
-function Pages({ page, size, total, more, estimate, change }: {
+function Pages({ page, size, total, more, estimate, change, unit, departments = 0 }: {
   page: number; size: number; total: number; more: boolean; estimate?: boolean; change: (page: number) => void
+  unit: 'people' | 'groups' | 'agents' | 'hits'; departments?: number
 }) {
   const { t } = useTranslation('team')
+  const summary = { people: 'pageTotal', groups: 'groupPageTotal', agents: 'agentPageTotal', hits: 'skyHits' } as const
   return <footer>{!total ? t('noResults') : estimate ? t('skyPage', { page })
-    : t('agentPageTotal', { start: (page - 1) * size + 1, end: Math.min(page * size, total), count: total })}
+    : t(departments ? 'skyDirectory' : summary[unit], { start: (page - 1) * size + 1, end: Math.min(page * size, total), count: total, departments, people: total - departments })}
     <Button variant="ghost" size="sm" aria-label={t('pagePrevious')} disabled={page === 1} onClick={() => change(page - 1)}><ChevronLeft /></Button>
     {!estimate && <span>{page} / {Math.max(1, Math.ceil(total / size))}</span>}
     <Button variant="ghost" size="sm" aria-label={t('pageNext')} disabled={!more} onClick={() => change(page + 1)}><ChevronRight /></Button>
@@ -98,7 +100,7 @@ export function SkyDepartmentList({ context, branch, openPerson, openDepartment,
       <Avatar name={seat.name} avatarUrl={seat.avatar} seed={seat.identity_id} isAgent={false} size={20} />
       <strong>{seat.name}</strong>{typeof seat.agents === 'string' ? <small>{t(`agentBucket_${seat.agents}`)}</small> : <Meter counts={seat.agents} />}</Button>)}
     {pending ? <TeamReadingState reading={pending} /> : reads.map((reading, index) => <TeamReadFailed key={index} reading={reading} />)}
-    {data && <Pages page={list.page} size={number} total={total} more={list.page * number < total} change={list.setPage} />}
+    {data && <Pages unit="people" departments={departments.length} page={list.page} size={number} total={total} more={list.page * number < total} change={list.setPage} />}
   </DetailFrame>
 }
 
@@ -139,38 +141,41 @@ function Groups({ context, seat, openGroup }: MemberProps & Pick<GroupProps, 'op
     {items.map(group => <GroupRow key={group.kind === 'group' ? group.id : group.kind} group={group} seat={seat}
       context={context} openGroup={openGroup} compact={expanded} />)}
     {rest > 0 && <Button variant="ghost" data-port="" data-card="" onClick={() => expand(true)}>{t('skyMoreGroups', { count: rest })}<ChevronRight /></Button>}
-    {expanded && <Pages page={list.page} size={groups.page_size} total={groups.total_count} more={groups.has_next} change={list.setPage} />}
+    {expanded && <Pages unit="groups" page={list.page} size={groups.page_size} total={groups.total_count} more={groups.has_next} change={list.setPage} />}
   </>
 }
 
 function GroupAgents({ context, seat, group }: MemberProps & Pick<GroupProps, 'group'>) {
-  const { t } = useTranslation('team'), list = useList(), size = 7, counts = group?.counts ?? seat.agents
+  const { t } = useTranslation('team'), list = useList(), size = 7, agents = usePersonAgents()
   const args = [context.team_id, context.membership_revision, seat.id, group] as const
   const reading = useReplica(teamMemberAgents, [...args, list.page, size, list.search])
   const data = valueOf(reading)
   const first = useReplica(teamMemberAgents, list.page > 1 || list.search ? [...args, 1, size, ''] : null)
+  // A search reports matches. The unfiltered page supplies the group total and all three status counts together.
+  const counts = (list.search ? valueOf(first) : data)?.counts
   const working = (list.page === 1 && !list.search ? data : valueOf(first))?.rows.filter(agent => agent.bucket === 'working').slice(0, 3)
   const name = group?.kind === 'group' ? group.name : t('privateAgents')
-  return <>
+  const content = <>
     <header><Network /><strong>{group ? t('skyGroup', { name: seat.name, group: name }) : t('skyPerson', { name: seat.name })}</strong></header>
-    {typeof counts !== 'string' && <AgentStatusBar counts={counts} legend />}
+    {counts && <AgentStatusBar counts={counts} legend="counts" />}
     {working?.map(agent => <div key={agent.id} data-port={agent.bucket} data-card=""><strong>{agent.name}</strong><small>{t(agent.bucket)}</small></div>)}
     <TeamReadFailed reading={first} />
-    {typeof counts !== 'string' && <strong>{t('skyAllAgents', { count: counts.agent_count })}</strong>}
+    {counts && <strong>{t('skyAllAgents', { count: counts.agent_count })}</strong>}
     {list.field(t('skySearchAgents'))}
     {!data ? <TeamReadingState reading={reading} /> : <>
       <TeamReadFailed reading={reading} />
       {data.rows.map(agent => <div className="gg-team-sky-agent" key={agent.id} data-tone={agent.bucket}>
         <i /><span>{agent.name}</span><small>{t(agent.bucket)}</small></div>)}
-      <Pages page={list.page} size={size} total={data.total_count} more={data.has_next} estimate={data.total_is_estimate} change={list.setPage} /></>}
+      <Pages unit={list.search ? 'hits' : 'agents'} page={list.page} size={size} total={data.total_count} more={data.has_next} estimate={data.total_is_estimate} change={list.setPage} /></>}
   </>
+  return group ? <DetailFrame name={name} seat={seat} caption={counts && <span>{agents(counts)}</span>}>{content}</DetailFrame> : content
 }
 
 export function SkyPerson({ context, seat, group, openGroup }: MemberProps & GroupProps) {
   const { t } = useTranslation('team'), agents = usePersonAgents()
-  const name = !group ? seat.name : group.kind === 'group' ? group.name : t('privateAgents')
-  return <DetailFrame name={name} seat={seat} caption={<span>{agents(group?.counts ?? seat.agents)}</span>}>
+  if (group && typeof seat.agents !== 'string') return <GroupAgents context={context} seat={seat} group={group} />
+  return <DetailFrame name={seat.name} seat={seat} caption={<span>{agents(seat.agents)}</span>}>
     {typeof seat.agents === 'string' || !seat.agents.agent_count ? <strong>{agents(seat.agents)}</strong>
-      : group ? <GroupAgents context={context} seat={seat} group={group} /> : <Groups context={context} seat={seat} openGroup={openGroup} />}
+      : <Groups context={context} seat={seat} openGroup={openGroup} />}
   </DetailFrame>
 }

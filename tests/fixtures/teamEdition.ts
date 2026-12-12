@@ -139,7 +139,7 @@ export function mockTeamApi(role: TeamRole = 'member', overrides: Partial<TeamAp
       ], others: archived ? [] : [
         { kind: 'restricted', group_count: 1, counts: { agent_count: 1, working: 0, waiting: 0, idle: 1 } },
       ] }),
-    memberAgents: async (_memberId, _group, page, size) => ({ ...org(), page, page_size: size, total_count: 1, has_next: false, rows: [{ id: 'agent-fixture', name: '测试智能体', avatar: null, bucket: 'working' }] }),
+    memberAgents: async (_memberId, _group, page, size) => ({ ...org(), page, page_size: size, total_count: 1, counts: { agent_count: 1, working: 1, waiting: 0, idle: 0 }, has_next: false, rows: [{ id: 'agent-fixture', name: '测试智能体', avatar: null, bucket: 'working' }] }),
     memberUsageBatch: async ids => {
       if (role === 'member') throw new TeamApiError('not_authorized')
       return { team_id: 'team-ming', members: ids.map(id => {

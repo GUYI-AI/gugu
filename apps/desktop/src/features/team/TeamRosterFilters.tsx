@@ -15,8 +15,8 @@ import type { TeamRole } from '../../session/shared/team/types'
 const ROLES: TeamRole[] = ['superadmin', 'admin', 'member']
 const NONE = ''
 /** `filter` ticks a department with everything under it; `independent` ticks exactly one department each; `single` picks one. */
-export function DepartmentChoices({ nodes, selection, onPick, mode = 'filter', disabled = false }: {
-  nodes: Department[]; selection: string[]; onPick: (key: string, checked: boolean) => void; mode?: 'filter' | 'independent' | 'single'; disabled?: boolean
+export function DepartmentChoices({ nodes, selection, onPick, mode = 'filter', disabled = false, unassigned }: {
+  nodes: Department[]; selection: string[]; onPick: (key: string, checked: boolean) => void; mode?: 'filter' | 'independent' | 'single'; disabled?: boolean; unassigned?: number
 }) {
   const { t } = useTranslation('team'), [query, setQuery] = useState(''), single = mode === 'single'
   const entries = useMemo(() => orderedDepartments(nodes), [nodes])
@@ -36,7 +36,7 @@ export function DepartmentChoices({ nodes, selection, onPick, mode = 'filter', d
   return <>
     <SearchField value={query} maxLength={254} onChange={event => setQuery(event.target.value)} placeholder={t('searchDepartment')} />
     <div className="gg-team-filter-options">
-      {!needle && mode !== 'independent' && <div className="gg-team-dept-option">{pick(NONE, t('unassignedDepartment'), false)}</div>}
+      {!needle && mode !== 'independent' && <div className="gg-team-dept-option">{pick(NONE, t('unassignedDepartment'), false, unassigned)}</div>}
       {visible.map(({ node, depth, ancestors }) => <div className="gg-team-dept-option" key={node.id} data-depth={depth}>
         {!needle && node.has_children && <Button variant="ghost" size="sm" className="gg-team-dept-toggle" aria-expanded={expanded.has(node.id)}
           aria-label={t('toggleDepartment', { name: node.name })} onClick={() => setExpanded(old => {

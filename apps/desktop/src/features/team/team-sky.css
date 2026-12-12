@@ -70,6 +70,7 @@ button.gg-team-sky-item { cursor: pointer; }
 .gg-team-sky[data-phone] .gg-team-sky-word strong, .gg-team-sky[data-phone] .gg-team-sky-focus strong { line-height: 16px; }
 .gg-team-sky[data-phone] :is(.gg-team-sky-word, .gg-team-sky-center, .gg-team-sky-focus, .gg-team-sky-item) { line-height: 14px; }
 .gg-team-sky[data-phone] .gg-team-sky-focus { max-width: 116px; }
+.gg-team-sky[data-phone] .gg-team-sky-word:not([data-single]) > span { white-space: normal; overflow: visible; }
 .gg-team-sky[data-phone] .gg-team-sky-item { gap: 6px; }
 
 .gg-team-sky-bar { display: flex; align-items: center; flex: none; gap: 16px; padding: 16px 19px 10px; }
@@ -103,7 +104,8 @@ button.gg-team-sky-item { cursor: pointer; }
 .gg-team-sky-card footer button:first-of-type { margin-inline-start: auto; }
 .gg-team-sky-card svg:not(.gg-team-agent-segments) { position: static; width: 16px; height: 16px; }
 .gg-team-sky-card .gg-team-agent-segments { position: static; display: block; height: 8px; }
-.gg-team-sky-card .gg-team-agent-legend { flex-wrap: wrap; }
+.gg-team-sky-card > .gg-team-agent-meter { display: flex; flex-direction: column-reverse; gap: 6px; margin-bottom: 12px; }
+.gg-team-sky-card .gg-team-agent-legend { margin: 0; }
 .gg-team-sky-card > [data-slot=search-field] { margin: 6px 0; background: var(--card); }
 .gg-team-sky-card [data-port] { height: auto; position: relative; padding: 0 12px 0 18px; font-weight: var(--font-weight-regular); }
 .gg-team-sky-card [data-port] .gg-team-agent-meter { width: 26%; flex: none; }

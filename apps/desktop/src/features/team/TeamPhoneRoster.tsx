@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/Button'
@@ -28,10 +29,39 @@ export function TeamPhoneRosterRow(props: RosterRowActions & { row: ActiveSeat }
     <td className="gg-team-phone-who"><Avatar name={row.name} avatarUrl={row.avatar} seed={row.identity_id} isAgent={false} size="md" /><div>
       <div><strong>{row.name}{row.id === context.member_id && t('selfMarker')}</strong>
         {row.role !== 'member' && <span className="gg-team-role" data-role={row.role}>{teamRoleLabel(row.role, t, true)}</span>}</div>
-      <small>{where && <><span title={where}>{where}</span>{t('listSeparator')}</>}{words(row.agents)}</small>
+      <PhoneMembership department={where} agents={words(row.agents)} />
     </div></td>
     {admin && <td><PhoneUsage row={row} view={view} /></td>}
   </tr>
+}
+
+// Keep the separator attached to the last visible glyph. A clipped flex item leaves part of a glyph's width before it.
+function PhoneMembership({ department, agents }: { department?: string; agents: string }) {
+  const { t } = useTranslation('team'), label = useRef<HTMLElement>(null)
+  const [shown, setShown] = useState(department)
+  const suffix = department ? t('listSeparator') + agents : agents
+  useLayoutEffect(() => {
+    const node = label.current!
+    if (!department) { setShown(undefined); return }
+    const canvas = document.createElement('canvas').getContext('2d')!
+    const fit = () => {
+      canvas.font = getComputedStyle(node).font
+      const width = node.clientWidth
+      if (canvas.measureText(department + suffix).width <= width) { setShown(department); return }
+      const glyphs = Array.from(new Intl.Segmenter().segment(department), part => part.segment)
+      let low = 0, high = glyphs.length
+      while (low < high) {
+        const n = Math.ceil((low + high) / 2)
+        if (canvas.measureText(glyphs.slice(0, n).join('') + '…' + suffix).width <= width) low = n
+        else high = n - 1
+      }
+      setShown(glyphs.slice(0, low).join('').trimEnd() + '…')
+    }
+    const observer = new ResizeObserver(fit)
+    fit(); observer.observe(node)
+    return () => observer.disconnect()
+  }, [department, suffix])
+  return <small ref={label} title={department} aria-label={(department ?? '') + suffix}>{shown}{suffix}</small>
 }
 
 function PhoneUsage({ row, view }: { row: ActiveSeat } & Pick<RosterSurfaceProps, 'view'>) {

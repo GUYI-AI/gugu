@@ -78,20 +78,22 @@ function PageLink({ value, current, gap, onPage }: { value: number; current: num
 }
 
 const STATES = ['working', 'waiting', 'idle'] as const
-export function AgentStatusBar({ counts, legend = false }: { counts: AgentCounts; legend?: boolean }) {
+export function AgentStatusBar({ counts, legend = false }: { counts: AgentCounts; legend?: boolean | 'counts' }) {
   const { t, i18n } = useTranslation('team'), fmt = new Intl.NumberFormat(i18n.resolvedLanguage)
   if (!counts.agent_count) return null
   const percent = (value: number) => Math.round(value / counts.agent_count * 100)
   const label = (state: typeof STATES[number]) => t('statusCount', { state: t(state), number: fmt.format(counts[state]), percent: percent(counts[state]) })
   return <div className="gg-team-agent-meter">
-    <svg className="gg-team-agent-segments" viewBox="0 0 1000 7" preserveAspectRatio="none" role="img" aria-label={STATES.map(label).join(', ')}>
+    <svg className="gg-team-agent-segments" viewBox="0 0 1000 7" preserveAspectRatio="none" role="img" aria-label={STATES.map(label).join(t('listSeparator'))}>
       {STATES.map((state, index) => {
         const x = STATES.slice(0, index).reduce((n, name) => n + counts[name], 0) / counts.agent_count * 1000
         const width = counts[state] / counts.agent_count * 1000
         return width > 0 && <rect key={state} data-state={state} x={x} width={width} height={7}><title>{label(state)}</title></rect>
       })}
     </svg>
-    {legend && <div className="gg-team-agent-legend">{STATES.map(state => <span key={state}><i data-state={state} />{label(state)}</span>)}</div>}
+    {legend && <div className="gg-team-agent-legend">{STATES.map((state, index) => legend === 'counts'
+      ? <span key={state} title={label(state)}>{index > 0 && '· '}{t(state)} {fmt.format(counts[state])}</span>
+      : <span key={state}><i data-state={state} />{label(state)}</span>)}</div>}
   </div>
 }
 

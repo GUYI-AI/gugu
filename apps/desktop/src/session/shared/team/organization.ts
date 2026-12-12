@@ -51,7 +51,7 @@ export type AgentPreview = { id: string; name: string; avatar: string | null; bu
 export type AgentMatch = AgentPreview & { owner: { member_id: string; name: string } }
 export type AgentMatches = Envelope & { rows: AgentMatch[]; total_count: number; total_is_estimate: boolean }
 export type AssignmentReceipt = Envelope & { changed_count: number; selected_count: number }
-export type TeamAgentsPage = Envelope & Pagination & { rows: AgentPreview[]; total_is_estimate?: boolean }
+export type TeamAgentsPage = Envelope & Pagination & { rows: AgentPreview[]; total_is_estimate?: boolean; counts?: AgentCounts }
 export type TeamOrgRpc = (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>
 
 function jsonDate(value: unknown, field: string): string | null {
@@ -255,7 +255,8 @@ export function createTeamOrgApi(rpc: TeamOrgRpc = async () => { throw new TeamA
         ...(group?.kind === 'group' ? { p_birth_group_ids: [group.id] } : {}),
         ...(group?.kind === 'private' ? { p_include_private: true } : {}), p_page_size: size }, signal), 'member agents')
       const rows = read.list(row.rows, 'rows').map(agentPreview)
-      return { ...envelope(row), ...pagination(row, page, size, rows), rows }
+      const counts = agentCounts({ ...read.object(row.status_counts, 'status_counts'), agent_count: row.total_count })
+      return { ...envelope(row), ...pagination(row, page, size, rows), rows, counts }
     },
   }
 }

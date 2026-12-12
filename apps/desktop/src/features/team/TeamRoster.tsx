@@ -194,7 +194,7 @@ function filteredSelectionOffer({ canSelect, data, liveFilter }: RosterReads, { 
 
 function RosterBulkBar({ view, selection, dialogs }: RosterSurfaceProps) {
   const { t, i18n } = useTranslation('team')
-  const { admin, tab, canSelect, editing, nodes } = view
+  const { admin, tab, canSelect, editing, tree } = view
   const { selected, all, setAll, allCurrent, selectCount, clear } = selection
   if (!admin || tab !== 'active' || selectCount === 0) return null
   const withinLimit = all ? allCurrent : selectCount <= CAP_LIMIT
@@ -209,7 +209,7 @@ function RosterBulkBar({ view, selection, dialogs }: RosterSurfaceProps) {
       if (all) dialogs.setEditingFiltered(all); else dialogs.setEditing([...selected.values()])
     }} aria-label={t('setCap')}>{t('setCapShort')}</Button>}
     {!all && selectCount > CAP_LIMIT && <span>{t('bulkTooMany')}</span>}
-    {withinLimit && editing && canSelect && <BulkDepartmentPicker nodes={nodes} count={selectCount} several={[...selected.values()].filter(seat => seat.unit_ids.length > 1).length} editing={editing} onMoved={clear}
+    {withinLimit && editing && tree && canSelect && <BulkDepartmentPicker tree={tree} count={selectCount} several={[...selected.values()].filter(seat => seat.unit_ids.length > 1).length} editing={editing} onMoved={clear}
       target={all ?? { member_ids: [...selected.keys()].sort() }} />}
     <Button size="sm" variant="ghost" className="gg-team-clear-selection" onClick={clear}>{t('clearSelection')}</Button>
   </div>

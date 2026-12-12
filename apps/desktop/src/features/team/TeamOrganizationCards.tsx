@@ -19,7 +19,7 @@ export function useBranchName() {
 export function BranchName({ card }: { card: BranchCard }) {
   const { t } = useTranslation('team'), name = useBranchName()(card), leader = card.department?.leader
   return <span className="gg-team-branch-name"><strong title={name}>{name}</strong>
-    {card.department && <small>{leader ? t('departmentLeader', { name: leader.name }) : t('departmentNoLeader')}</small>}</span>
+    {card.department && <small data-leader={leader ? true : undefined}>{leader ? t('departmentLeader', { name: leader.name }) : t('departmentNoLeader')}</small>}</span>
 }
 
 export function useBranchSize() {
