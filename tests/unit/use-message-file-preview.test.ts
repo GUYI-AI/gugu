@@ -27,18 +27,19 @@ vi.mock('framer-motion', () => ({
 const appMocks = vi.hoisted(() => ({ openResource: vi.fn(), OpenSuperseded: class extends Error {} }))
 vi.mock('@/lib/guguLinks', () => ({ openLinkTarget: appMocks.openResource, OpenSuperseded: appMocks.OpenSuperseded }))
 vi.mock('@/lib/attachmentBytes', () => bytesMocks)
-vi.mock('@/platform', () => ({ platform: { kind: 'electron' } }))
+const platformMock = vi.hoisted(() => ({ kind: 'electron', capabilities: { externalFileOpen: true } }))
+vi.mock('@/platform', () => ({ platform: platformMock }))
 const downloadMocks = vi.hoisted(() => ({ downloadBlob: vi.fn() }))
 vi.mock('@/lib/download', () => downloadMocks)
 vi.mock('@/components/chat/MessageFilePreviewPanel', () => ({
-  MessageFilePreviewPanel: ({ kind, content, actions, onClose, onOpenExternal, unreadableAction, onOpenImage }: { kind: string; content: string | ArrayBuffer | null; actions: MessageActionItem[]; onClose: () => void; onOpenExternal: () => void; unreadableAction?: React.ReactNode; onOpenImage?: () => void }) =>
+  MessageFilePreviewPanel: ({ kind, content, actions, onClose, onOpenExternal, unreadableAction, onOpenImage }: { kind: string; content: string | ArrayBuffer | null; actions: MessageActionItem[]; onClose: () => void; onOpenExternal?: () => void; unreadableAction?: React.ReactNode; onOpenImage?: () => void }) =>
     React.createElement('div', { 'data-kind': kind },
       React.createElement('output', { 'data-testid': 'preview-content' }, typeof content === 'string' ? content : ''),
       unreadableAction,
       onOpenImage ? React.createElement('button', { 'data-testid': 'preview-open-image', onClick: onOpenImage }) : null,
       ...actions.map((item) => React.createElement('button', { key: item.key, 'data-testid': `preview-${item.key}`, disabled: item.disabled, onClick: item.onSelect })),
       React.createElement('button', { 'data-testid': 'preview-close', onClick: onClose }),
-      React.createElement('button', { 'data-testid': 'preview-external', onClick: onOpenExternal })),
+      onOpenExternal ? React.createElement('button', { 'data-testid': 'preview-external', onClick: onOpenExternal }) : null),
 }))
 
 const previewToast = vi.hoisted(() => vi.fn())
@@ -101,6 +102,7 @@ describe('useMessageFilePreview', () => {
     mobile = false
     visible = true
     readOnly = false
+    platformMock.capabilities.externalFileOpen = true
     vi.unstubAllGlobals()
     vi.clearAllMocks()
   })
@@ -229,6 +231,16 @@ describe('useMessageFilePreview', () => {
     expect(downloadMocks.downloadBlob).not.toHaveBeenCalled()
     expect(windowOpen).not.toHaveBeenCalled()
     windowOpen.mockRestore()
+  })
+
+  it('offers no Open externally where the platform cannot open files', async () => {
+    platformMock.capabilities.externalFileOpen = false
+    bytesMocks.attachmentBytes.mockResolvedValue(bytesOf(async () => '<h1>page</h1>'))
+    await act(async () => { root.render(React.createElement(Probe)) })
+    await act(async () => { openPreview?.({ ...file, fileName: 'report.html' }) })
+    expect(container.querySelector('[data-testid="preview-content"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="preview-external"]')).toBeNull()
+    expect(container.querySelector('[data-testid="preview-download"]')).not.toBeNull()
   })
 
   it.each([

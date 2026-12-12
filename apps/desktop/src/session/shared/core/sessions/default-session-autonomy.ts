@@ -1,8 +1,9 @@
+import { autoApproveFromPermissionMode, NEW_SESSION_PERMISSION_MODE } from '@gugu/session-core/acp/client';
 /**
  * @@@factory-default-autonomy — 新建任务 / 新建会话 composer 的**出厂默认**自主权。
  *
- * owner 2026-08-27 定:出厂默认 = 完全访问(full-access)。这条只定「用户没表过态时给什么」,
- * 它**不缩小选择面**:四档(plan / read-only / edit / full-access)一档不删,composer 的档位
+ * owner 2026-08-27 定:出厂默认 = 完全访问(full-access);值本身只在 `NEW_SESSION_PERMISSION_MODE` 一处(手机、远端、导入同一个)。这条只定「用户没表过态时给什么」,
+ * 它**不缩小选择面**:该 harness 声明的档位一档不删,composer 的档位
  * 下拉照旧全摆,用户随时可改。用户表过态的一律优先:设置里改过(override)、或上一次成功启动
  * 留下的记录(见 [[last-started-session-configuration]]),都盖过这个值。
  *
@@ -15,4 +16,4 @@
  * 开/关文案),收窄成 `true` 会让那个三元变成恒真的死分支,反手把「文案跟着默认值走」这件事
  * 又变回硬编码。
  */
-export const DEFAULT_SESSION_AUTO_APPROVE: boolean = true;
+export const DEFAULT_SESSION_AUTO_APPROVE: boolean = autoApproveFromPermissionMode(NEW_SESSION_PERMISSION_MODE);

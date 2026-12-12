@@ -1,6 +1,7 @@
 import { endedTurnIds, tookOver, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { withJournalTurns } from './journal-turns';
-import { drawnWith, echoOf, insertTurn, type HeldInsert } from './inserts';
+import { drawnWith, insertTurn, type HeldInsert } from './inserts';
+import { InsertEchoes } from './insert-echoes';
 import { guguToolEvent } from '../acp/transport/gugu-tool-identity';
 import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts } from './host-prompts';
 import type { TerminalState } from '../acp/models/terminals';
@@ -267,7 +268,9 @@ class RecordTimeline implements SessionTimeline {
   private inserts: readonly HeldInsert[] = [];
   private insertsRevision = 0;
   private insertedTurns = new WeakMap<TranscriptTurn, { revision: number; value: TranscriptTurn }>();
-  private ownInsertTurns = new Map<string, TranscriptTurn>();
+  private readonly echoes = new InsertEchoes();
+  private readonly ownInsertTurns = new Map<string, { input: HeldInsert['insert']; turn: TranscriptTurn }>();
+  private standalone: HeldInsert['insert'][] = [];
   /** The undelivered inserts on their own, by the id of the turn each is drawn as; placed by `journalPlaces`. */
   private undelivered: ReadonlyMap<string, HeldInsert['insert']> = new Map();
   private liveReply: SessionLiveReply | null = null;
@@ -375,13 +378,17 @@ class RecordTimeline implements SessionTimeline {
         onEntries: (entries) => {
           // A new map for each change: what is placed by it (`journalPlaces`) is kept until it is replaced.
           this.journalTurns = new Map(this.journalTurns);
-          for (const entry of entries) if (entry.committed) this.journalTurns.set(entry.key, entry.committed);
+          for (const entry of entries) if (entry.committed) {
+            this.journalTurns.set(entry.key, entry.committed);
+            this.echoes.wrote(entry.key, entry.committed);
+          }
           this.recorded = null;
           this.needsPublish = true;
           this.publish();
         },
         onReset: () => {
           this.journalTurns = new Map();
+          this.echoes.reset('journal');
           this.recorded = null;
           this.needsPublish = true;
           this.publish();
@@ -649,6 +656,7 @@ class RecordTimeline implements SessionTimeline {
     const reached = (turn: TranscriptTurn) => turn.id === until || turn.items.some((item) => item.id === until || messageReferenceId(turn, item.id) === until);
     const epoch = this.epochValue;
     const resident = this.currentTurns();
+    const revision = this.echoes.revision;
     const at = resident.findIndex((turn) => turn.id === input.beforeTurnId);
     const before = at >= 0 ? resident[at]!.seq : this.knownSeq.get(input.beforeTurnId) ?? await this.storedSeqOf(input.beforeTurnId);
     // 基准轮已经不在这份时间线里（分叉/回滚掉了）：如实说「前面没有了」，
@@ -665,6 +673,11 @@ class RecordTimeline implements SessionTimeline {
       rows = from;
     }
     if (this.epochValue !== epoch) return { epoch: this.epochValue, turns: [], hasOlder: false };
+    // An earlier segment can retire a placeholder already collected further down this very page.
+    if (this.echoes.revision !== revision) {
+      const hidden = new Set([...this.ownInsertTurns.values()].filter(row => this.echoes.has(row.input.id)).map(row => row.turn.id));
+      turns = turns.filter(turn => !hidden.has(turn.id));
+    }
     const page = turns.slice(found >= 0 ? found : Math.max(0, turns.length - limit));
     for (const turn of page) if (turn.seq < this.residentFrom()) this.knownSeq.set(turn.id, turn.seq);
     return { epoch, turns: page, hasOlder: turns.length > page.length || rows > 0 };
@@ -730,7 +743,7 @@ class RecordTimeline implements SessionTimeline {
     };
   }
 
-  settle(input: { itemId: string; optionId: string | null; by: string }): SettleResult {
+  settle(input: { itemId: string; optionId: string | null; by: string; note?: string }): SettleResult {
     const existing = this.settlements.get(input.itemId);
     if (existing && existing.state !== 'pending') {
       // compare-and-set：谁先答谁生效，第二个端拿到已有结算而不是覆盖它。
@@ -743,7 +756,8 @@ class RecordTimeline implements SessionTimeline {
       state: 'resolved',
       optionId: input.optionId,
       resolvedBy: input.by,
-      resolvedAt: this.now()
+      resolvedAt: this.now(),
+      ...(input.note ? { note: input.note } : {})
     };
     this.putSettlement(settlement);
     this.publish();
@@ -793,13 +807,21 @@ class RecordTimeline implements SessionTimeline {
   }
 
   syncInserts(inserts: readonly HeldInsert[]): void {
-    if (this.disposed || JSON.stringify(inserts) === JSON.stringify(this.inserts)) return;
+    // InsertPlaces.list() keeps its identity until a change, including while a reply streams.
+    if (this.disposed || inserts === this.inserts) return;
     this.inserts = inserts;
-    for (const id of this.ownInsertTurns.keys()) if (!inserts.some((one) => one.insert.id === id)) this.ownInsertTurns.delete(id);
     this.insertsRevision += 1;
-    this.undelivered = new Map(inserts.flatMap(({ insert, place }) => (insert.undelivered && place === null ? [[this.ownInsertTurn(insert).id, insert]] : [])));
-    this.recorded = null;
-    this.knownSeq.clear();
+    const own = inserts.flatMap(({ insert, place }) => place ? [] : [insert]);
+    const ids = new Set(own.map(input => input.id));
+    for (const id of this.ownInsertTurns.keys()) if (!ids.has(id)) this.ownInsertTurns.delete(id);
+    this.standalone = own.filter(input => !input.undelivered);
+    const failed = new Map(own.filter(input => input.undelivered).map(input => [this.ownInsertTurn(input).id, input]));
+    if (this.echoes.sync(own, this.journalTurns) || failed.size !== this.undelivered.size ||
+      [...failed].some(([id, input]) => this.undelivered.get(id) !== input)) {
+      this.undelivered = failed;
+      this.recorded = null;
+      this.knownSeq.clear();
+    }
     this.publish();
   }
 
@@ -1028,6 +1050,7 @@ class RecordTimeline implements SessionTimeline {
    * beside it come out the same as in any other read; a shown turn belongs to the read its `seq` falls in.
    */
   private async storedTurns(from: number, to: number): Promise<TranscriptTurn[]> {
+    const epoch = this.epochValue;
     const lo = Math.max(0, from - EDGE_TURNS);
     const resident = this.residentRows();
     const hi = Math.min(this.stored.count + resident.length, to + EDGE_TURNS);
@@ -1037,7 +1060,12 @@ class RecordTimeline implements SessionTimeline {
       rows.push(...(await this.segment(segment)).turns.slice(Math.max(0, lo - base), hi - base));
     }
     rows.push(...resident.slice(0, Math.max(0, hi - this.stored.count)));
-    return this.assemble(rows, lo, this.seqStart(from), this.seqStart(to));
+    // A reset while a segment was in flight must not teach the new branch an old echo.
+    if (epoch !== this.epochValue) return [];
+    const revision = this.echoes.revision;
+    const turns = this.assemble(rows, lo, this.seqStart(from), this.seqStart(to));
+    if (revision !== this.echoes.revision) this.publish();
+    return turns.filter(turn => !this.hiddenInsert(turn));
   }
 
   /** The record turns the parser holds, committed then active. */
@@ -1133,6 +1161,7 @@ class RecordTimeline implements SessionTimeline {
     this.seq = 0;
     this.parser = new AcpTranscriptParser({ sessionId: this.deps.sessionId });
     this.seenKeys = new Set();
+    this.echoes.reset('record');
     this.published = new Map();
     this.publishedSteps = new Map();
     this.removed = new Map();
@@ -1182,14 +1211,12 @@ class RecordTimeline implements SessionTimeline {
     const runtime = this.runtimeTurn;
     if (this.heldTurns.length > 0) this.heldTurns = this.heldTurns.filter((held) => !(runtime && tookOver(runtime, held.turn)) && !this.journaled(held.turn));
     const live = [...this.heldTurns, ...(runtime ? [{ turn: runtime, before: this.endedBeforeRuntime }] : [])];
-    const taken = (insert: HeldInsert['insert'], turns: readonly TranscriptTurn[]) => turns.some((turn) => echoOf(insert, turn.items));
-    const liveTurns = live.map((held) => held.turn);
-    const recorded = inRecord.filter((turn) => !this.undelivered.has(turn.id));
-    const undelivered = inRecord.filter((turn) => { const insert = this.undelivered.get(turn.id); return insert && !taken(insert, liveTurns); });
+    this.echoes.running(live.map(one => one.turn));
+    const recorded = inRecord.filter(turn => !this.undelivered.has(turn.id));
+    const undelivered = inRecord.filter(turn => this.undelivered.has(turn.id) && !this.hiddenInsert(turn));
     // An insert that came while nothing ran is a turn of its own until the agent's turn that took it has it. It stands
     // after the turns that had ended by then, before the turn that runs now. It is nobody's copy, and nothing is its.
-    const own = this.inserts.filter(({ insert, place }) => place === null && !insert.undelivered && !taken(insert, [...recorded, ...liveTurns]))
-      .map((one) => this.ownInsertTurn(one.insert));
+    const own = this.standalone.filter(input => !this.echoes.has(input.id)).map(input => this.ownInsertTurn(input));
     const drawn = withDrawnTurns(recorded, live.map((one) => ({ ...one, turn: this.withInsertsOf(this.withRecordedPictures(one.turn, inRecord)) })));
     const running = drawn.splice(drawn.length - live.length);
     const placed = [...drawn, ...undelivered].sort((a, b) => a.seq - b.seq);
@@ -1201,9 +1228,16 @@ class RecordTimeline implements SessionTimeline {
     return shown;
   }
 
-  private ownInsertTurn(insert: HeldInsert['insert']): TranscriptTurn {
-    let turn = this.ownInsertTurns.get(insert.id);
-    if (!turn) this.ownInsertTurns.set(insert.id, turn = insertTurn(insert));
+  private hiddenInsert(turn: TranscriptTurn): boolean {
+    const input = this.undelivered.get(turn.id);
+    return !!input && this.echoes.has(input.id);
+  }
+
+  private ownInsertTurn(input: HeldInsert['insert']): TranscriptTurn {
+    const known = this.ownInsertTurns.get(input.id);
+    if (known?.input === input) return known.turn;
+    const turn = insertTurn(input);
+    this.ownInsertTurns.set(input.id, { input, turn });
     return turn;
   }
 
@@ -1284,8 +1318,10 @@ class RecordTimeline implements SessionTimeline {
     const folded = this.recordTurns(rows.map((turn, index) => this.withSeq(turn, this.rowSeq(lo + index))));
     // Every journal turn, resident or not: a record turn one of them covers is not drawn here, wherever that one is.
     const placed = lines.map((line, index) => this.withSeq(line, places[index]! + index));
-    const turns = withJournalTurns(folded, placed.filter((turn) => !this.undelivered.has(turn.id)));
-    const undelivered = placed.filter((turn) => { const insert = this.undelivered.get(turn.id); return insert && !turns.some((one) => echoOf(insert, one.items)); });
+    const turns = withJournalTurns(folded, placed.filter(turn => !this.undelivered.has(turn.id)), uncovered =>
+      this.echoes.read(lo, to === Infinity ? Infinity : lo + rows.length, uncovered, seq => this.rowsBefore(seq)));
+    // A running turn or a later page can supply an echo without changing this cached ordering.
+    const undelivered = placed.filter(turn => this.undelivered.has(turn.id));
     return [...turns, ...undelivered].filter((turn) => turn.seq >= from && turn.seq < to).sort((a, b) => a.seq - b.seq);
   }
 
@@ -1591,6 +1627,7 @@ function pendingRequestSettlement(request: PendingRequest): Settlement {
     title: request.title,
     ...(request.subject !== undefined ? { subject: request.subject } : {}),
     ...(request.detail !== undefined ? { detail: request.detail } : {}),
+    ...(request.tool !== undefined ? { tool: request.tool } : {}),
     ...(request.options.length > 0 ? { options: request.options } : {}),
     ...(request.origin ? { origin: request.origin } : {}),
     ...(request.origin?.source === 'app-install' || request.origin?.source === 'agent-question'

@@ -30,7 +30,6 @@ import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/models/pe
  * Ask"). Only 0.40.x blocked dangerous commands in `auto`; 0.41.0 stopped. In `auto` kimi cannot ask the person questions.
  */
 export const KIMI_PERMISSION_MODES = {
-  plan: { id: 'plan' },
-  edit: { id: 'default' },
+  'read-only': { id: 'default' },
   'full-access': { id: 'auto' },
 } satisfies ProviderPermissionModeMap;

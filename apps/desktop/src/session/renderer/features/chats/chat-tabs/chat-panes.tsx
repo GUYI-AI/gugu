@@ -14,6 +14,7 @@ import { useTabDrag } from '@renderer/features/tabs/use-tab-drag';
 import { PaneContent } from '@renderer/features/tabs/pane-content';
 import { PaneProvider } from '@renderer/features/tabs/pane-context';
 import { TabDragOverlay } from '@renderer/features/tabs/tab-bar/tab-drag-preview';
+import { registerRegionPane } from '@renderer/app/keyboard-regions';
 import { PaneLayoutProvider } from '@renderer/features/tabs/pane-layout-context';
 import { SplitPaneHotkey, TabBarAddMenu } from '@renderer/features/sessions/tab-bar-actions';
 import type { TabHost } from '@renderer/features/tabs/core/tab-host';
@@ -92,7 +93,7 @@ const LegacyChatPanes = observer(function LegacyChatPanes({
             // This React tree owns the pane shell and its blank space; portaled content owns its input in ChatPaneContent.
             return <PaneProvider group={group} isFocusedPane={focused}>
               <SplitPaneHotkey chatLayout={layout} />
-              <div className="h-full min-h-0 min-w-0" data-pane-cell={paneId} data-chat-panes={chatId} onPointerDown={(event) => { if (makesPaneCurrent(event.target)) layout.setActiveGroup(paneId); }}>
+              <div className="h-full min-h-0 min-w-0" data-pane-cell={paneId} data-chat-panes={chatId} ref={(cell) => registerRegionPane(cell!, () => layout.setActiveGroup(paneId))} onPointerDown={(event) => { if (makesPaneCurrent(event.target)) layout.setActiveGroup(paneId); }}>
                 <PaneContent part={part} {...strip} contentOverlay={edges.length ? <PaneEdgeDropZones paneId={paneId} edges={edges} /> : null} />
               </div>
             </PaneProvider>;

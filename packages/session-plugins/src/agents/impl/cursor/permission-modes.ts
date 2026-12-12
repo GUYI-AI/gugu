@@ -12,7 +12,6 @@ import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/models/pe
  * `read-only`，agent 对齐 `full-access`；Cursor 没有 edit 档。
  */
 export const CURSOR_PERMISSION_MODES = {
-  plan: { id: 'plan' },
   'read-only': { id: 'ask' },
   'full-access': { id: 'agent' },
 } satisfies ProviderPermissionModeMap;

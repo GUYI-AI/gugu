@@ -61,6 +61,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', async (original) => ({
   ...await original<typeof import('@renderer/lib/agent-config/runtime-client')>(),
   getAgentConfigRuntimeClient: async () => ({
     refreshAuthStatus: active.refreshAuth,
+    listCustomModels: async () => ({ success: true, data: [] }),
     agents: { state: () => ({ subscribe: () => () => {} }) },
   }),
 }));
@@ -86,6 +87,8 @@ Object.defineProperty(window, 'electronAPI', {
 const { AcpChatStore } = await import('@renderer/features/sessions/acp/acp-chat-store');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
 const { appState } = await import('@renderer/lib/stores/app-state');
+const { machineRegistry } = await import('@renderer/lib/machine-routing');
+const clients = await import('@renderer/lib/machine-clients');
 const { ComposerForStore } = await import('./acp-composer-for-store');
 const modeMap = {
   plan: { id: 'plan' }, 'read-only': { id: 'default' }, edit: { id: 'acceptEdits' },
@@ -105,6 +108,33 @@ afterEach(() => {
 });
 
 it('opens an own-credential ACP chat without probing sign-in for the cost hint', async () => {
+  await checkComposer('claude');
+});
+
+it('shows the session host’s Codex subscription when the viewing computer has none', async () => {
+  const host = 'remote-codex';
+  const invoke = vi.fn(async (channel: string) => channel === 'agents.modelCatalog' ? {
+    state: { kind: 'ready', models: [], selected: null, efforts: [], selectedEffort: null, subscriptionGroups: [{
+      connectionId: 'native', name: 'Codex', current: true, plan: 'ChatGPT Plus',
+      models: [{ id: 'remote-model', name: 'Remote GPT' }],
+    }] }, refreshing: false,
+  } : []);
+  const client = vi.spyOn(clients, 'machineClient').mockImplementation(machine => machine === host
+    ? { api: { invoke, eventOn: () => () => {} } } as unknown as ReturnType<typeof clients.machineClient> : null);
+  machineRegistry.register(host, ['auth-hint-own', 'auth-hint-project']);
+  try {
+    await checkComposer('codex', async () => {
+      await vi.waitFor(() => expect(Object.values(active.observeComposer.mock.lastCall?.[0].modelOptions ?? {}))
+        .toContainEqual(expect.objectContaining({ name: 'Remote GPT', tag: 'ChatGPT Plus' })));
+      expect(invoke).toHaveBeenCalledWith('agents.modelCatalog', 'codex', 'acp');
+    });
+  } finally {
+    client.mockRestore();
+    machineRegistry.forgetMachine(host);
+  }
+});
+
+async function checkComposer(providerId: string, check?: () => Promise<void>) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -116,7 +146,7 @@ it('opens an own-credential ACP chat without probing sign-in for the cost hint',
     setLocalePreference('en-US');
     const id = 'auth-hint-own';
     active.agents = [{
-      id: 'claude', name: 'Claude', status: 'available', reading: 'installed', command: 'claude',
+      id: providerId, name: providerId, status: 'available', reading: 'installed', command: providerId,
       capabilities: {
         acp: { kind: 'supported', liveSettings: { permission: { channel: 'acp-config-option' } } },
         autoApprove: { kind: 'supported', modes: modeMap }, models: { kind: 'none' }, effort: { kind: 'none' },
@@ -126,10 +156,10 @@ it('opens an own-credential ACP chat without probing sign-in for the cost hint',
     } as unknown as AgentPayload];
     active.source = { sessions: new Map([[id, {
       status: 'closed', markSeen: async () => {},
-      data: { id, providerId: 'claude', model: 'opus', permissionMode: 'edit', platformModel: null },
+      data: { id, providerId, model: providerId === 'codex' ? 'remote-model' : 'opus', permissionMode: 'edit', platformModel: null },
     }]]) };
     active.read.mockResolvedValue({ ok: true, value: { permissionOptions: null } });
-    store = new AcpChatStore(id, 'project');
+    store = new AcpChatStore(id, 'auth-hint-project');
     active.store = store;
     const current = store;
     runInAction(() => {
@@ -147,6 +177,7 @@ it('opens an own-credential ACP chat without probing sign-in for the cost hint',
       </MessageProvider></QueryClientProvider></LocalizationProvider>,
     ));
     expect(composerSlot.querySelector('[data-testid=fixture-composer]')).not.toBeNull();
+    await check?.();
     expect(active.refreshAuth).not.toHaveBeenCalled();
   } finally {
     act(() => root?.unmount()); root = null; composerSlot.remove();
@@ -154,9 +185,13 @@ it('opens an own-credential ACP chat without probing sign-in for the cost hint',
     else Reflect.deleteProperty(document, 'fonts');
     vi.unstubAllGlobals();
   }
-});
+}
 
-it('shows the recorded OpenCode permission while cold metadata catches up, without selecting a native row', async () => {
+it.each([
+  ['edit', 'Ask for approval'],
+  ['read-only', 'Ask for approval'],
+  ['full-access', 'Full access'],
+])('shows the effective OpenCode tier for %s while metadata is cold, without selecting a native row', async (permissionMode, label) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -170,7 +205,7 @@ it('shows the recorded OpenCode permission while cold metadata catches up, witho
     active.renderComposer = true;
     active.source = { sessions: new Map([[id, {
       status: 'closed', markSeen: async () => {},
-      data: { id, providerId: 'opencode', model: 'synthetic-model', permissionMode: 'edit', platformModel: null },
+      data: { id, providerId: 'opencode', model: 'synthetic-model', permissionMode, platformModel: null },
     }]]) };
     active.read.mockResolvedValue({ ok: true, value: { permissionOptions: {
       selected: null, available: [{ id: 'build', name: 'Build' }, { id: 'plan', name: 'Plan' }],
@@ -194,9 +229,9 @@ it('shows the recorded OpenCode permission while cold metadata catches up, witho
     ));
     await vi.waitFor(() => expect(composerSlot.querySelector('[data-slot=composer-permission-mode]')).not.toBeNull());
     const triggerLabel = composerSlot.querySelector('[data-slot=composer-permission-mode]')!;
-    expect(triggerLabel.textContent).toBe('Edit');
-    expect(triggerLabel.getAttribute('title')).toBe('Edit');
-    expect(triggerLabel.closest('button')?.getAttribute('aria-label')).toBe('Edit');
+    expect(triggerLabel.textContent).toBe(label);
+    expect(triggerLabel.getAttribute('title')).toBe(label);
+    expect(triggerLabel.closest('button')?.getAttribute('aria-label')).toBe(label);
     expect(triggerLabel.hasAttribute('data-permission-mode-id')).toBe(false);
     expect(active.refreshAuth).not.toHaveBeenCalled();
   } finally {

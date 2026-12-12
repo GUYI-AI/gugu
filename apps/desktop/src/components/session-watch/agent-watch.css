@@ -43,17 +43,6 @@
   padding-bottom: max(var(--spacing-sm), env(safe-area-inset-bottom));
 }
 
-/* The assistant-ui viewport is the only scrolling surface on this page. A
-   tool group expands inside it; never let a transient horizontal overflow
-   create a scrollbar or change the line width while the 200ms animation runs. */
-.gg-aw [data-slot='aui_thread-viewport'] {
-  overflow-x: hidden;
-  scrollbar-gutter: stable;
-}
-.gg-aw [data-slot='aui_thread-viewport'] > div {
-  min-width: 0;
-}
-
 /* 说明块:离线 / 暂不支持 / 打不开的原因。产品要求「说明原因」,所以它是正文不是灰字提示。 */
 .gg-aw .gg-aw-note {
   display: flex;
@@ -245,37 +234,11 @@
 /* ❌ .gg-aw-action-error-dismiss 已删(2026-09-22,零消费者):这条失败条没有关闭钮,
    它随下一次动作自己消失。 */
 
-/* ── 新建任务的空白输入页 ─────────────────────────────────────────────────
-   骨架是 assistant-ui 的原语(无样式),视觉全部落在这里的 token 上。
-   ❌ 不引它的预置样式表:那套是 shadcn 词汇,与本仓的 token 体系不是一套。 */
-
-/* Only CreateSessionPage uses this empty Thread; conversations use AgentConversationView. */
-.gg-aw .gg-aw-thread-host {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  font-family: var(--font-family-system);
-  font-size: var(--font-prose);
-  line-height: var(--lh-prose);
-}
-.gg-aw .gg-aw-create-intro { padding-block: var(--spacing-lg); }
-.gg-aw .gg-aw-create-intro .aui-thread-welcome-hint {
-  color: var(--muted-fg);
-  font-size: var(--font-body);
-  line-height: var(--lh-body);
-}
-/* 输入框恒贴底。官方模板在「还没有消息」时把整列居中(欢迎语 + 输入框一起浮在中间),有消息后
-   才把页脚 sticky 到底 —— 手机上一次新建会经过「新建页(空)→ 会话页首帧(空)→ 有消息」三态,
-   输入框就在居中与贴底之间来回跳(owner 2026-09-15 真机:「统一一个位置,建议靠下」)。
-   只在本子树覆盖,❌ 不动官方模板的类名。选择器三层类,压过 Tailwind 的单类工具。 */
-.gg-aw .gg-aw-thread-host [data-slot="aui_thread-viewport"] > .justify-center {
-  justify-content: flex-start;
-}
-.gg-aw .gg-aw-thread-host .aui-thread-viewport-footer {
-  position: sticky;
-  bottom: 0;
-  margin-top: auto;
+.gg-aw .gg-aw-create-dock {
+  max-height: 100%;
+  overflow-y: auto;
+  flex: none;
+  padding: var(--spacing-sm) var(--spacing-sm) max(var(--spacing-sm), env(safe-area-inset-bottom));
 }
 .gg-aw .gg-aw-thread-extras {
   display: flex;
@@ -648,14 +611,11 @@
 }
 .gg-aw .gg-aw-summary svg { flex: none; width: 16px; height: 16px; color: var(--text-muted); }
 
-/* The welcome centers in the available space, not together with the bottom composer. */
-.gg-aw .gg-aw-create-host .gg-aw-create-intro { margin-block: auto; }
-
 /* Use the shell's actual available height: a phone keyboard can shrink it without resizing the layout viewport. */
 .gg-aw .gg-aw-thread-host.gg-aw-create-host { container: phone-new-agent / size; }
 @container phone-new-agent (max-height: 480px) {
-  .gg-aw .gg-aw-create-intro .gg-illustration,
-  .gg-aw .gg-aw-create-intro [data-slot='composer-empty-starters'] { display: none; }
+  .gg-aw .gg-aw-create-host .gg-illustration,
+  .gg-aw .gg-aw-create-host [data-slot='composer-empty-starters'] { display: none; }
 }
 
 
@@ -666,12 +626,8 @@
   gap: var(--spacing-sm);
   padding: var(--spacing-md);
 }
-.gg-phone-group-agent-form.gg-aw-create-unavailable { padding: 0; }
 .gg-aw-create-unavailable .gg-aw-create-blocker {
   margin: 0;
   border-radius: var(--radius-surface);
   background: var(--muted);
 }
-
-.gg-aw .gg-aw-create-empty { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
-.gg-aw .gg-aw-create-empty > :first-child { margin-block: auto; padding: var(--spacing-md); }

@@ -57,9 +57,9 @@ vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', ()
 }))
 vi.mock('../../../apps/desktop/src/components/assistant-ui/thread.aui', async () => {
   const { useAui } = await import('../../../apps/desktop/node_modules/@assistant-ui/react')
-  const { ComposerAboveExtras, useComposerEditorRef } = await import('../../../apps/desktop/src/components/assistant-ui/composer-extras')
+  const { useComposerEditorRef } = await import('../../../apps/desktop/src/components/assistant-ui/composer-extras')
   const { PromptEditor } = await import('../../../packages/session-ui/src/react/components/prompt-editor/prompt-editor')
-  return { Thread: () => { state.composer = useAui().composer; const ref = useComposerEditorRef(); return createElement('div', {}, createElement(ComposerAboveExtras), createElement(PromptEditor, { ref, onChange: text => state.composer!.setText(text) })) } }
+  return { ThreadComposer: () => { state.composer = useAui().composer; const ref = useComposerEditorRef(); return createElement(PromptEditor, { ref, onChange: text => state.composer!.setText(text) }) } }
 })
 
 const options: SessionpageSessionCreateOptions = {

@@ -11,6 +11,9 @@ import { hydrateSession } from './hydrateSession';
 import { sessionRowInProject } from './session-row-in-project';
 import { sessionLife } from './session-life';
 import { sessionHasRecordedTurn } from '../session-timeline/service';
+import { acquireForReader, release } from '../session-timeline/timeline-entries';
+import { dropTimelineArchive } from '../session-timeline/archive-store';
+import { keepHistoryAcrossRestart } from './session-journal';
 
 /**
  * spec session-resume:引擎侧什么都没有的会话,换一条新的引擎会话。首轮没跑完的,**照咕咕记着的那句首轮重来**;
@@ -48,6 +51,20 @@ export async function restartSession(
   // JSON.stringify 的结果,一个 `undefined` 值会连键一起消失,但显式留键更容易被下一个人
   // 误读成「有这个状态,只是空的」。
   // 跑完过的:首轮的投递载荷与欠条一起去掉,留着会被下一次首启再投一遍。
+  // Finish preserving the old record before changing the only row that locates it.
+  if (ran && row.providerSessionId) {
+    const acquired = await acquireForReader(sessionId);
+    if (!acquired.ok) throw new Error(acquired.error.message);
+    try {
+      if (!acquired.value.standIn) {
+        const timeline = acquired.value.timeline;
+        await timeline.catchUp();
+        await keepHistoryAcrossRestart(sessionId, row.providerSessionId, timeline.pages());
+      }
+    } finally {
+      release(acquired.value);
+    }
+  }
   const { providerSessionState: _cleared, ...kept } = row.config;
   const { initialPrompt: _prompt, initialMessageId: _owed, ...unowed } = kept;
   const rest = ran ? unowed : kept;
@@ -69,6 +86,7 @@ export async function restartSession(
       updatedAt: new Date().toISOString(),
     })
     .where(eq(sessions.id, sessionId));
+  if (ran && row.providerSessionId) await dropTimelineArchive(sessionId);
   // 重开:一次出生,经状态写入者写库、播出。只有首轮重来时有一轮在跑。
   await agentStatusWriter.restart({ sessionId, projectId }, Boolean(replay));
 

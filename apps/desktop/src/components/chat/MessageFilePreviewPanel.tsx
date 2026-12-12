@@ -1,3 +1,4 @@
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { metadataSeparator } from '@/i18n/format'
 import { ChevronLeft, ExternalLink, X, MoreHorizontal } from '@/lib/icons'
 import { FileMark } from '@gugu/session-ui/file-mark'
@@ -13,6 +14,7 @@ import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { htmlSelectionRect } from '../preview/html-preview-selection'
 import { fileTextRange } from '../preview/file-text-range'
 import { linesPlace } from '../preview/quote-preview-file'
+import { MobileFileContextMenu } from '../preview/MobileFileContextMenu'
 import { FileTextContent, type FileTextSelection } from '../preview/FileTextContent'
 import type { HtmlPreviewAnnotationContext } from '../preview/use-html-preview-annotations'
 import type { DocumentPreviewKind } from './documentPreview'
@@ -118,7 +120,8 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
           {meta && <span>{meta}</span>}{meta && connection ? ' ' : null}{connection}</span> : null}
       </span>}
         leading={<IconButton size="lg" aria-label={t(onBack ? 'common.back' : 'common.close')} onClick={onBack ?? onClose}>{onBack ? <ChevronLeft /> : <X />}</IconButton>}
-        actions={actions.map(item => <IconButton key={item.key} size="lg" aria-label={item.label} title={item.label} disabled={item.disabled} onClick={item.onSelect}><item.icon /></IconButton>)} />
+        actions={<>{actions.map(item => <IconButton key={item.key} size="lg" aria-label={item.label} title={item.label} disabled={item.disabled} onClick={item.onSelect}><item.icon /></IconButton>)}
+          {viewerRef && <MobileFileContextMenu label={translate('tabs.more')} />}</>} />
     }
     return <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '16px 18px 12px', borderBottom: '1px solid var(--border-subtle)', flexShrink: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
@@ -153,7 +156,12 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     if (kind === 'unsupported') return <div style={statusStyle}>{t('chatArea.filePreview.unsupported')}{unreadable}</div>
     if (typeof content !== 'string') return null
     // A picture an agent opened in a tab (open_in_tab): drawn whole, the viewer one click away for zoom.
-    if (kind === 'image') return <div className="flex h-full w-full items-center justify-center p-4"><img data-testid="message-file-preview-image" src={content} alt={file.fileName} onError={() => setUndrawable(content)} onClick={onOpenImage} className={`max-h-full max-w-full object-contain${onOpenImage ? ' cursor-zoom-in' : ''}`} /></div>
+    if (kind === 'image') {
+      const picture = <img data-testid="message-file-preview-image" src={content} alt={file.fileName} onError={() => setUndrawable(content)} className="max-h-full max-w-full object-contain" />
+      return <div className="flex h-full w-full items-center justify-center p-4">
+        {onOpenImage ? <ButtonPrimitive type="button" className="flex h-full w-full cursor-zoom-in items-center justify-center border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]" onClick={onOpenImage}>{picture}</ButtonPrimitive> : picture}
+      </div>
+    }
     if (!isTextKind(kind)) return null
     return kind === 'text' && /\.csv$/i.test(file.fileName) ? <CsvTable content={content} /> : <FileTextContent key={content} content={content} kind={kind} selectable={selectable} style={{ padding: fileToolbar ? '4px 18px 16px' : '16px 18px', zoom }} />
   }

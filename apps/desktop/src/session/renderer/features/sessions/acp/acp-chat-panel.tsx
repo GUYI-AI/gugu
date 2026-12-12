@@ -478,7 +478,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
                       void sessionRegistry
                         .get(store.sessionId)
                         ?.restartSession(store.sessionId)
-                        .then(() => store.retry())
+                        .then(() => store.startAfterRestart())
                         .catch(() => {})
                         .finally(() => setRestarting(false));
                     },
@@ -597,7 +597,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       })),
     [promptLibrary]
   );
-  const hero = useSessionHeroCopy();
+  const hero = useSessionHeroCopy(sessionStore?.data);
   const handleSelectSuggestion = useCallback(
     (suggestion: ThreadSuggestion) => {
       // submitPrompt toasts a failure; the suggestion stays on screen to click again.
@@ -867,8 +867,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         heroSlot &&
         createPortal(
           <ThreadWelcome
-            title={hero.title}
-            description={hero.description}
+            {...hero}
             suggestions={welcomeSuggestions}
             onSelectSuggestion={handleSelectSuggestion}
             suggestionsLabel={translate('chat.suggestions')}

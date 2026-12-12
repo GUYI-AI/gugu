@@ -9,17 +9,17 @@ private final class GuguLocalSignOutRedirects: NSObject, URLSessionTaskDelegate 
 /// reads current Auth, refreshes credentials or mutates a later login.
 @MainActor enum GuguIOSLocalSignOutCleanup {
     static func run(original: GuguIOSOwnerCredentials, configuration: GuguIOSBackendConfiguration,
-                    send injected: GuguIOSPushTransport.Send? = nil) async -> Bool {
+                    send injected: GuguIOSPushTransport.Send? = nil) async -> GuguPushCleanupEvidence? {
         do {
             let payload = original.accessToken.split(separator: ".", omittingEmptySubsequences: false)
-            guard payload.count == 3 else { return false }
+            guard payload.count == 3 else { return nil }
             var base64 = String(payload[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
             base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
             guard let bytes = Data(base64Encoded: base64),
                   let claims = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
-                  let exp = claims["exp"] as? TimeInterval else { return false }
+                  let exp = claims["exp"] as? TimeInterval else { return nil }
             let expires = min(original.expiresAt, Date(timeIntervalSince1970: exp))
-            guard expires > Date() else { return false }
+            guard expires > Date() else { return nil }
             let scope = GuguPushRetirementScope(binding: .init(ownerId: original.binding.ownerId,
                 deviceId: original.binding.deviceId, installationId: original.binding.installationId),
                 originalSessionId: try original.originalSessionId())
@@ -39,16 +39,17 @@ private final class GuguLocalSignOutRedirects: NSObject, URLSessionTaskDelegate 
                 guard function == "mobile_push_close_installation", binding == original.binding, expires > Date() else { throw GuguPushFailure.stale }
                 return .init(credentials: original, validateReceipt: {})
             }, send: send)
-            let pushClosed = (try? await GuguPushRPCProvider(retirementTransport: transport).closeInstallation(scope: scope)) != nil
-            guard expires > Date() else { return false }
+            let proof = try? await GuguPushRPCProvider(retirementTransport: transport).closeInstallation(scope: scope)
+            guard expires > Date() else { return nil }
             var request = URLRequest(url: try configuration.baseURL().appendingPathComponent("auth/v1/logout"))
             request.url = URL(string: request.url!.absoluteString + "?scope=local")
             request.httpMethod = "POST"; request.timeoutInterval = min(5, expires.timeIntervalSinceNow)
             request.setValue(configuration.anonKey, forHTTPHeaderField: "apikey")
             request.setValue("Bearer " + original.accessToken, forHTTPHeaderField: "Authorization")
             let (_, response) = try await send(request)
-            return pushClosed && response.url == request.url && (200..<300).contains(response.statusCode)
-        } catch { return false }
+            guard response.url == request.url, (200..<300).contains(response.statusCode) else { return nil }
+            return proof
+        } catch { return nil }
     }
 }
 

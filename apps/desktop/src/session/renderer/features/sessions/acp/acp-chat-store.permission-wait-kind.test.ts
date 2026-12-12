@@ -81,6 +81,16 @@ describe('permission band labels', () => {
       .toEqual(['t:composer.allowOnce', 't:composer.allowAlways', 't:composer.rejectOnce']);
   });
 
+  // Claude's adapter keeps an allow-always answer as a project rule (.claude/settings.local.json), not for the session.
+  it("Claude's allow-always says it is saved to the project", () => {
+    const request = { requestId: 'r', toolCallId: 'tc', title: 't', waitKind: 'approval' as const,
+      options: [['Yes', 'allow_once'], ["Yes, and don't ask again for git status", 'allow_always'], ['No', 'reject_once']]
+        .map(([name, kind], i) => ({ optionId: String(i), name: name!, kind: kind! })) };
+    const label = (harness: string) => toComposerPermission(request as never, translate as never, undefined, harness)!.options[1]!.label;
+    expect(label('claude')).toBe('t:composer.allowAlwaysProject');
+    expect(label('codex')).toBe('t:composer.allowAlways');
+  });
+
   // Claude ACP's plan review (claude-agent-acp 1.3.0 permissions/options/tools.js): three allow_always options. Read as a
   // plan they once all became "Always allow" — three buttons nobody can tell apart (mac1 desktop, 10-12).
   it('a plan review keeps the names of options that share a kind', () => {

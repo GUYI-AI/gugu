@@ -16,6 +16,7 @@ import { attachmentBytes, downloadAttachment, openAttachmentImage, openAttachmen
 import { sentFileCopy } from '../../lib/sentFileCopies'
 import { FileReadRevokedError, MissingFileObjectError, isFileIntegrityError, isFileReadRefusal, revisionSha, type FileMetadata, type FileProgress } from '@gugu/core/shared/fileResolver'
 import { rendererLogger } from '../../lib/log'
+import { platform } from '../../platform'
 import { holderText, unreadableHolder, useHolderBack } from '../../lib/fileHost'
 import { messageForUser } from '../../lib/userFacingError'
 import { useToast } from '../toastContext'
@@ -192,12 +193,14 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   }, [fetchingMetadata, latest, desiredRead])
   const shownRelease = useRef<PreviewRead['release']>(undefined)
   useEffect(() => () => { void shownRelease.current?.() }, [])
+  const [attempt, setAttempt] = useState(0)
+  const hostedQuote = file.source.kind === 'hosted' ? file.source.quote : undefined
+  const canQuote = !readOnly && (file.source.kind === 'item' || !!hostedQuote || !!message)
   const activeKey = useRef(key)
   const viewerRef = useRef<HTMLElement>(null)
   useEffect(() => {
     activeKey.current = key
-    const hostedQuote = file.source.kind === 'hosted' ? file.source.quote : undefined
-    if (readOnly || !viewerRef.current || (file.source.kind !== 'item' && !hostedQuote && !message)) return
+    if (!canQuote || !viewerRef.current) return
     return bindFileViewerMenu(viewerRef.current, () => ({
       resource: file.source.kind === 'item' ? { kind: 'file', target: { kind: 'file', itemId: file.source.itemId } } : undefined,
       quote: async (selection) => {
@@ -208,7 +211,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       },
     }), (error) => toast(messageForUser(error, { fallback: t('linkPill.fileUnavailable'), scope: 'file-preview/menu' }), 'error'))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- source identity retains the menu snapshot across unrelated renders
-  }, [key, file.fileName, message?.id, kind, mobile, toast, readOnly])
+  }, [key, file.fileName, message?.id, kind, mobile, toast, canQuote, attempt])
   /** How far the bytes being read have come (0–1); unknown until the provider carrying them says. */
   const [fraction, setFraction] = useState<number | undefined>(undefined)
   /** The line carrying them is stuck: said in place of "reading" until bytes flow again. */
@@ -219,7 +222,6 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const [besideOffline, setBesideOffline] = useState<{ machine: string; deviceId: string } | null>(null)
   // The machine a failed read waits for: when the device list sees it go from off to on, the file is read again by itself.
   const [waitingFor, setWaitingFor] = useState<{ deviceId: string; itemId?: string } | null>(null)
-  const [attempt, setAttempt] = useState(0)
   const readAgain = () => {
     if (refusal && latest.state !== 'unknown') void latest.retry?.()
     else setAttempt(n => n + 1)
@@ -361,5 +363,5 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       sends: true,
     }
   }, [readOnly, hostedSelectable, itemId, conversationChat, file.fileName])
-  return <MessageFilePreviewPanel selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={viewerRef} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && fraction === undefined && !stalled} {...(fraction === undefined ? {} : { loadingFraction: fraction })} {...(stalled ? { loadingLabel: t('chatArea.filePreview.stalled') } : {})} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported') ? undefined : openExternal} />
+  return <MessageFilePreviewPanel selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && fraction === undefined && !stalled} {...(fraction === undefined ? {} : { loadingFraction: fraction })} {...(stalled ? { loadingLabel: t('chatArea.filePreview.stalled') } : {})} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported' || !platform.capabilities.externalFileOpen) ? undefined : openExternal} />
 }

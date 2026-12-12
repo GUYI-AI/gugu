@@ -2,7 +2,7 @@ import type { TabOpenIntent } from '@shared/view-state';
 import type { GuguLinkTarget, LinkPlace } from '@gugu/core/shared/ui/guguLink';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import type { AppComposeDetail, AppForwardFilesDetail, AppOpenWithDetail, AppShowMessageDetail, MountedFilePeek, PeekTarget, ViewBox } from './app-runtime-protocol';
-import type { ChooseDeviceArgs } from './bridge-protocol';
+import type { AppScript, ChooseDeviceArgs } from './bridge-protocol';
 import type { ExtensionManifest } from './manifest';
 import type { MarketCodeSource } from './market';
 import type { AppOrigin, ApprovedApp } from './upgrade';
@@ -49,9 +49,15 @@ export type LinkClickSource = { message?: MessageItem; from?: SessionClickPlace 
  */
 export type SessionClickPlace = { kind: 'session'; projectId: string; sessionId: string };
 
+/** The commands a page gives its keys up for: to the next region, the one before, the message box. */
+export const PAGE_EXIT_COMMANDS = ['app.focusNextPane', 'app.focusPreviousPane', 'session.focusComposer'] as const;
+export type PageExitCommand = (typeof PAGE_EXIT_COMMANDS)[number];
+
 export type AppHostAction =
   | { kind: 'taskMessage'; text: string }
   | { kind: 'navigateTab'; delta: -1 | 1 }
+  /** One of the keys that lead out of the page was pressed in it (webview-policy). */
+  | { kind: 'leavePage'; command: PageExitCommand }
   | { kind: 'openAppModal'; page: AppModalPage }
   | { kind: 'closeAppModal'; id: string }
   | { kind: 'focusAppModalClose'; id: string }
@@ -136,6 +142,9 @@ export const APP_PICK_DISPATCH_TARGET_METHOD = 'extensions.pickDispatchTarget';
 /** API 81 `<gugu-device-picker>`: the host's list of computers, opened at the element in the window that draws the page. */
 export const APP_CHOOSE_DEVICE_METHOD = 'extensions.chooseDevice';
 export interface AppChooseDeviceAsk extends ChooseDeviceArgs { extensionId: string; webContentsId: number }
+/** API 82 `gugu.approveScripts`: the shell's consent sheet in the window that draws the page, each script's text under its details; true: yes. */
+export const APP_APPROVE_SCRIPTS_METHOD = 'extensions.approveScripts';
+export interface AppApproveScriptsAsk { extensionId: string; scripts: AppScript[] }
 /** API 65 `gugu.credentials.choose`: the host's dialog to pick or save the App's credential for a website, in this window. */
 export const APP_CHOOSE_CREDENTIAL_METHOD = 'extensions.chooseCredential';
 

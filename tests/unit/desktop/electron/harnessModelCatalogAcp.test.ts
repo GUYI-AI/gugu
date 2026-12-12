@@ -644,9 +644,14 @@ function handle(msg) {
     if (state.kind !== 'auth-required') return
     expect(state.authMethods).toEqual([])
   })
-  it('起不来 → not-installed（而不是笼统的失败）', async () => {
-    setAcpSpawnResolver(async () => ({ command: '/nonexistent/agent-binary', args: [], env: {} }))
-    expect((await probeHarnessModelCatalog('ghost', 'acp')).kind).toBe('not-installed')
+  it.each(['binary', 'cwd'])('a missing %s at spawn does not prove the harness is absent', async missing => {
+    setAcpSpawnResolver(async (_plugin, _leg, cwd) => {
+      if (missing === 'cwd') await rm(cwd, { recursive: true })
+      return { command: missing === 'cwd' ? process.execPath : join(cwd, 'missing'), args: ['--version'], env: {} }
+    })
+    const state = await probeHarnessModelCatalog(missing === 'cwd' ? 'codex' : 'ghost', 'acp')
+    expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'spawn', reason: expect.stringContaining('ENOENT') })
+    expect(state).not.toHaveProperty('startupReason', 'missing')
   })
   it('没有这个插件 → not-installed', async () => {
     setAcpSpawnResolver(async () => 'not-found')
@@ -849,7 +854,7 @@ describe('模型目录缓存', () => {
       env: {},
     }))
     const state = await getHarnessModelCatalog('claude', { leg: 'acp',  harnessVersion: '1' })
-    expect(state.kind).toBe('not-installed')
+    expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'spawn' })
     expect(Object.keys(disk.raw)).toEqual([])
   })
   it('a removed or expired Codex account loses its saved directory, and a probe already running cannot restore it', async () => {

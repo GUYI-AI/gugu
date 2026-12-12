@@ -17,6 +17,7 @@ import { useBackLayer } from './ui/sheetStack'
 import { DropdownMenu, MenuItem } from './ui/Menu'
 import { IconButton } from './ui/IconButton'
 import { Button } from './ui/Button'
+import { MobileFileContextMenu } from './preview/MobileFileContextMenu'
 import { bindFileViewerMenu } from './preview/file-viewer-menu'
 import { quoteChatFile } from './preview/quote-preview-file'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
@@ -410,6 +411,14 @@ function ViewerZoomControls({ pswp, mobile }: { pswp: PhotoSwipe; mobile: boolea
   </>
 }
 
+function MobileViewerMenu({ viewer, mobile, label }: { viewer: OpenViewer; mobile: boolean; label: string }) {
+  const current = viewer.items[viewer.index]
+  if (!mobile || !(current.quote || current.resource)) return null
+  return <UiPortalContainerProvider value={viewer.root}>
+    <MobileFileContextMenu label={label} className="gg-image-viewer__btn" />
+  </UiPortalContainerProvider>
+}
+
 function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mobile: boolean; onEdit: () => void }) {
   const { t } = useTranslation('main')
   const { t: fileText } = useTranslation('messaging')
@@ -525,6 +534,7 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
           {copied ? <Check /> : <Copy />}
         </ViewerButton>
         <output aria-live="polite" className="sr-only">{copied ? t('shell.imagePreview.copied') : ''}</output>
+        <MobileViewerMenu viewer={viewer} mobile={mobile} label={t('shell.imagePreview.more')} />
         {!mobile && <><div className="gg-image-viewer__spacer" />{counter}
           {ownWindow && <UiPortalContainerProvider value={viewer.root}>
             <DropdownMenu.Root modal={false}>

@@ -490,8 +490,8 @@ export const contactsService = {
   },
 
   /** Whether the agent answers the people it cannot reply to (its host reads the same column). */
-  async readAgentFailureAutoReply(agentUserId: string): Promise<boolean> {
-    const { data, error } = await identity().from('users').select('failure_auto_reply').eq('id', agentUserId).eq('type', 'agent').single()
+  async readAgentFailureAutoReply(agentUserId: string, signal: AbortSignal): Promise<boolean> {
+    const { data, error } = await identity().from('users').select('failure_auto_reply').eq('id', agentUserId).eq('type', 'agent').abortSignal(signal).single()
     if (error) throw new Error(messageForUser(error), { cause: error })
     return (data as { failure_auto_reply: boolean }).failure_auto_reply
   },
@@ -601,17 +601,17 @@ export const contactsService = {
     }, await getCurrentAuthUserId(), agentUserId, file)
   },
 
-  async getContactGroups(userId: string): Promise<ContactGroup[]> {
+  async getContactGroups(userId: string, signal: AbortSignal): Promise<ContactGroup[]> {
     const [{ data: groups, error: groupsError }, { data: members, error: membersError }] = await Promise.all([
       identity()
         .from('contact_groups')
         .select('id, owner_user_id, name, sort_order, created_at, updated_at')
         .eq('owner_user_id', userId)
         .order('sort_order', { ascending: true })
-        .order('created_at', { ascending: true }),
+        .order('created_at', { ascending: true }).abortSignal(signal),
       identity()
         .from('contact_group_members')
-        .select('group_id, contact_user_id'),
+        .select('group_id, contact_user_id').abortSignal(signal),
     ])
 
     if (groupsError) throw new Error(messageForUser(groupsError), { cause: groupsError })

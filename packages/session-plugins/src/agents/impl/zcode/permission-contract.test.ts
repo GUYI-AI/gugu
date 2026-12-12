@@ -23,10 +23,9 @@ import { pluginRegistry } from '../../registry';
  *   yolo  → 都不问,都执行
  * ❌ 不和 `ZCODE_PERMISSION_MODES` 共用一张表:共用时把只读接成 `guarded` 这种错会同时改掉期望,判据就打不红了。
  */
+// Two tiers, as Orca: zcode's `plan` and `edit` represent none of Gugu's.
 const EXPECTED: Partial<Record<GuguPermissionMode, string>> = {
-  plan: 'plan',
   'read-only': 'build',
-  edit: 'edit',
   'full-access': 'yolo',
 };
 

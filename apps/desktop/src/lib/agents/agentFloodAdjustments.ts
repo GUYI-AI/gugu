@@ -1,4 +1,4 @@
-import { readSignal, replica } from '../replica'
+import { replica } from '../replica'
 import { chatDb } from '../supabase'
 import { rendererLogger } from '../log'
 import { topicService } from '../topics'
@@ -7,7 +7,7 @@ import { topicService } from '../topics'
 export const agentFloodAdjustment = replica({
   name: 'agentFloodAdjustment',
   scope: 'account',
-  read: (_owner: string, messageId: string) => topicService.getAgentFloodAdjustment(messageId),
+  networkRead: ({ signal }, _owner: string, messageId: string) => topicService.getAgentFloodAdjustment(messageId, signal),
 })
 
 const floodNoticeLog = rendererLogger('chat/agent-flood-notice')
@@ -16,14 +16,13 @@ const floodNoticeLog = rendererLogger('chat/agent-flood-notice')
 export const agentFloodNotice = replica({
   name: 'agentFloodNotice',
   scope: 'account',
-  read: async (_owner: string, chatId: string): Promise<string | null> => {
-    const { data, error } = await chatDb
+  networkRead: async ({ postgrest }, _owner: string, chatId: string): Promise<string | null> => {
+    const { data, error } = await postgrest(chatDb
       .from('agent_flood_adjustments')
       .select('message_id')
       .eq('chat_id', chatId)
       .order('created_at', { ascending: false })
-      .limit(1)
-      .abortSignal(readSignal())
+      .limit(1))
     if (error) {
       floodNoticeLog.error({ error, chatId }, 'agent flood ledger lookup failed')
       throw new Error(error.message)

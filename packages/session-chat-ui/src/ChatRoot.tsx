@@ -782,7 +782,7 @@ export function ChatRoot(props: ChatRootProps) {
       const activeTurn = activeTurnWithInputs(at, pendingPrompt, pendingMessages, state().transcript.state.committedTurns);
       // Reserve the same process row from send to startup: adding it at acknowledgement scrolls a long transcript.
       const pending = [...(pendingPrompt ? [pendingPrompt] : []), ...pendingMessages];
-      const failedPending = !at && pending.length > 0 && pending.every(input => input.stopped || input.delivery?.state === 'waiting' || endedDelivery(input));
+      const failedPending = !at && pending.length > 0 && pending.every(input => input.stopped || input.delivery?.state === 'waiting' || input.delivery?.state === 'awaiting-choice' || endedDelivery(input));
       const body = activeTurn ? flattenTier([activeTurn], failedPending ? { ...ctx, active: false } : ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(committedUnits()), trailingActivity(committedUnits()), committedUnits().at(-1)) : [];
       // A held input has no running process row, but it cannot hide the host's compression/stop/failure state.
       if (!failedPending) return body;
@@ -1014,6 +1014,19 @@ export function ChatRoot(props: ChatRootProps) {
   // The ids the active-tier slots were last sized for, and where that tier started (@@@sizes-follow-units).
   let sizedCommittedLength = 0;
   let sizedActiveIds: (string | undefined)[] = [];
+  // The row deltas already cover changes at each numeric slot. Compare the two
+  // slot boundaries without those deltas to account only for the reader moving.
+  const uncompensatedTop = (index: number) => frame.pendingSizeDeltas.reduce(
+    (top, [slot, delta]) => slot < index ? top - delta : top, virt.top(index));
+  const movingReader = (committed: number) => {
+    const m = anchor();
+    if (!virt.count || m.kind !== 'anchor') return;
+    const index = unitIndexOf(m.itemId, m.edge);
+    if (index < committed) return;
+    const prior = sizedActiveIds.indexOf(units().at(index)!.id);
+    if (prior < 0 || prior + sizedCommittedLength === index) return;
+    return { index, top: uncompensatedTop(prior + sizedCommittedLength) };
+  };
   createEffect(() => {
     const us = units();
     theme();
@@ -1049,11 +1062,13 @@ export function ChatRoot(props: ChatRootProps) {
       // itself. Committed-tier moves already reseed the whole virtualizer (committed-tier computation); only
       // the slots from the shorter committed prefix on can change hands without that, so only those are compared.
       const committedLength = committedUnits().length;
+      const reader = movingReader(committedLength);
       for (let i = Math.min(sizedCommittedLength, committedLength); i < Math.min(virt.count, us.length); i++) {
         const before = i >= sizedCommittedLength ? sizedActiveIds[i - sizedCommittedLength] : undefined;
-        if (us.at(i)?.id !== before) virt.setSize(i, seed(i));
+        if (us.at(i)?.id !== before) onHeightChanged(i, virt.setSize(i, seed(i)));
       }
       virt.setCount(us.length, seed);
+      if (reader) onHeightChanged(reader.index - 1, uncompensatedTop(reader.index) - reader.top);
       placeRows();
       sizedCommittedLength = committedLength;
       sizedActiveIds = [];

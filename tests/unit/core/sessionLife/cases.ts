@@ -48,6 +48,11 @@ function ready(timing: Timing = 'next-tool-call', admission: 'free' | 'awaiting'
   if (admission === 'busy') state = step(state, { k: 'turn-busy', gen: G }, pending(), CTX)[0]
   return state
 }
+function withSavedStop(timing: Timing, hold: Extract<Hold, { reason: 'user-stop' }>): Life {
+  const run = ready(timing, 'busy')
+  assert.ok(run.kind === 'ready')
+  return Object.freeze({ ...run, hold })
+}
 function stopping(reason: Extract<Event, { k: 'interrupt' }>['reason'] = 'version-switch'): Life {
   return step(ready(), interrupt(reason), pending([5]), CTX)[0]
 }
@@ -142,12 +147,10 @@ export const invariantCases: readonly { name: string; run: () => void }[] = [
       assert.deepEqual(dispatches(decide(ready(timing, 'busy'), { k: 'turn-idle', gen: G }, pending([20, 21]))), [[20, false]])
     }
   } },
-  { name: 'a stop of the running turn holds what waits until the person sends it now or deletes it; later rows go', run() {
+  { name: 'a saved session stop still holds its rows until sent now or deleted; later rows go', run() {
     const dispatches = (t: Transition) => t[1].flatMap(e => e.e === 'dispatch' ? [[e.seq, e.steer]] : [])
     const hold = { reason: 'user-stop' as const, barrier: seq(21), messageIds: ['20', '21'] }
-    const stopped = decide(ready('next-tool-call', 'busy'), { k: 'turn-stop' }, pending([20, 21]))
-    assert.deepEqual(stopped[1], [{ e: 'write-hold', hold }])
-    const held = kind(stopped, 'ready')
+    const held = withSavedStop('next-tool-call', hold)
     // The turn's idle sends none of them; a row after the stop goes; an inserted (sent now) held row goes first.
     assert.deepEqual(dispatches(decide(held, { k: 'turn-idle', gen: G }, pending([20, 21]))), [])
     assert.deepEqual(dispatches(decide(held, { k: 'turn-idle', gen: G }, pending([20, 21, 22]))), [[22, false]])
@@ -155,11 +158,6 @@ export const invariantCases: readonly { name: string; run: () => void }[] = [
     // Once none of them is left the hold lets go.
     const after = decide(held, { k: 'turn-idle', gen: G }, pending([22]))
     assert.deepEqual(after[1], [{ e: 'write-hold', hold: null }, { e: 'dispatch', gen: G, seq: seq(22), steer: false }])
-    // Nothing waiting, or only what was sent now: a stop holds nothing.
-    noChange(ready('next-tool-call', 'busy'), { k: 'turn-stop' }, pending())
-    assert.deepEqual(decide(ready('next-tool-call', 'busy'), { k: 'turn-stop' }, pending([20], [], { inserted: [20] }))[1], [])
-    // Not running: nothing to stop.
-    for (const s of [dormant(), starting(), stopping()]) noChange(s, { k: 'turn-stop' }, pending([20]))
     // The process exits with only held rows: they keep waiting, as after a stopped start; a later row starts it again.
     const exit = { k: 'exit', gen: G, exit: { cause: CAUSE, code: 1, signal: null } } as const
     const exited = decide(held, exit, pending([20, 21]))
@@ -180,11 +178,10 @@ export const invariantCases: readonly { name: string; run: () => void }[] = [
     assert.ok(settled[0].kind === 'starting' && settled[0].held?.barrier === seq(21))
     assert.equal(settled[1].some(e => e.e === 'write-hold' && e.hold === null), false)
     // Deliveries are not the person's to send or delete: a stop never holds them.
-    assert.deepEqual(decide(ready('idle-only', 'busy'), { k: 'turn-stop' }, pending([20], [], { own: [] }))[1], [])
     assert.deepEqual(dispatches(decide(held, { k: 'turn-idle', gen: G }, pending([20, 21], [], { own: [21] }))), [[20, false]])
   } },
   { name: 'when the queue is reordered across Stop, the older message stays held and the newer one goes', run() {
-    const [held] = decide(ready('idle-only', 'busy'), { k: 'turn-stop' }, pending([20]))
+    const held = withSavedStop('idle-only', { reason: 'user-stop', barrier: seq(20), messageIds: ['20'] })
     // The durable and side-chat stores both move messages between the existing sequence slots.
     const reordered = { ...pending([20, 21]), ownIds: { 20: '21', 21: '20' } }
     const result = decide(held, { k: 'turn-idle', gen: G }, reordered)
@@ -275,12 +272,12 @@ export const invariantCases: readonly { name: string; run: () => void }[] = [
     effect(next, { e: 'dispatch', gen: G, seq: seq(20), steer: false })
     const s = kind(next, 'ready'); assert.ok(s.kind === 'ready'); assert.equal(s.agent, 'idle')
   } },
-  { name: 'a delivery after the backlog steers mid-reply; the backlog and a row being edited wait', run() {
+  { name: 'a delivery steers mid-reply, one queued while the session started too; a row being edited waits', run() {
     const busy = decide(decide(starting('channel'), { k: 'stage-ok', gen: G, out: output('channel') }, pending([], [5]))[0], { k: 'turn-busy', gen: G })[0]
     const steered = (q: PendingView) => decide(busy, deliver, q)[1].flatMap(e => e.e === 'dispatch' ? [[e.seq, e.steer]] : [])
     assert.deepEqual(steered(pending([20], [], { eager: [20] })), [[20, true]])
     assert.deepEqual(steered(pending([20], [], { eager: [20], editing: [20] })), [])
-    assert.deepEqual(steered(pending([4], [], { eager: [4] })), [])
+    assert.deepEqual(steered(pending([4], [], { eager: [4] })), [[4, true]])
     assert.deepEqual(decide(ready('next-tool-call', 'busy'), { k: 'turn-idle', gen: G }, pending([20, 21], [], { editing: [20] }))[1], [])
   } },
   { name: 'discarding takes any queued row, never one on its way, and leaves a stop in place', run() {

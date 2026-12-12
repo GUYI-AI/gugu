@@ -93,3 +93,8 @@ it('a later resource opening cancels an entry whose composer has not appeared', 
   expect(document.activeElement).toBe(row)
 })
 
+it('opening another conversation puts the keyboard in the composer it brings up', async () => {
+  requestComposerEntryFocus('chat:entry-group')
+  const { editor } = await mount()
+  await until('the composer just opened holds focus', () => document.activeElement === editor)
+})
