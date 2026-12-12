@@ -1,9 +1,9 @@
 import type { LiveCall } from './liveCalls'
 
 /**
- * @@@call-stop-cursor — the @ button of one opening of a conversation: the first call the list named when it opened,
- * the ones the server gives after it a batch at a time (readNextCalls), and the ones that land while it stays open, in
- * seq order. `next` is the stop the button goes to; each press moves past it. Nothing is written back: the opening's read
+ * @@@call-stop-cursor — the calls the 「↑ New messages」 pill steps through in one opening of a conversation: the first
+ * call the list named when it opened, the ones the server gives after it a batch at a time (readNextCalls), and the
+ * ones that land while it stays open, in seq order. `next` is the stop the pill goes to; each press moves past it. Nothing is written back: the opening's read
  * already cleared the list's calls.
  */
 export type CallStopCursor = {
@@ -17,7 +17,7 @@ export type CallStopCursor = {
   /** The server's calls are known up to here; `more`: it may hold some after. */
   asked: number
   more: boolean
-  /** The list's count when it opened: what the button shows while the server may hold more than is known. */
+  /** The list's count when it opened: what the pill shows while the server may hold more than is known. */
   calls: number
 }
 

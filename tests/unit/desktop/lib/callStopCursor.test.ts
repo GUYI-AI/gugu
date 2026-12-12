@@ -7,7 +7,7 @@ import {
 import { liveCallsOf } from '../../../../apps/desktop/src/lib/messages/liveCalls'
 import type { ChannelMessage } from '../../../../apps/desktop/src/lib/channelMessageRow'
 
-describe('the @ button steps through one opening\'s calls in order', () => {
+describe('the pill steps through one opening\'s calls in order', () => {
   it('starts at the first call, asks the server once it is passed, and each pass moves to the next', () => {
     let cursor = startCallStops('c', 5, 30)
     expect([currentCallStop(cursor), remainingCallStops(cursor), needsServerCalls(cursor)]).toEqual([5, 30, false])

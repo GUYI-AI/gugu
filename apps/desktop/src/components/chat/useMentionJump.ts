@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { requestUnreadMessageReveal, type CapturedUnreadEntry } from '@/lib/chatUnreadLocator'
 import {
@@ -8,11 +8,10 @@ import { watchLiveCalls } from '@/lib/messages/liveCalls'
 import { NEXT_CALLS_BATCH, readNextCalls } from '@/lib/messages/nextCalls'
 import { isAppActive } from '@/lib/onScreenChat'
 import { readMainMessageAt } from '@/store/chatWindowPublication'
-import { MentionJump } from './ConversationUnreadJumps'
+import { messageRowElement } from './messageAlbum'
 
 export type MentionJumpScope = {
   accountId: string | null | undefined
-  mobile: boolean
   /** The main line is the one drawn here. */
   presented: boolean
 }
@@ -26,31 +25,62 @@ type Input = MentionJumpScope & {
   onError: (error: unknown) => void
 }
 
+/** What the 「↑ New messages」 pill shows while calls are left: how many, and whether the next is below the view. */
+export type MentionPill = { count: number; below: boolean; busy: boolean; onJump: () => void; onDismiss: () => void }
+
 /**
- * The @ button of one opening of a conversation (@@@call-stop-cursor). It starts from the first call the list named when
- * the conversation opened, asks the server for the ones after it a batch at a time as presses use them up, adds the ones
- * that land while it is open unless they land in view, and each press goes to the next of them in order. Jumping does not run the first-unread window/commit path: that path writes the read watermark.
+ * The calls of one opening of a conversation, stepped through from the 「↑ New messages」 pill (@@@call-stop-cursor). It
+ * starts from the first call the list named when the conversation opened, asks the server for the ones after it a batch
+ * at a time as presses use them up, adds the ones that land while it is open unless they land in view, and each press
+ * goes to the next of them in order. Coming back to the bottom after leaving it counts as having seen them all, as does
+ * the pill's ×: the stops and the entry both end. Jumping does not run the first-unread window/commit path: that path
+ * writes the read watermark.
  */
 export function useMentionJump(input: Input) {
   const { accountId, chatId, entry, messages, presented, isAtBottomRef, scrollerRef, onError } = input
   const [cursor, setCursor] = useState<CallStopCursor | null>(null)
   const [busy, setBusy] = useState(false)
+  const [below, setBelow] = useState(false)
   const cursorRef = useRef(cursor)
   cursorRef.current = cursor
   const presentedRef = useRef(presented)
   presentedRef.current = presented
+  // Left the bottom since this opening's stops began: coming back to it reads them as seen.
+  const leftBottomRef = useRef(false)
 
   // Another conversation starts empty; a new opening with something unread starts from its entry. The stops outlive the
-  // entry: the 「↑ New messages」 pill consumes it once seen.
+  // entry: the pill's first unread consumes it once seen.
   useEffect(() => { setCursor(chatId ? startCallStops(chatId, null) : null) }, [chatId])
   useEffect(() => {
-    if (entry && entry.chatId === chatId) setCursor(startCallStops(entry.chatId, entry.locator.first_call?.seq ?? null, entry.calls))
+    if (!entry || entry.chatId !== chatId) return
+    leftBottomRef.current = false
+    setCursor(startCallStops(entry.chatId, entry.locator.first_call?.seq ?? null, entry.calls))
   }, [entry, chatId])
   useEffect(() => watchLiveCalls((calls) => {
     // A call landing at the bottom I am reading is seen as it lands.
     if (presentedRef.current && isAtBottomRef.current && isAppActive()) return
     setCursor(current => current && withLiveCalls(current, calls))
   }), [isAtBottomRef])
+
+  const dismiss = useCallback(() => {
+    setCursor(current => current && startCallStops(current.chatId, null))
+    entry?.consume()
+  }, [entry])
+  const onAtBottomChange = useCallback((atBottom: boolean) => {
+    if (!atBottom) { leftBottomRef.current = true; return }
+    if (leftBottomRef.current && remainingCallStops(cursorRef.current) > 0) dismiss()
+  }, [dismiss])
+
+  // Which way the next stop is from what is on screen, kept as the reader scrolls.
+  const stop = currentCallStop(cursor) ?? (cursor?.more ? cursor.asked + 1 : undefined)
+  useEffect(() => {
+    const scroller = scrollerRef.current
+    if (!scroller || stop === undefined) return
+    const place = () => setBelow(stopIsBelow(scroller, messages, stop))
+    place()
+    scroller.addEventListener('scroll', place, { passive: true })
+    return () => scroller.removeEventListener('scroll', place)
+  }, [scrollerRef, messages, stop])
 
   const jump = async () => {
     const viewport = scrollerRef.current
@@ -62,6 +92,7 @@ export function useMentionJump(input: Input) {
       here = step(here)
       setCursor(now => now?.opening === started.opening ? step(now) : now)
     }
+    leftBottomRef.current = true
     setBusy(true)
     try {
       // One press reaches one stop; a stop whose message is gone (or hidden from me) is passed on the way. The server is
@@ -87,9 +118,8 @@ export function useMentionJump(input: Input) {
     }
   }
   const count = remainingCallStops(cursor)
-  return {
-    mentionJump: presented && count > 0 ? <MentionJump count={count} mobile={input.mobile} onJump={() => void jump()} busy={busy} /> : null,
-  }
+  const mentions: MentionPill | null = presented && count > 0 ? { count, below, busy, onJump: () => void jump(), onDismiss: dismiss } : null
+  return { mentions, dismissUnread: dismiss, onAtBottomChange }
 }
 
 /** The message at a stop, from what is loaded or read from the server; null when it is gone or hidden from me. */
@@ -97,4 +127,13 @@ async function stopMessage(messages: readonly MessageItem[], accountId: string, 
   const message = messages.find(row => row.chat_id === chatId && row.seq === seq && !row.thread_root_id)
     ?? await readMainMessageAt(accountId, chatId, seq)
   return message && !message.retracted_at && !message.unreadable ? message : null
+}
+
+/** The stop at `seq` is not above the viewport: its row is on screen or under it, or it is not loaded and comes after what is. */
+function stopIsBelow(scroller: HTMLElement, messages: readonly MessageItem[], seq: number): boolean {
+  const message = messages.find(row => row.seq === seq && !row.thread_root_id)
+  const row = message && messageRowElement(scroller, message.id, seq)
+  if (row) return row.getBoundingClientRect().bottom > scroller.getBoundingClientRect().top
+  const first = messages.find(row => !row.thread_root_id)
+  return first !== undefined && seq > first.seq
 }
