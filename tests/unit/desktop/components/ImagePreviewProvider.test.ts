@@ -534,6 +534,7 @@ describe('ImagePreviewProvider', () => {
   // shuxue 12-12: a click on the blank band under the picture closed the image window, though it was inside the window.
   const taps = [false, true].flatMap(ownWindow => ['mouse', 'touch', 'pen'].flatMap(pointerType =>
     ['backdrop', 'unloaded', 'loaded'].map(surface => ({ ownWindow, pointerType, surface }))))
+  for (const pointerType of ['touch', 'pen']) taps.push({ ownWindow: true, pointerType, surface: 'loaded after release' })
   it.each(taps)('$pointerType on $surface (own window: $ownWindow)', async ({ ownWindow, pointerType, surface }) => {
     const instances = await capturePhotoSwipe()
     const frame = document.createElement('iframe')
@@ -558,6 +559,11 @@ describe('ImagePreviewProvider', () => {
       await act(async () => {
         for (const type of ['pointerdown', 'pointerup']) {
           target.dispatchEvent(new view.PointerEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 40, clientY: 40, pointerId: 1, pointerType, isPrimary: true }))
+        }
+        if (surface === 'loaded after release') {
+          expect(image.naturalWidth).toBe(0)
+          expect(handled).not.toHaveBeenCalled()
+          Object.defineProperty(image, 'naturalWidth', { value: 400 })
         }
         // Wait for PhotoSwipe to resolve the single tap after its double-tap window.
         await waitForCondition(() => handled.mock.calls.length === 1, 'PhotoSwipe did not handle the gesture')

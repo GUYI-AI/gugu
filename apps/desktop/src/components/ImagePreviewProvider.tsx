@@ -324,9 +324,16 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, mobile: boolean, dialo
 
   // Touch and pen share one action for the entire slide. Until the image has pixels it is backdrop, too.
   const hasPixels = (target: EventTarget | null) => target instanceof view.HTMLImageElement && target.naturalWidth > 0
-  pswp.on('tapAction', event => {
-    if (pswp.options.bgClickAction === false && !hasPixels(event.originalEvent.target)) event.preventDefault()
-  })
+  if (pswp.options.bgClickAction === false) {
+    // PhotoSwipe defers a single tap to rule out a double tap. The same image can load in the meantime.
+    const blankReleases = new WeakSet<PointerEvent>()
+    pswp.on('pointerUp', ({ originalEvent }) => {
+      if (!hasPixels(originalEvent.target)) blankReleases.add(originalEvent)
+    })
+    pswp.on('tapAction', event => {
+      if (blankReleases.has(event.originalEvent)) event.preventDefault()
+    })
+  }
   pswp.on('imageClickAction', ({ originalEvent: { target } }) => {
     if (pswp.options.bgClickAction === 'close' && !hasPixels(target)) pswp.close()
   })
