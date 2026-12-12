@@ -79,8 +79,22 @@ export function createCellTable(viewerId: string, onGap: (group: string) => void
   const isCurrent = (c: Conversation): boolean => standing(c) && c.readAt >= c.doubtAt && lineOf(c).exact
     && channelsOf(c).every(channel => Math.max(c.readAt, c.pushedAt) >= stood.get(channel)!)
 
+  // Derived only: keep the table's iteration order (and thus the same read batches), not the order debts arose.
+  // A new debt or a channel change invalidates the index; ordinary writes check just their own conversation.
+  const needsRead = (c: Conversation): boolean => c.soughtAt > c.readAt || (isListed(c) && standing(c) && !isCurrent(c))
+  let pending: Set<string> | undefined
+  function pendingIds(): string[] {
+    pending ??= new Set([...conversations.values()].filter(needsRead).map(c => c.id))
+    return [...pending]
+  }
+
   const update = (id: string, next: (c: Conversation) => Conversation): void => {
-    conversations.set(id, next(conversations.get(id) ?? emptyConversation(id)))
+    const c = next(conversations.get(id) ?? emptyConversation(id))
+    conversations.set(id, c)
+    if (pending) {
+      if (!needsRead(c)) pending.delete(id)
+      else if (!pending.has(id)) pending = undefined
+    }
     touched.add(id)
   }
   const doubt = (ids: Iterable<string>): void => { for (const id of ids) update(id, c => ({ ...c, doubtAt: clock })) }
@@ -96,8 +110,8 @@ export function createCellTable(viewerId: string, onGap: (group: string) => void
   }
 
   const writers: Writers = {
-    stood({ channel }) { stood.set(channel, clock); runs.delete(channel) },
-    dropped({ channel }) { stood.delete(channel) },
+    stood({ channel }) { stood.set(channel, clock); runs.delete(channel); pending = undefined },
+    dropped({ channel }) { stood.delete(channel); pending = undefined },
     read({ asked, rows, sent }) {
       // A whole list sent before one already written says nothing that one did not: dropped whole, not a row of it.
       if (!asked && sent < wholeAt) return
@@ -176,6 +190,7 @@ export function createCellTable(viewerId: string, onGap: (group: string) => void
     },
     /** What was stored on disk: old cells until they are read. */
     restore(stored: readonly Conversation[], known: ReadonlyMap<string, unknown> = new Map()): void {
+      pending = undefined
       for (const c of stored) if (!conversations.has(c.id)) conversations.set(c.id, forgetClock(c))
       for (const [key, value] of known) if (!facts.has(key)) facts.set(key, { value, v: null, at: 0, owed: null })
     },
@@ -199,7 +214,7 @@ export function createCellTable(viewerId: string, onGap: (group: string) => void
     },
     /** Of these, the conversations a read could not order (or that may have joined): each to be read by id. Whether the
      * whole list is owed is no matter of theirs. */
-    unsettled: (ids: readonly string[]): string[] => ids.filter(id => { const c = conversations.get(id); return !!c && c.soughtAt > c.readAt }),
+    unsettled: (ids: readonly string[] = pendingIds()): string[] => ids.filter(id => { const c = conversations.get(id); return !!c && c.soughtAt > c.readAt }),
     /**
      * What my list still owes the server, over channels that stand: the whole list once when my own channel stood again;
      * otherwise the conversations that are old or in doubt.
@@ -207,8 +222,7 @@ export function createCellTable(viewerId: string, onGap: (group: string) => void
     owed(): 'all' | string[] {
       if (!stood.has(mine)) return []
       if (wholeAt < stood.get(mine)!) return 'all'
-      return [...conversations.values()]
-        .filter(c => c.soughtAt > c.readAt || (isListed(c) && standing(c) && !isCurrent(c))).map(c => c.id)
+      return pendingIds()
     },
   }
 }

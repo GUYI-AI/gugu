@@ -212,7 +212,7 @@ export function createListRead(at: ListReadPorts) {
       // whole read brought: what their channels said, standing or refused, is the coming whole read's.
       const { brought } = firstHeads
       const theirs = (id: string): boolean => { const chat = table.get(id)?.chat?.value; return brought.has(chat?.kind === 'topic' ? chat.source_chat_id ?? id : id) }
-      const sought = table.unsettled(table.all().map(c => c.id)).filter(id => !theirs(id) && !reading.has(id) && !clock.waiting(`${WHOLE}:${id}`))
+      const sought = table.unsettled().filter(id => !theirs(id) && !reading.has(id) && !clock.waiting(`${WHOLE}:${id}`))
       for (let i = 0; i < sought.length; i += BATCH) readIds(sought.slice(i, i + BATCH))
       readForFirst()
       return
