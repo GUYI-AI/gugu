@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { Sheet } from '@/components/ui/Sheet'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n'
 import '@/styles/tokens.css'
 
@@ -40,7 +40,7 @@ function mount(node: ReactNode) {
 async function settled(testId: string) {
   await until(`${testId} is open`, () => document.querySelector(`[data-testid="${testId}"]`) !== null)
   const box = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!
-  await Promise.all(box.getAnimations().map(animation => animation.finished))
+  await waitForEntranceSettled(box)
   return box
 }
 
@@ -109,7 +109,7 @@ for (const width of [390, 1180]) {
         expect(apply).toHaveBeenCalledOnce()
         await keyboard.hide(mode)
         // The sheet glides back over the phone motion (sheetKeyboardFollow.ts, #4716): its resting box is where that lands.
-        await Promise.all(box.getAnimations().map(animation => animation.finished))
+        await waitForEntranceSettled(box)
         const restored = box.getBoundingClientRect()
         for (const key of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(restored[key] - before[key])).toBeLessThanOrEqual(1)
       })

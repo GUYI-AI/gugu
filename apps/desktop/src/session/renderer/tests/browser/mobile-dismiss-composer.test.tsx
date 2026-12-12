@@ -10,7 +10,7 @@ import { writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher'
 import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -149,7 +149,7 @@ function directExpressions(root: HTMLElement) {
 const expressions = () => page.getByTestId('chat-composer-expression-panel')
 const sharedPanel = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
 /** The signed tray rises over 250ms; its measured place is where that ends. */
-const traySettled = (root: HTMLElement) => Promise.all(sharedPanel(root)!.getAnimations().map(motion => motion.finished))
+const traySettled = (root: HTMLElement) => waitForEntranceSettled(sharedPanel(root)!)
 const attachmentButton = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('[data-testid="chat-composer-attach-menu"]')!
 
 async function tapBlankMessageArea(viewport: HTMLElement) {

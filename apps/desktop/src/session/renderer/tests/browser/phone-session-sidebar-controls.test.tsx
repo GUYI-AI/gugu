@@ -27,7 +27,7 @@ import { setPhoneHostLoader } from '@/lib/phoneHost'
 import type { SessionpageAdvertisedCommand, SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { ChatItem, TopicSummary } from '@gugu/core/shared/types/chat'
 import { chat, device, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { revealPhoneControl } from '../../../../../../../tests/support/phoneControlTargets'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
@@ -103,7 +103,7 @@ async function expectAnchoredCard(trigger: 'phone-room-topics' | 'phone-room-age
  const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
  const button=document.querySelector<HTMLElement>(`[data-testid="${trigger}"]`)!
  // Before the starting style is removed, Chromium can report no animations but still scale the card to .96.
- await until('the room menu entrance settles',()=>!panel.hasAttribute('data-starting-style')&&panel.getAnimations().every(animation=>animation.playState==='finished'))
+ await waitForEntranceSettled(panel)
  expect(panel.getAttribute('role')).toBe('menu')
  expect(panel.getBoundingClientRect().width).toBe(300)
  expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(6,0)
