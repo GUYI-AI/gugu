@@ -1,3 +1,4 @@
+import { registerAgentVoiceCall } from './agent-voice-call'
 import { createSessionReloadHandler } from './sessionpage-reload-host'
 import './team-payment-checkout' // load order only: used by ./team-payment-host
 import { IdentityMigrationPause } from './account-identity-migration-pause'
@@ -717,8 +718,13 @@ const {
   appActionsFor,
 })
 
+const voiceCallRpc = SERVER_MODE ? {} : registerAgentVoiceCall(
+  () => state.mainWindow?.webContents, accountId,
+  async (sessionId, active, prompt) => await state.emdashBridge?.announceAgentVoiceCall(sessionId, active, prompt) ?? false,
+)
 const recordingLog = createLogger('recording-stream')
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
+  voiceCallRpc,
   loadEmdashBridge, projectionDeviceRuntime, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles,
   recordings: SERVER_MODE ? {} : createRecordingStreamHandlers({
     directory: join(app.getPath('userData'), 'recordings'),

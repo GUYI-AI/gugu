@@ -622,6 +622,24 @@ export class SessionCell {
     this.pendingSessionContext = this.pendingSessionContext ? `${this.pendingSessionContext}\n\n${next}` : next;
   }
 
+  private voiceCallUntil = 0;
+  private voiceCallPrompt?: string;
+  private lastPromptWasInVoiceCall = false;
+
+  setVoiceCallActive(active: boolean, prompt?: string): void {
+    this.voiceCallPrompt = active ? prompt : undefined;
+    this.voiceCallUntil = active ? Date.now() + 15_000 : 0;
+  }
+
+  private voiceCallContext(): string | null {
+    const active = Date.now() < this.voiceCallUntil;
+    const wasActive = this.lastPromptWasInVoiceCall;
+    this.lastPromptWasInVoiceCall = active;
+    if (active && this.voiceCallPrompt) return `[Current interaction mode: voice call.]\n${this.voiceCallPrompt}`;
+    if (active) return '[Current interaction mode: voice call. Use natural spoken language. Lead with one or two short sentences with the result or current progress. Put detailed code, logs and instructions in separately formatted text. Continue tool work and follow existing approval rules.]';
+    return wasActive ? '[Current interaction mode: text chat. Voice call guidance no longer applies.]' : null;
+  }
+
   /** #6387 挂一段「附带」到下一轮;同键替换。见 `pendingTurnContext`。 */
   setTurnContext(key: string, text: string): void {
     this.pendingTurnContext.delete(key);
@@ -2121,7 +2139,7 @@ export class SessionCell {
   private async sendPromptInternal(input: QueuedPrompt, opts?: SendPromptOptions): Promise<PromptResult> {
     const attempt = this.planPromptSend(input, opts);
     if (attempt.kind === 'complete') return attempt.result;
-    const { prompt, request, requestId, nativeSteer, turnContext, refuse, recordUserMessage, logReceipt } = attempt;
+    const { prompt, request, requestId, started, steered, nativeSteer, turnContext, refuse, recordUserMessage, logReceipt } = attempt;
     const personStopGeneration = this.nativePersonStopGeneration;
     let prepared: NativePromptPreparation | null = null;
     const releasePreparation = () => prepared?.rejected?.().catch(() => {
@@ -2163,7 +2181,7 @@ export class SessionCell {
       );
       if (stoppedBeforeSteer()) return holdUnsent();
       this.updateSubmittedPromptAttachments(attempt, resolvedAttachments);
-      const { promptRequest, sessionContext } = this.buildProviderPrompt(prompt, resolvedAttachments, prepared, turnContext);
+      const { promptRequest, sessionContext } = this.buildProviderPrompt(prompt, resolvedAttachments, prepared, turnContext, started && !steered);
       this.projectProviderPrompt(attempt, promptRequest, sessionContext);
       const preparation = { releasePreparation, confirmPreparation };
       dispatchStarted = true;
@@ -2433,7 +2451,7 @@ export class SessionCell {
   }
 
   private buildProviderPrompt(
-    prompt: QueuedPrompt, resolvedAttachments: ResolvedPromptAttachment[], prepared: NativePromptPreparation | null, turnContext: string | null,
+    prompt: QueuedPrompt, resolvedAttachments: ResolvedPromptAttachment[], prepared: NativePromptPreparation | null, turnContext: string | null, startsTurn: boolean,
   ): { promptRequest: ProviderPromptRequest; sessionContext: string | null } {
     // ③ 只在**第一次真正发出去的那一轮**随行,发完即清。放在最前面:它是这场会话的
     // 常驻背景,该在用户这一句之前被读到。
@@ -2446,7 +2464,7 @@ export class SessionCell {
       ? [{ type: 'text' as const, text: sessionContext }]
       : [];
     const { attachmentBlocks, textBlocks } = this.promptImageBlocks(prompt, resolvedAttachments);
-    const turnContextBlocks = [prepared?.text, prepared?.beforeText, turnContext]
+    const turnContextBlocks = [prepared?.text, prepared?.beforeText, turnContext, startsTurn ? this.voiceCallContext() : null]
       .filter((text): text is string => !!text).map(text => ({ type: 'text' as const, text }));
     // The person's comments on what they were looking at go just ahead of their own words, as one block.
     const annotationText = annotationPromptText(prompt.annotations);

@@ -614,3 +614,9 @@ SOFTWARE.
 - Sources: [Microsoft Fluent animated emoji](https://github.com/microsoft/fluentui-emoji-animated/tree/daa0365c09795789ed2bc6e8b228c97736cb6669) and [Microsoft Fluent 3D emoji](https://github.com/microsoft/fluentui-emoji/tree/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc) for static-only glyphs. Both carry the same MIT notice.
 - Gugu bundles a curated set of resized static and animated WebP files derived from those assets.
 - MIT license and copyright: [public/licenses/fluent-emoji.MIT.txt](public/licenses/fluent-emoji.MIT.txt), included with the packaged renderer.
+
+## DSH Voice-call
+
+- Copyright (c) 2026 lw
+- License: MIT — full text in `apps/desktop/electron/agent-voice-call/DSH-VOICE-CALL-LICENSE.txt`
+- Used in: the adapted Doubao ASR and TTS transport in `apps/desktop/electron/agent-voice-call/doubao-protocol.ts`.

@@ -11,6 +11,8 @@
     "FastZap 来源: https://github.com/lucide-icons/lucide/blob/0.564.0/icons/zap.svg；owner 2026-11-16 指定 Fast 使用 Lucide Zap，其余 Zap 保持 Solar。"
   ],
   "solar": {
+    "SoundWave": "soundwave-linear",
+    "EndCall": "end-call-linear",
     "Activity": "pulse-linear",
     "AlignJustify": "hamburger-menu-linear",
     "AppWindow": "window-frame-linear",

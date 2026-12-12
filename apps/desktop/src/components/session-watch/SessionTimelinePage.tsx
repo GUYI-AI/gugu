@@ -161,12 +161,12 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       throw new Error(t('settings:devices.notice.serverTooOldHint'))
     }
   }
-  const send = async (text: string, annotations?: TurnAnnotation[]) => {
+  const send = async (text: string, annotations?: TurnAnnotation[], id?: string) => {
     beforeSend()
-    // No queue here: sent while the agent works it goes in now, into the running turn or after stopping it (the host
-    // decides by the agent's timing).
-    await enqueueSessionInput({ deviceId: device.device_id, sessionId: session.conversationId, text, queued: false,
-      ...(foregroundWorking ? { steerIfBusy: true as const } : {}),
+    // Voice turns keep their caller-supplied ID and wait in the queue while the agent works.
+    await enqueueSessionInput({ deviceId: device.device_id, sessionId: session.conversationId, text,
+      queued: id ? queuedInput : false, ...(id ? { id } : {}),
+      ...(!id && foregroundWorking ? { steerIfBusy: true as const } : {}),
       ...sessionInputBaseline(conversation.turns), ...(annotations?.length ? { annotations } : {}) })
   }
   // Identified agents share the group/avatar reading; transport only governs timeline access.
@@ -311,6 +311,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           onRespond={respond}
           onBeforeSend={beforeSend}
           onSend={send}
+          onVoiceSend={mobile && native && !local && appKind === null ? (text, id) => send(text, undefined, id) : undefined}
           pendingSends={pendingSends}
           startupPrompt={recovery.pendingPrompt}
           sending={sending}
