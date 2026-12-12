@@ -16,6 +16,7 @@ import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
+import phoneDockStyles from '@/components/chat/phone-chat-dock.css?raw'
 
 // Real token, flex row, dock, ResizeObserver and Base UI popover; avatar drawing and message fetching
 // do not own this geometry contract.
@@ -237,6 +238,10 @@ it.each(['light', 'dark'])('captures the exact 375px 125% running count in %s fo
   html.setAttribute('data-phone-shell', '')
   html.dataset.theme = theme
   html.style.setProperty('--text-scale', '1.25')
+  // The lazy production dock stylesheet follows the phone shell's global Chip rule.
+  // Vitest's eager module graph loads them in the opposite order. Apply the actual dock CSS last.
+  const dockStyles = document.head.appendChild(document.createElement('style'))
+  dockStyles.textContent = phoneDockStyles
   column!.setAttribute('data-signed-phone-group', '')
   Object.assign(column!.style, { left: '0', bottom: '0', height: '150px', background: 'var(--bg)' })
   try {
@@ -245,6 +250,12 @@ it.each(['light', 'dark'])('captures the exact 375px 125% running count in %s fo
     await document.fonts.ready
     const count = column!.querySelector<HTMLElement>('.rtb-more .rtb-pill')!
     const named = shown('.rtb-tok')[0]!.querySelector<HTMLElement>('.rtb-pill')!
+    await Promise.all(named.getAnimations().map(animation => animation.finished))
+    // Capture the same frame of the decorative running glyph in the two independent test runs.
+    for (const animation of named.querySelector('.gg-running-glyph__strip')?.getAnimations() ?? []) {
+      animation.pause()
+      animation.currentTime = 0
+    }
     const range = document.createRange()
     range.selectNodeContents(count)
     const text = range.getBoundingClientRect()
@@ -262,6 +273,7 @@ it.each(['light', 'dark'])('captures the exact 375px 125% running count in %s fo
     expect(leftInset - rightInset).toBeCloseTo(evidencePhase === 'before' ? -12 : 0, 1)
     await page.screenshot({ path: `test-results/5325-${evidencePhase}-375-125-${theme}.png` })
   } finally {
+    dockStyles.remove()
     html.removeAttribute('data-phone-shell')
     delete html.dataset.theme
     html.style.setProperty('--text-scale', originalScale)
