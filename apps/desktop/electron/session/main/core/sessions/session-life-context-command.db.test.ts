@@ -5,9 +5,19 @@ import type { AppDb } from '@main/db/client';
 import type { Gen, StageName, StageOut, Timing } from '@gugu/core/local/session-life/types';
 import type { LegAdapter } from './session-life-adapter';
 import { SessionLife } from './session-life';
+import { deliverSessionCancel, setSessionCancel, type SessionWriteTarget } from '../session-timeline/write-bridge';
 
-const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined }));
+const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined, life: undefined as SessionLife | undefined }));
 vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('Missing fixture'); return mocks.db; } }));
+vi.mock('./session-life', async load => ({ ...await load<typeof import('./session-life')>(), sessionLife: () => mocks.life }));
+vi.mock('../acp/runtime-process/host', () => ({}));
+vi.mock('./sendMessage', () => ({}));
+vi.mock('../agents/plugin-registry', () => ({}));
+vi.mock('../pty/answer-question', () => ({}));
+vi.mock('./native-publication-host', () => ({}));
+vi.mock('../acp/session-summary-reader', () => ({}));
+vi.mock('../session-timeline/conversation-queue', () => ({}));
+vi.mock('@main/lib/logger', () => ({ log: noopLogger }));
 import { lifeStore } from './session-pending';
 
 let fixture: Awaited<ReturnType<typeof openFixture>>;
@@ -15,7 +25,7 @@ beforeEach(async () => {
   fixture = await openFixture('empty'); mocks.db = fixture.db;
   fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title) VALUES ('s','p','S')");
 });
-afterEach(() => { fixture.close(); mocks.db = undefined; });
+afterEach(() => { fixture.close(); mocks.db = undefined; mocks.life = undefined; setSessionCancel(null); });
 
 /** A session whose agent took `work` and is busy with it; `sent` lists what it was given since, and how. */
 async function working(timing: Timing, admit?: LegAdapter['dispatch']) {
@@ -36,10 +46,13 @@ async function working(timing: Timing, admit?: LegAdapter['dispatch']) {
     life.enqueue({ sessionId: 's', messageId: text, text, kind: 'session-direct', delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}) } });
     await life.quiescent('s');
   };
+  mocks.life = life;
+  setSessionCancel(async () => true);
+  const stop = () => deliverSessionCancel({ id: 's' } as SessionWriteTarget);
   await life.signIn('A');
   await send('work');
   expect(sent.splice(0)).toEqual(['work']);
-  return { life, sent, send, idle: async () => { agent(false); await life.quiescent('s'); },
+  return { life, sent, send, stop, idle: async () => { agent(false); await life.quiescent('s'); },
     stopsTurn: (id: string) => life.insertWaitsBehindTurn('s', id), waiting: () => life.read('s').pending.items };
 }
 
@@ -106,14 +119,12 @@ it.each([true, false])('/clear is refused while the agent works (inserted: %s), 
   await s.life.signOut();
 });
 
-it.each(['next-tool-call', 'idle-only'] as const)('a /compact the person\'s stop holds goes when they send it (%s)', async timing => {
+it.each(['next-tool-call', 'idle-only'] as const)('a queued /compact goes once its interrupted turn goes idle (%s)', async timing => {
   const s = await working(timing);
   await s.send('/compact');
-  s.life.stopTurn('s');
-  await s.idle();
+  await s.stop();
   expect(s.sent).toEqual([]);
-  s.life.reviseQueued('s', { kind: 'insert', messageId: '/compact' });
-  await s.life.quiescent('s');
+  await s.idle();
   expect(s.sent).toEqual(['/compact']);
   await s.life.signOut();
 });
@@ -132,7 +143,7 @@ it.each(['next-tool-call', 'idle-only'] as const)('what is sent after a waiting 
 });
 
 
-it('holds a steer that was still awaiting admission at Stop and sends it only when chosen', async () => {
+it.each(['busy', 'lost'])('Stop leaves the next message queued and never replays an uncertain insert (%s)', async outcome => {
   const requested = Promise.withResolvers<void>();
   const receipt = Promise.withResolvers<{ result: 'agent-busy' }>();
   const accept = vi.fn<LegAdapter['dispatch']>().mockImplementationOnce(() => {
@@ -142,20 +153,30 @@ it('holds a steer that was still awaiting admission at Stop and sends it only wh
   const s = await working('next-tool-call', accept);
   const pending = s.send('steer', true);
   await requested.promise;
-  s.life.stopTurn('s');
-  const idle = s.idle(); // The worker can report idle before the steer replies.
+  s.life.enqueue({ sessionId: 's', messageId: 'next', text: 'next', kind: 'session-direct', delivery: { queue: true, origin: 'manual' } });
+  await s.stop();
+  expect(s.sent).toEqual(['steer (mid-turn)']);
+  if (outcome === 'lost') {
+    receipt.reject(new Error('Connection closed during admission'));
+    await pending;
+    expect(s.waiting()).toMatchObject([{ text: 'steer', state: 'unknown' }]);
+    expect(s.sent).toEqual(['steer (mid-turn)', 'next']);
+    await s.life.signOut();
+    return;
+  }
   receipt.resolve({ result: 'agent-busy' });
-  await Promise.all([pending, idle]);
-  await s.idle();
+  await pending;
   expect(s.life.status('s').kind).toBe('ready');
-  expect(s.waiting()).toMatchObject([{ text: 'steer', state: 'queued', held: true }]);
+  expect(s.waiting()).toMatchObject([{ text: 'steer', state: 'queued', waits: true }, { text: 'next' }]);
   expect(s.waiting()[0]).not.toHaveProperty('inserted');
   expect(lifeStore.pending('s').inserted).toEqual([]);
   expect(lifeStore.unaccepted('s')[0]?.message.delivery?.sentNow).toBeUndefined();
   expect(s.sent).toEqual(['steer (mid-turn)']);
-  expect(s.life.reviseQueued('s', { kind: 'insert', messageId: 'steer' })).toBe(true);
-  await s.life.quiescent('s');
+  await s.idle();
   expect(s.sent).toEqual(['steer (mid-turn)', 'steer']);
+  await s.idle();
+  await s.idle();
+  expect(s.sent).toEqual(['steer (mid-turn)', 'steer', 'next']);
   await s.life.signOut();
 });
 

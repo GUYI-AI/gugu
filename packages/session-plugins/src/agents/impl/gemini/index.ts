@@ -91,6 +91,7 @@ const plugin = definePlugin(
     autoApprove: {
       kind: 'supported',
       modes: GEMINI_PERMISSION_MODES,
+      modesExhaustive: true,
     },
     // ── auth：❌ 这一家不声明（#6100）─────────────────────────────────────────
     // gemini 没有 `login` 子命令（0.57.0 --help 的命令表里没有；"Log in with Google" 是 TUI
@@ -168,8 +169,7 @@ export const provider = registerPluginBehavior(plugin, {
       buildStandardCommand(ctx, {
         // ⚠️ gemini 的档名是 `auto_edit`（下划线），qwen fork 改成了 `auto-edit` —— 别互抄。
         autoApproveFlag: '--approval-mode=yolo',
-        planFlag: '--approval-mode=plan',
-        editFlag: '--approval-mode=auto_edit',
+        readOnlyFlag: '--approval-mode=default',
         initialPromptFlag: '-i',
         resumeFlag: '--resume',
         cliSessionIdFlag: '--resume',

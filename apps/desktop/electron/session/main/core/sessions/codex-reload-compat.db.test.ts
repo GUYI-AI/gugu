@@ -1,0 +1,65 @@
+import { initializeDatabase } from '@main/db/initialize';
+import { openPhysicalDatabase } from '@main/db/physical-connection';
+import { openFixture, type FixtureDb } from '@tooling/utils/db';
+import { runtimeModelId } from '@gugu/session-core/models/custom-model';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+const h = vi.hoisted(() => ({ fixture: null as FixtureDb | null, started: true, start: vi.fn() }));
+vi.mock('@main/db/client', () => ({ get db() { return h.fixture!.db; } }));
+vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
+vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock('@main/core/sessions/getSessions', () => ({ getSessions: async () => [{
+  id: 's', providerId: 'codex', runtime: 'acp', projectId: 'p', workspaceId: 'w',
+  providerSessionId: h.started ? 'thread' : null, model: stored().model,
+}] }));
+vi.mock('@main/core/projects/utils', () => ({ resolveWorkspace: async () => ({ path: '/repo' }) }));
+vi.mock('./session-service', () => ({ sessionService: { ensureSessionMounted: async () => ({ workspaceId: 'w' }) } }));
+vi.mock('./utils', () => ({ recordedSessionModelOption: (row: { model?: string }) => row.model }));
+vi.mock('./set-session-id', () => ({ clearProviderSessionId: vi.fn(), setProviderSessionId: vi.fn() }));
+vi.mock('./live-model-switch', () => ({ announceSessionModel: vi.fn(), recordLiveModelSwitch: vi.fn() }));
+vi.mock('./switched-model-memory', () => ({ armSwitchedModelMemory: vi.fn() }));
+vi.mock('../usage/model-source-recorder', () => ({ lastModelSource: () => 'gugu' }));
+vi.mock('../session-timeline/live-options', () => ({ readSessionOptions: vi.fn() }));
+vi.mock('../acp/controller', () => ({ getAcpRuntimeClient: vi.fn() }));
+vi.mock('../acp/session-summary-reader', () => ({ endRunningReply: vi.fn() }));
+vi.mock('./session-life', () => ({ sessionLife: () => ({ interrupt: vi.fn(), read: () => ({ kind: 'idle' }), start: h.start }) }));
+
+const { reloadEmdashSession } = await import('./session-reload');
+const { recordSessionPlatformModel, sessionPlatformModel } = await import('./platform-model-selection');
+
+function stored(sqlite = h.fixture!.sqlite) {
+  const row = sqlite.prepare("SELECT config FROM sessions WHERE id = 's'").get() as { config: string };
+  return JSON.parse(row.config);
+}
+
+beforeEach(async () => {
+  h.fixture = await openFixture('empty'); // 0067 has run before the phone arrives.
+  h.fixture.sqlite.exec(`
+    INSERT INTO projects (id, name, path) VALUES ('p', 'Project', '/repo');
+    INSERT INTO sessions (id, project_id, provider, runtime, config)
+      VALUES ('s', 'p', 'codex', 'acp', '{"version":"1","type":"acp","permissionMode":"edit"}');
+  `);
+  await recordSessionPlatformModel('s', { modelId: 'platform-model' });
+  h.start.mockClear();
+});
+
+afterEach(() => { h.fixture?.close(); h.fixture = null; });
+
+it.each([true, false])('does not restore a retired Codex ID after 0067 (started: %s)', async started => {
+  h.started = started;
+  await reloadEmdashSession({
+    sessionId: 's', reason: 'model-switch', model: 'subscription:old-account:luna', modelSource: 'own',
+    contextChoice: { model: 'subscription:old-account:luna', window: 4096 },
+  });
+  expect(h.start).toHaveBeenCalledTimes(started ? 1 : 0);
+  await expect(sessionPlatformModel('s')).resolves.toBeNull();
+  const path = h.fixture!.sqlite.name;
+  h.fixture!.sqlite.close();
+  const reopened = openPhysicalDatabase(path);
+  try {
+    await initializeDatabase(reopened);
+    expect(runtimeModelId(stored(reopened).model)).toBe('luna');
+    expect(stored(reopened).model).toBe('luna');
+    expect(stored(reopened).contextChoice).toEqual({ model: 'luna', window: 4096 });
+  } finally { reopened.close(); }
+});

@@ -19,6 +19,7 @@ export async function resolveTmuxEnabled(
   projectId?: string,
   env: NodeJS.ProcessEnv = process.env
 ): Promise<boolean> {
+  if (process.platform === 'win32' && env.GUGU_SERVER_MODE === '1') return false;
   if (serverAlwaysUsesTmux(env)) return true;
   const projectSettings = await settings.get();
   if (projectId && isImplicitSessionHomeProjectId(projectId)) {
@@ -29,7 +30,7 @@ export async function resolveTmuxEnabled(
 }
 
 /**
- * #6264 咕咕 server 上的会话一律跑在 tmux 里(product spec 第 5 条「切换不影响终端会话」):
+ * #6264 POSIX 咕咕 server 上的会话一律跑在 tmux 里(product spec 第 5 条「切换不影响终端会话」):
  * 升级、重启、崩溃只换掉 server 进程,终端里的程序与回滚历史留在 tmux 服务端,账号进程回来后照名字接回去。
  * 不看项目里存的那颗种子 —— 老项目建的时候出厂值还是 false,server 上没有地方让人改它,它也不该被改。
  * 只在包里真带了 tmux(入口设了 GUGU_TMUX_BIN)时才这么做;开发时手动起的 server 没有它,仍按设置走。

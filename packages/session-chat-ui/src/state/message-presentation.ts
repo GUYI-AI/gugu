@@ -63,7 +63,11 @@ function messageDeliveryPresentation(
     body: segments!.map(segment => segment.body).join('\n\n'),
     segments: segments!,
   } : null;
-  return { guguDelivery, originalAttachments };
+  const receivedMessages = originalDelivery?.segments.flatMap(segment => {
+    const message = deliveredMessage?.(segment.facts?.messageId?.replace(/^msg:/, '') ?? '')?.message;
+    return message ? [message] : [];
+  });
+  return { guguDelivery, originalAttachments, receivedMessages };
 }
 
 function attachmentDisplayFields(attachment: ChatAttachment): ChatAttachment {
@@ -126,7 +130,7 @@ export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: stri
   const sentFiles = item.sentAttachments ?? (item.sentAttachment ? [item.sentAttachment] : undefined);
   const ownerFiles: ChatMessage['attachments'] = item.ownerNotification?.files?.map(file => ({ id: `path:${file.path}`, name: file.name,
     kind: attachmentKind({ fileName: file.name, mimeType: file.mimeType }) }));
-  const { guguDelivery, originalAttachments } = messageDeliveryPresentation(item, deliveredMessage);
+  const { guguDelivery, originalAttachments, receivedMessages } = messageDeliveryPresentation(item, deliveredMessage);
   // 只有 agent 那一路会带 hook 通知：桥把它当助手消息发过来。用户自己打的字里出现同样的
   // 形状是他引用的原文，❌ 不能拿它当钩子说话。
   const hookNotice =
@@ -135,6 +139,7 @@ export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: stri
   if (questionAnswer) return { ...item, questionAnswer };
   const normalized: ChatMessage = {
     ...item,
+    ...(receivedMessages?.length ? { receivedMessages } : {}),
     ...(guguDelivery ? { text: guguDelivery.body, guguDelivery } : {}),
     ...(hookNotice ? { text: hookNotice.body, hookNotice } : {}),
     ...(sentFiles ? { text: sentFiles.flatMap(file => file.caption ? [file.caption] : []).join('\n\n') } : {}),
@@ -156,8 +161,8 @@ export function messageFromItem(item: ChatMessage, ctx: SegmentCtx): ChatMessage
     const ids = normalized.guguDelivery.segments.flatMap(segment => segment.facts?.messageId ? [segment.facts.messageId.replace(/^msg:/, '')] : []);
     if (ids.length) normalized.readDeliveryContent = () => {
       if (!ids.some(id => read(id))) return undefined;
-      const { text, attachments, guguDelivery } = normalizeMessage(item, read, (ctx.rowPresentation ?? ctx).folderFileSize);
-      return { text, attachments, guguDelivery };
+      const { text, attachments, guguDelivery, receivedMessages } = normalizeMessage(item, read, (ctx.rowPresentation ?? ctx).folderFileSize);
+      return { text, attachments, guguDelivery, receivedMessages };
     };
   }
   return {

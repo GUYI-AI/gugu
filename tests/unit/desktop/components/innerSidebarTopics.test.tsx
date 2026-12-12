@@ -185,8 +185,9 @@ describe('the inner sidebar topics slot', () => {
     }
   })
 
-  it('filters the expanded slot by its trimmed query and opens its matching topic beside the current one', async () => {
-    await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics] } })
+  it('ranks exact and pinyin topic matches and opens the chosen topic beside the current one', async () => {
+    const names = [topic('review', 0, { name: '设计评审' }), topic('design', 1, { name: '设计' })]
+    await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics, ...names] } })
     const slot = document.body.appendChild(document.createElement('div'))
     try {
       await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group', 'b'), slot))
@@ -194,6 +195,10 @@ describe('the inner sidebar topics slot', () => {
       const search = slot.querySelector<HTMLInputElement>('input')
       if (!search) throw new Error('Expanded topic search did not render')
 
+      await typeInto(search, 'sheji')
+      expect(rows()).toEqual(['review', 'design'])
+      await typeInto(search, '设计')
+      expect(rows()).toEqual(['design', 'review'])
       await typeInto(search, '  T10  ')
       expect(rows()).toEqual(['t10'])
       await act(async () => {

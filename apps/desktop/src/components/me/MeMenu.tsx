@@ -24,8 +24,7 @@ import { useRowContextMenu } from '../../hooks/useRowContextMenu'
 import { followLink } from '../../lib/guguLinks'
 import { Hint } from '../ui/Tooltip'
 import { useTranslation } from 'react-i18next'
-import { getEffectiveHotkey, useShortcutOverrides, type CommandId } from '@renderer/lib/hooks/useKeyboardShortcuts'
-import { formatHotkeyText } from '@renderer/lib/ui/shortcut-format'
+import { useHotkeyText } from '@renderer/lib/ui/shortcut'
 import { useToast } from '../toastContext'
 import { useAuth } from '../../store/auth'
 import { useSpendingPower } from '../../lib/billing'
@@ -217,8 +216,7 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
   const spending = useSpendingPower(team ? null : user)
   const balance = team ? team.balance : menuCredits(spending)
   // Key hints read the registry (the user's own binding, or none while it is being read) — never a literal.
-  const keyboard = useShortcutOverrides()
-  const hotkeyText = (id: CommandId) => { const hotkey = getEffectiveHotkey(id, keyboard); return hotkey ? formatHotkeyText(hotkey) : undefined }
+  const hotkeyText = useHotkeyText()
   const name = user?.nickname ?? ''
   const close = () => setOpen(false)
   const showSessions = () => onTabChange('tasks')

@@ -8,7 +8,8 @@ import { ChatPickSheet } from '../../components/chat/ChatPickSheet'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { useChatStore } from '../../store/chatContext'
 import { useAuth } from '../../store/auth'
-import { sendableConversations, sendablePickRows } from '../../components/chat/forwardMessageUtils'
+import { sendableConversations } from '../../components/chat/forwardMessageUtils'
+import { pickSections } from '../../lib/pick/pickSections'
 import { mergeShareIntoDraft } from './shareTargets'
 import './share-intake.css'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
@@ -68,9 +69,10 @@ export function ShareIntakeSheet({ share, open, onDone, onClosed }: {
     [identitiesById],
   )
   const retiredAssistantId = useRetiredAssistantId()
+  const typed = query.trim() !== ''
   const sendable = useMemo(
-    () => sendableConversations(chats, { ownerId: user?.id, query, displayName, identitiesById, topics: false, activeChatId, drafts, retiredAssistantId }),
-    [chats, user?.id, query, displayName, identitiesById, activeChatId, drafts, retiredAssistantId],
+    () => sendableConversations(chats.filter((chat) => chat.kind !== 'topic'), { ownerId: user?.id, empty: typed, displayName, identitiesById, activeChatId, drafts, retiredAssistantId }),
+    [chats, user?.id, typed, displayName, identitiesById, activeChatId, drafts, retiredAssistantId],
   )
   const hasContent = Boolean(share.text) || share.files.length > 0
   const reasonText = {
@@ -89,9 +91,9 @@ export function ShareIntakeSheet({ share, open, onDone, onClosed }: {
 
   return (
     <ChatPickSheet title={t('shareIntake.title')} testId="share-intake-sheet" open={open} onClosed={onClosed} onClose={() => onDone()}
-      single rows={sendablePickRows(sendable, displayName, identitiesById)} selected={new Set()} onToggle={sendTo}
+      single sections={pickSections([{ id: 'chats', items: sendable }], query)} selected={new Set()} onToggle={sendTo}
       query={query} onQuery={setQuery} placeholder={t('shareIntake.searchChats')} listHidden={!hasContent}
-      empty={query.trim() ? t('shareIntake.noResults') : t('shareIntake.noChats')} actionLabel="" onAction={() => {}}
+      empty={typed ? t('shareIntake.noResults') : t('shareIntake.noChats')} actionLabel="" onAction={() => {}}
       above={<div className="gg-si">
         {hasContent ? <SharePreview share={share} /> : <span className="gg-si-note">{t('shareIntake.nothingToSend')}</span>}
         {share.failures.length > 0 && (

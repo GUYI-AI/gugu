@@ -22,7 +22,7 @@
 
 import type { JSX } from 'solid-js';
 import { Show } from 'solid-js';
-import { IconError, IconShieldAlert } from './icons';
+import { IconError } from './icons';
 import {
   chevron,
   chevronExpanded,
@@ -30,7 +30,6 @@ import {
   collapseHeaderLabel,
   collapsibleRow,
   collapseStatusError,
-  collapseStatusPermission,
 } from './collapse-header.css';
 import { runningText } from '@session-chat/styles/effects.css';
 import { useChatTranslator } from '@session-chat/localization';
@@ -59,8 +58,6 @@ type CollapseHeaderProps = {
   error?: boolean;
   /** Native tooltip shown when hovering the error icon. */
   errorTitle?: string;
-  /** When true, renders the awaiting-permission icon pinned to the far right. */
-  awaitingPermission?: boolean;
   /** Explicit pixel height for the header row. */
   height: number;
   /** Wrapped summaries use off-screen line breaks and an explicitly measured height. */
@@ -120,26 +117,9 @@ export function CollapseHeader(props: CollapseHeaderProps) {
           ›
         </span>
       </Show>
-      <Show
-        when={props.awaitingPermission}
-        fallback={
-          <Show when={props.error}>
-            <span
-              class={collapseStatusError}
-              title={props.errorTitle ?? translate('transcript.failed')}
-              aria-label={translate('transcript.error')}
-            >
-              <IconError />
-            </span>
-          </Show>
-        }
-      >
-        <span
-          class={collapseStatusPermission}
-          title={translate('transcript.awaitingPermission')}
-          aria-label={translate('transcript.awaitingPermission')}
-        >
-          <IconShieldAlert />
+      <Show when={props.error}>
+        <span class={collapseStatusError} title={props.errorTitle ?? translate('transcript.failed')} aria-label={translate('transcript.error')}>
+          <IconError />
         </span>
       </Show>
     </div>

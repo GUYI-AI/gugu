@@ -17,7 +17,7 @@ export default {
     "close": "Close",
     "loading": "Loading…"
   },
-  "humanDm": { "notFriends": "This person is not your friend yet.", "addFriend": "Add friend" },
+  "humanDm": { "notFriends": "This person isn’t in your contacts.", "addFriend": "Add contact" },
   "fileCite": { "selectLine": "Select line {{line}}", "line": "Line {{first}}", "lines": "Lines {{first}}–{{last}}" },
   "agent": {
     "identity": {
@@ -233,6 +233,13 @@ export default {
     "newMessages_one": "{{count}} new message ↓",
     "newMessages_other": "{{count}} new messages ↓",
     "unreadAbove": "↑ New messages",
+    "unreadMentionsAbove": "↑ {{count}} mentions of you",
+    "unreadMentionsAbove_one": "↑ {{count}} mention of you",
+    "unreadMentionsAbove_other": "↑ {{count}} mentions of you",
+    "unreadMentionsBelow": "↓ {{count}} mentions of you",
+    "unreadMentionsBelow_one": "↓ {{count}} mention of you",
+    "unreadMentionsBelow_other": "↓ {{count}} mentions of you",
+    "dismissUnread": "Dismiss new messages",
     "noMessages": "No messages yet. Send one to start chatting.",
     "mobileEmpty": { "title": "No messages yet", "hint": "Messages will appear here after they are sent" },
     "notificationLevel": {
@@ -447,7 +454,6 @@ export default {
   },
   "composePick": {
     "title": "Choose where to send",
-    "chats": "Chats",
     "action": "Add to composer"
   },
   "composer": {
@@ -566,13 +572,13 @@ export default {
     "forwarding": "Forwarding…",
     "noResults": "No chats found",
     "noTargets": "No chats available for forwarding",
-    "people": "Contacts",
     "note": "Add a note",
     "preview": {
       "attachment": "[Attachment]",
       "card": "[Card]",
       "empty": "[Empty message]"
     },
+    "searchSources": "Search by name or device",
     "searchChats": "Search chats",
     "selected": "{{count}} selected",
     "selected_one": "{{count}} selected",

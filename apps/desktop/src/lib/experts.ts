@@ -60,12 +60,12 @@ export const expertCatalog = replica({
   // .v3: an expert gained `avatar` (.v2: `localized`); an older build's kept catalog has neither.
   name: 'expertCatalog.v3',
   scope: 'account',
-  read: async (): Promise<ExpertCatalog> => {
+  networkRead: async ({ signal }): Promise<ExpertCatalog> => {
     const [experts, uses] = await Promise.all([
       dataClient.schema('identity').from('experts')
         .select('id,slug,kind,name,profession,category,description,tags,quick_prompts,summary,avatar,team_lead_id,team_member_ids,owner_user_id,localized')
-        .order('sort_order').order('created_at'),
-      dataClient.schema('identity').from('expert_uses').select('expert_id,used_at'),
+        .order('sort_order').order('created_at').abortSignal(signal),
+      dataClient.schema('identity').from('expert_uses').select('expert_id,used_at').abortSignal(signal),
     ])
     if (experts.error) throw experts.error
     if (uses.error) throw uses.error

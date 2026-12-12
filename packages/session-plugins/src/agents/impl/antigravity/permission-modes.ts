@@ -15,7 +15,7 @@ import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/models/pe
  */
 export const ANTIGRAVITY_PERMISSION_MODES = {
   'read-only': { id: 'default', legs: ['acp'] },
+  // The terminal leg has no Ask mode, so Accept edits stays: without it that leg would offer only Full access.
   edit: { id: 'accept-edits' },
-  'ai-review': { id: 'auto', billingRoutes: ['own'], legs: ['acp'] },
   'full-access': { id: 'dangerously-skip-permissions', atLaunch: true },
 } satisfies ProviderPermissionModeMap;

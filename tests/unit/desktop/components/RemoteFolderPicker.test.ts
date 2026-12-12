@@ -45,7 +45,7 @@ describe('RemoteFolderPicker', () => {
     })
     await flush()
     expect(container.textContent).toContain('正在连接远程主机')
-    expect(container.textContent).toContain('加载中...')
+    expect(container.textContent).toContain('加载中…')
     const useButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '使用这个文件夹') as HTMLButtonElement | undefined
     expect(useButton?.disabled).toBe(true)
     await clickElement(useButton!)
@@ -126,7 +126,7 @@ describe('RemoteFolderPicker', () => {
     listMock.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject }))
     await clickElement(container.querySelector('[aria-label="刷新"]') as HTMLElement)
     await flush()
-    expect(container.textContent).toContain('加载中...')
+    expect(container.textContent).toContain('加载中…')
     const useButton = () => Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '使用这个文件夹') as HTMLButtonElement
     expect(useButton().disabled).toBe(true)
     await act(async () => { fail(Object.assign(new Error('设备 RPC timed out'), { name: 'DeviceRpcTimeoutError' })) })

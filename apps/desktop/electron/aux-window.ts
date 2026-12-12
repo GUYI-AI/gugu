@@ -191,7 +191,7 @@ export function attachAuxWindows(main: BrowserWindow, backgroundColor: () => str
       specialChildren.add(child)
       own.adopt(child)
     } else {
-      attachTabHistorySwipe(child)
+      attachTabHistorySwipe(child, main, frameName)
       let named = plainChildren.get(main.webContents)
       if (!named) plainChildren.set(main.webContents, (named = new Map()))
       const opened = named

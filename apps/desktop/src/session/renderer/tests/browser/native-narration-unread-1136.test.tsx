@@ -13,7 +13,7 @@ import '@/styles/tokens.css';
 
 const rpc = vi.hoisted(() => ({ visible: vi.fn() }));
 vi.mock('@/session/renderer/lib/ipc', () => ({ rpc: {}, rpcOn: () => ({ sessionTimeline: { sessionVisible: rpc.visible } }), events: { on: () => () => {} }, onMachineEvent: () => () => {}, routeMachine: () => {} }));
-vi.mock('@/platform', () => ({ platform: { kind: 'electron' } }));
+vi.mock('@/platform', () => ({ platform: { kind: 'electron', capabilities: { sessionHost: true } } }));
 
 let cleanup: (() => void) | undefined;
 afterEach(() => { cleanup?.(); removeDeviceSessions('host'); rpc.visible.mockReset(); });

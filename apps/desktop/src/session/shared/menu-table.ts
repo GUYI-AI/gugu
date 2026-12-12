@@ -19,6 +19,8 @@
  * flat ({@link menuLayout}), so desktop and phone never differ in order.
  */
 
+import type { CommandId } from './commands'
+
 /** A label in the catalog it lives in: `session` = the task page's messages, the others = that i18next namespace; `params` fill its slots. */
 export type MenuLabel = { ns: 'session' | 'messaging' | 'contacts'; key: string; params?: Readonly<Record<string, string>> }
 
@@ -34,6 +36,8 @@ export type MenuTableItem<A extends string> = {
   fold?: true
   danger?: true
   disabled?: boolean
+  /** The command that does the same from the keyboard, where this entry's row answers it: its current key is drawn at the row's end. */
+  command?: CommandId
 }
 
 /** Per entry, the actions it leaves out and why. A test pins that every reason is non-empty. */

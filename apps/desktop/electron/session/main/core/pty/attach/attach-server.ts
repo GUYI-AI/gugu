@@ -1,5 +1,5 @@
 /**
- * #6264 咕咕 server 的账号进程里的本机 unix 套接字(协议见 attach-protocol.ts 抬头),接两种连接:
+ * #6264 咕咕 server 的账号进程里的本机套接字或 Windows 命名管道(协议见 attach-protocol.ts 抬头),接两种连接:
  *  · 设备连接(L):远程 SSH 的机器上,桌面经 `gugu-server link` 与它之间的一切;
  *  · 一问一答(C):这台机器上的程序经 `gugu-server open-url` 等把一句话交回账号进程。
  *
@@ -169,9 +169,11 @@ export async function startPtyAttachServer(
   deps: AttachDeps
 ): Promise<{ socketPath: string; close: () => Promise<void> }> {
   const socketPath = ptyAttachSocketPath(dataDir);
-  ensurePrivateDir(path.dirname(socketPath));
-  // 上一个进程留下的套接字文件:这个账号只有一个进程(单实例锁),留下的一定是死的。
-  fs.rmSync(socketPath, { force: true });
+  const unix = process.platform !== 'win32';
+  if (unix) {
+    ensurePrivateDir(path.dirname(socketPath));
+    fs.rmSync(socketPath, { force: true });
+  }
   const server = net.createServer((socket) => serveAttachConnection(socket, deps));
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -180,14 +182,14 @@ export async function startPtyAttachServer(
       resolve();
     });
   });
-  fs.chmodSync(socketPath, 0o600);
+  if (unix) fs.chmodSync(socketPath, 0o600);
   server.on('error', (error) => deps.warn('pty attach server error', { error: String(error) }));
   return {
     socketPath,
     close: () =>
       new Promise<void>((resolve) => {
         server.close(() => resolve());
-        fs.rmSync(socketPath, { force: true });
+        if (unix) fs.rmSync(socketPath, { force: true });
       }),
   };
 }

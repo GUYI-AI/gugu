@@ -1,5 +1,6 @@
 import { Globe, Server } from '@/lib/icons'
-import { useShortcutTitle, type WorkspacePanelAction } from '../sessions/pane-empty-state';
+import { useShortcutTitle } from '@renderer/lib/ui/shortcut';
+import type { WorkspacePanelAction } from '../sessions/pane-empty-state';
 import { START_TILE_GRID, StartTile } from './browser-workspace-start-page';
 import * as styles from './browser-start-page.css';
 import type { ProjectsTranslate } from '@renderer/localization/messages-projects';

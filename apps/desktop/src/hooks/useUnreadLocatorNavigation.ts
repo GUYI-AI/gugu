@@ -3,6 +3,7 @@ import { UI_EVENTS } from '../lib/uiEvents'
 import type { UnreadLocatorCommit } from '../lib/chatUnreadLocatorWindow'
 import type { UnreadMessageRevealRequest } from '../lib/chatUnreadLocator'
 import { isElementVisible } from '@/lib/elementVisibility'
+import { messageRowElement } from '@/components/chat/messageAlbum'
 
 function isVisibleWithinSurface(row: HTMLElement, surface: HTMLElement): boolean {
   if (!row.isConnected || !surface.isConnected || row.getClientRects().length === 0 || surface.getClientRects().length === 0) return false
@@ -18,11 +19,10 @@ function isVisibleWithinSurface(row: HTMLElement, surface: HTMLElement): boolean
 
 function findVisibleUnreadMessageRow(
   surface: HTMLElement | null,
-  messageId: string,
+  messageId: string, seq: number,
 ): HTMLElement | null {
   if (!surface) return null
-  const row = Array.from(surface.querySelectorAll<HTMLElement>('[data-msg-id]'))
-    .find((element) => element.dataset.msgId === messageId)
+  const row = messageRowElement(surface, messageId, seq)
   return row && isVisibleWithinSurface(row, surface) ? row : null
 }
 
@@ -78,10 +78,11 @@ export function useUnreadLocatorNavigation(input: {
     // Set the anchor before replacing its window so the new list lands before paint.
     void revealMessage(pending.messageId, pending.commit).then(() => {
       if (!isCurrent(currentChat.current)) return superseded()
-      if (!findVisibleUnreadMessageRow(scrollerRef.current, pending.messageId)) {
+      const row = findVisibleUnreadMessageRow(scrollerRef.current, pending.messageId, pending.messageSeq)
+      if (!row) {
         return finish(new Error('Unread locator ' + pending.messageId + ' is not visible in ' + pending.chatId))
       }
-      setFlashMessageId(pending.messageId)
+      setFlashMessageId(row.dataset.msgId!)
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
       // Same highlight duration as tokens.css and source-message reveal.
       flashTimerRef.current = setTimeout(() => setFlashMessageId(null), 1400)

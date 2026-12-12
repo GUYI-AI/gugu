@@ -6,6 +6,7 @@ import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { PhoneChatPaperclip } from '@/lib/icons'
 import { ComposerToolbarButton } from './ComposerAttachButton'
 import { PhoneComposerExpressionButton } from './PhoneComposerExpressions'
+import './phone-chat-dock.css'
 
 const doNotSendSticker = async () => false
 

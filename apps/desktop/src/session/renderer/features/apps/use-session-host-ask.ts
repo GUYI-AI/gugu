@@ -153,7 +153,6 @@ export function useHostAskBand(
     request: {
       requestId: ask.itemId,
       title: words.title,
-      statusLabel: translate('composer.awaitingApproval'),
       options: (ask.options ?? []).map((option) => ({
         optionId: option.optionId,
         name: option.name,

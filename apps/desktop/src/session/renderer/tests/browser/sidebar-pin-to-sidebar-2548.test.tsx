@@ -116,7 +116,12 @@ async function openMenu(): Promise<HTMLElement[]> {
   await until('context menu items render', () => document.querySelectorAll('[role="menuitem"]').length > 0)
   return Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
 }
-const labels = (items: HTMLElement[]) => items.map((item) => item.textContent?.trim() ?? '')
+/** A row's name, without the key some rows draw at their end (aria-hidden). */
+const labels = (items: HTMLElement[]) => items.map((item) => {
+  const named = item.cloneNode(true) as HTMLElement
+  named.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove())
+  return named.textContent?.trim() ?? ''
+})
 const sidebarItem = (items: HTMLElement[]) => items.find((item) => /左侧栏|sidebar/i.test(item.textContent ?? ''))
 
 it('固定到左侧栏 comes right after 归档智能体, first of the rows folded into 更多, and clicking it pins this session', async () => {
