@@ -137,16 +137,30 @@ export function createListRead(at: ListReadPorts) {
     }).finally(pay)
   }
 
-  /** These ids read once, now: a settling read already out for an id is its read (waited for; failed, this one goes).
-   * `settles`: this one is a settling read too, and known as theirs while it is out. */
+  /**
+   * These ids read once, now: a settling read out for an id is its read, waited for. What is out is looked at again
+   * right before anything goes, since one may have gone for an id while another was waited for; an id goes only when
+   * none is out for it, or the one it waited for failed. `settles`: this one is a settling read too, known as theirs.
+   */
   async function readNamed(ids: readonly string[], settles: boolean): Promise<void> {
-    const out = new Map<string, Promise<void>>()
-    for (const id of ids) { const run = reading.get(id); if (run) out.set(id, run) }
-    const failed = new Set<Promise<void>>()
-    // Nothing to wait for: it goes in this moment, as a read always did.
-    if (out.size) await Promise.all([...new Set(out.values())].map(run => run.catch(() => { failed.add(run) })))
-    const go = ids.filter(id => !out.has(id) || failed.has(out.get(id)!))
-    for (let i = 0; i < go.length; i += BATCH) await (settles ? readOf : read)(go.slice(i, i + BATCH))
+    let left = [...ids]
+    const waited = new Set<Promise<void>>()
+    for (;;) {
+      const out = new Map<Promise<void>, string[]>()
+      for (const id of left) {
+        const run = reading.get(id)
+        if (run && !waited.has(run)) out.set(run, [...out.get(run) ?? [], id])
+      }
+      // Nothing to wait for: it goes in this moment, as a read always did.
+      if (!out.size) break
+      const answered = new Set<string>()
+      await Promise.all([...out].map(([run, its]) => {
+        waited.add(run)
+        return run.then(() => { for (const id of its) answered.add(id) }, () => undefined)
+      }))
+      left = left.filter(id => !answered.has(id))
+    }
+    for (let i = 0; i < left.length; i += BATCH) await (settles ? readOf : read)(left.slice(i, i + BATCH))
   }
 
   let soon = false
@@ -308,8 +322,8 @@ export function createListRead(at: ListReadPorts) {
       try {
         // Another person's ask out for these ids is not waited for: it may have gone on a connection that died.
         await readNamed(ids, false)
-        const owed = table.owed()
-        const again = owed === 'all' || at.link.state() === 'down' ? [] : ids.filter(id => owed.includes(id))
+        // Its own ids, whether or not the whole list is owed too: that is read on its own, and is not their answer.
+        const again = at.link.state() === 'down' ? [] : table.unsettled(ids)
         if (again.length) await readNamed(again, true)
       } finally { later() }
     },

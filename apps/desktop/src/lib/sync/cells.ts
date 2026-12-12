@@ -197,6 +197,9 @@ export function createCellTable(viewerId: string, onGap: (group: string) => void
       const { owed } = held
       return owed === null || (held.v !== null ? compareVersion(held.v, owed.v) >= 0 : held.at >= owed.at)
     },
+    /** Of these, the conversations a read could not order (or that may have joined): each to be read by id. Whether the
+     * whole list is owed is no matter of theirs. */
+    unsettled: (ids: readonly string[]): string[] => ids.filter(id => { const c = conversations.get(id); return !!c && c.soughtAt > c.readAt }),
     /**
      * What my list still owes the server, over channels that stand: the whole list once when my own channel stood again;
      * otherwise the conversations that are old or in doubt.
