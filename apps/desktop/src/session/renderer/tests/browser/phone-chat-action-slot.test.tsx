@@ -811,3 +811,36 @@ it.each([
   await page.viewport(375, to)
   expect(await first).toEqual({ bottom: opening ? to : to - inset, opacity: '1', moving: false, expanded: opening })
 })
+
+it('reverses the growing chat card, keys and messages in place on a second tap', async () => {
+  const { root } = await mount('im', 'light', true)
+  await page.viewport(375, 812)
+  const u = view(root)
+  await setText(u.editor, '第一行<br>第二行')
+  const bar = u.get('[data-slot="composer-bar"]')
+  const tools = u.get('[data-slot="composer-phone-chat-tools"]')
+  const list = u.get('[data-phone-chat-list]')
+  const toggle = u.get('[data-phone-editor-toggle]')
+  await waitForEntranceSettled(bar)
+  const compact = bar.getBoundingClientRect().top
+  await act(async () => { toggle.click() })
+  const parts = [bar, tools, list].map(node => node.getAnimations()[0])
+  // Keep the second tap midway even on a busy worker.
+  for (const part of parts) {
+    part.playbackRate = 0.00001
+    part.currentTime = Number(part.effect!.getTiming().duration) / 3
+  }
+  const top = () => bar.getBoundingClientRect().top
+  const opacity = () => Number(getComputedStyle(list).opacity)
+  const before = { top: top(), opacity: opacity() }
+  await act(async () => { toggle.click() })
+  await settle()
+  expect(top()).toBeCloseTo(before.top, 0)
+  expect(opacity()).toBeCloseTo(before.opacity, 2)
+  await Promise.all(parts.map(part => part.ready))
+  expect(parts.every(part => part.playbackRate < 0)).toBe(true)
+  for (const part of parts) part.playbackRate = -1
+  await until('the reversal releases the full editor', () => !root.querySelector('[data-phone-expanded]'))
+  expect(top()).toBe(compact)
+  expect(opacity()).toBe(1)
+})

@@ -23,6 +23,7 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
   const expandedRef = useRef(false);
   const compact = useRef<DOMRect | null>(null);
   const motion = useRef<Animation[]>([]);
+  const draftUnchanged = useRef(false);
   const stopMotion = useCallback(() => { for (const part of motion.current) part.cancel(); motion.current = []; }, []);
 
   const settle = useCallback(() => {
@@ -57,7 +58,7 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     };
     measure();
     const observer = new ResizeObserver(measure);
-    const content = new MutationObserver(measure);
+    const content = new MutationObserver(() => { draftUnchanged.current = false; measure(); });
     observer.observe(editor);
     if (chatDraft) observer.observe(node);
     content.observe(editor, { childList: true, subtree: true, characterData: true });
@@ -128,7 +129,17 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     });
   };
   const toggle = () => {
+    // Only a retap can reuse both endpoints. Sending or editing may change the compact card.
+    const [bar] = motion.current;
+    if (draftUnchanged.current && bar?.playState === 'running') {
+      expandedRef.current = !expandedRef.current;
+      setFolding(!expandedRef.current);
+      bar.onfinish = expandedRef.current ? null : settle;
+      for (const part of motion.current) part.reverse();
+      return;
+    }
     if (expandedRef.current) { collapse(); return; }
+    draftUnchanged.current = true;
     const node = root.current;
     if (node) node.style.minHeight = `${node.getBoundingClientRect().height}px`;
     if (node && !expanded) compact.current = node.querySelector('[data-slot="composer-bar"]')!.getBoundingClientRect();
