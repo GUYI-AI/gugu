@@ -109,7 +109,7 @@ for (const width of [390, 1180]) {
         expect(apply).toHaveBeenCalledOnce()
         await keyboard.hide(mode)
         // The sheet glides back over the phone motion (sheetKeyboardFollow.ts, #4716): its resting box is where that lands.
-        await waitForEntranceSettled(box)
+        await waitForEntranceSettled(box.parentElement!, { subtree: true })
         const restored = box.getBoundingClientRect()
         for (const key of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(restored[key] - before[key])).toBeLessThanOrEqual(1)
       })
@@ -143,4 +143,42 @@ for (const width of [390, 1180]) {
       expect(document.querySelector('[data-testid=parent-sheet]')).not.toBeNull()
     })
   }
+}
+
+// Stable geometry cannot detect the modal scrim flashing BELOW the moving sheet.
+async function bottomPixel() {
+  const image = new Image()
+  image.src = `data:image/png;base64,${await page.screenshot({ save: false, base64: true })}`
+  await image.decode()
+  const context = document.createElement('canvas').getContext('2d')!
+  context.drawImage(image, Math.floor(image.width / 2), image.height - 3, 1, 1, 0, 0, 1, 1)
+  return [...context.getImageData(0, 0, 1, 1).data]
+}
+
+for (const fit of [false, true]) {
+  it(`adjustResize: ${fit ? 'fit-content' : '85dvh'} keeps the card surface under the moving edge when the keyboard hides`, async () => {
+    await page.viewport(375, 720)
+    const keyboard = keyboardViewport(720)
+    mount(<PhoneViewportShell mobile data-phone-shell="">
+      <Sheet testId="moving-sheet" mobileFitContent={fit} onClose={() => {}}>
+        <Form name="Search" onApply={() => {}} />
+      </Sheet>
+    </PhoneViewportShell>)
+    const box = await settled('moving-sheet')
+    const ink = await bottomPixel()
+    await userEvent.click(box.querySelector('input')!)
+    await keyboard.show('adjustResize')
+    await waitForEntranceSettled(box.parentElement!, { subtree: true })
+    const start = box.getBoundingClientRect().top
+    // Freeze the real first paint before yielding to the runner, even if the browser is busy.
+    const animate = Element.prototype.animate
+    vi.spyOn(Element.prototype, 'animate').mockImplementation(function (this: Element, frames, options) {
+      const animation = animate.call(this, frames, options)
+      if (this === box || this === box.parentElement) { animation.pause(); animation.currentTime = 0 }
+      return animation
+    })
+    await keyboard.hide('adjustResize')
+    expect(Math.abs(box.getBoundingClientRect().top - start)).toBeLessThan(1)
+    expect(await bottomPixel()).toEqual(ink)
+  })
 }
