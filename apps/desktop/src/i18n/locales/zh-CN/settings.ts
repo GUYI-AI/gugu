@@ -406,6 +406,7 @@ export default {
         "paused": "录音同步已暂停",
         "failed": "无法更新录音同步设置",
         "directoryUnavailable": "录音目录不可用，已保留同步进度。",
+        "pendingFrame": "录音尾部还未写完，写完后可继续同步。",
         "transferFailed": "有一条录音未能发送或保存，其它录音仍可同步。"
       },
       "setupLater": "先使用咕咕",

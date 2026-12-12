@@ -5,6 +5,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.database.ContentObserver;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Build;
 import android.provider.DocumentsContract;
 import android.util.Base64;
@@ -115,10 +118,16 @@ final class GuguRecordingSync {
         }
     }
 
-    static void report(Context context, String owner, String code) {
+    static void report(Context context, String owner, String code, String recordingId) {
         var values = prefs(context);
-        if (!owned(values, owner) || !values.contains("epoch") || code.equals(values.getString("failure", ""))) return;
-        values.edit().putString("failure", code).apply();
+        if (!owned(values, owner) || !values.contains("epoch")) return;
+        if (code.isEmpty()) {
+            if (!recordingId.isEmpty() && recordingId.equals(values.getString("failureRecording", ""))
+                && "recording_pending_frame".equals(values.getString("failure", "")))
+                values.edit().remove("failure").remove("failureRecording").apply();
+            return;
+        }
+        values.edit().putString("failure", code).putString("failureRecording", recordingId).apply();
     }
 
     static boolean enabled(Context context, String owner) {
@@ -154,24 +163,78 @@ final class GuguRecordingSync {
         return scopedUri(values);
     }
 
-    private static JSONArray list(Context context, Uri uri) throws Exception {
-        String[] columns = { DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_MIME_TYPE,
-            DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED };
-        var treeId = DocumentsContract.getTreeDocumentId(uri);
-        var document = DocumentsContract.buildDocumentUriUsingTree(uri, treeId);
+    private static final String[] FILE_COLUMNS = { DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_MIME_TYPE,
+        DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED };
+
+    private static void requireDirectory(Context context, Uri uri) throws Exception {
+        var document = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri));
         try (var cursor = context.getContentResolver().query(document, new String[] { DocumentsContract.Document.COLUMN_MIME_TYPE }, null, null, null)) {
             if (cursor == null || !cursor.moveToFirst() || !DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(0)))
                 throw new IOException("Recording directory unavailable");
         }
+    }
+
+    private static void addFile(Uri uri, android.database.Cursor cursor, JSONArray response) throws Exception {
+        String id = cursor.getString(0);
+        if (childMP3(uri, id) && !DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(1)) && !cursor.isNull(2)) response.put(new JSONObject().put("id", id)
+            .put("size", cursor.getLong(2)).put("time", cursor.getLong(3)));
+    }
+
+    static final class Watch implements AutoCloseable {
+        private final Context context;
+        private final java.util.concurrent.atomic.AtomicLong generation = new java.util.concurrent.atomic.AtomicLong();
+        private final ContentObserver observer = new ContentObserver(new Handler(Looper.getMainLooper())) {
+            @Override public void onChange(boolean selfChange) { generation.incrementAndGet(); }
+        };
+        private Uri watched;
+        Watch(Context context) { this.context = context; }
+        synchronized long version(String owner, String epoch) {
+            Uri uri = authorizedUri(context, owner, epoch);
+            if (!uri.equals(watched)) {
+                close();
+                var changes = DocumentsContract.buildChildDocumentsUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri));
+                try {
+                    context.getContentResolver().registerContentObserver(changes, true, observer);
+                    watched = uri;
+                    generation.incrementAndGet();
+                } catch (IllegalArgumentException unsupported) {
+                    // The low-frequency directory refresh still discovers changes without notifications.
+                }
+            }
+            return generation.get();
+        }
+        @Override public synchronized void close() {
+            if (watched == null) return;
+            context.getContentResolver().unregisterContentObserver(observer);
+            watched = null;
+        }
+    }
+
+    static JSObject activeFiles(Context context, String owner, String epoch, JSONArray ids) throws Exception {
+        var uri = authorizedUri(context, owner, epoch);
+        requireDirectory(context, uri);
+        var response = new JSONArray();
+        var baseline = prefs(context).getStringSet("baseline", java.util.Collections.emptySet());
+        for (int index = 0; index < ids.length(); index++) {
+            String id = ids.getString(index);
+            if (!childMP3(uri, id) || baseline.contains(id)) continue;
+            var path = DocumentsContract.buildDocumentUriUsingTree(uri, id);
+            try (var cursor = context.getContentResolver().query(path, FILE_COLUMNS, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) addFile(uri, cursor, response);
+            } catch (IllegalArgumentException removed) { requireDirectory(context, uri); }
+        }
+        authorizedUri(context, owner, epoch);
+        return new JSObject().put("files", response);
+    }
+
+    private static JSONArray list(Context context, Uri uri) throws Exception {
+        requireDirectory(context, uri);
+        var treeId = DocumentsContract.getTreeDocumentId(uri);
         var children = DocumentsContract.buildChildDocumentsUriUsingTree(uri, treeId);
         var response = new JSONArray();
-        try (var cursor = context.getContentResolver().query(children, columns, null, null, null)) {
+        try (var cursor = context.getContentResolver().query(children, FILE_COLUMNS, null, null, null)) {
             if (cursor == null) throw new IOException("Recording directory unavailable");
-            while (cursor.moveToNext()) {
-                String id = cursor.getString(0);
-                if (childMP3(uri, id) && !DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(1)) && !cursor.isNull(2)) response.put(new JSONObject().put("id", id)
-                    .put("size", cursor.getLong(2)).put("time", cursor.getLong(3)));
-            }
+            while (cursor.moveToNext()) addFile(uri, cursor, response);
         }
         return response;
     }
@@ -196,6 +259,24 @@ final class GuguRecordingSync {
         return new JSObject().put("files", result);
     }
 
+    private static String identity(ParcelFileDescriptor fd) throws Exception {
+        var stat = android.system.Os.fstat(fd.getFileDescriptor());
+        return stat.st_dev + ":" + stat.st_ino;
+    }
+
+    static JSObject fileIdentity(Context context, String owner, String epoch, String id) throws Exception {
+        var uri = authorizedUri(context, owner, epoch);
+        if (!childMP3(uri, id) || prefs(context).getStringSet("baseline", java.util.Collections.emptySet()).contains(id))
+            throw new SecurityException("Invalid recording identity");
+        var document = DocumentsContract.buildDocumentUriUsingTree(uri, id);
+        try (var fd = context.getContentResolver().openFileDescriptor(document, "r")) {
+            if (fd == null) throw new IOException("Recording unavailable");
+            String identity = identity(fd);
+            authorizedUri(context, owner, epoch);
+            return new JSObject().put("identity", identity);
+        }
+    }
+
     static JSObject read(Context context, String owner, String epoch, JSONObject args) throws Exception {
         var uri = authorizedUri(context, owner, epoch);
         String id = args.getString("id");
@@ -208,6 +289,7 @@ final class GuguRecordingSync {
         var fd = context.getContentResolver().openFileDescriptor(document, "r");
         if (fd == null) throw new IOException("Recording unavailable");
         try (var input = new ParcelFileDescriptor.AutoCloseInputStream(fd)) {
+            if (!identity(fd).equals(args.getString("identity"))) throw new IOException("Recording source was replaced");
             var channel = input.getChannel().position(offset);
             while (chunk.hasRemaining() && channel.read(chunk) > 0) { /* Read to EOF or chunk boundary. */ }
         }

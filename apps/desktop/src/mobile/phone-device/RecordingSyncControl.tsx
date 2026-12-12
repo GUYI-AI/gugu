@@ -18,10 +18,15 @@ const recordingSyncStatus = replica({
   read: (ownerId: string) => nativeAgent.recordingSync({ ownerId, action: 'status' }),
 })
 
+const failureLabels = {
+  recording_directory_unavailable: 'directoryUnavailable',
+  recording_pending_frame: 'pendingFrame',
+} as const
+
 function RecordingSyncFailure({ code }: { code?: string }) {
   const { t } = useTranslation('settings', { keyPrefix: 'devices.phoneActions.recordingSync' })
   if (!code) return null
-  return <SettingsNote tone="danger" role="status">{t(code === 'recording_directory_unavailable' ? 'directoryUnavailable' : 'transferFailed')}</SettingsNote>
+  return <SettingsNote tone="danger" role="status">{t(failureLabels[code as keyof typeof failureLabels] ?? 'transferFailed')}</SettingsNote>
 }
 
 function selectedRecordingFolder(choice: RecordingFolder | undefined, status: RecordingSyncStatus | undefined) {

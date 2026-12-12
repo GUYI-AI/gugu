@@ -406,6 +406,7 @@ export default {
         "paused": "Recording sync is paused",
         "failed": "Could not update recording sync settings",
         "directoryUnavailable": "The recording folder is unavailable. Progress is saved.",
+        "pendingFrame": "The latest recording frame is incomplete. Sync can resume when it is complete.",
         "transferFailed": "A recording could not be sent or saved. Other recordings can still sync."
       },
       "setupLater": "Use Gugu first",

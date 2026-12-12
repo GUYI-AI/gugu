@@ -21,8 +21,8 @@ async function edgeDigests(recording, start, end, signal) {
 
 const sameEdges = (left, right) => left?.head === right?.head && left?.tail === right?.tail
 const freshRow = recording => ({ id: randomUUID(), sourceId: recording.id, startedAt: recording.startedAt,
-  start: recording.consentedOffset, offset: 0, aligned: false, pending: null, edges: null, done: false })
-const moved = row => ({ ...row, offset: row.pending.end, aligned: true, edges: row.pending.edges, pending: null })
+  start: recording.consentedOffset, offset: 0, aligned: false, pending: null, edges: null, blocks: [], done: false })
+const moved = row => ({ ...row, offset: row.pending.end, aligned: true, edges: row.pending.edges, blocks: [...(row.blocks ?? []), { offset: row.offset, size: row.pending.end - row.offset, digest: row.pending.digest }], pending: null })
 const isConflict = error => ['recording_missing', 'recording_conflict', INTERRUPTED].includes(error?.code)
 const conflict = (code) => Object.assign(new Error(code), { code })
 
@@ -88,31 +88,45 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
     return { row, data, partial, more: raw.length === CHUNK_BYTES }
   }
 
+  async function unchangedHistory(recording, row) {
+    if (row.offset === 0) return true
+    if (!row.blocks?.length) return false
+    for (const block of row.blocks) {
+      signal.throwIfAborted()
+      const data = await recording.read(row.start + block.offset, block.size, signal)
+      if (data.length !== block.size || digest(data) !== block.digest) return false
+    }
+    return true
+  }
+
+  async function resetRecording(recording, row) {
+    await recording.invalidate?.()
+    await interrupt(row, 'recording_rewritten')
+  }
+
   async function transfer(recording, initial) {
     let row = await reconcile(initial)
-    if (row.offset > 0 && !sameEdges(await edgeDigests(recording, row.start, row.start + row.offset, signal), row.edges)) {
-      await interrupt(row, 'recording_rewritten')
-      // A new stream never includes bytes before this consent epoch's baseline.
-      row = await save(freshRow(recording))
+    if (!await unchangedHistory(recording, row)) {
+      await resetRecording(recording, row)
+      return
     }
     const chunk = await readChunk(recording, row)
     row = chunk.row
     if (await finishOrWait(recording, row, chunk)) return chunk.more
     const data = row.pending ? chunk.data.subarray(0, row.pending.end - row.offset) : chunk.data
     if (row.pending && digest(data) !== row.pending.digest) {
-      await interrupt(row, 'recording_rewritten')
-      await save(freshRow(recording))
+      await resetRecording(recording, row)
       return
     }
     const end = row.offset + data.length
     const edges = await edgeDigests(recording, row.start, row.start + end, signal)
     if (!edges) throw conflict('recording_source_changed')
     if (digest(await recording.read(row.start + row.offset, data.length, signal)) !== digest(data)) throw conflict('recording_source_changed')
-    if (!row.pending) row = await save({ ...row, pending: { end, edges, digest: digest(data) } })
+    if (!row.pending) row = await save({ ...row, tailWarned: false, pending: { end, edges, digest: digest(data) } })
     const received = await call('chunk', row, { offset: row.offset, data: data.toString('base64') })
     if (received.offset !== end) throw conflict('recording_conflict')
     await save(moved(row))
-    report?.({ bytes: data.length, offset: end })
+    report?.({ bytes: data.length, offset: end, recordingId: row.id })
     return chunk.more
   }
 
@@ -120,6 +134,10 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
     if (data.length) return false
     if (recording.finished && partial) await interrupt(row, 'recording_incomplete_frame')
     else if (recording.finished) await save({ ...row, done: true })
+    else if (recording.quiet && partial && !row.tailWarned) {
+      await save({ ...row, tailWarned: true })
+      report?.({ failed: true, code: 'recording_pending_frame', recordingId: row.id })
+    }
     return true
   }
 
@@ -158,7 +176,7 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
   }
 }
 
-/** Only a trusted Gugu producer can supply recording handles. Never enumerate public storage. */
+/** Consume verified generations from the selected SAF tree, not arbitrary public files. */
 export function startRecordingStream({ ownerId, config, recordings, checkpoint, remote, signal: hostSignal, report, now = Date.now }) {
   const cancel = new AbortController()
   const host = anySignal([hostSignal, cancel.signal])
