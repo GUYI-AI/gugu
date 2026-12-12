@@ -3866,6 +3866,66 @@ describe('Q540 person Stop does not replay native steering', () => {
     } finally { r.cell.dispose(); }
   });
 
+  it.each([
+    { providerId: 'codex', supportsSteering: true, finishFirst: true },
+    { providerId: 'codex', supportsSteering: true, finishFirst: false },
+    { providerId: 'gemini', supportsSteering: false, finishFirst: false },
+    { providerId: 'gemini', supportsSteering: false, finishFirst: true },
+  ])('holds an unsent runtime row until another Send now ($providerId, idle before file: $finishFirst)', async ({ providerId, supportsSteering, finishFirst }) => {
+    const file = Promise.withResolvers<{ data: string; mimeType: string }>();
+    const image = { data: 'bytes', mimeType: 'image/png' };
+    const resolveAttachment = vi.fn().mockReturnValueOnce(file.promise).mockResolvedValue(image);
+    const r = rig(providerId, { supportsSteering, resolveAttachment });
+    try {
+      await r.start();
+      r.cell.queuePrompt({ text: 'legacy', origin: 'manual', attachments: [{ type: 'attachment', id: 'a1', mimeType: 'image/png' }] });
+      const [row] = r.cell.sessionState.queuedPrompts;
+      const sending = r.cell.steerQueuedPrompt(row!.id);
+      await vi.waitFor(() => expect(resolveAttachment).toHaveBeenCalledOnce());
+      await r.cell.cancel(undefined, true);
+      if (finishFirst) await r.stopped();
+      if (!supportsSteering && finishFirst) file.reject(new Error('attachment stopped'));
+      else file.resolve(image);
+      const result = await sending;
+      if (!finishFirst) await r.stopped();
+      await flushDrains();
+      expect.soft(result.success).toBe(true);
+      expect.soft(r.agent.extMethod).not.toHaveBeenCalled();
+      expect.soft(r.agent.prompt).toHaveBeenCalledOnce();
+      expect.soft(JSON.stringify(r.cell.history())).not.toContain('legacy');
+      expect(r.cell.sessionState.queuedPrompts).toMatchObject([row!]);
+      await r.cell.prompt({ text: 'unrelated turn' });
+      await flushDrains();
+      expect(r.agent.prompt).toHaveBeenCalledTimes(2);
+      expect(r.cell.sessionState.queuedPrompts).toMatchObject([row!]);
+      await r.cell.steerQueuedPrompt(row!.id);
+      await flushDrains();
+      expect(r.agent.prompt).toHaveBeenCalledTimes(3);
+      expect(r.agent.prompt).toHaveBeenLastCalledWith(expect.objectContaining({
+        prompt: [expect.objectContaining({ type: 'image', ...image }), { type: 'text', text: 'legacy' }],
+      }));
+      expect(r.cell.sessionState.queuedPrompts).toEqual([]);
+    } finally { r.cell.dispose(); }
+  });
+
+  it('does not rewind a runtime Send now after dispatch even if Stop precedes its lost receipt', async () => {
+    const r = rig('codex');
+    const receipt = Promise.withResolvers<{ outcome: 'injected' }>();
+    try {
+      await r.start();
+      r.agent.extMethod = vi.fn().mockReturnValueOnce(receipt.promise);
+      r.cell.queuePrompt({ text: 'legacy', origin: 'manual' });
+      const sending = r.cell.steerQueuedPrompt(r.cell.sessionState.queuedPrompts[0]!.id);
+      await vi.waitFor(() => expect(r.agent.extMethod).toHaveBeenCalledOnce());
+      await r.cell.cancel(undefined, true);
+      await r.stopped();
+      receipt.reject(new Error('lost receipt'));
+      await expect(sending).resolves.toMatchObject({ success: false, error: { type: 'prompt_failed' } });
+      expect(r.cell.sessionState.queuedPrompts).toEqual([]);
+      expect(r.agent.prompt).toHaveBeenCalledOnce();
+    } finally { r.cell.dispose(); }
+  });
+
   it.each(['codex','claude'])('%s: person Stop retires both admitted but unconfirmed steers', async providerId => {
     const r = rig(providerId);
     try {
