@@ -16,22 +16,28 @@ export function callsMe(message: MessageItem, viewer: string): boolean {
     && (!!message.to_user_ids?.includes(viewer) || !!message.to_user_ids?.includes('*') || message.reply_to_sender_user_id === viewer)
 }
 
+export function callAlbum(message: MessageItem): string | undefined {
+  return message.content_type === 'attachment' && message.send_group_size && message.send_group_id
+    ? message.sender_user_id + ':' + message.send_group_id : undefined
+}
+
 export function liveCallsOf(rows: readonly ChannelMessage[], viewer: string): LiveCall[] {
   return rows.flatMap(({ message, chat_id, seq }) => {
     if (!message || !callsMe(message, viewer)) return []
-    const album = message.content_type === 'attachment' && message.send_group_size && message.send_group_id
-      ? message.sender_user_id + ':' + message.send_group_id : undefined
+    const album = callAlbum(message)
     return [{ chatId: chat_id, seq, ...(album && { album }) }]
   })
 }
 
-const listeners = new Set<(calls: readonly LiveCall[]) => void>()
+// A same-opening count is handed off before the list erases it. It is not a new live message.
+type OpeningCallCount = { accountId: string; chatId: string; firstSeq: number; count: number }
+const listeners = new Set<(calls: readonly LiveCall[], opening?: OpeningCallCount) => void>()
 
-export function watchLiveCalls(listener: (calls: readonly LiveCall[]) => void): () => void {
+export function watchLiveCalls(listener: (calls: readonly LiveCall[], opening?: OpeningCallCount) => void): () => void {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
 }
 
-export function announceLiveCalls(calls: readonly LiveCall[]): void {
-  if (calls.length) for (const listener of [...listeners]) listener(calls)
+export function announceLiveCalls(calls: readonly LiveCall[], opening?: OpeningCallCount): void {
+  if (calls.length || opening) for (const listener of [...listeners]) listener(calls, opening)
 }

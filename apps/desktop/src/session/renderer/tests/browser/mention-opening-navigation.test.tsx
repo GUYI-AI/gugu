@@ -1,0 +1,255 @@
+import { act, useSyncExternalStore } from 'react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { page } from 'vitest/browser'
+import { ChatAreaPanel } from '@/components/ChatAreaPanel'
+import type { CapturedUnreadEntry } from '@/lib/chatUnreadLocator'
+import { chat, createReactHarness, message, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness'
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
+import '@/i18n/registerMessagingCatalog'
+import '@/styles/tokens.css'
+
+vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
+vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
+vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
+
+import { ChatStoreProvider, useChatStore } from '@/store/chatContext'
+import { ChatHistoryWindow } from '@/store/chatHistoryWindow'
+import { useChatUnreadStreamNavigation } from '@/lib/chatUnreadStreamNavigation'
+import { announceLiveCalls, watchLiveCalls, liveCallsOf } from '@/lib/messages/liveCalls'
+import { readNextCalls } from '@/lib/messages/nextCalls'
+import { attachChatLine } from '@/lib/chatLineChannel'
+import { conversationOpened, heldConversationEv, readConversationEvent } from '@/lib/conversationChannel'
+vi.mock('@/lib/messages/nextCalls', () => ({ NEXT_CALLS_BATCH: 20, readNextCalls: vi.fn() }))
+
+const who = 'user-1'
+const call = {message_id: 'm7', seq: 7}
+const listed = (calls: number) => chat({id:'group',kind:'group',name:'Group',next_message_seq:calls===1?21:41,first_call:call,first_unread:call,calls})
+const rows = (second:number) => Array.from({length:40}, (_,i) => message({id:'m'+(i+1),seq:i+1, chat_id:'group', sender_user_id:'sender',
+  created_at:'2026-11-19T08:00:00Z',content:'Message '+(i+1)+'. '+('A long line in a busy group. '.repeat(i%4+1)),to_user_ids: [7,second].includes(i+1)?[who]:[]}))
+let harness: ReturnType<typeof createReactHarness>
+const viewport = () => harness.container.querySelector<HTMLElement>('[data-unread-stream-surface="main"]')!
+const pill = () => harness.container.querySelector<HTMLElement>('[data-unread-mention]')
+const rect = (n:number) => viewport().querySelector<HTMLElement>('[data-msg-id="m'+n+'"]')?.getBoundingClientRect()
+const sees = (n:number) => !!rect(n) && rect(n)!.bottom>viewport().getBoundingClientRect().top && rect(n)!.top<viewport().getBoundingClientRect().bottom
+const settled = () => untilStable('stable scroll and label',()=>[viewport().scrollTop,viewport().scrollHeight,pill()?.textContent,pill()?.hasAttribute('aria-busy')])
+const clickTo = async (n:number) => {
+  await page.getByRole('button',{name:/mention(s)? of you/}).click()
+  await until('confirmed at m'+n,()=>sees(n)&&!pill()?.hasAttribute('aria-busy'))
+  await settled()
+}
+const cleanups: (()=>void)[] = []
+afterEach(()=>{for(const cleanup of cleanups.splice(0))cleanup();harness.cleanup();vi.mocked(readNextCalls).mockReset()})
+async function open(width:number, count:number, second:number, race=false) {
+  await page.viewport(width,700)
+  harness=createReactHarness()
+  let nav: ReturnType<typeof useChatUnreadStreamNavigation>
+  const chatsRef={current:[listed(count)]}
+  const deps={user:{id:who}, chatsRef, activeChatIdRef:{current:'group'},isChatOpen:()=>true,getMessageSnapshotEpoch:()=>1,setActiveChatId:vi.fn(),loadChats:vi.fn(),cancelChatOpenRef:{current:vi.fn()}}
+  function Navigation({visible}:{visible:boolean}){nav=useChatUnreadStreamNavigation(deps);return visible?<Content/>:null}
+  // This fixture ends off the tail. Keep its saved position out of other tests' default group viewport.
+  function Content(){
+    const base=useChatStore()
+    return <ChatStoreProvider value={{...base,unreadEntry:nav.entryFor('group')}}><div style={{height:600,display:'flex',flexDirection:'column'}}><ChatAreaPanel viewportKey="mention-opening" mobile={width===375}/></div></ChatStoreProvider>
+  }
+  const list = rows(second)
+  const show = async (entry?: CapturedUnreadEntry | null) => renderWithAppProviders(harness,<Navigation visible={!!entry}/>,{chat:{chats:chatsRef.current,activeChat:chatsRef.current[0],activeChatId:'group', messages:list, unreadEntry:entry??null,jumpToUnreadEntry:vi.fn()}})
+  await show()
+  await act(async()=>nav.beginChatOpen('group'))
+  const entry=nav!.entryFor('group')!
+  expect(entry.calls).toBe(count)
+  vi.mocked(readNextCalls).mockImplementation(async(_,after) => [second].filter(n=>n>after))
+  if(race){
+    // The open response already includes the queued event. Only the refreshed list can update the count.
+    const announced=vi.fn()
+    cleanups.push(watchLiveCalls(announced))
+    const events = new Map<string,(data:unknown)=>void>()
+    const joins: (()=>void)[]=[]
+    const failed=vi.fn()
+    const detach=attachChatLine({userId:who,chatId:'group',threadRootId:()=>null,memberReadSeqsChatRef:{current:'group'},readMemberReadSeqs:()=>({}),setMemberReadSeqs:vi.fn(),setThreadMessages:vi.fn(),noteCommittedMessages:vi.fn(),failed,
+      open:async()=>({ev:40,latestSeq:40,viewV:1,room:{roster:1,settings:1,tasks:1,announcements:1},reads:{}})},
+      {subscribe:(topic,name,cb,o)=>{events.set(topic+'|'+name,cb);joins.push(o.onSubscribed);return name},unsubscribe:()=>{}})
+    cleanups.push(detach)
+    const raw={ev:second,row:{...list[second-1],ev:second,deliveries:[],delivery_blocks:[],deleted_at:null,is_whisper:false,thread_root_id:null}}
+    const event=readConversationEvent('group','message',raw,who)
+    if(event.kind!=='message')throw Error('unexpected event')
+    expect(liveCallsOf([event.message],who)).toEqual([{chatId:'group',seq:second}])
+    for(const join of joins)join()
+    events.get('chat:group|message')!(raw)
+    await conversationOpened(who,'group')
+    expect(failed).not.toHaveBeenCalled()
+    expect(heldConversationEv(who,'group')).toBe(40)
+    expect(announced).not.toHaveBeenCalled()
+    chatsRef.current=[listed(2)]
+    nav!.finishChatOpen('group')
+  }
+  await show(entry)
+  await until('pill and tail',()=>!!pill() && !!rect(40))
+  await settled()
+  expect(nav!.entryFor('group')).toBe(entry)
+  expect(sees(7)).toBe(false)
+  return {entry,show,chatsRef,list}
+}
+it.each([1100,375])('open snapshot overtakes the captured count at %i', async width=>{
+  await open(width,1,21,true)
+  expect(sees(21)).toBe(false)
+  const before=pill()?.textContent
+  await clickTo(7)
+  expect(sees(21)).toBe(false)
+  expect(readNextCalls).not.toHaveBeenCalled()
+  expect(pill()).not.toBeNull()
+  await clickTo(21)
+  expect(before).toContain('2 mentions')
+  expect(readNextCalls).toHaveBeenCalledOnce()
+  expect(pill()).toBeNull()
+  expect(readNextCalls).toHaveBeenCalledWith('group',7)
+})
+it.each([1100,375])('reader scrolls between two sparse mentions at %i', async width=>{
+  await open(width,2,32)
+  await clickTo(7)
+  await until('scroll to m18',()=>{if(sees(18)&&!sees(8))return true;viewport().scrollTop+=100;return false})
+  await settled()
+  expect(sees(32)).toBe(false)
+  expect(rect(8)!.bottom).toBeLessThanOrEqual(viewport().getBoundingClientRect().top)
+  const direction=pill()?.textContent, top=viewport().scrollTop
+  const below=rect(32)?rect(32)!.top>=viewport().getBoundingClientRect().bottom:'unmounted'
+  expect(readNextCalls).not.toHaveBeenCalled()
+  await clickTo(32)
+  expect(below).not.toBe(false)
+  expect(readNextCalls).toHaveBeenCalledWith('group',7)
+  expect(pill()).toBeNull()
+  expect(viewport().scrollTop).toBeGreaterThan(top)
+  expect(direction).toContain('↓')
+})
+it.each([1100,375])('off-tail live call during reveal with refreshed list at %i', async width=>{
+  const {entry,show,chatsRef}=await open(width,1,0)
+  const live = vi.fn()
+  cleanups.push(watchLiveCalls(live))
+  const handle = () => {
+    if(!pill()?.hasAttribute('aria-busy') || !sees(7))return
+    viewport().removeEventListener('scroll',handle)
+    announceLiveCalls([{chatId:'group',seq:41}])
+  }
+  viewport().addEventListener('scroll',handle)
+  await clickTo(7)
+  expect(live).toHaveBeenCalledOnce()
+  chatsRef.current=[{...listed(1),...unread(0),last_read_seq:40,next_message_seq:42}]
+  await show(entry)
+  await settled()
+  expect(sees(7)).toBe(true)
+  expect(pill()?.textContent).toContain('↓')
+  expect(pill()?.textContent).toContain('1 mention')
+})
+
+it.each([1100,375])('scroll past a known mention then jump back down at %i', async width=>{
+  await open(width,1,0)
+  expect(pill()?.textContent).toContain('↑')
+  await until('scroll above the target',()=>{if(sees(1))return true;viewport().scrollTop-=160;return false})
+  await settled()
+  const before=pill()?.textContent,top=viewport().scrollTop
+  expect(rect(7)!.top).toBeGreaterThan(viewport().getBoundingClientRect().top)
+  await clickTo(7)
+  expect(sees(7)).toBe(true)
+  expect(before).toContain('↓')
+  expect(viewport().scrollTop).toBeGreaterThan(top)
+  expect(readNextCalls).not.toHaveBeenCalled()
+})
+it.each([1100,375])('late refresh after the first press preserves the opening at %i', async width=>{
+  const {entry,show,chatsRef}=await open(width,1,21)
+  await clickTo(7)
+  expect(pill()).toBeNull()
+  chatsRef.current=[listed(2)]
+  await show(entry)
+  await settled()
+  expect(pill()?.textContent).toContain('↓')
+  expect(pill()?.textContent).toContain('1 mention')
+  await clickTo(21)
+  expect(readNextCalls).toHaveBeenCalledOnce()
+  expect(pill()).toBeNull()
+})
+it.each([1100,375])('a list refresh while reading the first mention cannot replace the opening at %i', async width=>{
+  const {entry,show,chatsRef}=await open(width,1,0)
+  await clickTo(7)
+  const changed = { message_id: 'm22', seq: 22 }
+  chatsRef.current=[{...listed(2),first_call:changed,first_unread:changed}]
+  await show(entry)
+  await settled()
+  expect(pill()).toBeNull()
+  expect(readNextCalls).not.toHaveBeenCalled()
+})
+
+const pagedMentions = Array.from({length:25}, (_,i)=>20+2*i)
+const pagedRows = Array.from({length:69}, (_,i)=>message({
+  id:'m'+(i+1), seq:i+1, chat_id:'group', sender_user_id:i%2?'sender':'other',
+  created_at:'2026-11-19T08:00:00Z', content:i===68?('A plain trailing message.\n\n'.repeat(36)):'Message '+(i+1),
+  to_user_ids:pagedMentions.includes(i+1)?[who]:[],
+}))
+const tailGap = () => viewport().scrollHeight - viewport().clientHeight - viewport().scrollTop
+
+async function openPagedMentions() {
+  await page.viewport(1280,900)
+  harness=createReactHarness()
+  const first={message_id:'m20',seq:20}
+  const group={...listed(25),next_message_seq:70,first_unread:first,first_call:first}
+  const history=new ChatHistoryWindow(who)
+  history.reset('group')
+  await history.restoreAnchor(async()=>({messages:pagedRows.slice(0,40),hasNewer:true}))
+  const release=Promise.withResolvers<void>()
+  const fetchPage=vi.fn(async()=>{await release.promise;return pagedRows.slice(40)})
+  const loadNewer=async()=>{await history.load('newer',fetchPage)}
+  function Content(){
+    const base=useChatStore()
+    const window=useSyncExternalStore(history.subscribe,history.getSnapshot)
+    return <ChatStoreProvider value={{...base,messages:window.messages,messageWindow:window,loadNewerMessages:loadNewer}}>
+      <div style={{height:900,display:'flex',flexDirection:'column'}}><ChatAreaPanel viewportKey="mention-paged-tail"/></div>
+    </ChatStoreProvider>
+  }
+  vi.mocked(readNextCalls).mockImplementation(async(_,after)=>pagedMentions.filter(n=>n>after).slice(0,20))
+  const consume=vi.fn()
+  const unreadEntry:CapturedUnreadEntry={chatId:'group',calls:25,
+    locator:{message_id:'m20',message_seq:20,first_call:first},consume}
+  await renderWithAppProviders(harness,<Content/>,{chat:{chats:[group],activeChat:group,activeChatId:'group',unreadEntry}})
+  await until('the opening mention pill is present',()=>!!pill() && !!rect(40))
+  await settled()
+  return {fetchPage,history,release,consume}
+}
+async function clickPagedMention(seq:number, remaining:number){
+  expect(pill()?.textContent ?? '', 'before jumping to m'+seq).toMatch(new RegExp(' '+remaining+' mentions? of you'))
+  await clickTo(seq)
+  expect(viewport().querySelector('[data-msg-id="m'+seq+'"].msg-src-flash')).not.toBeNull()
+}
+async function appendAfterEight(){
+  const opened=await openPagedMentions()
+  for(const [index,seq] of pagedMentions.slice(0,8).entries()) await clickPagedMention(seq,25-index)
+  expect(opened.history.getSnapshot().messages).toHaveLength(40)
+  viewport().scrollTop=viewport().scrollHeight
+  await until('the newer page is pending at the end of the old window',()=>opened.fetchPage.mock.calls.length===1 && tailGap()<=1)
+  await settled()
+  expect(opened.history.getSnapshot().hasNewer).toBe(true)
+  expect(pill()?.textContent).toContain('17 mentions')
+  const consumedBeforePage = opened.consume.mock.calls.length
+  await act(async()=>opened.release.resolve())
+  await until('29 newer rows have been appended',()=>opened.history.getSnapshot().messages.length===69 && !opened.history.getSnapshot().hasNewer)
+  await settled()
+  expect(tailGap()).toBeGreaterThan(80)
+  return {opened,consumedBeforePage}
+}
+
+it('keeps all remaining mentions when the 40-row history window grows to 69 during the eighth jump',async()=>{
+  const {opened,consumedBeforePage}=await appendAfterEight()
+  expect(pill()?.textContent).toContain('17 mentions')
+  expect(opened.consume).toHaveBeenCalledTimes(consumedBeforePage)
+  for(const [index,seq] of pagedMentions.slice(8).entries()) await clickPagedMention(seq,17-index)
+  expect(sees(pagedMentions[24]!)).toBe(true)
+  expect(pill()).toBeNull()
+})
+
+it('still dismisses the remaining mentions after the reader scrolls to the real tail',async()=>{
+  await appendAfterEight()
+  expect(pill()?.textContent).toContain('17 mentions')
+  await until('scroll reaches the real tail of the appended page',()=>{
+    if(tailGap()<=1 && sees(69) && !pill()) return true
+    viewport().scrollTop=viewport().scrollHeight
+    return false
+  })
+  expect(pill()).toBeNull()
+})

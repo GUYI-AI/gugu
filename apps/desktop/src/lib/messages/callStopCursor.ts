@@ -1,4 +1,5 @@
-import type { LiveCall } from './liveCalls'
+import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { callAlbum, callsMe, type LiveCall } from './liveCalls'
 
 /**
  * @@@call-stop-cursor — the calls the 「↑ New messages」 pill steps through in one opening of a conversation: the first
@@ -17,7 +18,7 @@ export type CallStopCursor = {
   /** The server's calls are known up to here; `more`: it may hold some after. */
   asked: number
   more: boolean
-  /** The list's count when it opened: what the pill shows while the server may hold more than is known. */
+  /** The list's count for this opening's first call, including any refresh before the opening read clears it. */
   calls: number
 }
 
@@ -52,11 +53,23 @@ export function withLiveCalls(cursor: CallStopCursor, calls: readonly LiveCall[]
 export function remainingCallStops(cursor: CallStopCursor | null): number {
   if (!cursor) return 0
   const known = cursor.seqs.length - cursor.next
-  return cursor.more ? Math.max(known, cursor.calls - cursor.next, 1) : known
+  // A possible next page is not itself an unread call.
+  return cursor.more ? Math.max(known, cursor.calls - cursor.next) : known
 }
 
-export function currentCallStop(cursor: CallStopCursor | null): number | undefined {
-  return cursor ? cursor.seqs[cursor.next] : undefined
+/** Between pages use the next actual call in the loaded window, not the ordinary message after the last stop.
+ * Its position is provisional: a press still asks for the page in case an earlier stop lies outside the window. */
+export function currentCallStop(cursor: CallStopCursor | null, messages: readonly MessageItem[] = [], viewer?: string | null): number | undefined {
+  const known = cursor?.seqs[cursor.next]
+  if (!cursor || !viewer || !needsServerCalls(cursor) || !remainingCallStops(cursor)) return known
+  let passedAlbum: string | undefined
+  for (const row of messages) {
+    if (row.chat_id !== cursor.chatId) continue
+    if (row.seq === cursor.asked) passedAlbum = callAlbum(row)
+    if (row.seq > cursor.asked && (known === undefined || row.seq < known) && callsMe(row, viewer)
+      && (!passedAlbum || callAlbum(row) !== passedAlbum)) return row.seq
+  }
+  return known
 }
 
 /** The press has to ask the server first: nothing known is ahead, or what is ahead lies past what the server answered. */

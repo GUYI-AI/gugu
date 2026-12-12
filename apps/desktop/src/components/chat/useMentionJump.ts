@@ -7,6 +7,7 @@ import {
 import { watchLiveCalls } from '@/lib/messages/liveCalls'
 import { NEXT_CALLS_BATCH, readNextCalls } from '@/lib/messages/nextCalls'
 import { isAppActive } from '@/lib/onScreenChat'
+import { useChatStoreSelect } from '@/store/chatContext'
 import { readMainMessageAt } from '@/store/chatWindowPublication'
 import { messageRowElement } from './messageAlbum'
 
@@ -58,21 +59,42 @@ export function useMentionJump(input: Input) {
     leftBottomRef.current = false
     setCursor(startCallStops(entry.chatId, entry.locator.first_call?.seq ?? null, entry.calls))
   }, [entry, chatId])
-  useEffect(() => watchLiveCalls((calls) => {
+  // A call covered by the open response isn't announced again. Only a refresh anchored at the same first
+  // call describes this opening: don't reset its position, or let a subsequent read erase its stops.
+  const listed = useChatStoreSelect(({ activeChat }) => activeChat && activeChat.id === cursor?.chatId
+    && activeChat.first_call && activeChat.first_call.seq === cursor.seqs[0] ? activeChat.calls : 0)
+  useEffect(() => {
+    if (listed) setCursor(now => retainOpeningCount(now, listed))
+  }, [listed, cursor?.opening])
+  useEffect(() => watchLiveCalls((calls, opening) => {
+    if (opening) {
+      if (presentedRef.current && opening.accountId === accountId) setCursor(current =>
+        current?.chatId === opening.chatId && current.seqs[0] === opening.firstSeq
+          ? retainOpeningCount(current, opening.count) : current)
+      return
+    }
     // A call landing at the bottom I am reading is seen as it lands.
     if (presentedRef.current && isAtBottomRef.current && isAppActive()) return
     setCursor(current => current && withLiveCalls(current, calls))
-  }), [isAtBottomRef])
+  }), [accountId, isAtBottomRef])
 
   const dismiss = useCallback(() => {
     setCursor(current => current && startCallStops(current.chatId, null))
     entry?.consume()
   }, [entry])
   const onAtBottomChange = useCallback((atBottom: boolean) => { if (!atBottom) leftBottomRef.current = true }, [])
-  useEffect(() => { if (atTail && leftBottomRef.current && remainingCallStops(cursorRef.current) > 0) dismiss() }, [atTail, dismiss])
+  useEffect(() => {
+    const viewport = scrollerRef.current
+    if (!atTail || !leftBottomRef.current || !remainingCallStops(cursorRef.current) || !viewport) return
+    // A newer page can reach the server tail before the viewport reports its new bottom.
+    const last = [...viewport.firstElementChild?.children ?? []].findLast(row => row.hasAttribute('aria-posinset'))
+    const position = last?.getAttribute('aria-posinset')
+    if (position && position === last?.getAttribute('aria-setsize')
+      && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 80) dismiss()
+  }, [atTail, dismiss, scrollerRef])
 
   // Which way the next stop is from what is on screen, kept as the reader scrolls.
-  const stop = currentCallStop(cursor) ?? (cursor?.more ? cursor.asked + 1 : undefined)
+  const stop = currentCallStop(cursor, messages, accountId)
   useEffect(() => {
     const scroller = scrollerRef.current
     if (!scroller || stop === undefined) return
@@ -103,7 +125,7 @@ export function useMentionJump(input: Input) {
           if (!current()) return
           update(cursor => withServerCalls(cursor, seqs, NEXT_CALLS_BATCH))
         }
-        const seq = currentCallStop(here)
+        const seq = currentCallStop(here, messages, accountId)
         if (seq === undefined) return
         const message = await stopMessage(messages, accountId, chatId, seq)
         if (!current()) return
@@ -122,6 +144,10 @@ export function useMentionJump(input: Input) {
   return { mentions, dismissUnread: dismiss, onAtBottomChange }
 }
 
+function retainOpeningCount(cursor: CallStopCursor | null, count: number): CallStopCursor | null {
+  return cursor?.more && count > cursor.calls ? { ...cursor, calls: count } : cursor
+}
+
 /** The message at a stop, from what is loaded or read from the server; null when it is gone or hidden from me. */
 async function stopMessage(messages: readonly MessageItem[], accountId: string, chatId: string, seq: number): Promise<MessageItem | null> {
   const message = messages.find(row => row.chat_id === chatId && row.seq === seq && !row.thread_root_id)
@@ -129,11 +155,13 @@ async function stopMessage(messages: readonly MessageItem[], accountId: string, 
   return message && !message.retracted_at && !message.unreadable ? message : null
 }
 
-/** The stop at `seq` is not above the viewport: its row is on screen or under it, or it is not loaded and comes after what is. */
+/** The stop at `seq` is not above the viewport: its row is on screen or under it, or it follows the mounted range. */
 function stopIsBelow(scroller: HTMLElement, messages: readonly MessageItem[], seq: number): boolean {
   const message = messages.find(row => row.seq === seq && !row.thread_root_id)
   const row = message && messageRowElement(scroller, message.id, seq)
   if (row) return row.getBoundingClientRect().bottom > scroller.getBoundingClientRect().top
-  const first = messages.find(row => !row.thread_root_id)
+  // The virtual list can start well after the loaded window. Compare seqs, not a row index (albums share a row).
+  const firstId = scroller.querySelector<HTMLElement>('[data-msg-id]')?.dataset.msgId
+  const first = messages.find(row => firstId ? row.id === firstId : !row.thread_root_id)
   return first !== undefined && seq > first.seq
 }
