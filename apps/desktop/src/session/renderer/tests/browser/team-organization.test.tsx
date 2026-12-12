@@ -52,7 +52,7 @@ it('opens on the sky, goes into a department and the one inside it, and comes ba
   await mount(api)
   await expect.element(page.getByRole('tab', { name: '星图', exact: true })).toHaveAttribute('aria-selected', 'true')
   expect(sky().dataset.focus).toBe('root')
-  const ray = sky().querySelector('.gg-team-sky-sector > line')!
+  const ray = sky().querySelector('.gg-team-sky-sector [data-rays]')!
   expect(getComputedStyle(ray).stroke).not.toBe('none')
   expect(api.roster).not.toHaveBeenCalled()
   await expect.element(page.getByText('9 个智能体在用')).toBeVisible()
@@ -68,6 +68,68 @@ it('opens on the sky, goes into a department and the one inside it, and comes ba
   await until('one level up', () => sky().dataset.focus === 'unit-dev')
   await userEvent.click(page.getByRole('navigation', { name: '组织图' }).getByRole('button', { name: '全团队' }))
   await until('the whole team again', () => sky().dataset.focus === 'root')
+})
+
+it('moves the branch and the ends of its curves together before showing labels and flow', async () => {
+  await mount(spied())
+  const active = () => sky().querySelector<HTMLElement>('.gg-team-sky-projection > .gg-team-sky-scene')!
+  const exit = sky().querySelector<HTMLElement>('.gg-team-sky-exit')!
+  const samples: { gap: number; old: number; next: number; flow: string }[] = []
+  let frame = 0
+  const sample = () => {
+    const layer = active()
+    const edge = layer.querySelector<SVGPathElement>('.gg-team-sky-edge')
+    if (edge && layer.hasAttribute('data-flying')) {
+      const core = layer.querySelector<SVGGElement>('[data-star="unit-dev"]')!
+      const matrix = new DOMMatrix(getComputedStyle(core).transform), radius = core.querySelector<SVGCircleElement>('.gg-team-sky-core')!.r.baseVal.value
+      const line = edge.getPointAtLength(0)
+      samples.push({
+        gap: Math.hypot(line.x - matrix.e - radius * matrix.a - 3, line.y - matrix.f),
+        old: Number(getComputedStyle(exit.querySelector('.gg-team-sky-center')!).opacity),
+        next: Number(getComputedStyle(layer.querySelector('.gg-team-sky-focus')!).opacity),
+        flow: getComputedStyle(layer.querySelector('.gg-team-sky-flow')!).display,
+      })
+    }
+    frame = requestAnimationFrame(sample)
+  }
+  try {
+    frame = requestAnimationFrame(sample)
+    await userEvent.click(word('研发部'))
+    await until('the department settles', () => sky().dataset.focus === 'unit-dev' && !active().hasAttribute('data-flying'))
+  } finally { cancelAnimationFrame(frame) }
+  expect(samples.some(s => s.old > 0 && s.next === 0)).toBe(true)
+  expect(samples.some(s => s.old === 0 && s.next > 0)).toBe(true)
+  expect(samples.every(s => s.gap < .25 && s.flow === 'none')).toBe(true)
+  expect(exit.childElementCount).toBe(0)
+  expect(getComputedStyle(active().querySelector('.gg-team-sky-flow')!).display).not.toBe('none')
+})
+
+it('clears the outgoing phone layer and restores its scale when a user returns mid-flight', async () => {
+  await page.viewport(390, 844)
+  await mount(spied(), <div className="gg-settings-body" data-team-settings style={{ display: 'flex', height: 844 }}><TeamMobilePage /></div>)
+  const layer = () => sky().querySelector<HTMLElement>('.gg-team-sky-projection')!
+  const initial = layer().getBoundingClientRect()
+  await userEvent.click(word('研发部'))
+  await until('the previous map is inert', () => !!sky().querySelector('.gg-team-sky-exit[inert] > [data-flying]'))
+  await userEvent.click(page.getByTestId('team-sky'), { position: { x: 20, y: 20 } })
+  await until('the whole team settles', () => sky().dataset.focus === 'root' && !sky().querySelector('[data-flying]'))
+  expect(sky().querySelectorAll('.gg-team-sky-scene')).toHaveLength(1)
+  expect(sky().querySelectorAll('.gg-team-sky-row')).toHaveLength(0)
+  expect(layer().getBoundingClientRect().width).toBeCloseTo(initial.width, 1)
+  expect(layer().getBoundingClientRect().height).toBeCloseTo(initial.height, 1)
+})
+
+it('does not retain the previous map when reduced motion is on', async () => {
+  await mount(spied())
+  const query = window.matchMedia.bind(window)
+  const media = vi.spyOn(window, 'matchMedia').mockImplementation(name =>
+    query(name === '(prefers-reduced-motion: reduce)' ? '(min-width: 0px)' : name))
+  try {
+    await userEvent.click(word('研发部'))
+    await expect.element(word('移动小队')).toBeVisible()
+    expect(sky().querySelector('[data-flying]')).toBeNull()
+    expect(sky().querySelector('.gg-team-sky-exit')!.childElementCount).toBe(0)
+  } finally { media.mockRestore() }
 })
 
 it('opens a person from the sky, and takes a searched department into view', async () => {

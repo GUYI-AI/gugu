@@ -13,6 +13,7 @@ import { birthGroupLabel, privateGroupList } from './copy'
 import { SkyDust, SkyStars, SkyTrails, SkyFlow } from './TeamSkyDrawing'
 import { TeamReadFailed, TeamReadingState } from './TeamPrimitives'
 import { OrganizationLegend, useBranchSize, usePersonAgents, type OrganizationViewProps } from './TeamOrganizationCards'
+import { useSkyFlight } from './useSkyFlight'
 import './team-sky.css'
 
 const AGENTS_READ = 6
@@ -55,7 +56,7 @@ function DepartmentScene({ branch, scene, phone, loading, onOpen, openPerson, op
   const press = (act: () => void) => (event: React.MouseEvent) => { event.stopPropagation(); act() }
   const seatAct = (seat: ActiveSeat) => () => openPerson(seatTarget(seat))
   return <>
-    <svg className="gg-team-sky-lines" aria-hidden="true">{edges.map(edge => <path key={edge.key} className="gg-team-sky-edge" d={edge.path} data-small={edge.small || undefined} data-dashed={edge.dashed || undefined} />)}</svg>
+    <svg className="gg-team-sky-lines" aria-hidden="true">{edges.map(edge => <path key={edge.key} data-end={edge.end} className="gg-team-sky-edge" d={edge.path} data-small={edge.small || undefined} data-dashed={edge.dashed || undefined} />)}</svg>
     <SkyFlow edges={edges} />
     <div className="gg-team-sky-focus" style={vars({ '--x': focus.x, '--y': focus.y + focus.r * 1.25 + 14 })}><strong title={branch.name}>{branch.name}</strong>
       {branch.key !== UNASSIGNED_KEY && <span>{branch.leader ? t('departmentLeader', { name: branch.leader }) : t('departmentNoLeader')}</span>}<span>{words(branch.counts)}</span><small>{t('organizationVisible')}</small></div>
@@ -148,17 +149,22 @@ function useSkyNavigation({ context, target, phone, setFocus, closePerson }: Sky
   return { group, list, seat, reading, crumbs, navigate, back, setListKey, setSelected }
 }
 
-function StarMap({ context, tree, openPerson, openGroup, openMore, branches, branch, size, navigate }: Pick<SkyProps, 'context' | 'tree' | 'openPerson' | 'openMore'>
-  & OpenGroup & { branches: SkyBranch[]; branch?: SkyBranch; size: SkySize; navigate: (key: string) => void }) {
+function StarMap({ context, tree, openPerson, openGroup, openMore, branches, branch, size, scale, navigate }: Pick<SkyProps, 'context' | 'tree' | 'openPerson' | 'openMore'>
+  & OpenGroup & { branches: SkyBranch[]; branch?: SkyBranch; size: SkySize; scale: number; navigate: (key: string) => void }) {
   const reads = useDepartmentReads({ context }, branch)
   const overview = useMemo(() => skyOverview(branches, size), [branches, size])
   const scene = branch && skyDepartment(branch, size, reads.direct, reads.people, reads.agents, reads.groups)
+  const focus = branch?.key ?? ROOT_KEY, stars = scene?.stars ?? overview.stars
+  const { layer, exit } = useSkyFlight(focus, stars, size, scale)
   return <>
     {reads.failed && <TeamReadFailed reading={reads.failed} />}
-    <div key={branch?.key ?? ROOT_KEY} className="gg-team-sky-scene">{scene && branch
-      ? <DepartmentScene branch={branch} scene={scene} phone={size.phone} loading={reads.loading} onOpen={navigate} openPerson={openPerson} openGroup={openGroup} openMore={openMore} />
-      : <Overview sky={overview} context={context} tree={tree} phone={size.phone} onOpen={navigate} />}</div>
-    <SkyStars stars={scene?.stars ?? overview.stars} size={size} focus={branch?.key ?? ROOT_KEY} />
+    <div ref={exit} aria-hidden="true" className="gg-team-sky-exit" inert />
+    <div key={focus} ref={layer} className="gg-team-sky-scene">
+      {scene && branch
+        ? <DepartmentScene branch={branch} scene={scene} phone={size.phone} loading={reads.loading} onOpen={navigate} openPerson={openPerson} openGroup={openGroup} openMore={openMore} />
+        : <Overview sky={overview} context={context} tree={tree} phone={size.phone} onOpen={navigate} />}
+      <SkyStars stars={stars} />
+    </div>
   </>
 }
 
@@ -194,7 +200,7 @@ export function TeamOrganizationSky(props: SkyProps) {
         {target ? seat ? <SkyPerson key={seat.id} context={context} seat={seat} group={group} openGroup={next => setSelected({ target, group: next })} />
           : <TeamReadingState reading={reading} />
           : list ? <SkyDepartmentList key={list.key} context={context} branch={list} openPerson={openPerson} openDepartment={navigate} close={back} />
-          : <StarMap context={context} tree={tree} size={size} branch={branch} branches={branches} navigate={navigate}
+          : <StarMap context={context} tree={tree} size={size} scale={scale} branch={branch} branches={branches} navigate={navigate}
             openGroup={(owner, group) => {
               const person = seatTarget(owner)
               if (!phone) setSelected({ target: person, group })

@@ -5,7 +5,7 @@ import { DEPARTMENT_CARDS, remainingAgents, ROOT_KEY, UNASSIGNED_KEY, type Direc
 export type SkySize = { width: number; height: number; phone: boolean }
 export type SkyBranch = { key: string; name: string; parent: string; counts: DepartmentCounts; leader: string | null; children: SkyBranch[]
   /** How many people are in it directly. */ direct: number }
-export type SkyStar = { key: string; x: number; y: number; r: number; glow: number; /** The star it flies out of. */ from: string | null
+export type SkyStar = { key: string; x: number; y: number; r: number; glow: number; /** The star it flies out of. */ from: string | null; crowd?: string
   tone: 'star' | 'dim' | 'more' | 'working' | 'waiting' | 'idle'; seat?: ActiveSeat }
 export type SkyWord = { x: number; y: number; width: number; anchor: 'start' | 'middle' | 'end' }
 
@@ -64,7 +64,7 @@ export function skyOverview(branches: SkyBranch[], { width, height, phone }: Sky
     for (let i = 0; i < crowd; i++) {
       const a = cursor + room * (crowd > 1 ? .12 + .76 * i / (crowd - 1) : .5) + (skyHash(branch.name, angleSeed, i) - .5) * room * .06
       const to: SkyStar = { key: branch.key + '/crowd/' + i, ...at(a, .79 + skyHash(branch.name, distanceSeed, i) * .09),
-        r: (phone ? 1.3 : 1.8) * scale, from: star.key, tone: 'star', glow: .4 }
+        r: (phone ? 1.3 : 1.8) * scale, crowd: sector.branch.key, from: star.key, tone: 'star', glow: .4 }
       sector.dots.push({ from: star, to })
       stars.push(to)
     }
@@ -119,7 +119,7 @@ function overviewWords(angles: number[], { x, y, r }: { x: number; y: number; r:
 export type SkyChild = { key: string; y: number; height: number; star: SkyStar; preview: SkyPreview[]; groups?: boolean; /** Where the line for what is left over goes. */ rest: { x: number; y: number; width: number; count: number; departments: number } | null }
   & ({ kind: 'department'; branch: SkyBranch } | { kind: 'person'; seat: ActiveSeat })
 export type SkyPreview = { star: SkyStar; word: SkyWord } & ({ kind: 'department'; branch: SkyBranch } | { kind: 'person'; seat: ActiveSeat } | { kind: 'agent'; agent: AgentPreview } | { kind: 'group'; group: BirthGroup; owner: ActiveSeat })
-export type SkyEdge = { key: string; path: string; length: number; small: boolean; dashed: boolean }
+export type SkyEdge = { key: string; end: string; path: string; length: number; small: boolean; dashed: boolean }
 export type SkyDepartment = { focus: SkyStar; children: SkyChild[]; more: { star: SkyStar; word: SkyWord; count: number; departments: number; agents: number | null } | null; edges: SkyEdge[]; stars: SkyStar[] }
 const ROWS = 7
 
@@ -138,9 +138,24 @@ export function skyRay({ from, to }: { from: SkyStar; to: SkyStar }) {
   return { x1: from.x + ux * ra, y1: from.y + uy * ra, x2: to.x - ux * rb, y2: to.y - uy * rb }
 }
 
-function curve(from: SkyStar, to: SkyStar, small: boolean, dashed = false): SkyEdge {
+const tenth = (n: number) => Math.round(n * 10) / 10
+
+/** A sector's crowd has one ink and no individual hit targets. Keep each trajectory, batch the SVG paths. */
+export function skyCrowd(dots: SkySector['dots'], ratio = 1) {
+  let rays = '', cores = ''
+  for (const edge of dots) {
+    const ray = skyRay(edge)
+    if (ray) rays += 'M' + tenth(ray.x1 / ratio) + ' ' + tenth(ray.y1 / ratio) + 'L' + tenth(ray.x2 / ratio) + ' ' + tenth(ray.y2 / ratio)
+    const { x, y, r } = edge.to
+    const radius = tenth(r / ratio), arc = 'a' + radius + ' ' + radius + ' 0 1 0 '
+    cores += 'M' + tenth((x - r) / ratio) + ' ' + tenth(y / ratio) + arc + 2 * radius + ' 0' + arc + -2 * radius + ' 0'
+  }
+  return { rays, cores }
+}
+
+export function skyCurve(from: SkyStar, to: SkyStar, small: boolean, dashed = false): SkyEdge {
   const start = from.x + from.r + 3, end = to.x - to.r - 3, middle = (start + end) / 2, at = (n: number) => Math.round(n * 10) / 10
-  return { key: `${from.key}>${to.key}`, small, dashed, length: Math.hypot(end - start, to.y - from.y) * 1.08, path: `M${at(start)} ${at(from.y)}C${at(middle)} ${at(from.y)} ${at(middle)} ${at(to.y)} ${at(end)} ${at(to.y)}` }
+  return { key: `${from.key}>${to.key}`, end: to.key, small, dashed, length: Math.hypot(end - start, to.y - from.y) * 1.08, path: `M${at(start)} ${at(from.y)}C${at(middle)} ${at(from.y)} ${at(middle)} ${at(to.y)} ${at(end)} ${at(to.y)}` }
 }
 
 function groupStar(group: BirthGroup, base: Pick<SkyStar, 'from' | 'x' | 'y'>): SkyStar {
@@ -188,7 +203,7 @@ export function skyDepartment(branch: SkyBranch, { width, height, phone }: SkySi
     cursor += tall
     const key = row.kind === 'department' ? row.branch.key : `${branch.key}/${row.seat.id}`, size = row.kind === 'department' ? row.branch.counts.agents.agent_count : 0
     const star: SkyStar = { key, x: column, y, r: row.kind === 'person' ? Math.max(11, radius(size)) : radius(size), glow: glow(size), from: focus.key, tone: 'star', ...row.kind === 'person' ? { seat: row.seat } : {} }
-    stars.push(star); edges.push(curve(focus, star, false))
+    stars.push(star); edges.push(skyCurve(focus, star, false))
     const step = Math.min(40, tall * .86 / Math.max(1, lines)), first = y - step * (lines - 1) / 2
     const preview = items.map((item, at): SkyPreview => {
       const base = { x: far, y: first + at * step, from: key }
@@ -196,14 +211,14 @@ export function skyDepartment(branch: SkyBranch, { width, height, phone }: SkySi
         : item.kind === 'agent' ? { ...base, key: item.agent.id, r: 3.2, glow: 0, tone: item.agent.bucket }
         : item.kind === 'person' ? { ...base, key: `${key}/${item.seat.id}`, r: 8, glow: 0, tone: 'star', seat: item.seat }
           : { ...base, key: item.branch.key, r: radius(item.branch.counts.agents.agent_count) * .5, glow: glow(item.branch.counts.agents.agent_count) * .85, tone: 'star' }
-      stars.push(dot); edges.push(curve(star, dot, true))
+      stars.push(dot); edges.push(skyCurve(star, dot, true))
       return { ...item, star: dot, word: { x: far + dot.r + 9, y: dot.y, anchor: 'start', width: Math.max(40, width - far - dot.r - 13) } }
     })
     return { ...row, key, y, height: tall, star, preview, groups: inside[index].groups, rest: count + hidden > 0 ? { x: far - 4, y: first + (lines - 1) * step, width: Math.max(40, width - far), count, departments: hidden } : null }
   })
   if (!rest) return { focus, children, more: null, edges, stars }
   const star: SkyStar = { key: `${branch.key}/more`, x: column, y: Math.min(bottom, Math.max(cursor + unit * 1.2, (children.at(-1)?.y ?? top) + (phone ? 62 : 72))), r: 6, glow: 0, from: focus.key, tone: 'more' }
-  stars.push(star); edges.push(curve(focus, star, false, true))
+  stars.push(star); edges.push(skyCurve(focus, star, false, true))
   // A direct page counts only visible agents. Overlapping child departments cannot be added to that total.
   const hiddenAgents = direct && !hiddenDepartments ? remainingAgents(direct, seats) : null
   return { focus, children, edges, stars, more: { star, count: hiddenPeople, departments: hiddenDepartments, agents: hiddenAgents, word: { x: column + 16, y: star.y, anchor: 'start', width: Math.max(60, width - column - 24) } } }
