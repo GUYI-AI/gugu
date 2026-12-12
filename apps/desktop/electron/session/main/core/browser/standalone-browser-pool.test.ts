@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import path from 'node:path';
-import { StandaloneBrowserPool, type StandaloneBrowserDriver, type StandaloneHostCommand } from './standalone-browser-pool';
+import { StandaloneBrowserPool, type StandaloneBrowserDriver, type StandaloneHostCommand, type StandaloneProfilePage } from './standalone-browser-pool';
 
 type Page = { id: string; hostCommand?: StandaloneHostCommand };
-type Screen = { state(): { url: string } };
+type Screen = StandaloneProfilePage;
 type Driver = StandaloneBrowserDriver<Page, Screen>;
 type Installation = { executable: string; version: string };
 
