@@ -49,7 +49,7 @@ export function FileSelectionMenu({ items, text, anchor, container, onCite, onSe
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') latest.current.onClose()
     }
-    const removeKeys = registerKeyLayer(event => { if (event.currentTarget === doc) selectionKey(menu, event) })
+    const removeKeys = registerKeyLayer(event => selectionKey(menu, event), doc)
     doc.addEventListener('scroll', place, true)
     view.addEventListener('resize', place)
     doc.addEventListener('pointerdown', outside, true)
