@@ -385,25 +385,38 @@ describe('standalone Chrome pipe joined to the desktop policy', () => {
     expect(host.openLoginWindow).toHaveBeenCalledExactlyOnceWith(login, 'login');
   });
 
-  it('waits for a later target address to resolve two initially blank targets', async () => {
-    const f = fixture(() => false);
-    const page = await f.open('opener') as PageTarget;
-    const chrome = f.chromes[0]!;
-    const host = pageFeatureHost();
-    await wireStandalonePageFeatures(page, host);
-    const regular = 'https://fixture.test/regular';
-    const login = 'https://github.com/login/oauth/authorize';
-    chrome.deliver(
-      windowRequest(page.targetId, regular, TAB), windowRequest(page.targetId, login, POPUP),
-      pausedWindow(page.targetId, 'login', 'about:blank'), pausedWindow(page.targetId, 'regular', 'about:blank'),
-    );
-    await turn();
-    expect(host.openInNewTab).not.toHaveBeenCalled();
-    expect(host.openLoginWindow).not.toHaveBeenCalled();
-    chrome.deliver({ method: 'Target.targetInfoChanged', params: { targetInfo: { targetId: 'login', url: login } } });
-    await turn();
-    expect(host.openLoginWindow).toHaveBeenCalledExactlyOnceWith(login, 'login');
-    expect(host.openInNewTab).toHaveBeenCalledExactlyOnceWith(regular, 'regular');
+  it.each([false, true])('resolves two reversed blank targets after ignoring an expired request (login requested first: %s)', async loginFirst => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture(() => false);
+      const page = await f.open('opener') as PageTarget;
+      const chrome = f.chromes[0]!;
+      const host = pageFeatureHost();
+      await wireStandalonePageFeatures(page, host);
+      const regular = 'https://fixture.test/regular';
+      const login = 'https://github.com/login/oauth/authorize';
+      chrome.deliver(windowRequest(page.targetId, regular, TAB)); // No target ever arrived for this request.
+      await vi.advanceTimersByTimeAsync(2_100);
+
+      const regularRequest = windowRequest(page.targetId, regular, TAB);
+      const loginRequest = windowRequest(page.targetId, login, POPUP);
+      const regularTarget = pausedWindow(page.targetId, 'regular', 'about:blank');
+      const loginTarget = pausedWindow(page.targetId, 'login', 'about:blank');
+      chrome.deliver(
+        ...(loginFirst ? [loginRequest, regularRequest, regularTarget, loginTarget]
+          : [regularRequest, loginRequest, loginTarget, regularTarget]),
+      );
+      await turn();
+      expect(host.openInNewTab).not.toHaveBeenCalled();
+      expect(host.openLoginWindow).not.toHaveBeenCalled();
+
+      const address = loginFirst ? { targetId: 'regular', url: regular } : { targetId: 'login', url: login };
+      chrome.deliver({ method: 'Target.targetInfoChanged', params: { targetInfo: address } });
+      await turn();
+      expect(host.openLoginWindow).toHaveBeenCalledExactlyOnceWith(login, 'login');
+      expect(host.openInNewTab).toHaveBeenCalledExactlyOnceWith(regular, 'regular');
+      expect(chrome.commands.filter(command => command.method === 'Runtime.runIfWaitingForDebugger')).toHaveLength(2);
+    } finally { vi.useRealTimers(); }
   });
 
   it('does not guess when two requests have the same address and different window kinds', async () => {
