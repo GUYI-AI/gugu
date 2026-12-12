@@ -1317,6 +1317,11 @@ function unitNativeOnSessionAcp(unit: SessionBundleDescriptor['units'][keyof Ses
   return unit.surfaces['acp']?.kind === 'native'
 }
 
+/** Whether this harness's chat config depends on the installed version; the others skip the version probe. */
+export function sessionAcpConfigByVersion(providerId: string): boolean {
+  return pluginRegistry.get(providerId)?.behavior.sessionBundle?.acpConfigByVersion === true
+}
+
 export function loadSessionAcpCapabilities(
   providerId: string,
   bundle: SessionCapabilityBundle,
@@ -1327,6 +1332,8 @@ export function loadSessionAcpCapabilities(
     isResuming?: boolean
     /** The native conversation this start opens (resumed, or forked from); absent for a new one. */
     providerSessionId?: string
+    /** The version this start runs; null when the harness does not need it (`sessionAcpConfigByVersion`). */
+    harnessVersion: string | null
   },
 ): Materialization {
   if (providerUsesSessionAcpSessionAdapter(providerId)) {
