@@ -61,10 +61,8 @@ async function withUpstream<T>(
   const client = new Client({ name: 'gugu', version: '1.0.0' })
   let rejectAbort: (reason?: unknown) => void = () => {}
   const aborted = new Promise<never>((_resolve, reject) => { rejectAbort = reject })
-  const abort = () => {
-    rejectAbort(signal?.reason)
-    void client.close().catch((error: unknown) => log.warn({ error }, 'integration MCP cancellation failed'))
-  }
+  // Let the SDK send request cancellation before finally closes the transport.
+  const abort = () => rejectAbort(signal?.reason)
   signal?.throwIfAborted()
   signal?.addEventListener('abort', abort, { once: true })
   try {
@@ -107,7 +105,7 @@ export function createIntegrationMcpHost(persistence?: GuguMcpHostPersistence): 
         return trackRequest(
           upstream.kind === 'local'
             ? upstream.tools.call(params.name, params.arguments ?? {}, signal)
-            : withUpstream(upstream, signal, (client) => client.callTool(params)),
+            : withUpstream(upstream, signal, (client) => client.callTool(params, undefined, { signal })),
           request.params.name,
           extra.requestId,
         )
