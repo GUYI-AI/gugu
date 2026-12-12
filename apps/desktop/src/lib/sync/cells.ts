@@ -101,7 +101,7 @@ export function createCellTable(viewerId: string, onGap: (group: string) => void
       if (!asked && sent < wholeAt) return
       const answered = new Set(rows.map(row => row.id))
       for (const row of rows) update(row.id, c => withRow(c, row, sent, clock, viewerId))
-      for (const id of asked ?? [...conversations.keys()]) if (!answered.has(id)) update(id, c => withoutRow(c, sent))
+      for (const id of asked ?? [...conversations.keys()]) if (!answered.has(id)) update(id, c => withoutRow(c, sent, !asked))
       if (asked) return
       wholeAt = sent
       startRuns(rows)

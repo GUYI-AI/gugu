@@ -80,8 +80,9 @@ export type Conversation = {
   readable: { at: number; value: boolean } | null
   /**
    * @@@opened - I opened it here and the server has not listed it yet (a direct conversation with nothing in it is in no
-   * list of the server's): a whole read that lacks it does not take it out, an out does. Once the server lists it, it is
-   * as the server says. Never stored: started again, the server's list holds.
+   * list of the server's): a whole read that lacks it does not take it out; an out does, and so does a read of it by id
+   * that has no row for it. Once the server lists it, it is as the server says. Never stored: started again, the
+   * server's list holds.
    */
   opened?: true
 }
@@ -325,9 +326,9 @@ export function withOut(c: Conversation, v: string | null, out: OutReason, now: 
   return { ...said, listed: { v: v ?? c.listed?.v ?? '0', out, at: now } }
 }
 
-/** A read sent at `sent` that answers for this conversation did not list it. Anything said since stands. */
-export function withoutRow(c: Conversation, sent: number): Conversation {
+/** A read sent at `sent` that answers for this conversation did not list it (`whole`: my whole list). Anything said since stands. */
+export function withoutRow(c: Conversation, sent: number, whole: boolean): Conversation {
   const next = { ...c, readAt: Math.max(c.readAt, sent) }
-  return !c.listed || c.listed.at > sent || c.opened ? next
+  return !c.listed || c.listed.at > sent || (c.opened && whole) ? next
     : { ...next, listed: c.listed.out === null ? { v: c.listed.v, out: 'unlisted', at: sent } : c.listed }
 }

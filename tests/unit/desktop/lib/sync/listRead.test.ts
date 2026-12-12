@@ -5,6 +5,7 @@ import { createLink } from '../../../../../apps/desktop/src/lib/connection/link'
 import type { ChannelState } from '../../../../../apps/desktop/src/lib/connection/channels'
 import { createCellTable } from '../../../../../apps/desktop/src/lib/sync/cells'
 import { createListRead, type Announced } from '../../../../../apps/desktop/src/lib/sync/listRead'
+import { readMyList } from '../../../../../apps/desktop/src/lib/sync/listAnswers'
 import { createServer, ME, type Sent } from './server'
 
 /** The list's reads, over a server model and channels that stand, fall and refuse when the test says so. */
@@ -455,5 +456,40 @@ describe('a whole read answered after a later one (冷审 12-12)', () => {
     at.push(at.server.message('g1', 'bo', false))
     await at.wait(60_000)
     expect(at.asked).toEqual([['g1', 'g1/a', 'g1/b']]) // its group alone, as a lost head always reads it
+  })
+})
+
+describe('@@@opened and a read by id (冷审 12-12)', () => {
+  /** One I just made or joined here: its row drawn at once, before the server's. */
+  const openedRow = (id: string) => readMyList(at.server.myList([id])).rows.find(row => row.id === id)!
+
+  it('a group just opened, its leave missed, its head refused, and read by id with no row: asked about, taken out, let go', async () => {
+    await standing()
+    at.server.add('g3', 'group') // the event that lists it is not pushed
+    at.table.write([{ kind: 'opened', row: openedRow('g3') }])
+    await at.wait()
+    expect(at.listeners.has(HEAD('g3'))).toBe(true)
+    at.server.leave('g3', 'removed') // missed as well
+    await at.stand([HEAD('g3')])
+    await at.wait(5_000)
+    expect(at.asked).toContainEqual(['g3'])
+    expect(at.names()).not.toContain('g3')
+    expect(at.asks).toContain('seat g3')
+    expect(at.decided).toContainEqual(['g3', false])
+    expect(at.listeners.has(HEAD('g3'))).toBe(false)
+  })
+
+  it('a direct conversation just opened here that the server does not list yet: no read by id goes for it, and a whole read keeps it', async () => {
+    await standing()
+    at.server.add('d3', 'dm')
+    const row = openedRow('d3')
+    at.server.close('d3') // the server's list does not have it (open_dm publishes it at once; this is the lag case)
+    at.table.write([{ kind: 'opened', row }])
+    await at.wait(60_000)
+    expect(at.asked.filter(ids => ids?.includes('d3'))).toEqual([])
+    at.fall(); await at.stand() // my channel stood again: the whole list is read
+    await at.wait(5_000)
+    expect(at.asked).toContainEqual(null)
+    expect(at.names()).toContain('d3')
   })
 })
