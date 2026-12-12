@@ -1,6 +1,6 @@
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { openPathWithFailureToast } from '../stores/open-file-in-file-editor';
+import { openPathWithFailureToast } from '@renderer/lib/local-file-actions';
 
 type FileWorkspace = { projectId: string; workspaceId: string };
 

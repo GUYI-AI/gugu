@@ -8,8 +8,11 @@ import { RENDERER_MESSAGE_MENU_OPEN, type RendererMessageMenu } from '@/lib/cont
 import { platform } from '@/platform';
 import { useSessionMessageQuotes } from './use-session-message-quotes';
 import { getSessionQuote, setSessionQuote } from './session-quote-draft';
+import { machineRegistry } from '@renderer/lib/machine-routing';
+import { revealPathWithFailureToast } from '@renderer/lib/local-file-actions';
 
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
+vi.mock('@renderer/lib/local-file-actions', async original => ({ ...(await original<object>()), revealPathWithFailureToast: vi.fn(async () => {}), openPathWithFailureToast: vi.fn(async () => {}) }));
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>();
   return { ...actual, platform: { ...actual.platform, writeClipboardText: vi.fn(async () => {}) } };
@@ -23,8 +26,8 @@ const file = { itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'notes.txt'
 // The person's words with a folder file linked after them (`fileLinkLines`).
 const message: ChatMessage = { kind: 'message', id: 'source-item', role: 'user', text: `Original message\n\n[notes.txt](gugu-file://${file.itemId})` };
 const editorMethods: Pick<PromptEditorRef, 'focus'> = { focus: vi.fn() };
-function store(sessionId: string): Store {
-  return { sessionId, setDraftText: vi.fn(), chatState: { transcript: { state: { committedTurns: [] } } } };
+function store(sessionId: string, projectId = 'project-here'): Store {
+  return { projectId, sessionId, setDraftText: vi.fn(), chatState: { transcript: { state: { committedTurns: [] } } } };
 }
 const menus: RendererMessageMenu[] = [];
 const capture = (event: Event) => { if (event instanceof CustomEvent) menus.push(event.detail); };
@@ -132,4 +135,33 @@ it('discards a menu from the previous task and drops its listeners on unmount', 
   const count = menus.length;
   bubble.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
   expect(menus).toHaveLength(count);
+});
+
+// @@@link-menu: a file a task names by its path is offered to this computer's Finder and default app only when the task
+// runs here; its copy row copies the path. A web link keeps its three rows.
+it('offers Finder for a linked file only when its task runs on this computer', async () => {
+  const link = (href: string) => {
+    const anchor = document.createElement('a');
+    anchor.setAttribute('href', href);
+    anchor.textContent = 'clip.mp4';
+    bubble.append(anchor);
+    return anchor;
+  };
+  await mount(store('here'));
+  const local = contextMenu(link('/Users/me/clip.mp4'));
+  expect(local).toMatchObject({ linkKind: 'path' });
+  expect(local.onOpenLinkSystem).toBeUndefined();
+  local.onRevealLink?.();
+  expect(revealPathWithFailureToast).toHaveBeenCalledWith('/Users/me/clip.mp4');
+  local.onCopyLink?.();
+  expect(platform.writeClipboardText).toHaveBeenLastCalledWith('/Users/me/clip.mp4');
+  expect(contextMenu(link('https://example.com/a'))).toMatchObject({ linkKind: 'web', onOpenLinkSystem: expect.any(Function) });
+
+  machineRegistry.register('device-elsewhere', ['project-elsewhere']);
+  await mount(store('there', 'project-elsewhere'));
+  const remote = contextMenu(link('/Users/me/clip.mp4'));
+  expect(remote).toMatchObject({ linkKind: 'path', onOpenLink: expect.any(Function), onCopyLink: expect.any(Function) });
+  expect(remote.onRevealLink).toBeUndefined();
+  expect(remote.onOpenLinkWithApp).toBeUndefined();
+  machineRegistry.forgetMachine('device-elsewhere');
 });

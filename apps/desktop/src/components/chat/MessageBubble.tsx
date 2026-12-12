@@ -180,7 +180,7 @@ export const MessageBubble = memo(function MessageBubble({
       ...(hasWords ? selectionActions(menuSelection, menuSelectionAt.current, () => onQuote({ ...msg, content: menuSelection }, { originalContent: msg.content }), commentOn, close) : {}),
       onCopy: attachmentMenu ? copyAttachment : (content = menuSelection || undefined) => { void handleCopyText(content); close() },
       onSelectText: compactMobile && hasWords && phone.source ? () => { phone.setSelecting(true); close() } : undefined,
-      ...messageLinkActions(menuPress?.link ?? null, (text) => void handleCopyText(text), close),
+      ...messageLinkActions(menuPress?.link ?? null, null, (text) => void handleCopyText(text), (work) => () => { work(); close() }),
       onForward: () => { onForward(msg); close() },
       star: msg.seq > 0 ? msg : undefined,
       ...fileActions,

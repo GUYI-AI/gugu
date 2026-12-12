@@ -1,14 +1,39 @@
+import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
 import { isWebLink } from '@/session/shared/link-menu'
 import { openWebLink } from '@renderer/lib/open-web-link'
+import { openPathWithFailureToast, revealPathWithFailureToast } from '@renderer/lib/local-file-actions'
+import type { MessageActionTarget } from './messageActionItems'
 export { selectLinkForMenu } from '@/lib/selectLinkForMenu'
 
-/** The link rows of a message's menu (@@@link-menu) for the link under the pointer: its own click (Gugu's browser for a web
- *  link), the system browser, copy. No link ⇒ no rows. */
-export function messageLinkActions(link: HTMLAnchorElement | null, copy: (text: string) => void, close: () => void) {
-  if (!link) return {}
+/** Where the files a message names by path are: `local` only when they are on this computer (its session runs here). */
+export type LinkFilePlace = {
+  local: boolean
+  /** The path a link names, relative ones read against the working copy. */
+  path: (named: string) => string
+  /** The working copy the files are in: the default app may then open them outside home too. */
+  workspace?: { projectId: string; workspaceId: string }
+}
+
+type LinkActions = Pick<MessageActionTarget, 'linkKind' | 'onOpenLink' | 'onOpenLinkSystem' | 'onOpenLinkWithApp' | 'onRevealLink' | 'onCopyLink'>
+
+/**
+ * The link rows of a message's menu (@@@link-menu) for the link under the pointer, in group and task messages alike. A web
+ * link: its own click (Gugu's browser), the system browser, copy. A file named by its path: its own click (the side panel),
+ * then — only when it is on this computer — its default app and Finder, then copy the path. Any other link: open, copy.
+ * `act` wraps each row's work (closing the menu, checking the page is still there). No link ⇒ no rows.
+ */
+export function messageLinkActions(link: HTMLAnchorElement | null, place: LinkFilePlace | null, copy: (text: string) => void,
+  act: (work: () => void) => () => void): LinkActions {
+  const href = link?.getAttribute('href')
+  if (!link || !href) return {}
+  const open = act(() => link.click())
+  if (isWebLink(href)) return { linkKind: 'web', onOpenLink: open, onOpenLinkSystem: act(() => openWebLink(href, 'system')), onCopyLink: act(() => copy(href)) }
+  const file = classifyFileLink(href)
+  if (file.kind !== 'workspace-file') return { linkKind: 'other', onOpenLink: open, onCopyLink: act(() => copy(href)) }
+  const path = place ? place.path(file.path) : file.path
   return {
-    onOpenLink: () => { link.click(); close() },
-    onOpenLinkSystem: isWebLink(link.href) ? () => { openWebLink(link.href, 'system'); close() } : undefined,
-    onCopyLink: () => { copy(link.href); close() },
+    linkKind: 'path', onOpenLink: open,
+    ...(place?.local ? { onOpenLinkWithApp: act(() => void openPathWithFailureToast(path, place.workspace)), onRevealLink: act(() => void revealPathWithFailureToast(path)) } : {}),
+    onCopyLink: act(() => copy(path)),
   }
 }

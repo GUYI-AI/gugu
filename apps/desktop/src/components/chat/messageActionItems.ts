@@ -1,5 +1,7 @@
 import type { TFunction } from 'i18next'
-import { Copy, Download, ExternalLink, FolderOpen, GitFork, Image, Globe, MessageSquare, Pencil, Reply, Share, SquareCheck, Star, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
+import { AppWindow, Copy, Download, ExternalLink, File, FolderOpen, GitFork, Image, Globe, MessageSquare, Pencil, Reply, Share, SquareCheck, Star, TextCursorInput, Trash, type IconComponent } from '@/lib/icons'
+import { REVEAL_LABEL_KEY } from '@renderer/lib/local-file-actions'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { confirmDanger } from '../../lib/confirmDanger'
 
 export type AttachmentMenu = 'file' | 'image' | 'image-only'
@@ -18,11 +20,17 @@ export type MessageActionTarget = {
   onCopy?: (content?: string) => void
   /** 手机才有:收起菜单,在气泡上原地选字(手机长按就是菜单,平时气泡不能选字)。 */
   onSelectText?: () => void
+  /** The link under the pointer (@@@link-menu): a web page, a file named by its path, or another link (a chat's file, a message). */
+  linkKind?: 'web' | 'path' | 'other'
   onCopyLink?: () => void
-  /** The link's own click: in Gugu's browser for a web link. */
+  /** The link's own click: in Gugu's browser for a web link, in the side panel for a file. */
   onOpenLink?: () => void
   /** A web link in the system browser. */
   onOpenLinkSystem?: () => void
+  /** A linked file of this computer in its default app. */
+  onOpenLinkWithApp?: () => void
+  /** A linked file of this computer shown in Finder / Explorer / the file manager. */
+  onRevealLink?: () => void
   onForward?: () => void
   /** A chat message a person can star: null while whether it is starred is being read. */
   starred?: boolean | null
@@ -63,13 +71,14 @@ export function messageActionItems(input: MessageActionTarget, t: TFunction<'mes
   const target: MessageActionTarget = input.hasSelection ? {
     isRetracted: input.isRetracted, content: input.content,
     onCopy: input.onCopy, onQuoteSelection: input.onQuoteSelection, onQuoteToComposer: input.onQuoteToComposer, onCommentSelection: input.onCommentSelection,
-    onCopyLink: input.onCopyLink, onOpenLink: input.onOpenLink, onOpenLinkSystem: input.onOpenLinkSystem,
+    linkKind: input.linkKind, onCopyLink: input.onCopyLink, onOpenLink: input.onOpenLink, onOpenLinkSystem: input.onOpenLinkSystem,
+    onOpenLinkWithApp: input.onOpenLinkWithApp, onRevealLink: input.onRevealLink,
   } : input
   const hasContent = !!target.content && !target.isRetracted
   const items: MessageActionItem[] = []
   const add = (key: string, icon: IconComponent, onSelect?: () => void,
-    flags: Pick<MessageActionItem, 'disabled' | 'danger' | 'fold'> = {}, label = `message.actions.${key}`) => {
-    if (onSelect) items.push({ key, icon, label: t(label), onSelect, ...flags })
+    flags: Pick<MessageActionItem, 'disabled' | 'danger' | 'fold'> = {}, label = t(`message.actions.${key}`)) => {
+    if (onSelect) items.push({ key, icon, label, onSelect, ...flags })
   }
   const needsMessage = { disabled: target.isRetracted }
   const needsContent = { disabled: !hasContent }
@@ -78,22 +87,25 @@ export function messageActionItems(input: MessageActionTarget, t: TFunction<'mes
   // @@@menu-order: keep frequent actions in place when a selection or link adds its own rows.
   add('reply', Reply, target.onReply, needsMessage)
   add('copy', Copy, target.onCopy, needsContent)
-  add('quoteSelection', Reply, target.onQuoteSelection, needsMessage, 'message.actions.quoteToComposer')
+  add('quoteSelection', Reply, target.onQuoteSelection, needsMessage, t('message.actions.quoteToComposer'))
   add('quoteToComposer', Reply, target.onQuoteToComposer, needsContent)
   add('comment', MessageSquare, target.onCommentSelection, needsMessage)
   add('selectText', TextCursorInput, target.onSelectText, needsContent)
-  // The link actions use the same order as the standalone link menu.
-  add('openLink', Globe, target.onOpenLink, needsMessage)
+  // The link actions use the same order as the standalone link menu; a file's are the attachment card's (opened-output-menu).
+  const web = target.linkKind === 'web', path = target.linkKind === 'path'
+  add('openLink', web ? Globe : File, target.onOpenLink, needsMessage, t(web ? 'message.actions.openLink' : 'message.actions.openFile'))
   add('openLinkSystem', ExternalLink, target.onOpenLinkSystem, needsMessage)
-  add('copyLink', Copy, target.onCopyLink, needsMessage)
+  add('openLinkWithApp', AppWindow, target.onOpenLinkWithApp, needsMessage, translateSessionMessage('transcript.outputMenu.app'))
+  add('revealLink', FolderOpen, target.onRevealLink, needsMessage, translateSessionMessage(REVEAL_LABEL_KEY))
+  add('copyLink', Copy, target.onCopyLink, needsMessage, path ? translateSessionMessage('session.copyPath') : t('message.actions.copyLink'))
   add('forward', Share, target.onForward, needsContent)
   if (target.onStar) add(target.starred ? 'unstar' : 'star', Star, () => target.onStar!(!target.starred), { disabled: target.isRetracted || target.starred == null })
   add('openTopic', MessageSquare, target.onOpenTopic, needsMessage)
   // Opening or saving a file is often why its message menu was opened. Keep both actions visible.
   add('openFile', ExternalLink, target.onOpenFile, needsMessage)
-  add('download', Download, target.onDownload, needsMessage, 'chatArea.filePreview.download')
+  add('download', Download, target.onDownload, needsMessage, t('chatArea.filePreview.download'))
   add('saveSticker', Image, target.onSaveSticker, needsMessage)
-  add('showInFolder', FolderOpen, target.onShowInFolder, {}, 'chatArea.filePreview.showInFolder')
+  add('showInFolder', FolderOpen, target.onShowInFolder, {}, t('chatArea.filePreview.showInFolder'))
   add('editMessage', Pencil, target.onEditMessage)
   add('forkTask', GitFork, target.onForkSession, more)
   add('select', SquareCheck, target.onSelect, more)

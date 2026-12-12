@@ -18,9 +18,8 @@ import { sessionForwardPieces } from './session-message-forward';
 import { openForward } from '@/components/chat/forwardToChats';
 import { bindMessageQuoteTouchMenu } from './message-quote-touch-menu';
 import { openCommentLine } from '../annotations/selection-line';
-import { selectLinkForMenu } from '@/lib/selectLinkForMenu';
-import { isWebLink } from '@shared/link-menu';
-import { openWebLink } from '@renderer/lib/open-web-link';
+import { messageLinkActions, selectLinkForMenu } from '@/components/chat/messageLink';
+import { sessionFilePlace } from '../stores/open-file-in-file-editor';
 import { isDom } from '@shared/dom-realm';
 
 type Target = Parameters<NonNullable<ChatCommands['onMessageTextMount']>>[0];
@@ -43,7 +42,7 @@ type SessionMessageActions = {
 
 type TranscriptReader = { chatState: { transcript: { state: { committedTurns: readonly TranscriptTurn[]; activeTurnSnapshot?: TranscriptTurn | null } } } };
 
-export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' | 'setDraftText'> & TranscriptReader) | null | undefined, editor: MutableRefObject<PromptEditorRef | null>, actions: SessionMessageActions) {
+export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'projectId' | 'sessionId' | 'setDraftText'> & TranscriptReader) | null | undefined, editor: MutableRefObject<PromptEditorRef | null>, actions: SessionMessageActions) {
   const { translate } = useSessionMessages();
   const latest = useRef({ store, translate, actions });
   latest.current = { store, translate, actions };
@@ -78,14 +77,6 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
     const press = (event: PointerEvent) => { if (event.button === 2) pressed = capture(); };
     const editable = (message: ReturnType<Target['message']>, acts: SessionMessageActions) =>
       message.role === 'user' && !message.guguDelivery && acts.canEdit?.(itemId);
-    const linkActions = (anchor: HTMLAnchorElement | null, usable: (act: () => void) => () => void) => {
-      const link = anchor?.getAttribute('href');
-      return anchor && link ? {
-        onCopyLink: usable(() => copy(link)),
-        onOpenLink: usable(() => anchor.click()),
-        ...(isWebLink(link) ? { onOpenLinkSystem: usable(() => { openWebLink(link, 'system'); }) } : {}),
-      } : {};
-    };
     const messageFiles = (message: ReturnType<Target['message']>, sessionId: string, clicked: Element | null, selection: string | undefined) => {
       const sentBody = clicked?.closest<HTMLElement>('[data-sent-message-body]');
       const sent = message.sentMessages;
@@ -149,7 +140,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
               ...(source?.kind === 'session' ? { source } : {}),
               authorName: target.sender?.() ?? latest.current.translate(message.role === 'user' ? 'globalSearch.you' : 'globalSearch.agent'),
             })) } : {}),
-          ...linkActions(anchor, usable),
+          ...messageLinkActions(anchor, sessionFilePlace(current.projectId, current.sessionId), copy, usable),
           ...(file && carried && !unavailable ? { onOpenFile: usable(() => openSentFile(file, carried, commands)) } : {}),
           ...(editable(message, acts) ? { onEditMessage: usable(() => acts.onEdit?.(itemId)) } : {}),
           ...(acts.onForkSession ? { onForkSession: usable(acts.onForkSession) } : {}),

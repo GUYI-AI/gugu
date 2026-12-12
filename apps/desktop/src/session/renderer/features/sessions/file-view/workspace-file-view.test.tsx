@@ -24,7 +24,7 @@ vi.mock('../workspace-backend/workspace-backend', () => ({
 vi.mock('@/components/chat/MessageFilePreview', () => ({
   MessageFilePreview: ({ file }: { file: HostedPreviewFile }) => { h.source = file.source; return <div data-key={file.source.key} />; },
 }));
-vi.mock('../stores/open-file-in-file-editor', () => ({ openPathWithFailureToast: vi.fn() }));
+vi.mock('@renderer/lib/local-file-actions', () => ({ openPathWithFailureToast: vi.fn() }));
 vi.mock('../stores/session-selectors', () => ({ getSessionView: vi.fn() }));
 vi.mock('@renderer/lib/ipc', () => ({ rpc: {} }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
