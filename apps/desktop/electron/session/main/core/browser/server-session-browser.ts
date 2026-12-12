@@ -212,7 +212,7 @@ export class PipeConnection extends EventEmitter {
   }
 
   send(method: string, params: Record<string, unknown> = {}, sessionId?: string,
-    wait?: { signal: AbortSignal; timeoutMs: number; onTimeout(error: CaptureReplyTimeout): void },
+    wait?: { signal: AbortSignal; timeoutMs?: number; onTimeout?(error: CaptureReplyTimeout): void },
   ): Promise<unknown> {
     if (wait?.signal.aborted) return Promise.reject(wait.signal.reason);
     if (this.closed) return Promise.reject(this.closed);
@@ -239,12 +239,13 @@ export class PipeConnection extends EventEmitter {
           reject(error);
         };
         const abort = () => abandon('document-changed', wait.signal.reason);
-        const timer = setTimeout(() => {
-          const error = new CaptureReplyTimeout(method, id, wait.timeoutMs);
+        const timeoutMs = wait.timeoutMs;
+        const timer = timeoutMs === undefined ? undefined : setTimeout(() => {
+          const error = new CaptureReplyTimeout(method, id, timeoutMs);
           abandon('timed-out', error);
-          wait.onTimeout(error);
-        }, wait.timeoutMs);
-        timer.unref?.();
+          wait.onTimeout?.(error);
+        }, timeoutMs);
+        timer?.unref?.();
         wait.signal.addEventListener('abort', abort, { once: true });
         waiter.stopWaiting = () => {
           clearTimeout(timer);
@@ -277,7 +278,12 @@ const PAGE_CAPTURE_REPLY_TIMEOUT_MS = 5_000;
 /** One task's page as a WebContents-shaped object; each `attach` is one flattened CDP session on its target. */
 /** @internal exported for tests */
 export class PageTarget extends EventEmitter implements SessionAppPageContents {
-  async hostCommand(method: string, params: Record<string, unknown>): Promise<unknown> {
+  async hostCommand(method: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    // Reset commands use a fresh temporary page but do not depend on viewport setup.
+    if (signal) {
+      if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
+      return this.connection.send(method, params, this.watchSession, { signal });
+    }
     await this.viewport.ready();
     if (method === 'Page.captureScreenshot' && this.standalone) return this.captureScreenshot(params);
     if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');

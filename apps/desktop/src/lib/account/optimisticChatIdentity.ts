@@ -1,4 +1,4 @@
-import { readChatListIdentities } from '../messages/chatListIdentityCompleteness'
+import { readOptimisticChatPeer } from '../messages/chatListIdentityCompleteness'
 import { rendererLogger } from '../log'
 import { currentAuthSessionSignal } from '../authSessionLoss'
 import { imSelectors, type AccountImRepository } from '../imRepository'
@@ -14,7 +14,7 @@ const optimisticChatLog = rendererLogger('chat/optimistic-row')
  * 这条路每一次的形态。把行丢掉、改发一次整表刷新（#3661 的做法）在这条路上因此恒定失效：用户已经被
  * 送进这条会话，却停在一块空面板上，看起来就是「没跳过去」。
  *
- * 用会话列表**同一份带重试的身份读取**：刚建出来的身份行会短暂读不到，一读定生死会把「还没到」
+ * 只补这条私聊的对端：刚建出来的身份行会短暂读不到，一读定生死会把「还没到」
  * 判成「没有」，把这条路推回原来的失败形状。重试预算耗尽仍读不到就 fail loud，
  * ❌ 不登记一行没有名字的会话。
  */
@@ -23,8 +23,7 @@ async function publishPeerIdentityForOptimisticChat(
   peerUserId: string,
   signal: AbortSignal = currentAuthSessionSignal(),
 ): Promise<void> {
-  const identities = await readChatListIdentities([peerUserId], signal)
-  const identity = identities.find((row) => row.id === peerUserId)
+  const identity = await readOptimisticChatPeer(peerUserId, signal)
   if (!identity) throw new Error(`optimistic chat peer identity ${peerUserId} was not returned`)
   await repository.putIdentities([identity])
 }
