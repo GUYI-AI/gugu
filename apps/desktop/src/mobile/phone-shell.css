@@ -94,16 +94,14 @@
 
 /* A row's leading content must not set the title column. Pending tasks are
    portalled into the list, so apply the same slot below their slot host too. */
-[data-phone-shell] [data-phone-root-list='chats'] .gg-list-row > .gg-list-row-leading,
-.gg-phone-message-avatar {
+[data-phone-shell] [data-phone-root-list='chats'] .gg-list-row > .gg-list-row-leading {
   width: 48px;
   height: 48px;
   flex: none;
   align-items: center;
   justify-content: center;
 }
-[data-phone-shell] [data-phone-root-list='chats'] .gg-list-row > .gg-list-row-leading > *,
-.gg-phone-message-avatar > :not(.gg-phone-message-avatar-badge) {
+[data-phone-shell] [data-phone-root-list='chats'] .gg-list-row > .gg-list-row-leading > * {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
@@ -155,10 +153,6 @@
   margin-top: var(--spacing-xs);
   font-size: var(--phone-font-caption);
   line-height: var(--lh-body);
-}
-
-[data-phone-shell] .ta-phone-chat {
-  padding-inline: var(--spacing-sm);
 }
 
 /* 推在「消息 / 伙伴」首页上的一层(咕咕、项目、我的;owner 10-26,OpenDCAI/gugu#446):整屏盖住分页器,底栏这时不渲染。
