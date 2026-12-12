@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness, unread } from '../../../support/testHarness'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import type { AccountRevisionListener } from '../../../../apps/desktop/src/lib/account/accountLog'
-import { readEntries, setNotificationAccount, unreadCount } from '../../../../apps/desktop/src/lib/notification-center'
+import { readEntries, setNotificationAccount } from '../../../../apps/desktop/src/lib/notification-center'
 
 const { authUser, contactsServiceMock, identitiesById, putIdentitiesMock, getImRepositoryMock, chatState, revisionHooks, managedRequests } = vi.hoisted(() => {
   const identitiesById = {} as Record<string, ContactUser>
@@ -325,6 +325,9 @@ const pendingJoin = () => ({
   requester_name: 'Requester', requester_avatar: null, requested_by_user_id: null, message: null, status: 'pending' as const,
   created_at: new Date().toISOString(), group: { id: 'group-1', name: 'Project', avatar_url: null },
 })
+/** The centre's join request items: other notices of the run may share it, and are none of these cases'. */
+const joinEntries = () => readEntries().filter(entry => entry.kind === 'group-join-request')
+const unreadJoins = () => joinEntries().filter(entry => !entry.read).length
 /** No contacts page: the shell's notification host, attached under ContactsProvider as the real NeedsYouHost is. */
 function ShellOnly() {
   useEffect(() => { setNotificationAccount(authUser.id) }, [])
@@ -344,8 +347,8 @@ it('publishes the first reading of my managed groups\' join requests, and reads 
   const harness = await renderShell()
   try {
     await flushReact()
-    expect(readEntries()).toMatchObject([{ key: `group-join-request:${join.id}`, read: false }])
-    expect(unreadCount()).toBe(1)
+    expect(joinEntries()).toMatchObject([{ key: `group-join-request:${join.id}`, read: false }])
+    expect(unreadJoins()).toBe(1)
     expect(contactsServiceMock.getFriendIds).not.toHaveBeenCalled()
     expect(contactsServiceMock.getContactAliases).not.toHaveBeenCalled()
     expect(readOwnedMock).not.toHaveBeenCalled()
@@ -359,18 +362,18 @@ it('a request change read again publishes only the join requests I may see, with
   try {
     const relay = revisionHooks.get('friend_requests_changed')
     expect(relay).toBeDefined()
-    expect(readEntries()).toHaveLength(0)
+    expect(joinEntries()).toHaveLength(0)
     managedRequests.mockResolvedValue([join])
     await act(async () => { await relay!([{ revision: '41', event: 'friend_requests_changed', payload: { join_request_id: join.id } }]) })
     await flushReact()
-    expect(readEntries()).toMatchObject([{ key: `group-join-request:${join.id}`, read: false }])
-    expect(unreadCount()).toBe(1)
+    expect(joinEntries()).toMatchObject([{ key: `group-join-request:${join.id}`, read: false }])
+    expect(unreadJoins()).toBe(1)
     // The same topic also wakes the applicant or a former admin: the authorised read, not the event, adds an item, and a
     // lost seat takes the earlier request away.
     managedRequests.mockResolvedValue([])
     await act(async () => { await relay!([{ revision: '42', event: 'friend_requests_changed', payload: { join_request_id: 'unrelated' } }]) })
     await flushReact()
-    expect(readEntries()).toHaveLength(0)
-    expect(unreadCount()).toBe(0)
+    expect(joinEntries()).toHaveLength(0)
+    expect(unreadJoins()).toBe(0)
   } finally { harness.cleanup() }
 })
