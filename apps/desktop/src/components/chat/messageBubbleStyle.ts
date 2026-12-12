@@ -26,8 +26,8 @@ export function buildBubbleStyle(
     // 桌面上同一行里给按钮条留着一格(MessageActionBar.tsx @@@message-actions),气泡最宽让出它,窄窗口里也不被压扁。
     maxWidth: 'calc(100cqw - var(--gg-msg-actions-w, 0px))',
     minWidth: '44px',
-    // The signed phone bubble is 6×10 at Standard; apply the user's density on both layouts.
-    padding: `calc(${compactMobile ? 6 : 8}px + var(--message-density-padding, 0px)) calc(${compactMobile ? layout.bubblePadX.phone : layout.bubblePadX.desktop}px + var(--message-density-padding, 0px))`,
+    // The signed phone bubble is 6×10 at Standard.
+    padding: `${compactMobile ? 6 : 8}px ${compactMobile ? layout.bubblePadX.phone : layout.bubblePadX.desktop}px`,
     // #7333 桌面气泡正文是「消息与长段正文」那一档(16/24);手机 15/20,一屏多放几行(≥ #1787 的移动 14 下限)。
     fontSize: compactMobile ? 'var(--font-prose-phone)' : 'var(--font-prose)',
     lineHeight: compactMobile ? 'var(--lh-prose-phone)' : 'var(--lh-prose)',
