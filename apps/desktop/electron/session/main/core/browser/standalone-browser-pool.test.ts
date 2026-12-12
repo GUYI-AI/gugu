@@ -270,6 +270,53 @@ describe('standalone browser profile lifetime', () => {
     expect(f.pool.inUse).toBe(false);
   });
 
+  it('holds a reset tab ID in its original profile while no real page exists', async () => {
+    const f = fixture();
+    await f.open('same');
+    const first = f.drivers[0]!;
+    vi.mocked(first.closeSession).mockRejectedValueOnce(new Error('close failed'));
+    const failed = expect(f.pool.closeTab('same')).rejects.toThrow('close failed');
+    const controller = new AbortController();
+    const cancelled = expect(f.pool.pageFor({ browserId: 'same', partition: profile, signal: controller.signal })).rejects.toThrow('cancelled');
+    controller.abort(new Error('cancelled'));
+    await Promise.all([failed, cancelled]);
+
+    const clean = deferred<void>();
+    const clearing = vi.fn(() => clean.promise);
+    const reset = f.pool.resetProfile(profile, clearing);
+    await vi.waitFor(() => expect(clearing).toHaveBeenCalledOnce());
+    let theft: unknown;
+    try { f.pool.reserveTab('same', 'persist:gugu-browser-profile-foreign'); }
+    catch (error) { theft = error; }
+    clean.resolve();
+    await reset;
+    expect(theft).toMatchObject({ message: 'The browser tab belongs to another profile' });
+    expect(f.drivers[1]!.pageFor).toHaveBeenCalledExactlyOnceWith('same', 'https://example.test', expect.any(AbortSignal), undefined);
+    await f.pool.dispose();
+  });
+
+  it('does not restore a tab explicitly closed while its reset is cleaning', async () => {
+    const f = fixture();
+    await f.open('same');
+    const clean = deferred<void>();
+    const clearing = vi.fn(() => clean.promise);
+    const reset = f.pool.resetProfile(profile, clearing);
+    await vi.waitFor(() => expect(clearing).toHaveBeenCalledOnce());
+    const closing = f.pool.closeTab('same');
+    clean.resolve();
+    await Promise.all([reset, closing]);
+    expect(f.create).toHaveBeenCalledOnce();
+    expect(f.pool.inUse).toBe(false);
+  });
+
+  it('does not restore a tab closed immediately after its reset was queued', async () => {
+    const f = fixture();
+    await f.open('same');
+    await Promise.all([f.pool.resetProfile(profile, async () => {}), f.pool.closeTab('same')]);
+    expect(f.create).toHaveBeenCalledOnce();
+    expect(f.pool.inUse).toBe(false);
+  });
+
   it('retries an explicit close that failed without falsely releasing the profile', async () => {
     const f = fixture();
     await f.open('old');

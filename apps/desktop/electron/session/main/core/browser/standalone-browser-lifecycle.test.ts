@@ -303,6 +303,59 @@ describe('Standalone Chrome lifecycle over the real pipe adapter', () => {
     expect(f.chromes).toHaveLength(1);
   });
 
+  it.each(['denied', 'timed out'] as const)('cancels a stuck Page.enable, retains a close that is %s, and releases on actual exit', async reason => {
+    let holdWatch = true;
+    const f = fixture(call => (holdWatch && call.method === 'Page.enable') || call.method === 'Target.closeTarget');
+    const partition = 'persist:gugu-browser-profile-fixture';
+    const foreign = 'persist:gugu-browser-profile-foreign';
+    const pool = new StandaloneBrowserPool({
+      profilesRoot: process.cwd(),
+      installation: async () => ({ executable: '/fixture-chrome', version: 'fixture' }),
+      create: () => f.browser,
+    });
+    const controller = new AbortController();
+    const pending = observe(pool.pageFor({ browserId: 'opening', partition, signal: controller.signal }));
+    await turn();
+    const chrome = f.chromes[0]!;
+    expect(chrome.commands.some(call => call.method === 'Page.enable')).toBe(true);
+    const closeDeadline = new AbortController();
+    const timeout = reason === 'timed out' && vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(closeDeadline.signal);
+    controller.abort(new Error('open cancelled'));
+    await turn();
+    const command = chrome.commands.find(call => call.method === 'Target.closeTarget');
+    if (timeout) {
+      timeout.mockRestore();
+      if (command) chrome.reply(command, { success: true });
+      await turn();
+      closeDeadline.abort(new Error('Timed out waiting for target destruction'));
+    } else if (command) {
+      chrome.deliver({ id: command.id, error: { message: 'Refused to close the opening target' } });
+    }
+    await turn();
+    const settledWithLiveProcess = pending.settled();
+    if (!settledWithLiveProcess) chrome.exit();
+    await pending.done;
+    expect(settledWithLiveProcess).toBe(true);
+    expect(pending.value()).toMatchObject({
+      message: reason === 'timed out' ? 'Timed out waiting for target destruction' : 'Refused to close the opening target',
+    });
+    const signal = new AbortController().signal;
+    await expect(pool.pageFor({ browserId: 'opening', partition: foreign, signal })).rejects.toThrow('another profile');
+    const retry = observe(pool.closeTab('opening'));
+    await turn();
+    const second = chrome.commands.filter(call => call.method === 'Target.closeTarget')[1]!;
+    expect(second.params.targetId).toBe(command?.params.targetId);
+    chrome.exit();
+    await retry.done;
+    expect(retry.value()).toBeUndefined();
+    holdWatch = false;
+    await pool.pageFor({ browserId: 'opening', partition: foreign, signal });
+    const disposed = pool.dispose();
+    await turn();
+    f.chromes[1]!.exit();
+    await disposed;
+  });
+
   it('preserves the live target when Chrome rejects its close, then retries it', async () => {
     const f = fixture(command => command.method === 'Target.closeTarget');
     const target = await f.open('owned');

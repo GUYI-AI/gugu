@@ -23,9 +23,10 @@ type Options<Page, Screen extends StandaloneProfilePage> = {
   installation(): Promise<Installation | null>;
   create(input: Installation & { profile: string }): StandaloneBrowserDriver<Page, Screen>;
 };
-type Reservation = { partition: string; opens: number; explicit?: boolean; retiring?: boolean; retired?: boolean };
+type Reservation = { partition: string; opens: number; closes: number; explicit?: boolean; retiring?: boolean; retired?: boolean };
 type Tab<Screen> = { url?: string; owner?: Reservation; screen?: Screen; unwatch?: () => void };
-type ReopenTab = { browserId: string; url: string; owner?: Reservation };
+type ResetTab = { owner: Reservation; cancellation: AbortController };
+type ReopenTab = { browserId: string; url: string; hold: ResetTab };
 type Entry<Page, Screen extends StandaloneProfilePage> = {
   browser: StandaloneBrowserDriver<Page, Screen>;
   tabs: Map<string, Tab<Screen>>;
@@ -43,6 +44,7 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
   // The queue can reserve a future generation while a failed close still leaves the old page alive.
   private readonly partitionsByTab = new Map<string, Reservation>();
   private readonly liveByTab = new Map<string, Reservation>();
+  private readonly resetByTab = new Map<string, ResetTab>();
   private readonly pending = new Map<string, Promise<unknown>>();
   private readonly shutdown = new AbortController();
 
@@ -68,13 +70,17 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
     }
     if (this.shutdown.signal.aborted) throw new Error('The standalone browser pool is closed');
     const live = this.liveByTab.get(browserId);
-    if (live && live.partition !== partition) throw new Error('The browser tab belongs to another profile');
+    const reset = this.resetByTab.get(browserId);
+    if ((live && live.partition !== partition) || (reset && reset.owner.partition !== partition)) {
+      throw new Error('The browser tab belongs to another profile');
+    }
     const previous = this.partitionsByTab.get(browserId);
     if (previous) {
       if (previous.partition !== partition) throw new Error('The browser tab belongs to another profile');
       if (!previous.retiring) return previous;
     }
-    const reservation = { partition, opens: 0 };
+    const registration = !previous && reset && !reset.cancellation.signal.aborted ? reset.owner : undefined;
+    const reservation = registration ?? { partition, opens: 0, closes: 0 };
     this.partitionsByTab.set(browserId, reservation);
     return reservation;
   }
@@ -105,20 +111,25 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
   async closeTab(browserId: string): Promise<void> {
     const queued = this.partitionsByTab.get(browserId);
     const live = this.liveByTab.get(browserId);
-    const registration = queued?.opens ? queued : live ?? queued;
+    const reset = this.resetByTab.get(browserId);
+    reset?.cancellation.abort();
+    const registration = queued?.opens ? queued : live ?? queued ?? reset?.owner;
     if (!registration) return;
     registration.retiring = true;
     if (queued) queued.retiring = true;
-    await this.serial(registration.partition, async () => {
-      const current = this.liveByTab.get(browserId) ?? this.partitionsByTab.get(browserId);
-      if (registration.retired || current?.partition !== registration.partition) return;
-      const active = this.liveByTab.get(browserId);
-      if (active && active !== registration) return;
-      await this.closePage(registration.partition, browserId);
-      registration.retired = true;
-      this.release(browserId, registration);
-      if (queued && queued !== registration) this.release(browserId, queued);
-    });
+    registration.closes++;
+    try {
+      await this.serial(registration.partition, async () => {
+        const current = this.liveByTab.get(browserId) ?? this.partitionsByTab.get(browserId);
+        if (registration.retired || current?.partition !== registration.partition) return;
+        const active = this.liveByTab.get(browserId);
+        if (active && active !== registration) return;
+        await this.closePage(registration.partition, browserId);
+        registration.retired = true;
+        this.release(browserId, registration);
+        if (queued && queued !== registration) this.release(browserId, queued);
+      });
+    } finally { registration.closes--; }
   }
 
   private release(browserId: string, registration: Reservation): void {
@@ -132,32 +143,56 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
       if (this.shutdown.signal.aborted) throw new Error('The standalone browser pool is closed');
       const entry = this.profiles.get(partition);
       const reopen: ReopenTab[] = [];
+      const holds = new Map<string, ResetTab>();
       const errors = [];
       try {
-        if (entry?.closing) await this.stopProfile(partition, entry);
-        if (entry && !entry.closing) await this.closeForReset(partition, entry, reopen);
-        await clean(operation => this.withHost(partition, operation));
-      } catch (error) { errors.push(error); }
-      for (const tab of reopen) {
-        try { await this.open({ ...tab, partition, signal: AbortSignal.timeout(30_000) }, tab.owner); }
-        catch (error) { errors.push(error); }
+        try {
+          if (entry?.closing) await this.stopProfile(partition, entry);
+          if (entry && !entry.closing) await this.closeForReset(partition, entry, reopen, holds);
+          await clean(operation => this.withHost(partition, operation));
+        } catch (error) { errors.push(error); }
+        for (const tab of reopen) {
+          try { await this.restoreTab(tab); } catch (error) { errors.push(error); }
+        }
+        throwErrors(errors, 'The profile could not be cleared and reopened');
+      } finally {
+        for (const [browserId, hold] of holds) {
+          if (this.resetByTab.get(browserId) === hold) this.resetByTab.delete(browserId);
+        }
       }
-      throwErrors(errors, 'The profile could not be cleared and reopened');
     });
   }
 
   private async closeForReset(
-    partition: string, entry: Entry<Page, Screen>, reopen: ReopenTab[],
+    partition: string, entry: Entry<Page, Screen>, reopen: ReopenTab[], holds: Map<string, ResetTab>,
   ): Promise<void> {
+    for (const [browserId, tab] of entry.tabs) {
+      if (!tab.owner) throw new Error('The previous browser page owner is unavailable');
+      const hold = { owner: tab.owner, cancellation: new AbortController() };
+      if (tab.owner.closes) hold.cancellation.abort();
+      holds.set(browserId, hold);
+      this.resetByTab.set(browserId, hold);
+    }
     const snapshot = await Promise.all(Array.from(entry.tabs, async ([browserId, tab]) => {
       const screen = await entry.browser.existingPage(browserId);
       const url = screen?.state().url || tab.url;
       if (!url) throw new Error('The previous browser page URL is unavailable');
-      return { browserId, url, owner: tab.owner };
+      return { browserId, url, hold: holds.get(browserId)! };
     }));
     for (const tab of snapshot) {
       try { await this.closePage(partition, tab.browserId); }
       finally { if (!entry.tabs.has(tab.browserId)) reopen.push(tab); }
+    }
+  }
+
+  private async restoreTab({ browserId, url, hold }: ReopenTab): Promise<void> {
+    const queued = this.partitionsByTab.get(browserId);
+    const { owner, cancellation } = hold;
+    if (this.resetByTab.get(browserId) !== hold || (queued && queued !== owner) || cancellation.signal.aborted) return;
+    const signal = anySignal([cancellation.signal, AbortSignal.timeout(30_000)]);
+    try { await this.open({ browserId, url, partition: owner.partition, signal }, owner); }
+    catch (error) {
+      if (error !== cancellation.signal.reason || !cancellation.signal.aborted) throw error;
     }
   }
 

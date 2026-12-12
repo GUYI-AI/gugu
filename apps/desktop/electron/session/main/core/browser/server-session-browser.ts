@@ -623,22 +623,23 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
   }
 
   /** Watch from creation, before any lease can miss a navigation. */
-  async watch(): Promise<void> {
-    const { sessionId } = await this.connection.send('Target.attachToTarget', { targetId: this.targetId, flatten: true }) as { sessionId: string };
+  async watch(signal?: AbortSignal): Promise<void> {
+    const wait = signal && { signal, timeoutMs: 5_000, onTimeout: () => {} };
+    const { sessionId } = await this.connection.send('Target.attachToTarget', { targetId: this.targetId, flatten: true }, undefined, wait) as { sessionId: string };
     if (this.destroyed) throw new Error('the task page was closed');
     this.watchSession = sessionId;
-    await this.connection.send('Page.enable', {}, sessionId);
+    await this.connection.send('Page.enable', {}, sessionId, wait);
     if (this.destroyed) throw new Error('the task page was closed');
-    const tree = await this.connection.send('Page.getFrameTree', {}, sessionId) as { frameTree: { frame: { id: string; loaderId?: string; url: string } } };
+    const tree = await this.connection.send('Page.getFrameTree', {}, sessionId, wait) as { frameTree: { frame: { id: string; loaderId?: string; url: string } } };
     const frame = tree.frameTree.frame;
     this.mainFrame = frame.id;
     this.captureDocument.id = frame.loaderId || 'uncommitted';
-    await this.readHistory();
+    await this.readHistory(wait);
   }
 
-  private async readHistory() {
+  private async readHistory(wait?: Parameters<PipeConnection['send']>[3]) {
     if (!this.watchSession || this.destroyed) return;
-    const read = await this.connection.send('Page.getNavigationHistory', {}, this.watchSession).catch(() => null) as
+    const read = await this.connection.send('Page.getNavigationHistory', {}, this.watchSession, wait).catch(() => null) as
       { currentIndex: number; entries: { id: number; url: string }[] } | null;
     if (!read) return;
     // A page that has not committed yet reports '' — the same empty document Electron calls about:blank.
@@ -784,6 +785,7 @@ export interface ServerSessionBrowser {
 }
 
 type RunningSessionBrowser = { process: ChildProcess; connection: PipeConnection };
+type OwnedStandaloneTarget = { target: PageTarget; connection: PipeConnection; closing?: Promise<void> };
 
 function tracedStderrTail(stderr: string, clipped: boolean): string {
   // The first retained line may start inside a URL, path, or credential.
@@ -840,6 +842,8 @@ export function createServerSessionBrowser(options: {
     if (desktop?.traceProfile) options.log.info('Standalone Chromium lifecycle', { profile: desktop.traceProfile, event, ...fields });
   };
   const pages = new Map<string, Promise<PageTarget>>();
+  // Ownership starts at Target creation, before Page.enable or page readiness can block.
+  const ownedTargets = new Map<string, OwnedStandaloneTarget>();
   async function spawnChrome(signal?: AbortSignal) {
     const binary = desktop?.executable.path ?? options.binary();
     if (!binary) throw new Error('Opening web pages on this server needs Chrome or Chromium (GUGU_APP_BROWSER_CHROME selects it)');
@@ -933,6 +937,8 @@ export function createServerSessionBrowser(options: {
 
   function releaseStop(flight: Promise<void>) {
     if (stopping !== flight) return;
+    for (const { target } of ownedTargets.values()) target.destroy();
+    ownedTargets.clear();
     starting = null;
     spawning = null;
     owner = null;
@@ -994,26 +1000,47 @@ export function createServerSessionBrowser(options: {
     }
   }
 
+  function trackTarget(sessionId: string, target: PageTarget, connection: PipeConnection): OwnedStandaloneTarget {
+    const owned: OwnedStandaloneTarget = { target, connection };
+    ownedTargets.set(sessionId, owned);
+    target.once('destroyed', () => {
+      if (!stopping && ownedTargets.get(sessionId) === owned) ownedTargets.delete(sessionId);
+    });
+    return owned;
+  }
+
+  function closeOwnedTarget(owned: OwnedStandaloneTarget): Promise<void> {
+    return owned.closing ??= Promise.resolve().then(async () => {
+      if (stopping) { await stopping; return; }
+      if (!owned.target.isDestroyed()) await closeStandaloneTarget(owned.target, owned.connection);
+    }).finally(() => { owned.closing = undefined; });
+  }
+
   async function open(
     sessionId: string, url: string | undefined, popup: string | undefined, signal?: AbortSignal,
   ): Promise<PageTarget> {
-    const { connection } = await browser(signal);
+    const running = await browser(signal);
+    const { connection } = running;
+    const previous = ownedTargets.get(sessionId);
+    if (previous) await waitForBrowserWork(closeOwnedTarget(previous), signal);
     signal?.throwIfAborted();
     const address = url ?? 'about:blank';
     const { targetId } = popup ? { targetId: popup }
       : await connection.send('Target.createTarget', { url: address }) as { targetId: string };
+    if (standalone && owner?.child !== running.process) throw new Error('The standalone browser has exited');
     const target = new PageTarget(connection, targetId, standalone);
     target.url = address;
     target.on('screen-error', error => options.log.warn('Could not capture the task browser page', { error: String(error) }));
     target.on('capture-timeout', details => options.log.warn('Task browser frame capture timed out', details));
+    const owned = standalone ? trackTarget(sessionId, target, connection) : undefined;
     try {
       signal?.throwIfAborted();
-      await target.watch();
+      await target.watch(signal);
       signal?.throwIfAborted();
-      if (popup) { await target.adopted(); target.adoptedWindow = true; }
+      if (popup) { await waitForBrowserWork(target.adopted(), signal); target.adoptedWindow = true; }
     } catch (error) {
-      target.destroy();
-      if (!popup && standalone) void connection.send('Target.closeTarget', { targetId }).catch(() => {});
+      if (owned) await closeOwnedTarget(owned);
+      else target.destroy();
       throw error;
     }
     target.once('destroyed', () => {
@@ -1032,7 +1059,8 @@ export function createServerSessionBrowser(options: {
     target.expectClose();
     try {
       try {
-        await waitForBrowserWork(connection.send('Target.closeTarget', { targetId: target.targetId }), deadline);
+        await connection.send('Target.closeTarget', { targetId: target.targetId }, undefined,
+          { signal: deadline, timeoutMs: 5_000, onTimeout: () => {} });
       } catch (error) {
         if (stopping) { await stopping; return; }
         if (!target.isDestroyed()) throw error;
@@ -1044,6 +1072,18 @@ export function createServerSessionBrowser(options: {
       target.off('destroyed', listener);
       target.expectClose(false);
     }
+  }
+
+  async function closeStandalonePage(sessionId: string): Promise<void> {
+    const opening = pages.get(sessionId);
+    if (!ownedTargets.has(sessionId) && opening) {
+      // Target.createTarget might not have returned an ID yet. A timeout leaves ownership intact.
+      await waitForBrowserWork(opening.catch(() => null), AbortSignal.timeout(5_000));
+    }
+    if (stopping) await stopping;
+    const owned = ownedTargets.get(sessionId);
+    if (owned) await closeOwnedTarget(owned);
+    if (pages.get(sessionId) === opening) pages.delete(sessionId);
   }
 
   return {
@@ -1070,20 +1110,12 @@ export function createServerSessionBrowser(options: {
       return target && !target.isDestroyed() ? target : null;
     },
     async closeSession(sessionId) {
+      if (standalone) return closeStandalonePage(sessionId);
       const page = pages.get(sessionId);
-      if (!standalone) pages.delete(sessionId);
+      pages.delete(sessionId);
       const target = await page?.catch(() => null);
-      if (standalone && stopping) await stopping;
       if (!target || target.isDestroyed()) return;
       const running = await starting?.catch(() => null);
-      if (standalone) {
-        if (stopping) { await stopping; return; }
-        if (target.isDestroyed()) return;
-        if (!running) throw new Error('Could not confirm that the standalone browser page closed');
-        await closeStandaloneTarget(target, running.connection);
-        if (pages.get(sessionId) === page) pages.delete(sessionId);
-        return;
-      }
       target.expectClose();
       await running?.connection.send('Target.closeTarget', { targetId: target.targetId }).catch(() => {});
       target.destroy();
