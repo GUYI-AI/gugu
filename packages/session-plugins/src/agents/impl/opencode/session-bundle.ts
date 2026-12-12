@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { OPENCODE_PERMISSION_MODES } from './permission-modes';
 import { harnessPlatform } from './platform';
 import {
   openCodeFamilyModelConfig,
@@ -9,7 +11,7 @@ import {
   type OpenCodeFamilyPermissionSpec,
 } from '../../helpers/opencode-family-permission-config';
 import { opencodeIs2x } from '../../helpers/opencode-family-catalog-probe';
-import type { OpenCodeFamilyConfigSpec } from '../../helpers/opencode-family-session-config';
+import { parseOpenCodeFamilyConfig, type OpenCodeFamilyConfigSpec } from '../../helpers/opencode-family-session-config';
 import {
   materializeOpenCodeFamilySession,
   type OpenCodeFamilySessionBrand,
@@ -313,6 +315,17 @@ const OPENCODE_1X_SUBAGENTS = (() => {
     explore: { permission: denied },
   };
 })();
+
+// Inspect the exact config passed at spawn, not the version now installed. An ACP mode
+// switch changes the primary agent but cannot replace the 1.x subagent rules above.
+export function opencodePermissionReloadTarget(env: Readonly<Record<string, string>>) {
+  const spec = OPENCODE_FAMILY_CONFIG_SPEC;
+  const { agent } = parseOpenCodeFamilyConfig(spec, env[spec.configEnvKey]);
+  if (!agent || typeof agent !== 'object') return undefined;
+  const { general, explore } = agent as Record<string, unknown>;
+  return isDeepStrictEqual({ general, explore }, OPENCODE_1X_SUBAGENTS)
+    ? OPENCODE_PERMISSION_MODES['full-access'].id : undefined;
+}
 
 function permissionConfig(
   autonomy: SessionCapabilityBundle['autonomy'],

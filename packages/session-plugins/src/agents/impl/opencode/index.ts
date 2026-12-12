@@ -17,6 +17,7 @@ import { OPENCODE_FIRST_PROMPT_ENV, OPENCODE_RESUMED_SESSION_ENV } from './statu
 import {
   materializeOpencodeSessionBundle,
   opencodeCredentialLifecycle,
+  opencodePermissionReloadTarget,
   OPENCODE_GUGU_EVENT_MODULE_PATH,
   opencodeSessionBundleDescriptor,
 } from './session-bundle';
@@ -246,6 +247,7 @@ export const provider = registerPluginBehavior(plugin, {
   acp: {
     sessionTitleFromList: opencodeFamilyListedTitle,
     catalogProbeOverlay: opencodeCatalogProbeOverlay,
+    permissionReloadTarget: opencodePermissionReloadTarget,
     // OpenCode 1.x refuses a session database that OpenCode 2.x created (2.x on a 1.x database upgrades it in place
     // and 1.x still opens it). Gugu installs 2.x, so this is a person running their own 1.x afterwards. Measured:
     // opencode-ai 1.19.6 after @opencode/cli 2.4.3 on a fresh home, gpu2 2026-12-01. Nothing is moved or deleted.
