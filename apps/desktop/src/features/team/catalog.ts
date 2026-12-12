@@ -1,6 +1,8 @@
 import { registerLocaleNamespace } from '@/i18n'
 
 const zh = {
+  activityAudience: '谁可以看我的活动', activityAudienceHint: '设置适用于已有活动和今后的活动。',
+  audienceSelf: '只有我', audienceAdmins: '团队管理员', audienceTeam: '全团队',
   topupPresets: '充值档位', topupCredits: '{{count}} 积分', topupAmount: '自定义积分', topupHint: '1 积分等于 1 元面额，100 至 100,000 积分，限整数。',
   topupInvalid: '请输入 100 至 100,000 的整数。', rate95: '95 折', rate90: '9 折', coupon: '优惠码', applyCoupon: '使用', removeCoupon: '移除',
   couponAccepted: '优惠码 {{code}} 已优惠 {{amount}}', topupSaved: '已省 {{amount}}', paymentMethod: '支付方式', alipay: '支付宝', wxpay: '微信支付',
@@ -76,6 +78,8 @@ const zh = {
   myMonth: '我本月 {{used}} / {{cap}}',
 }
 const en: Record<keyof typeof zh, string> = {
+  activityAudience: 'Who can see my activity', activityAudienceHint: 'This applies to past and future activity.',
+  audienceSelf: 'Only me', audienceAdmins: 'Team admins', audienceTeam: 'Everyone on the team',
   topupPresets: 'Credit packages', topupCredits: '{{count}} credits', topupAmount: 'Custom credits', topupHint: 'Each credit has a CNY 1 face value. Enter 100–100,000 whole credits.',
   topupInvalid: 'Enter a whole number from 100 to 100,000.', rate95: '5% off', rate90: '10% off', coupon: 'Promotional code', applyCoupon: 'Apply', removeCoupon: 'Remove',
   couponAccepted: '{{code}} saves {{amount}}', topupSaved: 'You save {{amount}}', paymentMethod: 'Payment method', alipay: 'Alipay', wxpay: 'WeChat Pay',
