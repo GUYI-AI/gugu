@@ -319,9 +319,9 @@ function setRecordingStream(host, enabled) {
       list: async (proof, signal) => (await request('files', { epoch: proof.epoch }, signal)).files,
       version: async (proof, signal) => (await request('directory_version', { epoch: proof.epoch }, signal)).version,
       active: async (proof, ids, signal) => (await request('active_files', { epoch: proof.epoch, ids }, signal)).files,
-      fileIdentity: async (proof, id, signal) => (await request('file_identity', { epoch: proof.epoch, id }, signal)).identity,
-      read: async (proof, id, offset, length, signal, identity) => Buffer.from(
-        (await request('read', { epoch: proof.epoch, id, offset, length, identity }, signal)).data, 'base64'),
+      snapshot: (proof, id, signal) => request('file_snapshot', { epoch: proof.epoch, id }, signal),
+      read: async (proof, id, offset, length, signal, identity, capturedSize) => length === 0 ? Buffer.alloc(0) : Buffer.from(
+        (await request('read', { epoch: proof.epoch, id, offset, length, identity, capturedSize }, signal)).data, 'base64'),
     }),
     checkpoint: recordingCheckpoints(join(checkpointDirectory, 'transfers')),
     remote: async (target, method, part, signal, beforeSend) => {

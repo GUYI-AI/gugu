@@ -495,7 +495,7 @@ public class GuguAgentHostService extends Service {
                         case "recording_sync.files" -> GuguRecordingSync.files(context, owner, args.getString("epoch"));
                         case "recording_sync.directory_version" -> new JSObject().put("version", recordingWatch.version(owner, args.getString("epoch")));
                         case "recording_sync.active_files" -> GuguRecordingSync.activeFiles(context, owner, args.getString("epoch"), args.getJSONArray("ids"));
-                        case "recording_sync.file_identity" -> GuguRecordingSync.fileIdentity(context, owner, args.getString("epoch"), args.getString("id"));
+                        case "recording_sync.file_snapshot" -> GuguRecordingSync.fileSnapshot(context, owner, args.getString("epoch"), args.getString("id"));
                         case "recording_sync.read" -> GuguRecordingSync.read(context, owner, args.getString("epoch"), args);
                         default -> throw new IllegalArgumentException("Unsupported recording sync operation");
                     };

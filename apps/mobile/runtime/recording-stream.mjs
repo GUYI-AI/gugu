@@ -122,18 +122,26 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
   async function verifyHistory(recording, row) {
     if (row.offset === 0) return 'verified'
     if (!row.blocks?.length) return 'rewritten'
-    const revision = recording.contentRevision
     const previous = verifications.get(row.id)
-    const index = previous?.revision === revision && previous?.offset === row.offset ? previous.index : 0
+    const index = previous?.offset === row.offset ? previous.index : 0
     const result = await verifyRanges(recording, row, index, signal)
     if (result === null) return 'rewritten'
     if (result === row.blocks.length) {
       verifications.delete(row.id)
-      return 'verified'
+      return index ? 'verified-in-ranges' : 'verified'
     }
-    // Never reuse a partial audit after the source changes, or send while it is incomplete.
-    if (revision !== undefined) verifications.set(row.id, { revision, offset: row.offset, index: result })
+    // The target span of this audit is the fixed acknowledged prefix of this stream.
+    // A larger reported file size cannot reset its cursor. No tail is sent before the sweep ends.
+    verifications.set(row.id, { offset: row.offset, index: result })
     return 'pending'
+  }
+
+  async function checkAuditedEdges(recording, row, history) {
+    if (history !== 'verified-in-ranges') return true
+    // Recheck the publication boundary after a multi-tick audit. SAF does not
+    // provide a point-in-time snapshot of every historical byte.
+    const observed = await edgeDigests(recording, row.start, row.start + row.offset, signal)
+    return sameEdges(observed, row.edges)
   }
 
   async function resetRecording(recording, row) {
@@ -145,7 +153,7 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
     let row = await reconcile(initial)
     const history = await verifyHistory(recording, row)
     if (history === 'pending') return true
-    if (history === 'rewritten') {
+    if (history === 'rewritten' || !await checkAuditedEdges(recording, row, history)) {
       await resetRecording(recording, row)
       return
     }

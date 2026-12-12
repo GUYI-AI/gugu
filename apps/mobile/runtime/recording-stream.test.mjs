@@ -210,6 +210,7 @@ test('only post-baseline continued growth is eligible and observation survives a
     { id: 'old-file', size: 80, time: 90 },
   ]
   const open = () => recordingDirectorySource({ checkpoint: f.checkpoint, list: async () => files,
+    snapshot: async (_proof, id) => ({ ...files.find(file => file.id === id), identity: id }),
     read: async () => { throw new Error('Observing metadata must not open the file') } })
   const { signal } = new AbortController()
   assert.deepEqual(await open()(proof, signal), [])

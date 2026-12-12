@@ -27,17 +27,35 @@ async function fixture(t) {
   const events = []
   let offline = false
   let loseAck = false
+  let beforeSnapshot
+  let duringRead
+  let accepted = 0
   const entries = ids => [...files.values()].filter(file => !ids || ids.includes(file.id))
+  const put = (data, id = 'same.mp3', inode = 'original') => {
+    time += 2_001; generation += 1; files.set(id, { id, data, size: data.length, time, inode })
+  }
+  const sample = id => {
+    counts.identity += 1
+    const before = beforeSnapshot
+    beforeSnapshot = undefined
+    before?.()
+    const file = files.get(id)
+    return { identity: file.inode, size: file.size, time: file.time }
+  }
   const makeSource = () => recordingDirectorySource({
     checkpoint: recordingCheckpoints(join(dir, 'observations')),
     version: async () => generation,
-    fileIdentity: async (_proof, id) => { counts.identity += 1; return files.get(id).inode },
+    fileIdentity: async (_proof, id) => sample(id).identity,
+    snapshot: async (_proof, id) => sample(id),
     list: async () => { counts.list += 1; return entries() },
     active: async (_proof, ids) => { counts.active += 1; return entries(ids) },
     read: async (_proof, id, offset, length) => {
       counts.read += 1
       const bytes = files.get(id).data.subarray(offset, offset + length)
       counts.readBytes += bytes.length
+      const append = duringRead
+      duringRead = undefined
+      append?.()
       return bytes
     },
     now: () => time,
@@ -50,6 +68,7 @@ async function fixture(t) {
       if (method === 'chunk') counts.chunk += 1
       const reply = await handlers[`recording-stream.${method}`](payload, { request: { user_id: ownerId } })
       if (reply.error) throw reply.error
+      if (method === 'chunk') accepted = reply.result.offset
       if (loseAck && method === 'chunk') { loseAck = false; throw new Error('lost ACK after write') }
       return reply.result
     },
@@ -61,7 +80,10 @@ async function fixture(t) {
     offline(value) { offline = value },
     loseAck() { loseAck = true },
     restart() { stream.stop(); stream = makeStream() },
-    put(data, id = 'same.mp3', inode = 'original') { time += 2_001; generation += 1; files.set(id, { id, data, size: data.length, time, inode }) },
+    put,
+    accepted: () => accepted,
+    replaceDuringMeasurement(data) { beforeSnapshot = () => put(data, 'same.mp3', 'replacement') },
+    appendDuringRead(data) { duringRead = () => put(data) },
     remove(id = 'same.mp3') { generation += 1; files.delete(id) },
     async pulse(elapsed = 0) { time += elapsed; await stream.pulse() },
     async received() {
@@ -242,4 +264,65 @@ test('J: a stable prefix beyond one audit budget continues on the next scan, wit
   assert.deepEqual(await f.received(), [{ data: next, interrupted: false }])
   await f.pulse(2_000)
   assert.deepEqual(await f.received(), [{ data: next, interrupted: true }])
+})
+
+test('K: an inode swap between list and descriptor acquisition uses the replacement size as the fresh baseline', async t => {
+  const f = await fixture(t)
+  f.put(mp3('A'))
+  f.replaceDuringMeasurement(mp3('XYZ'))
+  await f.pulse()
+  await f.pulse(2_000)
+  await f.pulse(31_000)
+  assert.equal(f.counts.read, 0)
+  assert.equal(f.counts.chunk, 0)
+  assert.deepEqual(await f.received(), [])
+})
+
+test('L: sustained 32,109-byte growth progresses past the budget and catches up after reconnect', async t => {
+  const f = await fixture(t)
+  const scans = []
+  let offset25
+  let offset40
+  let target
+  f.put(mp3('A')); await f.pulse()
+  for (let n = 1; n <= 60; n += 1) {
+    const before = f.counts.read
+    target = mp3('A'.repeat(1 + 77 * n))
+    f.put(target); await f.pulse()
+    scans.push(f.counts.read - before)
+    if (n === 25) offset25 = f.accepted()
+    if (n === 40) offset40 = f.accepted()
+  }
+  const whileGrowing = { offset: f.accepted(), sends: f.counts.chunk, reads: f.counts.read, bytes: f.counts.readBytes, last: scans.at(-1), max: Math.max(...scans) }
+  t.diagnostic(JSON.stringify({ offset25, offset40, ...whileGrowing, target: target.length, backlog: target.length - whileGrowing.offset }))
+  assert.ok(offset40 > offset25)
+  assert.ok(whileGrowing.offset > offset40)
+  assert.ok(target.length - whileGrowing.offset <= 2 * 32_109)
+  assert.ok(whileGrowing.max <= 14)
+
+  target = Buffer.concat([target, mp3('B'.repeat(77))])
+  f.offline(true); f.put(target); await f.pulse()
+  f.restart(); f.offline(false)
+  let drainPulses = 0
+  while (f.accepted() < target.length && drainPulses < 6) { drainPulses += 1; await f.pulse(2_000) }
+  t.diagnostic(JSON.stringify({ drainPulses, final: f.accepted(), totalSends: f.counts.chunk, totalReads: f.counts.read, totalReadBytes: f.counts.readBytes }))
+  const [saved, ...extra] = await f.received()
+  assert.equal(extra.length, 0)
+  assert.ok(saved?.data.equals(target) && !saved.interrupted, 'reconnected file matches the source bytes')
+})
+
+test('M: growth within a read leaves later bytes for the next round without starving the captured range', async t => {
+  const f = await fixture(t)
+  f.put(mp3('A')); await f.pulse()
+  for (let n = 1; n <= 12; n += 1) {
+    const captured = mp3('A'.repeat(77 * n))
+    f.put(captured)
+    f.appendDuringRead(Buffer.concat([captured, mp3('A')]))
+    await f.pulse()
+  }
+  t.diagnostic(JSON.stringify({ offsets: f.accepted(), sends: f.counts.chunk, reads: f.counts.read, bytes: f.counts.readBytes }))
+  assert.equal(f.counts.chunk, 12)
+  assert.equal(f.accepted(), 12 * 77 * 417)
+  await f.pulse(2_000)
+  assert.deepEqual(await f.received(), [{ data: mp3('A'.repeat(12 * 77 + 1)), interrupted: false }])
 })

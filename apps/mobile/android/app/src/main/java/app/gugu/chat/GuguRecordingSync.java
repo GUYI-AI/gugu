@@ -270,21 +270,27 @@ final class GuguRecordingSync {
         return new JSObject().put("files", result);
     }
 
-    private static String identity(ParcelFileDescriptor fd) throws Exception {
-        var stat = android.system.Os.fstat(fd.getFileDescriptor());
+    private static String identity(android.system.StructStat stat) {
         return stat.st_dev + ":" + stat.st_ino;
     }
 
-    static JSObject fileIdentity(Context context, String owner, String epoch, String id) throws Exception {
+    private static void checkSnapshot(ParcelFileDescriptor fd, String expectedIdentity, long capturedSize) throws Exception {
+        var stat = android.system.Os.fstat(fd.getFileDescriptor());
+        if (!identity(stat).equals(expectedIdentity) || stat.st_size < capturedSize) throw new IOException("Recording source was replaced or shortened");
+    }
+
+    static JSObject fileSnapshot(Context context, String owner, String epoch, String id) throws Exception {
         var uri = authorizedUri(context, owner, epoch);
         if (!childMP3(uri, id) || prefs(context).getStringSet("baseline", java.util.Collections.emptySet()).contains(id))
-            throw new SecurityException("Invalid recording identity");
+            throw new SecurityException("Invalid recording measurement");
         var document = DocumentsContract.buildDocumentUriUsingTree(uri, id);
         try (var fd = context.getContentResolver().openFileDescriptor(document, "r")) {
             if (fd == null) throw new IOException("Recording unavailable");
-            String identity = identity(fd);
+            var stat = android.system.Os.fstat(fd.getFileDescriptor());
+            if (!android.system.OsConstants.S_ISREG(stat.st_mode)) throw new IOException("Recording is not a regular file");
             authorizedUri(context, owner, epoch);
-            return new JSObject().put("identity", identity);
+            long time = stat.st_mtim.tv_sec * 1000 + stat.st_mtim.tv_nsec / 1000000;
+            return new JSObject().put("identity", identity(stat)).put("size", stat.st_size).put("time", time);
         }
     }
 
@@ -293,16 +299,19 @@ final class GuguRecordingSync {
         String id = args.getString("id");
         long offset = args.getLong("offset");
         int length = args.getInt("length");
+        long capturedSize = args.getLong("capturedSize");
+        String expectedIdentity = args.getString("identity");
         if (!childMP3(uri, id) || prefs(context).getStringSet("baseline", java.util.Collections.emptySet()).contains(id)
-            || offset < 0 || length < 1 || length > MAX_BYTES) throw new SecurityException("Invalid recording read");
+            || offset < 0 || length < 1 || length > MAX_BYTES || capturedSize < length || offset > capturedSize - length) throw new SecurityException("Invalid recording read");
         var document = DocumentsContract.buildDocumentUriUsingTree(uri, id);
         var chunk = ByteBuffer.allocate(length);
         var fd = context.getContentResolver().openFileDescriptor(document, "r");
         if (fd == null) throw new IOException("Recording unavailable");
         try (var input = new ParcelFileDescriptor.AutoCloseInputStream(fd)) {
-            if (!identity(fd).equals(args.getString("identity"))) throw new IOException("Recording source was replaced");
+            checkSnapshot(fd, expectedIdentity, capturedSize);
             var channel = input.getChannel().position(offset);
-            while (chunk.hasRemaining() && channel.read(chunk) > 0) { /* Read to EOF or chunk boundary. */ }
+            while (chunk.hasRemaining() && channel.read(chunk) > 0) { /* Read only the captured range. */ }
+            checkSnapshot(fd, expectedIdentity, capturedSize);
         }
         authorizedUri(context, owner, epoch);
         return new JSObject().put("data", Base64.encodeToString(chunk.array(), 0, chunk.position(), Base64.NO_WRAP));
