@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Pencil, Search, Sparkles } from '../../../icons';
 import { Combobox } from '@session-ui/react/primitives/combobox/combobox';
 // 「思考」那一段是**一条有序标尺**,所以是 Slider 而不是一组单选药丸 ——
-// 见 chat-composer.css.ts 的 modelEffortRow 抬头(owner 2026-09-17 指定)。
+// 见 composer-thinking.css.ts 的 modelEffortRow 抬头(owner 2026-09-17 指定)。
 // ❌ 别退回 RadioGroup:并列选项这个语义本身就说不出"深浅"。
 import type { ComboboxRootChangeEventDetails } from '@base-ui/react/combobox';
 // 悬浮详情卡与 agent 选择器那张(ComboboxPopover)是同一个原语:同样的开关延时、同样不吃掉父面板的关闭。
