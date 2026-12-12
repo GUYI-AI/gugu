@@ -16,6 +16,7 @@ export function openHostRequestedAppInSessionWhenReady({
   reveal = false,
   tabId,
   ifAbsent = false,
+  phone = false,
   onResult,
   timeout = 10_000,
 }: {
@@ -26,6 +27,7 @@ export function openHostRequestedAppInSessionWhenReady({
   reveal?: boolean;
   tabId?: string;
   ifAbsent?: boolean;
+  phone?: boolean;
   onResult: (result: { success: boolean; error?: string }) => void;
   timeout?: number;
 }): () => void {
@@ -65,7 +67,7 @@ export function openHostRequestedAppInSessionWhenReady({
             }
           }
           // paneLayout accepts runtime App kinds; activePane accepts built-ins. Apps open beside the conversation, and host requests leave focus alone.
-          layout.open(tabKind, {}, {
+          layout.open(tabKind, phone ? { phone } : {}, {
             from: sessionConversationTabId(layout, sessionId), intent: reveal ? intent : 'beside', activate: reveal,
           });
           onResult({ success: true });

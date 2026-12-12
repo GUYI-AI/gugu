@@ -17,6 +17,7 @@ import type { ChatDiff, ChatExecute, ChatFileOpToolCall, ChatItem, ChatMessage }
 import type { ChatSubagentToolCall, ChatThinking, ChatToolCall, TurnOutcomeItem } from '@session-chat/model';
 import type { ChatState } from '@session-chat/state/chat-state';
 import { announcedDayKey, flattenTier, turnOutcomeDetailId, type ItemNode } from '@session-chat/state/flatten';
+import { presentedMessage } from '@session-chat/state/delivery-presentation';
 import { segmentCtxFor } from '@session-chat/state/segment-ctx';
 
 export type ChatFindStatus = { currentIndex: number; total: number };
@@ -92,7 +93,7 @@ function unitParts(unit: RenderUnit, caches: Caches): Part[] {
     }
     case 'message': {
       const msg = unit.data as ChatMessage;
-      return part(md(msg.id, msg.text, msg.streaming));
+      return part(md(msg.id, presentedMessage(msg).text, msg.streaming));
     }
     case 'thinking': {
       const thinking = unit.data as ChatThinking;

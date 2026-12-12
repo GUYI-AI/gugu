@@ -72,6 +72,8 @@ const NOTIFICATIONS_KEY = '__GUGU_SIDEBAR_NOTIFICATIONS_OPEN__'
 const NOTIFICATIONS_EVENT = 'gugu:sidebar-notifications-open'
 const PINNED_AGENTS_KEY = '__GUGU_SIDEBAR_PINNED_AGENTS__'
 const PINNED_AGENTS_EVENT = 'gugu:sidebar-pinned-agents'
+const ROOM_AGENT_ACTIVITY_KEY = '__GUGU_SIDEBAR_ROOM_AGENT_ACTIVITY__'
+const ROOM_AGENT_ACTIVITY_EVENT = 'gugu:sidebar-room-agent-activity'
 const FRESH_AGENTS_KEY = '__GUGU_SIDEBAR_FRESH_AGENTS__'
 const FRESH_AGENTS_EVENT = 'gugu:sidebar-fresh-agents'
 const TOUR_KEY = '__GUGU_TOUR_ON_SCREEN__'
@@ -107,6 +109,22 @@ const subscribeTo = (event: string) => (listener: () => void) => {
   window.addEventListener(event, listener)
   return () => window.removeEventListener(event, listener)
 }
+export const SIDEBAR_CONVERSATION_TYPES = ['group', 'agent', 'human'] as const
+export const SIDEBAR_MESSAGE_FILTERS = ['mentions', 'unread'] as const
+export type SidebarFilter = (typeof SIDEBAR_CONVERSATION_TYPES)[number] | (typeof SIDEBAR_MESSAGE_FILTERS)[number]
+const NO_FILTERS: readonly SidebarFilter[] = []
+const FILTERS_KEY = '__GUGU_SIDEBAR_SELECTED_FILTERS__'
+const FILTERS_EVENT = 'gugu:sidebar-filters'
+const readFilters = () => read<readonly SidebarFilter[]>(FILTERS_KEY) ?? NO_FILTERS
+const subscribeFilters = subscribeTo(FILTERS_EVENT)
+export const useSidebarFilters = () => useSyncExternalStore(subscribeFilters, readFilters, () => NO_FILTERS)
+
+export function toggleSidebarFilter(filter: SidebarFilter) {
+  const current = readFilters()
+  const selected = current.includes(filter) ? current.filter(value => value !== filter) : [...current, filter]
+  write(FILTERS_KEY, FILTERS_EVENT, selected)
+}
+
 const subscribeSignals = subscribeTo(SIGNALS_EVENT)
 const subscribeView = subscribeTo(VIEW_EVENT)
 const subscribeNotifications = subscribeTo(NOTIFICATIONS_EVENT)
@@ -203,6 +221,24 @@ export function useSidebarPinnedAgents(): readonly SidebarPinnedAgent[] {
   return useSyncExternalStore(subscribePinnedAgents, () => read<readonly SidebarPinnedAgent[]>(PINNED_AGENTS_KEY) ?? NO_PINNED_AGENTS, () => NO_PINNED_AGENTS)
 }
 
+const subscribeRoomAgentActivity = subscribeTo(ROOM_AGENT_ACTIVITY_EVENT)
+const NO_ROOM_AGENT_ACTIVITY: Readonly<Record<string, number>> = {}
+
+/**
+ * 会话页 → 壳: the last turn (ms) of my agents living in each group, by its chat id — the agents its inner
+ * column lists (myAgentsInChat). A turn with one of them is activity of that row, so the list sorts the row by it too.
+ */
+export function publishSidebarRoomAgentActivity(next: Readonly<Record<string, number>>): void {
+  const current = read<Readonly<Record<string, number>>>(ROOM_AGENT_ACTIVITY_KEY)
+  if (current && JSON.stringify(current) === JSON.stringify(next)) return
+  write(ROOM_AGENT_ACTIVITY_KEY, ROOM_AGENT_ACTIVITY_EVENT, next)
+}
+
+/** 壳: the same, by chat id; the task page has not said yet (or never mounts, the phone) = none. */
+export function useSidebarRoomAgentActivity(): Readonly<Record<string, number>> {
+  return useSyncExternalStore(subscribeRoomAgentActivity, () => read<Readonly<Record<string, number>>>(ROOM_AGENT_ACTIVITY_KEY) ?? NO_ROOM_AGENT_ACTIVITY, () => NO_ROOM_AGENT_ACTIVITY)
+}
+
 const subscribeFreshAgents = subscribeTo(FRESH_AGENTS_EVENT)
 const NO_FRESH_AGENTS: readonly SidebarFreshAgent[] = []
 const freshKey = (agents: readonly SidebarFreshAgent[]) => agents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}`).join(',')
@@ -251,15 +287,19 @@ export function openOneListNeighbour(): boolean {
 export type OneListEndRow = { readonly id: string; readonly lit: () => boolean; readonly open: () => void }
 type OneListEnds = { readonly head: readonly OneListEndRow[]; readonly tail: readonly OneListEndRow[] }
 const ONE_LIST_ENDS_KEY = '__GUGU_SIDEBAR_ONE_LIST_ENDS__'
+const ONE_LIST_ENDS_EVENT = 'gugu:sidebar-one-list-ends'
 const NO_ENDS: OneListEnds = { head: [], tail: [] }
+const subscribeOneListEnds = subscribeTo(ONE_LIST_ENDS_EVENT)
 
 export function publishOneListEnds(ends: OneListEnds | null): void {
-  (window as unknown as Record<string, unknown>)[ONE_LIST_ENDS_KEY] = ends ?? undefined
+  write(ONE_LIST_ENDS_KEY, ONE_LIST_ENDS_EVENT, ends)
 }
 
 export function readOneListEnds(): OneListEnds {
   return read<OneListEnds>(ONE_LIST_ENDS_KEY) ?? NO_ENDS
 }
+
+export const useOneListEnds = () => useSyncExternalStore(subscribeOneListEnds, readOneListEnds, () => NO_ENDS)
 
 export type ShellChatDialog = 'create-group' | 'add-contact'
 export type ShellChatAction = ShellChatDialog | { kind: 'mark-read'; chatId: string }

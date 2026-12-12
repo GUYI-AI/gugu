@@ -226,10 +226,10 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
         </SidebarMenuAction>
         <span className={sidebarRowActionsSlotClass} data-row-hover-actions>
           <span className={sidebarRowHoverActionsClass}>
-            <SidebarRowQuickAction label={t(topic.is_pinned ? 'chatList.unpin' : 'chatList.pin')} onClick={() => onPin(topic)}>
+            <SidebarRowQuickAction action="pin" label={t(topic.is_pinned ? 'chatList.unpin' : 'chatList.pin')} onClick={() => onPin(topic)}>
               {topic.is_pinned ? <PinOff /> : <Pin />}
             </SidebarRowQuickAction>
-            {onClose && <SidebarRowQuickAction label={t('chatList.closeTopic')} onClick={() => onClose(topic)}>
+            {onClose && <SidebarRowQuickAction action="archive" label={t('chatList.closeTopic')} onClick={() => onClose(topic)}>
               <Archive />
             </SidebarRowQuickAction>}
           </span>

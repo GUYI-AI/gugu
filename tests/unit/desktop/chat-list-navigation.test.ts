@@ -1,6 +1,7 @@
+import { matchesSidebarFilters } from '../../../apps/desktop/src/lib/sidebarOneList'
 import { describe, expect, it } from 'vitest'
 import { nextChatId } from '../../../apps/desktop/src/components/chat-list-keyboard-nav'
-import { chatLineCalls, chatLineIsUnread } from '../../../apps/desktop/src/lib/chatLineUnread'
+import { chatLineCalls, chatLineIsUnread, chatLinesWithExplicitCalls } from '../../../apps/desktop/src/lib/chatLineUnread'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { unread } from '../../support/testHarness'
 
@@ -31,6 +32,12 @@ describe('unread conversation rows', () => {
     expect(chatLineIsUnread(row, 0)).toBe(false)
     expect(chatLineIsUnread({ ...row, ...unread(2) }, 0)).toBe(true)
   })
+  it('uses explicit unread calls on their source row without treating ordinary DMs as mentions', () => {
+    const dm = { ...row, id: 'dm', kind: 'dm' as const, ...unread(2), calls: 2, first_call: null }
+    const topic = { ...row, id: 'topic', kind: 'topic' as const, source_chat_id: row.id, ...unread(2), first_call: { message_id: 'mention', seq: 2 } }
+    expect([...chatLinesWithExplicitCalls([row, dm, topic])]).toEqual([row.id])
+    expect(chatLinesWithExplicitCalls([row, { ...topic, hidden: true }]).size).toBe(0)
+  })
   it('counts a topic call on its source row, while unaddressed topic news stays in the topic', () => {
     const topic: ChatItem = { ...row, id: 'topic', kind: 'topic', source_chat_id: row.id, ...unread(2) }
     for (const addressed of [0, 1]) {
@@ -38,5 +45,19 @@ describe('unread conversation rows', () => {
       const calls = chatLineCalls([row, topic]).get(row.id) ?? 0
       expect(chatLineIsUnread(row, calls)).toBe(addressed > 0)
     }
+  })
+})
+
+
+describe('sidebar filter groups', () => {
+  it('matches any option within each group and requires a match across groups', () => {
+    expect(matchesSidebarFilters([], 'human', false, false)).toBe(true)
+    expect(matchesSidebarFilters(['unread'], 'human', false, true)).toBe(true)
+    expect(matchesSidebarFilters(['group', 'agent'], 'agent', false, false)).toBe(true)
+    expect(matchesSidebarFilters(['group', 'unread'], 'group', false, true)).toBe(true)
+    expect(matchesSidebarFilters(['group', 'unread'], 'group', false, false)).toBe(false)
+    expect(matchesSidebarFilters(['group', 'unread'], 'human', false, true)).toBe(false)
+    expect(matchesSidebarFilters(['group', 'mentions', 'unread'], 'group', false, true)).toBe(true)
+    expect(matchesSidebarFilters(['agent', 'mentions'], 'agent', false, false)).toBe(false)
   })
 })

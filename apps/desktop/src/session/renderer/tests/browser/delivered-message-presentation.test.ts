@@ -39,7 +39,7 @@ it.each(['image', 'file'] as const)('updates a mounted transcript from the autho
   dispose = () => { stop(); view.dispose(); state.dispose(); context.dispose(); host.remove(); };
   state.transcript.history.seed([turn]);
   await expect.poll(() => load.mock.calls.length).toBe(1);
-  expect(load).toHaveBeenCalledWith(id);
+  expect(load).toHaveBeenCalledWith(id, expect.any(AbortSignal));
   expect(host.textContent).not.toContain('/private/agent');
   finish(source(kind));
   await expect.poll(() => host.querySelector('[data-attachment-chip]')?.getAttribute('data-kind')).toBe(kind);
@@ -65,16 +65,16 @@ it('does not replace an unavailable source with transport paths or update a disp
   dispose = () => { stop(); state.dispose(); context.dispose(); };
   state.transcript.history.seed([turn]);
   await expect.poll(() => load.mock.calls.length).toBe(1);
+  stop();
   finish(null);
   await Promise.resolve();
-  expect(state.session.state.deliveredMessages?.size).toBe(0);
-  stop();
+  expect(state.session.state.deliveredMessage(id)).toBeUndefined();
   const next = connectDeliveredMessagePresentation(state, load, vi.fn());
   await expect.poll(() => load.mock.calls.length).toBe(2);
   next();
   finish(source('image'));
   await Promise.resolve();
-  expect(state.session.state.deliveredMessages?.size).toBe(0);
+  expect(state.session.state.deliveredMessage(id)).toBeUndefined();
 });
 
 it('reads a queued attachment delivery at once and never draws its stored file lines as words', async () => {
@@ -94,7 +94,7 @@ it('reads a queued attachment delivery at once and never draws its stored file l
   dispose = () => { stop(); view.dispose(); state.dispose(); context.dispose(); host.remove(); };
   state.session.setPendingMessages([{ id: queuedId, text, received: true, held: true, delivery: { state: 'receiving' } }]);
   await expect.poll(() => load.mock.calls.length).toBe(1);
-  expect(load).toHaveBeenCalledWith(queuedId);
+  expect(load).toHaveBeenCalledWith(queuedId, expect.any(AbortSignal));
   await expect.poll(() => host.textContent).toContain('400g to 500ml?');
   expect(host.textContent).not.toContain('[附件]');
   expect(host.textContent).not.toContain('31531f626a2');
@@ -153,4 +153,24 @@ it.each(['stored', 'receipt', 'cold'] as const)('keeps the picture and following
       expect(metadata).toHaveBeenCalledTimes(1);
     } finally { next.dispose(); }
   }
+});
+
+it.each([true, false])('draws the original annotated message in the recipient timeline (legacy: %s)', async legacy => {
+  const annotation = { number: 1, target: 'review.md (Line 68)', comment: 'Keep the complete decision.', promptText: '# Comments:\n\n## User Comment 1\nFile path: review.md' };
+  const original = { ...source('file'), content_type: 'text', content: '', annotations: [annotation] } as MessageItem;
+  const envelope = renderDeliveryEnvelope({ route: 'chat', from: 'Sender', fromId: 'user:sender', messageId: `msg:${id}`, at: '', chat: 'chat', chatKind: 'topic',
+    content: legacy ? annotation.promptText : annotation.comment, ...(!legacy ? { annotationContext: annotation.promptText } : {}) });
+  const context = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', userGutter: 0, agentConversation: true } });
+  const state = createChatState(context), host = document.createElement('div');
+  host.style.cssText = 'width:640px;height:500px';
+  document.body.append(host);
+  const stop = connectDeliveredMessagePresentation(state, async () => original, vi.fn());
+  const mount = vi.fn(({ root, message }: { root: HTMLElement; message: MessageItem }) => { root.textContent = message.annotations![0]!.comment; });
+  const view = createChatView({ context, state, parent: host, commands: { onMessageBodyMount: mount } });
+  dispose = () => { stop(); view.dispose(); state.dispose(); context.dispose(); host.remove(); };
+  state.transcript.history.seed([{ ...turn, items: [{ kind: 'message', role: 'user', seq: 0, id: 'input', text: envelope }] }]);
+  await expect.poll(() => mount.mock.calls.length).toBeGreaterThan(0);
+  expect(mount.mock.calls[0]![0].message).toEqual(original);
+  expect(host.textContent).toContain(annotation.comment);
+  expect(host.textContent).not.toContain('User Comment 1');
 });

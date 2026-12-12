@@ -185,7 +185,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
         {({ payload }) => {
           const menuProfile = payload ? profileOf(payload) : null
           return menuProfile ? (
-            <DropdownMenu.Content className="min-w-[160px]" aria-label={t('group.memberList.manage', { name: menuProfile.displayName })}>
+            <DropdownMenu.Content aria-label={t('group.memberList.manage', { name: menuProfile.displayName })}>
               {/* Ordered by session/shared/menu-table.ts @@@menu-order (no click data; a short menu, so flat). Listen mode:
                   weekly, tuning how an agent joins in. Admin: set once per member, if ever. Remove: rare, destructive, last,
                   asks first. */}
@@ -226,7 +226,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
                 if (mobile) closeInfoTab(chatId)
                 onOpenUserChat(target)
               } : undefined}
-              onWhisper={member.id !== currentUserId && onWhisper ? (target) => { profileCard.close(); onWhisper(target) } : undefined}
+              onWhisper={onWhisper ? (target) => { profileCard.close(); onWhisper(target) } : undefined}
               searchChatId={chatId}
               editControls={editControlsFor(member)}
             />

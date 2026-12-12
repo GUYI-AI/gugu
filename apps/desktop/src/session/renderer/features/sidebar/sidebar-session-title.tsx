@@ -34,6 +34,7 @@ export function SidebarSessionTitle({ title, className }: { title: string; class
     <span
       ref={viewport}
       className={cn(styles.viewport, className)}
+      data-sidebar-session-title=""
       data-overflow={metrics.distance > 0 || undefined}
       title={reducedMotion ? title : undefined}
       style={assignInlineVars({ [styles.distance]: `${metrics.distance}px`, [styles.duration]: `${metrics.duration}s` })}

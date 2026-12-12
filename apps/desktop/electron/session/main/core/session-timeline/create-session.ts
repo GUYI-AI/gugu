@@ -1,3 +1,4 @@
+import { platformModelIdFromOption } from '@shared/platform-model-id';
 import { buildSessionPermissionOptions } from '@shared/session-permission-options';
 import { customModelEfforts, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { createFailureLogFields } from './create-failure-log-fields';
@@ -306,10 +307,14 @@ export async function createModels(
     const view = await resolveSessionView(agent, request.sessionView);
     if (!view.ok) return fail('session_view_rejected', view.message);
     const { listLocalModels, probeHarnessCatalogState } = await import('@main/core/agents/session-discovery');
+    const requestedModel = request.model?.trim() || null;
+    const platformId = requestedModel && platformModelIdFromOption(requestedModel);
+    const customRef = customModelRefFromOption(requestedModel);
+    const useRoutedCatalog = agent.capabilities?.effort?.kind === 'model-catalog' && Boolean(platformId || customRef);
     const [catalog, state] = await Promise.all([
       listLocalModels(request.harness, { transport: sessionRuntimeOfView(view.view) }),
       probeHarnessCatalogState(request.harness, sessionRuntimeOfView(view.view),
-        request.model?.trim() && !request.model.trim().startsWith('platform:') && !customModelRefFromOption(request.model) ? runtimeModelId(request.model.trim()) : undefined),
+        useRoutedCatalog ? requestedModel ?? undefined : !platformId && !customRef ? runtimeModelId(requestedModel) : undefined),
     ]);
     // 默认模型在这台机器上有没有凭据(#6264):远端创建框据此决定默认挪不挪到平台模型,与桌面同一个读数。
     const [selectedCredential, harnessAuth] = await Promise.all([
@@ -318,9 +323,7 @@ export async function createModels(
     ]);
     // 推理档与桌面 composer 同一个 resolver:活目录 → 插件声明 → 按模型查静态表;平台模型再与该模型
     // 在目录里认的档取交集(#6447)。
-    const requestedModel = request.model?.trim() || null;
-    const platformModel = !!requestedModel && requestedModel.startsWith('platform:');
-    const customRef = customModelRefFromOption(requestedModel);
+    const platformModel = !!platformId;
     const customRecords = await (await import('@main/core/agents/custom-models')).listCustomModels();
     const reviewConnection = customRef ? customRecords.find(record => record.id === customRef.connectionId) : undefined;
     // Claude on a gateway (a Gugu model or a connection): the host's reviewer decides, the one the session launches with.
@@ -343,7 +346,7 @@ export async function createModels(
       state,
       effortCapability: agent.capabilities?.effort,
       staticModelsCapability: agent.capabilities?.models,
-      model: platformModel ? null : (runtimeModelId(requestedModel) ?? catalog.selected),
+      model: useRoutedCatalog ? requestedModel : (runtimeModelId(requestedModel) ?? catalog.selected),
       platformModel: customEfforts ? { reasoningEfforts: customEfforts } : platformEffortFacts(
         platformModel ? requestedModel : null,
         catalog.models.map((m) => ({ id: m.id, reasoningEfforts: m.reasoning_efforts ?? null })),
@@ -388,6 +391,7 @@ export async function createModels(
           name: m.name,
           ...(m.description ? { description: m.description } : {}),
           source: m.source,
+          ...(m.subscription ? { subscription: true } : {}),
           ...(m.credit_multiplier !== undefined ? { credit_multiplier: m.credit_multiplier } : {}),
           ...(m.requires_membership ? { requires_membership: true } : {}),
           ...(m.hidden ? { hidden: true } : {}),
@@ -420,7 +424,7 @@ export async function createModels(
 
 export interface CreateSessionDeps {
   /** 这台机器上还没装所选 harness 时先装上;默认是云端 agent.create 用的**同一个** ensureAgentInstalled。 */
-  ensureAgentInstalled: (provider: string) => Promise<void>;
+  ensureAgentInstalled: (provider: string, codexLeg?: ReturnType<typeof sessionpageLegOfView>) => Promise<void>;
 }
 
 /** Validate against the same harness/model effort catalog as the creation picker. */
@@ -452,7 +456,11 @@ export async function resolveCreateEffort(
 }
 
 // 这个模块顶层只有类型 import,真依赖在它里面也是用时再取 —— 静态 import 不会把 electron 拖进单测。
-const defaultCreateSessionDeps: CreateSessionDeps = { ensureAgentInstalled };
+const defaultCreateSessionDeps: CreateSessionDeps = { ensureAgentInstalled: async (provider, codexLeg) => {
+  if (!codexLeg) return ensureAgentInstalled(provider);
+  const { resolveLocalAgentRunContext } = await import('../agents/agent-run-context');
+  await resolveLocalAgentRunContext(provider, { role: codexLeg, startRuntime: { preflightOnly: true } });
+} };
 
 export async function createSession(
   request: SessionpageSessionCreateRequest,
@@ -463,8 +471,7 @@ export async function createSession(
   return result;
 }
 
-async function rejectUndeclaredFast(request: SessionpageSessionCreateRequest, sessionView: SessionpageSessionView) {
-  const { harness, model } = request;
+async function rejectUndeclaredFast({ harness, sessionView, model }: SessionpageSessionCreateModelsRequest) {
   const modelId = model?.trim();
   if (!modelId) return fail('fast_rejected', 'Fast requires an explicit model');
   const fastCustom = customModelRefFromOption(modelId);
@@ -558,9 +565,9 @@ async function createSessionSteps(
      * (prepareCreateSession 的引擎闸)对聊天腿和终端腿一视同仁,没装就报 harness-unavailable。
      * 放在建任务之前:装失败时库里一行都还没写,❌ 不留一条起不来的空壳会话。
      */
-    if (agent.status !== 'available') {
+    if (provider === 'codex' || agent.status !== 'available') {
       try {
-        await deps.ensureAgentInstalled(provider);
+        await deps.ensureAgentInstalled(provider, provider === 'codex' ? sessionpageLegOfView(sessionView) : undefined);
       } catch (error) {
         return creationInstallFailure(provider, error);
       }
@@ -580,12 +587,13 @@ async function createSessionSteps(
         return failStart('model_rejected', (error as Error)?.message ?? String(error), provider, requestedPlatform);
       }
     }
-    const resolvedEffort = await resolveCreateEffort({ ...request, sessionView });
+    const selected = { ...request, sessionView, model: model ?? request.model };
+    const resolvedEffort = await resolveCreateEffort(selected);
     if (!resolvedEffort.ok) return resolvedEffort;
     const effort = resolvedEffort.value;
     if (request.fastMode !== undefined && typeof request.fastMode !== 'boolean') return fail('fast_rejected', 'Fast mode must be a boolean');
     if (request.fastMode) {
-      const fastError = await rejectUndeclaredFast(request, sessionView);
+      const fastError = await rejectUndeclaredFast(selected);
       if (fastError) return fastError;
     }
 
@@ -631,7 +639,7 @@ async function createSessionSteps(
         ...(request.chatId ? { birthGroup: { chatId: request.chatId, asTask: Boolean(agentCardChatId) } } : {}),
       };
 
-      const prepared = await createSessionOps.prepareCreateSession(params);
+      const prepared = await createSessionOps.prepareCreateSession(params, provider === 'codex');
       if (!prepared.success) return failStart('create_task_failed', JSON.stringify(prepared.error), provider, requestedPlatform);
 
       const convRow = db.transaction(tx => createSessionOps.commitCreateSession(prepared.data, tx));

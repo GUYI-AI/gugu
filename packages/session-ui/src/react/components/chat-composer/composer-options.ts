@@ -95,6 +95,7 @@ export interface ComposerModelOption {
     contextLengths?: readonly number[];
     defaultContextLength?: number;
     defaultEffortId?: string;
+    fastSupported?: boolean;
     speed?: number;
     intelligence?: number;
   };
@@ -114,8 +115,8 @@ export interface ComposerModelOption {
    * 不设 = 这条不属于任何分组,平铺在列表里。宿主自己决定怎么分组,composer 不从 id 猜。
    */
   groupLabel?: string;
-  /** Render this account's models under their supplied group label. */
-  subscriptionAccountId?: string;
+  /** This option comes from the active subscription, not the unscoped local catalog. */
+  subscription?: true;
   /**
    * **二级 = 厂商**(OpenAI / Anthropic / 智谱 …)。它**不做分组**,只做两件事:
    * 行内那枚 logo 的可读名,也是搜索框匹配的厂商名(顶上那排筛选块 owner 11-25 撤了)。
@@ -183,7 +184,7 @@ export interface ComposerModelItem {
   icon?: ReactNode;
   modelFeatures?: ComposerModelOption['modelFeatures'];
   groupLabel?: string;
-  subscriptionAccountId?: string;
+  subscription?: true;
   providerLabel?: string;
   /** 见 `ComposerModelOption` 上同名字段。 */
   tag?: string;
@@ -279,7 +280,7 @@ export interface ComposerAgentOption {
   badge?: string;
   /**
    * 这一行的动作(目前只有「安装」)。有 action 的行点下去走 `onAgentAction`,**不**变成当前
-   * 选中的 agent,弹层也不关 —— 没装的 agent 从前是个死行(点了什么都不发生,或者选中后在
+   * 选中的 agent —— 没装的 agent 从前是个死行(点了什么都不发生,或者选中后在
    * 会话启动时才炸),owner 要的是「点它带我去装」。
    */
   action?: {

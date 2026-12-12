@@ -25,7 +25,7 @@ export function tierNameFromAcpResponse(response: unknown): string | null {
 }
 
 /** The account generation includes file-backed credentials and macOS keychain metadata, never its password. */
-async function accountFingerprint(ctx: TierContext): Promise<string | null> {
+export async function accountFingerprint(ctx: TierContext): Promise<string | null> {
   // Secret Service can switch accounts without touching the managed settings or token file.
   // Without a reliable identity, even a cached response from an open session may belong to a previous account.
   if (process.platform === 'linux' && !ctx.env.SSH_CONNECTION?.trim()) return null;

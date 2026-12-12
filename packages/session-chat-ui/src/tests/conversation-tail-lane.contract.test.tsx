@@ -25,9 +25,9 @@ const turn = (id: string, seq: number, items: ChatItem[]): TranscriptTurn => ({ 
 
 type Mode = 'rebuilt' | 'appended';
 
-async function mount(first: TranscriptTurn, mode: Mode, expandReply = false, drawn = '[data-user-card="r"], [data-row-kind="file-change-summary"]') {
+async function mount(first: TranscriptTurn, mode: Mode, expandReply = false, drawn = '[data-user-card="r"], [data-row-kind="file-change-summary"]', phone = false) {
   const context = createChatContext({ locale: () => 'en-US' });
-  context.setLayout({ preset: 'double', userGutter: 72, agentConversation: true });
+  context.setLayout({ preset: 'double', userGutter: 72, agentConversation: true, phone });
   const state = createChatState(context), host = document.createElement('div');
   host.style.cssText = 'position:fixed;inset:0;width:900px;height:5000px';
   document.body.append(host);
@@ -55,6 +55,17 @@ function seam(host: HTMLElement): number {
   return Math.round(next.getBoundingClientRect().top + parseFloat(getComputedStyle(next).paddingTop)
     - preceding.getBoundingClientRect().bottom);
 }
+
+describe('on a phone', () => {
+  it.each(['rebuilt', 'appended'] as const)('%s: utterances are 8px apart, a one-line bubble is its line and 4px above and below, and every row is as tall as it was measured', async (mode) => {
+    const { host } = await mount(turn('t1', 0, [user('u'), bash, reply('Done: short answer.')]), mode, false, undefined, true);
+    expect(seam(host)).toBe(8);
+    const card = host.querySelector<HTMLElement>('[data-user-card="next"]')!;
+    const style = getComputedStyle(card);
+    expect([style.paddingTop, style.paddingBottom, style.paddingLeft, style.paddingRight]).toEqual(['4px', '4px', '12px', '12px']);
+    for (const row of host.querySelectorAll<HTMLElement>('[data-row-kind]')) expect(row.scrollHeight, row.dataset.rowKind).toBeLessThanOrEqual(row.offsetHeight);
+  });
+});
 
 describe('the next user message starts 24px after the previous utterance', () => {
   it.each(['rebuilt', 'appended'] as const)('%s: a hidden action row reserves its space', async (mode) => {

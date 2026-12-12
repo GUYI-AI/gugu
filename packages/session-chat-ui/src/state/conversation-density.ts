@@ -13,8 +13,9 @@ export function conversationSpeaker(item: ChatMessage): string | undefined {
 /** The last message a reader would take as the previous speaker, among `units` before `end`. */
 export function lastConversationMessage(units: readonly RenderUnit[], end = units.length): ChatMessage | undefined {
   for (let i = end - 1; i >= 0; i--) {
-    const item = units[i]?.data as ChatMessage;
-    if (units[i]?.kind === 'message' && item.conversationPart !== 'head' && !item.conversationNarration
+    if (units[i]?.kind !== 'message') continue;
+    const item = units[i].data as ChatMessage;
+    if (item.conversationPart !== 'head' && !item.conversationNarration
       && !item.hookNotice && !item.questionAnswer && (item.role === 'user' || item.role === 'assistant')) return item;
   }
 }

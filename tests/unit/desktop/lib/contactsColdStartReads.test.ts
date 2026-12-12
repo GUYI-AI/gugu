@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { contactsService } from '@/lib/contacts'
 import { readAgentProfileTypes } from '@/lib/identityReadAdapter'
+import { IN_FILTER_CHUNK } from '@gugu/core/shared/inChunks'
 import { friendRequestEntries, friendRequestStatusKey } from '@/lib/messages/requestHistory'
 
 const fetchRows = vi.hoisted(() => vi.fn<(input: RequestInfo | URL) => Promise<Response>>())
@@ -62,23 +63,28 @@ describe('received friend requests', () => {
 })
 
 describe('agent profile types', () => {
-  it('reads the owner profiles once and returns only the listed agents', async () => {
-    const listed = Array.from({ length: 530 }, (_, index) => `agent-${index}`)
-    const profiles = [...listed, 'archived-agent'].map(id => ({ id, agent_type: 'codex' }))
-    fetchRows.mockResolvedValue(Response.json(profiles, { headers: { 'Content-Range': `0-${profiles.length - 1}/${profiles.length}` } }))
+  it('reads only the listed agents, in chunks, even when the owner has more profiles than the server row cap', async () => {
+    // The owner has 1,500 archived agents' profiles beyond the listed ones: more than PostgREST max_rows (1000).
+    const listed = Array.from({ length: IN_FILTER_CHUNK + 5 }, (_, index) => `agent-${index}`)
+    const all = [...listed, ...Array.from({ length: 1500 }, (_, index) => `archived-${index}`)]
+    fetchRows.mockImplementation(async input => {
+      const url = urlOf(input)
+      if (!url.pathname.endsWith('/agent_profiles')) throw new Error(`Unexpected read: ${url.pathname}`)
+      const filter = url.searchParams.get('id')
+      // A read without an id list would be answered as the server does: cut to max_rows, counted in full.
+      const ids = filter ? filter.slice('in.('.length, -1).split(',').map(id => id.replace(/"/g, '')) : all.slice(0, 1000)
+      const rows = ids.filter(id => all.includes(id)).map(id => ({ id, agent_type: 'codex' }))
+      return Response.json(rows, { headers: { 'Content-Range': `0-${rows.length - 1}/${filter ? rows.length : all.length}` } })
+    })
 
     const rows = await readAgentProfileTypes(me, listed)
 
-    expect(fetchRows).toHaveBeenCalledTimes(1)
-    const [url] = urls()
-    expect(url.pathname.endsWith('/agent_profiles')).toBe(true)
-    expect(url.searchParams.get('owner_id')).toBe(`eq.${me}`)
-    expect(url.searchParams.has('id')).toBe(false)
-    expect(rows.map(row => row.id)).toEqual(listed)
-  })
-
-  it('throws when the server returns fewer rows than it counted', async () => {
-    fetchRows.mockResolvedValue(Response.json([{ id: 'agent-0', agent_type: 'codex' }], { headers: { 'Content-Range': '0-0/1001' } }))
-    await expect(readAgentProfileTypes(me, ['agent-0'])).rejects.toThrow('agent_profiles read returned 1 of 1001 rows')
+    const sent = urls()
+    expect(sent).toHaveLength(2)
+    for (const url of sent) {
+      expect(url.searchParams.get('owner_id')).toBe(`eq.${me}`)
+      expect(url.searchParams.get('id')).toMatch(/^in\.\(/)
+    }
+    expect(rows.map(row => row.id).sort()).toEqual([...listed].sort())
   })
 })

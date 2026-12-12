@@ -1,4 +1,4 @@
-import { useCallback, useContext, useLayoutEffect, useRef } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useRef } from 'react'
 import { SurfaceShownContext } from '../../lib/retainedSurface'
 
 // 盖在页面上的层(Sheet、看图、菜单、手机整页、多选态),按打开顺序(挂载入栈、卸载出栈)。Escape 与安卓返回键
@@ -6,6 +6,9 @@ import { SurfaceShownContext } from '../../lib/retainedSurface'
 export const sheetStack: symbol[] = []
 
 export const NATIVE_BACK_EVENT = 'gugu:native-back'
+
+// The nearest actual Sheet is the focus boundary for a detail rendered over it.
+export const SheetPopup = createContext<HTMLElement | null>(null)
 
 /**
  * 安卓返回键 = 栈顶那一层自己的返回(同它左上返回 / 取消 / Escape)。页面那一层(MainLayout)

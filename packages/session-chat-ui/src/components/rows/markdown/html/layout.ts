@@ -47,6 +47,11 @@ export function applyBodyType(el: HTMLElement, theme: ResolvedTheme): void {
   el.style.font = theme.fonts.body.font;
   el.style.removeProperty('line-height');
   el.style.setProperty('--font-family-mono', theme.themeVars.fontMono);
+  for (const heading of ['h1', 'h2'] as const) {
+    const size = theme.config.proseHeadings?.[heading];
+    if (size === undefined) el.style.removeProperty(`--md-${heading}`);
+    else el.style.setProperty(`--md-${heading}`, `${size}px`);
+  }
 }
 
 /**
@@ -87,7 +92,7 @@ function measure(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeig
 
 /** `pageHeight`: what a page block's page last reported (the caller's read of the caches, so it measures again on a report). */
 export function measureHtml(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeight?: number): HtmlMetrics {
-  const type = `${theme.fonts.body.font}\u0000${theme.themeVars.fontMono}`;
+  const type = `${theme.fonts.body.font}\u0000${theme.themeVars.fontMono}\u0000${theme.config.proseHeadings?.h1 ?? ""}/${theme.config.proseHeadings?.h2 ?? ""}`;
   const key = `${block.flat ? 'f' : 'b'}${block.tailRoom ?? ''}\u0000${pageHeight ?? ''}\u0000${width}\u0000${type}\u0000${block.html}`;
   const hit = metricsCache.get(key);
   if (hit !== undefined) {

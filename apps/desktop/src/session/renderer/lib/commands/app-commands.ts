@@ -132,14 +132,13 @@ function createAppCommandProvider(): CommandProvider {
 
       commands.push(
         { id: 'app.resourceMonitor', execute: () => openShellSettings('resource-monitor') },
-        // The last answer to ⌘W: a focused pane with tabs takes it first (session.tabClose, a narrower scope).
+        // A focused pane in the same window can take ⌘W first.
         { id: 'app.closeWindow', execute: () => {
-          // A modal up front is what ⌘W closes, as its Escape would. Then a popped-out window closes itself; the main
-          // window goes through the host (it may hide to the tray).
-          if (aModalIsOpen()) { dismissOpenModal(); return; }
           const view = keyEventWindow();
-          if (view && view !== window) view.close();
-          else void rpc.app.closeWindow();
+          if (view && view !== window) { view.close(); return; }
+          // The opener's sheets and close-to-tray policy only apply to the main window.
+          if (aModalIsOpen()) { dismissOpenModal(); return; }
+          void rpc.app.closeWindow();
         } },
       );
       return commands;

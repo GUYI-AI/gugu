@@ -178,7 +178,9 @@ export class AutomationScheduler {
   private async recoverInterruptedRuns(): Promise<void> {
     const now = Date.now();
 
-    const stuckCreating = await findRunsStuckInCreatingSession();
+    // Stopping the timer does not stop workers owned by this scheduler.
+    const active = new Set(this.inFlight.values());
+    const stuckCreating = (await findRunsStuckInCreatingSession()).filter(({ id }) => !active.has(id));
     for (const { id, agentSessionId } of stuckCreating) {
       if (agentSessionId) {
         // Delivery uses one durable message id: replay the admission check, not a fresh message.
@@ -236,7 +238,7 @@ export class AutomationScheduler {
     const now = Date.now();
 
     // Ensure every enabled automation has a scheduled cron run (self-healing).
-    const needsScheduled = await enabledAutomationsWithoutQueuedRun();
+    const needsScheduled = await enabledAutomationsWithoutQueuedRun(now);
     await Promise.allSettled(
       needsScheduled.map(async (automation) => {
         if (this.deletingAutomationIds.has(automation.id)) return;
@@ -338,6 +340,14 @@ export class AutomationScheduler {
             code: 'deadline_exceeded',
           });
           this.callbacks.onRunStep(skipped);
+          // The run may have covered this schedule at startup but expired before a slot opened.
+          if (entry.run.triggerKind === 'cron') {
+            const now = Date.now();
+            const [missing] = await enabledAutomationsWithoutQueuedRun(now, entry.automation.id);
+            if (missing && !this.deletingAutomationIds.has(missing.id)) {
+              await this.scheduleNextCronRun(missing, now, 'AutomationScheduler failed to schedule after queue expiry');
+            }
+          }
           madeProgress = true;
           continue;
         }

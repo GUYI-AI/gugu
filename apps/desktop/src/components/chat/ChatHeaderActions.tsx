@@ -3,7 +3,7 @@ import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
 import type { GroupChatSettings, GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
 import { useChatStore } from '../../store/chatContext'
-import { LayoutGrid, SquarePen, Users } from '@/lib/icons'
+import { LayoutGrid, PhoneChatSquarePen, SquarePen, Users } from '@/lib/icons'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
@@ -67,7 +67,7 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
   return <Popover.Root open={popup.kind === 'apps' && !mobile} modal={false} onOpenChange={(open) => open ? openPopup('apps') : closePopup()}>
     {onCreateAgent ? (
       <IconButton aria-label={t('chatList.createAgent')} title={t('chatList.createAgent')} onClick={onCreateAgent}>
-        <SquarePen />
+        {mobile ? <PhoneChatSquarePen /> : <SquarePen />}
       </IconButton>
     ) : null}
     {hasMembers && !membersInMore ? <>

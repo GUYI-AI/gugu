@@ -25,7 +25,8 @@ import type { HtmlLeafLayout } from '@session-chat/core/layout/layout-types';
 import type { HtmlBlock } from '@session-chat/core/markdown/document';
 import { hookLinkIconFallback } from '@gugu/session-shared/markdown/dialect';
 import { useChatTranslator } from '@session-chat/localization';
-import { createEffect, createMemo, on, onCleanup, untrack } from 'solid-js';
+import { useViewShown } from '@session-chat/view-visibility';
+import { createEffect, createMemo, createRoot, on, onCleanup, untrack } from 'solid-js';
 import { render } from 'solid-js/web';
 import { applyBodyType, applyTailRoom, htmlBlockClass, measureHtml } from './layout';
 
@@ -117,6 +118,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
   const stream = useStreamAnimation();
   const theme = useTheme();
   const translate = useChatTranslator();
+  const viewShown = useViewShown();
   let root!: HTMLDivElement;
   let lastPaint = -Infinity;
   hookLinkIconFallback();
@@ -145,16 +147,22 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
               diagram: translate('transcript.mermaidDiagram'),
               diagramFailed: translate('transcript.mermaidError'),
               viewDiagram: translate('transcript.viewMermaid'),
+              viewSvg: translate('transcript.viewSvg'),
               page: translate('transcript.htmlRenderTitle'),
               expandPage: translate('transcript.htmlRenderExpand'),
               closePage: translate('transcript.htmlRenderClose'),
             },
             peekMermaid: caches.peekMermaid,
             renderMermaid: caches.renderMermaid,
-            pageHeight: (source) => untrack(() => caches.htmlRenderHeight(source)),
+            pageHeight: (source, width) => untrack(() => caches.htmlRenderHeight(source, width)),
             setPageHeight: caches.setHtmlRenderHeight,
+            watchShown: changed => createRoot(dispose => {
+              createEffect(() => changed(viewShown()));
+              return dispose;
+            }),
             openLink: (url) => void (commands().onOpenLink?.(url) || window.open(url, '_blank', 'noopener,noreferrer')),
             viewMermaid: (chart, thumb) => commands().onViewMermaid?.({ chart, blockId: id, source: 'mermaid-block', thumb }),
+            viewSvg: commands().onViewSvg && ((svg, thumb) => commands().onViewSvg?.(svg, thumb)),
           }));
         }
         // While the reply is written its last code block grows with every paint: it is coloured once it is whole.
@@ -229,7 +237,7 @@ export const htmlBlockDef = defineBlock<HtmlBlock, HtmlLeafLayout>({
     const width = Math.max(1, ctx.width);
     // A reactive read: the block is measured again when its page reports its height.
     const figure = block.figure;
-    const metrics = measureHtml(block, width, ctx.theme, figure?.kind === 'html-render' ? ctx.caches.htmlRenderHeight(figure.source) : undefined);
+    const metrics = measureHtml(block, width, ctx.theme, figure?.kind === 'html-render' ? ctx.caches.htmlRenderHeight(figure.source, width) : undefined);
     // A diagram and a page fill the row; a figure and text are as wide as they are.
     const contentWidth = figure && figure.kind !== 'svg' ? width : metrics.width;
     const layout: HtmlLeafLayout = {

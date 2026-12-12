@@ -36,7 +36,7 @@ export function ChannelAgentPicker({
           </Button>
         )}
       />
-      <DropdownMenu.Content side="bottom" align="end" sideOffset={4} zIndex="var(--z-settings-modal)" aria-label={t('channels.agentLabel')} className={`w-[240px] ${searchableMenuClassName}`}>
+      <DropdownMenu.Content side="bottom" align="end" sideOffset={4} zIndex="var(--z-settings-modal)" aria-label={t('channels.agentLabel')} className={searchableMenuClassName}>
         {search ? <MenuSearch {...search} /> : null}
         {shown.map((agent) => (
           <MenuItem

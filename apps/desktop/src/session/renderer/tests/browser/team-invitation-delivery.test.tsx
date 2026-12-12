@@ -3,7 +3,7 @@ import { page, userEvent } from 'vitest/browser'
 import { i18n } from '@/i18n'
 import { TeamProvider, TeamAccessGate } from '@/features/team/context'
 import { TeamInviteDialog } from '@/features/team/TeamInviteDialog'
-import { createTeamApi, type TeamTransport } from '@/features/team/api'
+import { createTeamApi, type TeamTransport } from '@/session/shared/team/api'
 import { createTeamInviteIntentStore } from '@/features/team/inviteIntentStore'
 import { mockTeamApi, teamInvitationFixture, teamInvitationCapability, teamUser, teamApiDouble } from '../../../../../../../tests/fixtures/teamEdition'
 vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble)

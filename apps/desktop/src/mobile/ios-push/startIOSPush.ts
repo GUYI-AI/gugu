@@ -5,7 +5,9 @@ import { rendererLogger } from '@/lib/log'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { chatDb } from '@/lib/supabase'
 import { getIOSOwnerPublicationSnapshot, subscribeIOSOwnerPublication } from '../ios-runtime/startIOSOwnerPublication'
+import { sameIOSBinding } from '../ios-host/iosAgentClient'
 import { iosHostRuntime } from '../ios-host/iosHostRuntime'
+import type { IOSHostRuntimeSnapshot } from '../ios-host/iosHostRuntimeStore'
 import type { IOSOwnerBinding } from '../ios-runtime/iosOwnerClient'
 
 const native = registerPlugin<{
@@ -13,11 +15,19 @@ const native = registerPlugin<{
   configure(input: { expectedBinding: IOSOwnerBinding; chatEnabled: boolean; taskEnabled: boolean; chatSoundEnabled: boolean; taskSoundEnabled: boolean }): Promise<void>
   status(input: { expectedBinding: IOSOwnerBinding }): Promise<{ visibleAlertsAllowed: boolean }>
   register(input: { expectedBinding: IOSOwnerBinding }): Promise<unknown>
-  addListener(event: 'reconcile' | 'tokenChanged', listener: (hint: { ownerId: string; kind: string; chatId?: string }) => void): Promise<{ remove(): Promise<void> }>
+  addListener(event: 'reconcile' | 'tokenChanged' | 'registrationReady', listener: (hint: { ownerId: string; kind: string; chatId?: string }) => void): Promise<{ remove(): Promise<void> }>
 }>('GuguPushNotifications')
 const log = rendererLogger('ios/push')
 
-/** No auth ownership or host start: absent local task preferences stay unavailable. */
+function taskPushFlags(settings: IOSHostRuntimeSnapshot['settings']) {
+  if (settings.status === 'ready') return settings.meta?.value
+  // A new installation can receive chat alerts before it has saved any task preferences.
+  if (settings.status === 'unknown' && settings.error?.code === 'settings_unavailable') {
+    return { enabled: false, sound: false }
+  }
+  return null
+}
+
 export function startIOSPush(): () => void {
   if (Capacitor.getPlatform() !== 'ios' || !Capacitor.isPluginAvailable('GuguPushNotifications')) return () => {}
   let active = true
@@ -29,22 +39,22 @@ export function startIOSPush(): () => void {
     const owner = getIOSOwnerPublicationSnapshot()
     const host = iosHostRuntime.getSnapshot()
     const chat = readDevicePreferences()
-    const session = host.settings.status === 'ready' ? host.settings.meta?.value : null
-    const binding = owner.status === 'ready' ? owner.binding : null
-    const key = JSON.stringify([binding, session, chat, owner.status])
+    const task = taskPushFlags(host.settings)
+    const binding = owner.status === 'ready' && sameIOSBinding(owner.binding, host.binding) ? owner.binding : null
+    const key = JSON.stringify([binding, task, chat, owner.status])
     if (!force && key === signature) return
     signature = key
     const current = ++epoch
-    if (!binding || !session || host.binding?.ownerId !== binding.ownerId || host.binding?.installationId !== binding.installationId) {
+    if (!binding || !task) {
       void native.suspend().catch(() => log.error({}, 'Cannot withdraw notification authority'))
       return
     }
     const valid = () => active && current === epoch && getIOSOwnerPublicationSnapshot().status === 'ready'
-      && getIOSOwnerPublicationSnapshot().binding?.ownerId === binding.ownerId
+      && sameIOSBinding(getIOSOwnerPublicationSnapshot().binding, binding)
     flight = flight.catch(() => undefined).then(async () => {
       if (!valid()) return
       await native.configure({ expectedBinding: binding, chatEnabled: chat.chatMessages, chatSoundEnabled: chat.chatSound,
-        taskEnabled: session.enabled, taskSoundEnabled: session.sound })
+        taskEnabled: task.enabled, taskSoundEnabled: task.sound })
       if (!valid()) return
       const status = await native.status({ expectedBinding: binding })
       if (valid() && status.visibleAlertsAllowed) await native.register({ expectedBinding: binding })
@@ -68,6 +78,10 @@ export function startIOSPush(): () => void {
   }).catch(() => { log.error({}, 'Cannot observe notification reconciliation'); return null })
   const tokenListener = native.addListener('tokenChanged', () => synchronize(true)).catch(() => { log.error({}, 'Cannot observe APNs token rotation'); return null })
   stops.push(() => { void tokenListener.then(handle => handle?.remove()).catch(() => undefined) })
+  const readyListener = native.addListener('registrationReady', () => {
+    if (active) synchronize(true)
+  }).catch(() => { log.error({}, 'Cannot observe notification cleanup'); return null })
+  stops.push(() => { void readyListener.then(handle => handle?.remove()).catch(() => undefined) })
   const permissionChanged = () => synchronize(true)
   window.addEventListener('gugu:ios-push-permission', permissionChanged)
   stops.push(() => window.removeEventListener('gugu:ios-push-permission', permissionChanged))

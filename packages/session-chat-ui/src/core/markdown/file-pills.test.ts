@@ -13,7 +13,7 @@ import type { FileLinkReadings, FileReading } from './to-html';
 const LINK = 'gugu-file://5bdd8f49-629e-46b3-be22-09863096e822';
 
 const htmlBlocks = (text: string, files?: FileLinkReadings) =>
-  parseMarkdownToBlocks('t', text, undefined, undefined, 0, undefined, files).filter((block): block is HtmlBlock => block.kind === 'html');
+  parseMarkdownToBlocks('t', text, undefined, 0, undefined, files).filter((block): block is HtmlBlock => block.kind === 'html');
 
 function pills(text: string, files?: FileLinkReadings): HTMLElement[] {
   const root = document.createElement('div');
@@ -43,7 +43,7 @@ describe('file pills', () => {
 
   it('builds a text again when what the host read of its files changes, and only then', () => {
     let files = reading({ name: 'a-note.md', reason: null });
-    const caches = createParseCaches(undefined, undefined, undefined, () => files);
+    const caches = createParseCaches(undefined, undefined, () => files);
     const first = caches.parseBlocks('m', `see ${LINK}`);
     expect(caches.parseBlocks('m', `see ${LINK}`)).toBe(first);
     files = reading({ name: null, reason: 'Unavailable' });

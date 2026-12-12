@@ -59,7 +59,9 @@ export function clippedElementBox(
         })
       }
       // A conversation's composer floats over the end of its message list (ChatBottomDock): behind its cards is not seen.
-      const composer = node.hasAttribute('data-chat-dock-column') ? node.querySelector(':scope > [data-chat-bottom-dock]')?.lastElementChild : null
+      // What is in the dock itself is in front.
+      const dock = node.hasAttribute('data-chat-dock-column') ? node.querySelector(':scope > [data-chat-bottom-dock]') : null
+      const composer = dock?.contains(element) ? null : dock?.lastElementChild
       if (composer) clip = intersect(clip, { left: clip.left, top: clip.top, width: clip.width, height: Math.max(0, composer.getBoundingClientRect().top - clip.top) })
       if (node.hasAttribute('data-tab-fullscreen')) break
     }

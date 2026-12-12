@@ -72,11 +72,11 @@ it('keeps an accepted receipt through a same-process write transaction, then adm
   expect(drained).toBe(false);
   blocker.exec('COMMIT');
   await draining;
-  // The second waited for the agent, which is busy with the first: it goes once the agent is idle, exactly once.
-  expect([first, second].map(row => lifeStore.row('s', row.seq).state)).toEqual(['accepted', 'queued']);
-  r.idle(); await r.owner.quiescent('s');
+  // The second goes into the turn the first started once the lock lets go, exactly once.
   expect([first, second].map(row => lifeStore.row('s', row.seq).state)).toEqual(['accepted', 'accepted']);
-  expect(r.dispatch.mock.calls.map(call => call[1].message.id)).toEqual(['first', 'second']);
+  expect(r.dispatch.mock.calls.map(call => [call[1].message.id, call[2].steer])).toEqual([['first', false], ['second', true]]);
+  r.idle(); await r.owner.quiescent('s');
+  expect(r.dispatch).toHaveBeenCalledTimes(2);
   r.send('third'); r.idle(); await r.owner.quiescent('s');
   expect(r.dispatch).toHaveBeenCalledTimes(3);
   await r.owner.signOut();
@@ -279,6 +279,15 @@ it('a failed row a person resends goes out once, without a history lookup, as th
   expect(lookup).not.toHaveBeenCalled();
   expect(lifeStore.row('s', seq).state).toBe('accepted');
   expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM session_pending WHERE session_id='s'").get()).toEqual({ n: 1 });
+});
+
+it.each(['failed', 'unknown'])('a %s row a person resends is timed from the resend', async state => {
+  const seq = state === 'failed' ? refused('late') : interrupted().seq; const r = rig(); await r.owner.signIn('A');
+  fixture.sqlite.prepare('UPDATE session_pending SET enqueued_at=? WHERE seq=?').run('2026-01-01T00:00:00.000Z', seq);
+  const before = Date.now();
+  await r.owner.retryUnknownRow('s', state === 'failed' ? 'late' : 'interrupted', async () => ({ state: 'absent' as const, reason: 'native_input_absent' as const }));
+  await vi.waitFor(() => expect(r.dispatch).toHaveBeenCalledTimes(1));
+  expect(r.dispatch.mock.calls[0]![1].sentAt).toBeGreaterThanOrEqual(before);
 });
 
 it('discarding a failed or unknown row removes it and its message for good', async () => {

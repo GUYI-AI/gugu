@@ -1,3 +1,4 @@
+import { anySignal } from '@gugu/core/shared/anySignal'
 import { cloudFileProviders, filePreviewCacheKey, requestFileUpload } from '@gugu/core/cloud/fileProviders'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
 import { attachmentRequest } from '@gugu/core/cloud/attachmentsApi'
@@ -208,6 +209,10 @@ export async function nativeDownload(ref: FileContext['ref'], fileName: string, 
 
 /** Where a chat file's bytes are kept, from the same metadata batch the resolver reads: no bytes, no transfer. */
 export const fileMetadata = (itemId: string) => cloud.metadata({ ref: { item_id: itemId }, actor: fileReader(), signal: fileReadSignal() })
+/** An explicit copy flow needs live server permission, not a remembered preview or a local-file shortcut. */
+export const freshFileMetadata = (ref: FileContext['ref'], local: AbortSignal) =>
+  cloud.metadata({ ref, actor: fileReader(), signal: anySignal([fileReadSignal(), local]) })
+
 
 /** The UI's placement and recent-open tracking share the resolver's no-network local probe. */
 export async function localFileRevision(itemId: string): Promise<FileRevision | null> {

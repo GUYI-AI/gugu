@@ -63,6 +63,8 @@ export type ChatCommands = {
    * returned cleanup runs when the block is no longer painted.
    */
   onFileLinksShown?: (hrefs: readonly string[]) => void | (() => void);
+  /** The containing surface's existing popup layer, outside the transcript pane. */
+  popupContainer?: () => HTMLElement | undefined;
   /** Mount the host's tooltip or source popover without coupling Solid to the host UI framework. */
   onTooltipMount?: (target: { root: HTMLElement; text: string; head?: string; onOpenOriginal?: () => void; originalLabel?: string }) => void | (() => void);
   /** Mount the host's existing failed-message menu in the measured status line. */
@@ -267,6 +269,8 @@ export type ChatCommands = {
    * Called when the user clicks a Mermaid diagram block preview. `thumb`: the block's drawn `<svg>`, when drawn.
    */
   onViewMermaid?: (arg: { chart: string; blockId: string; source: 'mermaid-block'; thumb?: HTMLElement | null }) => void;
+  /** Opens a themed SVG figure in the host image viewer. */
+  onViewSvg?: (svg: string, thumb: HTMLImageElement) => void;
 
   /**
    * Called when the user clicks a resolved @-mention chip in the transcript.

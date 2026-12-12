@@ -6,7 +6,6 @@ import {
   reorderTabIds,
   setNextTabActive as tabUtilsSetNextTabActive,
   setPreviousTabActive as tabUtilsSetPreviousTabActive,
-  setTabActiveIndex as tabUtilsSetTabActiveIndex,
   type TabOrderState,
 } from '@renderer/lib/stores/tab-utils';
 import {
@@ -215,7 +214,6 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
       reorderTabs: action,
       setNextTabActive: action,
       setPreviousTabActive: action,
-      setTabActiveIndex: action,
       setDimensions: action,
       toggleSplit: action,
       closeOthers: action,
@@ -564,8 +562,10 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
       return;
     }
     this._beforeNavigate(entry, () => {
-      const pages = history.pages.slice(0, history.index + 1);
-      pages[history.index] = { ...pages[history.index], kind: entry.kind, state: toJS(entry.state) };
+      // Leaving a start page (a new tab's blank page) keeps no way back to it: the page it opens takes its place.
+      const leavesStartPage = this.registry.has(entry.kind) && this.registry.get(entry.kind).startPage?.(entry.state as never) === true;
+      const pages = history.pages.slice(0, history.index + (leavesStartPage ? 0 : 1));
+      if (!leavesStartPage) pages[history.index] = { ...pages[history.index], kind: entry.kind, state: toJS(entry.state) };
       pages.push({ kind, state, ...(viewState ? { viewState } : {}) });
       this._showPage(entry, { pages, index: pages.length - 1 });
     });
@@ -671,11 +671,11 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
     if (entry.kind !== oldEntry.kind) this._layoutSplitter?.kindChanged?.(entry.tabId);
   }
 
-  /** False when there is no tab to close, so ⌘W can mean the next thing (the window). */
-  closeActiveTab(): boolean {
+  /** A pop-out can close when its active tab refuses immediately, such as a fixed group conversation. */
+  closeActiveTab(yieldOnVeto = false): boolean {
     if (!this.activeTabId) return false;
-    this.requestCloseTab(this.activeTabId);
-    return true;
+    const result = this._requestClose(this.activeTabId);
+    return !yieldOnVeto || result !== false;
   }
 
   /**
@@ -707,10 +707,6 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
 
   setPreviousTabActive(): void {
     this._activateBy(tabUtilsSetPreviousTabActive);
-  }
-
-  setTabActiveIndex(index: number): void {
-    this._activateBy((state) => tabUtilsSetTabActiveIndex(state, index));
   }
 
   /** 键盘切页签同样经过 setActiveTab,和点一下是同一条规矩。 */
@@ -820,20 +816,6 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
     def.commands.rename.exec(resource, name);
   }
 
-  /**
-   * Signals inline rename of the active tab when its kind supports it.
-   * Returns true when a renamable tab was signalled, false otherwise.
-   */
-  renameActiveTab(): boolean {
-    const id = this.resolvedActiveTabId;
-    if (!id) return false;
-    const entry = this.entries.get(id);
-    if (!entry || !this.registry.has(entry.kind)) return false;
-    if (!this.registry.get(entry.kind).commands?.rename) return false;
-    this.requestRename(id);
-    return true;
-  }
-
   setContentFocuser(focuser: (() => void) | null): void {
     this._contentFocuser = focuser;
   }
@@ -849,7 +831,7 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
     void this._requestClose(tabId);
   }
 
-  private _requestClose(tabId: string, alone = true): Promise<void> {
+  private _requestClose(tabId: string, alone = true): Promise<void> | false {
     const entry = this.entries.get(tabId);
     if (!entry) return Promise.resolve();
     const resource = this._resources.get(tabId);
@@ -857,11 +839,11 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
     if (resource && this.registry.has(entry.kind)) {
       const def = this.registry.get(entry.kind);
       if (def.onBeforeClose) {
-        return Promise.resolve(def.onBeforeClose(entry as never, resource as never, this._ctx, { alone })).then(
-          (proceed) => {
-            if (proceed) runInAction(() => this.closeTab(tabId));
-          }
-        );
+        const allowed = def.onBeforeClose(entry as never, resource as never, this._ctx, { alone });
+        if (allowed === false) return false;
+        return Promise.resolve(allowed).then((proceed) => {
+          if (proceed) runInAction(() => this.closeTab(tabId));
+        });
       }
     }
 

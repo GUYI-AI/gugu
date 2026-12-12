@@ -55,7 +55,7 @@ export class AcpAuthLoginBinding {
       ...(args.manualBrowser ? { manualBrowser: true } : {}),
     });
     if (!result.success) {
-      throw result.error.type === 'invalid-state' ? new LoginRefusedError(result.error.message) : new Error(errorMessage(result));
+      throw result.error.type === 'invalid-state' ? new LoginRefusedError(result.error.message, result.error.loginReason) : new Error(errorMessage(result));
     }
 
     const key = target;
@@ -94,6 +94,10 @@ export class AcpAuthLoginBinding {
   refreshStatus(): void {
     if (this.disposed) return;
     void this.client.refreshAuthStatus(this.target());
+  }
+
+  confirm(): ReturnType<typeof confirmConnectionSignIn> {
+    return confirmConnectionSignIn(this.client, this.target());
   }
 
   markUrlHandled(urlId: string): void {
@@ -162,4 +166,17 @@ function followAuthStatus(
 function errorMessage(result: Result<unknown, AgentConfigError>): string {
   if (result.success) return '';
   return 'message' in result.error ? result.error.message : result.error.type;
+}
+
+/** The worker can report OAuth success before the host has committed the sign-in. */
+export async function confirmConnectionSignIn(
+  client: AgentConfigRuntimeRpcClient,
+  target: { providerId: string; connectionId?: string }
+) {
+  const result = await client.refreshAuthStatus(target);
+  if (!result.success) {
+    throw result.error.type === 'invalid-state' ? new LoginRefusedError(result.error.message, result.error.loginReason) : new Error(errorMessage(result));
+  }
+  if (result.data.kind !== 'authenticated') throw new Error('The subscription sign-in was not confirmed');
+  return result.data;
 }

@@ -32,7 +32,7 @@ describe('saved model options in the composer', () => {
     const id = customModelOptionId({ connectionId: 'second', modelId: 'chat' });
     expect(Object.keys(options)).toEqual([id]);
     expect(options[id]).toMatchObject({
-      name: 'Chat', providerLabel: 'example 2', tag: 'example 2',
+      name: 'Chat', providerLabel: 'Custom provider 2', tag: 'Custom provider 2',
       modelFeatures: { contextWindowSize: 32_000, contextLengths: [16_000, 32_000], defaultContextLength: 16_000 },
     });
   });

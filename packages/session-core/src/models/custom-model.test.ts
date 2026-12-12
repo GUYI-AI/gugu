@@ -151,6 +151,7 @@ describe('custom model thinking levels', () => {
   it('offers only explicit levels supported by the matched model and the harness', () => {
     expect(customModelEfforts({ effortCatalog }, harness)).toEqual(['high']);
     expect(customModelEfforts({ effortCatalog }, { kind: 'none' })).toBeNull();
+    expect(customModelEfforts({ efforts: ['high', 'max'] }, { kind: 'model-catalog' })).toEqual(['high', 'max']);
   });
   it('does not guess levels for an unknown or non-thinking model', () => {
     expect(customModelEfforts({}, harness)).toBeNull();

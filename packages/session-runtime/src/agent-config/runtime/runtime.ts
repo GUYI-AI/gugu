@@ -202,6 +202,7 @@ export class AgentConfigRuntime {
     }
     const reading: SubscriptionUsageReading = result.success ? result.data
       : { kind: 'unavailable', reason: 'error', message: hostErrorMessage(result.error), readAt: Date.now() };
+    this.forgetSignInNamedBy(providerId, reading);
     // One line per read, for every provider: which account, and what came back (windows, or why none).
     this.deps.logger.info('AgentConfigRuntime: subscription usage read', {
       providerId,
@@ -224,6 +225,11 @@ export class AgentConfigRuntime {
 
   private readonly lastUsage = new Map<string, UsageReading>();
   private readonly usageRevisions = new Map<string, number>();
+  /** A reading that names the account can name a sign-in last read as anonymous: the next status read probes again. */
+  private forgetSignInNamedBy(providerId: string, reading: SubscriptionUsageReading): void {
+    if (reading.kind === 'windows' && reading.account) this.auth.forgetSignIn(providerId);
+  }
+
   private readonly usageRequests = new Map<string, ReturnType<AgentConfigRuntimeDeps['agentHost']['readSubscriptionUsage']>>();
 
   markAuthExpired(providerId: string, connectionId?: string): Promise<Result<void, AgentConfigAuthError>> {
@@ -246,14 +252,14 @@ export class AgentConfigRuntime {
     const targetConnection = connectionId ?? runContext.connectionId;
     if ((providerId === 'claude' || providerId === 'codex') && targetConnection) {
       if (targetConnection === 'native') {
-        return err({ type: 'invalid-state', message: '现有 CLI 配置不支持在这里重新登录。请添加独立账号连接，原登录会保留。' });
+        return err({ type: 'invalid-state', loginReason: 'native-login-refused', message: 'Add a separate account connection to sign in. The existing CLI sign-in stays on this device.' });
       }
       const status = await this.deps.agentHost.checkAuthStatus(providerId, runContext);
       if (!status.success) return err({ type: 'invalid-state', message: hostErrorMessage(status.error) });
       // CLI 只照盘上的凭据答「已登录」;被标着「登录已失效」的连接正是要重新登录的那一个,❌ 拿这句读数把它挡回去。
       const current = applyAuthExpiry(status.data, await this.auth.isMarkedExpired(providerId, targetConnection));
       if (current.kind === 'authenticated') {
-        return err({ type: 'invalid-state', message: '这个连接已经登录。请添加独立账号连接，原登录会保留。' });
+        return err({ type: 'invalid-state', loginReason: 'already-signed-in', message: 'This connection is already signed in. Add a separate account connection to use another account.' });
       }
     }
     const usageKey = `${providerId}\u0000${agentRunContextKey(runContext)}`;
@@ -329,7 +335,7 @@ function recentUsage(force: boolean, cached: UsageReading | undefined) {
 }
 
 function keptAfterRefreshError(reading: SubscriptionUsageReading, previous: SubscriptionUsageReading | undefined) {
-  if (reading.kind === 'unavailable' && reading.reason === 'error' && previous?.kind === 'windows') {
+  if (reading.kind === 'unavailable' && reading.reason === 'error' && !reading.replacesPrevious && previous?.kind === 'windows') {
     return { ...previous, refreshError: reading.message ?? '额度刷新失败。' };
   }
 }

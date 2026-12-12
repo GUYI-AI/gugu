@@ -6,6 +6,8 @@
  * 桥与动态 import 的写法照 `acp-chat-store.session-absent.test.ts`(那里写了为什么必须这样)。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sentPromptDigest } from '@gugu/session-core/acp/native-prompt';
+import { HostPrompts } from '../../../../../../../../packages/session-core/src/session-record/host-prompts';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { HistoryCursor } from '@gugu/session-core/acp/client';
 import { collectBackgroundCommandRoster } from '@gugu/session-chat-ui';
@@ -260,6 +262,22 @@ describe('#7304 原地回退后的历史对账', () => {
     expect(custody.mock.calls[0]?.[1]).toBe('Revised notes\n\n' + link);
   });
 
+  it('edits and resends only the original human text of a replayed prompt with hidden context', async () => {
+    const { store, turns } = await setup();
+    const human = 'What did I just ask?';
+    const context = 'Your owner renamed you.';
+    const digest = sentPromptDigest([{ type: 'text', text: human }, { type: 'text', text: context }]);
+    const replay = new HostPrompts(key => key === digest ? { text: human } : undefined).restore(turns.map((turn, i) => ({
+      ...turn, items: i === 1 ? turn.items.map(item => ({ ...item, text: human + '\n' + context })) : turn.items,
+    })));
+    host.show(replay);
+    store.beginMessageEdit('m1');
+    expect(store.messageEdit?.text).toBe(human);
+    store.changeMessageEdit('m1', human + ' Please continue.');
+    await store.sendMessageEdit('m1');
+    expect(custody.mock.calls[0]?.[1]).toBe(human + ' Please continue.');
+  });
+
   it('发送编辑先原地回退再发送修改内容,保留原附件、评论和主输入框草稿', async () => {
     const { store, session, turns } = await setup();
     const annotations = [{ number: 1, target: 'docs/index.html', comment: 'Make it red', promptText: '# All comments\n\n## User Comment 1\nComment:\nMake it red' }];
@@ -273,7 +291,7 @@ describe('#7304 原地回退后的历史对账', () => {
     expect(custody.mock.calls[0]![0]).toBe(store);
     expect(custody.mock.calls[0]!.slice(1)).toEqual(['edited B',
       [{ ref: { type: 'attachment', id: 'image-1', name: 'photo.png', mimeType: 'image/png' } }],
-      annotations]);
+      annotations, false, undefined]);
     expect(session.revertSession.mock.invocationCallOrder[0]).toBeLessThan(custody.mock.invocationCallOrder[0]!);
     expect(committedIds(store)).toEqual(['s0']);
     expect(store.messageEdit).toBeNull();
@@ -290,7 +308,7 @@ describe('#7304 原地回退后的历史对账', () => {
     expect(custody).not.toHaveBeenCalled();
     await store.sendMessageEdit('m1');
     expect(custody).toHaveBeenCalledTimes(1);
-    expect(custody.mock.calls[0]!.slice(1)).toEqual(['edited B', [], []]);
+    expect(custody.mock.calls[0]!.slice(1)).toEqual(['edited B', [], [], false, undefined]);
   });
 
   it('发送时重新检查忙态与空文本,双击发送只回退一次', async () => {

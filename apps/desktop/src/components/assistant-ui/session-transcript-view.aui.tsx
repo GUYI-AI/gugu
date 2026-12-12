@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react'
 import type { ChatCommands, ChatContext, ChatLayout, ChatState } from '@gugu/session-chat-ui'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { loadChatUi } from '@renderer/lib/chat/chat-transcript'
@@ -24,7 +24,7 @@ type Model = { uri: string; context: ChatContext; state: ChatState }
  * 它自己有一个 ChatContext:layout 设在 context 上,❌ 用 `getSharedChatContext()` —— 那样设了
  * `agentConversation` 会把同一个窗口里别的转录(投递卡、思考行)一起改掉。
  *
- * `mobile`:手机壳里画(窄屏、底部安全区)。点按、展开这些交互由转录自己按视口处理。
+ * `mobile`:手机壳里画(窄屏、底部安全区、气泡和间距用手机那一档)。点按、展开这些交互由转录自己按视口处理。
  */
 export function SessionTranscriptView(props: Parameters<typeof SessionTranscriptContent>[0]): ReactElement {
   return <QueryClientProvider client={queryClient}><SessionTranscriptContent {...props} /></QueryClientProvider>
@@ -75,6 +75,8 @@ function SessionTranscriptContent({
   style?: CSSProperties
 }): ReactElement | null {
   const defaultLayout = useSessionChatLayout()
+  const hostLayout = layout ?? defaultLayout
+  const drawnLayout = useMemo(() => ({ ...hostLayout, phone: mobile }), [hostLayout, mobile])
   const [model, setModel] = useState<Model | null>(null)
   const written = useRef<readonly TranscriptTurn[]>([])
   useEffect(() => {
@@ -82,7 +84,7 @@ function SessionTranscriptContent({
     let created: Model | null = null
     void loadChatUi().then(({ createChatState }) => {
       if (!live) return
-      const context = createSessionChatContext()
+      const context = createSessionChatContext(mobile)
       created = { uri, context, state: createChatState(context, { uri }) }
       written.current = []
       setModel(created)
@@ -95,7 +97,7 @@ function SessionTranscriptContent({
       }
       setModel(null)
     }
-  }, [uri])
+  }, [uri, mobile])
 
   // 画之前写进去:❌ 先画一帧空转录、下一帧才长出正文。
   // 转录、pendingPrompt、pendingMessages 是同一次写入(一个 Solid batch,#2296):分成三次的话,输入落地那一拍
@@ -135,7 +137,7 @@ function SessionTranscriptContent({
       onReady={onReady}
       composer="none"
       stickToBottom
-      layout={layout ?? defaultLayout}
+      layout={drawnLayout}
       onReachStart={onReachStart}
       contentOverlay={contentOverlay}
       className={[mobile ? 'gg-session-transcript gg-session-transcript--mobile' : 'gg-session-transcript', className].filter(Boolean).join(' ')}

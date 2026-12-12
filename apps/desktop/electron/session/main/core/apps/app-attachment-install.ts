@@ -94,6 +94,9 @@ export async function installAppFromAttachment(
     }, attachment.consent ?? { kind: 'here' }, dependencies);
     if (done.outcome === 'ask') return { installed: false, ...summary, ...done };
     if (done.outcome !== 'confirmed') return { installed: false, outcome: done.outcome, ...summary };
+    // An agent waiting on the person for this same install (its card is what they just installed from) has its answer;
+    // one whose request had run out is told the App is here.
+    if (done.asked) await (await import('./consent-in-session')).installedFromCard({ manifestDigest, id: manifest.id, name: manifest.name, version: manifest.version });
     const window = windowNoteOf(done.announced);
     return {
       installed: true,

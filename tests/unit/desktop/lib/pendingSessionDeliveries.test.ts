@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { loadPendingDeliveryHistory, projectSessionPendingDeliveries, settledHostRow } from '@/lib/pendingSessionDeliveries'
 import { projectSessionPendingInput } from '@/lib/pendingSessionInput'
+import { setLocalePreference } from '@/i18n'
 import type { SessionInput } from '@/lib/sessionInput'
 import { activeTurnWithInputs, projectPendingMessages, type PendingMessageProjectionCache } from '@session-chat/state/pending-prompt'
 import type { LifeView } from '@/session/shared/core/sessions/session-life'
@@ -99,6 +100,23 @@ describe('incoming delivery custody', () => {
     expect(failed[0]?.delivery).toMatchObject({ state: 'failed', retryable: true })
     const stillUnknown = projectSessionPendingDeliveries(unknown, { ...view([row('a', 1, 'unknown')]), hold: 'start-failed', kind: 'failed' }, [])
     expect(stillUnknown[0]?.delivery).toMatchObject({ state: 'unknown', retryable: false })
+  })
+
+  it('says in words why a withheld permission command was not sent', () => {
+    const failed = { ...row('w', 1, 'failed'), text: '/yolo', failure: 'permission_command_withheld' }
+    setLocalePreference('zh-CN')
+    expect(projectSessionPendingDeliveries([], view([failed]), [])[0]?.delivery?.error)
+      .toBe('这条命令会绕过咕咕的权限设置，没有发送。')
+  })
+
+  it('input held for the person\'s choice (the engine lost the session) waits, the person\'s own first message included', () => {
+    const own = { ...row('first', 1), kind: 'ordinary' as const, text: 'my first words' }
+    const held = { ...view([own, { ...row('b', 2), waits: true }, row('done', 3, 'accepted')]), hold: 'start-failed' as const, kind: 'failed' as const, awaitsPerson: true as const }
+    const drawn = projectSessionPendingDeliveries([], held, [])
+    expect(drawn.map(input => [input.id, input.delivery?.state])).toEqual([['first', 'awaiting-choice'], ['b', 'awaiting-choice'], ['done', 'accepted']])
+    // Any other failed start is still a failure, and leaves the person's own message to its failed turn.
+    const failed = projectSessionPendingDeliveries([], { ...held, awaitsPerson: undefined }, [])
+    expect(failed.map(input => [input.id, input.delivery?.state])).toEqual([['first', 'failed'], ['done', 'accepted']])
   })
 
   it('offers resend and discard on a failed host row the host marks resendable and discardable', () => {

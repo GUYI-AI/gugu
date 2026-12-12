@@ -1,4 +1,6 @@
 import { connectDeliveredMessagePresentation, deliveredVideo, heldDeliveredAttachment, openTranscriptImage, resolveDeliveredAttachment } from './delivered-message-presentation';
+import { useDevicePreferences } from '@/lib/devicePreferences';
+import { openDiagramViewer } from '@/lib/imageViewer';
 import { rendererLogger } from '@/lib/log';
 import { nativeChatAppearance } from './native-chat-appearance.css';
 import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
@@ -49,9 +51,9 @@ function usePasswordReveal(view: RefObject<ChatView | null>, state: ChatTranscri
 function conversationCommands(hostCommands: ChatTranscriptProps['commands']): TranscriptCommands {
   const resolveAttachment: NonNullable<ChatTranscriptProps['commands']>['resolveAttachment'] = attachment =>
     /^gugu-(message-)?file:\/\//.test(attachment.id) ? resolveDeliveredAttachment(attachment.id) : hostCommands?.resolveAttachment?.(attachment) ?? Promise.resolve(null);
-  return { ...hostCommands, resolveAttachment, heldAttachment: attachment => heldDeliveredAttachment(attachment.id), resolveVideo: deliveredVideo,
+  return { ...hostCommands, onViewSvg: openDiagramViewer, resolveAttachment, heldAttachment: attachment => heldDeliveredAttachment(attachment.id), resolveVideo: deliveredVideo,
     // A picture opens in the shared viewer here, for every host; a file goes to its host.
-    onViewAttachment: arg => arg.attachment.kind === 'file' || arg.attachment.kind === 'annotation' ? hostCommands?.onViewAttachment?.(arg)
+    onViewAttachment: arg => arg.attachment.kind === 'file' ? hostCommands?.onViewAttachment?.(arg)
       : openTranscriptImage(arg.attachment, arg.thumb, resolveAttachment),
   };
 }
@@ -180,6 +182,8 @@ function watchReadableRows(host: HTMLDivElement, slot: HTMLElement | null, requi
 }
 
 export function AgentConversationView({ layout, composerContent, shown = true, onVisibleItems, style, className, onReady, onReturnToLatest, ...props }: AgentConversationViewProps) {
+  const { messageDensity } = useDevicePreferences();
+  const density = { compact: -1, standard: 0, loose: 1 }[messageDensity];
   useLocale(); // Keep the recovery control in the current UI language.
   const root = useRef<HTMLDivElement>(null);
   const view = useRef<ChatView | null>(null);
@@ -190,11 +194,11 @@ export function AgentConversationView({ layout, composerContent, shown = true, o
   // Composer-only renders must not republish commands and remeasure history.
   const commands = useMemo(() => conversationCommands(hostCommands), [hostCommands]);
   useEffect(() => {
-    if (!props.state?.session?.setDeliveredMessages) return;
-    return connectDeliveredMessagePresentation(props.state, async id => {
+    if (!props.state?.session?.publishDeliveredMessages) return;
+    return connectDeliveredMessagePresentation(props.state, async (id, signal) => {
       const [{ chatService }, { getCurrentAuthUserId }] = await Promise.all([import('@/lib/chat'), import('@/lib/supabase')]);
-      return chatService.getMessageById(id, await getCurrentAuthUserId());
-    }, (messageId, error) => rendererLogger('chat/delivery-presentation').warn({ messageId, error }, 'Could not load original attachment message'));
+      return chatService.getMessageById(id, await getCurrentAuthUserId(), signal);
+    }, (messageId, error) => rendererLogger('chat/delivery-presentation').warn({ messageId, error }, 'Could not load original message'));
   }, [props.state]);
   const hasComposerContent = !!composerContent;
   useEffect(() => {
@@ -209,7 +213,7 @@ export function AgentConversationView({ layout, composerContent, shown = true, o
       onReady={ready => { view.current = ready; setSlot(ready.composerSlot); onReady?.(ready); }}
       onAtBottomChange={bottom => { setAtBottom(bottom); props.onAtBottomChange?.(bottom); }}
       onDisposed={() => { view.current = null; setSlot(null); setAtBottom(true); props.onDisposed?.(); }}
-      layout={{ preset: 'double', userGutter: 0, ...layout, agentConversation: true }} style={{ position: 'absolute', inset: 0 }} />
+      layout={{ preset: 'double', userGutter: 0, ...layout, agentConversation: true, messageDensity: density }} style={{ position: 'absolute', inset: 0 }} />
     {slot ? createPortal(<>{composerContent}<ThreadScrollToBottom atBottom={atBottom && !onReturnToLatest}
       label={translateSessionMessage('chat.scrollToBottom')}
       onScrollToBottom={onReturnToLatest ?? (() => view.current?.scrollToBottom({ behavior: 'smooth' }))} /></>, slot) : null}

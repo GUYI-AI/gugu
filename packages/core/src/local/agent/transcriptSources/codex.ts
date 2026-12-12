@@ -1,4 +1,4 @@
-import { codexReasoningText } from '../../../shared/reasoningText.mjs'
+import { codexReasoningText, codexReplyText } from '../../../shared/reasoningText.mjs'
 import {
   asRecord,
   cleanText,
@@ -127,7 +127,8 @@ function failedFromOutput(payload: Record<string, unknown>): boolean {
 function readMessageItem(payload: Record<string, unknown>): CodexRecordItem | null {
   const role = payload.role
   if (role !== 'user' && role !== 'assistant') return null // developer/system 位是注入的运行时上下文
-  const text = blockTexts(payload.content).join('\n')
+  const raw = blockTexts(payload.content).join('\n')
+  const text = role === 'assistant' ? codexReplyText(raw) : raw
   if (text.trim().length === 0) return null
   const id = nonEmptyString(payload.id)
   return role === 'assistant' || isUserText(text) ? { kind: 'text', role, text, ...(id ? { id } : {}) } : null

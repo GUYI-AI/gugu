@@ -31,7 +31,7 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({
 }));
 vi.mock('@renderer/lib/layout/layout-provider', () => ({
   useWorkspaceLayoutContext: () => ({ isLeftOpen: true }), useLeftRailLayout: () => false,
-  useSidebarProgressFollow: () => () => {}, sidebarRailTextOpacity: () => 1,
+  useSidebarProgressFollow: () => () => {}, sidebarRailTextOpacity: () => 1, SIDEBAR_MAX_WIDTH_PX: 520,
 }));
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({
   sessionAgentBindings: { start: ports.startBindings, bindingFor: () => ({ agentUserId: 'agent-1' }) },
@@ -41,7 +41,10 @@ vi.mock('@renderer/features/settings/use-app-settings-key', () => ({ useAppSetti
 vi.mock('@renderer/app/screen-layout', () => ({ screenLayout: { splitKeys: ['chat:group-1', 'session:session-1'] } }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 vi.mock('@/lib/shellIdentity', () => ({ useShellIdentity: () => ({ retiredAssistant: assistant.get() }) }));
-vi.mock('@/lib/sidebarChatsBridge', () => ({ publishSidebarChatView: ports.publishView }));
+vi.mock('@/lib/sidebarChatsBridge', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/sidebarChatsBridge')>(),
+  publishSidebarChatView: ports.publishView,
+}));
 vi.mock('@/hooks/useNativeConversationChat', () => ({ useNativeConversationChat: (id?: string) => id === 'session-1' ? 'session-chat-1' : null }));
 vi.mock('./inner-sidebar', () => ({
   innerSidebarChat: { get: () => ({ chatId: 'group-1' }) },
@@ -57,8 +60,7 @@ vi.mock('./sidebar-one-list-empty', () => ({ SidebarOneListEmpty: () => null }))
 vi.mock('./rail-row-hint', () => ({ RailRowHint: () => null }));
 vi.mock('./sidebar-one-list-chrome', () => ({
   SidebarOneListTop: ({ onCreateAgent }: { onCreateAgent: () => void }) => <button type="button" onClick={onCreateAgent}>Create agent</button>,
-  SidebarOneListHead: () => null, SidebarOneListFoot: () => null,
-  listFoldShift: vi.fn(), followBelowRailRow: vi.fn(), followListOffset: vi.fn(),
+  SidebarOneListHead: () => null, SidebarOneListFoot: () => null, followListOffset: vi.fn(), ONE_LIST_ROW_SIZE_PX: 52,
 }));
 
 const { LeftSidebar } = await import('./left-sidebar');

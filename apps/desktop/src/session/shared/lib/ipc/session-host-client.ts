@@ -13,7 +13,7 @@ import {
 
 export type SessionHostPipe = {
   /** 管道可给心跳使用更短的探活超时。 */
-  send(frame: string | Uint8Array, kind?: 'heartbeat'): void
+  send(frame: string | Uint8Array, kind?: 'heartbeat', onDispatched?: () => void): void | 'queued'
   close(): void
 }
 
@@ -89,7 +89,12 @@ export type SessionHostClientOptions = {
   onOpenFailed?: (error: unknown) => void
 }
 
-type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void }
+// The request left this client, but no outcome was received. A host's own rejection is not this error.
+export class SessionHostReplyLost extends Error {
+  readonly code = 'unreachable'
+}
+
+type Pending = { dispatched?: boolean; resolve: (value: unknown) => void; reject: (error: Error) => void }
 
 type WirePortSink = {
   onMessage: Set<(message: WireMessage) => void>
@@ -197,11 +202,13 @@ function setState(runtime: SessionHostRuntime, next: SessionHostConnectionState)
   for (const cb of [...runtime.stateListeners]) cb(next)
 }
 
-function send(runtime: SessionHostRuntime, message: HostWsClientMessage, kind?: 'heartbeat'): void {
+function send(runtime: SessionHostRuntime, message: HostWsClientMessage, kind?: 'heartbeat', onDispatched?: () => void): void {
   if (!runtime.pipe || runtime.state !== 'open') throw new Error(runtime.failureText('hostNotConnected'))
   const frame = encodeHostWsMessage(message)
   if (kind) runtime.pipe.send(frame, kind)
-  else runtime.pipe.send(frame)
+  else if (onDispatched) {
+    if (runtime.pipe.send(frame, undefined, onDispatched) !== 'queued') onDispatched()
+  } else runtime.pipe.send(frame)
 }
 
 function trySend(runtime: SessionHostRuntime, message: HostWsClientMessage, kind?: 'heartbeat'): void {
@@ -219,10 +226,13 @@ function sendHeartbeat(runtime: SessionHostRuntime): void {
 
 function failAll(runtime: SessionHostRuntime, reason: string): void {
   // Keep the transport failure structured: callers can retry after the host reconnects.
-  for (const requests of [runtime.pending, runtime.awaitingPorts]) {
-    for (const { reject } of requests.values()) reject(Object.assign(new Error(reason), { code: 'unreachable' }))
-    requests.clear()
+  const unavailable = Object.assign(new Error(reason), { code: 'unreachable' })
+  for (const { reject, dispatched } of runtime.pending.values()) {
+    reject(dispatched ? new SessionHostReplyLost(reason) : unavailable)
   }
+  for (const { reject } of runtime.awaitingPorts.values()) reject(unavailable)
+  runtime.pending.clear()
+  runtime.awaitingPorts.clear()
   for (const port of runtime.pagePorts.values()) port.close()
   runtime.pagePorts.clear()
   for (const sink of runtime.wirePorts.values()) for (const cb of [...sink.onDisconnect]) cb()
@@ -524,9 +534,10 @@ async function invoke(runtime: SessionHostRuntime, channel: string, ...args: unk
   await connect(runtime)
   return new Promise((resolve, reject) => {
     const id = runtime.nextId++
-    runtime.pending.set(id, { resolve, reject })
+    const entry: Pending = { resolve, reject }
+    runtime.pending.set(id, entry)
     try {
-      send(runtime, { t: 'invoke', id, channel, args })
+      send(runtime, { t: 'invoke', id, channel, args }, undefined, () => { entry.dispatched = true })
     } catch (error) {
       runtime.pending.delete(id)
       reject(error instanceof Error ? error : new Error(String(error)))

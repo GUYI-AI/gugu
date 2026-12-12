@@ -147,13 +147,45 @@ describe('local IM cache moves into an index-free database (#3967)', () => {
     expect(await migrationState(factory)).toEqual({ key: 'legacy', state: 'done' })
   })
 
+  it.each(['missing', 'rejected', 'unnamed'])('still migrates when the database list is %s', async reason => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const factory = new IDBFactory()
+    await seedLegacy(factory)
+    if (reason === 'missing') Object.defineProperty(factory, 'databases', { value: undefined })
+    if (reason === 'rejected') vi.spyOn(factory, 'databases').mockRejectedValue(new Error('unavailable'))
+    if (reason === 'unnamed') vi.spyOn(factory, 'databases').mockResolvedValue([{ version: 6 }])
+    await expectCopied(factory)
+    expect(await migrationState(factory)).toEqual({ key: 'legacy', state: 'done' })
+  })
+
+  it('two windows racing to migrate the same cache both read the unsent message', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const factory = new IDBFactory()
+    await seedLegacy(factory)
+    await Promise.all([expectCopied(factory), expectCopied(factory)])
+    expect(await names(factory)).toEqual([CURRENT])
+  })
+
   it('a fresh install creates only the current database', async () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange)
     const factory = new IDBFactory()
+    const events: string[] = []
+    const open = factory.open.bind(factory)
+    vi.spyOn(factory, 'open').mockImplementation((name, version) => {
+      const opening = open(name, version)
+      if (name === LEGACY) {
+        events.push('open')
+        opening.addEventListener('upgradeneeded', () => events.push('upgrade'))
+      }
+      return opening
+    })
+    const remove = vi.spyOn(factory, 'deleteDatabase')
     const adapter = await openLocalSyncDb(factory)
     await adapter.commit([{ type: 'put', store: 'sync_state', value: { accountId: 'account-a', key: 'k', value: {} } }])
     expect((await adapter.loadAccount('account-a')).sync_state).toHaveLength(1)
     adapter.close()
     expect(await names(factory)).toEqual([CURRENT])
+    expect(await migrationState(factory)).toEqual({ key: 'legacy', state: 'done' })
+    expect({ events, deletes: remove.mock.calls }).toEqual({ events: [], deletes: [] })
   })
 })

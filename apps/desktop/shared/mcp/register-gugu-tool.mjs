@@ -7,6 +7,16 @@ import { assertMcpToolDescriptionWithinBudget } from './mcp-tool-description-bud
 import { runWithGuguToolInvocation } from './tool-call-context.mjs'
 
 const connectionScopes = new WeakMap()
+const familyWords = new WeakMap()
+
+/**
+ * What a family of tools is for (`group` of `group_create`), said where its tools are registered: `catalog_list` draws a
+ * family of 咕咕's own tools as one row with these words (catalogListFamilies.test.ts: a family without them is red).
+ */
+export function describeToolFamilies(server, words) {
+  familyWords.set(server, { ...familyWords.get(server), ...words })
+}
+export const toolFamilyWords = (server) => familyWords.get(server) ?? {}
 
 /**
  * `def.permissive`:注册时只认一个对象 —— SDK 在回调之前先按注册的 schema 校验,常见的 harness 式写错(`{to,message}`)

@@ -11,9 +11,10 @@ import {
 } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { ACTIVITY_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-activity-tool'
 import { GROUP_FOLDER_TOOLS } from '../../../../apps/desktop/electron/mcp/gugu-group-folder-tool'
+import { setOwnerTimeZoneContext } from '../../../../apps/desktop/src/session/shared/core/automations/timezone'
 import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
-import { APP_TOOL_DEFS, setAppCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
+import { APP_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { handleUnifiedSessionMessage } from '../../../../apps/desktop/electron/unified-session-message'
 
 // #4191:胖工具 gugu_session(action 分派 + union)退役,会话页两域 = registerGuguSessionTools 的
@@ -22,16 +23,16 @@ import { handleUnifiedSessionMessage } from '../../../../apps/desktop/electron/u
 
 const SESSION_TOOL_NAMES = [
   'session_devices', 'device_actions', 'device_call', 'session_list_harnesses', 'session_list_models',
-  'session_spawn', 'session_ask_user', 'session_children', 'session_search', 'session_message', 'session_open_in_tab', 'session_list_tabs', 'session_close_tab',
+  'session_spawn', 'session_ask_user', 'session_children', 'session_search', 'session_message', 'session_open_in_tab',
   'session_get', 'session_stop', 'session_archive', 'session_set_parent',
 ] as const
 const PROJECT_TOOL_NAMES = GROUP_FOLDER_TOOLS.map((def) => def.name)
 const ACTIVITY_TOOL_NAMES = ACTIVITY_TOOL_DEFS.map(def => def.name)
-const APP_TOOL_NAMES = ['app_manage', 'app_create', 'app_pack', 'app_install', 'app_check'] as const
+const APP_TOOL_NAMES = ['app_manage', 'app_create', 'app_pack', 'app_install'] as const
 // #7221 给自己排的已安排:与 session_* 同一个分派器、同一份 grant。
 const SCHEDULE_TOOL_NAMES = ['schedule_create', 'schedule_list', 'schedule_cancel'] as const
 // #6614 每条 grant 都有的两个域:guide_* 与渐进披露的 catalog_*。
-const ALWAYS_TOOL_NAMES = ['guide_read', 'html_preview', 'catalog_list', 'catalog_call', 'app_search', 'widget_send', 'widget_get', 'password_credentials', 'password_fill', 'password_save'] as const
+const ALWAYS_TOOL_NAMES = ['js', 'js_reset', 'guide_read', 'html_preview', 'catalog_list', 'catalog_call', 'app_search', 'widget_send', 'password_credentials', 'password_fill', 'password_save'] as const
 
 const clients: Client[] = []
 const hosts: DesktopGuguMcpHost[] = []
@@ -44,17 +45,22 @@ function responseText(value: unknown): string {
 /** 模型拿得到的全部工具:tools/list 列出的,加上 catalog_list 里的(各自经 catalog_list 按精确名字给的完整定义)。 */
 async function reachableTools(client: Client): Promise<Array<{ name: string; inputSchema: unknown }>> {
   const listed = (await client.listTools()).tools
-  const catalog = JSON.parse(responseText(await client.callTool({ name: 'catalog_list', arguments: {} }))) as { items: Array<{ call: string }> }
-  const described = await Promise.all(catalog.items.map(async ({ call }) =>
+  const rowsOf = async (name?: string): Promise<Array<{ call: string }>> => {
+    const { items } = JSON.parse(responseText(await client.callTool({ name: 'catalog_list', arguments: { name } }))) as { items: Array<{ call: string; family?: string }> }
+    return (await Promise.all(items.map((row) => row.family ? rowsOf(row.family) : [row]))).flat()
+  }
+  const described = await Promise.all((await rowsOf()).map(async ({ call }) =>
     JSON.parse(responseText(await client.callTool({ name: 'catalog_list', arguments: { name: call.slice(0, call.indexOf('(')) } }))) as { name: string; inputSchema: unknown }))
   return [...listed, ...described]
 }
 
-// F14: these are desktop hosts, which run app_check; the one test of a host that cannot says so itself.
 // A personal assistant's dispatch renders the App's rules (#1931): a fixed set here.
-beforeEach(() => setAppCheckAvailable(true))
+beforeEach(() => {
+  setOwnerTimeZoneContext({ time_zone: 'Asia/Shanghai', status: 'device', source_device_id: 'test-device',
+    source_last_seen_at: null, read_at: '2026-01-01T00:00:00Z' })
+})
 afterEach(async () => {
-  setAppCheckAvailable(false)
+  setOwnerTimeZoneContext(null)
   await Promise.all(clients.splice(0).map((client) => client.close().catch(() => undefined)))
   await Promise.all(hosts.splice(0).map((host) => host.dispose().catch(() => undefined)))
 })
@@ -91,7 +97,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     const seen: unknown[] = []
     const client = await connectTo(socialContext(async action => { seen.push(action); return {} }))
     for (const args of [{ nest: true }, { nest: false }, { parent_session_id: 'bare-parent' }, { parent_session_id: 'project:other' }]) {
-      expect((await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, ...args } })).isError).toBe(true)
+      expect((await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', ...args } })).isError).toBe(true)
     }
     expect(seen).toEqual([])
   })
@@ -141,8 +147,6 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
       session_search: 'session_search',
       session_message: 'message',
       session_open_in_tab: 'open_in_tab',
-      session_list_tabs: 'list_tabs',
-      session_close_tab: 'close_tab',
       session_get: 'get',
       session_stop: 'stop',
       session_archive: 'archive',
@@ -153,7 +157,6 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
       app_create: 'create',
       app_pack: 'pack',
       app_install: 'install',
-      app_check: 'check',
     })
   })
 
@@ -174,7 +177,6 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
   // (调用仍通,但模型看不见就永远不会调)。重构前的 handler 枚举的是 server._registeredTools,没有这个洞。
   // ❌ 不许为了绿改成「只断言可调用」:工具清单在模型前缀里,广告不出去 = 功能对模型不存在。
   it('任务页(social+session)grant 的 tools/list 与 catalog 合起来同时广告社交域与 session/extension 两域', async () => {
-    setAppCheckAvailable(true)
     const client = await connectTo({
       ...socialContext(async () => ({ ok: true })),
       runAppAction: async () => ({ ok: true }),
@@ -184,30 +186,17 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     for (const name of [...SESSION_TOOL_NAMES, ...PROJECT_TOOL_NAMES, ...ACTIVITY_TOOL_NAMES, ...SCHEDULE_TOOL_NAMES, ...APP_TOOL_NAMES]) expect(names).toContain(name)
   })
 
-  it('tab tools stay in catalog, dispatch there, and reject a different session or device', async () => {
+  it('refuses the tools js took over by their old names, saying what to do instead', async () => {
     const seen: unknown[] = []
-    const client = await connectTo(socialContext(async (action) => { seen.push(action); return { tabs: [], tab_count: 0 } }))
-    const listed = (await client.listTools()).tools.map((tool) => tool.name)
-    for (const name of ['session_list_tabs', 'session_close_tab']) expect(listed).not.toContain(name)
-    await client.callTool({ name: 'catalog_call', arguments: { tool: 'session_list_tabs', args: {} } })
-    await client.callTool({ name: 'catalog_call', arguments: { tool: 'session_close_tab', args: { tab_id: 'tab-1' } } })
-    expect(seen).toEqual([{ action: 'list_tabs' }, { action: 'close_tab', tab_id: 'tab-1' }])
-    for (const args of [{ tab_id: 't', session_id: 'session:other' }, { tab_id: 't', device: 'device:other' }, { tab_id: '' }]) {
-      expect((await client.callTool({ name: 'catalog_call', arguments: { tool: 'session_close_tab', args } })).isError).toBe(true)
+    const client = await connectTo(socialContext(async (action) => { seen.push(action); return {} }))
+    for (const [tool, now] of [['session_list_tabs', 'cua.getState()'], ['session_close_tab', 'close()'], ['widget_get', 'message_history'],
+      ['app_check', 'session_open_in_tab'],
+      ['browser-use__browser_click', 'cua.getTab'], ['computer-use__click', 'cua.getApp']] as const) {
+      const refused = await client.callTool({ name: 'catalog_call', arguments: { tool, args: {} } })
+      expect(refused.isError).toBe(true)
+      expect(responseText(refused)).toContain(now)
     }
-    expect(seen).toHaveLength(2)
-  })
-
-  // F14 (L7-b) 列出来就得能用:跑不了隐藏页的宿主(咕咕 server)不列 app_check,其余四个照列。与上一条互为对照。
-  it('宿主跑不了 app_check 时 catalog 里没有它,别的 app_* 都在', async () => {
-    setAppCheckAvailable(false)
-    const client = await connectTo({
-      ...socialContext(async () => ({ ok: true })),
-      runAppAction: async () => ({ ok: true }),
-    })
-    const names = (await reachableTools(client)).map((tool) => tool.name)
-    expect(names).not.toContain('app_check')
-    for (const name of APP_TOOL_NAMES.filter((tool) => tool !== 'app_check')) expect(names).toContain(name)
+    expect(seen).toEqual([])
   })
 
   // 摩擦单 F54:工具清单是模型前缀的一段,按会话变就让新会话首轮吃不到缓存。#4378 曾把「你是终端/面板会话」
@@ -274,22 +263,22 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
       { tool: 'session_list_harnesses', args: { device: 'device:dev-b' }, dispatched: { action: 'list_harnesses', device: 'dev-b' } },
       {
         tool: 'session_spawn',
-        args: { prompt: 'train', chat_id: NOT_IN_ANY_CHAT, device: 'device:dev-b' },
+        args: { prompt: 'train', device: 'device:dev-b' },
         dispatched: { action: 'spawn', prompt: 'train', device: 'dev-b' },
       },
-      // cwd: a folder on that machine, passed as it is (~ is expanded there). The explicit no-chat value never reaches the host.
+      // cwd: a folder on that machine, passed as it is (~ is expanded there). No chat named: the host places the child (spawnTreeHome).
       {
         tool: 'session_spawn',
-        args: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, cwd: '~/Documents/gugu', device: 'device:dev-b' },
+        args: { prompt: 'p', cwd: '~/Documents/gugu', device: 'device:dev-b' },
         dispatched: { action: 'spawn', prompt: 'p', cwd: '~/Documents/gugu', device: 'dev-b' },
       },
-      { tool: 'session_spawn', args: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, parent_session_id: null }, dispatched: { action: 'spawn', prompt: 'p', parent_session_id: null } },
-      { tool: 'session_spawn', args: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, device: 'device:dev-b', parent_session_id: 'session:parent' }, dispatched: { action: 'spawn', prompt: 'p', device: 'dev-b', parent_session_id: 'parent' } },
+      { tool: 'session_spawn', args: { prompt: 'p', parent_session_id: null }, dispatched: { action: 'spawn', prompt: 'p', parent_session_id: null } },
+      { tool: 'session_spawn', args: { prompt: 'p', device: 'device:dev-b', parent_session_id: 'session:parent' }, dispatched: { action: 'spawn', prompt: 'p', device: 'dev-b', parent_session_id: 'parent' } },
       { tool: 'session_list_models', args: {}, dispatched: { action: 'list_models' } },
       { tool: 'session_list_models', args: { output_modalities: 'video' }, dispatched: { action: 'list_models', output_modalities: 'video' } },
-      { tool: 'session_spawn', args: { prompt: 'inspect', chat_id: NOT_IN_ANY_CHAT }, dispatched: { action: 'spawn', prompt: 'inspect' } },
-      { tool: 'session_spawn', args: { prompt: 'inspect', chat_id: NOT_IN_ANY_CHAT, thinking: 'native-level' }, dispatched: { action: 'spawn', prompt: 'inspect', thinking: 'native-level' } },
-      { tool: 'session_spawn', args: { prompt: 'inspect', chat_id: NOT_IN_ANY_CHAT, device: 'device:dev-b', thinking: 'native-level' }, dispatched: { action: 'spawn', prompt: 'inspect', device: 'dev-b', thinking: 'native-level' } },
+      { tool: 'session_spawn', args: { prompt: 'inspect' }, dispatched: { action: 'spawn', prompt: 'inspect' } },
+      { tool: 'session_spawn', args: { prompt: 'inspect', thinking: 'native-level' }, dispatched: { action: 'spawn', prompt: 'inspect', thinking: 'native-level' } },
+      { tool: 'session_spawn', args: { prompt: 'inspect', device: 'device:dev-b', thinking: 'native-level' }, dispatched: { action: 'spawn', prompt: 'inspect', device: 'dev-b', thinking: 'native-level' } },
       { tool: 'session_ask_user', args: { questions: [{ question: 'Which?', options: [{ label: 'One' }, { label: 'Two' }] }] }, dispatched: { action: 'ask_user', questions: [{ question: 'Which?', options: [{ label: 'One' }, { label: 'Two' }] }] } },
       { tool: 'session_children', args: {}, dispatched: { action: 'children', metadata_only: true } },
       { tool: 'session_search', args: { query: 'deploy', limit: 5 }, dispatched: { action: 'session_search', query: 'deploy', limit: 5 } },
@@ -310,8 +299,6 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
         args: { path: 'src/a.ts', intent: 'preview' },
         dispatched: { action: 'open_in_tab', path: 'src/a.ts', intent: 'preview' },
       },
-      { tool: 'session_list_tabs', args: {}, dispatched: { action: 'list_tabs' } },
-      { tool: 'session_close_tab', args: { tab_id: 'tab-1' }, dispatched: { action: 'close_tab', tab_id: 'tab-1' } },
       { tool: 'session_get', args: {}, dispatched: { action: 'get' } },
       {
         tool: 'session_stop',
@@ -382,7 +369,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     // 严格 schema:多带一个字段被 SDK 校验拒绝并点名那个字段,且不进分派器。
     const strayField = await client.callTool({
       name: 'session_spawn',
-      arguments: { name: 'x', title: 'x', prompt: 'p', chat_id: NOT_IN_ANY_CHAT },
+      arguments: { name: 'x', title: 'x', prompt: 'p' },
     })
     expect(strayField.isError).toBe(true)
     expect(responseText(strayField).toLowerCase()).toContain('unrecognized key')
@@ -396,15 +383,15 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     expect(wrongKind.isError).toBe(true)
     expect(responseText(wrongKind)).toContain('got a msg: id')
 
-    const bareDevice = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, device: 'dev-b' } })
+    const bareDevice = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', device: 'dev-b' } })
     expect(bareDevice.isError).toBe(true)
     expect(responseText(bareDevice)).toContain('device: expected a device: id')
-    // No chat named is refused at the tool: the spawn says where the child lives, or that it lives nowhere.
-    const noChat = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p' } })
+    // A child lives in its tree's group (spawnTreeHome): "not_in_any_chat" is refused by name, saying what to pass instead.
+    const noChat = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT } })
     expect(noChat.isError).toBe(true)
-    expect(responseText(noChat)).toContain('chat_id')
+    expect(responseText(noChat)).toContain('session_spawn has no "not_in_any_chat": a child lives in the group its parent\'s tree lives in')
     // `project` is gone: a folder is `cwd`.
-    const project = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', chat_id: NOT_IN_ANY_CHAT, project: '/work' } })
+    const project = await client.callTool({ name: 'session_spawn', arguments: { prompt: 'p', project: '/work' } })
     expect(project.isError).toBe(true)
     expect(responseText(project)).toContain('project')
 
@@ -457,9 +444,9 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
   it('#2007 enriches only the selected child page with one batch, preserves per-row errors and skips archived previews', async () => {
     const seen: Array<{ action: string; session_ids?: string[]; session_id?: string }> = []
     const children = [
-      { session_id: 'c1', title: 'one', status: 'idle', detail: 'done', pinned: false },
+      { session_id: 'c1', title: 'one', status: 'idle', detail: 'done', pinned: false, created_at: '2026-12-06 16:00:00' },
       { session_id: 'c2', title: 'two', status: 'idle', detail: 'done', pinned: false },
-      { session_id: 'c3', title: 'three', status: 'archived', detail: null, pinned: false },
+      { session_id: 'c3', title: 'three', status: 'archived', detail: null, pinned: false, created_at: '2026-12-06T15:59:59.999999Z' },
       { session_id: 'c4', title: 'four', status: 'working', detail: 'running', pinned: false },
       { session_id: 'c5', title: 'five', status: 'idle', detail: 'done', pinned: false },
     ]
@@ -484,11 +471,13 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     expect(first.total).toBe(4)
     expect(first.items[0]!.preview?.ended).toEqual({ kind: 'done', reason: 'refusal' })
     expect(first.items[0]).toHaveProperty('model', model)
+    expect(first.items[0]).toHaveProperty('created_at', '2026-12-07T00:00:00+08:00')
     expect(seen).toEqual([{ action: 'children', metadata_only: true }, { action: 'get_many', session_ids: ['c1'] }])
     seen.length = 0
     const rest = await call({ rows: '2-5' })
     expect(seen).toEqual([{ action: 'children', metadata_only: true }, { action: 'get_many', session_ids: ['c2', 'c4', 'c5'] }])
     expect(rest.items.map(row => row.session_id)).toEqual(['session:c2', 'session:c4', 'session:c5'])
+    expect(rest.items[0]).not.toHaveProperty('created_at')
     expect(rest.items.find(row => row.session_id === 'session:c5')?.preview?.error?.message).toContain('did not answer')
     seen.length = 0
     const archived = await call({ status: 'archived' })
@@ -498,7 +487,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     expect(seen).toEqual([{ action: 'children', metadata_only: true }, { action: 'get_many', session_ids: ['c3'] }])
     const direct = await client.callTool({ name: 'session_get', arguments: { session_id: 'session:c3' } })
     expect(direct.isError ?? false, responseText(direct)).toBe(false)
-    expect(JSON.parse(responseText(direct))).toMatchObject({ session_id: 'session:c3', status: 'archived' })
+    expect(JSON.parse(responseText(direct))).toMatchObject({ session_id: 'session:c3', status: 'archived', created_at: '2026-12-06T23:59:59.999999+08:00' })
   })
 
   it('#2007 batches by machine with a finite size for rows all, preserving global row order', async () => {
@@ -644,7 +633,6 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
   })
 
   it('只拿到扩展那一半的 grant:工具清单不缩水,缺的那半在调用时才报错', async () => {
-    setAppCheckAvailable(true)
     const client = await connectTo({
       kind: 'session-only',
       expectedOwnerUserId: 'owner-1',

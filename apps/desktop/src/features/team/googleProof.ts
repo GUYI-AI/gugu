@@ -7,8 +7,8 @@ import { platform } from '@/platform'
 import { MAIN_PKCE_STORAGE_KEY } from '../../../shared/auth-storage-keys'
 import { googleAuthorizationUrl } from '../../../shared/google-authorization-url'
 import { oauthHandoffRedirect } from '../../../shared/oauth-attempt'
-import { TeamApiError } from './errors'
-import type { TeamApi, TeamSignInResult } from './types'
+import { TeamApiError } from '../../session/shared/team/errors'
+import type { TeamApi, TeamSignInResult } from '../../session/shared/team/types'
 
 /** A proof is deliberately a separate Auth client with memory-only storage and no main-session publisher. */
 export function createTeamGoogleProof(api: TeamApi) {

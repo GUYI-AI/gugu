@@ -1,5 +1,5 @@
-/* 两张磁贴靠左,各 200 宽(稿);一列放不下两张时(手机不会到这页,窄窗口)各占一行。 */
-.first-run-harness-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 200px)); gap: var(--spacing-lg); width: 100%; }
+/* 两张磁贴和一块「更多」说明等分一行(稿);一列放不下时(手机不会到这页,窄窗口)各占一行。 */
+.first-run-harness-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--spacing-lg); width: 100%; }
 /* 磁贴:图标 + 名字水平居中、靠上(一张的说明折成两行把一排撑高时,两张的图标和名字仍在同一高度,多出的高度留在下面),「推荐」与勾各占一角。整张是一个 label,勾是可见的假框,真 checkbox 铺满磁贴收点击(键盘与读屏照常)。 */
 .first-run-harness-choice { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: var(--spacing-md); min-height: 148px; padding: 36px var(--spacing-lg) 24px; text-align: center; border: 1px solid var(--border); border-radius: var(--radius-surface); cursor: pointer; transition: background var(--transition-fast), border-color var(--transition-fast); }
 .first-run-harness-choice:hover:not(:has(input:disabled)) { background: var(--hover); }
@@ -17,7 +17,27 @@
 /* 名字下面一行:本机检测结果(用本机的 / 太旧 / 运行不起来 / 没有)。 */
 .first-run-harness-name { display: flex; flex-direction: column; align-items: center; gap: var(--spacing-xs); }
 .first-run-harness-name p { margin: 0; min-height: var(--lh-caption); font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--text-secondary); }
+/* 「更多」只是说明:同一块大小,❌ 悬停、按下、焦点效果。 */
+.first-run-harness-more { display: flex; flex-direction: column; align-items: center; gap: var(--spacing-md); min-height: 148px; padding: 36px var(--spacing-lg) 24px; text-align: center; border: 1px solid var(--border); border-radius: var(--radius-surface); }
+.first-run-harness-more-icons { display: grid; grid-template-columns: repeat(4, 24px); grid-auto-rows: 24px; gap: 4px 6px; min-height: 52px; }
+.first-run-harness-more-icons i { display: grid; place-items: center; border-radius: 5.4px; background: var(--muted); color: var(--text-secondary); font-size: var(--font-caption); font-style: normal; font-weight: 500; }
+.first-run-harness-more p { display: flex; flex-direction: column; gap: var(--spacing-xs); margin: 0; font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--text-secondary); }
+.first-run-harness-more b { font-size: var(--font-title); line-height: var(--lh-title); font-weight: 600; color: var(--fg); }
+/* 「带上你原来的配置」:每行整条可点,勾是画出来的框,真 checkbox 铺满一行(同磁贴)。 */
+.first-run-bring { display: flex; flex-direction: column; gap: var(--spacing-md); }
+.first-run-bring h2 { margin: 0; font-size: var(--font-body); line-height: var(--lh-body); font-weight: 600; color: var(--fg); }
+.first-run-bring p { margin: 2px 0 0; font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--text-secondary); }
+.first-run-bring-list { flex: none; border: 1px solid var(--border); border-radius: var(--radius-surface); overflow: hidden; }
+.first-run-bring-row { position: relative; display: flex; align-items: center; gap: var(--spacing-md); min-height: 56px; padding: 10px 12px 10px 16px; cursor: pointer; transition: background var(--transition-fast); }
+.first-run-bring-row + .first-run-bring-row { border-top: 1px solid var(--border); }
+.first-run-bring-row:hover:not(:has(input:disabled)) { background: var(--hover); }
+.first-run-bring-row:has(input:disabled) { cursor: not-allowed; opacity: 0.58; }
+.first-run-bring-row:has(input:focus-visible:not([data-pointer-focus])) { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--radius-surface); }
+.first-run-bring-text { display: flex; min-width: 0; flex: 1; flex-direction: column; font-size: var(--font-body); line-height: var(--lh-body); color: var(--fg); }
+.first-run-bring-text b { font-weight: 500; }
+.first-run-bring-text small { font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--text-secondary); }
+.first-run-bring-row .first-run-harness-check { position: static; flex: none; }
+.first-run-bring-row[data-selected='true'] .first-run-harness-check { border-color: var(--primary); background: var(--primary); }
 .first-run-install-task-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-sm); }
 .first-run-install-task + .first-run-install-task { margin-top: var(--spacing-md); }
-.first-run-install-task-heading > span:not(:first-child) { color: var(--text-secondary); }
 @media (max-width: 480px) { .first-run-harness-choices { grid-template-columns: 1fr; } }
