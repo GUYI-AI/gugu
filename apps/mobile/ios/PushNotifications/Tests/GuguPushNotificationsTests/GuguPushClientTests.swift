@@ -41,6 +41,9 @@ private func pushSettings(_ authorization: GuguPushAuthorization = .authorized, 
 }
 
 @MainActor private final class Provider: GuguPushProvider {
+    var loseReceipt = false, rejectStale = false
+    var chatWrites: [Bool] = []
+    var serverChatEnabled: Bool?
     var registrations: [GuguPushTicket] = [], revocations: [GuguPushRevocationRequest] = []
     var delayRegister = false, delayRevoke = false, failRegister = false, failRevoke = false
     var registerGate: CheckedContinuation<GuguPushRegistrationReceipt, Error>?
@@ -54,8 +57,15 @@ private func pushSettings(_ authorization: GuguPushAuthorization = .authorized, 
         #expect(request.withDeviceToken { !$0.isEmpty })
         #expect(String(reflecting: request) == "APNs registration request (token redacted)")
         #expect(request.customMirror.children.isEmpty)
+        chatWrites.append(request.preferences.chatEnabled)
+        if rejectStale { throw GuguPushFailure.staleSequence }
+        if loseReceipt {
+            serverChatEnabled = request.preferences.chatEnabled
+            throw URLError(.timedOut)
+        }
         if failRegister { throw NSError(domain: "raw secret must not escape", code: 1) }
         if delayRegister { return try await withCheckedThrowingContinuation { registerGate = $0 } }
+        serverChatEnabled = request.preferences.chatEnabled
         return replaceAck ?? receipt(request.ticket, preferences: request.preferences)
     }
     func revoke(_ request: GuguPushRevocationRequest) async throws -> Bool {
@@ -86,7 +96,7 @@ private func pushSettings(_ authorization: GuguPushAuthorization = .authorized, 
     func make(provider: Provider?) -> GuguPushClient {
         GuguPushClient(platform: platform, provider: provider, currentBinding: {
             guard self.publicationAvailable else { throw NSError(domain: "ordinary publication is sealed", code: 1) }; return self.current
-        }, requireOwnerUI: {
+        }, currentSessionId: { _ in self.originalSessionId }, requireOwnerUI: {
             guard self.foreground else { throw GuguPushFailure(code: "not_granted", message: "Foreground owner UI is required") }
         }, preferences: { self.preferences }, foregroundPresentation: { _ in self.duringPresentation?(); return self.present }, onHint: { self.hints.append($0) })
     }
@@ -427,6 +437,65 @@ private func proof(_ scope: GuguPushRetirementScope, kind: GuguPushCleanupKind =
         _ = try await f.retire()
         #expect(f.provider.revocations.count == 2)
         #expect(f.provider.revocations[0].receipt == f.provider.revocations[1].receipt)
+    }
+
+    @Test(arguments: [true, false])
+    func latestDisableSupersedesAnUnconfirmedWrite(committed: Bool) async throws {
+        let f = Fixture()
+        f.provider.loseReceipt = committed
+        f.provider.failRegister = !committed
+        #expect(await code { try await f.client.register(expectedBinding: f.current) } == "registration_unknown")
+        #expect(f.provider.serverChatEnabled == (committed ? true : nil))
+        f.preferences = .init(chatEnabled: false, taskEnabled: false, chatSoundEnabled: false, taskSoundEnabled: false)
+        f.provider.loseReceipt = false
+        f.provider.failRegister = false
+        for _ in 0..<3 {
+            f.client.invalidate()
+            _ = try await f.client.register(expectedBinding: f.current)
+        }
+        #expect(f.provider.chatWrites == [true, false, false, false])
+        #expect(f.provider.serverChatEnabled == false)
+        #expect(try await f.client.status(expectedBinding: f.current).serverRegistered)
+    }
+
+    @Test func rejectedWritePreservesCleanupAndCannotReplayAnOldEnable() async throws {
+        let f = Fixture()
+        f.provider.loseReceipt = true
+        #expect(await code { try await f.client.register(expectedBinding: f.current) } == "registration_unknown")
+        f.provider.loseReceipt = false
+        f.preferences = .init(chatEnabled: false, taskEnabled: false, chatSoundEnabled: false, taskSoundEnabled: false)
+        f.provider.rejectStale = true
+        #expect(await code { try await f.client.register(expectedBinding: f.current) } == "stale_sequence")
+        #expect(await code { try await f.resolve() } == "stale_context")
+        #expect(await code { try await f.retire() } == "revocation_unknown")
+        #expect(f.provider.chatWrites == [true, false])
+        f.provider.rejectStale = false
+        _ = try await f.client.register(expectedBinding: f.current)
+        #expect(f.provider.serverChatEnabled == false)
+        #expect(try await f.retire().disposition == .exactRegistrationsRevoked)
+    }
+
+    @Test func lostReceiptCannotBeRetriedByAnotherAccountOrLogin() async throws {
+        let f = Fixture(), original = f.current
+        f.provider.loseReceipt = true
+        #expect(await code { try await f.client.register(expectedBinding: original) } == "registration_unknown")
+        f.provider.loseReceipt = false
+        f.client.invalidate()
+        f.current = binding(ownerB)
+        #expect(await code { try await f.client.register(expectedBinding: f.current) } != "success")
+        f.current = original
+        let session = f.originalSessionId
+        f.originalSessionId = UUID().uuidString.lowercased()
+        #expect(await code { try await f.client.register(expectedBinding: original) } != "success")
+        #expect(await code { try await f.resolve() } != "success")
+        #expect(await code { try await f.retire(cleanupEvidence: { proof($0) }) } != "success")
+        #expect(f.provider.registrations.count == 1)
+        f.originalSessionId = session
+        #expect(try await f.retire(cleanupEvidence: { proof($0) }).serverCleanupVerified)
+        f.current = binding(ownerB)
+        f.originalSessionId = UUID().uuidString.lowercased()
+        _ = try await f.client.register(expectedBinding: f.current)
+        #expect(f.provider.registrations.map { $0.binding } == [original, f.current])
     }
 
     @Test func unknownRegisterRequiresExplicitRecoveryBeforeRetirement() async throws {
