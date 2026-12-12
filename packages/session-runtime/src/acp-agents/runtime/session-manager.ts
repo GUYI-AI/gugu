@@ -93,7 +93,7 @@ import {
 import type { AcpRuntimeDeps, AcpStartInput, SendPromptInput } from './types';
 import { CLAUDE_CACHE_LAST_REQUEST_MAX_AGE_MS, IdleCompaction, claudeCacheIdleCompaction, type IdleCompactionPolicy } from './idle-compaction';
 import { readPromptCache, resolveClaudeIdleCompaction } from './claude-idle-compaction';
-import type { HistoryPage, SessionRecord, StartupNotice, StartupSettingDimension } from './session-manager-record';
+import { acceptConfigReport, acceptSessionUpdate, type HistoryPage, type SessionRecord, type StartupNotice, type StartupSettingDimension } from './session-manager-record';
 import { closedSessionState, initialLastSynced, sameQueuedPrompts } from './session-state-shapes';
 import { ephemeralForkMeta, isRecord, mergeClaudeOptions, sessionOpenMeta, usesHostCredentials } from './start-input-meta';
 import { isAuthRequiredError, toProviderSerializedError } from './provider-start-errors';
@@ -789,12 +789,13 @@ export class SessionManager implements InboundRouter {
       });
       await observeMetadata(response);
       if (response.availableCommands) record.providerCommands = response.availableCommands;
+      const latest = acceptConfigReport(record, response) ? response : undefined;
       record.cell.applySessionLoaded({
-        modes: response.modes,
-        configOptions: response.configOptions,
+        modes: latest?.modes,
+        configOptions: latest?.configOptions,
         availableCommands: response.availableCommands && mergeCommands(response.availableCommands, record.supplementalCommands),
       });
-      const settings = await applyStartupSettings(this.startupSettingsDeps(), record, input, 'existing-provider-session', response.configOptions);
+      const settings = await applyStartupSettings(this.startupSettingsDeps(), record, input, 'existing-provider-session', latest?.configOptions);
       if (!settings.ok) {
         // 模型那一步只剩 invalid_state 走这里 —— 那是「这条会话已经不在了」这个生命周期事实,
         // 不是配置问题。❌ 不回落到 session/new 重开一条。
@@ -1467,6 +1468,7 @@ export class SessionManager implements InboundRouter {
     if (params.trace !== undefined) {
       record.cell.recordRaw({ kind: 'session_update', sessionId: params.sessionId, update: params.trace });
     }
+    if (!acceptSessionUpdate(record, event, fromChildSession)) return;
     const scoped = this.terminalLiveRegistry.route(sessionId, connection.key, params.sessionId, event);
     if (!scoped) return this.publishOnTick(record);
     event = scoped;

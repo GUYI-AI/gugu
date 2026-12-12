@@ -3,6 +3,7 @@ import type {
   AdapterExit,
   AgentState,
   InvalidStateError,
+  NormalizedEvent,
   PromptDraft,
   SessionCommandDefinition,
   SessionConfigState,
@@ -61,6 +62,7 @@ export interface SessionRecordBase {
    * 最后一回合报成刚发生的。
    */
   replaying: boolean;
+  latestConfigReport?: number;
   /**
    * 会话还在起的时候宿主送来的通知(见 `announce`)。cell 在 ready 之前不收事件,所以先存在这里,
    * 在启动期降级通知的**同一个落点**画出来 —— ❌ 不另找一个时机。
@@ -126,4 +128,19 @@ export interface HistoryPage {
   reset: boolean;
   /** 此刻已提交的回合数:比手里的少 = 有回合被拿掉了(回退 / 分叉)。 */
   count: number;
+}
+
+/** SDK callbacks need not run in the order their reports reached this process. */
+export function acceptConfigReport(record: SessionRecord, report: object): boolean {
+  const order = record.connectionLease?.value.agent.configReportOrder?.get(report);
+  if (order === undefined) return true;
+  if (record.latestConfigReport !== undefined && order <= record.latestConfigReport) return false;
+  record.latestConfigReport = order;
+  return true;
+}
+
+// Child reports and ordinary transcript events must never advance the parent configuration.
+export function acceptSessionUpdate(record: SessionRecord, event: NormalizedEvent, fromChildSession: boolean): boolean {
+  return fromChildSession || (event.kind !== 'config' && event.kind !== 'mode_selected' && event.kind !== 'modes_state')
+    || acceptConfigReport(record, event);
 }
