@@ -879,6 +879,16 @@
   --pele-radius: var(--radius-xs);
 }
 
+/* Organization star map */
+:root {
+  --team-sky-star: #f6f8fa; --team-sky-glow: .45; --team-sky-line: rgb(190 210 255 / 30%); --team-sky-dust: #c9d6ff;
+  --team-sky-cloud: #388bfd; --team-sky-haze: #a371f7; --team-sky-flow: #cfe0ff; --team-sky-alpha: .13; --team-sky-beta: .08;
+}
+[data-theme="light"] {
+  --team-sky-star: #232323; --team-sky-glow: .16; --team-sky-line: rgb(35 35 35 / 30%); --team-sky-dust: #5f5f5f;
+  --team-sky-cloud: #0969da; --team-sky-haze: #8250df; --team-sky-flow: #0969da; --team-sky-alpha: .05; --team-sky-beta: .035;
+}
+
 /* File icons (packages/session-shared/src/file-icons): 9 hues + 2 neutrals, one value per theme, from its manifest.json
    palette (light ≥ 4.5:1 on the page except amber 4.2; ≥ 3:1 on every other surface and inside a tile). A tile is the
    same colour washed under the icon: --file-tile-wash. */

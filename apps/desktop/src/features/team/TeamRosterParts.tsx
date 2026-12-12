@@ -12,9 +12,8 @@ import { useReplica, valueOf } from '@/lib/replica'
 import { InlineCap, type CapTarget } from './TeamCredits'
 import { TeamReadFailed, TeamReadingState } from './TeamPrimitives'
 import { teamBirthGroups, teamMemberAgents } from './replicas'
-import { teamRoleLabel } from './copy'
 import { MemberDepartments, type DepartmentEditing } from './TeamDepartmentMembership'
-import { TeamApiError } from '../../session/shared/team/errors'
+import { birthGroupLabel, privateGroupList, teamRoleLabel } from './copy'
 import { readDepartmentDisplay } from '../../session/shared/team/departmentMemberships'
 import type { ActiveSeat, AgentCounts, AgentPreview, BirthGroup, Department, DisclosedAgents, RosterSeat } from '../../session/shared/team/organization'
 import type { CurrentTeamContext, TeamMemberUsage } from '../../session/shared/team/types'
@@ -167,7 +166,7 @@ function AgentsByGroup({ member, own, context }: { member: ActiveSeat; own: bool
   const [page, setPage] = useState(1), [expanded, setExpanded] = useState<string | null>(null)
   const reading = useReplica(teamBirthGroups, [context.team_id, context.membership_revision, member.id, page, false]), groups = valueOf(reading)
   // Someone may show their agents but not their groups: then there is no grouping to draw, only the agents themselves.
-  if (reading.state === 'error' && reading.error instanceof TeamApiError && reading.error.code === 'workspace_member_unavailable') {
+  if (reading.state === 'error' && privateGroupList(reading.error)) {
     return <AgentPage memberId={member.id} context={context} />
   }
   const change = (next: number) => { setPage(next); setExpanded(null) }
@@ -175,7 +174,7 @@ function AgentsByGroup({ member, own, context }: { member: ActiveSeat; own: bool
     <h5>{t('byGroup')}{groups && <span> {t(own && groups.others.some(group => group.kind === 'private') ? 'groupCountPrivate' : 'groupCount', { number: display.format(groups.total_count) })}</span>}</h5>
     {groups ? <div className="gg-team-group-list"><RefreshFailed reading={reading} />{[...groups.rows, ...(page === 1 ? groups.others : [])].map(group => {
       const key = group.kind === 'group' ? group.id : group.kind
-      const name = group.kind === 'group' ? group.name : group.kind === 'private' ? t('privateAgents') : t('hiddenGroupCount', { count: group.group_count })
+      const name = birthGroupLabel(group, t)
       const open = key === expanded
       const head = <><strong title={name}>{name}</strong><span>{t('agentCount', { number: display.format(group.counts.agent_count) })}</span><AgentStatusBar counts={group.counts} /></>
       return <div key={key} className="gg-team-group-row">

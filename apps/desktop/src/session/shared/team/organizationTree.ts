@@ -26,15 +26,22 @@ function shownPeople(total: number, departments: number) {
   return { room, cards: Math.min(total, room + 1) }
 }
 
+export function remainingAgents({ agents }: DirectPeople, seats: ActiveSeat[]) {
+  return agents - seats.reduce((sum, seat) => {
+    const shown = seat.department_agents ?? seat.agents
+    return sum + (typeof shown === 'string' ? 0 : shown.agent_count)
+  }, 0)
+}
+
 /** The people working directly in one department, after its subdepartments have taken their cards. */
-function peopleCards(inner: { parent: string; depth: number }, unitId: string | null, { rows, total, agents }: DirectPeople, departments: number): OrganizationCard[] {
+function peopleCards(inner: { parent: string; depth: number }, unitId: string | null, page: DirectPeople, departments: number): OrganizationCard[] {
+  const { rows, total } = page
   const { room } = shownPeople(total, departments)
   const cards = rows.slice(0, room).map((seat): PersonCard => (
     { ...inner, kind: 'person', key: `${inner.parent}/${seat.id}`, seat, unitId, agents: seat.department_agents ?? seat.agents }))
   const count = total - cards.length
   if (count <= 0) return cards
-  const drawn = cards.reduce((sum, card) => sum + (typeof card.agents === 'string' ? 0 : card.agents.agent_count), 0)
-  return [...cards, { ...inner, kind: 'more', key: `${inner.parent}/more`, unitId, count, agents: agents - drawn }]
+  return [...cards, { ...inner, kind: 'more', key: `${inner.parent}/more`, unitId, count, agents: remainingAgents(page, cards.map(card => card.seat)) }]
 }
 
 /** The organization as cards in reading order, each after its parent: departments first, then whoever is working there. */

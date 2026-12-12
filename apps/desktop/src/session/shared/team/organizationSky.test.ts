@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { SKY_WORD, skyBranches, skyDepartment, skyOverview, skyRows, type SkyWord } from './organizationSky'
+import { SKY_WORD, skyBranches, skyDepartment, skyOverview, skyRay, skyRows, type SkyWord } from './organizationSky'
 import type { ActiveSeat, Department, DepartmentCounts } from './organization'
 
 const agents = { agent_count: 10, working: 1, waiting: 0, idle: 9 }
@@ -55,4 +55,23 @@ it('shows seven rows at most, always leaving a place for people beside many depa
   expect(early.children[0].rest!.count).toBe(scene.children[0].rest!.count)
   const ys = scene.children.map(child => child.y)
   expect(ys).toEqual([...ys].sort((a, b) => a - b)); expect(scene.more!.star.y).toBeLessThan(desktop.height)
+})
+
+it('keeps the seeded radial positions across different database keys and trims rays to the cores', () => {
+  const map = (id: string) => skyOverview(skyBranches({ nodes: [{ ...unit(id, null, 2431), name: '研发部' }], unassigned: counts(0) }, 'none'), desktop)
+  const original = map('original'), another = map('another')
+  expect(original.center).toEqual({ x: 466, y: 334, r: 260 })
+  expect(original.sectors[0].dots).toHaveLength(8)
+  expect(original.stars.map(({ x, y, r }) => [x, y, r])).toEqual(another.stars.map(({ x, y, r }) => [x, y, r]))
+  const { from, to } = original.sectors[0].dots[0], ray = skyRay({ from, to })!
+  expect(Math.hypot(ray.x1 - from.x, ray.y1 - from.y)).toBeCloseTo(from.r * 1.15 + 1.5)
+  expect(skyRay({ from, to: from })).toBeNull()
+})
+
+it('uses only the direct page for remaining visible agents', () => {
+  const [branch] = skyBranches({ nodes: [unit('design', null, 76)], unassigned: counts(0) }, 'none')
+  const direct = { ...people(76), agents: 100 }
+  direct.rows[0].department_agents = { ...agents, agent_count: 4, idle: 3 }
+  direct.rows[1].agents = 'thousands'
+  expect(skyDepartment(branch, desktop, direct, new Map(), new Map()).more).toMatchObject({ count: 70, agents: 56 })
 })

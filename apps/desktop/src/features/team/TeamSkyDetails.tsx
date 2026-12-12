@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { SearchField } from '@/components/ui/SearchField'
 import { ChevronLeft, ChevronRight, Network } from '@/lib/icons'
 import { useReplica, useReplicas, valueOf } from '@/lib/replica'
-import { TeamApiError } from '../../session/shared/team/errors'
+import { birthGroupLabel, privateGroupList } from './copy'
 import type { ActiveSeat, AgentCounts, BirthGroup, RosterQuery } from '../../session/shared/team/organization'
 import { UNASSIGNED_KEY } from '../../session/shared/team/organizationTree'
 import type { SkyBranch } from '../../session/shared/team/organizationSky'
@@ -109,7 +109,7 @@ function GroupRow({ context, seat, group, openGroup, compact }: MemberProps & { 
   const first = useReplica(teamMemberAgents, !compact && group.kind !== 'restricted' && group.counts.working
     ? [context.team_id, context.membership_revision, seat.id, group, 1, 1] : null)
   const agent = valueOf(first)?.rows[0]
-  const name = group.kind === 'group' ? group.name : group.kind === 'private' ? t('privateAgents') : t('hiddenGroupCount', { count: group.group_count })
+  const name = birthGroupLabel(group, t)
   const tone = group.counts.working ? 'working' : group.counts.waiting ? 'waiting' : 'idle'
   return <><Button data-port={tone} variant="ghost" data-card={!compact || undefined} disabled={group.kind === 'restricted'} onClick={() => openGroup(group)}>
     <strong title={name}>{name}</strong><Meter counts={group.counts} />
@@ -121,7 +121,7 @@ function Groups({ context, seat, openGroup }: MemberProps & Pick<GroupProps, 'op
   const { t } = useTranslation('team'), list = useList(), [expanded, expand] = useState(false)
   const options = expanded ? { query: list.search, size: 10 } : undefined
   const reading = useReplica(teamBirthGroups, [context.team_id, context.membership_revision, seat.id, expanded ? list.page : 1, false, options])
-  if (reading.state === 'error' && reading.error instanceof TeamApiError && reading.error.code === 'workspace_member_unavailable') {
+  if (reading.state === 'error' && privateGroupList(reading.error)) {
     return <GroupAgents context={context} seat={seat} group={null} />
   }
   const groups = valueOf(reading)

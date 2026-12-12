@@ -4,6 +4,7 @@ import { i18n } from '@/i18n'
 import { TeamProvider, TeamAccessGate } from '@/features/team/context'
 import { TeamPanel } from '@/features/team/TeamPanel'
 import { TeamMobilePage } from '@/features/team/TeamMobilePage'
+import { TeamApiError } from '@/session/shared/team/errors'
 import type { TeamApi } from '@/session/shared/team/types'
 import { mockTeamApi, teamUser, teamApiDouble } from '../../../../../../../tests/fixtures/teamEdition'
 vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble)
@@ -51,6 +52,8 @@ it('opens on the sky, goes into a department and the one inside it, and comes ba
   await mount(api)
   await expect.element(page.getByRole('tab', { name: '星图', exact: true })).toHaveAttribute('aria-selected', 'true')
   expect(sky().dataset.focus).toBe('root')
+  const ray = sky().querySelector('.gg-team-sky-sector > line')!
+  expect(getComputedStyle(ray).stroke).not.toBe('none')
   expect(api.roster).not.toHaveBeenCalled()
   await expect.element(page.getByText('9 个智能体在用')).toBeVisible()
   await userEvent.click(word('研发部'))
@@ -103,6 +106,41 @@ it('opens a person from the sky, and takes a searched department into view', asy
   await userEvent.click(page.getByRole('navigation', { name: '组织图' }).getByRole('button', { name: '移动小队' }))
   await expect.element(person).not.toBeInTheDocument()
   await expect.element(word('林晓')).toBeVisible()
+})
+
+it('opens a visible birth group from the department preview, keeping the owner on the return path', async () => {
+  const base = spied(), memberAgents = vi.fn(base.memberAgents)
+  await mount({ ...base, memberAgents })
+  await userEvent.click(word('设计组'))
+  const preview = page.getByRole('button', { name: /测试群/ })
+  await expect.element(preview).toBeVisible()
+  expect(sky().querySelector('.gg-team-sky-focus')?.textContent).toContain('没有负责人')
+  expect(memberAgents).not.toHaveBeenCalled()
+  await userEvent.click(preview)
+  const pane = page.getByRole('complementary', { name: '测试群' })
+  await expect.element(pane.getByPlaceholder('搜索智能体')).toBeVisible()
+  expect(memberAgents.mock.calls[0][0]).toBe('member-xu')
+  expect(memberAgents.mock.calls[0][1]).toMatchObject({ kind: 'group', id: 'group-fixture' })
+  await userEvent.click(page.getByRole('navigation', { name: '组织图' }).getByRole('button', { name: '许澄' }))
+  await expect.element(page.getByRole('complementary', { name: '许澄' })).toBeVisible()
+})
+
+it('previews disclosed agents for a private group list and never reads a private owner’s details', async () => {
+  const base = spied(), memberAgents = vi.fn(base.memberAgents)
+  const memberBirthGroups = vi.fn<TeamApi['memberBirthGroups']>(async () => { throw new TeamApiError('workspace_member_unavailable') })
+  const roster: TeamApi['roster'] = async query => {
+    const data = await base.roster(query)
+    if (!query.directOnly || query.filter.unit_ids?.[0] !== 'unit-design') return data
+    const person = data.rows[0]
+    if (person.state !== 'active') throw Error('expected one active seat')
+    return { ...data, total_count: 2, rows: [person, { ...person, id: 'hidden', name: '保密成员', agents: 'dozens' }] }
+  }
+  await mount({ ...base, roster, memberBirthGroups, memberAgents })
+  await userEvent.click(word('设计组'))
+  await expect.element(word('保密成员')).toBeVisible()
+  await expect.element(page.getByText('测试智能体', { exact: true })).toBeVisible()
+  expect(memberBirthGroups.mock.calls.map(call => call[0])).toEqual(['member-xu'])
+  expect(memberAgents.mock.calls.map(call => call.slice(0, 2))).toEqual([['member-xu', null]])
 })
 
 it('distinguishes a group total from search results across pages', async () => {
@@ -173,7 +211,9 @@ it('keeps the longer desktop department list on the map and pages and searches w
   await mount({ ...base, departments, roster })
   await userEvent.click(word('设计组'))
   await settled()
-  await userEvent.click(page.getByRole('button', { name: /还有 8 人/ }))
+  const more = page.getByRole('button', { name: /还有 8 人/ })
+  await expect.element(more).toHaveTextContent('24 个智能体')
+  await userEvent.click(more)
   const list = page.getByRole('complementary', { name: '设计组' })
   await expect.element(list.getByText('设计师 9', { exact: true })).toBeVisible()
   expect(list.element().querySelector('footer')?.textContent).toContain('共 14 人')

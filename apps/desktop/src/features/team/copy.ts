@@ -1,8 +1,17 @@
 import { TeamCheckoutError, teamCnyCents } from '../../../shared/team-topup'
 import type { TFunction } from 'i18next'
 import { TeamApiError, TeamResponseError } from '../../session/shared/team/errors'
+import type { BirthGroup } from '../../session/shared/team/organization'
 import type { TeamRole, TeamStopReason } from '../../session/shared/team/types'
 import './catalog'
+
+export function birthGroupLabel(group: BirthGroup, t: TFunction<'team'>) {
+  return group.kind === 'group' ? group.name : group.kind === 'private' ? t('privateAgents') : t('hiddenGroupCount', { count: group.group_count })
+}
+
+export function privateGroupList(error: unknown) {
+  return error instanceof TeamApiError && error.code === 'workspace_member_unavailable'
+}
 
 export function teamRoleLabel(role: TeamRole, t: TFunction<'team'>, compact = false): string {
   if (compact && role !== 'member') return t(role === 'superadmin' ? 'phoneRoleSuper' : 'phoneRoleAdmin')
