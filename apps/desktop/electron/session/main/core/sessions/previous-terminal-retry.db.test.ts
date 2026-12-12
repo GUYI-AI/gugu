@@ -1,3 +1,7 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { piAgentDir } from '@gugu/session-plugins/agents/pi-agent-dir';
 import { JSDOM } from 'jsdom';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -19,10 +23,11 @@ import { SessionLife } from './session-life';
 import { lifeStore } from './session-pending';
 import { stopSessionByPerson } from './session-transport-stop';
 
-const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined, life: undefined as SessionLife | undefined, exec: vi.fn(), settled: vi.fn() }));
+const mocks = vi.hoisted(() => ({ stopping: undefined as Promise<void> | undefined, db: undefined as AppDb | undefined, life: undefined as SessionLife | undefined, exec: vi.fn(), settled: vi.fn() }));
 vi.mock('lottie-web/build/player/lottie_light', () => ({ default: {} }));
 vi.mock('electron', () => ({}));
-vi.mock('@renderer/lib/ipc', () => ({ rpcOn: () => ({ sessions: { lifeStop: stopSessionByPerson } }) }));
+vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn(), on: vi.fn(() => () => {}) } }));
+vi.mock('@renderer/lib/ipc', () => ({ rpcOn: () => ({ sessions: { lifeStop: (...args: Parameters<typeof stopSessionByPerson>) => mocks.stopping = stopSessionByPerson(...args) } }) }));
 vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => null } }));
 vi.mock('@renderer/lib/machine-clients', () => ({}));
 vi.mock('@renderer/lib/stores/use-agents', () => ({}));
@@ -41,11 +46,32 @@ vi.mock('../../../../sessionpage/sessionpage-platform-model', async (load) => ({
   platformModelForSession: vi.fn(), platformRelaySessionsRestored: vi.fn(),
 }));
 
-it('keeps a stopped legacy terminal down through passive hydration until one explicit retry', async ({ onTestFinished }) => {
+it.for(['qwen', 'pi-placeholder', 'pi-missing', 'pi-damaged', 'pi-record', 'pi-bound', 'pi-old-view'])(
+  'keeps a stopped legacy %s terminal down through passive hydration until one explicit retry', async (scenario, { onTestFinished }) => {
   const fixture = await openFixture('empty');
   mocks.db = fixture.db;
   onTestFinished(() => { fixture.close(); mocks.db = undefined; mocks.life = undefined; });
   fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,runtime,provider) VALUES ('s','p','S','pty','qwen')");
+  vi.clearAllMocks();
+  const home = await mkdtemp(join(tmpdir(), 'previous-pi-'));
+  vi.stubEnv('GUGU_HOME', home);
+  onTestFinished(async () => { vi.unstubAllEnvs(); await rm(home, { recursive: true, force: true }); });
+  const providerId = scenario === 'qwen' ? 'qwen' : 'pi';
+  const dir = join(piAgentDir('tui', home), 'sessions', '--repo--');
+  await mkdir(dir, { recursive: true });
+  const record = (id: string, bird: string) => [
+    { type: 'session', version: 3, id, cwd: '/repo' },
+    { type: 'message', id: 'a', parentId: null, message: { role: 'user', content: bird } },
+  ].map(row => JSON.stringify(row)).join('\n') + '\n';
+  const first = join(dir, 'one_first.jsonl');
+  const later = join(dir, 'two_second.jsonl');
+  if (scenario !== 'pi-missing') await writeFile(first, scenario === 'pi-damaged' ? record('wrong', 'owl') : record('first', 'parrot'));
+  await writeFile(later, record('second', 'UNKNOWN'));
+  const recorded = scenario === 'pi-old-view' ? join(home, 'runtime-sessions', 'pi-agent', 'removed', 'sessions', '--repo--', 'one_first.jsonl')
+    : scenario === 'pi-placeholder' || scenario === 'pi-record' ? 's' : first;
+  if (providerId === 'pi') fixture.sqlite.prepare("UPDATE sessions SET provider='pi', provider_session_id=? WHERE id='s'").run(recorded);
+  if (scenario === 'pi-record') fixture.sqlite.prepare("UPDATE sessions SET config=? WHERE id='s'").run(
+    JSON.stringify({ version: '1', type: 'pty', nativeRecord: { providerSessionId: 'first', path: first } }));
   let pane = makeTmuxSessionName(makePtySessionId('p', 's', 's'));
   mocks.exec.mockImplementation(async (_command, args) => {
     if (args[0] === 'kill-session') pane = '';
@@ -68,8 +94,8 @@ it('keeps a stopped legacy terminal down through passive hydration until one exp
     adapter: () => ({ leg: 'pty', timing: 'next-tool-call',
       async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }): Promise<StageOut[K]> {
         if (at === 'process') {
-          await hooks.ptyPlatform({ sessionId: 's', providerId: 'qwen', projectId: 'p', cwd: '/repo',
-            platformModel: { modelId: 'test-model' }, baseCommand: 'qwen', baseArgs: [], workspaceId: 'w',
+          await hooks.ptyPlatform({ sessionId: 's', providerId, projectId: 'p', cwd: '/repo',
+            platformModel: { modelId: 'test-model' }, baseCommand: providerId, baseArgs: [], workspaceId: 'w',
             start: pane ? 'reattach' : 'fresh' });
           spawn();
         }
@@ -106,6 +132,11 @@ it('keeps a stopped legacy terminal down through passive hydration until one exp
   });
   onTestFinished(() => { act(() => root.unmount()); page.dispose(); vi.useRealTimers(); dom.window.close(); vi.unstubAllGlobals(); });
   const button = (name: string) => view.querySelector<HTMLButtonElement>('[data-testid="session-start-' + name + '"]');
+  // React does not await event handlers. Settle the actual IPC promise (including the filesystem check).
+  const clickStop = (name: string) => act(async () => {
+    button(name)!.click();
+    await Promise.allSettled([mocks.stopping]);
+  });
   await act(async () => page.sync(['s']));
   expect(owner.read('s').awaitsPerson).toBe(true);
   expect(view.textContent).toContain('previous terminal');
@@ -115,9 +146,28 @@ it('keeps a stopped legacy terminal down through passive hydration until one exp
   mocks.settled.mockImplementationOnce(() => {
     setTimeout(() => { page.sync([]); page.sync(['s']); }, 0);
   });
-  await act(async () => button('stop')!.click());
+  await clickStop('stop');
   await owner.quiescent('s');
+  const needsConsent = ['pi-placeholder', 'pi-missing', 'pi-damaged'].includes(scenario);
+  if (needsConsent) {
+    expect(pane).not.toBe('');
+    expect(view.textContent).toContain('lose the previous context');
+    expect(button('retry')).toBeNull();
+    await act(async () => button('keep')!.click());
+    expect(pane).not.toBe('');
+    expect(mocks.settled).not.toHaveBeenCalled();
+    expect(counts()).toEqual([0, 0, 0]);
+    await clickStop('stop');
+    await clickStop('confirm');
+    await owner.quiescent('s');
+  }
   expect(pane).toBe('');
+  if (providerId === 'pi') {
+    expect(fixture.sqlite.prepare("SELECT provider_session_id FROM sessions WHERE id='s'").get())
+      .toEqual({ provider_session_id: needsConsent ? 's' : first });
+    if (scenario !== 'pi-missing' && scenario !== 'pi-damaged') expect(await readFile(first, 'utf8')).toBe(record('first', 'parrot'));
+    expect(await readFile(later, 'utf8')).toBe(record('second', 'UNKNOWN'));
+  }
   expect(counts()).toEqual([0, 0, 0]);
   await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
   await owner.quiescent('s');

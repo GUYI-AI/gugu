@@ -81,7 +81,7 @@ export const sessionController = createRPCController({
   },
   lifeStart: async (sessionId: string, origin?: 'retry') => { sessionLife().start(sessionId, origin === 'retry' ? 'retry' : 'user-open'); },
   lifeRetryUnknown: (sessionId: string, messageId: string, options?: import('@shared/core/sessions/session-life').NativeInputRetryOptions) => sessionLife().retryUnknownRow(sessionId, messageId, nativePendingInputLookup(sessionId), options),
-  lifeStop: (sessionId: string) => stopSessionByPerson(sessionId),
+  lifeStop: (sessionId: string, confirmedVersion?: number) => stopSessionByPerson(sessionId, confirmedVersion),
   lifeDiscard: async (sessionId: string, messageId: string) => { await sessionLife().discardRow(sessionId, messageId); },
   // A side chat is a fork entry of Life: opened by its page, fed through the same custody send, ended when the
   // page closes it or its session ends.

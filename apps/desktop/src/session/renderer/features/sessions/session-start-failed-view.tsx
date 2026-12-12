@@ -61,17 +61,31 @@ function FailureButtons({ buttons, retrying }: { buttons: GuguReasonButton[]; re
 // Stopping is a separate user decision. Never interrupt the detached process as a side effect of retry.
 function PreviousTerminal({ failure, onRetry }: { failure: SessionStartupFailure; onRetry: () => void }) {
   const { translate } = useSessionMessages();
-  const [state, setState] = useState<'ready' | 'stopping' | 'failed' | 'stopped'>('ready');
+  const [state, setState] = useState<'ready' | 'stopping' | 'failed' | 'stopped' | number>('ready');
   const busy = failure.retrying || state === 'stopping';
   async function stop() {
     setState('stopping');
     try {
-      await stopSessionLife(failure.sessionId);
+      await stopSessionLife(failure.sessionId, typeof state === 'number' ? state : undefined);
       setState('stopped');
-    } catch {
-      setState('failed');
+    } catch (error) {
+      const confirmation = /PiContextLoss:(\d+)$/.exec(String(error));
+      setState(confirmation ? Number(confirmation[1]) : 'failed');
     }
   }
+  if (typeof state === 'number') return (
+    <>
+      <p role="alert" className="max-w-[64ch] text-center text-sm">{translate('sessionError.previousTerminalContextLoss')}</p>
+      <div className="flex items-center gap-2">
+        <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => setState('ready')} data-testid="session-start-keep">
+          {translate('sessionError.previousTerminalKeep')}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={stop} data-testid="session-start-confirm">
+          {translate('sessionError.previousTerminalConfirm')}
+        </Button>
+      </div>
+    </>
+  );
   return (
     <>
       <p data-testid="session-start-failure-detail" className="max-w-[64ch] text-center text-sm">
