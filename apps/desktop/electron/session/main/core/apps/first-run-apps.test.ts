@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('electron', () => ({ app: { getPath: () => '' } }));
 vi.mock('./apps-root', () => ({ appsService: () => null }));
 
-const { firstRunAtBoot } = await import('./first-run-apps');
+const { firstRunAtBoot, withoutRetired } = await import('./first-run-apps');
 
 // 复评 10-16: first-run at boot belongs to the desktop and 咕咕 server (both boot with `browserFeatures`). The web build's
 // headless host reads the desktop's own profile — before this it started a go on the desktop's record. bootSessionHostCore
@@ -34,5 +34,20 @@ describe('first-run at boot (firstRunAtBoot)', () => {
   it('a profile that cannot be noted is said in the log; the boot goes on', () => {
     const s = { note: vi.fn(() => { throw new Error('first-run-apps.json is malformed'); }), start: vi.fn(async () => undefined) };
     expect(() => firstRunAtBoot(true, s).noteProfile('/profile')).not.toThrow();
+  });
+});
+
+describe('a set noted with a retired App (withoutRetired)', () => {
+  it('drops Browser Use from a pending set, so the rest can finish it', () => {
+    expect(withoutRetired({ state: 'pending', apps: ['browser-use', 'computer-use'], installed: ['computer-use'] })).toEqual({
+      state: 'pending',
+      apps: ['computer-use'],
+      installed: ['computer-use'],
+    });
+  });
+
+  it('leaves other records alone', () => {
+    expect(withoutRetired({ state: 'pending' })).toEqual({ state: 'pending' });
+    expect(withoutRetired({ state: 'existing' })).toEqual({ state: 'existing' });
   });
 });
