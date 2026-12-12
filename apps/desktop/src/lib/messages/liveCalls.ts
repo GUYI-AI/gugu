@@ -16,11 +16,15 @@ export function callsMe(message: MessageItem, viewer: string): boolean {
     && (!!message.to_user_ids?.includes(viewer) || !!message.to_user_ids?.includes('*') || message.reply_to_sender_user_id === viewer)
 }
 
+export function callAlbum(message: MessageItem): string | undefined {
+  return message.content_type === 'attachment' && message.send_group_size && message.send_group_id
+    ? message.sender_user_id + ':' + message.send_group_id : undefined
+}
+
 export function liveCallsOf(rows: readonly ChannelMessage[], viewer: string): LiveCall[] {
   return rows.flatMap(({ message, chat_id, seq }) => {
     if (!message || !callsMe(message, viewer)) return []
-    const album = message.content_type === 'attachment' && message.send_group_size && message.send_group_id
-      ? message.sender_user_id + ':' + message.send_group_id : undefined
+    const album = callAlbum(message)
     return [{ chatId: chat_id, seq, ...(album && { album }) }]
   })
 }

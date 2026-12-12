@@ -43,6 +43,18 @@ describe('the pill steps through one opening\'s calls in order', () => {
     expect(currentCallStop(passCallStop(cursor, 12))).toBe(50)
   })
 
+  it('looks past the same album and unrelated rows, without committing a preview ahead of the page', () => {
+    const cursor = withLiveCalls(passCallStop(startCallStops('c', 7, 3), 7), [{ chatId: 'c', seq: 41 }])
+    const call = (seq: number, attrs: Partial<MessageItem> = {}) => ({ chat_id: 'c', seq, to_user_ids: ['me'], ...attrs } as MessageItem)
+    const album = { content_type: 'attachment', send_group_size: 2, send_group_id: 'g', sender_user_id: 's' } as const
+    const rows = [call(7, album), call(8, album), call(9, { chat_id: 'other' }), call(10, { thread_root_id: 'r' }),
+      call(12, { to_user_ids: [] }), call(32)]
+    expect(currentCallStop(cursor, rows, 'me')).toBe(32)
+    expect(needsServerCalls(cursor)).toBe(true)
+    expect(currentCallStop(withServerCalls(cursor, [21, 32], 20), rows, 'me')).toBe(21)
+    expect(currentCallStop(withServerCalls(cursor, [], 20), rows, 'me')).toBe(41)
+  })
+
   it('an empty answer ends it, whatever the list counted', () => {
     const cursor = withServerCalls(passCallStop(startCallStops('c', 5, 40), 5), [], 20)
     expect([remainingCallStops(cursor), needsServerCalls(cursor)]).toEqual([0, false])

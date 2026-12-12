@@ -7,6 +7,7 @@ import {
 import { watchLiveCalls } from '@/lib/messages/liveCalls'
 import { NEXT_CALLS_BATCH, readNextCalls } from '@/lib/messages/nextCalls'
 import { isAppActive } from '@/lib/onScreenChat'
+import { useChatStoreSelect } from '@/store/chatContext'
 import { readMainMessageAt } from '@/store/chatWindowPublication'
 import { messageRowElement } from './messageAlbum'
 
@@ -58,6 +59,13 @@ export function useMentionJump(input: Input) {
     leftBottomRef.current = false
     setCursor(startCallStops(entry.chatId, entry.locator.first_call?.seq ?? null, entry.calls))
   }, [entry, chatId])
+  // A call covered by the open response isn't announced again. Only a refresh anchored at the same first
+  // call describes this opening: don't reset its position, or let a subsequent read erase its stops.
+  const listed = useChatStoreSelect(({ activeChat }) => activeChat && activeChat.id === cursor?.chatId
+    && activeChat.first_call && activeChat.first_call.seq === cursor.seqs[0] ? activeChat.calls : 0)
+  useEffect(() => {
+    if (listed) setCursor(now => now?.more && listed > now.calls ? { ...now, calls: listed } : now)
+  }, [listed, cursor?.opening])
   useEffect(() => watchLiveCalls((calls) => {
     // A call landing at the bottom I am reading is seen as it lands.
     if (presentedRef.current && isAtBottomRef.current && isAppActive()) return
@@ -72,7 +80,7 @@ export function useMentionJump(input: Input) {
   useEffect(() => { if (atTail && leftBottomRef.current && remainingCallStops(cursorRef.current) > 0) dismiss() }, [atTail, dismiss])
 
   // Which way the next stop is from what is on screen, kept as the reader scrolls.
-  const stop = currentCallStop(cursor) ?? (cursor?.more ? cursor.asked + 1 : undefined)
+  const stop = currentCallStop(cursor, messages, accountId)
   useEffect(() => {
     const scroller = scrollerRef.current
     if (!scroller || stop === undefined) return
@@ -103,7 +111,7 @@ export function useMentionJump(input: Input) {
           if (!current()) return
           update(cursor => withServerCalls(cursor, seqs, NEXT_CALLS_BATCH))
         }
-        const seq = currentCallStop(here)
+        const seq = currentCallStop(here, messages, accountId)
         if (seq === undefined) return
         const message = await stopMessage(messages, accountId, chatId, seq)
         if (!current()) return
