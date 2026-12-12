@@ -93,7 +93,7 @@ describe('from region to region', () => {
     const left = document.createElement('aside');
     left.dataset.region = 'left-sidebar';
     left.style.cssText = 'width:120px;height:300px;position:relative';
-    left.innerHTML = '<div role="listbox"><button data-chat-row="a">Alpha</button><button data-chat-row="b" aria-selected="true">Beta</button></div>';
+    left.innerHTML = '<div data-region="sidebar-chat-list"><div role="listbox"><button data-chat-row="a">Alpha</button><button data-chat-row="b" aria-selected="true">Beta</button></div></div>';
     screen.firstElementChild!.prepend(left);
     const opened = vi.fn();
     left.querySelector('button')!.addEventListener('click', opened);
