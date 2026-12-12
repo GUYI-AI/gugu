@@ -336,6 +336,7 @@ export async function applySessionMaterialization(input: {
   cwd: string
   guguHome: string
   materialization: ApplicableSessionMaterialization
+  terminal?: { start: 'fresh' | 'reattach'; files: Set<string> }
 }): Promise<{ unmountedSkills: UnmountedSkill[] }> {
   const unmountedSkills: UnmountedSkill[] = []
   const cwd = resolve(input.cwd)
@@ -369,7 +370,10 @@ export async function applySessionMaterialization(input: {
     const file = within(root, artifact.path, artifact.target === 'workspace'
       ? 'Session workspace artifact'
       : 'Session artifact')
-    await atomicWrite(file, artifact.content, artifact.mode)
+    const terminal = artifact.terminalOwned ? input.terminal : undefined
+    if (terminal) within(resolve(guguHome, 'runtime-sessions'), file, 'Terminal artifact')
+    if (terminal?.start !== 'reattach') await atomicWrite(file, artifact.content, artifact.mode)
+    terminal?.files.add(file)
   }
   await retireArtifacts(cwd, guguHome, input.materialization.retiredArtifacts ?? [])
   for (const merge of input.materialization.configMerges ?? []) {

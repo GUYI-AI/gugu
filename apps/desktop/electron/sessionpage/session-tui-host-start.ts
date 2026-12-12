@@ -16,6 +16,7 @@ import {
 import { noteHostInjectedModel, writeCapabilityLoadReport } from '../capability-report-store'
 import { GUGU_TERMINAL_PLATFORM_BLOCK, buildSessionpageChatContextBlock } from '../product-platform-prompt'
 import { applySessionMaterialization } from '../session-materialization'
+import { trackTerminalFiles } from './terminal-files'
 import {
   claudeRendezvousEnv,
   claudeRendezvousSock,
@@ -117,10 +118,12 @@ async function materialize(
   },
   step?: (name: string) => void,
 ): Promise<void> {
-  await applySessionMaterialization({ cwd: info.cwd, guguHome: guguHome ?? '', materialization: capabilities })
-  step?.('materialized')
-  await writeCapabilityLoadReport({ kind: 'sessionpage', sessionId: info.sessionId }, capabilities.report, process.env)
-  step?.('load-report-written')
+  await trackTerminalFiles(info, async (terminal) => {
+    await applySessionMaterialization({ cwd: info.cwd, guguHome: guguHome ?? '', materialization: capabilities, terminal })
+    step?.('materialized')
+    await writeCapabilityLoadReport({ kind: 'sessionpage', sessionId: info.sessionId }, capabilities.report, process.env)
+    step?.('load-report-written')
+  })
 }
 
 // owner 定的产品预期:会话页里的每个会话都是一个 agent、都有身份可分享 —— GUI(ACP)和 TUI 都算。

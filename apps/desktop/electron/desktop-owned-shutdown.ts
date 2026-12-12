@@ -14,6 +14,7 @@ import { opencodeServeAttachSessionDelivery } from './sessionpage/opencode-serve
 import { disposeAllCodexAppServerSessions } from './sessionpage/codex-app-server-delivery'
 import { releasePlatformModelsAtExit } from './sessionpage/sessionpage-platform-model'
 import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
+import { releaseStoppedTerminalFiles } from './sessionpage/terminal-files'
 import { runShutdownPhase, type ShutdownPhaseEvent } from './runtime-quit'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
@@ -82,7 +83,11 @@ export async function runDesktopOwnedShutdown(deps: DesktopOwnedShutdownDeps): P
         createLogger('sessionpage/platform-model').error({ err: error }, '退出时读不出 tmux 会话;候选票全部保留交给下次启动判定')
         return null
       })
-      await releasePlatformModelsAtExit(live)
+      try {
+        await releasePlatformModelsAtExit(live)
+      } finally {
+        await releaseStoppedTerminalFiles(live)
+      }
     }),
   ])
   const failures = [...hostResults, ...results, ...platformAccess]
