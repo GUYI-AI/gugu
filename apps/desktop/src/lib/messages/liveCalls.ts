@@ -1,0 +1,37 @@
+import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { isPendingDelivery } from '@gugu/core/shared/ui/systemNotice'
+import type { ChannelMessage } from '../channelMessageRow'
+
+/**
+ * @@@live-calls — the calls that land on an open conversation's channel, for its @ button. The list's first_call.seqs is
+ * read when the conversation opens; a call arriving afterwards is only on this channel. The same calls as the list's
+ * (gugu-supabase #642): naming me, @all or replying to me, in the main line, not mine, readable by me (a whisper to me
+ * is). The files of one send are one stop (`album`).
+ */
+export type LiveCall = { chatId: string; seq: number; album?: string }
+
+export function callsMe(message: MessageItem, viewer: string): boolean {
+  return !message.is_mine && !message.unreadable && !message.thread_root_id && !message.retracted_at
+    && !message.client_message_id?.startsWith('session-import-root:') && !isPendingDelivery(message)
+    && (!!message.to_user_ids?.includes(viewer) || !!message.to_user_ids?.includes('*') || message.reply_to_sender_user_id === viewer)
+}
+
+export function liveCallsOf(rows: readonly ChannelMessage[], viewer: string): LiveCall[] {
+  return rows.flatMap(({ message, chat_id, seq }) => {
+    if (!message || !callsMe(message, viewer)) return []
+    const album = message.content_type === 'attachment' && message.send_group_size && message.send_group_id
+      ? message.sender_user_id + ':' + message.send_group_id : undefined
+    return [{ chatId: chat_id, seq, ...(album && { album }) }]
+  })
+}
+
+const listeners = new Set<(calls: readonly LiveCall[]) => void>()
+
+export function watchLiveCalls(listener: (calls: readonly LiveCall[]) => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+export function announceLiveCalls(calls: readonly LiveCall[]): void {
+  if (calls.length) for (const listener of [...listeners]) listener(calls)
+}

@@ -232,6 +232,7 @@ export default {
     "newMessages_one": "{{count}} 条新消息 ↓",
     "newMessages_other": "{{count}} 条新消息 ↓",
     "unreadAbove": "↑ 新消息",
+    "jumpNextMention": "跳到下一条 @ 我的消息，还剩 {{count}} 条",
     "noMessages": "暂无消息，发送一条消息开始聊天",
     "mobileEmpty": { "title": "暂无消息", "hint": "发出的消息会显示在这里" },
     "notificationLevel": {

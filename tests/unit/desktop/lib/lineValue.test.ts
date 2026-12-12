@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
 const { lineValue } = await import('../../../../apps/desktop/src/lib/chatProjection')
+const { callStops } = await import('../../../../apps/desktop/src/lib/listRowAttention')
 
 describe('a conversation\'s list line as the server gives it (delivery contract §2, §4)', () => {
   it('reads a row as list_rows and sync_snapshot attention both give it', () => {
@@ -26,6 +27,23 @@ describe('a conversation\'s list line as the server gives it (delivery contract 
   it('nothing unread is two empty positions and no calls', () => {
     expect(lineValue({ chat_id: 'c', first_unread: null, calls: 0, first_call: null, latest_seq: 0, head_seq: 0 }, null))
       .toMatchObject({ first_unread: null, calls: 0, first_call: null })
+  })
+
+  it('reads first_call.seqs, the @ stops in order; a backend without them gives the first call alone', () => {
+    const row = { chat_id: 'c', first_unread: { message_id: 'm3', seq: 3 }, calls: 4, latest_seq: 9, head_seq: 9 }
+    expect(lineValue({ ...row, first_call: { message_id: 'm5', seq: 5, seqs: [5, 7, 9] } }, null).first_call)
+      .toEqual({ message_id: 'm5', seq: 5, seqs: [5, 7, 9] })
+    const older = lineValue({ ...row, first_call: { message_id: 'm5', seq: 5 } }, null).first_call
+    expect(older).toEqual({ message_id: 'm5', seq: 5 })
+    expect(callStops(older)).toEqual([5])
+  })
+
+  it('first_call.seqs that do not start at first_call, are out of order, or exceed 99 are a protocol error', () => {
+    const row = (seqs: unknown) => ({ chat_id: 'c', first_unread: null, calls: 120, latest_seq: 300, head_seq: 300, first_call: { message_id: 'm5', seq: 5, seqs } })
+    for (const seqs of [[], [6, 7], [5, 7, 7], [5, 9, 8], [5, '7'], 'x', [5, ...Array.from({ length: 99 }, (_, i) => i + 6)]]) {
+      expect(() => lineValue(row(seqs), null), JSON.stringify(seqs)).toThrow(/first_call.seqs/)
+    }
+    expect(lineValue(row(Array.from({ length: 99 }, (_, i) => i + 5)), null).first_call?.seqs).toHaveLength(99)
   })
 
   it('a row without calls, or with half a position, is a protocol error', () => {

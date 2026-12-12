@@ -19,6 +19,11 @@ export type NotificationLevel = 'all' | 'important' | 'none'
 
 /** A message position in a conversation's main line. */
 export type ChatMessagePosition = { message_id: string; seq: number }
+/**
+ * The first unread explicit call, with `seqs`: the first ≤99 unread explicit calls in order (seqs[0] === seq; the files of
+ * one send are one stop). A row from a backend before `seqs`, or cached by a build before it, has none: read it as [seq].
+ */
+export type ChatCallPosition = ChatMessagePosition & { seqs?: readonly number[] }
 
 export type ChatCallPreview = ChatMessagePosition & {
   chat_id: string
@@ -62,7 +67,7 @@ export interface ChatItem {
    */
   calls: number
   /** The first unread message that names me, @all or replies to me (in any kind); opening lands here. */
-  first_call: ChatMessagePosition | null
+  first_call: ChatCallPosition | null
   /** Latest unread explicit call in this stream. Older cached rows acquire it on refresh. */
   latest_call?: ChatCallPreview | null
   pinned_message_id: string | null

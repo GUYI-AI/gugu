@@ -36,7 +36,7 @@ import { visibleReplyQuoteIds } from './replyQuoteVisibility'
 import { MESSAGE_SEEN_THRESHOLDS, messageSeen } from './messageSeen'
 import { useStructurallyShared } from '@/hooks/useStructurallyShared'
 import { useLongPress } from '@/hooks/useLongPress'
-import { collapseSendGroups, newestDelivered, sameAlbums } from './messageAlbum'
+import { collapseSendGroups, albumMemberPosition, newestDelivered, sameAlbums } from './messageAlbum'
 import { MessageAlbumContext } from './MessageAlbumContext'
 import { MessageQuoteSourceContext } from './messageQuoteSource'
 
@@ -366,7 +366,11 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
 
   return (
     // The row element itself (MessageRow) is drawn by the list: its position and flash change without this row's view.
-    <div ref={anchorRef} style={ROW_CONTENTS_STYLE} {...mentionGestures}>
+    // The files of a send drawn as this one row: a jump to any of them (messageRowElement) lands here.
+    <div ref={anchorRef} style={ROW_CONTENTS_STYLE} {...mentionGestures}
+      data-mention-album-members={!msg.retracted_at && !msg.unreadable && album
+        ? album.filter(member => !member.retracted_at && !member.unreadable)
+          .map(member => albumMemberPosition(member.id, member.seq)).join(' ') : undefined}>
       {view.showTimeDivider && (
         /* @@@ui-ruler 时间分隔 = Chip(小标签的唯一实现:18px 药丸、caption 字号、muted 底)。
            原来是这里自己拍的 10px 圆角 + 2/10 内距 + 裸 11px。 */

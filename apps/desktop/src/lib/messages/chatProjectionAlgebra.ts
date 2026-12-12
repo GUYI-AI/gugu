@@ -12,7 +12,7 @@ import { replaceEqualDeep } from '@tanstack/react-query'
 import { historyTime } from '@gugu/core/shared/conversationHistoryTime'
 import { IN_FILTER_CHUNK } from '@gugu/core/shared/inChunks'
 import type { SystemNotice } from '@gugu/core/shared/ui/systemNotice'
-import type { ChatItem, ChatKind, ChatMessagePosition, ChatStatus, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
+import type { ChatCallPosition, ChatItem, ChatKind, ChatMessagePosition, ChatStatus, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { compareChatsByActivityDesc, fallbackChatName, isRoomChat } from '@gugu/core/shared/ui/chatModels'
 
 /** 实体族 = 批量取数的单位:一个族一波,该族这一轮要的键按**有界批**放进 `in()`(见 FAMILY_BATCH_KEYS)。 */
@@ -132,7 +132,7 @@ type IdentityValue = { id: string } & Record<string, unknown>
 export type LineValue = {
   chat_id: string; preview: PreviewValue | null; latest_seq: number
   latest_call?: ChatItem['latest_call']
-  first_unread: ChatMessagePosition | null; calls: number; first_call: ChatMessagePosition | null
+  first_unread: ChatMessagePosition | null; calls: number; first_call: ChatCallPosition | null
   order: number; seen_seq: number; origin: 'read' | 'event'
 }
 type PresenceValue = { id: string; online: boolean }
