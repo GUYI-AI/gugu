@@ -63,7 +63,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
   const { sections, selected, query, single = false } = props
-  const keys = usePickKeys(sections, !mobile && query.trim() !== '')
+  const keys = usePickKeys(sections, query, !mobile && query.trim() !== '')
   // A chip outlives the search that hid its row.
   const seen = useRef(new Map<string, PickItem>()).current
   for (const { rows } of sections) for (const { item, topics } of rows) for (const one of [item, ...topics]) seen.set(one.id, one)
