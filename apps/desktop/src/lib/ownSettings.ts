@@ -6,7 +6,7 @@ import {
   type VersionedSettingsTableClient,
 } from '@gugu/core/cloud/userSettings'
 import type { GuguSettingsRow, GuguSettingsScope } from '@gugu/core/shared/types/chat'
-import { readSignal, replica, replicaAccount, useReplica, type Reading } from './replica'
+import { replica, replicaAccount, useReplica, type Reading } from './replica'
 import { identityDb } from './supabase'
 
 const client = identityDb as unknown as SettingsTableClient & VersionedSettingsTableClient
@@ -23,7 +23,7 @@ const readRow = (userId: string, scope: Scope, signal?: AbortSignal) => readUser
 export const ownSettings = replica({
   name: 'ownSettings',
   scope: 'account',
-  read: (userId: string, scope: Scope) => readRow(userId, scope, readSignal()),
+  networkRead: ({ signal }, userId: string, scope: Scope) => readRow(userId, scope, signal),
   fresh: 10_000,
   // ❌ A retry here: the data client already reads a failed request again quietly (postgrest-js, 1 s / 2 s / 4 s); a second
   // layer multiplies how long a failure takes to be said (the account page: about 32 s instead of 4 s).

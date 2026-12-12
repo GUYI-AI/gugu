@@ -1,6 +1,6 @@
 import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from '../realtimeChannel'
 import { chatDb } from '../supabase'
-import { readSignal, replica, useReplica } from '../replica'
+import { replica, useReplica } from '../replica'
 
 export type StarMessage = { chat_id: string; seq: number; id: string }
 const PAGE = 100
@@ -31,9 +31,9 @@ const starRange = replica({
   keep: 5 * 60_000,
   watch: watchMessageStars(() => { void starRange.refresh() }),
   refreshOnFocus: true,
-  read: async (_owner, chatId: string, before: number): Promise<string[]> => {
-    const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: '', p_before_seq: before,
-      p_limit: PAGE, p_starred: true, p_with_topics: false }).select('id,seq').gt('seq', before - PAGE - 1).abortSignal(readSignal())
+  networkRead: async ({ postgrest }, _owner, chatId: string, before: number): Promise<string[]> => {
+    const { data, error } = await postgrest(chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: '', p_before_seq: before,
+      p_limit: PAGE, p_starred: true, p_with_topics: false }).select('id,seq').gt('seq', before - PAGE - 1))
     if (error) throw new Error(error.message)
     return (data as { id: string }[]).map(row => row.id)
   },
