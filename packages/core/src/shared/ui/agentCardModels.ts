@@ -75,7 +75,18 @@ export interface QuestionCard {
   machineLabel: string
 }
 
-export type ComposerCard = AgentCard | ScheduleCard | QuestionCard
+/** Private pointer. The message id is the Ask item id, and the whisper recipient is its owner. */
+export interface AppInstallCard {
+  v: 1
+  type: 'app-install'
+  text: string
+  agentName: string
+  sessionId: string
+  deviceId: string
+  machineLabel: string
+}
+
+export type ComposerCard = AgentCard | ScheduleCard | QuestionCard | AppInstallCard
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -106,6 +117,7 @@ export function parseComposerCard(content: string | null | undefined): ComposerC
   if (card.type === 'schedule' && isText(card.automationId) && isText(card.scheduleLabel)) {
     return card as unknown as ScheduleCard
   }
+  if (card.type === 'app-install' && isText(card.agentName) && isText(card.sessionId)) return card as unknown as AppInstallCard
   return card.type === 'question' ? parseQuestionCard(card) : null
 }
 
@@ -139,7 +151,7 @@ export function serializeComposerCard(card: ComposerCard): string {
 }
 
 // Whole escapes only: a cut that lands inside one (`\`, `\u12`) ends the words just before it.
-const PREVIEW_HEAD = /^\{"v":1,"type":"(task|schedule|question)","text":"((?:[^"\\]|\\u[0-9a-fA-F]{4}|\\[^u])*)/
+const PREVIEW_HEAD = /^\{"v":1,"type":"(task|schedule|question|app-install)","text":"((?:[^"\\]|\\u[0-9a-fA-F]{4}|\\[^u])*)/
 
 /** A card's words from a cut-down preview of it (see `serializeComposerCard`), or null when it is not one. */
 export function composerCardPreview(preview: string | null | undefined): { type: ComposerCard['type']; text: string } | null {

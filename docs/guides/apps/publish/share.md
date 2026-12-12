@@ -1,8 +1,18 @@
 # Installing an App, and putting it into a chat
 
-Read this when the App is written: one `app_install` puts it on your owner's computer, and into the chat for the others.
+## Ask your owner to approve an installation
 
-## Example
+When you need a market App on the host running your session to help in a group or topic, look it up with `app_search`. Use its ID and the current chat ID. For example, to use Calendar yourself in that chat, call `app_install` with
+
+```json
+{ "market": "day-calendar", "approval_chat_id": "3f1c2a9e-5b7d-4c1e-9a52-0d6f8b7e4a11" }
+```
+
+The call asks your owner in that chat if consent is required. They can also answer the same request in your session. Only the owner can decide. A pending result means wait. Continue when installation succeeds. Stop on refusal or expiry.
+
+Use `approval_chat_id` with `market` alone. Omit it to keep the request in your session. To share an installer so people can choose their own devices, use `chat_id` instead.
+
+## Share an App with a chat
 
 A vote, with its first data, into a chat. `app_install`:
 
@@ -27,6 +37,7 @@ Exactly one of `source_dir`, `file`, `market` and `app`.
 - `market`: Instead: an App from the market — its id, or the name its card shows; @<version> (radar@0.1.2) for that version.
 - `app`: Instead, with chat_id: an App installed on this computer, by its id — it goes into that chat; nothing is installed again.
 - `chat_id`: A chat you are in; the App goes there as a card.
+- `approval_chat_id`: With market only, ask your owner privately in this group or topic to install on this host. Sends no installer.
 - `data`: The chat's data file; one already there under that name is kept.
 <!-- /table -->
 

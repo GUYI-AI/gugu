@@ -2,14 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { runAppAction } from '../../../../apps/desktop/electron/mcp/app-tool-host'
 
-const chat = vi.hoisted(() => ({ sendCard: vi.fn(), attachment: vi.fn(), dataFile: vi.fn() }))
+const chat = vi.hoisted(() => ({ approval: vi.fn(), sendCard: vi.fn(), attachment: vi.fn(), dataFile: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/mcp/gugu-im-server.mjs', () => ({
+  appApprovalChatOf: chat.approval,
   sendAppCardOf: chat.sendCard,
   appAttachmentOf: chat.attachment,
   groupDataFileOf: chat.dataFile,
 }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/host-api/app-tool-host', () => ({
-  runHumanToolAction: vi.fn(),
+  runHumanToolAction: (_session: string, _name: string, signal: AbortSignal, perform: (signal: AbortSignal) => unknown) => perform(signal),
 }))
 
 const context: GuguMcpContext = {
@@ -24,7 +25,40 @@ const context: GuguMcpContext = {
 }
 
 describe('host-side App actions', () => {
-  beforeEach(() => { chat.sendCard.mockReset(); chat.attachment.mockReset(); chat.dataFile.mockReset() })
+  beforeEach(() => { chat.approval.mockReset(); chat.sendCard.mockReset(); chat.attachment.mockReset(); chat.dataFile.mockReset() })
+
+  const approval = { action: 'install', market: 'day-calendar', approval_chat_id: '123456' }
+  const agent = { ...context, grantKey: 'taskpage:session-1' }
+  const devices = async () => [{ device_id: 'remote' }, { device_id: 'here', label: 'Host', this_machine: true }]
+
+  it('only an actual Ask posts, using its id and the session host, without an archive or chat grant', async () => {
+    const post = vi.fn(async (_id: string, _content: string) => undefined)
+    chat.approval.mockResolvedValue({ chatId: 'room', post })
+    const run: NonNullable<GuguMcpContext['runAppAction']> = async (input, _signal, destination) => {
+      expect(input).toEqual({ action: 'install', market: 'day-calendar' })
+      expect(destination).toMatchObject({ chatId: 'room', agentUserId: context.agentId })
+      destination!.post('ask-1', 'Calendar', 'Helper')
+      return { installed: false, outcome: 'declined' }
+    }
+    await expect(runAppAction(approval, agent, run, devices)).resolves.toMatchObject({
+      outcome: 'declined', approval_card: { message_id: 'ask-1' },
+    })
+    expect(post).toHaveBeenCalledExactlyOnceWith('ask-1', expect.any(String))
+    expect(JSON.parse(post.mock.calls[0]![1])).toEqual({
+      v: 1, type: 'app-install', text: 'Calendar', agentName: 'Helper', deviceId: 'here', machineLabel: 'Host', sessionId: 'session-1',
+    })
+    const quiet = { installed: true, asked: false }
+    await expect(runAppAction(approval, agent, async () => quiet, devices)).resolves.toEqual(quiet)
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(chat.sendCard).not.toHaveBeenCalled()
+  })
+
+  it.each(['chat_id', 'device', 'source_dir', 'file', 'variant', 'app', 'data'])('refuses an approval mixed with %s before dispatch', async key => {
+    const run = vi.fn()
+    await expect(runAppAction({ ...approval, [key]: 'other' }, agent, run, devices)).rejects.toThrow()
+    expect(run).not.toHaveBeenCalled()
+    expect(chat.approval).not.toHaveBeenCalled()
+  })
 
   it('bumps and repacks once when the chat already has different bytes for this version', async () => {
     const action = { action: 'pack', chat_id: 'storage-chat', source_dir: '/fixture/example' }

@@ -138,6 +138,10 @@ describe('tool usage belongs to schemas and assistant duplicates keep one owner'
 
   it('keeps App mutation rules in app_install and leaves its game example intact', () => {
     const install = APP_TOOL_DEFS.find(tool => tool.name === 'app_install')!
+    expect(install.description).toContain('approval_chat_id: <that chat>')
+    expect(install.description).toContain('Pending means wait')
+    expect(GUGU_APPS_SEARCH_LINE).toContain('approval_chat_id')
+    expect(GUGU_APPS_SEARCH_LINE).toContain('chat_id shares an installer')
     expect(install.description).toContain('never edit installed files')
     expect(install.description).toContain('Switching an App on belongs to the person')
     expect(GUGU_APPS_SEARCH_LINE).not.toContain('Never edit')

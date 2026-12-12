@@ -7,7 +7,8 @@ import { useTheme } from '../../store/theme'
 import { useToast } from '../toastContext'
 import { rendererLogger } from '../../lib/log'
 import type { Settlement, SessionpageSessionRespondResult } from '@gugu/session-core/session-record/contract'
-import { appInstallAskOf } from '@/session/shared/extensions/host-actions'
+import { Button } from '../ui/Button'
+import { APP_INSTALL_OPTION, APP_INSTALL_DECLINE_OPTION, appInstallAskOf } from '@/session/shared/extensions/host-actions'
 import { deviceCapabilityAskOf } from '@/session/shared/device-capability-ask'
 import { deviceCapabilityWords } from '@/session/renderer/features/apps/device-capability-approval'
 import { answerAppInstall, answeredTooLate, appInstallWords } from '@/session/renderer/features/apps/app-install-approval'
@@ -19,7 +20,8 @@ import { toComposerPermission } from '@/session/renderer/features/sessions/acp/c
 const permissionLog = rendererLogger('chat/agent-permission-band')
 
 /** 会话页那条 `PermissionBand` 原样用在聊天页;数据与作答都走时间线结算,三端谁先答谁生效。 */
-export function AgentPermissionBand({ sessionId, pending, respond }: {
+export function AgentPermissionBand({ sessionId, pending, respond, installCard }: {
+  installCard?: { machine: string; busy: boolean }
   /** The session asking: its computer is named when it is not this one (another desktop's session followed here). */
   sessionId: string | null
   pending: { itemId: string; title: string; options: { optionId: string; name: string; kind: string }[]; queueCount: number; origin?: Settlement['origin'] }
@@ -40,7 +42,7 @@ export function AgentPermissionBand({ sessionId, pending, respond }: {
   // D-31 An App install the host asks for this agent: this window's own sheet first, then the session (with its places).
   const install = appInstallAskOf(pending.origin)
   const machineId = sessionId ? machineRegistry.machineOf(sessionId) : null
-  const machine = machineId ? remoteHostsStore.device(machineId)?.label ?? machineId : undefined
+  const machine = installCard?.machine ?? (machineId ? remoteHostsStore.device(machineId)?.label ?? machineId : undefined)
   const capability = deviceCapabilityAskOf(pending.origin)
   const words = install ? appInstallWords(install, translateSessionMessage, machine)
     : capability ? deviceCapabilityWords(capability, translateSessionMessage, machine) : null
@@ -48,6 +50,15 @@ export function AgentPermissionBand({ sessionId, pending, respond }: {
     ? answerAppInstall({ itemId: pending.itemId, ask: install, optionId, machine, respond: (answer) => respond(pending.itemId, answer.optionId, answer).then(answered) })
     : respond(pending.itemId, optionId).then(answered)
   ).catch(failed)
+  // A bubble is narrower than a composer. Keep the machine and both choices visible on their own lines.
+  if (installCard && install && words) return <div className="question-message-card__receipt" data-testid="agent-sessionpage-permission">
+    <div className="break-words">{words.title}</div>
+    <div className="mt-3 flex flex-wrap justify-end gap-2">
+      {[APP_INSTALL_DECLINE_OPTION, APP_INSTALL_OPTION].map(id => <Button key={id} size="sm"
+        variant={id === APP_INSTALL_OPTION ? 'primary' : 'secondary'} disabled={installCard.busy}
+        onClick={() => onResolve(id)}>{words.label(id)}</Button>)}
+    </div>
+  </div>
   const options = words ? pending.options.map((option) => ({ ...option, label: words.label(option.optionId) })) : pending.options
   const request = words ? { requestId: pending.itemId, title: words.title, options }
     : toComposerPermission({ requestId: pending.itemId, title: pending.title, toolCallId: pending.itemId, waitKind: 'approval', options }, translateSessionMessage)!

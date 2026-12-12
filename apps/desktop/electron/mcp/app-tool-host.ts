@@ -3,13 +3,14 @@ import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary
 // 判 chat / item;装完、打包之后,把卡片发进群、造数据文件;`device` 指另一台机器时整趟交给那一台。
 // 从 acp-engine-utils.ts 搬来 —— 它们用的是宿主的社交上下文(gugu-im-server),所以留在宿主这个包里,❌ 进会话页的 core/apps。
 import { groupFileLink, parseGroupFileLink, parseGuguLink } from '@gugu/core/shared/ui/guguLink'
+import { serializeComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { REMOTE_WORKSPACE_CHUNK_BYTES } from '@gugu/session-core/session-record/contract'
 import type { GuguMcpContext } from '../acp-engine-utils'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
-import { appAttachmentOf, groupDataFileOf, sendAppCardOf } from './gugu-im-server.mjs'
+import { appApprovalChatOf, appAttachmentOf, groupDataFileOf, sendAppCardOf } from './gugu-im-server.mjs'
 import { APP_TOOL_DEFS } from './gugu-app-tool'
 import { FOLDER_PACKAGE_MAX_BYTES, INSTALLED_NOT_SHOWN_NOTE } from '../../src/session/shared/extensions/host-actions'
 import { typedFileName } from '../../src/session/shared/extensions/app-runtime-protocol'
@@ -22,16 +23,51 @@ import { runHumanToolAction } from '../sessionpage/host-api/app-tool-host'
 export async function runAppAction(
   action: unknown,
   context: GuguMcpContext,
-  run: (action: unknown, signal?: AbortSignal) => Promise<unknown>,
+  run: NonNullable<GuguMcpContext['runAppAction']>,
   runSession: ((action: unknown, signal?: AbortSignal) => Promise<unknown>) | undefined,
   signal?: AbortSignal,
 ): Promise<unknown> {
-  const perform = (lifetime?: AbortSignal) => dispatchAppAction(action, context,
-    ready => run(ready, lifetime), runSession ? ready => runSession(ready, lifetime) : undefined)
   const sessionId = context.grantKey ? sessionpageSessionOfGrantKey(context.grantKey) : null
-  const name = APP_TOOL_DEFS.find(def => def.action === (action as { action?: string }).action)?.name
+  const tool = APP_TOOL_DEFS.find(def => def.action === (action as { action?: string }).action)
+  const name = tool?.name
+  const perform = (lifetime?: AbortSignal) => {
+    const { action: _kind, ...args } = action as Record<string, unknown>
+    if (tool?.name === 'app_install' && args.approval_chat_id !== undefined) {
+      const { approval_chat_id, market } = tool.schema.parse(args) as { approval_chat_id: string; market: string }
+      if (!sessionId || !runSession || context.kind !== 'social' || context.forkOf !== undefined) {
+        throw new Error('app_install: approval_chat_id requires an agent session with a Gugu identity')
+      }
+      return requestOwnerApproval(context, sessionId, approval_chat_id, market, run, runSession, lifetime)
+    }
+    return dispatchAppAction(action, context, ready => run(ready, lifetime), runSession ? ready => runSession(ready, lifetime) : undefined)
+  }
   if (!sessionId || !name) return perform(signal)
   return runHumanToolAction(sessionId, name as `app_${string}`, signal, perform)
+}
+
+// The chat is a delivery address, never a grant or a reason to pack an installer.
+async function requestOwnerApproval(
+  context: Extract<GuguMcpContext, { kind: 'social' }>, sessionId: string, destination: string, market: string,
+  run: NonNullable<GuguMcpContext['runAppAction']>, runSession: NonNullable<GuguMcpContext['runSessionAction']>, signal?: AbortSignal,
+) {
+  const room = await appApprovalChatOf(context, destination)
+  const devices = await runSession({ action: 'devices' }, signal) as Array<{ device_id: string; label?: string; this_machine?: boolean }>
+  const here = devices.find(device => device.this_machine)
+  if (!here?.device_id) throw new Error('app_install: cannot identify the host for this request')
+  let posted: Promise<{ message_id: string } | { error: string }> | undefined
+  const result = await run({ action: 'install', market }, signal, {
+    chatId: room.chatId,
+    agentUserId: context.agentId,
+    post: (itemId, app, agentName) => {
+      const content = serializeComposerCard({
+        v: 1, type: 'app-install', text: app, agentName, sessionId,
+        deviceId: here.device_id, machineLabel: here.label || here.device_id,
+      })
+      // The Ask remains available privately if the whisper is refused. Never retry as a public message.
+      posted = room.post(itemId, content).then(() => ({ message_id: itemId }), (error: unknown) => ({ error: String(error) }))
+    },
+  })
+  return posted ? { ...result as object, approval_card: await posted } : result
 }
 
 /** The original local/remote workflow continues after its caller receives pending. */

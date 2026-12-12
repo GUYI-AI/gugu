@@ -53,9 +53,13 @@ export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
   {
     name: 'app_install',
     // 集体记忆对账第 7 条:D-17 重装没新增声明不弹框(extension-agent-actions.ts installPlan 的 asks),说明里补这半句。
-    description: 'Install an App on your owner\'s computer (here or with device): source_dir (app_create), a chat\'s .guguext (file, its link), or market; app (installed here) only shares it to a chat. For a chat App give chat_id and data: one call creates its data file, posts its card and returns the file link. Read any startup or static diagnostics in the install result. New capabilities need consent; same-folder reinstalls with nothing new replace quietly. asked:true means the person agreed here or on the other computer before installation. Switching an App on belongs to the person on their App page; never edit installed files.',
+    description: 'Install an App on your owner\'s computer (here or with device): source_dir (app_create), a chat\'s .guguext (file, its link), or market; app (installed here) only shares it to a chat.' +
+      ' For an App you need on this host in a group or topic, call { market, approval_chat_id: <that chat> } directly. Only your owner can approve. Pending means wait. Do not resend on refusal or timeout.' +
+      ' For sharing, chat_id posts an installer for others. For a chat App give chat_id and data: one call creates its data file, posts its card and returns the file link. Read any startup or static diagnostics in the install result. New capabilities need consent; same-folder reinstalls with nothing new replace quietly. asked:true means the person agreed here or on the other computer before installation. Switching an App on belongs to the person on their App page; never edit installed files.',
     schema: z.object(APP_INSTALL_ARGS).strict().refine((args) => [args.source_dir, args.file, args.market, args.app].filter((given) => given !== undefined).length === 1, {
       message: 'app_install takes exactly one of source_dir, file, market or app',
+    }).refine((args) => args.approval_chat_id === undefined || (args.market !== undefined && args.chat_id === undefined && args.variant === undefined), {
+      message: 'app_install: approval_chat_id takes market alone, without a share or device',
     }).refine((args) => args.app === undefined || (args.chat_id !== undefined && args.device === undefined), {
       message: 'app_install: app is installed here already — give chat_id, the chat it goes into',
     }).refine((args) => args.variant === undefined || (args.market !== undefined && args.chat_id === undefined && args.device === undefined), { message: 'variant switches an installed App: use market and variant only' }).refine((args) => args.chat_id === undefined || args.file === undefined, {

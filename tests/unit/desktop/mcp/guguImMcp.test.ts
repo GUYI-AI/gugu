@@ -28,7 +28,7 @@ vi.hoisted(() => {
   process.env.GUGU_ACCESS_TOKEN = `x.${Buffer.from(JSON.stringify({ sub: 'owner-1' })).toString('base64url')}.x`
 })
 // @ts-expect-error — 注入式 MCP server 是无类型 .mjs；运行时 import 可用。
-import { assertAgentMessageText, createGuguImServer as createGuguImServerImpl, callTool as callToolImpl, reconcileMentionExpression, resolveRecipientAddresses, restRpc as restRpcImpl, restWriteError, RpcHttpError, sendAppCardOf, groupDataFileOf, workspaceFileLink, TOOL_DEFS, IN_LIST_BATCH, serveToolsList } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
+import { assertAgentMessageText, createGuguImServer as createGuguImServerImpl, callTool as callToolImpl, reconcileMentionExpression, resolveRecipientAddresses, restRpc as restRpcImpl, restWriteError, RpcHttpError, appApprovalChatOf, sendAppCardOf, groupDataFileOf, workspaceFileLink, TOOL_DEFS, IN_LIST_BATCH, serveToolsList } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 import {
   dollarRunBoundaryFixtures,
   markdownStructureBoundaryFixtures,
@@ -2985,6 +2985,26 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
   // 摩擦单 F15(L7-d):app_pack { chat_id } 打完包就以卡片发进群 —— 走的就是 message_send file_path 这条路,以 agent 本人发。
   // F31(L5 S1 第三轮):同一版本带 chat_id 再装一次,又发了一张卡。一张卡是一个 App 的一个版本:群里已有同名(<id>-<版本>)
   // 的卡就不再发,答那条消息;同版本字节却不同(改了 App 没升版本)也不发,并说出来;升了版本照常发。id 一律裸的(工具层编码一次)。
+  test.each(['group', 'topic'])('an install request is a private card in a shared %s', async kind => {
+    const id = '00000000-0000-4000-8000-000000000001'
+    const context = { ...TEST_CONTEXT, expectedOwnerUserId: 'owner-1' }
+    const restInsert = vi.fn()
+    const deps = (type: string, members: string[]) => ({
+      restInsert, restRpc: async (name: string) => name === 'chat_facts' ? [{ kind: type }] : members.map(user_id => ({ user_id })),
+    })
+    const members = ['agent-1', 'owner-1', 'peer']
+    await expect(appApprovalChatOf(context, id, deps('dm', members))).rejects.toThrow('group or topic')
+    for (const missing of ['agent-1', 'owner-1']) {
+      await expect(appApprovalChatOf(context, id, deps(kind, members.filter(member => member !== missing)))).rejects.toThrow('joined')
+    }
+    const room = await appApprovalChatOf(context, id, deps(kind, members))
+    await room.post('ask-id', 'private pointer')
+    expect(restInsert).toHaveBeenCalledExactlyOnceWith('messages', expect.objectContaining({
+      id: 'ask-id', client_message_id: 'ask-id', sender_user_id: 'agent-1', chat_id: id, content_type: 'card',
+      is_whisper: true, to_user_ids: ['owner-1'], content: 'private pointer',
+    }))
+  })
+
   test('sendAppCardOf: sends a card once per version — same version again answers the first card, a new version sends', async () => {
     const h = harness()
     const sha = (text: string) => createHash('sha256').update(text).digest('hex')
