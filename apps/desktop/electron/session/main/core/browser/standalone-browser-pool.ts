@@ -1,9 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { anySignal } from '@gugu/core/shared/anySignal';
 import { isBrowserPartition } from './webview-security';
 
 export type StandaloneHostCommand = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
-export type StandaloneProfilePage = { state(): { url: string } };
+export type StandaloneProfilePage = {
+  state(): { url: string };
+  on?(event: 'state', listener: () => void): unknown;
+  off?(event: 'state', listener: () => void): unknown;
+};
 export type StandalonePoolPage = { hostCommand?(method: string, params: Record<string, unknown>): Promise<unknown> };
 export type StandaloneBrowserDriver<Page, Screen extends StandaloneProfilePage> = {
   pageFor(id: string, url: string | undefined, signal: AbortSignal, popup?: string): Promise<Page>;
@@ -18,21 +23,25 @@ type Options<Page, Screen extends StandaloneProfilePage> = {
   installation(): Promise<Installation | null>;
   create(input: Installation & { profile: string }): StandaloneBrowserDriver<Page, Screen>;
 };
+type Reservation = { partition: string };
+type Tab = { url?: string; unwatch?: () => void };
 type Entry<Page, Screen extends StandaloneProfilePage> = {
   browser: StandaloneBrowserDriver<Page, Screen>;
-  tabs: Set<string>;
-  closing?: Promise<void>;
+  tabs: Map<string, Tab>;
+  closing?: boolean;
+  exitFlight?: Promise<void>;
 };
 type ProfileHost = (operation: (command: StandaloneHostCommand) => Promise<void>) => Promise<void>;
 type OpenTab = { browserId: string; partition: string; url?: string; popup?: string; signal: AbortSignal };
 const PROFILE_TAB = 'profile-data:';
+const EXIT_TIMEOUT_MS = 15_000;
 
 /** One Chrome process per existing profile. A directory cannot reopen while its old process is closing. */
 export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen extends StandaloneProfilePage> {
   private readonly profiles = new Map<string, Entry<Page, Screen>>();
-  private readonly partitionsByTab = new Map<string, string>();
+  private readonly partitionsByTab = new Map<string, Reservation>();
   private readonly pending = new Map<string, Promise<unknown>>();
-  private disposed = false;
+  private readonly shutdown = new AbortController();
 
   constructor(private readonly options: Options<Page, Screen>) {
     if (!path.isAbsolute(options.profilesRoot)) throw new Error('Standalone browser profiles need an absolute directory');
@@ -47,26 +56,35 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
   }
 
   reserveTab(browserId: string, partition: string): void {
+    this.registerTab(browserId, partition);
+  }
+
+  private registerTab(browserId: string, partition: string): Reservation {
     if (!browserId.trim() || browserId.length > 256 || browserId.startsWith(PROFILE_TAB) || !isBrowserPartition(partition)) {
       throw new Error('Invalid standalone browser tab');
     }
-    if (this.disposed) throw new Error('The standalone browser pool is closed');
+    if (this.shutdown.signal.aborted) throw new Error('The standalone browser pool is closed');
     const previous = this.partitionsByTab.get(browserId);
-    if (previous && previous !== partition) throw new Error('The browser tab belongs to another profile');
-    this.partitionsByTab.set(browserId, partition);
+    if (previous) {
+      if (previous.partition !== partition) throw new Error('The browser tab belongs to another profile');
+      return previous;
+    }
+    const reservation = { partition };
+    this.partitionsByTab.set(browserId, reservation);
+    return reservation;
   }
 
   async pageFor(input: OpenTab): Promise<Page> {
     input.signal.throwIfAborted();
-    const hadReservation = this.partitionsByTab.has(input.browserId);
-    this.reserveTab(input.browserId, input.partition);
-    return this.serial(input.partition, async () => {
-      try {
-        this.reserveTab(input.browserId, input.partition);
-        return await this.open(input);
-      } catch (error) {
-        if (!hadReservation && this.partitionsByTab.get(input.browserId) === input.partition && !this.profiles.get(input.partition)?.tabs.has(input.browserId)) {
-          this.partitionsByTab.delete(input.browserId);
+    const { browserId, partition } = input;
+    const hadReservation = this.partitionsByTab.has(browserId);
+    const initial = this.registerTab(browserId, partition);
+    return this.serial(partition, async () => {
+      const registration = this.registerTab(browserId, partition);
+      try { return await this.open(input); }
+      catch (error) {
+        if ((!hadReservation || initial !== registration) && !this.profiles.get(partition)?.tabs.has(browserId)) {
+          this.release(browserId, registration);
         }
         throw error;
       }
@@ -74,102 +92,152 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
   }
 
   async existingPage(browserId: string): Promise<Screen | null> {
-    const partition = this.partitionsByTab.get(browserId);
-    const entry = partition ? this.profiles.get(partition) : undefined;
-    return entry?.tabs.has(browserId) ? entry.browser.existingPage(browserId) : null;
+    const registration = this.partitionsByTab.get(browserId);
+    const entry = registration && this.profiles.get(registration.partition);
+    return !entry?.closing && entry?.tabs.has(browserId) ? entry.browser.existingPage(browserId) : null;
   }
 
   async closeTab(browserId: string): Promise<void> {
-    const partition = this.partitionsByTab.get(browserId);
-    if (!partition) return;
-    await this.serial(partition, async () => {
-      await this.closePage(partition, browserId);
-      this.partitionsByTab.delete(browserId);
+    const registration = this.partitionsByTab.get(browserId);
+    if (!registration) return;
+    await this.serial(registration.partition, async () => {
+      if (this.partitionsByTab.get(browserId) !== registration) return;
+      await this.closePage(registration.partition, browserId);
+      this.release(browserId, registration);
     });
+  }
+
+  private release(browserId: string, registration: Reservation): void {
+    if (this.partitionsByTab.get(browserId) === registration) this.partitionsByTab.delete(browserId);
   }
 
   /** Close the real tabs and process, mutate the idle profile, then reopen tabs at their previous URLs. */
   async resetProfile(partition: string, clean: (withHost: ProfileHost) => Promise<void>): Promise<void> {
     this.directoryFor(partition);
     await this.serial(partition, async () => {
-      if (this.disposed) throw new Error('The standalone browser pool is closed');
+      if (this.shutdown.signal.aborted) throw new Error('The standalone browser pool is closed');
       const entry = this.profiles.get(partition);
-      const reopen = [];
-      if (entry) {
-        if (entry.closing) await entry.closing;
-        for (const browserId of entry.tabs) {
-          const url = (await entry.browser.existingPage(browserId))?.state().url;
-          reopen.push({ browserId, url });
-        }
-        for (const { browserId } of reopen) await this.closePage(partition, browserId);
-      }
+      const reopen: { browserId: string; url: string }[] = [];
       const errors = [];
-      try { await clean(operation => this.withHost(partition, operation)); } catch (error) { errors.push(error); }
+      try {
+        if (entry?.closing) await this.stopProfile(partition, entry);
+        if (entry && !entry.closing) await this.closeForReset(partition, entry, reopen);
+        await clean(operation => this.withHost(partition, operation));
+      } catch (error) { errors.push(error); }
       for (const tab of reopen) {
         try { await this.open({ ...tab, partition, signal: AbortSignal.timeout(30_000) }); }
         catch (error) { errors.push(error); }
       }
-      if (errors.length === 1) throw errors[0];
-      if (errors.length > 1) throw new AggregateError(errors, 'The profile could not be cleared and reopened');
+      throwErrors(errors, 'The profile could not be cleared and reopened');
     });
   }
 
-  async dispose(): Promise<void> {
-    this.disposed = true;
-    await Promise.allSettled(this.pending.values());
-    for (const [partition, entry] of this.profiles) {
-      await entry.browser.dispose();
-      this.profiles.delete(partition);
+  private async closeForReset(
+    partition: string, entry: Entry<Page, Screen>, reopen: { browserId: string; url: string }[],
+  ): Promise<void> {
+    const snapshot = Array.from(entry.tabs, ([browserId, tab]) => {
+      if (!tab.url) throw new Error('The previous browser page URL is unavailable');
+      return { browserId, url: tab.url };
+    });
+    for (const tab of snapshot) {
+      try { await this.closePage(partition, tab.browserId); }
+      finally { if (!entry.tabs.has(tab.browserId)) reopen.push(tab); }
     }
+  }
+
+  async dispose(): Promise<void> {
+    this.shutdown.abort(new Error('The standalone browser pool is closed'));
+    // A stuck open or a failure in one driver must not delay cleanup of other profiles.
+    const results = await Promise.allSettled(Array.from(this.profiles, ([partition, entry]) => this.stopProfile(partition, entry)));
+    this.pending.clear();
     this.partitionsByTab.clear();
+    throwErrors(results.flatMap(result => result.status === 'rejected' ? [result.reason] : []), 'Some standalone browsers did not exit');
   }
 
   private async open(input: OpenTab): Promise<Page> {
-    if (this.disposed) throw new Error('The standalone browser pool is closed');
-    input.signal.throwIfAborted();
+    const signal = anySignal([input.signal, this.shutdown.signal]);
+    signal.throwIfAborted();
     let entry = this.profiles.get(input.partition);
     if (entry?.closing) {
-      await entry.closing;
+      await this.stopProfile(input.partition, entry);
       entry = this.profiles.get(input.partition);
     }
+    signal.throwIfAborted();
     if (!entry) {
       const installation = await this.options.installation();
-      input.signal.throwIfAborted();
-      if (this.disposed) throw new Error('The standalone browser pool is closed');
+      signal.throwIfAborted();
       if (!installation) throw new Error('The standalone browser is not installed');
-      entry = { browser: this.options.create({ ...installation, profile: this.directoryFor(input.partition) }), tabs: new Set() };
+      entry = { browser: this.options.create({ ...installation, profile: this.directoryFor(input.partition) }), tabs: new Map() };
       this.profiles.set(input.partition, entry);
     }
-    const alreadyOpen = entry.tabs.has(input.browserId);
-    entry.tabs.add(input.browserId);
-    try { return await entry.browser.pageFor(input.browserId, input.url, input.signal, input.popup); }
-    catch (error) {
-      if (!alreadyOpen) await this.closePage(input.partition, input.browserId);
+    const previous = entry.tabs.get(input.browserId);
+    const tab = previous ?? { url: input.url };
+    entry.tabs.set(input.browserId, tab);
+    try {
+      const page = await entry.browser.pageFor(input.browserId, input.url, signal, input.popup);
+      signal.throwIfAborted();
+      if (!previous && !input.browserId.startsWith(PROFILE_TAB)) await this.watchLocation(entry.browser, input.browserId, tab, signal);
+      signal.throwIfAborted();
+      return page;
+    } catch (error) {
+      if (!previous && !this.shutdown.signal.aborted) await this.closePage(input.partition, input.browserId);
       throw error;
     }
   }
 
+  private async watchLocation(
+    browser: StandaloneBrowserDriver<Page, Screen>, browserId: string, tab: Tab, signal: AbortSignal,
+  ): Promise<void> {
+    const screen = await browser.existingPage(browserId);
+    signal.throwIfAborted();
+    if (!screen) return;
+    const remember = () => { const { url } = screen.state(); if (url) tab.url = url; };
+    remember();
+    screen.on?.('state', remember);
+    tab.unwatch = () => { screen.off?.('state', remember); };
+  }
+
   private async withHost(partition: string, operation: (command: StandaloneHostCommand) => Promise<void>): Promise<void> {
     const id = PROFILE_TAB + randomUUID();
+    const errors = [];
     try {
       const page = await this.open({ browserId: id, partition, signal: AbortSignal.timeout(30_000) });
       if (!page.hostCommand) throw new Error('The standalone browser host connection is unavailable');
       const hostCommand = page.hostCommand.bind(page);
       await operation((method, params = {}) => hostCommand(method, params));
-    } finally {
-      await this.closePage(partition, id);
+    } catch (error) { errors.push(error); }
+    try { await this.closePage(partition, id); }
+    catch (error) {
+      errors.push(error);
+      const entry = this.profiles.get(partition);
+      if (entry && !entry.closing) {
+        try { await this.stopProfile(partition, entry); } catch (failure) { errors.push(failure); }
+      }
     }
+    throwErrors(errors, 'The temporary profile operation did not finish');
   }
 
   private async closePage(partition: string, browserId: string): Promise<void> {
     const entry = this.profiles.get(partition);
-    if (!entry?.tabs.has(browserId)) return;
+    if (!entry) return;
+    if (entry.closing) return this.stopProfile(partition, entry);
+    const tab = entry.tabs.get(browserId);
+    if (!tab) return;
     await entry.browser.closeSession(browserId);
+    tab.unwatch?.();
     entry.tabs.delete(browserId);
-    if (entry.tabs.size) return;
-    entry.closing = entry.browser.dispose();
-    await entry.closing;
-    this.profiles.delete(partition);
+    if (!entry.tabs.size && this.profiles.get(partition) === entry) await this.stopProfile(partition, entry);
+  }
+
+  private async stopProfile(partition: string, entry: Entry<Page, Screen>): Promise<void> {
+    entry.closing = true;
+    entry.exitFlight ??= Promise.resolve().then(() => entry.browser.dispose()).then(() => {
+      for (const tab of entry.tabs.values()) tab.unwatch?.();
+      entry.tabs.clear();
+      if (this.profiles.get(partition) === entry) this.profiles.delete(partition);
+    }).finally(() => { entry.exitFlight = undefined; });
+    const exit = entry.exitFlight;
+    await waitForExit(exit);
   }
 
   private async serial<T>(partition: string, work: () => Promise<T>): Promise<T> {
@@ -179,4 +247,19 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
       if (this.pending.get(partition) === current) this.pending.delete(partition);
     }
   }
+}
+
+function throwErrors(errors: readonly unknown[], message: string): void {
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, message);
+}
+
+async function waitForExit(exit: Promise<void>): Promise<void> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([exit, new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => reject(new Error('The standalone browser has not exited')), EXIT_TIMEOUT_MS);
+      timeout.unref();
+    })]);
+  } finally { clearTimeout(timeout); }
 }

@@ -13,8 +13,9 @@ const profilesRoot = path.resolve('isolated', 'profiles');
 const signal = new AbortController().signal;
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>(done => { resolve = done; });
-  return { promise, resolve };
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, failed) => { resolve = done; reject = failed; });
+  return { promise, resolve, reject };
 }
 function fixture() {
   const drivers: Driver[] = [];
@@ -148,13 +149,189 @@ describe('standalone browser profile lifetime', () => {
   it('keeps a profile in use when closing its process fails, blocking binary removal', async () => {
     const f = fixture();
     await f.open('last');
-    vi.mocked(f.drivers[0]!.dispose).mockRejectedValueOnce(new Error('process has not exited'));
+    vi.mocked(f.drivers[0]!.dispose).mockRejectedValueOnce(new Error('process has not exited')).mockRejectedValueOnce(new Error('process has not exited'));
     await expect(f.pool.closeTab('last')).rejects.toThrow('process has not exited');
     expect(f.pool.inUse).toBe(true);
     await expect(f.open('replacement')).rejects.toThrow('process has not exited');
     expect(f.create).toHaveBeenCalledOnce();
     await f.pool.dispose();
     expect(f.pool.inUse).toBe(false);
+  });
+
+  it('does not release another profile’s tab from a queued stale close', async () => {
+    const f = fixture();
+    const foreign = 'persist:gugu-browser-profile-foreign';
+    const ready = deferred<Installation>();
+    f.installation.mockImplementationOnce(() => ready.promise);
+    const opening = f.open('same');
+    const opened = expect(opening).rejects.toThrow('launch failed');
+    const staleClose = f.pool.closeTab('same');
+    const reserveForeign = (async () => {
+      for (let attempt = 0; attempt < 30; attempt++) {
+        await Promise.resolve();
+        try { f.pool.reserveTab('same', foreign); return; }
+        catch {}
+      }
+      throw new Error('Foreign reservation did not advance');
+    })();
+    ready.reject(new Error('launch failed'));
+    await Promise.all([reserveForeign, staleClose, opened]);
+    await expect(f.open('same')).rejects.toThrow('another profile');
+    await f.pool.dispose();
+  });
+
+  it('retries an explicit close that failed without falsely releasing the profile', async () => {
+    const f = fixture();
+    await f.open('old');
+    const driver = f.drivers[0]!;
+    vi.mocked(driver.dispose).mockRejectedValueOnce(new Error('process still alive'));
+    await expect(f.pool.closeTab('old')).rejects.toThrow('process still alive');
+    expect(f.create).toHaveBeenCalledOnce();
+    expect(f.pool.inUse).toBe(true);
+    await f.pool.closeTab('old');
+    expect(driver.dispose).toHaveBeenCalledTimes(2);
+    expect(f.pool.inUse).toBe(false);
+    await f.open('replacement');
+    expect(f.create).toHaveBeenCalledTimes(2);
+    await f.pool.dispose();
+  });
+
+  it('cancels a stalled open and disposes every profile despite another driver failing', async () => {
+    const f = fixture();
+    const foreign = 'persist:gugu-browser-profile-foreign';
+    await f.open('one');
+    await f.open('two', foreign);
+    const [first, second] = f.drivers as [Driver, Driver];
+    const stalled = deferred<Page>();
+    vi.mocked(first.pageFor).mockImplementationOnce(() => stalled.promise);
+    const opening = f.open('new');
+    const cancelled = expect(opening).rejects.toThrow('pool is closed');
+    await vi.waitFor(() => expect(first.pageFor).toHaveBeenCalledTimes(2));
+    vi.mocked(first.dispose).mockRejectedValueOnce(new Error('first process is alive'));
+    await expect(f.pool.dispose()).rejects.toThrow('first process is alive');
+    expect(vi.mocked(first.pageFor).mock.calls[1]![2].aborted).toBe(true);
+    expect(second.dispose).toHaveBeenCalledOnce();
+    expect(f.pool.livePartitions).toEqual([profile]);
+    stalled.resolve({ id: 'new' });
+    await cancelled;
+    await f.pool.dispose();
+    expect(f.pool.inUse).toBe(false);
+  });
+
+  it('bounds a stuck driver’s shutdown without releasing its directory before late verified exit', async () => {
+    const f = fixture();
+    const foreign = 'persist:gugu-browser-profile-foreign';
+    await f.open('one');
+    await f.open('two', foreign);
+    const [first, second] = f.drivers as [Driver, Driver];
+    const exited = deferred<void>();
+    vi.mocked(first.dispose).mockImplementationOnce(() => exited.promise);
+    vi.useFakeTimers();
+    try {
+      const failedShutdown = expect(f.pool.dispose()).rejects.toThrow('has not exited');
+      await vi.advanceTimersByTimeAsync(15_000);
+      await failedShutdown;
+      expect(second.dispose).toHaveBeenCalledOnce();
+      expect(f.pool.livePartitions).toEqual([profile]);
+      expect(f.pool.inUse).toBe(true);
+      exited.resolve();
+      await f.pool.dispose();
+      expect(first.dispose).toHaveBeenCalledOnce();
+      expect(f.pool.inUse).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('aggregates shutdown errors and retains both unconfirmed owners', async () => {
+    const f = fixture();
+    const foreign = 'persist:gugu-browser-profile-foreign';
+    await f.open('one');
+    await f.open('two', foreign);
+    for (const driver of f.drivers) vi.mocked(driver.dispose).mockRejectedValueOnce(new Error('process is alive'));
+    await expect(f.pool.dispose()).rejects.toMatchObject({ errors: [expect.any(Error), expect.any(Error)] });
+    expect(f.pool.livePartitions).toEqual([profile, foreign]);
+    await f.pool.dispose();
+    expect(f.pool.inUse).toBe(false);
+  });
+
+  it('reaps a failed temporary cleaning page before reopening the original tabs', async () => {
+    const f = fixture();
+    await f.open('one');
+    const launch = f.create.getMockImplementation()!;
+    const lifecycle: string[] = [];
+    f.create.mockImplementationOnce(args => {
+      const driver = launch(args);
+      vi.mocked(driver.pageFor).mockResolvedValue({ id: 'temporary', hostCommand: async () => {} });
+      vi.mocked(driver.closeSession).mockRejectedValue(new Error('cleanup tab close failed'));
+      vi.mocked(driver.dispose).mockImplementation(async () => { lifecycle.push('temporary exited'); });
+      return driver;
+    }).mockImplementationOnce(args => {
+      lifecycle.push('restoring tab');
+      return launch(args);
+    });
+    await expect(f.pool.resetProfile(profile, withHost => withHost(async () => {}))).rejects.toThrow('cleanup tab close failed');
+    expect(lifecycle).toEqual(['temporary exited', 'restoring tab']);
+    expect(f.drivers[2]!.pageFor).toHaveBeenCalledWith('one', 'https://example.test', expect.any(AbortSignal), undefined);
+    await f.pool.dispose();
+  });
+
+  it('restores already closed tabs when a later tab fails to close during reset', async () => {
+    const f = fixture();
+    await f.open('one');
+    await f.open('two');
+    const driver = f.drivers[0]!;
+    vi.mocked(driver.closeSession).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('second tab close failed'));
+    const clean = vi.fn(async () => {});
+    await expect(f.pool.resetProfile(profile, clean)).rejects.toThrow('second tab close failed');
+    expect(clean).not.toHaveBeenCalled();
+    expect(driver.pageFor).toHaveBeenCalledTimes(3);
+    expect(driver.pageFor).toHaveBeenLastCalledWith('one', 'https://example.test', expect.any(AbortSignal), undefined);
+    expect(f.create).toHaveBeenCalledOnce();
+    await f.pool.dispose();
+  });
+
+  it('restores the last reported URL of a crashed tab, rather than opening a blank page', async () => {
+    const f = fixture();
+    await f.open('setup');
+    const driver = f.drivers[0]!;
+    let url = 'https://example.test/original';
+    let notify: (() => void) | undefined;
+    vi.mocked(driver.existingPage).mockResolvedValueOnce({
+      state: () => ({ url }),
+      on: (_event, listener) => { notify = listener; },
+    });
+    await f.open('crashed');
+    url = 'https://example.test/final';
+    notify?.();
+    await f.pool.resetProfile(profile, async () => {});
+    expect(f.drivers[1]!.pageFor).toHaveBeenCalledWith('crashed', url, expect.any(AbortSignal), undefined);
+    await f.pool.dispose();
+  });
+
+  it('does not reset or guess a URL for a tab whose location was never available', async () => {
+    const f = fixture();
+    await f.pool.pageFor({ browserId: 'unknown-url', partition: profile, signal });
+    const clean = vi.fn(async () => {});
+    await expect(f.pool.resetProfile(profile, clean)).rejects.toThrow('previous browser page URL is unavailable');
+    expect(clean).not.toHaveBeenCalled();
+    expect(f.drivers[0]!.closeSession).not.toHaveBeenCalled();
+    await f.pool.dispose();
+  });
+
+  it('rechecks a failed shutdown on reset and only cleans after a verified old exit', async () => {
+    const f = fixture();
+    await f.open('old');
+    const driver = f.drivers[0]!;
+    vi.mocked(driver.dispose).mockRejectedValueOnce(new Error('old process still alive')).mockRejectedValueOnce(new Error('old process still alive'));
+    await expect(f.pool.closeTab('old')).rejects.toThrow('old process still alive');
+    const clean = vi.fn(async () => {});
+    await expect(f.pool.resetProfile(profile, clean)).rejects.toThrow('old process still alive');
+    expect(clean).not.toHaveBeenCalled();
+    expect(f.create).toHaveBeenCalledOnce();
+    await f.pool.resetProfile(profile, clean);
+    expect(clean).toHaveBeenCalledOnce();
+    expect(driver.dispose).toHaveBeenCalledTimes(3);
+    await f.pool.closeTab('old');
+    await f.pool.dispose();
   });
 
 });
