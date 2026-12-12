@@ -22,19 +22,24 @@ export function AliasInput({ alias, onSave, ...input }: {
   const [draft, setDraft] = useState(saved)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState('')
-  const edited = useRef(false)
-
-  useEffect(() => { if (!edited.current) { setDraft(saved); setFailed('') } }, [saved])
+  // Whether the text is an unsaved edit is decided when a newer value arrives: the text follows it when it still
+  // equals the value it was saved as (no edit) or already equals the newer one.
+  const draftNow = useRef(draft)
+  const savedBefore = useRef(saved)
+  useEffect(() => { draftNow.current = draft }, [draft])
+  useEffect(() => {
+    const text = draftNow.current.trim()
+    if (text === savedBefore.current || text === saved) { setDraft(saved); setFailed('') }
+    savedBefore.current = saved
+  }, [saved])
 
   const save = async () => {
     const next = draft.trim()
-    if (next === saved) edited.current = false
     if (next === saved || saving) return
     setSaving(true)
     setFailed('')
     try {
       await onSave(next)
-      edited.current = false
     } catch (error) {
       rendererLogger('actions/AliasInput').error({ error }, 'alias save failed')
       setFailed(messageForUser(error))
@@ -52,12 +57,12 @@ export function AliasInput({ alias, onSave, ...input }: {
       placeholder={t('profile.notSet')}
       aria-invalid={!!failed || undefined}
       title={failed || input.title}
-      onChange={(event) => { edited.current = event.target.value.trim() !== saved; setDraft(event.target.value); setFailed('') }}
+      onChange={(event) => { setDraft(event.target.value); setFailed('') }}
       onBlur={() => void save()}
       onKeyDown={(event) => {
         if (isImeComposing(event)) return
         if (event.key === 'Enter') event.currentTarget.blur()
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); edited.current = false; setDraft(saved); setFailed('') }
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setDraft(saved); setFailed('') }
       }}
     />
   )
