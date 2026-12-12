@@ -284,10 +284,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   const permissionRequestId = permissionRequest?.requestId;
   const handleResolvePermission = useCallback(
     (optionId: string, note?: string) => {
-      if (resolveHostAsk) {
-        resolveHostAsk(optionId);
-        return;
-      }
+      if (resolveHostAsk) return resolveHostAsk(optionId, note);
       if (!permissionRequestId) return;
       return store.resolvePermission(permissionRequestId, optionId, note);
     },
@@ -443,9 +440,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   const permissionGroup = usePermissionMenu({ provider: providerId, leg: 'acp', modeMap: providerPermissionModeMap, connectionKnown: route !== 'unknown',
     machine: machineRegistry.machineOf(store.projectId),
     model: composerSelectedOptionId({ platformModel: platformCatalog.sessionSelection?.modelId, model: store.model, customModel: runningCustomModel }) ?? null });
-  // Stopped OpenCode sessions can still record legacy edit, which now asks before edits.
-  // Show the effective tier while metadata is cold, without selecting a native row.
-  const detachedPermissionTier = providerId === 'opencode' ? store.detachedPermissionTier : null;
+  // Stopped OpenCode and Kilo sessions can still record legacy Edit, now Ask. Don't select a live row.
+  const detachedPermissionTier = providerId === 'opencode' || providerId === 'kilocode' ? store.detachedPermissionTier : null;
   const sessionPermissionOptions = sessionPermissionModeOptions(
     permissionGroup ? Object.fromEntries(permissionGroup.available.map(({ id, ...choice }) => [id, choice])) : null,
     providerCapabilities?.acp.liveSettings?.permission,

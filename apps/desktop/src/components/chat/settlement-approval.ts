@@ -68,10 +68,10 @@ export function useSettlementApproval({ sessionId, settlements, runtime, mobile,
       requestId: item.itemId, toolCallId: item.itemId, waitKind: kind === 'question' ? 'question' : 'approval', title: item.title ?? '',
       options, subject: item.subject, tool: item.tool, detail: item.detail,
     }, translateSessionMessage, undefined, harness)!
-  const resolve = (optionId: string, note?: string) => (install
-    ? answerAppInstall({ itemId: item.itemId, ask: install, optionId, machine,
-      respond: (answer) => respond({ itemId: item.itemId, kind, ...answer }).then(answered) })
-    : respond({ itemId: item.itemId, kind, optionId, ...(note ? { note } : {}) }).then(answered)
-  ).catch(failed)
+  const resolve = (optionId: string, note?: string) => {
+    const reply = (answer: { optionId: string; digest?: string }) =>
+      respond({ itemId: item.itemId, kind, ...answer, ...(note ? { note } : {}) }).then(answered)
+    return (install ? answerAppInstall({ itemId: item.itemId, ask: install, optionId, machine, respond: reply }) : reply({ optionId })).catch(failed)
+  }
   return { request, queueCount: approvals.length, resolve }
 }

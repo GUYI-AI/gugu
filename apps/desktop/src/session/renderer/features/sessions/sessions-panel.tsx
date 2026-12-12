@@ -305,7 +305,7 @@ export const SessionsPanel = observer(function SessionsPanel() {
             : null}
           {hostBand ? (
             <div className="px-2 pt-1" data-testid="session-terminal-host-ask">
-              <ApprovalCard request={hostBand.request} onResolve={(optionId) => hostBand.resolve(optionId)} />
+              <ApprovalCard request={hostBand.request} onResolve={hostBand.resolve} />
             </div>
           ) : null}
           <SessionHostQuestion sessionId={activeSessionStoreId} session={activeSession} />

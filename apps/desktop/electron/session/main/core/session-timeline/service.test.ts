@@ -2228,6 +2228,37 @@ describe('session timeline service', () => {
       expect(late).toMatchObject({ ok: true, value: { accepted: false, settlement: { state: 'cancelled' } } });
     });
 
+    it.each([
+      ['app-install', 'acp'], ['app-install', 'pty'], ['device-capability', 'acp'], ['device-capability', 'pty'],
+    ] as const)('Deny and send on %s (%s) delivers the next message only once', async (source, runtime) => {
+      state.rows = [row({ runtime })];
+      const { timeline } = makeTimeline();
+      service.setSessionTimelineFactory(async () => timeline);
+      await service.snapshot({ conversationId: 'conv-1' });
+      state.deliverText.mockResolvedValue({ accepted: 'started' });
+      const payload = source === 'app-install' ? { request: { manifest: { name: 'Reader' } } }
+        : { group: 'sample', groupTitle: { 'en-US': 'Sample' }, action: 'sample', requester: { name: 'Agent', agentUserId: null } };
+      const options = source === 'app-install' ? ask().options : [
+        { optionId: 'allow', name: 'Allow', kind: 'allow_always' },
+        { optionId: 'decline', name: 'Do not allow', kind: 'reject_once' },
+      ];
+      const answered = asks.ask('conv-1', { ...ask(), options, origin: { source, payload } }, {});
+      const item = timeline.getSnapshot().settlements.find(one => one.itemId === 'host-1')!;
+      const { clickHostDenial } = await import('../../../../../../../tests/support/clickHostDenial');
+      await clickHostDenial(item, runtime, 'Try another way', async answer => {
+        const result = await service.respond({ ...answer, conversationId: 'conv-1', by: 'phone' });
+        if (!result.ok) throw new Error(result.error.message);
+        return result.value;
+      });
+      expect(await settled(answered)).toEqual({ optionId: 'decline', by: 'phone' });
+      const second = await service.respond({ conversationId: 'conv-1', itemId: item.itemId, kind: 'permission', optionId: 'decline', by: 'desktop', note: 'Too late' });
+      expect(second).toMatchObject({ ok: true, value: { accepted: false } });
+      expect(state.deliverText).toHaveBeenCalledTimes(1);
+      const sent = state.deliverText.mock.calls[0]?.[1];
+      expect(sent).toMatchObject({ text: 'Try another way' });
+      expect(sendNow).toHaveBeenCalledWith('conv-1', sent?.clientMessageId);
+    });
+
     it('a terminal session too: on its timeline, answered there, handed to the host — never to a runtime', async () => {
       state.rows = [row({ runtime: 'pty' })];
       service.setSessionTimelineFactory(async () => makeTimeline().timeline);

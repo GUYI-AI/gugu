@@ -114,7 +114,8 @@ export function respond(
   };
   const refusal = ask.refuse?.(answer);
   if (refusal) return fail('host_ask_refused', refusal);
-  const settled = timeline.settle({ itemId: input.itemId, optionId: input.optionId, by: input.by });
+  const note = current.options?.some(option => option.optionId === input.optionId && option.kind === 'reject_once') && input.note?.trim();
+  const settled = timeline.settle({ itemId: input.itemId, optionId: input.optionId, by: input.by, ...(note ? { note } : {}) });
   if (!settled.ok) return { ok: true, value: { accepted: false, settlement: settled.existing } };
   ask.answered(answer);
   return { ok: true, value: { accepted: true, settlement: settled.settlement } };

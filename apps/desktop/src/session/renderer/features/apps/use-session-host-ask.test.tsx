@@ -67,6 +67,15 @@ afterEach(() => {
 });
 
 describe('session approval band response feedback', () => {
+  it('sends a desktop denial note with the exact host item', async () => {
+    mocks.respond.mockResolvedValue({ ok: true, value: { accepted: true, settlement: { ...ask, state: 'resolved' } } });
+    await act(async () => band!.resolve('decline', 'Try another way'));
+    expect(mocks.respond).toHaveBeenCalledExactlyOnceWith({
+      conversationId: 'session-1', itemId: 'ask-1', kind: 'permission', by: 'desktop', optionId: 'decline', note: 'Try another way',
+    });
+    expect(mocks.sheet).not.toHaveBeenCalled();
+  });
+
   it('shows the host message when the answer is refused', async () => {
     const code = 'host_ask_refused';
     const message = 'The host refused this install answer';

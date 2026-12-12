@@ -115,7 +115,7 @@ export function useHostAskBand(
   sessionId: string | null,
   session: { status: string | null; detail: string | null } | null | undefined,
   held?: Readonly<Record<string, Settlement>> | null,
-): { request: ComposerPermissionRequest; resolve: (optionId: string | null) => void } | null {
+): { request: ComposerPermissionRequest; resolve: (optionId: string | null, note?: string) => Promise<void> | undefined } | null {
   const { translate } = useSessionMessages();
   const ask = useSessionHostAsk(held || sessionWaitsOnApproval(session) ? sessionId : null, HOST_APPROVALS, false, held);
   const install = appInstallAskOf(ask?.origin);
@@ -124,14 +124,14 @@ export function useHostAskBand(
   const machineId = sessionId ? machineRegistry.machineOf(sessionId) : null;
   const machine = machineId ? remoteHostsStore.device(machineId)?.label ?? machineId : undefined;
   const resolve = useCallback(
-    (optionId: string | null) => {
+    (optionId: string | null, note?: string) => {
       if (!optionId || !sessionId || !itemId || (!install && !capability)) return;
       const respond = async (answer: { optionId: string; digest?: string }) => {
-        const result = await rpc.sessionTimeline.sessionRespond({ conversationId: sessionId, itemId, kind: 'permission', by: 'desktop', ...answer });
+        const result = await rpc.sessionTimeline.sessionRespond({ conversationId: sessionId, itemId, kind: 'permission', by: 'desktop', ...answer, ...(note ? { note } : {}) });
         if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code });
         return result;
       };
-      void (install ? answerAppInstall({ itemId, ask: install, optionId, machine, respond }) : respond({ optionId }))
+      return (install ? answerAppInstall({ itemId, ask: install, optionId, machine, respond }) : respond({ optionId }))
         .then((result) => {
           if (answeredTooLate(result)) toast({ title: translate('apps.consentNoLongerWaiting') });
         })
