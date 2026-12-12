@@ -29,6 +29,7 @@ export interface WindowOwner {
   /** Chrome holds `popup`, a window this page opened; `session` is the debugger session the hold belongs to. */
   windowPaused(popup: string, session: string, details: { url: string; opener: boolean }): void;
   windowGone?(popup: string): void;
+  windowAddressChanged?(popup: string, url: string): void;
 }
 
 /** How long a held window waits for Gugu's decision before it must be closed. */
@@ -38,7 +39,7 @@ export const WINDOW_DECISION_MS = 2_000;
 const DEADLINE = new Error('Browser window decision did not settle within two seconds');
 
 export type WindowClaim = 'kept' | 'gone' | 'timed-out';
-type Hold = { session: string; timer?: ReturnType<typeof setTimeout>; deadline: number; done: AbortController; decided: boolean };
+type Hold = { session: string; timer?: ReturnType<typeof setTimeout>; deadline: number; done: AbortController; decided: boolean; owner?: WindowOwner };
 const CLOSED = /^(No target with given id found|Target closed)\.?$/i;
 const isTargetClosed = (error: unknown) => error instanceof Error && CLOSED.test(error.message);
 
@@ -60,7 +61,8 @@ export class WindowPauser {
     const enabling = this.enabling;
     return enabling.catch(error => {
       if (this.enabling === enabling) this.enabling = undefined;
-      if (!this.enabling) this.unregister(owner);
+      // Keep all live owners registered; another owner may recover this connection.
+      // Page destruction, not a transient enable failure, removes an owner.
       throw error;
     });
   }
@@ -176,8 +178,8 @@ export class WindowPauser {
     for (const owner of this.owners.values()) owner.windowGone?.(id);
   }
 
-  private hold(id: string, session: string): void {
-    this.holds.set(id, { session, deadline: Date.now() + WINDOW_DECISION_MS, done: new AbortController(), decided: false });
+  private hold(id: string, session: string, owner?: WindowOwner): void {
+    this.holds.set(id, { session, owner, deadline: Date.now() + WINDOW_DECISION_MS, done: new AbortController(), decided: false });
     this.limit(id, WINDOW_DECISION_MS);
   }
 
@@ -207,6 +209,11 @@ export class WindowPauser {
       this.release(message.params.targetId);
       return;
     }
+    if (message.method === 'Target.targetInfoChanged') {
+      const info = message.params?.targetInfo as { targetId?: string; url?: string } | undefined;
+      if (info?.targetId && info.url) this.holds.get(info.targetId)?.owner?.windowAddressChanged?.(info.targetId, info.url);
+      return;
+    }
     if (message.method !== 'Target.attachedToTarget' || message.sessionId !== undefined || !message.params?.waitingForDebugger) return;
     const info = message.params.targetInfo as { targetId?: string; type?: string; openerId?: string; url?: string; canAccessOpener?: boolean } | undefined;
     const session = message.params.sessionId;
@@ -215,7 +222,7 @@ export class WindowPauser {
     if (!info?.targetId || !info.openerId) { void this.resume(session).catch(error => this.report(error)); return; }
     const id = info.targetId;
     if (this.holds.has(id)) return;
-    this.hold(id, session);
+    this.hold(id, session, owner);
     if (!owner) {
       void this.close(id).catch(error => this.report(error));
       return;

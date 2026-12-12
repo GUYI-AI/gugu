@@ -368,6 +368,110 @@ describe('standalone Chrome pipe joined to the desktop policy', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it.each([false, true])('matches a login and ordinary tab by evidence, independent of target arrival order (%s)', async normalFirst => {
+    const f = fixture(() => false);
+    const page = await f.open('opener') as PageTarget;
+    const chrome = f.chromes[0]!;
+    const host = pageFeatureHost();
+    await wireStandalonePageFeatures(page, host);
+    const normal = 'https://fixture.test/regular';
+    const login = 'https://github.com/login/oauth/authorize';
+    chrome.deliver(windowRequest(page.targetId, normal, TAB), windowRequest(page.targetId, login, POPUP));
+    const normalTarget = pausedWindow(page.targetId, 'normal', normal);
+    const loginTarget = pausedWindow(page.targetId, 'login', 'about:blank');
+    chrome.deliver(normalFirst ? normalTarget : loginTarget, normalFirst ? loginTarget : normalTarget);
+    await turn();
+    expect(host.openInNewTab).toHaveBeenCalledExactlyOnceWith(normal, 'normal');
+    expect(host.openLoginWindow).toHaveBeenCalledExactlyOnceWith(login, 'login');
+  });
+
+  it('waits for a later target address to resolve two initially blank targets', async () => {
+    const f = fixture(() => false);
+    const page = await f.open('opener') as PageTarget;
+    const chrome = f.chromes[0]!;
+    const host = pageFeatureHost();
+    await wireStandalonePageFeatures(page, host);
+    const regular = 'https://fixture.test/regular';
+    const login = 'https://github.com/login/oauth/authorize';
+    chrome.deliver(
+      windowRequest(page.targetId, regular, TAB), windowRequest(page.targetId, login, POPUP),
+      pausedWindow(page.targetId, 'login', 'about:blank'), pausedWindow(page.targetId, 'regular', 'about:blank'),
+    );
+    await turn();
+    expect(host.openInNewTab).not.toHaveBeenCalled();
+    expect(host.openLoginWindow).not.toHaveBeenCalled();
+    chrome.deliver({ method: 'Target.targetInfoChanged', params: { targetInfo: { targetId: 'login', url: login } } });
+    await turn();
+    expect(host.openLoginWindow).toHaveBeenCalledExactlyOnceWith(login, 'login');
+    expect(host.openInNewTab).toHaveBeenCalledExactlyOnceWith(regular, 'regular');
+  });
+
+  it('does not guess when two requests have the same address and different window kinds', async () => {
+    const f = fixture(() => false);
+    const page = await f.open('opener') as PageTarget;
+    const chrome = f.chromes[0]!;
+    const host = pageFeatureHost();
+    await wireStandalonePageFeatures(page, host);
+    const url = 'https://github.com/login/oauth/authorize';
+    chrome.deliver(
+      windowRequest(page.targetId, url, TAB), windowRequest(page.targetId, url, POPUP),
+      pausedWindow(page.targetId, 'first', url), pausedWindow(page.targetId, 'second', url),
+    );
+    await turn();
+    expect(host.openInNewTab).not.toHaveBeenCalled();
+    expect(host.openLoginWindow).not.toHaveBeenCalled();
+    expect(chrome.commands.some(command => command.method === 'Runtime.runIfWaitingForDebugger')).toBe(false);
+  });
+
+  it('closes and never resumes the ambiguous blank target when another target event is missing', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture(() => false);
+      const page = await f.open('opener') as PageTarget;
+      const chrome = f.chromes[0]!;
+      const host = pageFeatureHost();
+      await wireStandalonePageFeatures(page, host);
+      chrome.deliver(
+        windowRequest(page.targetId, 'https://fixture.test/regular', TAB),
+        windowRequest(page.targetId, 'https://github.com/login/oauth/authorize', POPUP),
+        pausedWindow(page.targetId, 'blank', 'about:blank'),
+      );
+      await vi.advanceTimersByTimeAsync(2_100);
+      expect(host.openInNewTab).not.toHaveBeenCalled();
+      expect(host.openLoginWindow).not.toHaveBeenCalled();
+      expect(chrome.commands.some(command => command.method === 'Runtime.runIfWaitingForDebugger')).toBe(false);
+      expect(chrome.commands.some(command => command.method === 'Target.closeTarget' && command.params.targetId === 'blank')).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('restores live opener A when B retries auto-attach and forgets an opener that died before recovery', async () => {
+    let attaches = 0;
+    const f = fixture(command => command.method === 'Target.setAutoAttach' && ++attaches === 1);
+    const pageA = await f.open('page-a') as PageTarget;
+    const dead = await f.open('dead') as PageTarget;
+    const pageB = await f.open('page-b') as PageTarget;
+    const chrome = f.chromes[0]!;
+    const hostA = pageFeatureHost();
+    const hostDead = pageFeatureHost();
+    const hostB = pageFeatureHost();
+    const a = wireStandalonePageFeatures(pageA, hostA);
+    const outside = wireStandalonePageFeatures(dead, hostDead);
+    await vi.waitFor(() => expect(chrome.commands.filter(command => command.method === 'Target.setAutoAttach')).toHaveLength(1));
+    const attempt = chrome.commands.find(command => command.method === 'Target.setAutoAttach')!;
+    chrome.deliver({ id: attempt.id, error: { message: 'Temporary attach failure' } });
+    await Promise.all([a, outside]);
+    chrome.deliver({ method: 'Target.targetDestroyed', params: { targetId: dead.targetId } });
+    await wireStandalonePageFeatures(pageB, hostB);
+    const url = 'https://fixture.test/after-retry';
+    chrome.deliver(windowRequest(pageA.targetId, url, TAB), pausedWindow(pageA.targetId, 'live-tab', url));
+    chrome.deliver(pausedWindow(dead.targetId, 'dead-tab', url));
+    await turn();
+    expect(hostA.openInNewTab).toHaveBeenCalledExactlyOnceWith(url, 'live-tab');
+    expect(hostDead.openInNewTab).not.toHaveBeenCalled();
+    expect(chrome.commands.filter(command => command.method === 'Target.setAutoAttach')).toHaveLength(2);
+    expect(chrome.commands.filter(command => command.method === 'Runtime.runIfWaitingForDebugger').map(command => command.sessionId)).toEqual(['held-live-tab']);
+  });
+
   it('does not swap two concurrent blank targets between independent openers', async () => {
     const f = fixture(() => false);
     const a = await f.open('first') as PageTarget;
