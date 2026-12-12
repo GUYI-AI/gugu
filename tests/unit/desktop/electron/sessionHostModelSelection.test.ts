@@ -4,6 +4,7 @@ import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 import { customModelRefFromOption, customModelRuntimeOption, runtimeModelId } from '@gugu/session-core/models/custom-model'
 import { runtimeOptionForPlatformModelId } from '@gugu/session-core/acp/platform-model-address'
+import { normalizeAgentModelSelection } from '../../../../packages/core/src/shared/agentModelSelection'
 import type { applyEmdashSessionModelSelection, ReloadNativeSession } from '../../../../apps/desktop/electron/session/main/embedded-boot'
 
 function loadSelectionForTest(runningModel?: string) {
@@ -76,5 +77,37 @@ describe('session host model selection', () => {
     expect(f.setModelOption).toHaveBeenCalledWith({ sessionId: 'session', dimension: 'model', value: 'gpt-6.2-sol' })
     expect(f.recordLiveModelSwitch).toHaveBeenCalledWith({ sessionId: 'session', modelId: 'gpt-6.2-sol', source: 'own' })
     expect(f.reloadEmdashSession).not.toHaveBeenCalled()
+  })
+
+  it.each(['hot', 'reload'] as const)('drops the old subscription account from a queued model choice on %s', async mode => {
+    const f = loadSelectionForTest('gpt-6-luna')
+    const selection = normalizeAgentModelSelection({ source: 'byok', modelId: 'subscription:old-account:gpt-6.2-sol' })
+    if (mode === 'reload') f.setModelOption.mockResolvedValueOnce({ success: true, data: { status: 'restart_required' } })
+    await expect(f.selectModel({ sessionId: 'session', runningOn: 'own', selection })).resolves.toMatchObject({ applied: mode })
+    if (mode === 'hot') {
+      expect(f.setModelOption).toHaveBeenCalledExactlyOnceWith({ sessionId: 'session', dimension: 'model', value: 'gpt-6.2-sol' })
+      expect(f.recordLiveModelSwitch).toHaveBeenCalledExactlyOnceWith({ sessionId: 'session', modelId: 'gpt-6.2-sol', source: 'own' })
+    } else {
+      expect(f.reloadEmdashSession).toHaveBeenCalledExactlyOnceWith({ sessionId: 'session', reason: 'model-switch', model: 'gpt-6.2-sol', modelSource: 'own' })
+      expect(f.recordLiveModelSwitch).not.toHaveBeenCalled()
+    }
+  })
+
+  it('leaves platform, nested and malformed IDs alone', () => {
+    const platform = { ...platformModel, modelId: 'subscription:personal:model-a' }
+    expect(normalizeAgentModelSelection(platform)).toEqual(platform)
+    for (const modelId of ['subscription::m', 'subscription:x:', 'subscription:a.b:m', 'subscription:x:custom:a:m',
+      'subscription:x:platform:m', 'subscription:x:subscription:y:m']) {
+      expect(normalizeAgentModelSelection({ source: 'byok', modelId })).toEqual({ source: 'byok', modelId })
+    }
+  })
+
+  it('still reloads when the same model is requested on a different explicit connection', async () => {
+    const f = loadSelectionForTest('custom:11111111-1111-4111-8111-111111111111:gpt-6.2-sol')
+    const modelId = 'custom:22222222-2222-4222-8222-222222222222:gpt-6.2-sol'
+    const selection = normalizeAgentModelSelection({ source: 'byok', modelId })
+    await f.selectModel({ sessionId: 'session', runningOn: 'own', selection })
+    expect(f.setModelOption).not.toHaveBeenCalled()
+    expect(f.reloadEmdashSession).toHaveBeenCalledExactlyOnceWith({ sessionId: 'session', reason: 'model-switch', model: modelId, modelSource: 'own' })
   })
 })

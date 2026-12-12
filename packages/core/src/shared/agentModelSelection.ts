@@ -109,7 +109,11 @@ export function normalizeAgentModelSelection(value: unknown): AgentModelSelectio
   const row = value as Record<string, unknown>
   if (row.source === 'default') return { source: 'default' }
   const modelId = typeof row.modelId === 'string' ? row.modelId.trim() : ''
-  if (row.source === 'byok' && modelId) return { source: 'byok', modelId }
+  if (row.source === 'byok' && modelId) {
+    // Queued commands and saved agent selections live outside migration 0067. Discard only its legacy account prefix.
+    const legacy = /^subscription:[A-Za-z0-9_-]+:((?!(?:custom|platform|subscription):)\S+)$/.exec(modelId)
+    return { source: 'byok', modelId: legacy?.[1] ?? modelId }
+  }
   if (row.source === 'platform' && modelId && isModelAccessProtocol(row.protocol)) {
     return { source: 'platform', modelId, protocol: row.protocol }
   }
