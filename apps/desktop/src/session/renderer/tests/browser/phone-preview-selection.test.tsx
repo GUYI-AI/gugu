@@ -5,6 +5,8 @@ import { page, userEvent } from 'vitest/browser'
 import { MessageFilePreviewPanel } from '@/components/chat/MessageFilePreviewPanel'
 import { AuthContext } from '@/store/auth'
 import { ChatStoreProvider } from '@/store/chatContext'
+import { commandRegistry } from '@renderer/lib/commands/registry'
+import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher'
 import { SelectionLineLayer } from '@renderer/features/sessions/annotations/selection-line'
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 import { chat, chatStore, displayIdentity } from '../../../../../../../tests/support/testHarness'
@@ -16,8 +18,13 @@ import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 
+vi.mock('@renderer/features/settings/use-app-settings-key', async () => {
+  const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble')
+  return { useAppSettingsKey: () => fakeAppSettings({ 'app.navigateBack': 'Alt+F10' }) }
+})
+
 const actions = ['cite', 'send', 'agent', 'cancel', 'archived', 'switch', 'switch-confirm']
-it.each([...actions, 'scroll', ...actions.map(action => 'desktop-' + action)])('a file selection stays native until %s', async (scenario) => {
+it.each([...actions, 'scroll', 'desktop-escape', ...actions.map(action => 'desktop-' + action)])('a file selection stays native until %s', async (scenario) => {
   const mobile = !scenario.startsWith('desktop-'), action = scenario.replace('desktop-', '')
   await page.viewport(mobile ? 375 : 1440, 700)
   const host = document.body.appendChild(document.createElement('div'))
@@ -38,6 +45,7 @@ it.each([...actions, 'scroll', ...actions.map(action => 'desktop-' + action)])('
         <MessageFilePreviewPanel mobile={mobile} fill kind="markdown" content={'# Meeting notes\n\nDiscuss next Friday at 10.'}
           file={{ fileName: file.name, mimeType: 'text/markdown', sizeBytes: 44 }} loading={false} onClose={close}
           selectable={{ conversation, file: selectedFile, sends: true, cite }} />
+        <KeyboardDispatcher />
         <SelectionLineLayer />
       </ChatStoreProvider>
     </AuthContext.Provider>))
@@ -64,7 +72,23 @@ it.each([...actions, 'scroll', ...actions.map(action => 'desktop-' + action)])('
     expect(body.getBoundingClientRect().top).toBe(top)
     await select(19)
     if (!mobile) await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
+    if (action === 'escape') {
+      await act(async () => userEvent.keyboard('{Escape}'))
+      expect(button('cite')).toBeNull()
+      expect(cite).not.toHaveBeenCalled()
+      expect(close).not.toHaveBeenCalled()
+      return
+    }
     if (action === 'cite') {
+      if (mobile) {
+        const back = vi.fn()
+        const release = commandRegistry.register({ scopeId: 'app', getCommands: () => [{ id: 'app.navigateBack', execute: back }] })
+        try {
+          await userEvent.keyboard('{Alt>}{F10}{/Alt}')
+          expect(back).toHaveBeenCalledOnce()
+          expect(document.activeElement).not.toBe(button('cite'))
+        } finally { release() }
+      }
       await userEvent.keyboard('{Alt>}{F10}{/Alt}{End}')
       expect(document.activeElement).toBe(button('agent'))
       await userEvent.keyboard('{Home}' + (mobile ? '' : '{ArrowRight}'))

@@ -14,6 +14,7 @@ import { htmlSelectionRect } from '../preview/html-preview-selection'
 import { fileTextRange } from '../preview/file-text-range'
 import { linesPlace, selectionCite } from '../preview/quote-preview-file'
 import { useLocale } from '@/i18n'
+import { registerKeyLayer } from '@renderer/lib/commands/keyboard-dispatcher'
 import { selectionKey } from '@shared/extensions/selection-menu-dom'
 import { selectionMenu } from '@shared/extensions/file-selection'
 import { ForwardMessageDialog } from './ForwardMessageDialog'
@@ -220,9 +221,9 @@ function usePreviewSelection(selectionRoot: RefObject<HTMLDivElement | null>, { 
     const listeners = new AbortController()
     const update = () => setVisible(!!commentTarget(kind, body, content))
     body.ownerDocument.addEventListener('selectionchange', update, listeners)
-    body.ownerDocument.addEventListener('keydown', event => selectionKey(body.closest('aside')?.querySelector<HTMLElement>('.gg-preview-selection') ?? null, event), listeners)
+    const removeKeys = registerKeyLayer(event => selectionKey(body.closest('aside')?.querySelector<HTMLElement>('.gg-preview-selection') ?? null, event))
     body.addEventListener('scroll', update, { signal: listeners.signal, capture: true })
-    return () => listeners.abort()
+    return () => { removeKeys(); listeners.abort() }
   }, [active, selectionRoot, key, kind, content])
   useEffect(() => {
     const body = selectionRoot.current, viewer = body?.closest('aside')

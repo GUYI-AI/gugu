@@ -47,7 +47,6 @@ export function selectionMenuApi(host: GuguHost) {
   const listen = () => {
     if (listening) return;
     listening = true;
-    document.addEventListener('keydown', event => selectionKey(menu, event));
     document.addEventListener('pointerdown', (event) => {
       if (event.button !== 0 || (menu && event.composedPath().includes(menu))) return;
       pressing = true;
@@ -63,6 +62,7 @@ export function selectionMenuApi(host: GuguHost) {
   };
 
   return {
+    keydown: (event: KeyboardEvent) => selectionKey(menu, event),
     /** The file menu opened: the selection menu goes until the page tells a selection again, as a host preview's goes on a press. */
     hold() {
       held = true;
